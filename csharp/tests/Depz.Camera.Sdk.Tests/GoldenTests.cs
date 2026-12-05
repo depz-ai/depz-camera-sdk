@@ -40,6 +40,7 @@ namespace Depz.Camera.Sdk.Tests
         [InlineData("stereo_bm")]
         [InlineData("canvas_scaled_sgbm")]
         [InlineData("roi_disparity_offset_sgbm")]
+        [InlineData("latlon_kb4_sgbm")]
         [InlineData("varius_v_turned_sgbm")]
         [InlineData("mono_source_rectify")]
         public void A_classical_case_matches_the_reference(string name)

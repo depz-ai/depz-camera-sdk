@@ -24,6 +24,7 @@ namespace depz::platform {
 struct UsbVideoDevice {
   std::string os_id;  // "/dev/videoN"
   std::optional<std::string> product, interface, usb_serial, vid, pid;  // vid, pid lower case
+  std::optional<std::string> usb_port;  // the sysfs name of the USB device ("3-3.1"): the write lock's key
   // The camera's name: the interface string, else the product string.
   std::optional<std::string> label() const { return interface ? interface : product; }
 };

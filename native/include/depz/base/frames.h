@@ -29,9 +29,13 @@ enum {
   DEPZ_IMAGE_DEPTH = 7,          /* metres, F32; 0 = no depth */
   DEPZ_IMAGE_POINT_CLOUD = 8,    /* metres, XYZ_F32, rectified frame of frame_info.eye */
   /* Inside a stage's process only (Python: StageFrame.left / right): the whole
-   * canvas the stage reads, BGR8, the pipeline's own buffer, valid until process
-   * returns. Absent elsewhere (unavailable); depz_frame_put_image of these kinds
-   * is refused (DEPZ_E_INVALID_ARGUMENT). */
+   * canvas the stage reads, BGR8, the pipeline's own buffer (no copy; the same
+   * buffer frame after frame until the canvas is built again), its pixels valid
+   * until process returns: the pipeline rectifies the next frames into it. Its
+   * memory stays allocated while a reference of the frame is held
+   * (depz_frame_retain), so a pointer kept past process never dangles. Absent
+   * elsewhere (unavailable); depz_frame_put_image of these kinds is refused
+   * (DEPZ_E_INVALID_ARGUMENT). */
   DEPZ_IMAGE_CANVAS_LEFT = 9,
   DEPZ_IMAGE_CANVAS_RIGHT = 10
 };

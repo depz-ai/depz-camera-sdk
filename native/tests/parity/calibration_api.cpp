@@ -136,8 +136,8 @@ void check_info(Check &c, const std::string &what, const depz_calibration *cal, 
   c.equal(what + " image_height", i.image_height, want.at("image_size")[1].get<int32_t>());
   if (want.at("is_stereo").get<bool>())
     c.close(what + " baseline_m", i.baseline_m, want.at("baseline_m").get<double>(), tol, true, "baseline_m");
-  else
-    c.truth(what + " baseline_m of a mono calibration is NaN", std::isnan(i.baseline_m));
+  else  // the reference's 0.0, exactly
+    c.equal(what + " baseline_m of a mono calibration", i.baseline_m, want.at("baseline_m").get<double>());
   c.close(what + " focal_native_px", i.focal_native_px, want.at("focal_native_px").get<double>(), tol, true,
           "focal_native_px");
   // Python range_factor_m(): focal * baseline / image width, None unless stereo and > 0
@@ -459,7 +459,10 @@ void run_calibration(Result &r, const json &v, const json &wire, double tol, dou
     const auto i = info_of(next.p);
     c.close("focal_native_px", i.focal_native_px, set.at("focal_native_px").get<double>(), tol, true,
             "focal_native_px");
-    if (i.is_stereo) c.close("baseline_m", i.baseline_m, set.at("baseline_m").get<double>(), tol, true, "baseline_m");
+    if (i.is_stereo)
+      c.close("baseline_m", i.baseline_m, set.at("baseline_m").get<double>(), tol, true, "baseline_m");
+    else
+      c.equal("baseline_m of a mono calibration", i.baseline_m, set.at("baseline_m").get<double>());
     // the calibration given is not changed
     same_json(c, "unchanged", json::parse(to_json(cal.p)), v.at("to_json"), tol);
     if (set.contains("canvas"))

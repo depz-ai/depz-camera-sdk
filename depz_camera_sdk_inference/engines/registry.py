@@ -357,14 +357,105 @@ _RUNTIME_NAME = {"onnx": "ONNX Runtime", "mnn": "MNN", "openvino": "OpenVINO",
                  "tensorrt": "TensorRT"}
 
 
-def _unavailable_reason(kind: str, slug: str, installed: bool) -> str:
+def _unavailable_reason(kind: str, slug: str, installed: bool, ort=None) -> str:
+    """``ort``: :func:`ort_distributions`' answer when the caller has it (once per call of
+    :func:`describe_engines`), else asked here."""
     if kind == "rknn":
         return ("no Rockchip NPU runtime (librknnrt.so) on this host, or not a "
                 "supported Rockchip board")
     name = _RUNTIME_NAME.get(kind, kind)
     if not installed:
         return f"{name} is not installed"
-    return f"{name} is installed but does not offer {slug} on this host"
+    reason = f"{name} is installed but does not offer {slug} on this host"
+    if kind == "onnx":
+        owner, replaced = ort if ort is not None else ort_distributions()
+        if owner and replaced:
+            reason += f" (installed by {owner} over {', '.join(replaced)})"
+    return reason
+
+
+def _canonical_distribution(name: str) -> str:
+    """A distribution's name as PEP 503 compares it: lower case, every run of ``-``, ``_``,
+    ``.`` one ``-`` (``"onnxruntime_directml"`` -> ``"onnxruntime-directml"``)."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+_RECORD_HASHES: dict = {}       # path -> (size, mtime_ns, RECORD's sha256 form)
+
+
+def _record_hash(path) -> str:
+    """A file's SHA-256 in RECORD's form (urlsafe base64, no padding), once per path, size
+    and time."""
+    import base64
+    import hashlib
+    st = path.stat()
+    key = str(path)
+    cached = _RECORD_HASHES.get(key)
+    if cached and cached[:2] == (st.st_size, st.st_mtime_ns):
+        return cached[2]
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    value = base64.urlsafe_b64encode(h.digest()).rstrip(b"=").decode("ascii")
+    _RECORD_HASHES[key] = (st.st_size, st.st_mtime_ns, value)
+    return value
+
+
+def ort_distributions(package_dir=None, distributions=None) -> "tuple[str | None, list[str]]":
+    """``(owner, replaced)``: the pip distribution whose files the ``onnxruntime`` package's
+    core is (its ``capi/onnxruntime_pybind11_state`` module: the RECORD that lists the file
+    with the hash of the file there now; ``"onnxruntime-directml"``), and the other
+    ``onnxruntime*`` distributions whose RECORD lists that file with another hash (sorted:
+    their files were replaced by the owner's - two ONNX Runtime builds share the package, the
+    one installed last is the one that runs). Names in PEP 503 form; ``(None, [])`` when no
+    RECORD says (no onnxruntime, installed another way). ``package_dir`` / ``distributions``:
+    the package's folder and the distributions to read (default: this environment's)."""
+    import importlib.metadata
+    from pathlib import Path
+    if package_dir is None:
+        import importlib.util
+        try:
+            spec = importlib.util.find_spec("onnxruntime")
+        except (ImportError, ValueError):
+            spec = None
+        if spec is None or not spec.submodule_search_locations:
+            return None, []
+        package_dir = next(iter(spec.submodule_search_locations))
+    try:
+        cores = {p.resolve() for p in (Path(package_dir) / "capi").glob("onnxruntime_pybind11_state*")}
+    except (OSError, RuntimeError):     # an unreadable folder, a symlink loop
+        return None, []
+    if not cores:
+        return None, []
+    if distributions is None:
+        distributions = importlib.metadata.distributions()
+    owner, replaced = None, set()
+    for dist in distributions:
+        name = _canonical_distribution(dist.metadata.get("Name") or "")
+        if not name.startswith("onnxruntime"):
+            continue
+        for f in dist.files or ():
+            if (not f.name.startswith("onnxruntime_pybind11_state")
+                    or tuple(f.parts[:2]) != ("onnxruntime", "capi")):
+                continue
+            try:
+                path = Path(dist.locate_file(f)).resolve()
+            except (OSError, RuntimeError):     # a path that cannot be resolved (a symlink loop)
+                continue
+            if path not in cores:
+                continue
+            try:
+                mine = f.hash is not None and f.hash.mode == "sha256" and f.hash.value == _record_hash(path)
+            except OSError:
+                mine = False
+            if mine and owner is None:
+                owner = name
+            elif not mine:
+                replaced.add(name)
+            break
+    replaced.discard(owner)
+    return owner, sorted(replaced)
 
 
 def _python_runtimes() -> dict:
@@ -479,6 +570,12 @@ def describe_engines() -> "list[EngineInfo]":
     out: list[EngineInfo] = []
     seen: set[str] = set()
     runtimes: dict = {}         # kind -> runtime_facts, once per call
+    ort: list = []              # ort_distributions(), once per call
+
+    def ort_once():
+        if not ort:
+            ort.append(ort_distributions())
+        return ort[0]
 
     def info(slug: str, available: bool) -> EngineInfo:
         kind, tail = parse_engine_slug(slug)
@@ -487,7 +584,8 @@ def describe_engines() -> "list[EngineInfo]":
         installed, version, untested = runtimes[kind]
         return EngineInfo(
             slug=slug, kind=kind, device=tail, available=available,
-            unavailable_reason=None if available else _unavailable_reason(kind, slug, installed),
+            unavailable_reason=None if available else _unavailable_reason(
+                kind, slug, installed, ort=ort_once() if kind == "onnx" and installed else None),
             precisions=_precisions(kind, tail),
             explicit_only=slug.split(".")[0] in explicit,
             options=tuple(_engine_options_schema(slug)),

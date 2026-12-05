@@ -62,7 +62,11 @@ function(depz_add_module name)
     target_link_libraries(${name} PRIVATE ${ARG_PRIVATE_PART})
   endif()
   # The SONAME follows DEPZ_API_VERSION: it changes only on an incompatible change.
-  set_target_properties(${name} PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION 1)
+  # Android: no version in the file name or SONAME - an APK's native library folder holds lib<name>.so
+  # files only, and the dynamic linker looks for the DT_NEEDED name there.
+  if(NOT ANDROID)
+    set_target_properties(${name} PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION 1)
+  endif()
   # Installed: each library finds the others beside it (an archive unpacked anywhere);
   # macOS: the install name @rpath/lib<name>.1.dylib.
   if(APPLE)
@@ -70,7 +74,7 @@ function(depz_add_module name)
   elseif(UNIX)
     set_target_properties(${name} PROPERTIES INSTALL_RPATH "$ORIGIN")
   endif()
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$")
     target_link_options(${name} PRIVATE "LINKER:--version-script=${DEPZ_EXPORTS_MAP}" "LINKER:--no-undefined")
     set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${DEPZ_EXPORTS_MAP}")
   elseif(APPLE)

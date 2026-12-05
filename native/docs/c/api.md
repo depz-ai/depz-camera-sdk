@@ -421,7 +421,9 @@ typedef int32_t depz_camera_state;
 enum {
   DEPZ_CAMERA_USABLE = 0,        /* the SDK opens it */
   DEPZ_CAMERA_NEEDS_UPDATE = 1,  /* old firmware (legacy_camera): usable after an update */
-  DEPZ_CAMERA_UNUSABLE = 2       /* no update helps; code says why */
+  DEPZ_CAMERA_UNUSABLE = 2,      /* no update helps; code says why */
+  DEPZ_CAMERA_BUSY = 3           /* another program writes it now (its write lock is held; code
+                                  * camera_busy): nothing of it was read; look again later */
 };
 ```
 
@@ -845,7 +847,7 @@ DEPZ_API depz_status depz_camera_calibration(const depz_camera *c, depz_calibrat
 typedef struct {
   uint32_t struct_size;
   int32_t is_stereo;
-  double baseline_m;             /* NaN for a mono calibration */
+  double baseline_m;             /* 0 for a mono calibration */
   int32_t image_width, image_height;  /* the eye size the calibration is for */
   char lens_model[32];           /* Calibration.lens_model: "opencv5", "opencv8", "kb4", "eucm",
                                   * "splined" (contracts/calibration/lens_models.json) */
@@ -937,9 +939,13 @@ enum {
   DEPZ_IMAGE_DEPTH = 7,          /* metres, F32; 0 = no depth */
   DEPZ_IMAGE_POINT_CLOUD = 8,    /* metres, XYZ_F32, rectified frame of frame_info.eye */
   /* Inside a stage's process only (Python: StageFrame.left / right): the whole
-   * canvas the stage reads, BGR8, the pipeline's own buffer, valid until process
-   * returns. Absent elsewhere (unavailable); depz_frame_put_image of these kinds
-   * is refused (DEPZ_E_INVALID_ARGUMENT). */
+   * canvas the stage reads, BGR8, the pipeline's own buffer (no copy; the same
+   * buffer frame after frame until the canvas is built again), its pixels valid
+   * until process returns: the pipeline rectifies the next frames into it. Its
+   * memory stays allocated while a reference of the frame is held
+   * (depz_frame_retain), so a pointer kept past process never dangles. Absent
+   * elsewhere (unavailable); depz_frame_put_image of these kinds is refused
+   * (DEPZ_E_INVALID_ARGUMENT). */
   DEPZ_IMAGE_CANVAS_LEFT = 9,
   DEPZ_IMAGE_CANVAS_RIGHT = 10
 };

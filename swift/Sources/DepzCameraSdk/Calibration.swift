@@ -71,7 +71,7 @@ public final class Calibration: @unchecked Sendable, CustomStringConvertible {
     /// Two eyes (else one).
     public var isStereo: Bool { info.is_stereo != 0 }
 
-    /// NaN for a mono calibration.
+    /// 0 for a mono calibration.
     public var baselineM: Double { info.baseline_m }
 
     /// The eye size the calibration is for (width, height).

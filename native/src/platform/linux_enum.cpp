@@ -92,6 +92,7 @@ std::vector<UsbVideoDevice> list_usb_video_devices(const std::string &sysfs_root
     d.usb_serial = sysfs_text(*usb / "serial");
     d.vid = lower_id(sysfs_text(*usb / "idVendor"));
     d.pid = lower_id(sysfs_text(*usb / "idProduct"));
+    d.usb_port = usb->filename().string();
     if (!d.label()) continue;  // no name
     out.push_back(std::move(d));
   }

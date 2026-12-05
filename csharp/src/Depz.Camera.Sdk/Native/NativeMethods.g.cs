@@ -79,6 +79,7 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_CAMERA_USABLE = 0;
     internal const int DEPZ_CAMERA_NEEDS_UPDATE = 1;
     internal const int DEPZ_CAMERA_UNUSABLE = 2;
+    internal const int DEPZ_CAMERA_BUSY = 3;
     internal const int DEPZ_CALIBRATION_SOURCE_NONE = 0;
     internal const int DEPZ_CALIBRATION_SOURCE_NAME = 1;
     internal const int DEPZ_CALIBRATION_SOURCE_FLASH = 2;

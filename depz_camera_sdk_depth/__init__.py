@@ -34,21 +34,12 @@ read on first use. Importing this package loads no engine runtime.
 """
 
 # The package's version (scripts/set_version.py writes it with the pyprojects').
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 from . import filters as filters  # the public subpackage, as an attribute (re-exported)
-from .models import (
-    CFastFoundationStereoInference,
-    CREStereoCombinedInference,
-    CREStereoInitialInference,
-    DepthAnythingV2SmallInference,
-    LightStereoInference,
-    LiteAnyStereoInference,
-    LiteAnyStereoMInference,
-    Metric3DV2VitSmallInference,
-    SgbmInference,
-    StereoBMInference,
-)
+from . import models  # noqa: F401  (registers the catalog's depth models; build_inference builds them)
+# The classical matchers stay constructible without the catalog (no file, no engine): SgbmInference(canvas_size=...).
+from .models import SgbmInference, StereoBMInference
 from .models.base import (
     IMAGENET_BLOB_MEAN,
     IMAGENET_BLOB_SCALE,
@@ -66,7 +57,6 @@ from .region import (
     input_size_for_eye,
     plan_region,
     region_limits,
-    roi_canvas_size,
     snap_roi,
 )
 from .stage import DepthStage
@@ -79,13 +69,10 @@ __all__ = [
     "DepthInferenceBase", "NeuralInferenceBase", "NeuralStereoInferenceBase",
     "NeuralMonoInferenceBase", "ClassicStereoInferenceBase", "StereoPairOutput",
     "IMAGENET_BLOB_MEAN", "IMAGENET_BLOB_SCALE",
-    # The catalog's depth models
-    "LiteAnyStereoInference", "LiteAnyStereoMInference", "LightStereoInference",
-    "CREStereoInitialInference", "CREStereoCombinedInference", "CFastFoundationStereoInference",
-    "DepthAnythingV2SmallInference", "Metric3DV2VitSmallInference",
+    # The classical matchers (the neural models are built by build_inference only)
     "SgbmInference", "StereoBMInference",
     # The region of interest
-    "roi_canvas_size", "snap_roi", "plan_region", "input_size_for_eye",
+    "snap_roi", "plan_region", "input_size_for_eye",
     "region_limits", "calibration_supports_region",
     "RegionPlan", "RegionStatus",
 ]

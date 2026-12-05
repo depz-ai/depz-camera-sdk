@@ -843,10 +843,10 @@ Realtime or every frame.
 #### MkvSource.Loop *(property)*
 
 ```csharp
-public bool Loop { get; }
+public bool Loop { get; set; }
 ```
 
-Starts again at the end.
+Starts again at the end; settable while it plays (Python: loop).
 
 #### MkvSource.PacePlayback *(property)*
 
@@ -863,6 +863,62 @@ public override bool IsLive { get; }
 ```
 
 A live camera (not a recording or a program's own source).
+
+#### MkvSource.Pause
+
+```csharp
+public void Pause()
+```
+
+Holds the replay at its position: Grab gives nothing until Resume or a step (Python: pause).
+
+#### MkvSource.Resume
+
+```csharp
+public void Resume()
+```
+
+Plays on from the position (Python: resume).
+
+#### MkvSource.StepOneForward
+
+```csharp
+public void StepOneForward()
+```
+
+One frame forward, paused (Python: step_one_forward). A step or a seek clears `FrameSource.AtEof`, as the native replay's at_eof.
+
+#### MkvSource.StepOneBackward
+
+```csharp
+public void StepOneBackward()
+```
+
+One frame back, paused (Python: step_one_backward).
+
+#### MkvSource.SeekRelativeUs
+
+```csharp
+public void SeekRelativeUs(long ptsUs)
+```
+
+Moves to the frame at ptsUs from the recording's start (Python: seek_relative_us).
+
+#### MkvSource.FrameCount *(property)*
+
+```csharp
+public long FrameCount { get; }
+```
+
+The frames of the file's frame index (0 before Open). Python: frame_count.
+
+#### MkvSource.IsPaused *(property)*
+
+```csharp
+public bool IsPaused { get; }
+```
+
+Paused, also when its end paused it. Python: is_paused.
 
 #### MkvSource.EmbeddedCameraInfo *(property)*
 
@@ -1170,6 +1226,30 @@ public sealed record ModelSupport(bool Ok, string Code, string Precision, bool V
 
 Whether an engine may run a model at a size (Python: ModelSupport).
 
+#### ModelSupport.RegionKind *(property)*
+
+```csharp
+public string RegionKind { get; init; } = "any"
+```
+
+"any": a region of the variant's frame runs at its own size; "listed": only at one of RegionSizes (Python: region_kind).
+
+#### ModelSupport.RegionSizes *(property)*
+
+```csharp
+public IReadOnlyList<(int Height, int Width)> RegionSizes { get; init; } = Array.Empty<(int, int)>()
+```
+
+The sizes a region may use, (height, width), smallest first (Python: region_sizes).
+
+#### ModelSupport.MinInput *(property)*
+
+```csharp
+public (int Height, int Width)? MinInput { get; init; }
+```
+
+The smallest input the engine computes the model correctly at, (height, width); null: no floor (Python: min_input).
+
 ### InferenceInfo
 
 ```csharp
@@ -1292,6 +1372,38 @@ public static unsafe ModelSupport ModelSupport(string slug, string? variant, str
 ```
 
 Whether an engine may run a model at a size; size null: the variant's own.
+
+#### DepzInference.InputSizeSupport
+
+```csharp
+public static unsafe (string Kind, IReadOnlyList<(int Height, int Width)> Sizes) InputSizeSupport(string slug, string? engine = null)
+```
+
+Which input sizes BuildInference's inputSize takes for a model on an engine (null: the default rule's): "any" (a multiple of the engine's step; Sizes the catalog's) or "listed" (only Sizes), each (height, width). An unknown model: DepzException(not_found). Python: input_size_support.
+
+#### DepzInference.ModelFiles
+
+```csharp
+public static unsafe IReadOnlyList<string> ModelFiles(string slug, string variant, string? engine = null, (int Width, int Height)? inputSize = null)
+```
+
+The files DownloadModel fetches (and BuildInference runs) for the same arguments, without fetching anything: absolute paths under the cache root, the entry point first (none for a classical matcher). The request is checked as DownloadModel checks it.
+
+#### DepzInference.DefaultModel
+
+```csharp
+public static unsafe (string Family, string Variant)? DefaultModel(string? engine)
+```
+
+The model to run on an engine when nobody chooses one, on this host: (family, variant), or null (none for this engine here; engine null: none). A recommendation: the SDK never applies it. Python: default_model.
+
+#### DepzInference.ParseEngineSlug
+
+```csharp
+public static unsafe (string Kind, string DeviceOrEp) ParseEngineSlug(string slug)
+```
+
+An engine slug's two parts ("openvino-GPU.0": "openvino", "GPU.0"; a bare kind: its tail ""). A malformed slug: DepzException(invalid_argument). Python: parse_engine_slug.
 
 #### DepzInference.IsModelCached
 
@@ -2171,6 +2283,7 @@ public enum CameraState
     Usable = 0,
     NeedsUpdate = 1,
     Unusable = 2,
+    Busy = 3,
 }
 ```
 
@@ -2179,6 +2292,7 @@ What an attached camera can be used for.
 - `Usable`: The SDK opens it.
 - `NeedsUpdate`: Old firmware: usable after an update.
 - `Unusable`: No update helps; the code says why.
+- `Busy`: Another program writes it now (its write lock is held): nothing of it was read; look again later.
 
 ### CameraStatus
 
@@ -2354,7 +2468,7 @@ Two eyes.
 public double BaselineM { get; }
 ```
 
-The baseline, metres; NaN for a mono calibration.
+The baseline, metres; 0 for a mono calibration.
 
 #### Calibration.LensModel *(property)*
 
@@ -2379,6 +2493,30 @@ public int ImageHeight { get; }
 ```
 
 The eye height the calibration is for.
+
+#### Calibration.FocalNativePx *(property)*
+
+```csharp
+public double FocalNativePx { get; }
+```
+
+The rectified focal length at the image size, px (a latitude-longitude model: pixels per radian). Python: focal_native_px.
+
+#### Calibration.FromJson
+
+```csharp
+public static unsafe Calibration FromJson(string json)
+```
+
+A calibration read from the SDK calibration JSON (contracts/calibration/sdk_json.md): one camera (mono) or two (stereo). Text that is not such a calibration: DepzException(calibration_malformed). Python: Calibration.from_json.
+
+#### Calibration.Rescaled
+
+```csharp
+public Calibration Rescaled(int width, int height)
+```
+
+A new calibration for eyes of width x height, the same aspect ratio as the image size (another size or ratio: DepzException(invalid_argument)). Python: Calibration.rescaled.
 
 #### Calibration.ToJson
 
@@ -3215,6 +3353,14 @@ public static long HostClockNs()
 ```
 
 The host clock frame times are on, ns.
+
+#### DepzSdk.Board *(property)*
+
+```csharp
+public static unsafe string Board { get; }
+```
+
+The single-board computer this is ("rpi4", "rk3588", "jetson", ... as contracts/boards.json names it); "" on any other computer. Python: system_info().board.
 
 #### DepzSdk.Configure
 

@@ -123,10 +123,14 @@ std::string usb_hex(int64_t id);
 struct RegistryDevice {
   std::optional<int64_t> vid, pid;
   std::optional<std::string> name, usb_serial;
+  std::optional<int64_t> location_id;  // IOKit "locationID"
 };
 struct UsbFacts {
   std::optional<std::string> name, usb_serial, vid, pid;
+  std::optional<std::string> usb_port;  // the locationID as "0x%08x" (depzcal._camlock.macos_port)
 };
+// The port of a macOS USB device: its locationID as "0x" + 8 lower-case hex digits.
+std::string macos_port(int64_t location_id);
 std::vector<UsbFacts> depz_usb_devices(const std::vector<RegistryDevice> &registry, const std::string &depz_vid);
 
 // The USB device the camera controls and the extension unit talk to (Python:

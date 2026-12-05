@@ -371,9 +371,8 @@ class NeuralStereoInferenceBase(NeuralInferenceBase):
     Defaults: both eyes go through the class's blob recipe
     (:attr:`BLOB_MEAN` / :attr:`BLOB_SCALE`) into a two-input network;
     the output map, cropped to the valid canvas region, is the
-    disparity in canvas pixels. Per-network classes
-    (:class:`LightStereoInference`, :class:`CREStereoInitialInference`,
-    …) set class attributes and override only what differs.
+    disparity in canvas pixels. The catalog's networks (``lightstereo``,
+    ``crestereo-initial``, …) set class attributes and override only what differs.
 
     Controls: ``consistency_check`` — the left-right check. The network
     runs a second time on the mirrored pair and every pixel the two

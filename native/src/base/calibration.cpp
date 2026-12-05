@@ -240,7 +240,7 @@ DEPZ_API depz_status depz_calibration_info(const depz_calibration *cal, depz_cal
     depz_calibration_info_t v{};
     v.struct_size = sizeof v;
     v.is_stereo = c.is_stereo() ? 1 : 0;
-    v.baseline_m = c.is_stereo() ? c.baseline_m() : std::numeric_limits<double>::quiet_NaN();
+    v.baseline_m = c.baseline_m();  // 0 for a mono calibration, as the reference's Calibration.baseline_m
     const auto size = c.image_size();
     v.image_width = size[0];
     v.image_height = size[1];

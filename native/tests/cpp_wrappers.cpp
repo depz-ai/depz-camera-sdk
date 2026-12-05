@@ -224,6 +224,29 @@ TEST_CASE("models: is_model_cached and download_model are the C calls, their fai
 #endif
 }
 
+TEST_CASE("models: the model queries and an engine slug's parts are the C calls, escapes read") {
+  depz::Context ctx = depz::Context::create();
+  const depz::EngineSlug e = depz::parse_engine_slug("openvino-GPU.0");
+  CHECK(e.kind == "openvino");
+  CHECK(e.device_or_ep == "GPU.0");
+  CHECK(depz::parse_engine_slug("MNN").device_or_ep.empty());
+  CHECK_THROWS_AS(depz::parse_engine_slug("-x"), depz::DepzError);
+  // built outside the CHECK: MSVC's preprocessor misreads a raw string with \" in a macro argument
+  const std::string object = R"({"kind": "a\"b", "device_or_ep": "c\\d"})";
+  const auto pairs = depz::detail::string_object(object);
+  REQUIRE(pairs.size() == 2);
+  CHECK(pairs[0].second == "a\"b");
+  CHECK(pairs[1].second == "c\\d");
+  CHECK_THROWS_AS(depz::detail::string_object("[]"), depz::DepzError);
+  CHECK_THROWS_AS(depz::model_input_sizes(ctx, "no_such_model"), depz::DepzError);
+  // the catalog is in the closed part: the open build says UNAVAILABLE; with it, a classical
+  // matcher has no file
+  if (with_private())
+    CHECK(depz::model_files(ctx, "sgbm", "360x640").empty());
+  else
+    CHECK(code_of([&] { (void)depz::model_files(ctx, "sgbm", "360x640"); }) == depz::ErrorCode::UNAVAILABLE);
+}
+
 TEST_CASE("pipeline: source_info, last_error, controls, recalibration on a program's own source") {
   depz::Context ctx = depz::Context::create();
   depz::Source src = depz::make_source(ctx, std::make_unique<Synthetic>(3));

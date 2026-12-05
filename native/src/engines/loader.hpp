@@ -41,6 +41,10 @@ struct OrtCandidate {
 // The reference's reason for an onnx engine no installed ONNX Runtime build offers on this
 // host (registry._unavailable_reason: ONNX Runtime's providers lack it).
 std::string ort_does_not_offer(const std::string &slug);
+// What ort_does_not_offer adds for a pip folder whose ONNX Runtime library replaced another
+// build's (the reference's registry.ort_distributions): " (installed by onnxruntime-directml over
+// onnxruntime-gpu)"; "" when no other onnxruntime* RECORD lists the file, or none owns it.
+std::string ort_replaced_note(const std::string &library);
 
 // The ONNX Runtime component that serves `slug` in this process: the loaded one
 // when one is loaded, else the most capable installed one. "" when none can,
@@ -92,8 +96,10 @@ std::string runtime_version_form(const std::string &version);
 // there now ("onnxruntime_gpu"), "" when none says (loader.cpp); its version in *version
 // ("1.23.2", from the dist-info's name). Only the dist-infos whose canonical name starts with
 // `prefix` ("onnxruntime") are read; the name returned is canonical (canonical_distribution_name).
+// *replaced: the other distributions there whose RECORD lists the library with another hash (their
+// file replaced by the owner's: onnxruntime-directml installed over onnxruntime-gpu), sorted.
 std::string pip_distribution_of(const std::string &library, std::string *version = nullptr,
-                                const std::string &prefix = "");
+                                const std::string &prefix = "", std::vector<std::string> *replaced = nullptr);
 // A distribution's name as PEP 503 compares it, '_' the one separator: lower case, every run of
 // '-', '_', '.' one '_' ("ONNXRuntime-GPU" -> "onnxruntime_gpu").
 std::string canonical_distribution_name(const std::string &name);
@@ -132,6 +138,10 @@ class Loader {
   // The engine to open (probes first); throws EngineError unavailable with the reason.
   std::shared_ptr<DepzEngine> engine(const std::string &slug);
 
+  // The warnings a kind's plugin noted on this thread (depz_engine_plugin_take_warning), taken:
+  // what an open went on without, for the caller's log; none from a plugin without the export.
+  std::vector<std::string> take_warnings(const std::string &kind);
+
   // The vendor components this process has loaded: name -> folder (the tests).
   std::map<std::string, std::string> loaded_components() const;
 
@@ -147,6 +157,7 @@ class Loader {
     void *handle = nullptr;
     void *init = nullptr, *engine = nullptr;
     void *host_check = nullptr;  // optional (depz_engine_plugin_host_check)
+    void *take_warning = nullptr;  // optional (depz_engine_plugin_take_warning)
   };
   struct Loaded {
     std::string dir, version;

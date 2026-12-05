@@ -53,6 +53,25 @@ if(EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
     PROPERTIES LABELS abi TIMEOUT 120 ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
 endif()
 
+# The conformance suite (contracts/sdk/conformance/) through the C ABI: the consumer "c"
+# (conformance) and, through depz.hpp's wrappers, "cpp" (conformance_cpp). Each run appends the
+# scenario IDs it asserted to $DEPZ_VECTOR_SEEN (tools/conformance/check_coverage.py); run
+# them one at a time with their own file:
+#   DEPZ_VECTOR_SEEN=seen-c.txt ctest -R '^abi.conformance$'
+#   DEPZ_VECTOR_SEEN=seen-cpp.txt ctest -R '^abi.conformance.cpp$'
+foreach(_conf conformance conformance_cpp)
+  add_executable(${_conf} conformance.cpp)
+  target_link_libraries(${_conf} PRIVATE depz_depth depz_doctest depz_json depz_miniz depz_warnings)
+  target_compile_definitions(${_conf} PRIVATE DEPZ_TEST_WITH_PRIVATE=$<BOOL:${DEPZ_WITH_PRIVATE}>
+                             DEPZ_CONFORMANCE_CPP=$<STREQUAL:${_conf},conformance_cpp>)
+endforeach()
+if(EXISTS "${DEPZ_CONTRACTS_DIR}/sdk/conformance/MANIFEST.json")
+  add_test(NAME abi.conformance COMMAND conformance)
+  add_test(NAME abi.conformance.cpp COMMAND conformance_cpp)
+  set_tests_properties(abi.conformance abi.conformance.cpp PROPERTIES LABELS abi TIMEOUT 300
+    ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+endif()
+
 # The source's pump, generic over the kinds: counters, anchors, fan-out (sources.h).
 add_executable(abi_source_calls abi_source_calls.cpp)
 target_link_libraries(abi_source_calls PRIVATE depz_depth depz_doctest depz_warnings depz::internal depz_timing)
@@ -127,6 +146,15 @@ add_executable(unit_capture_stream unit_capture_stream.cpp)
 target_link_libraries(unit_capture_stream PRIVATE depz_capture depz_doctest depz_warnings)
 add_test(NAME unit.capture_stream COMMAND unit_capture_stream)
 set_tests_properties(unit.capture_stream PROPERTIES LABELS unit TIMEOUT 60)
+
+# The test-only stand-in camera (DEPZ_TEST_STAND_IN_CAMERA) on its own: no device, no capture
+# library, every system (label unit: also the macOS and Windows native runs). The contract's
+# recordings when contracts/ is there (the open tree alone: the cases without them).
+add_executable(unit_stand_in_camera unit_stand_in_camera.cpp)
+target_link_libraries(unit_stand_in_camera PRIVATE depz_capture depz_doctest depz_json depz_warnings)
+add_test(NAME unit.stand-in-camera COMMAND unit_stand_in_camera)
+set_tests_properties(unit.stand-in-camera PROPERTIES LABELS unit TIMEOUT 60
+  ENVIRONMENT "DEPZ_CONTRACTS_DIR=$<$<BOOL:${DEPZ_CONTRACTS_DIR}>:${DEPZ_CONTRACTS_DIR}>")
 
 # The realtime replay's pump: a pause that lands while it makes a frame (the reference's
 # test_a_pause_while_the_pump_makes_a_frame_holds_that_frame) and a pacing wait that wakes
@@ -212,6 +240,14 @@ add_executable(unit_file_lock unit_file_lock.cpp)
 target_link_libraries(unit_file_lock PRIVATE depz_engines_core depz depz_doctest depz_json depz_warnings)
 add_test(NAME unit.file_lock COMMAND unit_file_lock)
 set_tests_properties(unit.file_lock PROPERTIES LABELS unit TIMEOUT 60)
+
+# The camera's write lock (flock; LockFileEx on Windows): the contract's key vectors, shared and
+# exclusive holds, a holder that dies (POSIX), the lock files' rules.
+add_executable(unit_camera_lock unit_camera_lock.cpp)
+target_link_libraries(unit_camera_lock PRIVATE depz_capture depz_internal depz_doctest depz_json depz_warnings)
+add_test(NAME unit.camera_lock COMMAND unit_camera_lock)
+set_tests_properties(unit.camera_lock PROPERTIES LABELS unit TIMEOUT 60
+  ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
 
 # The Windows device lists' parsing (REG_MULTI_SZ, instance ids, DEVPROP strings): on every
 # system; with the devices themselves on Windows (read only: no device is opened).
@@ -369,8 +405,8 @@ endif()
 # its own time), and parity.unit for the harness's other test cases, which also checks
 # that this list names every family of parity/parity.cpp's families(). The whole report:
 # tests/run_parity.py (make test-native).
-set(DEPZ_PARITY_FAMILIES errors calibration-storage lens-models camera-protocol camera-models camera-listing camera-family-modes camera-family-controls camera-resolve settings cache-dir metrics
-  calibration-sdk-json calibration-api rectification camera-timing frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 region error-cases
+set(DEPZ_PARITY_FAMILIES errors calibration-storage lens-models camera-protocol camera-models camera-listing camera-family-modes camera-family-controls camera-resolve camera-lock-keys settings cache-dir metrics
+  calibration-sdk-json calibration-api rectification camera-timing frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 region error-cases conformance
   pipeline-description controls classical-depth model-support model-catalog engine-slugs engine-info runtime-version engines-onnx-cpu engines-openvino engines-onnx-cuda engines-rknn-npu
   engines-mnn engines-tensorrt engines-dynamic-output filters filters-ceiling postprocess stage-failure photo pipeline-config canvas pipeline-corrections neural-depth neural-depth-onnx-cpu inference-controls pipeline-info golden region-runtime data c-api not-ported)
 string(REPLACE ";" "," _depz_parity_list "${DEPZ_PARITY_FAMILIES}")
@@ -521,7 +557,7 @@ target_compile_definitions(engines_api_tests PRIVATE
   DEPZ_BUILT_ONNX_PLUGIN="$<$<TARGET_EXISTS:depz_engine_onnx>:$<TARGET_FILE_NAME:depz_engine_onnx>>"
 )
 target_include_directories(engines_api_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
-foreach(plugin depz_engine_onnx depz_engine_openvino depz_engine_rknn depz_engine_mnn depz_engine_tensorrt)
+foreach(plugin depz_engine_onnx depz_engine_openvino depz_engine_rknn depz_engine_mnn depz_engine_tensorrt depz_engine_tensorrt11)
   if(TARGET ${plugin})
     add_dependencies(engines_api_tests ${plugin})
   endif()
@@ -531,7 +567,7 @@ set_tests_properties(engines.api PROPERTIES LABELS unit TIMEOUT 300)
 endif()
 
 # An engine plugin exports exactly its plugin interface (cmake/depz_engine_plugin.map).
-foreach(plugin depz_engine_onnx depz_engine_openvino depz_engine_rknn depz_engine_mnn depz_engine_tensorrt)
+foreach(plugin depz_engine_onnx depz_engine_openvino depz_engine_rknn depz_engine_mnn depz_engine_tensorrt depz_engine_tensorrt11)
   if(_depz_symbols_tool AND TARGET ${plugin})
     add_test(NAME exports.${plugin}
       COMMAND ${CMAKE_COMMAND} -DLIB=$<TARGET_FILE:${plugin}> ${_depz_symbols_tool}
@@ -553,6 +589,10 @@ if(DEPZ_WITH_PRIVATE)
     COMMAND ${CMAKE_COMMAND} -DDIR=${DEPZ_PRIVATE_DIR}/third_party/tensorrt-10.8.0
             -P ${CMAKE_CURRENT_SOURCE_DIR}/check_vendored.cmake)
   set_tests_properties(unit.vendored_tensorrt PROPERTIES LABELS unit)
+  add_test(NAME unit.vendored_tensorrt11
+    COMMAND ${CMAKE_COMMAND} -DDIR=${DEPZ_PRIVATE_DIR}/third_party/tensorrt-11.4.0
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_vendored.cmake)
+  set_tests_properties(unit.vendored_tensorrt11 PROPERTIES LABELS unit)
 endif()
 
 # The installed SDK as a program of your own uses it (tests/check_installed.cmake): this

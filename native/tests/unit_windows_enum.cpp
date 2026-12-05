@@ -98,7 +98,7 @@ TEST_CASE("os_id: the reference's three parts; anything else is invalid_argument
 
 TEST_CASE("listing facts: the captures in order, index = position, the USB devices as they are") {
   const auto f = win::listing_facts({{"DEPZ Odin X", "\\\\?\\usb#a"}, {"Webcam", ""}},
-                                    {{std::string("DEPZ Odin X"), std::string("X-1"), "1bcf", "e05e"}});
+                                    {{std::string("DEPZ Odin X"), std::string("X-1"), "1bcf", "e05e", std::nullopt}});
   REQUIRE(f.captures.size() == 2);
   CHECK(f.captures[1].name == "Webcam");
   CHECK(f.captures[1].index == 1);

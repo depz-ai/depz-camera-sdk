@@ -11,6 +11,9 @@
 // Also the base module's table of closed entry points.
 #include <depz/depz.h>
 
+#include <mutex>
+#include <set>
+
 #include <nlohmann/json.hpp>
 
 #include "base/objects.hpp"
@@ -19,7 +22,10 @@
 #include "cameras/resolve.hpp"
 #include "common/abi.hpp"
 #include "common/closed.hpp"
+#include "common/log.hpp"
+#include "common/u8path.hpp"
 #include "platform/camera_listing.hpp"
+#include "platform/camera_lock.hpp"
 #include "platform/stand_in_camera.hpp"
 #include "sources/camera_capture.hpp"
 
@@ -41,16 +47,38 @@ namespace {
 struct Device {
   std::string os_id, name, serial, label;
   cam::OptText usb_serial, vid, pid;
+  std::optional<std::string> usb_port;  // the write lock's key (platform/camera_lock.hpp)
 };
 
 // The DEPZ cameras among the attached devices, in the system's order (Python:
 // PlatformBackend.list_cameras): platform/camera_listing.hpp, which each
 // system's backend feeds (Linux today; Windows and macOS with their backends).
-std::vector<Device> list_cameras() {
+// TESTS ONLY: a listing that gave the stand-in camera of DEPZ_TEST_STAND_IN_CAMERA says so, a
+// WARNING on the scan's channel - never silently a camera that is not there (and no real one
+// listed) - once per process and file (a viewer lists every second; c_api.md section 7: the one
+// record outside log_events.json, native-only and test-only)
+void warn_if_stand_in(const depz_context *ctx, const std::string &os_id, const std::string &serial) {
+  if (!depz::platform::is_stand_in(os_id)) return;
+  const char *file = depz::u8::getenv("DEPZ_TEST_STAND_IN_CAMERA");
+  {
+    static std::mutex mu;
+    static std::set<std::string> said;
+    std::lock_guard<std::mutex> lock(mu);
+    if (!said.insert(file != nullptr ? file : "").second) return;
+  }
+  depz::detail::log(ctx, DEPZ_LOG_WARNING, depz::detail::loggers::camera_info,
+                    "DEPZ_TEST_STAND_IN_CAMERA is set (" + std::string(file != nullptr ? file : "") +
+                        "): the only camera listed is the test-only stand-in " + serial +
+                        "; no real camera is listed while it is set");
+}
+
+std::vector<Device> list_cameras(const depz_context *ctx = nullptr) {
   std::vector<Device> out;
-  for (depz::platform::ListedCamera &c : depz::platform::list_attached())
+  for (depz::platform::ListedCamera &c : depz::platform::list_attached()) {
+    warn_if_stand_in(ctx, c.os_id, c.serial);
     out.push_back({std::move(c.os_id), std::move(c.name), std::move(c.serial), std::move(c.label),
-                   std::move(c.usb_serial), std::move(c.vid), std::move(c.pid)});
+                   std::move(c.usb_serial), std::move(c.vid), std::move(c.pid), std::move(c.usb_port)});
+  }
   return out;
 }
 
@@ -59,7 +87,33 @@ using Refusal = cam::Refusal;
 // The reference's resolve_camera (cameras/resolve.hpp): the open refusals, the
 // calibration (closed: the camera_calibration hook; without the closed part
 // there is none), the family's spec.
+// The camera's write lock held shared for the reads of the camera (the reference's
+// camera_info._read_hold): never waits; held by a writer: the camera_busy refusal
+// (reason being_written), and nothing of the camera is read. A lock that cannot be
+// used: read without it (logged).
+std::optional<Refusal> read_hold(depz_context *ctx, const Device &d, depz::platform::CameraLock &held) {
+  const std::optional<std::string> key = depz::platform::camera_lock_key(d.usb_port, d.serial);
+  if (!key) return std::nullopt;
+  try {
+    held = depz::platform::CameraLock::try_shared(*key, depz::platform::camera_lock_dir());
+  } catch (const std::exception &e) {
+    depz::detail::log(ctx, DEPZ_LOG_WARNING, depz::detail::loggers::camera_info,
+                      "camera " + (d.serial.empty() ? d.os_id : d.serial) + ": its write lock cannot be used (" +
+                          e.what() + "); read without it");
+    return std::nullopt;
+  }
+  if (held.held()) return std::nullopt;
+  const json details = {{"serial", d.serial}, {"port", d.usb_port.value_or("")}, {"reason", "being_written"}};
+  return Refusal{DEPZ_E_CAMERA_BUSY,
+                 "camera " + (d.serial.empty() ? d.name : d.serial) +
+                     " is being written by another program (firmware, name or calibration); look again when it "
+                     "is done",
+                 details.dump(), d.serial};
+}
+
 std::optional<Refusal> resolve(depz_context *ctx, const Device &d, bool web, Ref<depz_camera> &out) {
+  depz::platform::CameraLock held;
+  if (auto busy = read_hold(ctx, d, held)) return busy;
   auto *c = new depz_camera();
   Ref<depz_camera> camera = Ref<depz_camera>::adopt(c);
   c->ctx = Ref<depz_context>::share(ctx);
@@ -68,6 +122,7 @@ std::optional<Refusal> resolve(depz_context *ctx, const Device &d, bool web, Ref
   c->name = d.name;
   c->os_id = d.os_id;
   c->label = d.label;
+  c->usb_port = d.usb_port;
   c->usb_serial = d.usb_serial;
   c->vid = d.vid;
   c->pid = d.pid;
@@ -115,6 +170,11 @@ std::optional<Refusal> resolve(depz_context *ctx, const Device &d, bool web, Ref
 }
 
 depz_status raise(const Refusal &r) { return fail(r.code, r.message.c_str(), r.details); }
+
+bool is_being_written(const std::string &details) {
+  const json j = json::parse(details, nullptr, false);
+  return j.is_object() && j.contains("reason") && j["reason"] == "being_written";
+}
 
 // resolve, looked at again while the refusal is one the camera may get over as it
 // settles (a flash read the system refused for a moment; the reference's scan_cameras).
@@ -170,7 +230,7 @@ DEPZ_API depz_status depz_scan_cameras_with_options(depz_context *ctx, const dep
     bool web = true;
     if (depz_status bad = read_options(options, web)) return bad;
     auto list = Ref<depz_camera_list>::adopt(new depz_camera_list());
-    for (const Device &d : list_cameras()) {
+    for (const Device &d : list_cameras(ctx)) {
       depz_camera_list::Entry e;
       e.status.struct_size = sizeof e.status;
       Ref<depz_camera> camera;
@@ -183,6 +243,10 @@ DEPZ_API depz_status depz_scan_cameras_with_options(depz_context *ctx, const dep
           e.serial = r->serial;
           e.name = model;
           e.status.state = DEPZ_CAMERA_NEEDS_UPDATE;
+        } else if (r->code == DEPZ_E_CAMERA_BUSY && is_being_written(r->details)) {
+          e.serial = r->serial;
+          e.name = d.name;
+          e.status.state = DEPZ_CAMERA_BUSY;  // another program writes it: not broken, no update
         } else {
           const json details = json::parse(r->details, nullptr, false);
           std::string serial = d.serial;
@@ -235,7 +299,7 @@ DEPZ_API depz_status depz_find_camera_with_options(depz_context *ctx, const char
           depz::sources::platform_find_retry(),
           [&] {
             Found r;
-            for (const Device &d : list_cameras()) {
+            for (const Device &d : list_cameras(ctx)) {
               if (!same_serial(d.serial, want)) continue;
               r.refused = resolve(ctx, d, web, r.camera);
               return r;
@@ -251,7 +315,7 @@ DEPZ_API depz_status depz_find_camera_with_options(depz_context *ctx, const char
       *out = f.camera.give();
       return DEPZ_OK;
     }
-    const std::vector<Device> devices = list_cameras();
+    const std::vector<Device> devices = list_cameras(ctx);
     std::vector<Refusal> failed;
     for (const Device &d : devices) {
       Ref<depz_camera> camera;
@@ -276,6 +340,7 @@ DEPZ_API depz_status depz_list_cameras(depz_context *ctx, depz_attached_list **o
     if (ctx == nullptr) return depz::detail::null_argument("ctx");
     auto list = Ref<depz_attached_list>::adopt(new depz_attached_list());
     for (depz::platform::ListedCamera &c : depz::platform::list_attached()) {
+      warn_if_stand_in(ctx, c.os_id, c.serial);
       list->entries.push_back(c);
     }
     *out = list.give();

@@ -12,7 +12,9 @@ typedef int32_t depz_camera_state;
 enum {
   DEPZ_CAMERA_USABLE = 0,        /* the SDK opens it */
   DEPZ_CAMERA_NEEDS_UPDATE = 1,  /* old firmware (legacy_camera): usable after an update */
-  DEPZ_CAMERA_UNUSABLE = 2       /* no update helps; code says why */
+  DEPZ_CAMERA_UNUSABLE = 2,      /* no update helps; code says why */
+  DEPZ_CAMERA_BUSY = 3           /* another program writes it now (its write lock is held; code
+                                  * camera_busy): nothing of it was read; look again later */
 };
 
 /* A camera's serial and name fields (here, in depz_attached_camera_t,

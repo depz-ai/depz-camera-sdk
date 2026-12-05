@@ -47,6 +47,7 @@ ENGINE_CACHE_DIRS = {"openvino": "openvino", "onnx": "onnx-opt", "tensorrt": "te
 
 _PLAN_SUFFIX = ".engine"
 _DESCRIPTION_SUFFIX = ".json"      # <plan>.engine.json
+_TIMING_PREFIX, _TIMING_SUFFIX = "timing-", ".cache"   # the TensorRT timing caches (tensorrt_engine.timing_cache_name)
 _DATA_SUFFIX = ".data"             # <entry>.onnx.data: an optimized graph's external weights
 
 
@@ -227,7 +228,8 @@ def prune_engine_caches(*, max_age_days: float = 14.0,
       entry (half-written leftovers) go too; an entry's external weights
       (``<entry>.onnx.data``) live and die with it.
     - TensorRT: half-written leftovers go at once; a plan's description
-      lives and dies with its plan.
+      lives and dies with its plan; a timing cache (``timing-*.cache``, one per
+      TensorRT version and GPU, rewritten by every build) is an entry like a plan.
     - Entries unused for ``max_age_days`` are deleted (a cache hit bumps a
       file's mtime). OpenVINO's blobs (opaque names) use
       ``openvino_max_age_days``.
@@ -318,7 +320,8 @@ def prune_engine_caches(*, max_age_days: float = 14.0,
                     _drop(f)
                 continue
             mtime = _mtime(f)
-            if f.suffix != _PLAN_SUFFIX or now - mtime > max_age_days * 86400:
+            timing = f.name.startswith(_TIMING_PREFIX) and f.suffix == _TIMING_SUFFIX
+            if (f.suffix != _PLAN_SUFFIX and not timing) or now - mtime > max_age_days * 86400:
                 _drop(f)
                 desc = f.with_name(f.name + _DESCRIPTION_SUFFIX)
                 if desc.is_file():

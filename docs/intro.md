@@ -18,8 +18,8 @@ Install `depz-camera-sdk`: it installs the three at one version.
   macOS on Apple Silicon and the NVIDIA Jetson are a preview, not fully verified in 0.3.0;
   Windows ARM64 is not shipped in 0.3.0 (planned).
   On ARM64 boards: Rockchip (RK3588, RK3576, RK3568, RK3566, RK3562, …, NPU through RKNN2);
-  NVIDIA Jetson: preview, not fully verified in 0.3.0 (the CPU; the TensorRT path through
-  JetPack is not verified yet).
+  NVIDIA Jetson: preview, not fully verified in 0.3.0 (TensorRT FP16 through JetPack's system
+  TensorRT, measured on a Jetson AGX Orin with JetPack 6; the CPU without it).
 - **Neural & classical stereo** — Lite Any Stereo,
   C-Fast-FoundationStereo, LightStereo and CREStereo ONNX nets, OpenCV SGBM /
   StereoBM block matchers, plus monocular depth (Depth Anything V2,
@@ -46,9 +46,10 @@ pip install "depz-camera-sdk[cpu,rknn]"   # Rockchip boards — adds the NPU (RK
 Windows ARM64: not shipped in 0.3.0 (no wheels or installer; planned).
 
 NVIDIA Jetson: preview, not fully verified in 0.3.0. `"depz-camera-sdk[cpu]"`
-runs there on the CPU; for the SDK's TensorRT path (not verified yet) the
-environment is made with `python3 -m venv --system-site-packages .venv`, as
-TensorRT is part of JetPack. Both board families have their own section in
+runs `tensorrt-fp16` there through JetPack's system TensorRT (`libnvinfer.so.10`;
+no Python package and no `--system-site-packages` needed), with `onnx-cpu`
+beside it; the board's default model on TensorRT is Lite Any Stereo S at
+1280x736 (on the CPU the catalog's default). Both board families have their own section in
 the guide.
 
 A bare `pip install depz-camera-sdk` is "pure" — no inference engines

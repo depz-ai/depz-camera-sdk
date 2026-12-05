@@ -16,6 +16,9 @@
         <member name="F:Depz.Camera.Sdk.CameraState.Unusable">
             <summary>No update helps; the code says why.</summary>
         </member>
+        <member name="F:Depz.Camera.Sdk.CameraState.Busy">
+            <summary>Another program writes it now (its write lock is held): nothing of it was read; look again later.</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.CameraStatus">
             <summary>One attached camera and what it can be used for (Python: CameraStatus).</summary>
         </member>
@@ -84,7 +87,7 @@
             <summary>Two eyes.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.Calibration.BaselineM">
-            <summary>The baseline, metres; NaN for a mono calibration.</summary>
+            <summary>The baseline, metres; 0 for a mono calibration.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.Calibration.LensModel">
             <summary>"opencv5", "opencv8", "kb4", "eucm", "splined".</summary>
@@ -94,6 +97,19 @@
         </member>
         <member name="P:Depz.Camera.Sdk.Calibration.ImageHeight">
             <summary>The eye height the calibration is for.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Calibration.FocalNativePx">
+            <summary>The rectified focal length at the image size, px (a latitude-longitude model:
+            pixels per radian). Python: focal_native_px.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Calibration.FromJson(System.String)">
+            <summary>A calibration read from the SDK calibration JSON (contracts/calibration/sdk_json.md):
+            one camera (mono) or two (stereo). Text that is not such a calibration:
+            DepzException(calibration_malformed). Python: Calibration.from_json.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Calibration.Rescaled(System.Int32,System.Int32)">
+            <summary>A new calibration for eyes of width x height, the same aspect ratio as the image
+            size (another size or ratio: DepzException(invalid_argument)). Python: Calibration.rescaled.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.Calibration.ToJson">
             <summary>The SDK calibration JSON (contracts/calibration/sdk_json.md).</summary>
@@ -795,6 +811,17 @@
         <member name="M:Depz.Camera.Sdk.ModelSupport.#ctor(System.Boolean,System.String,System.String,System.Boolean,System.String)">
             <summary>Whether an engine may run a model at a size (Python: ModelSupport).</summary>
         </member>
+        <member name="P:Depz.Camera.Sdk.ModelSupport.RegionKind">
+            <summary>"any": a region of the variant's frame runs at its own size; "listed": only at
+            one of RegionSizes (Python: region_kind).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ModelSupport.RegionSizes">
+            <summary>The sizes a region may use, (height, width), smallest first (Python: region_sizes).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ModelSupport.MinInput">
+            <summary>The smallest input the engine computes the model correctly at, (height, width);
+            null: no floor (Python: min_input).</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.InferenceInfo">
             <summary>What an inference runs. MaxDisparityPx: the model's disparity ceiling in input
             pixels (the catalog's, else the own model's; null: none or not known), which the depth
@@ -861,6 +888,26 @@
         </member>
         <member name="M:Depz.Camera.Sdk.DepzInference.ModelSupport(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
             <summary>Whether an engine may run a model at a size; size null: the variant's own.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.InputSizeSupport(System.String,System.String)">
+            <summary>Which input sizes BuildInference's inputSize takes for a model on an engine (null:
+            the default rule's): "any" (a multiple of the engine's step; Sizes the catalog's) or
+            "listed" (only Sizes), each (height, width). An unknown model: DepzException(not_found).
+            Python: input_size_support.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.ModelFiles(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
+            <summary>The files DownloadModel fetches (and BuildInference runs) for the same arguments,
+            without fetching anything: absolute paths under the cache root, the entry point first
+            (none for a classical matcher). The request is checked as DownloadModel checks it.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.DefaultModel(System.String)">
+            <summary>The model to run on an engine when nobody chooses one, on this host: (family,
+            variant), or null (none for this engine here; engine null: none). A recommendation: the
+            SDK never applies it. Python: default_model.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.ParseEngineSlug(System.String)">
+            <summary>An engine slug's two parts ("openvino-GPU.0": "openvino", "GPU.0"; a bare kind: its
+            tail ""). A malformed slug: DepzException(invalid_argument). Python: parse_engine_slug.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.DepzInference.IsModelCached(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
             <summary>Whether the files a build would use are in the cache (engine null: the default
@@ -1581,6 +1628,10 @@
         <member name="M:Depz.Camera.Sdk.DepzSdk.HostClockNs">
             <summary>The host clock frame times are on, ns.</summary>
         </member>
+        <member name="P:Depz.Camera.Sdk.DepzSdk.Board">
+            <summary>The single-board computer this is ("rpi4", "rk3588", "jetson", ... as
+            contracts/boards.json names it); "" on any other computer. Python: system_info().board.</summary>
+        </member>
         <member name="M:Depz.Camera.Sdk.DepzSdk.Configure(Depz.Camera.Sdk.Settings)">
             <summary>Puts the settings in force for what is made from now on.</summary>
         </member>
@@ -1661,13 +1712,36 @@
             <summary>Realtime or every frame.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.MkvSource.Loop">
-            <summary>Starts again at the end.</summary>
+            <summary>Starts again at the end; settable while it plays (Python: loop).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.MkvSource.PacePlayback">
             <summary>Never faster than recorded.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.MkvSource.IsLive">
             <inheritdoc/>
+        </member>
+        <member name="M:Depz.Camera.Sdk.MkvSource.Pause">
+            <summary>Holds the replay at its position: Grab gives nothing until Resume or a step
+            (Python: pause).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.MkvSource.Resume">
+            <summary>Plays on from the position (Python: resume).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.MkvSource.StepOneForward">
+            <summary>One frame forward, paused (Python: step_one_forward). A step or a seek clears
+            <see cref="P:Depz.Camera.Sdk.FrameSource.AtEof"/>, as the native replay's at_eof.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.MkvSource.StepOneBackward">
+            <summary>One frame back, paused (Python: step_one_backward).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.MkvSource.SeekRelativeUs(System.Int64)">
+            <summary>Moves to the frame at ptsUs from the recording's start (Python: seek_relative_us).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.MkvSource.FrameCount">
+            <summary>The frames of the file's frame index (0 before Open). Python: frame_count.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.MkvSource.IsPaused">
+            <summary>Paused, also when its end paused it. Python: is_paused.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.MkvSource.EmbeddedCameraInfo">
             <summary>The recording's camera record (camera.json); null without one.</summary>

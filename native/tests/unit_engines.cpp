@@ -920,6 +920,40 @@ TEST_CASE("a system runtime: only its system paths, its own minimum, its preload
   }
 }
 
+// One system runtime line per row (a Jetson: JetPack 6's TensorRT 10.3 on CUDA 12, JetPack 7's
+// 10.16 on CUDA 13): the row's runtime_below refuses the newer line's, which another pack's row takes.
+TEST_CASE("a system row's own runtime_below: the system's runtime of another line is refused, with the row's bound") {
+  TempDir sys;
+  const fs::path lib = sys.path / "librknnrt.so";
+  json mj = json::parse(system_manifest_json(lib.string()));
+  mj["components"]["rknnrt"]["platforms"][host_platform()]["runtime_below"] = "2.5.0";
+  mj["components"]["rknnrt"]["platforms"][host_platform()]["preload"] = {"librknnrt.so"};
+  const Manifest m = Manifest::parse(mj.dump());
+  const Component *c = m.component("rknnrt");
+  const ComponentFile *row = c->for_platform(host_platform());
+  REQUIRE(row != nullptr);
+  CHECK(c->below_for(row) == "2.5.0");
+  CHECK(c->below_for(nullptr) == c->below);
+  fs::copy_file(rknnrt_lib("2.5.0"), lib);  // the next line's: at the row's bound, refused
+  {
+    Loader l(loader_config(m, {plugins("rknn")}));
+    const auto loc = l.find_component(*c);
+    CHECK(loc.dir.empty());
+    CHECK(loc.refused_version == "2.5.0");
+    const EngineState s = l.describe("rknn-npu");
+    CHECK_FALSE(s.installed);
+    CHECK(s.reason.find("2.5.0 is not a version this SDK accepts (from 2.4.0, below 2.5.0)") != std::string::npos);
+    CHECK(s.details.at("accepted") == json({{"min", "2.4.0"}, {"below", "2.5.0"}}));
+  }
+  fs::remove(lib);
+  fs::copy_file(rknnrt_lib("2.4.0"), lib);  // the row's own line: taken
+  {
+    Loader l(loader_config(m, {plugins("rknn")}));
+    CHECK(l.find_component(*c).version == "2.4.0");
+    CHECK(l.describe("rknn-npu").installed);
+  }
+}
+
 TEST_CASE("a pack without a runtime for this platform says so, not 'not installed'") {
   const Manifest m = Manifest::parse(rknn_manifest_json("2.5.0", "", "linux-elsewhere"));
   Loader l(loader_config(m, {plugins("rknn")}));
@@ -1239,7 +1273,9 @@ TEST_CASE("a pip folder's build is the wheel whose RECORD has its core library: 
     CHECK(l.find_component(*m.component("ort-a")).dir == capi.string());
     const EngineState cuda = l.describe("onnx-cuda");
     CHECK(cuda.installed);
-    CHECK(cuda.reason == "ONNX Runtime is installed but does not offer onnx-cuda on this host");
+    // the CPU wheel replaced the GPU wheel's core library: the reason names both
+    CHECK(cuda.reason ==
+          "ONNX Runtime is installed but does not offer onnx-cuda on this host (installed by onnxruntime over onnxruntime-gpu)");
     CHECK(l.describe("onnx-cpu").reason.empty());
   }
   // The GPU wheel installed over the CPU one: its RECORD has the file's hash - the CUDA build.
@@ -1277,6 +1313,87 @@ TEST_CASE("a pip folder's build is the wheel whose RECORD has its core library: 
     l.add_search_path(capi.string());
     CHECK(l.find_component(*m.component("ort-b")).dir == capi.string());
   }
+}
+
+// A file's SHA-256 as RECORD writes it: urlsafe base64 without padding.
+std::string record_hash_of(const fs::path &file) {
+  static const char k[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const std::string hex = sha256_file(file.string());
+  std::vector<int> v;
+  for (size_t i = 0; i < hex.size(); i += 2) v.push_back(std::stoi(hex.substr(i, 2), nullptr, 16));
+  std::string out;
+  for (size_t i = 0; i < v.size(); i += 3) {
+    const int n = (v[i] << 16) | (i + 1 < v.size() ? v[i + 1] << 8 : 0) | (i + 2 < v.size() ? v[i + 2] : 0);
+    out += k[(n >> 18) & 63];
+    out += k[(n >> 12) & 63];
+    if (i + 1 < v.size()) out += k[(n >> 6) & 63];
+    if (i + 2 < v.size()) out += k[n & 63];
+  }
+  return out;
+}
+
+TEST_CASE("onnx-cuda's reason names the build that replaced the CUDA build's files in a pip folder") {
+  // pip of [cuda12-bundled,dml] at once (the Windows walk): onnxruntime-directml installed over
+  // onnxruntime-gpu. The folder is the DirectML build; onnx-cuda says which wheel owns the core
+  // library and whose files it replaced (the reference's registry.ort_distributions).
+  TempDir w, site;
+  const Wheel wa = make_wheel(w.path, "1.2.3");
+  json j = json::parse(manifest_json({{"cpu", "ort-a", "1.2.3", 0, {"onnx-cpu"}, &wa},
+                                      {"dml", "ort-c", "1.2.3", 1, {"onnx-cpu", "onnx-dml"}, &wa},
+                                      {"gpu", "ort-b", "1.2.3", 2, {"onnx-cpu", "onnx-cuda"}, &wa}}));
+  const std::string plat = host_platform();
+  j["components"]["ort-a"]["platforms"][plat]["url"] = "https://example.invalid/onnxruntime-1.2.3-cp312-none-any.whl";
+  j["components"]["ort-b"]["platforms"][plat]["url"] = "https://example.invalid/onnxruntime_gpu-1.2.3-cp312-none-any.whl";
+  j["components"]["ort-c"]["platforms"][plat]["url"] = "https://example.invalid/onnxruntime_directml-1.2.3-cp312-none-any.whl";
+  const Manifest m = Manifest::parse(j.dump());
+  const fs::path capi = site.path / "onnxruntime" / "capi";
+  fs::create_directories(capi);
+  const fs::path core = capi / "libonnxruntime.so.1.2.3";
+  fs::copy_file(runtime_lib("1.2.3"), core);
+  const std::string good = record_hash_of(core);
+  auto record = [&](const std::string &dist, const std::string &hash) {
+    fs::create_directories(site.path / (dist + "-1.2.3.dist-info"));
+    write_file((site.path / (dist + "-1.2.3.dist-info") / "RECORD").string(),
+               "onnxruntime/__init__.py,sha256=abc,10\nonnxruntime/capi/libonnxruntime.so.1.2.3,sha256=" + hash + ",123\n");
+  };
+  record("onnxruntime_gpu", "notthehashofthefileherenow");
+  record("onnxruntime_directml", good);
+  fs::create_directories(site.path / "onnxruntime_extensions-1.2.3.dist-info");  // lists no core library
+  write_file((site.path / "onnxruntime_extensions-1.2.3.dist-info" / "RECORD").string(), "onnxruntime_extensions/x.py,sha256=a,1\n");
+  std::vector<std::string> replaced;
+  CHECK(pip_distribution_of(core.string(), nullptr, "onnxruntime", &replaced) == "onnxruntime_directml");
+  CHECK(replaced == std::vector<std::string>{"onnxruntime_gpu"});
+  CHECK(ort_replaced_note(core.string()) == " (installed by onnxruntime-directml over onnxruntime-gpu)");
+  {
+    Loader l(loader_config(m, {plugins("good")}));
+    l.add_search_path(capi.string());
+    CHECK(l.find_component(*m.component("ort-c")).dir == capi.string());
+    CHECK(l.find_component(*m.component("ort-b")).dir.empty());
+    const EngineState cuda = l.describe("onnx-cuda");
+    CHECK(cuda.installed);
+    CHECK(cuda.reason ==
+          "ONNX Runtime is installed but does not offer onnx-cuda on this host (installed by onnxruntime-directml over onnxruntime-gpu)");
+    CHECK(l.describe("onnx-dml").reason.empty());
+  }
+  // The CPU wheel over both: it owns the file, both others are named, sorted.
+  record("onnxruntime_directml", "notthehashofthefileherenow");
+  record("onnxruntime", good);
+  CHECK(ort_replaced_note(core.string()) == " (installed by onnxruntime over onnxruntime-directml, onnxruntime-gpu)");
+  // One build alone: nothing was replaced, the reason as before.
+  fs::remove_all(site.path / "onnxruntime_gpu-1.2.3.dist-info");
+  fs::remove_all(site.path / "onnxruntime_directml-1.2.3.dist-info");
+  CHECK(pip_distribution_of(core.string(), nullptr, "onnxruntime", &replaced) == "onnxruntime");
+  CHECK(replaced.empty());
+  CHECK(ort_replaced_note(core.string()).empty());
+  {
+    Loader l(loader_config(m, {plugins("good")}));
+    l.add_search_path(capi.string());
+    CHECK(l.describe("onnx-cuda").reason == "ONNX Runtime is installed but does not offer onnx-cuda on this host");
+  }
+  // No RECORD owns the file (a changed file): no owner, no note.
+  record("onnxruntime", "notthehashofthefileherenow");
+  CHECK(ort_replaced_note(core.string()).empty());
+  CHECK(ort_replaced_note("").empty());
 }
 
 TEST_CASE("a pip folder's ONNX Runtime of another version: taken within the range, by its own version; outside it, named") {
@@ -1392,6 +1509,7 @@ TEST_CASE("an engine left out on purpose (native_unpacked): described, unavailab
   const Wheel wa = make_wheel(w.path, "1.2.3");
   json j = json::parse(manifest_json({{"cpu", "ort-a", "1.2.3", 0, {"onnx-cpu"}, &wa}}));
   j["order"] = {"onnx-tensorrt", "onnx-cpu"};
+  j["order_arm"] = j["order"];  // the order an ARM host lists (Loader::engines): this test ran only on x86 before
   j["native_unpacked"] = {{"onnx-tensorrt", "left out: tensorrt"}, {"onnx-azure", "left out: azure"}};
   const Manifest m = Manifest::parse(j.dump());
   CHECK(*m.unpacked_reason("onnx-azure") == "left out: azure");
@@ -1942,6 +2060,27 @@ TEST_CASE("two packs serve onnx-cuda: the installed one carrying the most compon
     l.add_search_path(dir.str());
     CHECK(l.describe("onnx-cuda").pack == "gpu-bundled");
   }
+}
+
+TEST_CASE("packs of one engine, none installed: the reason is a pack with a runtime for this platform, before one without") {
+  // tensorrt11 (JetPack 7.2.2's system TensorRT only) sorts first by name; on another host its
+  // "no runtime for this platform" must not be the reason tensorrt-fp16 gives.
+  TempDir w, dir;
+  const Wheel wa = make_wheel(w.path, "1.2.3");
+  json j = json::parse(manifest_json({{"zz-here", "ort-here", "1.2.3", 0, {"onnx-cpu"}, &wa}}));
+  j["packs"]["aa-elsewhere"] = {{"plugin", "onnx"}, {"engines", {"onnx-cpu"}}, {"components", {"ort-elsewhere"}}};
+  json other = j["components"]["ort-here"];
+  other["ort_flavour"] = "aa-elsewhere";
+  json row = other["platforms"][host_platform()];
+  other["platforms"] = {{host_platform() == "linux-aarch64" ? "windows-amd64" : "linux-aarch64", row}};
+  j["components"]["ort-elsewhere"] = other;
+  const Manifest m = Manifest::parse(j.dump());
+  Loader l(loader_config(m, {plugins("good")}));
+  l.add_search_path(dir.str());
+  const EngineState s = l.describe("onnx-cpu");
+  CHECK_FALSE(s.installed);
+  CHECK(s.reason == "engine pack not installed: depz engines install zz-here");
+  CHECK(s.details.at("packs") == json({"zz-here", "aa-elsewhere"}));
 }
 
 TEST_CASE("a platform row's own version: its directory, its record and the listing; the loader takes it as pinned") {

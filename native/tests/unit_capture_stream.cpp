@@ -26,6 +26,8 @@
 #include <utility>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include "common/abi.hpp"
 #include "platform/camera_controls.hpp"
 #include "platform/capture_stream.hpp"
@@ -792,5 +794,36 @@ TEST_CASE("a stream that stops after its open returned: an error") {
     cap->close();
     CHECK(log.count(DEPZ_LOG_ERROR, "camera pump thread crashed") == 1);
     CHECK(log.count(DEPZ_LOG_WARNING, "stopped while it opened") == 0);
+  }
+}
+
+// CameraSource._open_container (camera_source.py): a refusal of the stream's open names the
+// camera - "camera <serial>: " before the system's words - and its details carry the serial
+// (the reference's test_a_camera_that_does_not_open_is_busy_not_internal); the code is the
+// system's, so the retries of a camera that is not found still see camera_not_found.
+TEST_CASE("a refused stream open names the camera by its serial, as the reference's") {
+  Script s;
+  depz::sources::CaptureOptions o = stand_in_options(s, "MJPG", "linux_monotonic", false);
+  o.open_stream = [](const depz::platform::StreamRequest &r) -> std::unique_ptr<depz::platform::CaptureStream> {
+    throw depz::platform::errno_open_refusal(r, 16, 1, "[Errno 16] Device or resource busy");
+  };
+  try {
+    (void)depz::sources::open_capture([&] { return o; }, depz::sources::OpenRetry{});
+    FAIL("opened");
+  } catch (const DepzError &e) {
+    CHECK(e.code() == DEPZ_E_CAMERA_BUSY);
+    CHECK(std::string(e.what()) ==
+          "camera RRX6L1PSJ4: the camera '0:none' did not open after 1 attempt(s) ([Errno 16] Device or resource busy)");
+    CHECK(nlohmann::json::parse(e.details()) ==
+          nlohmann::json{{"os_id", "0:none"}, {"errno", 16}, {"attempts", 1}, {"serial", "RRX6L1PSJ4"}});
+  }
+  o.serial.clear();  // no serial: the os_id names it (the reference's `serial or self._os_id`)
+  try {
+    (void)depz::sources::open_capture([&] { return o; }, depz::sources::OpenRetry{});
+    FAIL("opened");
+  } catch (const DepzError &e) {
+    CHECK(std::string(e.what()).rfind("camera 0:none: ", 0) == 0);
+    CHECK(nlohmann::json::parse(e.details()) ==
+          nlohmann::json{{"os_id", "0:none"}, {"errno", 16}, {"attempts", 1}, {"serial", ""}});
   }
 }

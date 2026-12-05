@@ -27,18 +27,16 @@ on it, or when the engines are described.
 """
 
 # The package's version (scripts/set_version.py writes it with the pyprojects').
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 from ._settings import InferenceSettings, configure_inference, current_inference_settings
 from .base import InferenceBase
-from .factory import (build_inference, download_model, input_size_support, is_model_cached,
-                      stderr_progress)
+from .factory import build_inference, download_model, input_size_support, is_model_cached
 from .model_file import ModelFile
-from .variant import InferenceVariant, onnx_variant
+from .variant import InferenceVariant
 from .registry import (
     ModelInfo,
     ModelVariantInfo,
-    cache_root,
     get_inference,
     list_models,
     register_inference,
@@ -63,11 +61,11 @@ __all__ = [
     # Settings (the engines' DEPZ_* variables, read once, at import)
     "InferenceSettings", "configure_inference", "current_inference_settings",
     # Building a model; its files
-    "build_inference", "download_model", "is_model_cached", "stderr_progress",
+    "build_inference", "download_model", "is_model_cached",
     "input_size_support",
     # The catalog and the registry (the extension surface: a program's own models)
     "list_models", "ModelInfo", "ModelVariantInfo", "get_inference", "register_inference",
-    "cache_root", "InferenceVariant", "ModelFile", "onnx_variant",
+    "InferenceVariant", "ModelFile",
     # The model base class (the depth models' bases are depz_camera_sdk_depth's)
     "InferenceBase",
     # Inference engines: facts, no choice (InferenceEngine and make_engine are in

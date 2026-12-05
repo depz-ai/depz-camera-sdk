@@ -38,6 +38,7 @@
 #include <string>
 #include <vector>
 
+#include "platform/camera_lock.hpp"
 #include "parity.hpp"
 
 #ifndef DEPZ_PARITY_CLOSED
@@ -71,6 +72,7 @@ struct Family {
 Result run_errors(const fs::path &contracts);
 Result run_settings(const fs::path &contracts);
 Result run_camera_resolve(const fs::path &contracts);
+Result run_camera_lock_keys(const fs::path &contracts);
 
 const std::vector<Family> &families() {
   static const std::vector<Family> all = {
@@ -117,6 +119,7 @@ const std::vector<Family> &families() {
       // cases closed: the calibration read (the open refusals around it: cameras/resolve.hpp);
       // open_failures open: a stream's refused open (open_failures.cpp)
       {"camera-resolve", "vectors", "N7b", {{"cameras/resolve.json", {"cases", "open_failures"}}}, run_camera_resolve},
+      {"camera-lock-keys", "vectors", "L-1", {{"sdk/camera_lock_keys.json", {"keys"}}}, run_camera_lock_keys},
       {"settings", "vectors", "N1", {{"settings.json", {"from_env", "inference_from_env"}}}, run_settings},
       // the context's cache root (depz_context_cache_dir; N8a)
       {"cache-dir", "vectors", "N8a", {{"sdk/cache_dir_vectors.json", {"cases"}}}, depz::parity::run_cache_dir},
@@ -200,6 +203,21 @@ const std::vector<Family> &families() {
       // bad inputs to the public API and the DepzError code each gives: the language bindings
       // run the table (calls of their own API), not the C harness
       {"error-cases", "vectors", "N7", {{"sdk/error_cases.json", {"cases"}}}, {}},
+      // the conformance suite (contracts/sdk/conformance/README.md): public-API scenarios that the
+      // reference and every binding run through their own runner (tools/conformance/check_coverage.py
+      // gates their coverage), not the C harness; its manifest and coverage exceptions with it
+      {"conformance",
+       "vectors",
+       "N7",
+       {{"sdk/conformance/MANIFEST.json", {}},
+        {"sdk/conformance/COVERAGE_EXCEPTIONS.json", {}},
+        {"sdk/conformance/calibration.json", {"scenarios"}},
+        {"sdk/conformance/errors.json", {"scenarios"}},
+        {"sdk/conformance/golden.json", {"scenarios"}},
+        {"sdk/conformance/model_support.json", {"scenarios"}},
+        {"sdk/conformance/pipeline_config.json", {"scenarios"}},
+        {"sdk/conformance/recording.json", {"scenarios"}}},
+       {}},
       {"pipeline-description",
        "vectors",
        "N3",
@@ -337,8 +355,8 @@ const std::vector<Family> &families() {
        {{"golden/manifest.json", {"cases"}}, {"golden/*.npz", {}}, {"golden/*.mkv", {}}},
        {}},
       // Pipeline.info() of the reference (model, variant, engine, input size, before and after
-      // start): the client Python binding's test_pipeline_info checks it through depz_pipeline_info;
-      // the native runner is pending (N5) and blocks the final 0.3.0 (pending_why)
+      // start): the client Python binding's test_pipeline_info and the C# PipelineInfoTests check
+      // it through depz_pipeline_info (pending_why)
       {"pipeline-info", "vectors", "N5", {{"sdk/pipeline_info_vectors.json", {"cases"}}}, {}},
       {"data",
        "data",
@@ -611,10 +629,41 @@ Result run_camera_resolve(const fs::path &contracts) {
   return r;
 }
 
-// The vectors families with no runner yet that are known gaps of the release, and why: their
-// status names it ("not implemented: skipped (<why>)").
+// camera-lock-keys: the key of a camera's write lock (platform/camera_lock.hpp; the
+// reference's depzcal._camlock.port_key) for every port / serial of the vectors.
+Result run_camera_lock_keys(const fs::path &contracts) {
+  const json doc = depz::parity::load(contracts / "sdk" / "camera_lock_keys.json");
+  Result r;
+  for (const json &c : doc.at("keys")) {
+    std::optional<std::string> port;
+    if (c.at("port").is_string()) port = c.at("port").get<std::string>();
+    const std::string serial = c.contains("serial") ? c.at("serial").get<std::string>() : "";
+    const std::optional<std::string> got = depz::platform::camera_lock_key(port, serial);
+    if (got && *got == c.at("key").get<std::string>()) {
+      r.passed++;
+    } else {
+      r.failed++;
+      r.failures.push_back(c.at("os").get<std::string>() + " " + c.at("note").get<std::string>() + ": " +
+                           got.value_or("(none)") + " != " + c.at("key").get<std::string>());
+    }
+  }
+  return r;
+}
+
+// The vectors families with no runner in this harness, and where their vectors ARE checked
+// against this library: their status names it ("not implemented: skipped (<why>)"). A family
+// without an entry here is a real gap.
 std::string pending_why(const std::string &name) {
-  if (name == "pipeline-info") return "native runner pending (N5), final blocker";
+  if (name == "pipeline-info")
+    return "checked through depz_pipeline_info by the client's test_pipeline_info.py and the C# PipelineInfoTests";
+  if (name == "conformance") return "run by the reference's and the bindings' runners, not the C harness";
+  if (name == "error-cases")
+    return "checked through the client binding by test_client_surface.py (tools/sdk_error_cases.py) and the "
+           "conformance suite's errors.json";
+  if (name == "pipeline-description")
+    return "the description is the client's vendored reference Python (pipeline/description.py): "
+           "test_pipeline_description.py runs on the client";
+  if (name == "runtime-version") return "checked by unit_engines.cpp (the engine loader's runtime_version form)";
   return "";
 }
 

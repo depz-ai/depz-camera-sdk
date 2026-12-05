@@ -150,6 +150,18 @@ def _engine_runs_artifacts(engine_slug: "Optional[str]") -> bool:
     return bool(engine_slug) and engine_files(engine_slug) == "artifacts"
 
 
+def _engine_runs_fp16_file(engine_slug: "Optional[str]") -> bool:
+    """``tensorrt-fp16`` on a TensorRT that takes the precision from the
+    model file (TensorRT 11: :func:`.engines.tensorrt_engine.precision_from_file`):
+    it runs the family's FP16 file DEPZ built (``artifacts.json``, engine
+    ``tensorrt``), pinned to the size when it builds the plan - never the
+    catalog's FP32 file."""
+    if engine_slug != "tensorrt-fp16":
+        return False
+    from .engines.tensorrt_engine import runtime_precision_from_file
+    return runtime_precision_from_file()
+
+
 def _engine_prebuilt(engine_slug: "Optional[str]") -> bool:
     """The engine runs only files DEPZ built ahead for this device
     (size policy ``prebuilt-list``: the Rockchip NPU)."""
@@ -375,7 +387,7 @@ def is_model_cached(inference_slug: str, variant_slug: str, *,
             return variant.is_cached
     else:
         engine = _resolve_engine(cls, variant.slug, engine)
-    if _engine_runs_artifacts(engine):
+    if _engine_runs_artifacts(engine) or _engine_runs_fp16_file(engine):
         from .model_base import artifact_dir, artifact_file, engine_artifact
         size = input_size or (tuple(variant.input_size) if variant.input_size else None)
         art = engine_artifact(cls.SLUG, engine, size) if size else None
@@ -490,6 +502,26 @@ def _plan(inference_slug: str, variant_slug: str, engine_slug: Optional[str],
                 + (f" at {size[1]}x{size[0]}" if size else ""),
                 {"model": cls.SLUG, "variant": variant.slug, "engine": engine_slug,
                  "platform": platform, "input_size": list(size) if size else None})
+        plan = _Plan(cls, variant, engine_slug, input_size, artifact=art)
+        plan.pin_shape = size
+        return plan
+
+    if _engine_runs_fp16_file(engine_slug):
+        # TensorRT 11's tensorrt-fp16: the family's FP16 file
+        # (contracts/models/artifacts.json, engine "tensorrt"), pinned to
+        # the size when the plan is built. A family without one runs on
+        # tensorrt-fp32 there (an automatic choice takes the next engine).
+        from .model_base import engine_artifact
+        size = input_size or (tuple(variant.input_size) if variant.input_size else None)
+        _refuse_unless_supported(cls, variant.slug, engine_slug, size)
+        art = engine_artifact(cls.SLUG, engine_slug, size) if size else None
+        if art is None:
+            raise DepzError(ErrorCode.MODEL_NOT_OFFERED,
+                            f"{cls.SLUG} has no FP16 file for TensorRT 11, which takes the precision "
+                            f"from the model file; try tensorrt-fp32",
+                            {"model": cls.SLUG, "variant": variant.slug, "engine": engine_slug,
+                             "input_size": list(size) if size else None,
+                             "suggestion": "tensorrt-fp32"})
         plan = _Plan(cls, variant, engine_slug, input_size, artifact=art)
         plan.pin_shape = size
         return plan
@@ -617,12 +649,11 @@ def build_inference(
     ``"download"`` bytes, ``"prepare"`` (the engine is created for the
     model) and ``"build"`` (TensorRT builds a plan: minutes, once); a true
     return cancels the call (``aborted``) —
-    :mod:`depz_camera_sdk.progress`. Silent without one;
-    :func:`stderr_progress` draws a console line.
+    :mod:`depz_camera_sdk.progress`. Silent without one.
 
     ``input_size`` — ``(H, W)`` of the model input when it should differ
     from the variant's own, e.g. the canvas of a region of interest
-    (``depz_camera_sdk_depth.roi_canvas_size``). A classical matcher takes any size. A
+    (``depz_camera_sdk_depth.plan_region``). A classical matcher takes any size. A
     network needs sides that are multiples of
     :data:`INPUT_SIZE_MULTIPLE`; it takes any such size when its family
     ships a file for free sizes

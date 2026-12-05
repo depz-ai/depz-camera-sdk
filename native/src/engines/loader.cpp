@@ -65,6 +65,21 @@ std::string ort_does_not_offer(const std::string &slug) {
   return "ONNX Runtime is installed but does not offer " + slug + " on this host";
 }
 
+std::string ort_replaced_note(const std::string &library) {
+  if (library.empty()) return "";
+  std::vector<std::string> replaced;
+  const std::string owner = pip_distribution_of(library, nullptr, "onnxruntime", &replaced);
+  if (owner.empty() || replaced.empty()) return "";
+  // the names as the reference gives them (PEP 503, '-'): onnxruntime_directml -> onnxruntime-directml
+  auto dashed = [](std::string n) {
+    std::replace(n.begin(), n.end(), '_', '-');
+    return n;
+  };
+  std::string note = " (installed by " + dashed(owner) + " over ";
+  for (size_t i = 0; i < replaced.size(); i++) note += (i ? ", " : "") + dashed(replaced[i]);
+  return note + ")";
+}
+
 std::string resolve_ort_flavour(const std::vector<OrtCandidate> &installed, const std::string &loaded,
                                 const std::string &slug, std::string *why) {
   auto serves = [&](const OrtCandidate &c) { return std::find(c.serves.begin(), c.serves.end(), slug) != c.serves.end(); };
@@ -213,7 +228,9 @@ std::string canonical_distribution_name(const std::string &name) {
   return out;
 }
 
-std::string pip_distribution_of(const std::string &library, std::string *version, const std::string &prefix) {
+std::string pip_distribution_of(const std::string &library, std::string *version, const std::string &prefix,
+                                std::vector<std::string> *replaced) {
+  if (replaced) replaced->clear();
   std::error_code ec;
   const fs::path lib = u8::path(library);
   const auto size = fs::file_size(lib, ec);
@@ -238,6 +255,8 @@ std::string pip_distribution_of(const std::string &library, std::string *version
     std::string rel = u8::str(fs::relative(lib, root, ec));
     if (ec || rel.empty()) continue;
     std::replace(rel.begin(), rel.end(), '\\', '/');  // RECORD's paths use '/'
+    std::string owner, owner_version;
+    std::vector<std::string> others;  // the RECORDs here that list the file with another hash
     for (const auto &d : fs::directory_iterator(root, ec)) {
       const std::string name = u8::str(d.path().filename());
       if (name.size() < 11 || name.compare(name.size() - 10, 10, ".dist-info") != 0) continue;
@@ -265,11 +284,24 @@ std::string pip_distribution_of(const std::string &library, std::string *version
         const size_t c2 = line.find(',', c1 + 1);
         if (line.substr(c1 + 1, c2 == std::string::npos ? std::string::npos : c2 - c1 - 1) == hash) {
           // "onnxruntime_gpu-1.26.0.dist-info" -> "onnxruntime_gpu", version "1.26.0"
-          if (version) *version = dash == std::string::npos ? "" : name.substr(dash + 1, name.size() - 10 - dash - 1);
-          return dist;
+          if (owner.empty()) {
+            owner = dist;
+            owner_version = dash == std::string::npos ? "" : name.substr(dash + 1, name.size() - 10 - dash - 1);
+          }
+        } else {
+          others.push_back(dist);  // this RECORD lists the file with another hash: not its owner
         }
-        break;  // this RECORD lists the file with another hash: not its owner
+        break;
       }
+    }
+    if (!owner.empty()) {
+      if (version) *version = owner_version;
+      if (replaced) {
+        for (const auto &o : others)
+          if (o != owner && std::find(replaced->begin(), replaced->end(), o) == replaced->end()) replaced->push_back(o);
+        std::sort(replaced->begin(), replaced->end());
+      }
+      return owner;
     }
   }
   return "";
@@ -387,7 +419,7 @@ ComponentLocation Loader::find_component(const Component &c) const {
   ComponentLocation refused;
   auto accept = [&](ComponentLocation &l) {
     if (l.version.empty()) return false;
-    if (compare_versions(l.version, c.min_for(pf)) < 0 || (!c.below.empty() && compare_versions(l.version, c.below) >= 0)) {
+    if (compare_versions(l.version, c.min_for(pf)) < 0 || (!c.below_for(pf).empty() && compare_versions(l.version, c.below_for(pf)) >= 0)) {
       if (refused.refused_version.empty()) {
         refused.refused_version = l.version;
         refused.refused_library = l.library;
@@ -597,6 +629,7 @@ Loader::Plugin &Loader::plugin_locked(const std::string &kind) {
     p.init = init;
     p.engine = eng;
     p.host_check = symbol(h, "depz_engine_plugin_host_check");
+    p.take_warning = symbol(h, "depz_engine_plugin_take_warning");
     if (!refused.empty()) p.details["refused_plugins"] = refused;
     return p;
   }
@@ -672,8 +705,17 @@ EngineState Loader::describe_locked(const std::string &slug, const Pack *&pack, 
   // its own): the installed one carrying the most components wins; none installed, the reason
   // names the one carrying the most (the self-contained one), the others in the details.
   std::vector<const Pack *> order(packs);
-  std::stable_sort(order.begin(), order.end(),
-                   [](const Pack *a, const Pack *b) { return a->components.size() > b->components.size(); });
+  // Packs with a runtime for this platform first (the tensorrt11 pack is JetPack 7.2.2's only: on
+  // another host the reason is the pack it could install), then the one carrying the most.
+  auto here = [&](const Pack *p) {
+    for (const auto &cn : p->components)
+      if (const Component *c = m_.component(cn); c == nullptr || c->for_platform(platform_) == nullptr) return false;
+    return true;
+  };
+  std::stable_sort(order.begin(), order.end(), [&](const Pack *a, const Pack *b) {
+    if (here(a) != here(b)) return here(a);
+    return a->components.size() > b->components.size();
+  });
   EngineState first;
   const Pack *first_pack = nullptr;
   for (const Pack *candidate : order) {
@@ -705,18 +747,18 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
   s.pack = pack->name;
   s.details = {{"engine", slug}, {"pack", pack->name}};
   Plugin *loaded_plugin = nullptr;  // the plugin, when describe may load it (not one linked to its runtime)
-  if (pack->plugin_links_runtime && !plugins_[pack->plugin].looked) {
+  if (pack->plugin_links_runtime && !plugins_[pack->plugin_file()].looked) {
     // A plugin linked to its runtime (C++ API) is loaded only once the runtime is
     // preloaded (probe): here its file is looked for, nothing is loaded.
     std::string why;
     json d;
-    if (plugin_file_locked(pack->plugin, &why, &d).empty()) {
+    if (plugin_file_locked(pack->plugin_file(), &why, &d).empty()) {
       s.reason = why;
       s.details.update(d);
       return s;
     }
   } else {
-    loaded_plugin = &plugin_locked(pack->plugin);
+    loaded_plugin = &plugin_locked(pack->plugin_file());
     s.details.update(loaded_plugin->details);  // a valid plugin: the refused ones it was chosen over, if any
     if (!loaded_plugin->valid) {
       s.reason = loaded_plugin->reason;
@@ -775,14 +817,16 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
           s.details["searched"] = search_dirs();
         } else if (why == ort_does_not_offer(slug)) {
           // ONNX Runtime is installed, its build here has no provider for the engine (the
-          // reference: installed, not available; its providers lack it).
-          s.reason = why;
+          // reference: installed, not available; its providers lack it). A pip folder whose
+          // build replaced another's files (onnxruntime-directml over onnxruntime-gpu): the
+          // reason names both, as the reference does.
           s.installed = true;
           s.details["component"] = cn;
           const std::vector<OrtCandidate> orts = installed_orts_locked();
           const auto best = std::max_element(orts.begin(), orts.end(),
                                              [](const OrtCandidate &a, const OrtCandidate &b) { return a.rank < b.rank; });
           const std::string runtime = ort_loaded_.empty() ? best->component : ort_loaded_;
+          s.reason = why + ort_replaced_note(find_component(*m_.component(runtime)).library);
           s.details["runtime"] = runtime;
           s.runtime_version = runtime_version_form(runtime_version_of_locked(runtime));
           // This pack's own build would offer it here: how to get it.
@@ -821,13 +865,13 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
     const std::string &min = c->min_for(row);
     if (l.dir.empty() && !l.refused_version.empty()) {
       s.reason = "the installed " + c->name + " " + l.refused_version + " is not a version this SDK accepts (from " +
-                 min + (c->below.empty() ? std::string(")") : ", below " + c->below + ")") +
+                 min + (c->below_for(row).empty() ? std::string(")") : ", below " + c->below_for(row) + ")") +
                  (row != nullptr && row->system() ? std::string(": update ") + (row->system_package.empty() ? "the system's" : row->system_package)
                                                   : ": depz engines install " + pack->name);
       s.details["component"] = c->name;
       s.details["found_version"] = l.refused_version;
       s.details["library"] = l.refused_library;
-      s.details["accepted"] = {{"min", min}, {"below", c->below}};
+      s.details["accepted"] = {{"min", min}, {"below", c->below_for(row)}};
       if (!c->below_reason.empty()) s.details["below_reason"] = c->below_reason;
       s.details["install"] = "depz engines install " + pack->name;
       return s;
@@ -844,6 +888,33 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
                  (row->system_package.empty() ? std::string("the system") : row->system_package) + ", not found here";
       s.details["component"] = c->name;
       s.details["looked_in"] = row->system_paths;
+      // Another major of the same library here (JetPack 7.2.2's TensorRT 11 where this row
+      // looks for 10): the system is not missing its runtime, this pack's line is not its
+      // own - say which pack's it is.
+      for (const auto &other : m_.packs) {
+        if (&other == pack || other.plugin != pack->plugin) continue;
+        for (const auto &ocn : other.components) {
+          const Component *oc = m_.component(ocn);
+          const ComponentFile *orow = oc ? oc->for_platform(platform_) : nullptr;
+          if (orow == nullptr || !orow->system() || oc->kind != c->kind) continue;
+          // the other pack's runtime as its own row accepts it (its version bounds: JetPack 7.2's
+          // TensorRT 10.16 is tensorrt13's, not tensorrt12's)
+          const ComponentLocation other_loc = find_component(*oc);
+          if (other_loc.dir.empty()) continue;
+          for (const auto &p : orow->system_paths) {
+            std::error_code ec;
+            if (std::find(row->system_paths.begin(), row->system_paths.end(), p) != row->system_paths.end() ||
+                !fs::is_regular_file(u8::path(p), ec))
+              continue;
+            s.reason = "the " + pack->name + " engine's runtime comes with " +
+                       (row->system_package.empty() ? std::string("the system") : row->system_package) + "; this system has " +
+                       u8::str(u8::path(p).filename()) + " instead, the runtime of the " + other.name + " pack";
+            s.details["other_runtime"] = p;
+            s.details["other_pack"] = other.name;
+            return s;
+          }
+        }
+      }
       return s;
     }
     if (l.dir.empty()) {
@@ -944,7 +1015,7 @@ EngineState Loader::probe(const std::string &slug) {
     return s;
   }
   const bool links_runtime = pack->plugin_links_runtime;
-  Plugin *plugin = links_runtime ? nullptr : &plugin_locked(pack->plugin);
+  Plugin *plugin = links_runtime ? nullptr : &plugin_locked(pack->plugin_file());
   Loaded &L = loaded_[comp->name];
   if (!L.initialised) {
     L.initialised = true;
@@ -965,7 +1036,7 @@ EngineState Loader::probe(const std::string &slug) {
     if (L.init_error.empty() && links_runtime) {
       // The runtime is in the process now: the plugin's own reference to it (DT_NEEDED,
       // the same soname) resolves to the preloaded file.
-      plugin = &plugin_locked(pack->plugin);
+      plugin = &plugin_locked(pack->plugin_file());
       if (!plugin->valid) {
         L.init_error = plugin->reason;
         L.init_details = plugin->details;
@@ -993,7 +1064,7 @@ EngineState Loader::probe(const std::string &slug) {
     }
     if (!comp->ort_flavour.empty()) ort_loaded_ = comp->name;  // loaded or not, this is the process's build
   }
-  if (L.init_error.empty() && plugin == nullptr) plugin = &plugin_locked(pack->plugin);  // initialised earlier
+  if (L.init_error.empty() && plugin == nullptr) plugin = &plugin_locked(pack->plugin_file());  // initialised earlier
   if (!L.init_error.empty()) {
     s.usable = 0;
     s.reason = L.init_error;
@@ -1036,6 +1107,27 @@ std::shared_ptr<DepzEngine> Loader::engine(const std::string &slug) {
   }
   std::lock_guard<std::recursive_mutex> lock(mutex_);
   return engines_.at(slug);
+}
+
+std::vector<std::string> Loader::take_warnings(const std::string &kind) {
+  depz_engine_plugin_take_warning_fn take = nullptr;
+  {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    auto it = plugins_.find(kind);
+    if (it != plugins_.end() && it->second.valid && it->second.take_warning != nullptr)
+      take = reinterpret_cast<depz_engine_plugin_take_warning_fn>(it->second.take_warning);
+  }
+  std::vector<std::string> out;
+  if (take == nullptr) return out;
+  // The plugin's queue is per thread: called on the thread that opened. A line longer than the
+  // buffer arrives cut short (the plugin hands each line once).
+  std::vector<char> buf(4096);
+  for (int i = 0; i < 64; i++) {
+    const size_t n = take(buf.data(), buf.size());
+    if (n == 0) break;
+    out.emplace_back(buf.data());
+  }
+  return out;
 }
 
 std::map<std::string, std::string> Loader::loaded_components() const {

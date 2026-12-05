@@ -28,10 +28,18 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// ioctl's request type: glibc's is unsigned long, bionic's (Android) int; the V4L2 request numbers
+// are the same bits either way.
+#if defined(__BIONIC__)
+using IoctlRequest = int;
+#else
+using IoctlRequest = unsigned long;
+#endif
+
 int xioctl(int fd, unsigned long req, void *arg) {
   int r;
   do {
-    r = ::ioctl(fd, req, arg);
+    r = ::ioctl(fd, static_cast<IoctlRequest>(req), arg);
   } while (r < 0 && errno == EINTR);
   return r;
 }

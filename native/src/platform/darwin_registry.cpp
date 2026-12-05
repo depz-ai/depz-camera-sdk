@@ -71,6 +71,7 @@ std::vector<avf::RegistryDevice> registry_usb_devices() {
     d.pid = int_prop(svc, "idProduct");
     d.name = str_prop(svc, "USB Product Name");
     d.usb_serial = str_prop(svc, "USB Serial Number");
+    d.location_id = int_prop(svc, "locationID");  // the write lock's key (avf::macos_port)
     out.push_back(std::move(d));
     IOObjectRelease(svc);
   }

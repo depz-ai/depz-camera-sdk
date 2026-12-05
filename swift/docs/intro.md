@@ -19,6 +19,7 @@ Its names follow the Python SDK's, in Swift's style.
 After the release, add the package with SwiftPM: the SDK's public repository is the package, and
 its release tags are the package's versions.
 
+<!-- doc-check: skip — a fragment of the app's Package.swift (a SwiftPM manifest), not SDK code -->
 ```swift
 // Package.swift
 dependencies: [

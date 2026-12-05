@@ -142,54 +142,87 @@ std::string text(F &&f) {
   return buf.c_str();
 }
 
-/* A JSON array of strings the C API wrote ('["a", "b"]') as strings. The escapes JSON
- * gives a name are read: the one-letter ones and a "u" with four hex digits below 0x80
- * (the C API writes ASCII names). */
+/* One JSON string at json[i] (its opening quote), read with its escapes; i moves past it. The
+ * escapes JSON gives a name are read: the one-letter ones and a "u" with four hex digits below
+ * 0x80 (the C API writes ASCII escapes only; other characters come as UTF-8). */
+inline std::string json_string(const std::string &json, size_t &i) {
+  auto bad = [&] { throw DepzError(ErrorCode::INTERNAL, "not a JSON string: " + json); };
+  if (i >= json.size() || json[i++] != '"') bad();
+  std::string v;
+  while (i < json.size() && json[i] != '"') {
+    char ch = json[i++];
+    if (ch == '\\') {
+      if (i >= json.size()) bad();
+      const char e = json[i++];
+      switch (e) {
+        case 'b': ch = '\b'; break;
+        case 'f': ch = '\f'; break;
+        case 'n': ch = '\n'; break;
+        case 'r': ch = '\r'; break;
+        case 't': ch = '\t'; break;
+        case 'u':
+          if (i + 4 > json.size()) bad();
+          ch = static_cast<char>(std::stoi(json.substr(i, 4), nullptr, 16));
+          i += 4;
+          break;
+        default: ch = e;  // " \ /
+      }
+    }
+    v += ch;
+  }
+  if (i >= json.size()) bad();
+  i++;  // the closing quote
+  return v;
+}
+
+inline void json_skip_space(const std::string &json, size_t &i) {
+  while (i < json.size() && (json[i] == ' ' || json[i] == '\n' || json[i] == '\t' || json[i] == '\r')) i++;
+}
+
+/* A JSON array of strings the C API wrote ('["a", "b"]') as strings. */
 inline std::vector<std::string> string_array(const std::string &json) {
   std::vector<std::string> out;
   size_t i = 0;
   auto bad = [&] { throw DepzError(ErrorCode::INTERNAL, "not a JSON array of strings: " + json); };
-  auto skip = [&] {
-    while (i < json.size() && (json[i] == ' ' || json[i] == '\n' || json[i] == '\t' || json[i] == '\r')) i++;
-  };
-  skip();
+  json_skip_space(json, i);
   if (i >= json.size() || json[i++] != '[') bad();
-  skip();
+  json_skip_space(json, i);
   if (i < json.size() && json[i] == ']') return out;
   for (;;) {
-    skip();
-    if (i >= json.size() || json[i++] != '"') bad();
-    std::string v;
-    while (i < json.size() && json[i] != '"') {
-      char ch = json[i++];
-      if (ch == '\\') {
-        if (i >= json.size()) bad();
-        const char e = json[i++];
-        switch (e) {
-          case 'b': ch = '\b'; break;
-          case 'f': ch = '\f'; break;
-          case 'n': ch = '\n'; break;
-          case 'r': ch = '\r'; break;
-          case 't': ch = '\t'; break;
-          case 'u':
-            if (i + 4 > json.size()) bad();
-            ch = static_cast<char>(std::stoi(json.substr(i, 4), nullptr, 16));
-            i += 4;
-            break;
-          default: ch = e;  // " \ /
-        }
-      }
-      v += ch;
-    }
-    if (i >= json.size()) bad();
-    i++;  // the closing quote
-    out.push_back(std::move(v));
-    skip();
+    json_skip_space(json, i);
+    out.push_back(json_string(json, i));
+    json_skip_space(json, i);
     if (i < json.size() && json[i] == ',') {
       i++;
       continue;
     }
     if (i < json.size() && json[i] == ']') return out;
+    bad();
+  }
+}
+
+/* A flat JSON object of strings the C API wrote ('{"a": "x", "b": "y"}'): its (key, value) pairs. */
+inline std::vector<std::pair<std::string, std::string>> string_object(const std::string &json) {
+  std::vector<std::pair<std::string, std::string>> out;
+  size_t i = 0;
+  auto bad = [&] { throw DepzError(ErrorCode::INTERNAL, "not a JSON object of strings: " + json); };
+  json_skip_space(json, i);
+  if (i >= json.size() || json[i++] != '{') bad();
+  json_skip_space(json, i);
+  if (i < json.size() && json[i] == '}') return out;
+  for (;;) {
+    json_skip_space(json, i);
+    std::string key = json_string(json, i);
+    json_skip_space(json, i);
+    if (i >= json.size() || json[i++] != ':') bad();
+    json_skip_space(json, i);
+    out.emplace_back(std::move(key), json_string(json, i));
+    json_skip_space(json, i);
+    if (i < json.size() && json[i] == ',') {
+      i++;
+      continue;
+    }
+    if (i < json.size() && json[i] == '}') return out;
     bad();
   }
 }
@@ -309,7 +342,7 @@ class Calibration : public detail::Handle<depz_calibration, depz_calibration_rel
     return v;
   }
   bool is_stereo() const { return info().is_stereo != 0; }
-  /* NaN for a mono calibration. */
+  /* 0 for a mono calibration. */
   double baseline_m() const { return info().baseline_m; }
   /* "opencv5", "opencv8", "kb4", "eucm", "splined" (Python: LensModel's value). */
   std::string lens_model() const { return info().lens_model; }
@@ -1092,6 +1125,63 @@ inline std::vector<EngineInfo> describe_engines(const Context &ctx) {
     detail::check(depz_engine_list_at(list.get(), i, &v[i]));
   }
   return v;
+}
+
+/* Whether an engine may run a model at a size (in_w, in_h; 0, 0: the variant's own), with the
+ * precision and the region rules (Python: model_support()). variant nullptr: the family's rules. */
+using ModelSupport = depz_model_support_t;
+inline ModelSupport model_support(const Context &ctx, const char *slug, const char *variant, const char *engine,
+                                  int32_t in_w = 0, int32_t in_h = 0) {
+  auto v = detail::record<ModelSupport>();
+  detail::check(depz_model_support(ctx.get(), slug, variant, engine, in_w, in_h, &v));
+  return v;
+}
+
+/* Which input sizes Inference::create takes for a model on an engine (nullptr: the default
+ * rule's): kind DEPZ_INPUT_SIZE_ANY or _LISTED and the sizes, (h, w). Python:
+ * input_size_support(). */
+using InputSizes = depz_input_sizes_t;
+inline InputSizes model_input_sizes(const Context &ctx, const char *slug, const char *engine = nullptr) {
+  auto v = detail::record<InputSizes>();
+  detail::check(depz_model_input_sizes(ctx.get(), slug, engine, &v));
+  return v;
+}
+
+/* The files download_model fetches (and Inference::create runs) for the same arguments,
+ * without fetching anything: absolute paths under the cache root, the entry point first (none
+ * for a classical matcher). Python: download_model()'s value. */
+inline std::vector<std::string> model_files(const Context &ctx, const char *slug, const char *variant,
+                                            const char *engine = nullptr, int32_t in_w = 0, int32_t in_h = 0) {
+  return detail::string_array(detail::text([&](char *buf, size_t cap, size_t *needed) {
+    return depz_model_files(ctx.get(), slug, variant, engine, in_w, in_h, buf, cap, needed);
+  }));
+}
+
+/* The model to run on an engine when nobody chooses one, on this host (a recommendation; the
+ * SDK never applies it): has_default 0 when there is none. Python: default_model(). */
+using ModelDefault = depz_model_default_t;
+inline ModelDefault model_default(const Context &ctx, const char *engine) {
+  auto v = detail::record<ModelDefault>();
+  detail::check(depz_model_default(ctx.get(), engine, &v));
+  return v;
+}
+
+/* An engine slug's two parts ("openvino-GPU.0": "openvino", "GPU.0"); a malformed slug:
+ * DepzError(INVALID_ARGUMENT). Python: parse_engine_slug(). */
+struct EngineSlug {
+  std::string kind, device_or_ep;
+};
+inline EngineSlug parse_engine_slug(const char *slug) {
+  const std::string json = detail::text(
+      [&](char *buf, size_t cap, size_t *needed) { return depz_engine_parse_slug(slug, buf, cap, needed); });
+  EngineSlug out;
+  bool kind = false, device_or_ep = false;
+  for (auto &kv : detail::string_object(json)) {  // {"kind": ..., "device_or_ep": ...}, escapes read
+    if (kv.first == "kind") out.kind = std::move(kv.second), kind = true;
+    else if (kv.first == "device_or_ep") out.device_or_ep = std::move(kv.second), device_or_ep = true;
+  }
+  if (!kind || !device_or_ep) throw DepzError(ErrorCode::INTERNAL, "not an engine slug's parts: " + json);
+  return out;
 }
 
 /* ---- depth: depz/depth.h -------------------------------------------------- */

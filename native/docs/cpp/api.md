@@ -11,7 +11,7 @@ the doc-comments in the header, not this file.
 - **Errors**: [`ErrorCode`](#errorcode), [`code_name`](#code_name), [`DepzError`](#depzerror)
 - **The records: the C structs under the reference's names**: [`CaptureMode`](#capturemode), [`SourceInfo`](#sourceinfo), [`FrameTiming`](#frametiming), [`PipelineInfo`](#pipelineinfo), [`PipelineMetrics`](#pipelinemetrics), [`Control`](#control), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`EngineInfo`](#engineinfo), [`ModelVariantInfo`](#modelvariantinfo), [`PipelineConfig`](#pipelineconfig), [`ReplayOptions`](#replayoptions), [`pipeline_config`](#pipeline_config), [`replay_options`](#replay_options), [`recalibration_config`](#recalibration_config)
 - **Base: depz/depz.h**: [`version`](#version), [`host_clock_ns`](#host_clock_ns), [`Context`](#context), [`Calibration`](#calibration), [`CameraInfo`](#camerainfo), [`CameraStatus`](#camerastatus), [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`Frame`](#frame), [`board_info`](#board_info), [`Source`](#source), [`StageHandle`](#stagehandle), [`Recording`](#recording), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial), [`camera_model_of_pid`](#camera_model_of_pid), [`camera_model_of_sku`](#camera_model_of_sku), [`ControlSet`](#controlset), [`Recalibration`](#recalibration), [`Pipeline`](#pipeline)
-- **Inference: depz/inference.h**: [`Inference`](#inference), [`EngineOutputs`](#engineoutputs), [`EngineSession`](#enginesession), [`ModelInfo`](#modelinfo), [`list_models`](#list_models), [`is_model_cached`](#is_model_cached), [`download_model`](#download_model), [`describe_engines`](#describe_engines)
+- **Inference: depz/inference.h**: [`Inference`](#inference), [`EngineOutputs`](#engineoutputs), [`EngineSession`](#enginesession), [`ModelInfo`](#modelinfo), [`list_models`](#list_models), [`is_model_cached`](#is_model_cached), [`download_model`](#download_model), [`describe_engines`](#describe_engines), [`ModelSupport`](#modelsupport), [`model_support`](#model_support), [`InputSizes`](#inputsizes), [`model_input_sizes`](#model_input_sizes), [`model_files`](#model_files), [`ModelDefault`](#modeldefault), [`model_default`](#model_default), [`EngineSlug`](#engineslug), [`parse_engine_slug`](#parse_engine_slug)
 - **Depth: depz/depth.h**: [`make_depth_stage`](#make_depth_stage)
 - **Extensions**: [`FrameSource`](#framesource), [`make_source`](#make_source), [`mkv_source`](#mkv_source), [`StageGeometry`](#stagegeometry), [`Stage`](#stage), [`make_stage`](#make_stage), [`EngineModel`](#enginemodel), [`Engine`](#engine), [`register_engine`](#register_engine), [`unregister_engine`](#unregister_engine), [`Model`](#model), [`make_inference`](#make_inference)
 
@@ -318,7 +318,7 @@ bool is_stereo() const;
 double baseline_m() const;
 ```
 
-NaN for a mono calibration.
+0 for a mono calibration.
 
 #### Calibration.lens_model
 
@@ -1382,6 +1382,87 @@ inline std::vector<EngineInfo> describe_engines(const Context &ctx);
 
 Every engine the SDK knows, in the manifest's order, and whether this host runs it: a
 snapshot. Python: describe_engines().
+
+### ModelSupport
+
+```cpp
+using ModelSupport = depz_model_support_t;
+```
+
+Whether an engine may run a model at a size (in_w, in_h; 0, 0: the variant's own), with the
+precision and the region rules (Python: model_support()). variant nullptr: the family's rules.
+
+### model_support
+
+```cpp
+inline ModelSupport model_support(const Context &ctx, const char *slug, const char *variant, const char *engine, int32_t in_w = 0, int32_t in_h = 0);
+```
+
+See [`ModelSupport`](#modelsupport).
+
+### InputSizes
+
+```cpp
+using InputSizes = depz_input_sizes_t;
+```
+
+Which input sizes Inference::create takes for a model on an engine (nullptr: the default
+rule's): kind DEPZ_INPUT_SIZE_ANY or \_LISTED and the sizes, (h, w). Python:
+input_size_support().
+
+### model_input_sizes
+
+```cpp
+inline InputSizes model_input_sizes(const Context &ctx, const char *slug, const char *engine = nullptr);
+```
+
+See [`InputSizes`](#inputsizes).
+
+### model_files
+
+```cpp
+inline std::vector<std::string> model_files(const Context &ctx, const char *slug, const char *variant, const char *engine = nullptr, int32_t in_w = 0, int32_t in_h = 0);
+```
+
+The files download_model fetches (and Inference::create runs) for the same arguments,
+without fetching anything: absolute paths under the cache root, the entry point first (none
+for a classical matcher). Python: download_model()'s value.
+
+### ModelDefault
+
+```cpp
+using ModelDefault = depz_model_default_t;
+```
+
+The model to run on an engine when nobody chooses one, on this host (a recommendation; the
+SDK never applies it): has_default 0 when there is none. Python: default_model().
+
+### model_default
+
+```cpp
+inline ModelDefault model_default(const Context &ctx, const char *engine);
+```
+
+See [`ModelDefault`](#modeldefault).
+
+### EngineSlug
+
+```cpp
+struct EngineSlug {
+  std::string kind, device_or_ep;
+};
+```
+
+An engine slug's two parts ("openvino-GPU.0": "openvino", "GPU.0"); a malformed slug:
+DepzError(INVALID_ARGUMENT). Python: parse_engine_slug().
+
+### parse_engine_slug
+
+```cpp
+inline EngineSlug parse_engine_slug(const char *slug);
+```
+
+See [`EngineSlug`](#engineslug).
 
 ## Depth: depz/depth.h
 

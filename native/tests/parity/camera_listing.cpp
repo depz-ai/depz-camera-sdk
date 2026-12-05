@@ -37,7 +37,7 @@ platform::NamedCaptureFacts named_facts(const json &f) {
   platform::NamedCaptureFacts out;
   for (const json &c : f.at("captures")) out.captures.push_back({c.at("name").get<std::string>(), c.at("index").get<int>()});
   for (const json &d : f.at("usb_devices"))
-    out.usb_devices.push_back({opt(d, "name"), opt(d, "usb_serial"), opt(d, "vid"), opt(d, "pid")});
+    out.usb_devices.push_back({opt(d, "name"), opt(d, "usb_serial"), opt(d, "vid"), opt(d, "pid"), std::nullopt});
   return out;
 }
 

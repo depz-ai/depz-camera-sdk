@@ -125,7 +125,7 @@ namespace Depz.Camera.Sdk
         {
             Path = path ?? throw new ArgumentNullException(nameof(path));
             ReplayMode = replayMode;
-            Loop = loop;
+            _loop = loop;
             PacePlayback = pacePlayback;
         }
 
@@ -133,8 +133,20 @@ namespace Depz.Camera.Sdk
         public string Path { get; }
         /// <summary>Realtime or every frame.</summary>
         public ReplayMode ReplayMode { get; }
-        /// <summary>Starts again at the end.</summary>
-        public bool Loop { get; }
+        private bool _loop;
+
+        /// <summary>Starts again at the end; settable while it plays (Python: loop).</summary>
+        public bool Loop
+        {
+            get => _loop;
+            set
+            {
+                if (_created) Status.Check(NativeMethods.depz_source_replay_set_loop(Native, value ? 1 : 0));
+                _loop = value;
+            }
+        }
+
+        private bool _created;
         /// <summary>Never faster than recorded.</summary>
         public bool PacePlayback { get; }
 
@@ -146,13 +158,45 @@ namespace Depz.Camera.Sdk
             depz_replay_options_t o;
             NativeMethods.depz_replay_options_init(&o);
             o.replay_mode = (int)ReplayMode;
-            o.loop = Loop ? NativeMethods.DEPZ_SWITCH_ON : NativeMethods.DEPZ_SWITCH_OFF;
+            o.loop = _loop ? NativeMethods.DEPZ_SWITCH_ON : NativeMethods.DEPZ_SWITCH_OFF;
             o.pace_playback = PacePlayback ? NativeMethods.DEPZ_SWITCH_ON : NativeMethods.DEPZ_SWITCH_OFF;
             var p = Utf8.Bytes(Path);
             depz_source_handle s;
             fixed (byte* pp = p) Status.Check(NativeMethods.depz_source_create_recording(DepzSdk.Context(), pp, &o, out s));
+            _created = true;
             return s;
         }
+
+        /// <summary>Holds the replay at its position: Grab gives nothing until Resume or a step
+        /// (Python: pause).</summary>
+        public void Pause() => Status.Check(NativeMethods.depz_source_replay_pause(Native));
+
+        /// <summary>Plays on from the position (Python: resume).</summary>
+        public void Resume() => Status.Check(NativeMethods.depz_source_replay_resume(Native));
+
+        /// <summary>One frame forward, paused (Python: step_one_forward). A step or a seek clears
+        /// <see cref="FrameSource.AtEof"/>, as the native replay's at_eof.</summary>
+        public void StepOneForward() { Status.Check(NativeMethods.depz_source_replay_step(Native, 1)); AtEof = false; }
+
+        /// <summary>One frame back, paused (Python: step_one_backward).</summary>
+        public void StepOneBackward() { Status.Check(NativeMethods.depz_source_replay_step(Native, -1)); AtEof = false; }
+
+        /// <summary>Moves to the frame at ptsUs from the recording's start (Python: seek_relative_us).</summary>
+        public void SeekRelativeUs(long ptsUs) { Status.Check(NativeMethods.depz_source_replay_seek_us(Native, ptsUs)); AtEof = false; }
+
+        private unsafe depz_replay_info_t ReplayInfo()
+        {
+            depz_replay_info_t r;
+            r.struct_size = (uint)sizeof(depz_replay_info_t);
+            Status.Check(NativeMethods.depz_source_replay_info(Native, &r));
+            return r;
+        }
+
+        /// <summary>The frames of the file's frame index (0 before Open). Python: frame_count.</summary>
+        public long FrameCount => ReplayInfo().frame_count;
+
+        /// <summary>Paused, also when its end paused it. Python: is_paused.</summary>
+        public bool IsPaused => ReplayInfo().is_paused != 0;
 
         /// <summary>The recording's camera record (camera.json); null without one.</summary>
         public unsafe IReadOnlyDictionary<string, object?>? EmbeddedCameraInfo

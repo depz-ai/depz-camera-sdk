@@ -18,12 +18,16 @@ import sys
 from depz_camera_sdk import (CameraSource, DepzError, ErrorCode, MkvSource, Pipeline,
                              PipelineConfig, Stream, find_camera, scan_cameras)
 from depz_camera_sdk_depth import DepthStage
-from depz_camera_sdk_inference import (build_inference, download_model, is_model_cached,
-                                       model_support, stderr_progress)
+from depz_camera_sdk_inference import build_inference, download_model, is_model_cached, model_support
 
 MODEL = "lite-any-stereo"
 VARIANT = "v2-s-640x384"
 ENGINE = "onnx-cpu"
+
+
+def progress(stage: str, done: int, total: int) -> None:
+    """A download's bytes and the other stages, one line each on stderr (depz_camera_sdk.progress)."""
+    print(f"{stage}: {done}/{total}" if total > 0 else f"{stage}: {done}", file=sys.stderr)
 
 
 def main(argv: "list[str] | None" = None) -> int:
@@ -35,7 +39,6 @@ def main(argv: "list[str] | None" = None) -> int:
     ap.add_argument("--engine", default=ENGINE, help="'' lets the SDK choose")
     ap.add_argument("-n", "--frames", type=int, default=100)
     args = ap.parse_args(argv)
-    progress = stderr_progress()
 
     try:
         if args.recording:

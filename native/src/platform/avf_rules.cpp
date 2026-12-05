@@ -122,11 +122,18 @@ std::string usb_hex(int64_t id) {
   return buf;
 }
 
+std::string macos_port(int64_t location_id) {
+  char buf[16];
+  std::snprintf(buf, sizeof buf, "0x%08x", static_cast<unsigned>(static_cast<uint64_t>(location_id) & 0xFFFFFFFFu));
+  return buf;
+}
+
 std::vector<UsbFacts> depz_usb_devices(const std::vector<RegistryDevice> &registry, const std::string &depz_vid) {
   std::vector<UsbFacts> out;
   for (const RegistryDevice &d : registry) {
     if (!d.vid || usb_hex(*d.vid) != depz_vid) continue;
-    out.push_back({d.name, d.usb_serial, depz_vid, d.pid ? std::optional<std::string>(usb_hex(*d.pid)) : std::nullopt});
+    out.push_back({d.name, d.usb_serial, depz_vid, d.pid ? std::optional<std::string>(usb_hex(*d.pid)) : std::nullopt,
+                   d.location_id ? std::optional<std::string>(macos_port(*d.location_id)) : std::nullopt});
   }
   return out;
 }

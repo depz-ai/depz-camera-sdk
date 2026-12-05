@@ -9,6 +9,7 @@ source of truth.
 
 - [What it is](#what-it-is)
 - [Installation](#installation)
+  - [Windows: USB power saving](#windows-usb-power-saving)
 - [Mental model](#mental-model)
 - [Hello-world (the shortest thing that runs)](#hello-world-the-shortest-thing-that-runs)
 - [I want to…](#i-want-to)
@@ -66,16 +67,16 @@ to a `Pipeline`:
 3. **`DepthInferenceBase`** (`depz_camera_sdk_depth`) — the
    disparity-or-depth solver, run by the pipeline's `DepthStage`. One ABC,
    three intermediate bases (`NeuralStereoInferenceBase`,
-   `NeuralMonoInferenceBase`, `ClassicStereoInferenceBase`), and a
-   set of concrete inferences, each its own class:
-   - `LiteAnyStereoInference` / `LiteAnyStereoMInference` (the default
-     model is Lite Any Stereo V2 S),
-     `LightStereoInference`, `CREStereoInitialInference`,
-     `CREStereoCombinedInference`, `CFastFoundationStereoInference` —
+   `NeuralMonoInferenceBase`, `ClassicStereoInferenceBase`), and the
+   catalog's models, which `build_inference(slug, variant)` builds (their
+   classes are internal; `list_models()` names them):
+   - `lite-any-stereo` / `lite-any-stereo-m` (the default model is Lite Any Stereo V2 S),
+     `lightstereo`, `crestereo-initial`, `crestereo-combined`,
+     `c-fast-foundationstereo` —
      neural stereo nets producing canvas-pixel **disparity**
      (preprocess + postprocess + the `.onnx` weights + the runtime
      engine).
-   - `DepthAnythingV2SmallInference`, `Metric3DV2VitSmallInference` —
+   - `depth-anything-v2-small`, `metric3d-v2-vit-small` —
      neural monocular nets producing **depth**. Metric3D gives metres
      (scaled by the focal length); its two runtime controls
      (`depth_scale` / `depth_offset`) apply `scale·depth + offset`.
@@ -86,7 +87,7 @@ to a `Pipeline`:
      20 m) — the output is relative, the right order but not metres,
      until the two controls (in 1/m) are set from two reference
      distances.
-   - `SgbmInference` / `StereoBMInference` — classical cv2 block
+   - `sgbm` / `stereo-bm` (`SgbmInference` / `StereoBMInference`) — classical cv2 block
      matchers. Eleven runtime controls each, mutable via
      `pipeline.controls("inference").set(name, value)`.
 4. **`Pipeline`** — orchestrator. Single worker thread + a
@@ -158,6 +159,38 @@ replay, all inferences) is meant to work the same as on Linux and Windows
 (macOS: preview, not fully verified in 0.3.0).
 
 Windows ARM64: not shipped in 0.3.0 (no wheels or installer; planned).
+
+### Windows: USB power saving
+
+Windows can power down USB devices it considers idle (USB selective suspend). As a general
+precaution for a USB camera that streams continuously, you can turn it off, in the power plan
+and for the USB hubs:
+
+- **Power plan.** Control Panel > Power Options > *Change plan settings* (of the plan in use) >
+  *Change advanced power settings* > USB settings > *USB selective suspend setting*: Disabled
+  (both "On battery" and "Plugged in"). The same in a terminal opened as administrator:
+
+  <!-- doc-check: skip — Windows power settings (powercfg / CIM, an administrator terminal): not run by the check -->
+  ```powershell
+  powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0
+  powercfg /setdcvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0
+  powercfg /setactive SCHEME_CURRENT
+  ```
+
+- **Each USB hub.** Device Manager > Universal Serial Bus controllers > each *USB Root Hub* and
+  *Generic USB Hub* (and the camera's entry, where it has the tab) > Properties > Power
+  Management: clear *Allow the computer to turn off this device to save power*.
+
+To check (reads only; the per-device list needs a terminal opened as administrator):
+
+<!-- doc-check: skip — Windows power settings (powercfg / CIM, an administrator terminal): not run by the check -->
+```powershell
+powercfg /query SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226
+# "Current AC Power Setting Index: 0x00000000" (and DC): selective suspend is off
+Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable |
+  Where-Object InstanceName -match 'USB' | Select-Object InstanceName, Enable
+# Enable False: "Allow the computer to turn off this device" is cleared for that device
+```
 
 If you want the browser viewer rather than the raw SDK, either
 `pip install "depz-camera-viewer[cpu]"` (same extras) or use the no-Python
@@ -376,8 +409,7 @@ stage interface (`Stage`, `CanvasRequest`, `StageGeometry`):
 
 `build_inference` works for classical inferences too — they set
 `NEURAL = False`, declare no files, and `build_inference` constructs
-the concrete `SgbmInference` / `StereoBMInference` directly with the
-variant's `canvas_size`.
+the matcher with the variant's `canvas_size`.
 
 ```python
 inference = build_inference("sgbm", "360x640")   # returns SgbmInference
@@ -397,7 +429,7 @@ catalog), the bare `SgbmInference(canvas_size=(360, 640))` /
 ### Monocular depth (single-eye / stereo run on left eye)
 
 ```python
-inference = build_inference("depth-anything-v2-small", "518x518")   # returns DepthAnythingV2SmallInference
+inference = build_inference("depth-anything-v2-small", "518x518")   # Depth Anything V2 Small
 
 with Pipeline(src, [DepthStage(inference)]) as pipe:
     # depth = 1 / (depth_scale·raw + depth_offset): the controls are in the
@@ -744,8 +776,7 @@ inference = build_inference("lite-any-stereo", "v2-s-640x384", progress=progress
 
 A call is silent unless you pass `progress(stage, done, total)`; it is
 called on your thread, inside the call (there is no process-wide
-listener). For a ready-made console line use `progress=stderr_progress()`
-(from `depz_camera_sdk_inference`). `Pipeline.start(progress=...)` reports
+listener). `Pipeline.start(progress=...)` reports
 the engine's `"warmup"` the same way.
 
 To fetch a model's files without loading it (an installer, a "download"
@@ -754,9 +785,10 @@ button) use `download_model` — the same checks as `build_inference`
 the same `progress`, and the paths it fetched:
 
 ```python
-from depz_camera_sdk_inference import download_model, stderr_progress
+from depz_camera_sdk_inference import download_model
 
-files = download_model("lite-any-stereo", "v2-s-640x384", progress=stderr_progress())
+files = download_model("lite-any-stereo", "v2-s-640x384",
+                       progress=lambda stage, done, total: print(stage, done, total))
 ```
 
 If you want to do it by hand (testing one stage in isolation):
@@ -796,25 +828,23 @@ You can construct them directly too: `SgbmInference(canvas_size=(360, 640))`.
 #### Bring your own .onnx file
 
 If you already have a `.onnx` on disk (training output, custom
-fine-tune, hand-downloaded asset), skip the catalog and construct
-the concrete inference class directly with a built engine:
+fine-tune, hand-downloaded asset), skip the catalog: take the
+catalog model's class by its slug (`get_inference`) and construct it
+with a built engine:
 
 ```python
-from depz_camera_sdk_depth import (
-    LightStereoInference,
-    DepthAnythingV2SmallInference,
-)
+from depz_camera_sdk_inference import get_inference
 from depz_camera_sdk_inference.engines import make_engine
 
 # Stereo (disparity).
-inf = LightStereoInference(
+inf = get_inference("lightstereo")(
     engine=make_engine("openvino-CPU", "/abs/path/to/my-model.onnx"),
 )
 
-# Mono (depth). Concrete class is the source of truth for
+# Mono (depth). The model's class is the source of truth for
 # preprocess/postprocess + OUTPUTS_DEPTH; pick the one that matches
 # your .onnx export.
-inf = DepthAnythingV2SmallInference(
+inf = get_inference("depth-anything-v2-small")(
     engine=make_engine("onnx-cuda", "/abs/path/to/some-model.onnx"),
 )
 ```
@@ -928,6 +958,26 @@ the chosen engine kind does not have (`DepzError` `invalid_argument`, naming it)
   searches for the fastest kernels (default 1, or
   `$DEPZ_TENSORRT_OPT_LEVEL`). Only used when a plan is built; a cached
   plan keeps the level it was built with.
+
+  How long a build takes: the first start of a model on TensorRT builds
+  its plan, mostly on one CPU core (thousands of layer timings and kernel
+  compiles). Measured with Lite Any Stereo S and M at level 1: about 15 s
+  on an RTX 5070 Ti laptop, 80–120 s on an RTX 3090 (Linux), 105–200 s on
+  an RTX 3090 with an older Xeon (Windows) — so 1–3 minutes on
+  Ampere-class GPUs and older CPUs. Level 0 builds 3–4x faster and runs
+  20–34 % slower. Every build also keeps a timing cache next to the plans
+  (`<cache_dir>/tensorrt/timing-trt<version>-<gpu>-<sm>.cache`, one per
+  TensorRT version and GPU, shared by every model): a later build of the
+  same layers (a plan cleared, a model downloaded again) takes a fraction
+  of the time (RTX 3090: 10–20 s instead of 80–150 s). A damaged or
+  foreign timing cache is ignored and rewritten. `clear_engine_caches(["tensorrt"])`
+  removes it with the plans; clearing one model variant keeps it.
+  On Windows the NVIDIA driver's power management can keep the GPU at
+  idle clocks (P8) between the short kernels of a build, which also slows
+  inference (seen on an RTX 3090 workstation, where locking the clocks made
+  the build about 23 % faster). If builds or inference are slow there, set
+  the NVIDIA Control Panel's power management mode to "Prefer maximum
+  performance" for the program (its python.exe).
 - `soc` (RKNN) — the processor the `.rknn` file was converted for
   (`"rk3576"`); read from the device tree when not given.
 
@@ -944,9 +994,11 @@ on-disk cache.
 
 ### NVIDIA Jetson (TensorRT)
 
-**Preview, not fully verified in 0.3.0:** no Jetson has run this path yet;
-the installer gives a Jetson the generic Linux ARM64 install (the CPU). What
-follows is what the SDK does there. Targeted: **JetPack 6** (Ubuntu 22.04, Python 3.10, TensorRT 10.3) and
+**Preview, not fully verified in 0.3.0.** The installed (client) SDK runs
+`tensorrt-fp16` through JetPack's system TensorRT (`libnvinfer.so.10`, no
+Python package needed; measured on a Jetson AGX Orin with JetPack 6), and the
+installer checks for it; a Jetson's default model on TensorRT is Lite Any
+Stereo S at 1280x736 (on the CPU, the catalog's default). What follows is the reference SDK's Python TensorRT path. Targeted: **JetPack 6** (Ubuntu 22.04, Python 3.10, TensorRT 10.3) and
 **JetPack 7** (Ubuntu 24.04, Python 3.12, TensorRT 10.x) — the Orin
 family, and Thor on JetPack 7. The GPU is driven through TensorRT
 directly, in half precision (FP16); the engine slug is `tensorrt-fp16`.
@@ -1076,10 +1128,9 @@ names the file it looked for.
 
 A calibration is a `Calibration` of one of four lens models
 (`Calibration.lens_model`, the string enum `LensModel`): `opencv5` /
-`opencv8` (`OpenCVBasicCalibration`: pinhole + radial-tangential
-distortion), `kb4` (`OpenCVFisheyeCalibration`: Kannala–Brandt),
-`eucm` (`EUCMCalibration`) and `splined` (`MrcalSplinedCalibration`:
-mrcal's splined stereographic model); the wide ones are
+`opencv8` (pinhole + radial-tangential distortion), `kb4`
+(Kannala–Brandt fisheye), `eucm` (the Enhanced Unified Camera Model) and
+`splined` (mrcal's splined stereographic model); the wide ones are
 latitude-longitude rectified. All read and write the same JSON
 (`contracts/calibration/sdk_json.md`).
 
@@ -1125,7 +1176,7 @@ rejected — re-calibrate.
 
 #### Fisheye notes
 
-`OpenCVFisheyeCalibration.disparity_to_depth(disp)` returns **slant
+A `kb4` calibration's `disparity_to_depth(disp)` returns **slant
 range** (Euclidean distance from camera origin to the 3D point), not
 z-forward depth. Spherical scenes carry a single radial distance per
 pixel; flattening to z-forward loses meaning at large azimuth /
@@ -1327,15 +1378,16 @@ quarter of the time.
 
 ```python
 from depz_camera_sdk import InferenceRoi, Pipeline
-from depz_camera_sdk_depth import DepthStage, roi_canvas_size
+from depz_camera_sdk_depth import DepthStage, plan_region
 from depz_camera_sdk_inference import build_inference
 
 # The middle half of the frame, as detailed as a 1280-wide full frame.
 roi = InferenceRoi(x=0.25, y=0.25, w=0.5, h=0.5, frame_width=1280)
-size = roi_canvas_size(roi, eye_size=(1280, 720))        # → (384, 640)
+plan = plan_region(roi, inference="lite-any-stereo", variant="v2-s-1280x736",
+                   eye_size=(1280, 720))
 inference = build_inference("lite-any-stereo", "v2-s-1280x736",
-                            input_size=size)
-with Pipeline(src, [DepthStage(inference, region=roi)]) as pipe:
+                            input_size=plan.model_input)   # → (384, 640)
+with Pipeline(src, [DepthStage(inference, region=plan.region)]) as pipe:
     for packet in pipe:
         packet.depth        # 360×640, the region only
         packet.roi          # (0.25, 0.25, 0.5, 0.5)
@@ -1351,9 +1403,9 @@ with Pipeline(src, [DepthStage(inference, region=roi)]) as pipe:
 - **Two uses.** Same `frame_width` as before, smaller region: the same
   detail, faster. Higher `frame_width`, region small enough to keep the
   input size: more depth detail on far objects for the same time.
-- **The model input** must hold the region. `roi_canvas_size` rounds the
-  region up to the sizes the networks accept (multiples of 32); pass it
-  as `input_size`. The variant still names the model and the density.
+- **The model input** must hold the region. `plan_region` rounds the
+  region up to the sizes the networks accept (multiples of 32): pass its
+  `model_input` as `input_size`. The variant still names the model and the density.
   What is left over in the input is filled with the real scene around
   the region — to its left first — and cut off after inference.
 - **Which sizes a model takes**: `input_size_support(family, engine)`
@@ -1376,9 +1428,10 @@ with Pipeline(src, [DepthStage(inference, region=roi)]) as pipe:
 - **The left edge.** A left-eye pixel with disparity `d` has its match
   `d` columns further left in the right eye. In the first `d` columns
   of a region that is outside the region, so near objects there are
-  guessed. `roi_canvas_size(..., left_margin_px=n)` adds `n` columns of
-  real scene on the left (it costs those pixels); the
-  [`reliability` filter](#filters) drops what is still unmatched.
+  guessed. Spare columns of the model input are filled with the real
+  scene to the region's left first, which gives those pixels their
+  matches; the [`reliability` filter](#filters) drops what is still
+  unmatched.
 - **How small.** Measured on Middlebury 2014, the same pixels in a
   640×384 window and in a smaller one, share of pixels off by more than
   5 %:
@@ -1700,7 +1753,7 @@ What each code means and what a program usually does about it (the list is
 | `no_calibration` | no readable calibration | replug; contact DEPZ if it stays |
 | `unsupported_scheme` / `unknown_camera_family` | newer than this SDK | update the SDK |
 | `usb_bandwidth` | not enough USB bandwidth for the mode | another port, fewer cameras, a smaller mode |
-| `no_frames` | an open stream delivers nothing (`Pipeline.last_error`) | check the cable; stop and start |
+| `no_frames` | an open stream delivers nothing (`Pipeline.last_error`) | check the cable; stop and start (Windows: see also [USB power saving](#windows-usb-power-saving)) |
 | `capture_stopped` | the stream stopped (unplugged, failed) | plug in again and start |
 | `recording_needs_migration` | a recording of an older schema | `python -m depz_camera_tools.migrate` |
 | `recording_unsupported` | a schema that is neither read nor migrated | — |
@@ -1802,9 +1855,9 @@ Override a method only where the network really differs:
 Registering in the catalog is only needed if you also want the model
 listed / downloadable via `build_inference`: decorate the class with
 `@register_inference("slug")` (from `depz_camera_sdk_inference`) (which sets `SLUG`) and declare its
-variants in a `_variants()` classmethod — `onnx_variant(...)` builds
-the usual single-file entry. A direct instance like above skips that
-entirely.
+variants in a `_variants()` classmethod, one `InferenceVariant` each
+(a single ONNX file: `files_to_download=(ModelFile(slug=..., filename="model.onnx", ...),)`).
+A direct instance like above skips that entirely.
 
 ### Custom sources
 
@@ -1833,6 +1886,8 @@ accessor all come from the control declarations — no boilerplate. The web UI
 surfaces the new panel automatically — no JS changes.
 
 ```python
+from depz_camera_sdk_depth.filters import DepthFilter
+
 class MyFilter(DepthFilter):
     SLUG = "my_filter"
     enabled  = BoolControl(default=False, label="Enable")
@@ -1906,6 +1961,7 @@ Single canonical shape — what `Calibration.to_json()` writes and `Calibration.
 reads (`contracts/calibration/sdk_json.md`, schema `sdk_json.schema.json`), what gets embedded
 in MKV recordings (there inside a camera record, as below):
 
+<!-- doc-check: skip — abridged example, the distortion values elided as ... -->
 ```json
 {
   "calibration": {
@@ -1948,7 +2004,7 @@ key, `model_name` siblings); the calibration itself is the object under
 `calibration` (`Calibration.from_json` takes that object, not the
 record), dispatched purely on `cameras[i].model.polymorphic_name`.
 
-`OpenCVFisheyeCalibration` uses the same shape with
+The `kb4` (fisheye) model uses the same shape with
 `polymorphic_name = "LENSMODEL_OPENCV_FISHEYE"`, four distortion
 coefficients (`k1..k4`, no `p1`/`p2`/`k5`/`k6`), and SDK params
 `{horizontal_fov_rad, vertical_fov_rad, canvas_fit_mode}` instead of

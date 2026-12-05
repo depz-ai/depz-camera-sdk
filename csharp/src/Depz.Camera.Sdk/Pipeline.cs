@@ -102,7 +102,6 @@ namespace Depz.Camera.Sdk
             _source = source ?? throw new ArgumentNullException(nameof(source));
             _stages = (stages ?? Array.Empty<Stage>()).ToArray();
             _config = config ?? new PipelineConfig();
-            if (_config.MaxOutputQueue < 1) throw new ArgumentOutOfRangeException(nameof(config), "MaxOutputQueue must be >= 1");
             Recording = new Recording(this);
             Replay = new Replay(this);
             Recalibration = new Recalibration(this);

@@ -61,6 +61,10 @@ struct ComponentFile {
   // The engines this platform's build offers when not the component's `serves` (ONNX Runtime
   // has its CoreML provider only in its Apple builds); empty: the component's.
   std::vector<std::string> serves;
+  // The first runtime version this platform refuses when not the component's
+  // runtime_versions.below: one system runtime line per CUDA major on a Jetson (JetPack 6's
+  // TensorRT 10.3 on CUDA 12, JetPack 7's on CUDA 13); "" : the component's.
+  std::string runtime_below;
 };
 
 struct Component {
@@ -97,6 +101,10 @@ struct Component {
   const std::string &min_for(const ComponentFile *f) const {
     return f != nullptr && !f->runtime_min.empty() ? f->runtime_min : min_version;
   }
+  // The first version refused on a platform: the row's runtime_below, else runtime_versions.below.
+  const std::string &below_for(const ComponentFile *f) const {
+    return f != nullptr && !f->runtime_below.empty() ? f->runtime_below : below;
+  }
   // The pinned version of a platform's file: the row's own, else the component's.
   const std::string &version_of(const ComponentFile *f) const {
     return f != nullptr && !f->version.empty() ? f->version : version;
@@ -116,6 +124,11 @@ struct Component {
 struct Pack {
   std::string name;    // "cpu"
   std::string plugin;  // the engine kind: "onnx"
+  // The build of the kind's plugin this pack loads when not the kind's own: "tensorrt11"
+  // (libdepz_engine_tensorrt11, the tensorrt plugin compiled against TensorRT 11's headers);
+  // "": the kind's (libdepz_engine_<plugin>).
+  std::string plugin_build;
+  const std::string &plugin_file() const { return plugin_build.empty() ? plugin : plugin_build; }
   std::vector<std::string> engines;
   std::vector<std::string> components;
   // The plugin is linked to its runtime (a C++ API: MNN, TensorRT): it is loaded only

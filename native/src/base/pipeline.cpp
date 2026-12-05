@@ -477,7 +477,15 @@ struct Worker {
             p->metrics.stages_us.add((t_done - e.submit_ns) / 1000);  // the inference: submit to done
             if (s == DEPZ_OK) p->metrics.postprocess_us.add((now_ns() - t_done) / 1000);
           }
-          ok = s == DEPZ_OK && run_stages(e, e.stage + 1);
+          if (s == DEPZ_OK) {
+            // the later stages get the frame's canvases as its first stages did (inside their
+            // process only, again)
+            depz::base::Canvas::restore_views(*e.frame.get());
+            ok = run_stages(e, e.stage + 1);
+            depz::base::Canvas::clear_views(*e.frame.get());
+          } else {
+            ok = false;
+          }
         }
         if (!ok) {
           count_snapshot(p, e, -1);

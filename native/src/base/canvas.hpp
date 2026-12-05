@@ -65,8 +65,13 @@ class Canvas {
   // calibration or an eye to remap).
   int64_t rectify(depz_frame &f, bool rectified);
   // After the stages: the frame's canvas views are cleared (rule: valid
-  // inside process only).
+  // inside process only). The frame keeps its hold of the canvas buffers
+  // (depz_frame::canvas_hold), so a view taken inside process never dangles.
   static void clear_views(depz_frame &f) noexcept;
+  // Before a frame's later stages run (its asynchronous stage finished, drain_completed):
+  // the views clear_views took away, back (the reference hands every stage of a frame the
+  // same StageFrame over the canvas buffers; their pixels may be a later frame's by then).
+  static void restore_views(depz_frame &f) noexcept;
 
  private:
   std::shared_ptr<const geometry::Calibration> source_cal_;  // what the canvas was built from
@@ -76,7 +81,10 @@ class Canvas {
   Intrinsics intrinsics_{};
   bool eye_l_ = true, eye_r_ = true;  // the eyes the stages read
   bool stereo_ = false;
-  std::vector<unsigned char> buf_[2];
+  // The canvas buffers, shared with the frames rectified into them (canvas_hold): a frame
+  // whose view a stage keeps keeps its buffer allocated. Reused frame after frame (rule 3:
+  // the same buffer pair); a new pair for every build.
+  std::shared_ptr<std::vector<unsigned char>> buf_[2];
   std::vector<unsigned char> crop_;
 };
 

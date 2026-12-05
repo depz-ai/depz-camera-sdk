@@ -40,6 +40,9 @@ struct UsbDescriptor {
   std::optional<std::string> name;        // the USB product string
   std::optional<std::string> usb_serial;  // the USB serial number string
   std::optional<std::string> vid, pid;    // lower-case hex, 4 digits ("1d6b")
+  // its USB port as the system names it (Windows: the first location path; macOS: the
+  // locationID "0x%08x"): the camera's write-lock key (camera_lock.hpp); none when not given
+  std::optional<std::string> usb_port;
 };
 
 // Windows and macOS: capture devices known by a name only.
@@ -69,6 +72,10 @@ struct ListedCamera {
   std::string label;        // the name the identity was read from (the USB product string if matched)
   std::optional<std::string> usb_serial, vid, pid;
   std::optional<bool> accessible;
+  // The USB port as the system names it (Linux: the sysfs name; Python:
+  // VideoDeviceInfo.usb_port): the key of the camera's write lock
+  // (platform/camera_lock.hpp); none where the backend gives none (then the serial).
+  std::optional<std::string> usb_port;
 };
 
 // The USB device a capture device of this reported name belongs to, or none

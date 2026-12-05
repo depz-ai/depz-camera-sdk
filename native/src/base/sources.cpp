@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <thread>
 #include <cstring>
@@ -183,7 +184,7 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
   auto attach = [&](depz::sources::CameraCapture &cap) {
     controls.reset();
     controls = depz::sources::controls_or_none([&]() -> std::shared_ptr<depz::platform::CameraControls> {
-      if (s.stand_in) return s.stand_in_controls;
+      if (s.stand_in) return s.stand_in_open_controls ? s.stand_in_open_controls() : s.stand_in_controls;
       return depz::platform::open_camera_controls(cap.options().node, c.serial);
     }, [&](const std::string &why) {
       // CameraSource.open's warning: capture goes on, the camera's controls are not there
@@ -588,15 +589,25 @@ DEPZ_API depz_status depz_source_create_camera(depz_camera *c, const char *mode_
     s->mode = mode;
     s->out_eye_w = out_eye_w;
     s->out_eye_h = out_eye_h;
-    if (depz::platform::is_stand_in(c->os_id)) {  // TESTS ONLY: the stand-in camera's capture
-      const std::optional<depz::platform::StandInCamera> st = depz::platform::stand_in_camera();
-      const std::string clock = st ? st->clock_domain : std::string("depz_stand_in");
-      s->stand_in = [clock](depz::sources::CaptureOptions &o) {
-        o.open_stream = [clock](const depz::platform::StreamRequest &r) {
-          return depz::platform::open_stand_in_stream(r, clock);
+    if (depz::platform::is_stand_in(c->os_id)) {  // TESTS ONLY: the stand-in camera's capture and controls
+      // as the file says now; unset or of another camera since the listing: the camera is gone
+      // at its open (ENODEV, as a camera unplugged since the scan)
+      std::optional<depz::platform::StandInCamera> st = depz::platform::stand_in_camera();
+      std::shared_ptr<const depz::platform::StandInCamera> camera;
+      if (st && st->listed.serial == c->serial)
+        camera = std::make_shared<const depz::platform::StandInCamera>(std::move(*st));
+      s->stand_in = [camera](depz::sources::CaptureOptions &o) {
+        o.open_stream = [camera](const depz::platform::StreamRequest &r) -> std::unique_ptr<depz::platform::CaptureStream> {
+          if (!camera) throw depz::platform::errno_open_refusal(r, ENODEV, 1, depz::platform::errno_text(ENODEV));
+          return depz::platform::open_stand_in_stream(r, *camera);
         };
         o.camera_clock = false;
         o.open_frame_records = nullptr;
+      };
+      // a handle of its own at every open (a close closes the one before)
+      const std::string family = c->camera_family;
+      s->stand_in_open_controls = [camera, family]() -> std::shared_ptr<depz::platform::CameraControls> {
+        return camera ? depz::platform::open_stand_in_controls(*camera, family) : nullptr;
       };
     }
     *out = s;

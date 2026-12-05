@@ -240,10 +240,10 @@ TEST_CASE("the newest sample only; a disconnect ends the stream after the sample
 
 TEST_CASE("the IORegistry's USB devices: the DEPZ vendor id only, ids as four hex digits") {
   std::vector<avf::RegistryDevice> reg = {
-      {0x1BCF, 0xE004, std::string("DEPZ Varius RRX6L1PSJ4-3-1-8-ec99"), std::string("RRX6L1PSJ4-3-1-8-ec99")},
-      {0x05AC, 0x8600, std::string("FaceTime HD Camera"), std::nullopt},
-      {std::nullopt, 0x0001, std::string("no vendor id"), std::nullopt},
-      {0x1BCF, std::nullopt, std::nullopt, std::nullopt},
+      {0x1BCF, 0xE004, std::string("DEPZ Varius RRX6L1PSJ4-3-1-8-ec99"), std::string("RRX6L1PSJ4-3-1-8-ec99"), std::nullopt},
+      {0x05AC, 0x8600, std::string("FaceTime HD Camera"), std::nullopt, std::nullopt},
+      {std::nullopt, 0x0001, std::string("no vendor id"), std::nullopt, std::nullopt},
+      {0x1BCF, std::nullopt, std::nullopt, std::nullopt, std::nullopt},
   };
   const auto out = avf::depz_usb_devices(reg, "1bcf");
   REQUIRE(out.size() == 2);
@@ -287,9 +287,9 @@ TEST_CASE("the macOS listing: AVFoundation's devices and the IORegistry's, fed i
   const std::vector<std::pair<int, std::string>> devices = avf::number_devices(
       {"FaceTime HD Camera", "DEPZ Varius RRX6L1PSJ4-1-1-81-6b51", "DEPZ Varius v2.1 RRX6L1PSJ4"}, {});
   const std::vector<avf::RegistryDevice> registry = {
-      {0x05AC, 0x8600, std::string("FaceTime HD Camera"), std::nullopt},
-      {0x1BCF, 0xACB8, std::string("DEPZ Varius v2.1 RRX6L1PSJ4"), std::string("RRX6L1PSJ4")},
-      {0x1BCF, 0xE027, std::string("DEPZ Varius RRX6L1PSJ4-1-1-81-6b51"), std::string("RRX6L1PSJ4-1-1-81-6b51")},
+      {0x05AC, 0x8600, std::string("FaceTime HD Camera"), std::nullopt, std::nullopt},
+      {0x1BCF, 0xACB8, std::string("DEPZ Varius v2.1 RRX6L1PSJ4"), std::string("RRX6L1PSJ4"), std::nullopt},
+      {0x1BCF, 0xE027, std::string("DEPZ Varius RRX6L1PSJ4-1-1-81-6b51"), std::string("RRX6L1PSJ4-1-1-81-6b51"), std::nullopt},
   };
   const depz::platform::NamedCaptureFacts facts = depz::platform::macos_listing_facts(devices, registry);
   REQUIRE(facts.captures.size() == 3);

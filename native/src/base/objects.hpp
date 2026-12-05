@@ -75,9 +75,18 @@ struct depz_frame : depz::detail::Object {
   // Handed out: no image may be put any more (depz_frame_put_image).
   std::atomic<bool> sealed{false};
   // Inside the stages only (DEPZ_IMAGE_CANVAS_*): the pipeline's canvas buffers (or
-  // the eyes as captured, without a calibration), not owned; null outside process.
+  // the eyes as captured, without a calibration: the frame's own images); null outside
+  // process. canvas_hold keeps the buffers the frame was rectified into allocated for the
+  // frame's whole life (cleared views included), so a pointer a stage took inside process
+  // never dangles while it holds a reference of the frame; their pixels are the
+  // pipeline's, rectified again for the next frames.
   const unsigned char *canvas[2] = {nullptr, nullptr};
+  std::shared_ptr<const std::vector<unsigned char>> canvas_hold[2];
   int32_t canvas_width = 0, canvas_height = 0, canvas_stride = 0;
+  // The views as rectified, kept while they are cleared between a frame's stages (an
+  // asynchronous stage's frame in flight): the later stages get them back (Canvas::restore_views).
+  const unsigned char *canvas_rectified[2] = {nullptr, nullptr};
+  int32_t canvas_rectified_width = 0, canvas_rectified_height = 0, canvas_rectified_stride = 0;
   // The canvas's calibration and the streams the frame wants, for the depth stage
   // (common/image_ops.h: depth and point cloud of the canvas).
   std::shared_ptr<const depz::geometry::Calibration> canvas_cal;
@@ -188,6 +197,9 @@ struct depz_source : depz::detail::Object {
   // clocks), and its control handle is stand_in_controls; none: the system's.
   std::function<void(depz::sources::CaptureOptions &)> stand_in;
   std::shared_ptr<depz::platform::CameraControls> stand_in_controls;
+  // ... or, set, a new handle from this at every open (DEPZ_TEST_STAND_IN_CAMERA's camera: a
+  // close closes the handle, a reopen opens one again); none: no control handle
+  std::function<std::shared_ptr<depz::platform::CameraControls>()> stand_in_open_controls;
   // Kind::custom: a program's source that gives its camera bytes as well as the pictures
   // (Python: a FrameSource's RawFrame.payload, fourcc, t0_monotonic_ns / t0_utc_ns), so
   // that a pipeline on it can record it. Filled from the vtable by depz_source_create_custom
@@ -595,6 +607,7 @@ inline std::function<depz_status(std::shared_ptr<const depz::geometry::Calibrati
 struct depz_camera : depz::detail::Object {
   depz::detail::Ref<depz_context> ctx;
   std::string serial, name, camera_family, os_id, label;
+  std::optional<std::string> usb_port;  // the write lock's key (platform/camera_lock.hpp)
   std::optional<std::string> usb_serial, vid, pid;
   int32_t eye_rotation_deg = 0;
   const depz::cameras::FamilyData *spec = nullptr;

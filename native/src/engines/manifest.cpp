@@ -144,6 +144,7 @@ Manifest Manifest::parse(const std::string &json) {
       Pack pack;
       pack.name = name;
       pack.plugin = p.at("plugin").get<std::string>();
+      pack.plugin_build = p.value("plugin_build", std::string());
       pack.engines = strings(p, "engines");
       pack.components = strings(p, "components");
       pack.plugin_links_runtime = p.value("plugin_links_runtime", false);
@@ -184,6 +185,7 @@ Manifest Manifest::parse(const std::string &json) {
                             {{"component", comp.name}, {"platform", platform}});
         file.system_package = text(f, "system_package");
         file.runtime_min = text(f, "runtime_min");
+        file.runtime_below = text(f, "runtime_below");
         if (file.system()) {
           // The system's own files: no hash or size to pin; found at system_paths only.
           if (f.contains("sha256") || f.contains("size"))

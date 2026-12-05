@@ -71,7 +71,7 @@ class InferenceVariant:
     def cache_dir(self) -> Path:
         """Deterministic cache directory for this variant. Read-only
         path computation — does NOT create the directory. Layout:
-        ``<cache_root>/<inference_slug>/<slug>/``."""
+        ``<cache dir>/models/<inference_slug>/<slug>/`` (:func:`depz_camera_sdk.get_cache_dir`)."""
         from .registry import cache_root
         return cache_root() / self.inference_slug / self.slug
 
@@ -101,8 +101,7 @@ class InferenceVariant:
 
         Silent by default. ``download_progress_cb(done_bytes,
         total_bytes)`` is called while a file is being transferred
-        (never on a cache hit); pass :func:`stderr_progress` for a
-        ready-made console progress line."""
+        (never on a cache hit)."""
         cache_dir = self.cache_dir
         cache_dir.mkdir(parents=True, exist_ok=True)
         for f in self.files_to_download:

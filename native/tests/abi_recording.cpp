@@ -588,7 +588,7 @@ TEST_CASE("a pipeline on a replay: the worker, every frame, the end, metrics and
     ci.struct_size = sizeof ci;
     REQUIRE(depz_calibration_info(cal, &ci) == DEPZ_OK);
     CHECK(ci.is_stereo == 0);  // tiny_mono.mkv
-    CHECK(std::isnan(ci.baseline_m));
+    CHECK(ci.baseline_m == 0.0);  // the reference's Calibration.baseline_m of a mono calibration
     CHECK(ci.image_width > 0);
     const std::string lens = ci.lens_model;  // the reference's LensModel value
     CHECK((lens == "opencv5" || lens == "opencv8" || lens == "kb4" || lens == "eucm" || lens == "splined"));
@@ -2374,6 +2374,195 @@ TEST_CASE("the canvas: a stage's request rectified onto; the rectified stream it
   CHECK(pi.canvas_intrinsics_cx == last.cx - last.layout_pad_x);
   CHECK(pi.canvas_intrinsics_cy == last.cy - last.layout_pad_y);
   depz_pipeline_release(p);
+}
+
+namespace {
+
+// A stage that keeps every frame it gets (a reference of it) and the canvas pointers it
+// read inside process, with the build (prepare count) each frame was made on.
+struct CanvasKeeper {
+  struct Seen {
+    depz_frame *frame;
+    const unsigned char *left, *right;
+    size_t bytes;
+    int build;
+  };
+  std::mutex mu;
+  std::vector<Seen> seen;
+  std::atomic<int> prepares{0};
+
+  depz_stage *make() {
+    depz_stage_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.name = "keeper";
+    vt.streams = DEPZ_STREAM_DEPTH;
+    vt.user = this;
+    vt.prepare = [](void *u, const depz_stage_geometry_t *) {
+      static_cast<CanvasKeeper *>(u)->prepares++;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.process = [](void *u, depz_frame *f) {
+      auto *s = static_cast<CanvasKeeper *>(u);
+      depz_image_t l{}, r{};
+      l.struct_size = r.struct_size = sizeof l;
+      depz_status got = depz_frame_image(f, DEPZ_IMAGE_CANVAS_LEFT, &l);
+      if (got == DEPZ_OK) got = depz_frame_image(f, DEPZ_IMAGE_CANVAS_RIGHT, &r);
+      if (got != DEPZ_OK) return got;  // the frame is dropped: the test then misses frames
+      std::lock_guard<std::mutex> lock(s->mu);
+      s->seen.push_back({depz_frame_retain(f), static_cast<const unsigned char *>(l.data),
+                         static_cast<const unsigned char *>(r.data),
+                         static_cast<size_t>(l.stride_bytes) * static_cast<size_t>(l.height), s->prepares.load()});
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    depz_stage *st = nullptr;
+    REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
+    return st;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("the canvas: one buffer pair frame after frame; a kept frame keeps its canvas allocated") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;  // rectification is the closed part's
+  Context c;
+  depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
+  CanvasKeeper keeper;
+  depz_stage *st = keeper.make();
+  depz_recal_config_t rc;  // no corrections: each would build the canvas (a new buffer pair) again
+  depz_recal_config_init(&rc);
+  rc.mode = DEPZ_RECAL_OFF;
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.recalibration = &rc;
+  cfg.output_drop_policy = DEPZ_DROP_BLOCK;
+  cfg.streams = DEPZ_STREAM_DEPTH;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, &st, 1, &cfg, &p) == DEPZ_OK);
+  depz_stage_release(st);
+  depz_source_release(s);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  for (int i = 0; i < 6; i++) {
+    depz_frame *f = nullptr;
+    REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);
+    depz_frame_release(f);
+  }
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  // the pipeline and its canvas are gone: only the stage's frame references hold the buffers
+  depz_pipeline_release(p);
+  std::lock_guard<std::mutex> lock(keeper.mu);
+  REQUIRE(keeper.seen.size() >= 6);
+  // tiny_stereo.mkv carries calibration changes at its own times: each builds the canvas
+  // again (a new buffer pair, as the reference's _compute_canvas_remap). Within a build, one pair.
+  std::map<int, std::vector<const CanvasKeeper::Seen *>> by_build;
+  std::string builds;
+  for (const CanvasKeeper::Seen &k : keeper.seen) {
+    CHECK(k.left != k.right);
+    by_build[k.build].push_back(&k);
+    builds += std::to_string(k.build) + " ";
+  }
+  INFO("the build of each frame: " << builds);
+  size_t largest = 0;
+  for (const auto &[build, frames] : by_build) {
+    largest = std::max(largest, frames.size());
+    for (const CanvasKeeper::Seen *k : frames) {
+      CHECK(k->left == frames.front()->left);  // rule 3: the pipeline's buffers, no copy per frame
+      CHECK(k->right == frames.front()->right);
+    }
+  }
+  CHECK(largest >= 2);
+  // every pointer read inside process is still allocated (ASan: no use after free), the
+  // pixels those of a later frame rectified into the same buffer
+  size_t nonzero = 0;
+  for (const CanvasKeeper::Seen &k : keeper.seen)
+    for (size_t i = 0; i < k.bytes; i++) nonzero += static_cast<size_t>(k.left[i] != 0) + (k.right[i] != 0);
+  CHECK(nonzero > 0);
+  for (const CanvasKeeper::Seen &k : keeper.seen) depz_frame_release(k.frame);
+}
+
+namespace {
+
+// An asynchronous stage (submit / wait / complete / cancel) noting the canvases it read in submit.
+struct AsyncCanvasNoter {
+  std::mutex mu;
+  std::vector<std::pair<const void *, const void *>> seen;  // (left, right) per submit
+  std::atomic<int> completed{0};
+
+  depz_stage *make() {
+    depz_stage_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.name = "async_first";
+    vt.streams = DEPZ_STREAM_DISPARITY;
+    vt.user = this;
+    vt.parallel_runs = 1;
+    vt.process = [](void *, depz_frame *) { return static_cast<depz_status>(DEPZ_OK); };
+    vt.submit = [](void *u, depz_frame *f, void **run) {
+      auto *s = static_cast<AsyncCanvasNoter *>(u);
+      depz_image_t l{}, r{};
+      l.struct_size = r.struct_size = sizeof l;
+      depz_status got = depz_frame_image(f, DEPZ_IMAGE_CANVAS_LEFT, &l);
+      if (got == DEPZ_OK) got = depz_frame_image(f, DEPZ_IMAGE_CANVAS_RIGHT, &r);
+      if (got != DEPZ_OK) return got;
+      std::lock_guard<std::mutex> lock(s->mu);
+      s->seen.emplace_back(l.data, r.data);
+      *run = s;  // in flight: complete later
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.wait = [](void *, void *, int32_t) { return static_cast<depz_status>(DEPZ_OK); };
+    vt.complete = [](void *u, void *, depz_frame *) {
+      static_cast<AsyncCanvasNoter *>(u)->completed++;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.cancel = [](void *, void *) {};
+    depz_stage *st = nullptr;
+    REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
+    return st;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("the canvas: a stage after an asynchronous one gets the frame's canvases too") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;  // rectification is the closed part's
+  Context c;
+  depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
+  AsyncCanvasNoter first;
+  CanvasKeeper second;  // fails the frame when a canvas is absent
+  depz_stage *st[] = {first.make(), second.make()};
+  depz_recal_config_t rc;
+  depz_recal_config_init(&rc);
+  rc.mode = DEPZ_RECAL_OFF;
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.recalibration = &rc;
+  cfg.output_drop_policy = DEPZ_DROP_BLOCK;
+  cfg.streams = DEPZ_STREAM_DISPARITY | DEPZ_STREAM_DEPTH;  // no rectified, no raw stream
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, st, 2, &cfg, &p) == DEPZ_OK);
+  depz_stage_release(st[0]);
+  depz_stage_release(st[1]);
+  depz_source_release(s);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  for (int i = 0; i < 6; i++) {
+    depz_frame *f = nullptr;
+    REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);
+    depz_image_t none{};
+    none.struct_size = sizeof none;
+    CHECK(depz_frame_image(f, DEPZ_IMAGE_CANVAS_LEFT, &none) == DEPZ_E_UNAVAILABLE);  // handed out: none
+    depz_frame_release(f);
+  }
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
+  std::lock_guard<std::mutex> l1(first.mu);
+  std::lock_guard<std::mutex> l2(second.mu);
+  CHECK(first.completed >= 6);
+  REQUIRE(second.seen.size() >= 6);  // every frame reached the second stage with its canvases
+  REQUIRE(first.seen.size() >= second.seen.size());
+  for (size_t i = 0; i < second.seen.size(); i++) {
+    CHECK(second.seen[i].left == first.seen[i].first);  // the same buffers the first stage read
+    CHECK(second.seen[i].right == first.seen[i].second);
+    CHECK(second.seen[i].bytes > 0);
+  }
+  for (const CanvasKeeper::Seen &k : second.seen) depz_frame_release(k.frame);
 }
 
 TEST_CASE("the canvas without stages: the configured size, else the eye's; rectified eyes go out") {

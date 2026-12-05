@@ -12,6 +12,20 @@ public enum CameraState: Sendable, Equatable, Hashable {
     case needsUpdate
     /// No update helps; the code says why.
     case unusable
+    /// Another program is writing the camera now (its firmware, name, calibration or a correction:
+    /// it holds the camera's write lock); nothing of it was read. Not broken, and not to be updated:
+    /// look again when the write is over (code `cameraBusy`).
+    case busy
+
+    /// The C ABI's DEPZ_CAMERA_* value; an unknown value is `.unusable`.
+    init(cState: Int) {
+        switch cState {
+        case Int(DEPZ_CAMERA_USABLE): self = .usable
+        case Int(DEPZ_CAMERA_NEEDS_UPDATE): self = .needsUpdate
+        case Int(DEPZ_CAMERA_BUSY): self = .busy
+        default: self = .unusable
+        }
+    }
 }
 
 /// One attached camera and what it can be used for (Python: CameraStatus).
@@ -170,12 +184,7 @@ public func scanCameras() throws(DepzError) -> [CameraStatus] {
         var s = depz_camera_status_t()
         s.struct_size = UInt32(MemoryLayout<depz_camera_status_t>.size)
         try check(depz_camera_list_status(list, i, &s))
-        let state: CameraState
-        switch Int(s.state) {
-        case Int(DEPZ_CAMERA_USABLE): state = .usable
-        case Int(DEPZ_CAMERA_NEEDS_UPDATE): state = .needsUpdate
-        default: state = .unusable
-        }
+        let state = CameraState(cState: Int(s.state))
         var camera: CameraInfo?
         if state == .usable {
             var c: OpaquePointer?

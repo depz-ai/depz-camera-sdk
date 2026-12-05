@@ -247,13 +247,18 @@ void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration
   intrinsics_.cy = g.cy - (g.has_layout ? g.layout_pad_y : 0);
   has_intrinsics_ = true;
   const size_t bytes = static_cast<size_t>(w) * static_cast<size_t>(h) * 3;
-  for (auto &b : buf_) b.assign(bytes, 0);
+  // a new pair: frames rectified onto the old canvas (and the views a stage kept of
+  // them) keep theirs
+  for (auto &b : buf_) b = std::make_shared<std::vector<unsigned char>>(bytes, static_cast<unsigned char>(0));
   cal_ = std::move(own);
   geometry_ = g;
 }
 
 int64_t Canvas::rectify(depz_frame &f, bool rectified) {
   f.canvas[0] = f.canvas[1] = nullptr;
+  f.canvas_hold[0].reset();
+  f.canvas_hold[1].reset();
+  f.canvas_rectified[0] = f.canvas_rectified[1] = nullptr;
   if (!cal_) {
     // No calibration: the stages read the eyes as captured; no rectified stream.
     for (int e = 0; e < 2; e++) {
@@ -283,12 +288,16 @@ int64_t Canvas::rectify(depz_frame &f, bool rectified) {
                       static_cast<size_t>(im->stride_bytes));
     const cv::Mat m1(h, w, CV_16SC2, const_cast<int16_t *>(map->xy.data()));
     const cv::Mat m2(h, w, CV_16UC1, const_cast<uint16_t *>(map->index.data()));
-    cv::Mat dst(h, w, CV_8UC3, buf_[e].data());
+    unsigned char *const buf = buf_[e]->data();
+    cv::Mat dst(h, w, CV_8UC3, buf);
     const auto r0 = std::chrono::steady_clock::now();
     cv::remap(src, dst, m1, m2, cv::INTER_LINEAR, border, cv::Scalar(0, 0, 0));
     remap_time += std::chrono::steady_clock::now() - r0;
-    if (dst.data != buf_[e].data()) throw DepzError(DEPZ_E_INTERNAL, "cv::remap did not write into the canvas");
-    if (for_stages) f.canvas[e] = buf_[e].data();
+    if (dst.data != buf) throw DepzError(DEPZ_E_INTERNAL, "cv::remap did not write into the canvas");
+    if (for_stages) {
+      f.canvas[e] = buf;
+      f.canvas_hold[e] = buf_[e];  // the view a stage takes stays allocated while the frame lives
+    }
     if (shown) {
       // _valid_copy: the packet's rectified image is the valid region's copy.
       const geometry::CanvasLayout *l = cal_->layout();
@@ -299,7 +308,7 @@ int64_t Canvas::rectify(depz_frame &f, bool rectified) {
       v.width = l != nullptr ? l->valid_w : w;
       v.height = l != nullptr ? l->valid_h : h;
       v.stride_bytes = w * 3;
-      v.data = buf_[e].data() + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 3;
+      v.data = buf + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 3;
       const depz_status s = f.put(e == 0 ? DEPZ_IMAGE_RECTIFIED_LEFT : DEPZ_IMAGE_RECTIFIED_RIGHT, v);
       if (s != DEPZ_OK) throw_thread_error(s);
     }
@@ -317,8 +326,25 @@ int64_t Canvas::rectify(depz_frame &f, bool rectified) {
 }
 
 void Canvas::clear_views(depz_frame &f) noexcept {
+  if (f.canvas[0] != nullptr || f.canvas[1] != nullptr) {
+    f.canvas_rectified[0] = f.canvas[0];
+    f.canvas_rectified[1] = f.canvas[1];
+    f.canvas_rectified_width = f.canvas_width;
+    f.canvas_rectified_height = f.canvas_height;
+    f.canvas_rectified_stride = f.canvas_stride;
+  }
   f.canvas[0] = f.canvas[1] = nullptr;
   f.canvas_width = f.canvas_height = f.canvas_stride = 0;
+}
+
+void Canvas::restore_views(depz_frame &f) noexcept {
+  // still allocated: the canvas buffers through canvas_hold, the eyes as captured are the
+  // frame's own images (a replaced one is retired, never freed, while the frame lives)
+  f.canvas[0] = f.canvas_rectified[0];
+  f.canvas[1] = f.canvas_rectified[1];
+  f.canvas_width = f.canvas_rectified_width;
+  f.canvas_height = f.canvas_rectified_height;
+  f.canvas_stride = f.canvas_rectified_stride;
 }
 
 }  // namespace depz::base

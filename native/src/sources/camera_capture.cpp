@@ -90,7 +90,17 @@ void CameraCapture::open() {
   // the camera's own frame records are read as they are BEFORE the stream starts: the first
   // poll then reads only the stream's (closed with this function's records if the open fails)
   std::unique_ptr<FrameRecords> records = open_records();
-  stream_ = o_.open_stream ? o_.open_stream(req) : platform::open_capture_stream(req);
+  try {
+    stream_ = o_.open_stream ? o_.open_stream(req) : platform::open_capture_stream(req);
+  } catch (const DepzError &e) {
+    // CameraSource._open_container: the stream's refusal names the camera (its serial, else
+    // its os_id) before the system's words, and its details carry the serial
+    nlohmann::ordered_json details = nlohmann::ordered_json::parse(e.details(), nullptr, false);
+    if (!details.is_object()) details = nlohmann::ordered_json::object();
+    details["serial"] = o_.serial;
+    throw DepzError(e.code(), "camera " + (o_.serial.empty() ? o_.node : o_.serial) + ": " + e.what(),
+                    details.dump());
+  }
   capture_w_ = stream_->width();
   capture_h_ = stream_->height();
   // What the camera sends: the mode's fourcc, unless the system chose another
@@ -157,7 +167,8 @@ std::optional<std::string> CameraCapture::stopped_before_first_frame(int32_t tim
 
 namespace {
 // The settle pauses of both stacks (the reference's SETTLE_PAUSES): 5.0 s in all.
-constexpr int kSettlePausesMs[] = {250, 500, 1000, 1250, 2000};
+// (used on Windows only: [[maybe_unused]] elsewhere, where Clang warns of an unused constant)
+[[maybe_unused]] constexpr int kSettlePausesMs[] = {250, 500, 1000, 1250, 2000};
 }  // namespace
 
 OpenRetry platform_open_retry() {

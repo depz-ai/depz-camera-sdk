@@ -102,6 +102,19 @@ namespace Depz.Camera.Sdk
         /// <summary>The host clock frame times are on, ns.</summary>
         public static long HostClockNs() => NativeMethods.depz_host_clock_ns();
 
+        /// <summary>The single-board computer this is ("rpi4", "rk3588", "jetson", ... as
+        /// contracts/boards.json names it); "" on any other computer. Python: system_info().board.</summary>
+        public static unsafe string Board
+        {
+            get
+            {
+                depz_board_info_t b;
+                b.struct_size = (uint)sizeof(depz_board_info_t);
+                Status.Check(NativeMethods.depz_board_info(&b));
+                return Utf8.Read(b.board, 24);
+            }
+        }
+
         /// <summary>Puts the settings in force for what is made from now on.</summary>
         public static void Configure(Settings settings)
         {

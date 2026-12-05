@@ -72,9 +72,11 @@ std::optional<ListedCamera> identify(const std::string &label, const std::option
 
 // Windows and macOS: a capture known by its name, with the USB device that is its.
 std::optional<ListedCamera> identify_named(const std::string &reported, const std::vector<UsbDescriptor> &usb) {
-  UsbDescriptor d = match_usb_device(reported, usb).value_or(UsbDescriptor{reported, {}, {}, {}});
+  UsbDescriptor d = match_usb_device(reported, usb).value_or(UsbDescriptor{reported, {}, {}, {}, {}});
   const std::string label = d.name && !d.name->empty() ? *d.name : reported;
-  return identify(label, d.usb_serial, d.vid, d.pid);
+  auto c = identify(label, d.usb_serial, d.vid, d.pid);
+  if (c) c->usb_port = d.usb_port;  // the write lock's key, as the reference's VideoDeviceInfo.usb_port
+  return c;
 }
 
 }  // namespace
@@ -117,6 +119,7 @@ std::vector<ListedCamera> list_linux(const LinuxFacts &facts) {
     if (!c) continue;
     c->os_id = d.os_id;
     c->device = d.os_id;
+    c->usb_port = d.usb_port;
     if (i < facts.accessible.size()) c->accessible = facts.accessible[i];
     out.push_back(std::move(*c));
   }
@@ -158,7 +161,7 @@ NamedCaptureFacts macos_listing_facts(const std::vector<std::pair<int, std::stri
   NamedCaptureFacts f;
   for (const auto &[index, name] : devices) f.captures.push_back({name, index});
   for (const avf::UsbFacts &u : avf::depz_usb_devices(registry, "1bcf"))  // depzcal.codec.DEPZ_VID
-    f.usb_devices.push_back({u.name, u.usb_serial, u.vid, u.pid});
+    f.usb_devices.push_back({u.name, u.usb_serial, u.vid, u.pid, u.usb_port});
   return f;
 }
 

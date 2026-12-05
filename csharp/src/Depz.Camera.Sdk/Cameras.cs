@@ -15,6 +15,8 @@ namespace Depz.Camera.Sdk
         NeedsUpdate = NativeMethods.DEPZ_CAMERA_NEEDS_UPDATE,
         /// <summary>No update helps; the code says why.</summary>
         Unusable = NativeMethods.DEPZ_CAMERA_UNUSABLE,
+        /// <summary>Another program writes it now (its write lock is held): nothing of it was read; look again later.</summary>
+        Busy = NativeMethods.DEPZ_CAMERA_BUSY,
     }
 
     /// <summary>One attached camera and what it can be used for (Python: CameraStatus).</summary>
@@ -171,7 +173,7 @@ namespace Depz.Camera.Sdk
         /// <summary>Two eyes.</summary>
         public bool IsStereo => _info.is_stereo != 0;
 
-        /// <summary>The baseline, metres; NaN for a mono calibration.</summary>
+        /// <summary>The baseline, metres; 0 for a mono calibration.</summary>
         public double BaselineM => _info.baseline_m;
 
         /// <summary>"opencv5", "opencv8", "kb4", "eucm", "splined".</summary>
@@ -182,6 +184,30 @@ namespace Depz.Camera.Sdk
 
         /// <summary>The eye height the calibration is for.</summary>
         public int ImageHeight => _info.image_height;
+
+        /// <summary>The rectified focal length at the image size, px (a latitude-longitude model:
+        /// pixels per radian). Python: focal_native_px.</summary>
+        public double FocalNativePx => _info.focal_native_px;
+
+        /// <summary>A calibration read from the SDK calibration JSON (contracts/calibration/sdk_json.md):
+        /// one camera (mono) or two (stereo). Text that is not such a calibration:
+        /// DepzException(calibration_malformed). Python: Calibration.from_json.</summary>
+        public static unsafe Calibration FromJson(string json)
+        {
+            var b = Utf8.Bytes(json ?? throw new ArgumentNullException(nameof(json)));
+            depz_calibration_handle h;
+            fixed (byte* p = b) Status.Check(NativeMethods.depz_calibration_from_json(p, out h));
+            return new Calibration(h);
+        }
+
+        /// <summary>A new calibration for eyes of width x height, the same aspect ratio as the image
+        /// size (another size or ratio: DepzException(invalid_argument)). Python: Calibration.rescaled.</summary>
+        public Calibration Rescaled(int width, int height)
+        {
+            using var use = new HandleUse(Handle);
+            Status.Check(NativeMethods.depz_calibration_rescaled(Handle, width, height, out var h));
+            return new Calibration(h);
+        }
 
         /// <summary>The SDK calibration JSON (contracts/calibration/sdk_json.md).</summary>
         public unsafe string ToJson()

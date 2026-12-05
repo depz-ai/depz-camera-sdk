@@ -48,7 +48,17 @@ namespace Depz.Camera.Sdk
     }
 
     /// <summary>Whether an engine may run a model at a size (Python: ModelSupport).</summary>
-    public sealed record ModelSupport(bool Ok, string Code, string Precision, bool Verified, string Reason);
+    public sealed record ModelSupport(bool Ok, string Code, string Precision, bool Verified, string Reason)
+    {
+        /// <summary>"any": a region of the variant's frame runs at its own size; "listed": only at
+        /// one of RegionSizes (Python: region_kind).</summary>
+        public string RegionKind { get; init; } = "any";
+        /// <summary>The sizes a region may use, (height, width), smallest first (Python: region_sizes).</summary>
+        public IReadOnlyList<(int Height, int Width)> RegionSizes { get; init; } = Array.Empty<(int, int)>();
+        /// <summary>The smallest input the engine computes the model correctly at, (height, width);
+        /// null: no floor (Python: min_input).</summary>
+        public (int Height, int Width)? MinInput { get; init; }
+    }
 
     /// <summary>What an inference runs. MaxDisparityPx: the model's disparity ceiling in input
     /// pixels (the catalog's, else the own model's; null: none or not known), which the depth
@@ -175,7 +185,79 @@ namespace Depz.Camera.Sdk
             var a = Utf8.Bytes(slug); var b = Utf8.Bytes(variant); var c = Utf8.Bytes(engine);
             fixed (byte* pa = a) fixed (byte* pb = b) fixed (byte* pc = c)
                 Status.Check(NativeMethods.depz_model_support(DepzSdk.Context(), pa, pb, pc, inputSize?.Width ?? 0, inputSize?.Height ?? 0, &s));
-            return new ModelSupport(s.ok != 0, Utf8.Read(s.code, 32), Utf8.Read(s.precision, 8), s.verified != 0, Utf8.Read(s.reason, 512));
+            var regions = new List<(int, int)>(s.region_size_count);
+            for (var i = 0; i < s.region_size_count; i++) regions.Add((s.region_sizes[2 * i], s.region_sizes[2 * i + 1]));
+            return new ModelSupport(s.ok != 0, Utf8.Read(s.code, 32), Utf8.Read(s.precision, 8), s.verified != 0, Utf8.Read(s.reason, 512))
+            {
+                RegionKind = s.region_kind == NativeMethods.DEPZ_INPUT_SIZE_ANY ? "any" : "listed",
+                RegionSizes = regions,
+                MinInput = s.min_input_height != 0 || s.min_input_width != 0 ? (s.min_input_height, s.min_input_width) : null,
+            };
+        }
+
+        /// <summary>Which input sizes BuildInference's inputSize takes for a model on an engine (null:
+        /// the default rule's): "any" (a multiple of the engine's step; Sizes the catalog's) or
+        /// "listed" (only Sizes), each (height, width). An unknown model: DepzException(not_found).
+        /// Python: input_size_support.</summary>
+        public static unsafe (string Kind, IReadOnlyList<(int Height, int Width)> Sizes) InputSizeSupport(string slug, string? engine = null)
+        {
+            depz_input_sizes_t s;
+            s.struct_size = (uint)sizeof(depz_input_sizes_t);
+            var a = Utf8.Bytes(slug); var c = Utf8.Bytes(engine);
+            fixed (byte* pa = a) fixed (byte* pc = c)
+                Status.Check(NativeMethods.depz_model_input_sizes(DepzSdk.Context(), pa, pc, &s));
+            var sizes = new List<(int, int)>(s.count);
+            for (var i = 0; i < s.count; i++) sizes.Add((s.sizes[2 * i], s.sizes[2 * i + 1]));
+            return (s.kind == NativeMethods.DEPZ_INPUT_SIZE_ANY ? "any" : "listed", sizes);
+        }
+
+        /// <summary>The files DownloadModel fetches (and BuildInference runs) for the same arguments,
+        /// without fetching anything: absolute paths under the cache root, the entry point first
+        /// (none for a classical matcher). The request is checked as DownloadModel checks it.</summary>
+        public static unsafe IReadOnlyList<string> ModelFiles(string slug, string variant, string? engine = null,
+            (int Width, int Height)? inputSize = null)
+        {
+            var a = Utf8.Bytes(slug); var b = Utf8.Bytes(variant); var c = Utf8.Bytes(engine);
+            int w = inputSize?.Width ?? 0, ht = inputSize?.Height ?? 0;
+            string text;
+            fixed (byte* pa = a) fixed (byte* pb = b) fixed (byte* pc = c)
+            {
+                var (sa, sb, sc) = ((IntPtr)pa, (IntPtr)pb, (IntPtr)pc);
+                text = Status.Text((buf, cap, needed) => NativeMethods.depz_model_files(DepzSdk.Context(), (byte*)sa, (byte*)sb,
+                    (byte*)sc, w, ht, buf, cap, needed));
+            }
+            var paths = new List<string>();
+            if (Json.Parse(text) is List<object?> list)
+                foreach (var p in list)
+                    if (p is string s) paths.Add(s);
+            return paths;
+        }
+
+        /// <summary>The model to run on an engine when nobody chooses one, on this host: (family,
+        /// variant), or null (none for this engine here; engine null: none). A recommendation: the
+        /// SDK never applies it. Python: default_model.</summary>
+        public static unsafe (string Family, string Variant)? DefaultModel(string? engine)
+        {
+            depz_model_default_t d;
+            d.struct_size = (uint)sizeof(depz_model_default_t);
+            var c = Utf8.Bytes(engine);
+            fixed (byte* pc = c) Status.Check(NativeMethods.depz_model_default(DepzSdk.Context(), pc, &d));
+            return d.has_default != 0 ? (Utf8.Read(d.family, 48), Utf8.Read(d.variant, 48)) : null;
+        }
+
+        /// <summary>An engine slug's two parts ("openvino-GPU.0": "openvino", "GPU.0"; a bare kind: its
+        /// tail ""). A malformed slug: DepzException(invalid_argument). Python: parse_engine_slug.</summary>
+        public static unsafe (string Kind, string DeviceOrEp) ParseEngineSlug(string slug)
+        {
+            var a = Utf8.Bytes(slug);
+            string text;
+            fixed (byte* pa = a)
+            {
+                var sa = (IntPtr)pa;
+                text = Status.Text((buf, cap, needed) => NativeMethods.depz_engine_parse_slug((byte*)sa, buf, cap, needed));
+            }
+            var o = (Dictionary<string, object?>)Json.Parse(text)!;
+            return ((string)o["kind"]!, (string)o["device_or_ep"]!);
         }
 
         /// <summary>Whether the files a build would use are in the cache (engine null: the default

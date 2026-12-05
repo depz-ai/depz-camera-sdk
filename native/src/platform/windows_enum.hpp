@@ -28,7 +28,15 @@ struct UsbDeviceFacts {
   std::optional<std::string> name;        // DEVPKEY_Device_BusReportedDeviceDesc, UTF-8
   std::optional<std::string> usb_serial;  // the instance id's last part (none when Windows made one up: '&')
   std::string vid, pid;                   // lower-case hex
+  // the USB port (windows_port): the write lock's key, the flasher's port name; none when unknown
+  std::optional<std::string> usb_port;
 };
+
+// The port of a Windows USB device node (the reference's depzcal._camlock.windows_port): its
+// first DEVPKEY_Device_LocationPaths entry; without one, its parent's (the hub's) instance id,
+// "#" and its DEVPKEY_Device_LocationInfo ("?" for an unknown parent).
+std::string windows_port(const std::vector<std::string> &location_paths, const std::string &parent_id,
+                         const std::string &location);
 
 // One DirectShow video input: its FriendlyName and its device path (the
 // interface's symbolic link, which Media Foundation opens; "" when the

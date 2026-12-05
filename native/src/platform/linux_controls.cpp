@@ -22,13 +22,21 @@ namespace depz::platform {
 
 namespace {
 
+// ioctl's request type: glibc's is unsigned long, bionic's (Android) int; the V4L2 request numbers
+// are the same bits either way.
+#if defined(__BIONIC__)
+using IoctlRequest = int;
+#else
+using IoctlRequest = unsigned long;
+#endif
+
 V4l2Io with_defaults(V4l2Io io) {
   if (!io.open) io.open = [](const std::string &path, int flags) { return ::open(path.c_str(), flags); };
   if (!io.ioctl)
     io.ioctl = [](int fd, unsigned long request, void *arg) {
       int r;
       do {
-        r = ::ioctl(fd, request, arg);
+        r = ::ioctl(fd, static_cast<IoctlRequest>(request), arg);
       } while (r < 0 && errno == EINTR);
       return r;
     };

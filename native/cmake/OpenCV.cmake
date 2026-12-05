@@ -86,6 +86,12 @@ set(_depz_opencv_options
   -DBUILD_opencv_java_bindings_generator=OFF -DBUILD_opencv_js_bindings_generator=OFF
   -DBUILD_opencv_objc_bindings_generator=OFF -DOPENCV_GENERATE_PKGCONFIG=OFF -DCV_TRACE=OFF
   -DOPENCV_ENABLE_NONFREE=OFF -DBUILD_WITH_STATIC_CRT=OFF -DINSTALL_CREATE_DISTRIB=OFF)
+# Android (the NDK's toolchain): none of OpenCV's Android projects, samples (their CMake needs the
+# SDK's Gradle helpers) or Android camera / media modules; the libraries are the same.
+if(ANDROID)
+  list(APPEND _depz_opencv_options -DBUILD_ANDROID_PROJECTS=OFF -DBUILD_ANDROID_EXAMPLES=OFF
+       -DBUILD_FAT_JAVA_LIB=OFF -DWITH_ANDROID_MEDIANDK=OFF -DWITH_ANDROID_NATIVE_CAMERA=OFF)
+endif()
 
 if(DEPZ_OPENCV_DIR)
   set(_depz_opencv_config_dir "${DEPZ_OPENCV_DIR}")

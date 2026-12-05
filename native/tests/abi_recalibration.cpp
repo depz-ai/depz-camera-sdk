@@ -10,6 +10,11 @@
 #include "abi_recalibration_scene.hpp"
 
 #include <filesystem>
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 #include <fstream>
 #include <random>
 
@@ -298,6 +303,73 @@ TEST_CASE("the test-only stand-in camera: inert unless set, a bad file refused, 
       if (round % 2 == 1) std::this_thread::sleep_for(std::chrono::milliseconds(round));  // stop mid-frame too
       REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
       depz_pipeline_release(p);
+    }
+    {  // the camera's write lock (platform/camera_lock.hpp; porting.md "The camera write lock"):
+       // another program writes the camera (it holds the lock; the stand-in has no USB port, so
+       // its serial is the key): the scan lists it busy, find_camera refuses it, nothing is
+       // read; the writer gone, it is usable again
+      const fs::path locks = dir / "locks";
+      setenv("DEPZ_CAMERA_LOCK_DIR", locks.string().c_str(), 1);
+      auto scanned = [&](depz_camera_status_t *st, std::string *details) {
+        depz_camera_list *l = nullptr;
+        REQUIRE(depz_scan_cameras(ctx, &l) == DEPZ_OK);
+        size_t n = 0;
+        REQUIRE(depz_camera_list_count(l, &n) == DEPZ_OK);
+        REQUIRE(n == 1);
+        st->struct_size = sizeof *st;
+        REQUIRE(depz_camera_list_status(l, 0, st) == DEPZ_OK);
+        depz_camera *cam = nullptr;
+        if (depz_camera_list_camera(l, 0, &cam) == DEPZ_OK) {
+          depz_camera_release(cam);
+        } else {  // the entry's reason: its details through the last error
+          char buf[512] = {0};
+          size_t need = 0;
+          if (depz_last_error_details(buf, sizeof buf, &need) == DEPZ_OK) *details = buf;
+        }
+        depz_camera_list_release(l);
+      };
+#if !defined(_WIN32)
+      // another program's lock, taken as the reference's depzcal._camlock takes it: flock on
+      // <folder>/serial-AN8OTLFRM4.lock (the key rule: contracts/sdk/camera_lock_keys.json)
+      fs::create_directories(locks);
+      const std::string file = (locks / "serial-AN8OTLFRM4.lock").string();
+      auto lock_file = [&](int how) {
+        const int fd = open(file.c_str(), O_RDWR | O_CREAT, 0666);
+        REQUIRE(fd >= 0);
+        if (flock(fd, how | LOCK_NB) != 0) {
+          close(fd);
+          return -1;
+        }
+        return fd;
+      };
+      {
+        const int writer = lock_file(LOCK_EX);
+        REQUIRE(writer >= 0);
+        depz_camera_status_t st{};
+        std::string details;
+        scanned(&st, &details);
+        CHECK(st.state == DEPZ_CAMERA_BUSY);
+        CHECK(st.code == DEPZ_E_CAMERA_BUSY);
+        CHECK(std::string(st.serial) == "AN8OTLFRM4");
+        CHECK(details.find("being_written") != std::string::npos);
+        depz_camera *cam = nullptr;
+        CHECK(depz_find_camera(ctx, "AN8OTLFRM4", &cam) == DEPZ_E_CAMERA_BUSY);
+        CHECK(cam == nullptr);
+        close(writer);
+      }
+      depz_camera_status_t st{};
+      std::string details;
+      scanned(&st, &details);
+      CHECK(st.state == DEPZ_CAMERA_USABLE);
+      {  // another program's scan holds it shared: this scan reads the camera as well
+        const int scan = lock_file(LOCK_SH);
+        REQUIRE(scan >= 0);
+        scanned(&st, &details);
+        CHECK(st.state == DEPZ_CAMERA_USABLE);
+        close(scan);
+      }
+#endif
+      setenv("DEPZ_CAMERA_LOCK_DIR", "", 1);
     }
   }
   setenv("DEPZ_TEST_STAND_IN_CAMERA", "", 1);

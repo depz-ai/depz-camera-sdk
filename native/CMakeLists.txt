@@ -218,6 +218,7 @@ add_library(depz_capture STATIC
   src/platform/capture_stream.cpp
   src/platform/avf_rules.cpp
   src/platform/camera_listing.cpp
+  src/platform/camera_lock.cpp
   src/platform/stand_in_camera.cpp
   src/platform/dshow_controls.cpp
   src/platform/uvc_controls.cpp
@@ -231,7 +232,9 @@ add_library(depz_capture STATIC
   src/platform/windows_mf.cpp
   src/platform/windows_media_source.cpp
   src/platform/windows_controls.cpp)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+# Android (the NDK) is a Linux kernel: the same V4L2 / sysfs backend, compiled and linked (the code
+# tests __linux__, which the NDK defines); an app without access to /dev/video* lists no camera.
+if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$")
   target_sources(depz_capture PRIVATE src/platform/linux_controls.cpp src/platform/linux_enum.cpp
                  src/platform/linux_v4l2.cpp)
 elseif(APPLE)

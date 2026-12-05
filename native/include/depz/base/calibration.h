@@ -19,7 +19,7 @@ DEPZ_API depz_status depz_camera_calibration(const depz_camera *c, depz_calibrat
 typedef struct {
   uint32_t struct_size;
   int32_t is_stereo;
-  double baseline_m;             /* NaN for a mono calibration */
+  double baseline_m;             /* 0 for a mono calibration */
   int32_t image_width, image_height;  /* the eye size the calibration is for */
   char lens_model[32];           /* Calibration.lens_model: "opencv5", "opencv8", "kb4", "eucm",
                                   * "splined" (contracts/calibration/lens_models.json) */

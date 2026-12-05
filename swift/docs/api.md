@@ -1941,6 +1941,7 @@ public enum CameraState: Sendable, Equatable, Hashable {
     case usable
     case needsUpdate
     case unusable
+    case busy
 }
 ```
 
@@ -1949,6 +1950,7 @@ What an attached camera can be used for (Python: CameraStatus's state).
 - `usable`: The SDK opens it.
 - `needsUpdate`: Old firmware (legacy_camera): usable after an update.
 - `unusable`: No update helps; the code says why.
+- `busy`: Another program is writing the camera now (its firmware, name, calibration or a correction: it holds the camera's write lock); nothing of it was read. Not broken, and not to be updated: look again when the write is over (code `cameraBusy`).
 
 ### CameraStatus
 
@@ -2447,7 +2449,7 @@ Two eyes (else one).
 public var baselineM: Double { get }
 ```
 
-NaN for a mono calibration.
+0 for a mono calibration.
 
 #### Calibration.imageSize *(property)*
 

@@ -161,6 +161,12 @@ std::optional<UsbDeviceFacts> usb_device_facts(const std::string &instance_id, c
   return f;
 }
 
+std::string windows_port(const std::vector<std::string> &location_paths, const std::string &parent_id,
+                         const std::string &location) {
+  if (!location_paths.empty() && !location_paths[0].empty()) return location_paths[0];
+  return (parent_id.empty() ? std::string("?") : parent_id) + "#" + location;
+}
+
 std::string encode_os_id(int enum_index, int name_index, const std::string &friendly_name) {
   return std::to_string(enum_index) + "\x1f" + std::to_string(name_index) + "\x1f" + friendly_name;
 }
@@ -191,7 +197,7 @@ WindowsOsId decode_os_id(const std::string &os_id) {
 NamedCaptureFacts listing_facts(const std::vector<VideoInput> &inputs, const std::vector<UsbDeviceFacts> &usb) {
   NamedCaptureFacts f;
   for (size_t i = 0; i < inputs.size(); i++) f.captures.push_back({inputs[i].friendly_name, static_cast<int>(i)});
-  for (const UsbDeviceFacts &u : usb) f.usb_devices.push_back({u.name, u.usb_serial, u.vid, u.pid});
+  for (const UsbDeviceFacts &u : usb) f.usb_devices.push_back({u.name, u.usb_serial, u.vid, u.pid, u.usb_port});
   return f;
 }
 
@@ -338,13 +344,52 @@ std::optional<std::string> bus_reported_description(const std::string &device_id
   return devprop_string(type, u16(buf.data(), size / 2));
 }
 
+// A device property's raw UTF-16 value (a string or a string list); none when it cannot be read.
+std::optional<std::u16string> devnode_property(DEVINST inst, const DEVPROPKEY &key) {
+  DEVPROPTYPE type = 0;
+  ULONG size = 0;
+  if (CM_Get_DevNode_PropertyW(inst, &key, &type, nullptr, &size, 0) != CR_BUFFER_SMALL) return std::nullopt;
+  std::wstring buf((size + 1) / 2 + 1, L'\0');
+  if (CM_Get_DevNode_PropertyW(inst, &key, &type, reinterpret_cast<PBYTE>(buf.data()), &size, 0) != CR_SUCCESS)
+    return std::nullopt;
+  if (type != DEVPROP_TYPE_STRING && type != DEVPROP_TYPE_STRING_LIST) return std::nullopt;
+  return u16(buf.data(), size / 2);
+}
+
+// The USB device's port (windows_port: the reference's depzcal._camlock.windows_port); none
+// when its node cannot be found.
+std::optional<std::string> usb_port_of(const std::string &device_id) {
+  const std::u16string id16 = utf16_of(device_id);
+  const std::wstring wid(id16.begin(), id16.end());
+  DEVINST inst = 0;
+  if (CM_Locate_DevNodeW(&inst, const_cast<wchar_t *>(wid.c_str()), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS)
+    return std::nullopt;
+  std::vector<std::string> paths;
+  if (auto raw = devnode_property(inst, DEVPKEY_Device_LocationPaths)) paths = parse_multi_sz(*raw);
+  std::string parent_id, location;
+  DEVINST parent = 0;
+  if (CM_Get_Parent(&parent, inst, 0) == CR_SUCCESS) {
+    wchar_t pid[MAX_DEVICE_ID_LEN + 1] = {0};
+    if (CM_Get_Device_IDW(parent, pid, MAX_DEVICE_ID_LEN, 0) == CR_SUCCESS)
+      parent_id = utf8_of(u16(pid, wcslen(pid)));
+  }
+  if (auto raw = devnode_property(inst, DEVPKEY_Device_LocationInfo)) {
+    const size_t nul = raw->find(u'\0');
+    location = utf8_of(raw->substr(0, nul));
+  }
+  return windows_port(paths, parent_id, location);
+}
+
 }  // namespace
 
 std::vector<UsbDeviceFacts> depz_usb_devices() {
   std::vector<UsbDeviceFacts> out;
   for (const std::string &id : parse_multi_sz(device_ids_usb())) {
     if (!usb_device_facts(id, std::nullopt)) continue;
-    if (auto f = usb_device_facts(id, bus_reported_description(id))) out.push_back(std::move(*f));
+    if (auto f = usb_device_facts(id, bus_reported_description(id))) {
+      f->usb_port = usb_port_of(id);
+      out.push_back(std::move(*f));
+    }
   }
   return out;
 }
