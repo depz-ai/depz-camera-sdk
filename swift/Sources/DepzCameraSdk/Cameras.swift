@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: Apache-2.0
+// Cameras: identity is the serial (Python: scan_cameras, find_camera, CameraStatus, CameraInfo,
+// CaptureMode, camera_model_of_serial, CameraModel).
+
+import CDepz
+
+/// What an attached camera can be used for (Python: CameraStatus's state).
+public enum CameraState: Sendable, Equatable, Hashable {
+    /// The SDK opens it.
+    case usable
+    /// Old firmware (legacy_camera): usable after an update.
+    case needsUpdate
+    /// No update helps; the code says why.
+    case unusable
+}
+
+/// One attached camera and what it can be used for (Python: CameraStatus).
+public struct CameraStatus: Sendable {
+    /// "" for a unit that shows none.
+    public let serial: String
+    /// "DEPZ Varius"; "" when it names none.
+    public let name: String
+    /// What it can be used for.
+    public let state: CameraState
+    /// nil for a usable camera, else why not.
+    public let code: ErrorCode?
+    /// The resolved camera, when usable.
+    public let camera: CameraInfo?
+}
+
+/// One capture mode the SDK offers (Python: CaptureMode with its ModeGeometry).
+public struct CaptureMode: Sendable, Equatable {
+    /// "640x360@30/MJPG/stereo": a stable key.
+    public let slug: String
+    /// The raw frame (side by side for stereo).
+    public let width: Int32
+    /// The raw frame, px.
+    public let height: Int32
+    /// One eye, px.
+    public let eyeWidth: Int32
+    /// One eye, px.
+    public let eyeHeight: Int32
+    /// The rate asked for, not the rate delivered.
+    public let fps: Double
+    /// "MJPG", "YUYV".
+    public let fourcc: String
+    /// Two eyes side by side.
+    public let stereo: Bool
+    /// The camera's default mode.
+    public let isDefault: Bool
+    /// Sensor pixels per frame pixel.
+    public let scaleX: Double
+    /// Sensor rows per frame row.
+    public let scaleY: Double
+    /// The part shown, in sensor pixels.
+    public let cropX: Double
+    /// The first sensor row shown.
+    public let cropY: Double
+    /// A single-eye mode of a two-eye camera: "left", "right"; "" otherwise.
+    public let eye: String
+    /// "native", "scale" (a removed mode's "anisotropic", "crop", "crop_anisotropic").
+    public let kind: String
+
+    /// A single-eye (mono) mode.
+    public var mono: Bool { !stereo }
+
+    init(_ m: depz_mode_t) {
+        slug = fixedString(m.slug)
+        width = m.width
+        height = m.height
+        eyeWidth = m.eye_width
+        eyeHeight = m.eye_height
+        fps = m.fps
+        fourcc = fixedString(m.fourcc)
+        stereo = m.stereo != 0
+        isDefault = m.is_default != 0
+        scaleX = m.scale_x
+        scaleY = m.scale_y
+        cropX = m.crop_x
+        cropY = m.crop_y
+        eye = fixedString(m.eye)
+        kind = fixedString(m.kind)
+    }
+}
+
+func newMode() -> depz_mode_t {
+    var m = depz_mode_t()
+    m.struct_size = UInt32(MemoryLayout<depz_mode_t>.size)
+    return m
+}
+
+/// A resolved camera: identity, capture modes, calibration. A value: holds no device open
+/// (Python: CameraInfo).
+public final class CameraInfo: @unchecked Sendable, CustomStringConvertible {
+    let raw: OpaquePointer
+    private let info: depz_camera_info_t
+
+    init(owning raw: OpaquePointer?) throws(DepzError) {
+        guard let raw else { throw DepzError(.internal, "depz_camera: a NULL handle with DEPZ_OK") }
+        self.raw = raw
+        var i = depz_camera_info_t()
+        i.struct_size = UInt32(MemoryLayout<depz_camera_info_t>.size)
+        let st = depz_camera_info(raw, &i)
+        if st != depzOK {
+            depz_camera_release(raw)
+            throw DepzError.of(status: st)
+        }
+        info = i
+    }
+
+    deinit { depz_camera_release(raw) }
+
+    /// The bare serial ("VRX6L1PSJ4"): the camera's identity.
+    public var serial: String { fixedString(info.serial) }
+    /// The camera's USB name.
+    public var name: String { fixedString(info.name) }
+    /// "varius", "minima", "clarity", "odin", "odin_mini".
+    public var cameraFamily: String { fixedString(info.camera_family) }
+    /// 0, 90, -90 (a Varius V).
+    public var eyeRotationDeg: Int32 { info.eye_rotation_deg }
+    /// Two eyes.
+    public var isStereo: Bool { info.is_stereo != 0 }
+    /// F of the name's "<serial>-<F>-<N>-<V>"; nil when not known.
+    public var firmware: Int32? { info.has_firmware != 0 ? info.firmware : nil }
+    /// N: 1 the factory's, then counting up; nil when not known.
+    public var calibrationNumber: Int32? { info.has_calibration_number != 0 ? info.calibration_number : nil }
+    /// V: 5, 8, 51, 81, ...; nil when not known.
+    public var calibrationScheme: Int32? { info.has_calibration_scheme != 0 ? info.calibration_scheme : nil }
+
+    /// The capture modes the SDK offers.
+    public func modes() throws(DepzError) -> [CaptureMode] {
+        var n = 0
+        try check(depz_camera_mode_count(raw, &n))
+        var out: [CaptureMode] = []
+        for i in 0..<n {
+            var m = newMode()
+            try check(depz_camera_mode_at(raw, i, &m))
+            out.append(CaptureMode(m))
+        }
+        return out
+    }
+
+    /// The default capture mode.
+    public func mode() throws(DepzError) -> CaptureMode? {
+        try modes().first { $0.isDefault }
+    }
+
+    /// The camera's base calibration (Python: CameraInfo.base_calibration).
+    public func baseCalibration() throws(DepzError) -> Calibration {
+        var out: OpaquePointer?
+        try check(depz_camera_calibration(raw, &out))
+        return try Calibration(owning: out)
+    }
+
+    /// A short text for logs (what `print` shows).
+    public var description: String { "CameraInfo(\(serial), \(name), \(cameraFamily))" }
+}
+
+/// Every attached DEPZ camera, usable or not, with why not (Python: scan_cameras).
+public func scanCameras() throws(DepzError) -> [CameraStatus] {
+    let ctx = try context()
+    var list: OpaquePointer?
+    try check(depz_scan_cameras(ctx.raw, &list))
+    guard let list else { throw DepzError(.internal, "depz_scan_cameras: NULL with DEPZ_OK") }
+    defer { depz_camera_list_release(list) }
+    var n = 0
+    try check(depz_camera_list_count(list, &n))
+    var out: [CameraStatus] = []
+    for i in 0..<n {
+        var s = depz_camera_status_t()
+        s.struct_size = UInt32(MemoryLayout<depz_camera_status_t>.size)
+        try check(depz_camera_list_status(list, i, &s))
+        let state: CameraState
+        switch Int(s.state) {
+        case Int(DEPZ_CAMERA_USABLE): state = .usable
+        case Int(DEPZ_CAMERA_NEEDS_UPDATE): state = .needsUpdate
+        default: state = .unusable
+        }
+        var camera: CameraInfo?
+        if state == .usable {
+            var c: OpaquePointer?
+            try check(depz_camera_list_camera(list, i, &c))
+            camera = try CameraInfo(owning: c)
+        }
+        out.append(CameraStatus(serial: fixedString(s.serial), name: fixedString(s.name), state: state,
+                                code: ErrorCode(rawValue: s.code), camera: camera))
+    }
+    return out
+}
+
+/// The attached camera with this serial (letter case ignored); nil: the first usable one. None
+/// found: `camera_not_found` (Python: find_camera).
+public func findCamera(_ serial: String? = nil) throws(DepzError) -> CameraInfo {
+    let ctx = try context()
+    var raw: OpaquePointer?
+    try withOptionalCString(serial, "serial") { (s) throws(DepzError) in try check(depz_find_camera(ctx.raw, s, &raw)) }
+    return try CameraInfo(owning: raw)
+}
+
+/// One camera model of the product catalog (Python: CameraModel).
+public struct CameraModel: Sendable, Equatable {
+    /// The catalog's variant id: "v_BC6C".
+    public let id: String
+    /// The sku of today.
+    public let sku: String
+    /// The skus it had before.
+    public let formerSkus: [String]
+    /// A valid serial is this prefix and exactly 8 of A-Z 0-9.
+    public let serialPrefix: String
+    /// "varius", "minima", "clarity", "odin", "odin_mini".
+    public let cameraFamily: String
+    /// The family's firmware image, or "varius_v".
+    public let firmwareImage: String
+    /// 4 lower-case hex digits.
+    public let usbPid: String
+    /// 0, 90, -90 (a Varius V).
+    public let eyeRotationDeg: Int32
+    /// One eye.
+    public let mono: Bool
+    /// "narrow" ... "panoptic".
+    public let lensClass: String
+    /// NaN: mono, or none in the catalog.
+    public let baselineM: Double
+    /// The catalog's full model name.
+    public let name: String
+    /// The name without kind words and version.
+    public let shortName: String
+
+    public static func == (a: CameraModel, b: CameraModel) -> Bool {
+        a.id == b.id && a.sku == b.sku && a.formerSkus == b.formerSkus && a.serialPrefix == b.serialPrefix
+            && a.cameraFamily == b.cameraFamily && a.firmwareImage == b.firmwareImage && a.usbPid == b.usbPid
+            && a.eyeRotationDeg == b.eyeRotationDeg && a.mono == b.mono && a.lensClass == b.lensClass
+            && (a.baselineM == b.baselineM || (a.baselineM.isNaN && b.baselineM.isNaN))
+            && a.name == b.name && a.shortName == b.shortName
+    }
+}
+
+private func modelOf(_ call: (UnsafeMutablePointer<depz_camera_model_t>) -> depz_status) throws(DepzError) -> CameraModel? {
+    var m = depz_camera_model_t()
+    m.struct_size = UInt32(MemoryLayout<depz_camera_model_t>.size)
+    let st = call(&m)
+    if st == ErrorCode.notFound.rawValue { return nil }
+    try check(st)
+    let id = fixedString(m.id)
+    var former: [String] = []
+    for i in 0..<max(0, Int(m.former_sku_count)) {
+        former.append(try withCString(id, "id") { (p) throws(DepzError) in
+            try text { depz_camera_model_former_sku(p, i, $0, $1, $2) }
+        })
+    }
+    return CameraModel(id: id, sku: fixedString(m.sku), formerSkus: former, serialPrefix: fixedString(m.serial_prefix),
+                       cameraFamily: fixedString(m.camera_family), firmwareImage: fixedString(m.firmware_image),
+                       usbPid: fixedString(m.usb_pid), eyeRotationDeg: m.eye_rotation_deg, mono: m.is_mono != 0,
+                       lensClass: fixedString(m.lens_class), baselineM: m.baseline_m, name: fixedString(m.name),
+                       shortName: fixedString(m.short_name))
+}
+
+/// The model a valid serial names; nil for a serial that is not valid (Python:
+/// camera_model_of_serial).
+public func cameraModel(ofSerial serial: String) throws(DepzError) -> CameraModel? {
+    try withCString(serial, "serial") { (s) throws(DepzError) in try modelOf { depz_camera_model_of_serial(s, $0) } }
+}
+
+/// The model of a USB product id, 4 hex digits in any case (Python: camera_model_of_pid).
+public func cameraModel(ofPid pid: String) throws(DepzError) -> CameraModel? {
+    try withCString(pid, "pid") { (s) throws(DepzError) in try modelOf { depz_camera_model_of_pid(s, $0) } }
+}
+
+/// The model of a catalog sku, of today or a former one (Python: camera_model_of_sku).
+public func cameraModel(ofSku sku: String) throws(DepzError) -> CameraModel? {
+    try withCString(sku, "sku") { (s) throws(DepzError) in try modelOf { depz_camera_model_of_sku(s, $0) } }
+}
+
+/// A camera family's offered capture modes, without a camera (Python: camera_family_modes).
+public func cameraFamilyModes(_ cameraFamily: String) throws(DepzError) -> [CaptureMode] {
+    try withCString(cameraFamily, "camera_family") { (f) throws(DepzError) in
+        var n = 0
+        try check(depz_camera_family_modes_count(f, &n))
+        var out: [CaptureMode] = []
+        for i in 0..<n {
+            var m = newMode()
+            try check(depz_camera_family_mode_at(f, i, &m))
+            out.append(CaptureMode(m))
+        }
+        return out
+    }
+}
