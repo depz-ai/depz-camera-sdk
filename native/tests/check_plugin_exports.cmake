@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# cmake -DLIB=<plugin> (-DNM=<nm> | -DDUMPBIN=<dumpbin>) -P check_plugin_exports.cmake
+# An engine plugin's dynamic symbol table defines exactly the plugin interface
+# (src/engines/plugin_abi.h): no C++ symbol, no vendor symbol, no depz_* of the SDK.
+# The optional depz_engine_plugin_host_check may be there or not.
+if(DUMPBIN)
+  # Windows: the DLL's export table (dumpbin /exports: "ordinal hint RVA name" lines)
+  execute_process(COMMAND ${DUMPBIN} /nologo /exports ${LIB} OUTPUT_VARIABLE dump_out RESULT_VARIABLE rc)
+  if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "dumpbin failed on ${LIB}")
+  endif()
+  string(REGEX MATCHALL "\n +[0-9]+ +[0-9A-Fa-f]+ +[0-9A-Fa-f]+ +[A-Za-z_][A-Za-z0-9_]*" rows "${dump_out}")
+  set(names "")
+  foreach(row IN LISTS rows)
+    string(REGEX MATCH "[A-Za-z_][A-Za-z0-9_]*$" name "${row}")
+    list(APPEND names ${name})
+  endforeach()
+else()
+  execute_process(COMMAND ${NM} -D --defined-only ${LIB} OUTPUT_VARIABLE out RESULT_VARIABLE rc)
+  if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "nm failed on ${LIB}")
+  endif()
+  string(REGEX MATCHALL "[^\n]+" lines "${out}")
+  set(names)
+  foreach(line IN LISTS lines)
+    string(REGEX REPLACE "^[0-9a-fA-F]* *[A-Za-z] " "" name "${line}")
+    string(REGEX REPLACE "@.*" "" name "${name}")
+    list(APPEND names "${name}")
+  endforeach()
+endif()
+list(REMOVE_ITEM names depz_engine_plugin_host_check)
+list(SORT names)
+set(want depz_engine_plugin_abi depz_engine_plugin_engine depz_engine_plugin_init depz_engine_plugin_sdk_version)
+if(NOT names STREQUAL want)
+  message(FATAL_ERROR "${LIB} exports\n  ${names}\nwanted exactly\n  ${want}")
+endif()
+message(STATUS "${LIB}: exactly the plugin interface")

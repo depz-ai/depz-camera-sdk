@@ -1,0 +1,935 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The pipeline's frames in flight (N5; base/async_stage.hpp): a stand-in asynchronous
+// stage whose runs take a while, several at once. The reference's worker
+// (_worker_loop_inner, _drain_completed, the backpressure of step 8): the runs overlap,
+// at most pipeline_depth frames are in flight, the packets leave in frame order, a
+// failed run drops only its frame, stop with runs in flight neither hangs nor leaks.
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <doctest/doctest.h>
+
+#include <depz/depth.h>
+#include <depz/depz.h>
+#include <depz/inference.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "base/async_stage.hpp"
+#include "base/objects.hpp"
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+// n frames of 16 x 4 BGR8 (side by side), then none (a live source between frames).
+struct Source {
+  std::atomic<int> frames{0};
+  int n = 12;
+  unsigned char pixels[4][16][3]{};
+
+  depz_source *make(depz_context *ctx) {
+    depz_source_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.user = this;
+    vt.open = [](void *, depz_source_info_t *info) {
+      info->width = 16;
+      info->height = 4;
+      info->is_stereo = 1;
+      std::strcpy(info->name, "in-flight");
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.grab = [](void *u, int32_t timeout_ms, depz_image_t *img, int64_t *pts) {
+      auto *s = static_cast<Source *>(u);
+      if (s->frames >= s->n) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::min(timeout_ms, 20)));
+        return static_cast<depz_status>(DEPZ_E_TIMEOUT);
+      }
+      img->data = s->pixels;
+      img->width = 16;
+      img->height = 4;
+      img->stride_bytes = 16 * 3;
+      img->format = DEPZ_PIX_BGR8;
+      *pts = s->frames++ * 1000;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.close = [](void *) { return static_cast<depz_status>(DEPZ_OK); };
+    depz_source *s = nullptr;
+    REQUIRE(depz_source_create_custom(ctx, &vt, &s) == DEPZ_OK);
+    return s;
+  }
+};
+
+// A stage whose frames run `runs` at a time, each `delay`; frame `fail_frame` fails.
+struct SlowStage final : depz::base::AsyncStage {
+  int32_t runs = 3;
+  std::chrono::milliseconds delay{100};
+  int64_t fail_frame = -1;
+
+  std::mutex mu;
+  std::condition_variable cv;
+  int running = 0, max_running = 0;
+  int outstanding = 0, max_outstanding = 0;  // pendings alive: the frames in flight
+  std::set<int64_t> in_flight;               // their frame numbers
+  std::atomic<int> finished{0};
+  bool gate_open = true;  // closed: no run ends until it opens (or its frame is dropped)
+
+  void open_gate() {
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      gate_open = true;
+    }
+    cv.notify_all();
+  }
+
+  struct Pending final : depz::base::StagePending {
+    SlowStage *st;
+    int64_t frame;
+    std::mutex mu;
+    std::condition_variable cv;
+    bool is_done = false, dropped = false;
+    std::thread runner;
+    Pending(SlowStage *s, int64_t f) : st(s), frame(f) {
+      runner = std::thread([this] {
+        {
+          // A slot of `runs`. The threads race for it, so a later frame's run may hold it while an
+          // earlier one waits: a dropped run stops waiting (else dropping the earlier one first,
+          // as the pipeline does, would wait for a slot the later one keeps at the closed gate).
+          std::unique_lock<std::mutex> lock(st->mu);
+          st->cv.wait(lock, [&] { return st->running < st->runs || dropped; });
+          if (dropped) return;  // never ran: not done (its frame is gone unread)
+          st->max_running = std::max(st->max_running, ++st->running);
+        }
+        std::this_thread::sleep_for(st->delay);
+        {
+          std::unique_lock<std::mutex> lock(st->mu);
+          st->cv.wait(lock, [&] { return st->gate_open || dropped; });
+          st->running--;
+        }
+        st->cv.notify_all();
+        std::lock_guard<std::mutex> lock(mu);
+        is_done = true;
+        cv.notify_all();
+      });
+    }
+    ~Pending() override {
+      {
+        std::lock_guard<std::mutex> lock(st->mu);
+        dropped = true;  // a closed gate lets a dropped frame's run end
+      }
+      st->cv.notify_all();
+      runner.join();
+      std::lock_guard<std::mutex> lock(st->mu);
+      st->outstanding--;
+      st->in_flight.erase(frame);
+    }
+    bool done() override {
+      std::lock_guard<std::mutex> lock(mu);
+      return is_done;
+    }
+    bool wait(int64_t timeout_ms) override {
+      std::unique_lock<std::mutex> lock(mu);
+      return cv.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return is_done; });
+    }
+    depz_status finish(depz_frame *) override {
+      st->finished++;
+      if (frame == st->fail_frame) {
+        depz_error_set(DEPZ_E_INTERNAL, "the stand-in run failed", nullptr);
+        return DEPZ_E_INTERNAL;
+      }
+      return DEPZ_OK;
+    }
+  };
+
+  depz_status submit(depz_frame *f, std::unique_ptr<depz::base::StagePending> *out) override {
+    depz_frame_info_t info{};
+    info.struct_size = sizeof info;
+    REQUIRE(depz_frame_info(f, &info) == DEPZ_OK);
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      max_outstanding = std::max(max_outstanding, ++outstanding);
+      in_flight.insert(info.frame_number);
+    }
+    *out = std::make_unique<Pending>(this, info.frame_number);
+    return DEPZ_OK;
+  }
+  int32_t parallel_runs() const override { return runs; }
+
+  depz_stage *make() {
+    depz_stage_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.name = "slow";
+    vt.streams = DEPZ_STREAM_DEPTH;
+    vt.user = this;
+    vt.process = [](void *, depz_frame *) { return static_cast<depz_status>(DEPZ_E_INTERNAL); };  // never: submit
+    depz_stage *st = nullptr;
+    REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
+    st->async = this;
+    return st;
+  }
+};
+
+struct Run {
+  depz_context *ctx = nullptr;
+  depz_source *src = nullptr;
+  depz_stage *stage = nullptr;
+  depz_pipeline *p = nullptr;
+  Run(Source &source, SlowStage &slow, int32_t drop_policy, int32_t queue) {
+    REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+    src = source.make(ctx);
+    stage = slow.make();
+    depz_pipeline_config_t c;
+    depz_pipeline_config_init(&c);
+    c.output_drop_policy = drop_policy;
+    c.max_output_queue = queue;
+    REQUIRE(depz_pipeline_create(src, &stage, 1, &c, &p) == DEPZ_OK);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  }
+  // The frame numbers handed out until `count` came or `wait_ms` passed.
+  std::vector<int64_t> take(size_t count, int32_t wait_ms) {
+    std::vector<int64_t> got;
+    const auto until = Clock::now() + std::chrono::milliseconds(wait_ms);
+    while (got.size() < count && Clock::now() < until) {
+      depz_frame *f = nullptr;
+      if (depz_pipeline_get(p, 50, &f) != DEPZ_OK) continue;
+      depz_frame_info_t info{};
+      info.struct_size = sizeof info;
+      REQUIRE(depz_frame_info(f, &info) == DEPZ_OK);
+      got.push_back(info.frame_number);
+      depz_frame_release(f);
+    }
+    return got;
+  }
+  ~Run() {
+    depz_pipeline_stop(p);
+    depz_pipeline_release(p);
+    depz_stage_release(stage);
+    depz_source_release(src);
+    depz_context_release(ctx);
+  }
+};
+
+}  // namespace
+
+TEST_CASE("frames in flight: the runs overlap, at most pipeline_depth in flight, packets in frame order") {
+  Source source;
+  SlowStage slow;
+  const auto t0 = Clock::now();
+  {
+    Run run(source, slow, DEPZ_DROP_BLOCK, 64);
+    const std::vector<int64_t> got = run.take(12, 10000);
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
+    std::vector<int64_t> want(12);
+    for (int64_t i = 0; i < 12; i++) want[size_t(i)] = i;
+    CHECK(got == want);
+    // 12 runs of 100 ms, 3 at once: about 400 ms (one at a time: 1200)
+    CHECK(ms < 1000);
+    depz_pipeline_metrics_t m{};
+    m.struct_size = sizeof m;
+    REQUIRE(depz_pipeline_metrics(run.p, &m) == DEPZ_OK);
+    CHECK(m.inference_in_flight >= 0);
+    CHECK(m.inference_in_flight <= 4);
+  }
+  CHECK(slow.max_running == 3);       // the stage's runs, all at once
+  CHECK(slow.max_outstanding == 4);   // pipeline_depth: parallel_runs + 1
+  CHECK(slow.outstanding == 0);       // every pending gone
+  CHECK(slow.finished == 12);
+}
+
+TEST_CASE("frames in flight: a failed run drops its frame only; the others in order") {
+  Source source;
+  SlowStage slow;
+  slow.delay = std::chrono::milliseconds(20);
+  slow.fail_frame = 5;
+  Run run(source, slow, DEPZ_DROP_BLOCK, 64);
+  const std::vector<int64_t> got = run.take(11, 10000);
+  CHECK(got == std::vector<int64_t>{0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11});
+  depz_error_t e{};
+  e.struct_size = sizeof e;
+  REQUIRE(depz_pipeline_last_error(run.p, &e) == DEPZ_OK);
+  CHECK(e.code == DEPZ_OK);  // a later frame went through: cleared (pipeline.md rule 8)
+}
+
+TEST_CASE("frames in flight: drop_oldest keeps the order of what it hands out") {
+  Source source;
+  source.n = 30;
+  SlowStage slow;
+  slow.delay = std::chrono::milliseconds(15);
+  Run run(source, slow, DEPZ_DROP_OLDEST, 1);
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));  // the consumer late: drops
+  const std::vector<int64_t> got = run.take(30, 1500);
+  REQUIRE(!got.empty());
+  CHECK(std::is_sorted(got.begin(), got.end()));
+  CHECK(std::adjacent_find(got.begin(), got.end()) == got.end());
+}
+
+TEST_CASE("frames in flight: stop with runs in flight neither hangs nor leaks") {
+  Source source;
+  source.n = 1000;
+  SlowStage slow;
+  slow.delay = std::chrono::milliseconds(200);
+  {
+    Run run(source, slow, DEPZ_DROP_OLDEST, 2);
+    const auto until = Clock::now() + std::chrono::seconds(5);
+    while (Clock::now() < until) {
+      {
+        std::lock_guard<std::mutex> lock(slow.mu);
+        if (slow.outstanding == 4) break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    {
+      std::lock_guard<std::mutex> lock(slow.mu);
+      CHECK(slow.outstanding == 4);
+    }
+    const auto t0 = Clock::now();
+    CHECK(depz_pipeline_stop(run.p) == DEPZ_OK);
+    // the frames in flight dropped; their runs end (at most one run's time)
+    CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count() < 2000);
+  }
+  CHECK(slow.outstanding == 0);
+}
+
+namespace {
+
+// A program's own model on the asynchronous path (the vtable's submit / wait / complete /
+// cancel): it gives depth in metres, every pixel of frame n's map n + 1, so a frame the
+// temporal filter left alone shows n + 1 and a blended one does not. A run ends only when
+// its number is below `released` (the gate: the frames after it stay in flight).
+struct GatedDepthModel {
+  std::mutex mu;
+  std::condition_variable cv;
+  int64_t released = 0;
+  struct Run {
+    int64_t id;
+    int32_t w, h;
+  };
+  std::vector<std::unique_ptr<Run>> runs;
+  int cancels = 0, completes = 0;
+  // complete gives back this reference (a program's garbage collector freeing the
+  // inference's last owner inside a callback of a run: on the run thread)
+  std::atomic<depz_inference *> drop_in_complete{nullptr};
+  std::atomic<int> releases{0};
+
+  void release_up_to(int64_t n) {
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      released = n;
+    }
+    cv.notify_all();
+  }
+  size_t submitted() {
+    std::lock_guard<std::mutex> lock(mu);
+    return runs.size();
+  }
+
+  depz_model_vtable_t vtable() {
+    depz_model_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.slug = "gated";
+    vt.user = this;
+    vt.outputs_depth = 1;
+    vt.max_concurrent_runs = 2;
+    vt.infer = [](void *, const depz_image_t *, const depz_image_t *, float *, int32_t) {
+      return static_cast<depz_status>(DEPZ_E_INTERNAL);  // never: the pipeline submits
+    };
+    vt.submit = [](void *u, const depz_image_t *left, const depz_image_t *, void **run) {
+      auto *m = static_cast<GatedDepthModel *>(u);
+      std::lock_guard<std::mutex> lock(m->mu);
+      m->runs.push_back(std::make_unique<Run>(Run{int64_t(m->runs.size()), left->width, left->height}));
+      *run = m->runs.back().get();
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.wait = [](void *u, void *run, int32_t timeout_ms) {
+      auto *m = static_cast<GatedDepthModel *>(u);
+      auto *r = static_cast<Run *>(run);
+      std::unique_lock<std::mutex> lock(m->mu);
+      return m->cv.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return r->id < m->released; })
+                 ? static_cast<depz_status>(DEPZ_OK)
+                 : static_cast<depz_status>(DEPZ_E_TIMEOUT);
+    };
+    vt.complete = [](void *u, void *run, float *out, int32_t stride) {
+      auto *m = static_cast<GatedDepthModel *>(u);
+      auto *r = static_cast<Run *>(run);
+      {
+        std::lock_guard<std::mutex> lock(m->mu);
+        m->completes++;
+      }
+      if (depz_inference *last = m->drop_in_complete.exchange(nullptr)) depz_inference_release(last);
+      for (int32_t y = 0; y < r->h; y++)
+        for (int32_t x = 0; x < r->w; x++)
+          reinterpret_cast<float *>(reinterpret_cast<unsigned char *>(out) + y * stride)[x] = float(r->id + 1);
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.cancel = [](void *u, void *) {
+      auto *m = static_cast<GatedDepthModel *>(u);
+      std::lock_guard<std::mutex> lock(m->mu);
+      m->cancels++;
+    };
+    vt.release = [](void *u) { static_cast<GatedDepthModel *>(u)->releases++; };
+    return vt;
+  }
+};
+
+}  // namespace
+
+// depz_pipeline_filter_reset with frames in flight on the asynchronous path (the depth
+// stage's post() through DepthPending::finish, in frame order): the reset is done once,
+// between two frames: the first frame the filters see after the call is its own again,
+// every other one is blended, no frame is lost.
+TEST_CASE("frames in flight: a filter reset is done once, between two frames, in frame order") {
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+  {
+    Source source;
+    source.n = 10;
+    GatedDepthModel model;
+    const depz_model_vtable_t vt = model.vtable();
+    depz_inference *inf = nullptr;
+    REQUIRE(depz_inference_create_custom(ctx, &vt, &inf) == DEPZ_OK);
+    depz_stage *depth = nullptr;
+    REQUIRE(depz_depth_stage_create(inf, &depth) == DEPZ_OK);
+    depz_inference_release(inf);
+    depz_source *src = source.make(ctx);
+    depz_pipeline_config_t c;
+    depz_pipeline_config_init(&c);
+    c.output_drop_policy = DEPZ_DROP_BLOCK;
+    c.max_output_queue = 64;
+    c.streams = DEPZ_STREAM_DEPTH;
+    c.pipeline_depth = 3;
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(src, &depth, 1, &c, &p) == DEPZ_OK);
+    REQUIRE(depz_control_set_number(p, DEPZ_SCOPE_FILTER, "temporal_ema", "enabled", 1) == DEPZ_OK);
+    REQUIRE(depz_control_set_number(p, DEPZ_SCOPE_FILTER, "temporal_ema", "alpha", 0.5) == DEPZ_OK);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+
+    // (frame number, the map's first value)
+    std::vector<std::pair<int64_t, float>> got;
+    const auto take = [&](size_t count) {
+      const auto until = Clock::now() + std::chrono::seconds(10);
+      while (got.size() < count && Clock::now() < until) {
+        depz_frame *f = nullptr;
+        if (depz_pipeline_get(p, 50, &f) != DEPZ_OK) continue;
+        depz_frame_info_t info{};
+        info.struct_size = sizeof info;
+        REQUIRE(depz_frame_info(f, &info) == DEPZ_OK);
+        depz_image_t z{};
+        z.struct_size = sizeof z;
+        REQUIRE(depz_frame_image(f, DEPZ_IMAGE_DEPTH, &z) == DEPZ_OK);
+        got.emplace_back(info.frame_number, *static_cast<const float *>(z.data));
+        depz_frame_release(f);
+      }
+    };
+    // frames 0..2 through: 0 its own, 1 and 2 blended
+    model.release_up_to(3);
+    take(3);
+    REQUIRE(got.size() == 3);
+    // frames 3, 4, 5 in flight (pipeline_depth 3), held at the gate: the reset asked now
+    {
+      const auto until = Clock::now() + std::chrono::seconds(10);
+      while (model.submitted() < 6 && Clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    REQUIRE(model.submitted() == 6);
+    REQUIRE(depz_pipeline_filter_reset(p, "temporal_ema") == DEPZ_OK);
+    model.release_up_to(1000);
+    take(size_t(source.n));
+
+    std::vector<int64_t> numbers, own;
+    for (const auto &[n, v] : got) {
+      numbers.push_back(n);
+      if (v == float(n + 1)) own.push_back(n);
+    }
+    std::vector<int64_t> want(size_t(source.n));
+    for (int64_t i = 0; i < source.n; i++) want[size_t(i)] = i;
+    CHECK(numbers == want);                         // in order, none lost
+    CHECK(own == std::vector<int64_t>{0, 3});       // the first frame, and the first after the reset only
+    CHECK(model.cancels == 0);                      // no frame in flight dropped for it
+    depz_pipeline_stop(p);
+    depz_pipeline_release(p);
+    depz_stage_release(depth);
+    depz_source_release(src);
+  }
+  depz_context_release(ctx);
+}
+
+// The inference's last reference given back on its own run thread (inside a run's
+// complete: a program's garbage collector, as the Python binding's own model): it cannot
+// wait for that thread; the runs still end (each completed or cancelled once), then
+// release, on that thread - no std::terminate (a join of itself).
+TEST_CASE("frames in flight: an own model's inference may end inside its own run's complete") {
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+  {
+    Source source;
+    source.n = 4;
+    GatedDepthModel model;
+    const depz_model_vtable_t vt = model.vtable();
+    depz_inference *inf = nullptr;
+    REQUIRE(depz_inference_create_custom(ctx, &vt, &inf) == DEPZ_OK);
+    depz_stage *depth = nullptr;
+    REQUIRE(depz_depth_stage_create(inf, &depth) == DEPZ_OK);
+    depz_source *src = source.make(ctx);
+    depz_pipeline_config_t c;
+    depz_pipeline_config_init(&c);
+    c.streams = DEPZ_STREAM_DEPTH;
+    c.pipeline_depth = 3;
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(src, &depth, 1, &c, &p) == DEPZ_OK);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    {  // frames in flight, held at the gate (the run thread waits on the first)
+      const auto until = Clock::now() + std::chrono::seconds(10);
+      while (model.submitted() < 3 && Clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    REQUIRE(model.submitted() == 3);
+    // the pipeline and the stage go: the test's reference is the inference's last
+    depz_pipeline_stop(p);
+    depz_pipeline_release(p);
+    depz_stage_release(depth);
+    depz_source_release(src);
+    model.drop_in_complete = inf;
+    model.release_up_to(1000);
+    const auto until = Clock::now() + std::chrono::seconds(10);
+    while (model.releases == 0 && Clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    CHECK(model.releases == 1);
+    std::lock_guard<std::mutex> lock(model.mu);
+    CHECK(model.completes + model.cancels == 3);  // every run ended once, before release
+  }
+  depz_context_release(ctx);
+}
+
+// run_commands nests (a command's frames in flight finishing into a full block-policy
+// queue serve the commands again while it waits): the inner run's end puts the outer's
+// "between two frames" back, so a calibration change the outer command makes after it is
+// still rebuilt at once (depz::base::rebuild_geometry), not left to the next frame.
+TEST_CASE("frames in flight: nested runs of the commands keep the outer one's mark") {
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+  Source source;
+  SlowStage slow;
+  depz_source *src = source.make(ctx);
+  depz_stage *stage = slow.make();
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(src, &stage, 1, nullptr, &p) == DEPZ_OK);  // not started: no worker
+  CHECK_FALSE(p->running_commands);
+  {
+    const depz::base::RunningCommands outer(p);
+    CHECK(p->running_commands);
+    {
+      const depz::base::RunningCommands inner(p);
+      CHECK(p->running_commands);
+    }
+    CHECK(p->running_commands);  // the outer command is still running
+  }
+  CHECK_FALSE(p->running_commands);
+  depz_pipeline_release(p);
+  depz_stage_release(stage);
+  depz_source_release(src);
+  depz_context_release(ctx);
+}
+
+#ifdef DEPZ_TEST_RECORDING
+namespace {
+
+// A recording's pipeline (it has a calibration: corrections and regions apply) with the
+// stand-in stage, its runs held at a closed gate until the frames in flight are known.
+struct RecordingRun {
+  depz_context *ctx = nullptr;
+  depz_source *src = nullptr;
+  depz_stage *stage = nullptr;
+  depz_pipeline *p = nullptr;
+  RecordingRun(SlowStage &slow, bool photo, int32_t canvas_side = 0, bool start = true) {
+    REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+    const std::string path = DEPZ_TEST_RECORDING;
+    depz_replay_options_t o;
+    depz_replay_options_init(&o);
+    o.replay_mode = DEPZ_REPLAY_EVERY_FRAME;
+    o.pace_playback = DEPZ_SWITCH_OFF;
+    o.loop = 1;  // unpaced, the short recording would end before a later request (a photo) is taken
+    REQUIRE(depz_source_create_recording(ctx, path.c_str(), &o, &src) == DEPZ_OK);
+    stage = slow.make();
+    depz_recal_config_t rc;
+    depz_recal_config_init(&rc);
+    rc.mode = DEPZ_RECAL_OFF;
+    depz_pipeline_config_t c;
+    depz_pipeline_config_init(&c);
+    c.output_drop_policy = DEPZ_DROP_BLOCK;
+    c.max_output_queue = 64;
+    c.recalibration = &rc;
+    if (photo) c.photo_mode = DEPZ_SWITCH_ON;
+    if (canvas_side > 0) c.canvas_width = c.canvas_height = canvas_side;  // another aspect than the eye's
+    REQUIRE(depz_pipeline_create(src, &stage, 1, &c, &p) == DEPZ_OK);
+    REQUIRE(depz_control_set_text(p, DEPZ_SCOPE_PIPELINE, nullptr, "replay_calibration_mode", "none") == DEPZ_OK);
+    if (start) REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  }
+  std::vector<int64_t> take(int32_t wait_ms) {
+    std::vector<int64_t> got;
+    const auto until = Clock::now() + std::chrono::milliseconds(wait_ms);
+    while (Clock::now() < until) {
+      depz_frame *f = nullptr;
+      if (depz_pipeline_get(p, 50, &f) != DEPZ_OK) continue;
+      depz_frame_info_t info{};
+      info.struct_size = sizeof info;
+      REQUIRE(depz_frame_info(f, &info) == DEPZ_OK);
+      got.push_back(info.frame_number);
+      depz_frame_release(f);
+    }
+    return got;
+  }
+  ~RecordingRun() {
+    depz_pipeline_stop(p);
+    depz_pipeline_release(p);
+    depz_stage_release(stage);
+    depz_source_release(src);
+    depz_context_release(ctx);
+  }
+};
+
+// Waits until `n` frames are in flight (the gate closed: none ends); their numbers.
+std::set<int64_t> held(SlowStage &slow, int n) {
+  const auto until = Clock::now() + std::chrono::seconds(10);
+  while (Clock::now() < until) {
+    {
+      std::lock_guard<std::mutex> lock(slow.mu);
+      if (slow.outstanding >= n) return slow.in_flight;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  FAIL("the frames did not come in flight");
+  return {};
+}
+
+bool none_of(const std::vector<int64_t> &got, const std::set<int64_t> &dropped) {
+  for (int64_t f : got)
+    if (dropped.count(f) != 0) return false;
+  return true;
+}
+
+}  // namespace
+
+TEST_CASE("frames in flight: a correction drops them first (_patch_calibration's drain)") {
+  SlowStage slow;
+  slow.runs = 1;
+  slow.delay = std::chrono::milliseconds(1);
+  slow.gate_open = false;
+  RecordingRun run(slow, false);
+  const std::set<int64_t> before = held(slow, 2);  // pipeline_depth 2: 1 run + 1
+  // a worker command between frames: the frames in flight were rectified with the old calibration
+  REQUIRE(depz_pipeline_apply_correction(run.p, 0.001, 0.0, 0.0, 0.0) == DEPZ_OK);
+  slow.open_gate();
+  const std::vector<int64_t> got = run.take(1500);
+  CHECK(!got.empty());
+  CHECK(none_of(got, before));
+}
+
+TEST_CASE("frames in flight: a region change drops them first (_change_stage's drain)") {
+  SlowStage slow;
+  slow.runs = 1;
+  slow.delay = std::chrono::milliseconds(1);
+  slow.gate_open = false;
+  RecordingRun run(slow, false);
+  const std::set<int64_t> before = held(slow, 2);
+  depz_roi_t roi{};
+  roi.struct_size = sizeof roi;
+  roi.x = 0.25;
+  roi.y = 0.25;
+  roi.w = 0.5;
+  roi.h = 0.5;
+  roi.frame_width = 64;  // the stand-in has no model input: any region of at least 32 px
+  REQUIRE(depz_pipeline_set_roi(run.p, &roi) == DEPZ_OK);
+  slow.open_gate();
+  const std::vector<int64_t> got = run.take(1500);
+  CHECK(!got.empty());
+  CHECK(none_of(got, before));
+}
+
+TEST_CASE("frames in flight: a photo's frame in flight is counted for recalibration's deferral") {
+  SlowStage slow;
+  slow.runs = 1;
+  slow.delay = std::chrono::milliseconds(1);
+  slow.gate_open = false;
+  RecordingRun run(slow, true);
+  REQUIRE(depz_pipeline_request_photo(run.p) == DEPZ_OK);
+  held(slow, 1);  // the photo's frame, at the closed gate
+  {
+    // the request is used up at submit (photo_pending false), its frame in flight: what
+    // RecalSession::photo_in_progress reads besides photo_pending. The worker counts the frame
+    // just after the stage took it (held sees the stage's count): a moment later.
+    const auto until = Clock::now() + std::chrono::seconds(5);
+    std::unique_lock<std::mutex> lock(run.p->qmu);
+    while (run.p->snapshots_in_flight == 0 && Clock::now() < until) {
+      lock.unlock();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      lock.lock();
+    }
+    CHECK_FALSE(run.p->photo_pending);
+    CHECK(run.p->snapshots_in_flight == 1);
+  }
+  slow.open_gate();
+  depz_frame *photo = nullptr;
+  REQUIRE(depz_pipeline_wait_photo(run.p, 5000, &photo) == DEPZ_OK);
+  depz_frame_release(photo);
+  std::lock_guard<std::mutex> lock(run.p->qmu);
+  CHECK(run.p->snapshots_in_flight == 0);
+}
+
+namespace {
+
+// A program's own source (the vtable's calibration) whose active calibration moves at a
+// frame: the recording's calibration at the open, a new one made of it at the grab of
+// `move_at` (as a FrameSource whose active_calibration changes).
+struct MovingCalibrationSource {
+  int32_t w = 0, h = 0;
+  std::vector<unsigned char> pixels;
+  int64_t n = 16, move_at = 6;
+  std::atomic<int64_t> frames{0};
+  depz_calibration *first = nullptr;  // the test's own reference
+  bool opened = false;
+  std::atomic<int> given{0};
+
+  explicit MovingCalibrationSource(depz_context *ctx) {
+    depz_source *r = nullptr;
+    depz_replay_options_t o;
+    depz_replay_options_init(&o);
+    REQUIRE(depz_source_create_recording(ctx, DEPZ_TEST_RECORDING, &o, &r) == DEPZ_OK);
+    REQUIRE(depz_source_open(r) == DEPZ_OK);
+    depz_source_info_t ri{};
+    ri.struct_size = sizeof ri;
+    REQUIRE(depz_source_info(r, &ri) == DEPZ_OK);
+    w = ri.width;
+    h = ri.height;
+    REQUIRE(depz_source_base_calibration(r, &first) == DEPZ_OK);
+    depz_source_release(r);
+    pixels.assign(size_t(w) * size_t(h) * 3, 128);
+  }
+  ~MovingCalibrationSource() { depz_calibration_release(first); }
+
+  static depz_status calibration(void *u, depz_calibration **out) {
+    auto *s = static_cast<MovingCalibrationSource *>(u);
+    *out = nullptr;
+    const bool at_open = !s->opened;
+    s->opened = true;
+    if (!at_open && s->frames != s->move_at + 1) return DEPZ_OK;  // unchanged
+    depz_calibration_info_t info{};
+    info.struct_size = sizeof info;
+    if (depz_status st = depz_calibration_info(s->first, &info)) return st;
+    // another object each time, the second at twice the size (scaled to the frames again)
+    const int32_t k = at_open ? 1 : 2;
+    if (depz_status st = depz_calibration_rescaled(s->first, info.image_width * k, info.image_height * k, out))
+      return st;
+    s->given++;
+    return DEPZ_OK;
+  }
+
+  depz_source *make(depz_context *ctx) {
+    depz_source_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.user = this;
+    vt.open = [](void *u, depz_source_info_t *info) {
+      auto *s = static_cast<MovingCalibrationSource *>(u);
+      info->width = s->w;
+      info->height = s->h;
+      info->is_stereo = 1;
+      std::strcpy(info->name, "moving calibration");
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.grab = [](void *u, int32_t timeout_ms, depz_image_t *img, int64_t *pts) {
+      auto *s = static_cast<MovingCalibrationSource *>(u);
+      if (s->frames >= s->n) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::min(timeout_ms, 20)));
+        return static_cast<depz_status>(DEPZ_E_TIMEOUT);
+      }
+      img->data = s->pixels.data();
+      img->width = s->w;
+      img->height = s->h;
+      img->stride_bytes = s->w * 3;
+      img->format = DEPZ_PIX_BGR8;
+      *pts = s->frames++ * 33'000;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.close = [](void *) { return static_cast<depz_status>(DEPZ_OK); };
+    vt.calibration = calibration;
+    depz_source *s = nullptr;
+    REQUIRE(depz_source_create_custom(ctx, &vt, &s) == DEPZ_OK);
+    return s;
+  }
+};
+
+}  // namespace
+
+// The reference's _sync_calibration_to_source runs for any source whose
+// active_calibration changed, a program's own included: the frames in flight are finished
+// with the canvas they were made on (_complete_inflight), none is lost. Only a correction,
+// a calibration control or a stage's change of the canvas drops them (the cases above).
+TEST_CASE("frames in flight: an own source's calibration change finishes them (_sync_calibration_to_source)") {
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+  {
+    MovingCalibrationSource source(ctx);
+    SlowStage slow;
+    slow.runs = 2;  // pipeline_depth 3: frames in flight when the calibration moves
+    slow.delay = std::chrono::milliseconds(40);
+    depz_source *src = source.make(ctx);
+    depz_stage *stage = slow.make();
+    depz_recal_config_t rc;
+    depz_recal_config_init(&rc);
+    rc.mode = DEPZ_RECAL_OFF;
+    depz_pipeline_config_t c;
+    depz_pipeline_config_init(&c);
+    c.output_drop_policy = DEPZ_DROP_BLOCK;
+    c.max_output_queue = 64;
+    c.recalibration = &rc;
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(src, &stage, 1, &c, &p) == DEPZ_OK);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    std::vector<int64_t> got;
+    const auto until = Clock::now() + std::chrono::seconds(10);
+    while (got.size() < size_t(source.n) && Clock::now() < until) {
+      depz_frame *f = nullptr;
+      if (depz_pipeline_get(p, 50, &f) != DEPZ_OK) continue;
+      depz_frame_info_t info{};
+      info.struct_size = sizeof info;
+      REQUIRE(depz_frame_info(f, &info) == DEPZ_OK);
+      got.push_back(info.frame_number);
+      depz_frame_release(f);
+    }
+    std::vector<int64_t> want(size_t(source.n));
+    for (int64_t i = 0; i < source.n; i++) want[size_t(i)] = i;
+    CHECK(source.given == 2);  // the open's and the moved one
+    CHECK(got == want);         // no frame lost in flight
+    CHECK(slow.finished == source.n);
+    depz_pipeline_stop(p);
+    depz_pipeline_release(p);
+    depz_stage_release(stage);
+    depz_source_release(src);
+    CHECK(slow.outstanding == 0);
+  }
+  depz_context_release(ctx);
+}
+
+namespace {
+
+// The canvas the pipeline's calibration has now (depz_pipeline_calibration's layout):
+// false when it has none.
+bool layout_now(depz_pipeline *p, depz_canvas_layout_t &out) {
+  depz_calibration *cal = nullptr;
+  if (depz_pipeline_calibration(p, &cal) != DEPZ_OK) return false;
+  out = depz_canvas_layout_t{};
+  out.struct_size = sizeof out;
+  const depz_status s = depz_calibration_canvas_layout(cal, &out);
+  depz_calibration_release(cal);
+  return s == DEPZ_OK;
+}
+
+bool same_layout(const depz_canvas_layout_t &a, const depz_canvas_layout_t &b) {
+  return a.scale == b.scale && a.valid_w == b.valid_w && a.valid_h == b.valid_h && a.pad_x == b.pad_x &&
+         a.pad_y == b.pad_y && a.canvas_width == b.canvas_width && a.canvas_height == b.canvas_height;
+}
+
+}  // namespace
+
+// The reference's _handle_set_calibration_control drains the frames in flight, sets the
+// control and rebuilds the geometry before set() returns: whoever reads the calibration
+// right after the call (PipelineInfo.canvas_layout, the calibration getter, a frame's
+// rectification) has the new canvas, also while the worker waits on a run in flight and
+// takes no frame (here: the stand-in's runs held at a closed gate).
+TEST_CASE("frames in flight: a calibration control's canvas is in force when set() returns") {
+  SlowStage slow;
+  slow.runs = 1;
+  slow.delay = std::chrono::milliseconds(1);
+  slow.gate_open = false;
+  RecordingRun run(slow, false, 64);  // a square canvas: the eye (wider) padded or cropped
+  const std::set<int64_t> before = held(slow, 2);  // the worker waits on them: no frame taken
+  depz_canvas_layout_t padded{}, cropped{}, back{};
+  REQUIRE(layout_now(run.p, padded));
+  REQUIRE(depz_control_set_text(run.p, DEPZ_SCOPE_CALIBRATION, nullptr, "canvas_fit_mode", "fill-with-cropping") ==
+          DEPZ_OK);
+  REQUIRE(layout_now(run.p, cropped));  // before the next frame: the rebuild was the command's
+  CHECK_FALSE(same_layout(padded, cropped));
+  REQUIRE(depz_control_set_text(run.p, DEPZ_SCOPE_CALIBRATION, nullptr, "canvas_fit_mode",
+                                "fit-with-padding-middle") == DEPZ_OK);
+  REQUIRE(layout_now(run.p, back));
+  CHECK(same_layout(padded, back));
+  slow.open_gate();
+  const std::vector<int64_t> got = run.take(1000);
+  CHECK(!got.empty());          // frames go on
+  CHECK(none_of(got, before));  // the frames made with the old canvas were dropped
+}
+
+// A calibration control set racing stop(): either applied or refused (not running), never a
+// hang or a use of what stop released (the sanitizer build runs it).
+TEST_CASE("frames in flight: a calibration control set racing stop neither hangs nor crashes") {
+  for (int round = 0; round < 5; round++) {
+    SlowStage slow;
+    slow.runs = 1;
+    slow.delay = std::chrono::milliseconds(2);
+    RecordingRun run(slow, false, 64);
+    run.take(50);
+    std::atomic<bool> go{true};
+    std::atomic<int> sets{0};
+    std::thread setter([&] {
+      const char *modes[] = {"fill-with-cropping", "fit-with-padding-middle"};
+      for (int i = 0; go; i++) {
+        const depz_status s = depz_control_set_text(run.p, DEPZ_SCOPE_CALIBRATION, nullptr, "canvas_fit_mode", modes[i % 2]);
+        CHECK((s == DEPZ_OK || s == DEPZ_E_INVALID_STATE));
+        sets++;
+      }
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(20 + 7 * round));
+    const auto t0 = Clock::now();
+    CHECK(depz_pipeline_stop(run.p) == DEPZ_OK);
+    CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count() < 5000);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));  // a few sets on the stopped pipeline too
+    go = false;
+    setter.join();
+    CHECK(sets > 0);
+    depz_canvas_layout_t after{};
+    CHECK(layout_now(run.p, after));  // stopped: the last set's canvas, built in place
+  }
+}
+
+// A calibration control set racing start() on a pipeline never started: applied (to the
+// canvas start builds, or the worker's command once it runs) or refused, never a hang or a
+// crash; once running, a set's canvas is in force when it returns.
+TEST_CASE("frames in flight: a calibration control set racing start neither hangs nor crashes") {
+  for (int round = 0; round < 5; round++) {
+    SlowStage slow;
+    slow.runs = 1;
+    slow.delay = std::chrono::milliseconds(2);
+    RecordingRun run(slow, false, 64, false);
+    std::atomic<bool> go{true};
+    std::atomic<int> sets{0};
+    std::thread setter([&] {
+      const char *modes[] = {"fill-with-cropping", "fit-with-padding-middle"};
+      for (int i = 0; go; i++) {
+        const depz_status s = depz_control_set_text(run.p, DEPZ_SCOPE_CALIBRATION, nullptr, "canvas_fit_mode", modes[i % 2]);
+        CHECK((s == DEPZ_OK || s == DEPZ_E_INVALID_STATE || s == DEPZ_E_NOT_FOUND));
+        sets++;
+      }
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(3 * round));
+    REQUIRE(depz_pipeline_start(run.p, nullptr, nullptr) == DEPZ_OK);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    go = false;
+    setter.join();
+    CHECK(sets > 0);
+    CHECK(!run.take(300).empty());
+    depz_canvas_layout_t padded{}, cropped{};
+    REQUIRE(depz_control_set_text(run.p, DEPZ_SCOPE_CALIBRATION, nullptr, "canvas_fit_mode",
+                                  "fit-with-padding-middle") == DEPZ_OK);
+    REQUIRE(layout_now(run.p, padded));
+    REQUIRE(depz_control_set_text(run.p, DEPZ_SCOPE_CALIBRATION, nullptr, "canvas_fit_mode", "fill-with-cropping") ==
+            DEPZ_OK);
+    REQUIRE(layout_now(run.p, cropped));
+    CHECK_FALSE(same_layout(padded, cropped));
+  }
+}
+#endif

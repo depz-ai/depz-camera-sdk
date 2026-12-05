@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The fetcher: installs the engine packs' components (vendor runtimes) into
+// an engines directory - `depz engines list | install | verify | prune | pack
+// | install --from` and the same C functions (depz_engines_*). Internal.
+//
+// <engines>/
+//   _runtimes/<name>-<version>-<sha256[:16]>/   a component: immutable, its files and
+//                                               .depz-component.json (what it holds, hashes)
+//   _refs/<ref id>.json                         an SDK install's components (prune keeps them)
+//   _downloads/<sha256>.part                    a download in progress (resumed)
+//   _tmp/                                       extraction, renamed into _runtimes/ when checked
+//   .lock                                       held (flock) by every change
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "engines/manifest.hpp"
+
+namespace depz::engines {
+
+// The name of a component's record in its folder.
+inline constexpr const char *kComponentRecord = ".depz-component.json";
+
+struct FetcherConfig {
+  std::string engines_dir;   // "" : the shared engines directory
+  std::string index_mirror;  // "" : DEPZ_ENGINE_INDEX, else the manifest's URLs
+  std::string platform;      // "" : this host
+  std::vector<std::string> accepted_licences;
+  std::string ref_id;  // "" : depz-native-<version>
+  const Manifest *manifest = nullptr;  // nullptr: Manifest::builtin()
+  // Tests: the glibc this host has (unset: the running one).
+  std::string glibc_override;
+  bool glibc_overridden = false;
+  // Tests: the NVIDIA GPU generations this host has ("sm120"; nullopt: unknown) in place of
+  // asking the driver (gpu_generations.hpp), which only an install of a component with
+  // per-generation files (gpu_sm) does.
+  std::optional<std::vector<std::string>> gpu_generations_override;
+  bool gpu_generations_overridden = false;
+  // false: a lock held by another process gives DEPZ_E_BUSY instead of waiting.
+  bool wait_for_lock = true;
+  // Where the SDK's bundled runtimes are (<dir>/<name>-<version>/); empty: beside the SDK's
+  // plugins (sdk_plugin_dir()).
+  std::vector<std::string> bundled_dirs;
+  // (stage, done, total) -> false stops (aborted).
+  std::function<bool(const char *, uint64_t, uint64_t)> progress;
+};
+
+// What a fetcher did (the tests count it).
+struct FetchStats {
+  uint64_t bytes_downloaded = 0;  // bytes received from the URLs (a resume receives only the rest)
+  uint64_t resumed_from = 0;      // the bytes of the last .part that was resumed
+  size_t components_installed = 0, components_present = 0;
+  size_t downloads_removed = 0;  // completed downloads prune deleted
+};
+
+class Fetcher {
+ public:
+  explicit Fetcher(FetcherConfig cfg);
+
+  const std::string &engines_dir() const { return dir_; }
+  const std::string &platform() const { return platform_; }
+
+  nlohmann::json list() const;
+  void install(const std::vector<std::string> &packs);
+  void pack(const std::vector<std::string> &packs, const std::string &archive_path);
+  void install_from(const std::string &archive_path);
+  size_t verify();  // the files hashed; throws io_error with {"mismatched": [...]}
+  size_t prune();   // the components removed (and every completed download: stats().downloads_removed)
+
+  const FetchStats &stats() const { return stats_; }
+
+ private:
+  struct Planned {
+    const Component *component;
+    const ComponentFile *file;
+  };
+  // The files to download for the packs. A bundled runtime (it ships with the SDK) is never
+  // planned: for this host its file must be there (else not_found), for another nothing.
+  std::vector<Planned> plan(const std::vector<std::string> &packs, bool for_this_host) const;
+  // A bundled runtime's library in bundled_dirs, or "" when no folder holds all its files.
+  std::string bundled_library(const Component &c, const ComponentFile &f) const;
+  // A system runtime's library: the first of its system_paths that is a file, or "".
+  std::string system_library(const ComponentFile &f) const;
+  // Downloads one file into downloads_dir (resuming), checks it; returns its path.
+  std::string download(const ComponentFile &f, const std::string &downloads_dir);
+  // Extracts a checked archive into <root>/_runtimes/<dir> through <root>/_tmp: the row's
+  // files and those of the GPU generations `gpu` (keys of its gpu_sm).
+  void extract_component(const Component &c, const ComponentFile &f, const std::string &archive,
+                         const std::string &root, const std::vector<std::string> &gpu);
+  // Adds the files of more GPU generations to an installed component (its record updated).
+  void add_gpu_files(const Component &c, const ComponentFile &f, const std::string &archive,
+                     const std::vector<std::string> &gpu);
+  // The gpu_sm keys of a row this host keeps (none when the row has none); asks the
+  // driver once per fetcher, only here.
+  std::vector<std::string> gpu_to_keep(const ComponentFile &f);
+  // The keys an installed component lacks of `keep` (its record's gpu_sm).
+  std::vector<std::string> gpu_missing(const Component &c, const ComponentFile &f, const std::vector<std::string> &keep) const;
+  void write_ref(const std::vector<std::string> &component_dirs);
+  std::string url_of(const ComponentFile &f) const;
+
+  FetcherConfig cfg_;
+  const Manifest &m_;
+  std::string dir_, platform_, ref_id_;
+  FetchStats stats_;
+  std::optional<std::optional<std::vector<std::string>>> host_gpu_;  // asked once
+};
+
+// The shared engines directory of this user (~/.local/share/depz/engines;
+// $XDG_DATA_HOME/depz/engines; %LOCALAPPDATA%\depz\engines).
+std::string shared_engines_dir();
+
+// Splits "a,b, c" into its non-empty items.
+std::vector<std::string> split_list(const std::string &s, char sep = ',');
+
+}  // namespace depz::engines

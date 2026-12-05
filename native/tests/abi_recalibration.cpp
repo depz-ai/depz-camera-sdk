@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Online recalibration through the C ABI, as the reference's
+// tests/test_recalibration_controller.py runs it: a live program's own camera
+// (depz_source_create_custom) whose right eye sits ROWS_OFF rows lower than its
+// calibration says, the calibration its own (the source's calibration callback, as the
+// reference's FrameSource gives one), driven only by depz_* calls.
+// No correction store: a program's source has no camera controls (storage "none").
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "abi_recalibration_scene.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <random>
+
+// The base everything below stands on (the reference's public twin
+// test_continuous_mode_aligns_the_eyes_of_a_programs_camera).
+TEST_CASE("continuous mode aligns the eyes of a program's camera") {
+  Context c;
+  depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_CONTINUOUS);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  CHECK(status(p).available == 1);
+  CHECK(reached([&] { return status(p).corrections_applied >= 1; }));
+  CHECK(reached([&] { return status(p).state == DEPZ_RECAL_STATE_ALIGNED; }));
+  const depz_recal_status_t st = status(p);
+  CHECK(std::abs(std::abs(st.vertical_px) - ROWS_OFF) < 0.3);
+  CHECK(st.grade == DEPZ_GRADE_GOOD);
+  CHECK(std::string(st.storage) == "none");
+  CHECK(st.scale_verified == 0);
+  const auto h = history(p);
+  REQUIRE(!h.empty());
+  CHECK(h.front().kind == DEPZ_RECAL_EVENT_AUTO);
+  CHECK(right_rotation(active_calibration(p)) != right_rotation(calib_dict()));
+  depz_pipeline_stop(p);
+  depz_pipeline_release(p);
+}
+
+// test_trigger_without_wait_and_with_nothing_to_fix
+TEST_CASE("a trigger without waiting, with nothing to fix") {
+  Context c;
+  depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  int32_t applied = 7;
+  REQUIRE(depz_recal_trigger(p, 0, &applied) == DEPZ_OK);  // returns at once
+  CHECK(applied == 0);
+  CHECK(reached([&] {
+    const depz_recal_status_t st = status(p);
+    return !st.busy && st.measurements >= 3;
+  }));
+  applied = 7;
+  REQUIRE(depz_recal_trigger(p, 120000, &applied) == DEPZ_OK);
+  CHECK(applied == 0);  // nothing to correct
+  CHECK(status(p).corrections_applied == 0);
+  depz_pipeline_stop(p);
+  depz_pipeline_release(p);
+}
+
+// test_off_does_nothing_until_switched_on(_for_a_programs_camera)
+TEST_CASE("off does nothing until switched on") {
+  Context c;
+  depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_OFF);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  depz_recal_status_t st = status(p);
+  CHECK(st.state == DEPZ_RECAL_STATE_OFF);
+  CHECK(st.measurements == 0);
+  CHECK(st.corrections_applied == 0);
+  set_mode(p, DEPZ_RECAL_CONTINUOUS);
+  CHECK(status(p).mode == DEPZ_RECAL_CONTINUOUS);
+  CHECK(reached([&] {
+    const depz_recal_status_t s = status(p);
+    return s.corrections_applied >= 1 && s.state == DEPZ_RECAL_STATE_ALIGNED;
+  }));
+  depz_pipeline_stop(p);
+  depz_pipeline_release(p);
+}
+
+// test_status_never_says_applied_for_a_correction_that_was_not (its public half: in manual
+// mode between triggers the status says the correction is due, not applied)
+TEST_CASE("manual mode says a correction is due, not applied") {
+  Context c;
+  depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_MANUAL);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  CHECK(reached([&] { return status(p).state == DEPZ_RECAL_STATE_DRIFT; }));
+  const depz_recal_status_t st = status(p);
+  CHECK(st.corrections_applied == 0);
+  CHECK(std::string(st.reason) == "correction_due");
+  depz_pipeline_stop(p);
+  depz_pipeline_release(p);
+}
+
+// test_a_region_of_interest_does_not_tighten_the_thresholds: with a region the model image
+// is narrow but an angle is as many pixels as before; a correct camera is judged exactly as
+// on the whole frame (good, nothing corrected).
+TEST_CASE("a region of interest does not tighten the thresholds") {
+  Context c;
+  for (const bool region : {false, true}) {
+    CAPTURE(region);
+    depz_stage *st = stage(StageState{region, 0});
+    depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_CONTINUOUS, 0, &st, 1);
+    depz_stage_release(st);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    CHECK(reached([&] { return status(p).measurements >= 7; }));
+    const depz_recal_status_t s = status(p);
+    CHECK(s.corrections_applied == 0);
+    CHECK(s.grade == DEPZ_GRADE_GOOD);
+    depz_pipeline_stop(p);
+    depz_pipeline_release(p);
+  }
+}
+
+// test_replacing_the_calibration_of_a_stopped_pipeline (its public half: no thread to serve
+// the request, the new calibration is taken at once and is the one the pipeline runs with)
+TEST_CASE("replacing the calibration of a stopped pipeline") {
+  Context c;
+  depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0);
+  json turned = calib_dict();
+  for (json &cam : turned["cameras"])
+    if (cam["role"] == "right") cam["transform"]["rotation"]["rx"] = 0.002;
+  depz_calibration *t = calibration_of(turned);
+  REQUIRE(depz_pipeline_set_calibration(p, t) == DEPZ_OK);  // must not fail
+  depz_calibration_release(t);
+  const json before_start = right_rotation(active_calibration(p));
+  CHECK(before_start["rx"].get<double>() == doctest::Approx(0.002).epsilon(1e-9));
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  CHECK(reached([&] { return status(p).measurements >= 1; }));
+  CHECK(right_rotation(active_calibration(p)) == before_start);
+  CHECK(status(p).correction_pitch == 0.0);  // recalibration corrects the replaced one, from nothing
+  depz_pipeline_stop(p);
+  depz_pipeline_release(p);
+}
+
+// test_history_lists_each_change_once_after_stop: a pipeline is started once (a second start
+// is refused); its history stays readable after stop, each change listed once.
+TEST_CASE("the history lists each change once after stop") {
+  Context c;
+  depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_MANUAL);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  int32_t applied = 0;
+  REQUIRE(depz_recal_trigger(p, 120000, &applied) == DEPZ_OK);
+  CHECK(applied == 1);
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  CHECK(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_E_INVALID_STATE);
+  CHECK(last_message().find("cannot be started again") != std::string::npos);
+  int manual = 0;
+  for (const depz_recal_event_t &e : history(p)) manual += e.kind == DEPZ_RECAL_EVENT_MANUAL;
+  CHECK(manual == 1);
+  depz_pipeline_release(p);
+}
+
+// test_stopping_the_pipeline_fails_a_trigger_in_flight: a trigger waits while the camera
+// gives no frames; the pipeline stops under it. The caller hears DEPZ_E_ABORTED (not a
+// result), and recalibration is no longer busy.
+TEST_CASE("stopping the pipeline fails a trigger in flight") {
+  Context c;
+  Camera *cam = nullptr;
+  // nothing to fix: a trigger needs several measurements, so it cannot finish on the frame
+  // already handed over (the reference replaces _next_frame instead)
+  depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0, nullptr, 0, &cam);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  CHECK(reached([&] { return status(p).measurements >= 1; }));
+  cam->stalled = true;  // the source stops delivering
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));  // the frames in flight are gone
+  std::atomic<int> got{-1};
+  int32_t applied = 7;
+  std::thread waiter([&] { got = depz_recal_trigger(p, 60000, &applied); });
+  CHECK(reached([&] { return status(p).busy == 1; }, 30000));
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  waiter.join();
+  CHECK(got.load() == DEPZ_E_ABORTED);
+  CHECK(status(p).busy == 0);
+  depz_pipeline_release(p);
+}
+
+// TODO(n/live-rec-source handed over): apply_correction on a program's own source (the
+// reference's test_apply_correction_*: the correction on the source's own calibration),
+// once L1's source-calibration callback is in this branch's base.
+
+// TESTS ONLY: the stand-in camera of DEPZ_TEST_STAND_IN_CAMERA (src/platform/stand_in_camera.hpp,
+// c_api.md section 7). Unset or empty: inert (no stand-in listed). A file that cannot be read or
+// is not {"calibration": {...}}: the listing fails with invalid_argument, naming the file. Set: the
+// one stand-in camera, a pipeline on it started, a packet, its source info's clock, stopped -
+// again and again (under the sanitizer build, the stream's close against its reader).
+TEST_CASE("the test-only stand-in camera: inert unless set, a bad file refused, a live pipeline on it") {
+  namespace fs = std::filesystem;
+  // a folder of this run's own (the CI-compiler and sanitizer builds run this test at the same
+  // time on one machine: an unseeded rand() gave both the same folder), removed at the end
+  // also when a check fails
+  struct OwnDir {
+    fs::path path;
+    OwnDir() {
+      std::random_device rd;
+      for (int i = 0; i < 100 && path.empty(); i++) {
+        const fs::path p =
+            fs::temp_directory_path() / ("depz-stand-in-" + std::to_string(rd()) + "-" + std::to_string(rd()));
+        std::error_code ec;
+        if (fs::create_directory(p, ec)) path = p;  // false: it existed (another run's)
+      }
+      REQUIRE(!path.empty());
+    }
+    ~OwnDir() {
+      std::error_code ec;
+      fs::remove_all(path, ec);
+    }
+  } own;
+  const fs::path &dir = own.path;
+  auto listed = [](depz_context *ctx, std::string *serials) -> depz_status {
+    depz_attached_list *l = nullptr;
+    const depz_status s = depz_list_cameras(ctx, &l);
+    if (s != DEPZ_OK) return s;
+    size_t n = 0;
+    depz_attached_list_count(l, &n);
+    for (size_t i = 0; i < n; i++) {
+      depz_attached_camera_t a{};
+      a.struct_size = sizeof a;
+      depz_attached_list_at(l, i, &a);
+      *serials += std::string(a.serial) + ";";
+    }
+    depz_attached_list_release(l);
+    return DEPZ_OK;
+  };
+  // the library's block of real devices for the whole case: no real camera is ever listed or
+  // read here, whatever is attached; the stand-in is listed under it (it is none)
+  const char *was_blocked = std::getenv("DEPZ_TEST_NO_DEVICES");
+  const std::string blocked_before = was_blocked != nullptr ? was_blocked : "";
+  setenv("DEPZ_TEST_NO_DEVICES", "1", 1);
+  depz_config_t cfg;
+  depz_config_init(&cfg);
+  cfg.correction_store = DEPZ_SWITCH_OFF;
+  cfg.calibration_web = "";
+  cfg.recalibration = DEPZ_RECAL_OFF;
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
+
+  setenv("DEPZ_TEST_STAND_IN_CAMERA", "", 1);  // empty: unset (Windows: removed)
+  std::string serials;
+  REQUIRE(listed(ctx, &serials) == DEPZ_OK);
+  CHECK(serials.find("AN8OTLFRM4") == std::string::npos);
+
+  const fs::path bad = dir / "bad.json";
+  std::ofstream(bad) << "{\"not\": \"a stand-in\"}";
+  setenv("DEPZ_TEST_STAND_IN_CAMERA", bad.string().c_str(), 1);
+  serials.clear();
+  CHECK(listed(ctx, &serials) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(recal_scene::last_message().find("bad.json") != std::string::npos);
+  setenv("DEPZ_TEST_STAND_IN_CAMERA", (dir / "missing.json").string().c_str(), 1);
+  CHECK(listed(ctx, &serials) == DEPZ_E_INVALID_ARGUMENT);
+
+  {  // its calibration is read by the closed part's geometry (this test runs with it only)
+    const fs::path good = dir / "stand_in.json";
+    std::ofstream(good) << json{{"calibration", recal_scene::calib_dict()}, {"clock_domain", "depz_stand_in_clock"}}.dump();
+    setenv("DEPZ_TEST_STAND_IN_CAMERA", good.string().c_str(), 1);
+    serials.clear();
+    REQUIRE(listed(ctx, &serials) == DEPZ_OK);
+    CHECK(serials == "AN8OTLFRM4;");
+    {  // depz_source_grab of the camera: never opened invalid_state; closed after an open no frame
+       // (DEPZ_E_TIMEOUT: the reference's reopen gap, CameraSource.grab -> None)
+      depz_camera *cam = nullptr;
+      REQUIRE(depz_find_camera(ctx, "AN8OTLFRM4", &cam) == DEPZ_OK);
+      depz_source *src = nullptr;
+      REQUIRE(depz_source_create_camera(cam, nullptr, 0, 0, &src) == DEPZ_OK);
+      depz_camera_release(cam);
+      depz_frame *f = nullptr;
+      CHECK(depz_source_grab(src, 10, &f) == DEPZ_E_INVALID_STATE);
+      REQUIRE(depz_source_open(src) == DEPZ_OK);
+      REQUIRE(depz_source_grab(src, 10000, &f) == DEPZ_OK);
+      depz_frame_release(f);
+      f = nullptr;
+      REQUIRE(depz_source_close(src) == DEPZ_OK);
+      CHECK(depz_source_grab(src, 10, &f) == DEPZ_E_TIMEOUT);
+      CHECK(f == nullptr);
+      REQUIRE(depz_source_close(src) == DEPZ_OK);
+      CHECK(depz_source_grab(src, 10, &f) == DEPZ_E_TIMEOUT);
+      depz_source_release(src);
+    }
+    for (int round = 0; round < 10; round++) {
+      CAPTURE(round);
+      depz_camera *cam = nullptr;
+      REQUIRE(depz_find_camera(ctx, "AN8OTLFRM4", &cam) == DEPZ_OK);
+      depz_source *src = nullptr;
+      REQUIRE(depz_source_create_camera(cam, nullptr, 0, 0, &src) == DEPZ_OK);
+      depz_camera_release(cam);
+      depz_pipeline_config_t pc;
+      depz_pipeline_config_init(&pc);
+      pc.output_drop_policy = DEPZ_DROP_OLDEST;
+      depz_pipeline *p = nullptr;
+      REQUIRE(depz_pipeline_create(src, nullptr, 0, &pc, &p) == DEPZ_OK);
+      depz_source_release(src);
+      REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+      depz_frame *f = nullptr;
+      REQUIRE(depz_pipeline_get(p, 10000, &f) == DEPZ_OK);
+      depz_frame_release(f);
+      depz_source_info_t si{};
+      si.struct_size = sizeof si;
+      REQUIRE(depz_pipeline_source_info(p, &si) == DEPZ_OK);
+      CHECK(std::string(si.clock_domain) == "depz_stand_in_clock");
+      CHECK(std::string(si.serial) == "AN8OTLFRM4");
+      if (round % 2 == 1) std::this_thread::sleep_for(std::chrono::milliseconds(round));  // stop mid-frame too
+      REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+      depz_pipeline_release(p);
+    }
+  }
+  setenv("DEPZ_TEST_STAND_IN_CAMERA", "", 1);
+  setenv("DEPZ_TEST_NO_DEVICES", blocked_before.c_str(), 1);  // "" : not blocked, as before
+  depz_context_release(ctx);
+}

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+prefix=${pcfiledir}/../..
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: depz
+Description: DEPZ camera SDK, native: the base library (depz/depz.h; depz/depz.hpp needs C++17)
+Version: @DEPZ_VERSION@
+Libs: -L${libdir} -ldepz
+Cflags: -I${includedir}

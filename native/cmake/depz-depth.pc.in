@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+prefix=${pcfiledir}/../..
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: depz-depth
+Description: DEPZ camera SDK, native: the depth stage (depz/depth.h)
+Version: @DEPZ_VERSION@
+Requires: depz-inference = @DEPZ_VERSION@
+Libs: -L${libdir} -ldepz_depth
+Cflags: -I${includedir}

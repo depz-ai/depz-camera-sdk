@@ -1,0 +1,372 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Cameras (open, owner 2026-12-03): the attached devices (platform/, Linux's
+// sysfs for now), the DEPZ name rule (cameras/name_rule.hpp), the camera's
+// family spec (cameras/camera_specs.hpp). Reading a camera's calibration is
+// closed (its storage: native-private, through the camera_calibration hook) and
+// is part of resolving it, as in the reference (camera_info.resolve_camera): a
+// camera whose calibration the closed part cannot give is not usable, with its
+// reason. A build without the closed part has no calibration reader: there a
+// camera resolves by its identity alone, without a calibration.
+// Also the base module's table of closed entry points.
+#include <depz/depz.h>
+
+#include <nlohmann/json.hpp>
+
+#include "base/objects.hpp"
+#include "cameras/camera_specs.hpp"
+#include "cameras/name_rule.hpp"
+#include "cameras/resolve.hpp"
+#include "common/abi.hpp"
+#include "common/closed.hpp"
+#include "platform/camera_listing.hpp"
+#include "platform/stand_in_camera.hpp"
+#include "sources/camera_capture.hpp"
+
+namespace depz::closed {
+DEPZ_CLOSED_TABLE(BaseHooks, base_hooks, depz_private_install_base)
+}  // namespace depz::closed
+
+using depz::closed::base_hooks;
+using depz::detail::fail;
+using depz::detail::guarded;
+using depz::detail::Ref;
+namespace cam = depz::cameras;
+using json = nlohmann::json;
+
+namespace {
+
+// One attached device as the platform lists it, with what the name rule makes
+// of it (Python: VideoDeviceInfo).
+struct Device {
+  std::string os_id, name, serial, label;
+  cam::OptText usb_serial, vid, pid;
+};
+
+// The DEPZ cameras among the attached devices, in the system's order (Python:
+// PlatformBackend.list_cameras): platform/camera_listing.hpp, which each
+// system's backend feeds (Linux today; Windows and macOS with their backends).
+std::vector<Device> list_cameras() {
+  std::vector<Device> out;
+  for (depz::platform::ListedCamera &c : depz::platform::list_attached())
+    out.push_back({std::move(c.os_id), std::move(c.name), std::move(c.serial), std::move(c.label),
+                   std::move(c.usb_serial), std::move(c.vid), std::move(c.pid)});
+  return out;
+}
+
+using Refusal = cam::Refusal;
+
+// The reference's resolve_camera (cameras/resolve.hpp): the open refusals, the
+// calibration (closed: the camera_calibration hook; without the closed part
+// there is none), the family's spec.
+std::optional<Refusal> resolve(depz_context *ctx, const Device &d, bool web, Ref<depz_camera> &out) {
+  auto *c = new depz_camera();
+  Ref<depz_camera> camera = Ref<depz_camera>::adopt(c);
+  c->ctx = Ref<depz_context>::share(ctx);
+  c->web_allowed = web;
+  c->serial = d.serial;
+  c->name = d.name;
+  c->os_id = d.os_id;
+  c->label = d.label;
+  c->usb_serial = d.usb_serial;
+  c->vid = d.vid;
+  c->pid = d.pid;
+  cam::ReadCalibration read_calibration;
+  // hooks by value: the if's own variable ends with the if, and resolve_device
+  // calls this later (a reference to it read a reused stack slot: the scan's crash)
+  if (const auto *hooks = base_hooks(); hooks != nullptr && hooks->camera_calibration != nullptr)
+    read_calibration = [&, hooks]() -> std::optional<Refusal> {
+      if (depz::platform::devices_blocked()) {  // a test run: the camera's flash is not read (DEPZ_TEST_NO_DEVICES)
+        try {
+          depz::platform::refuse_if_devices_blocked(d.os_id);
+        } catch (const depz::detail::DepzError &e) {
+          return Refusal{e.code(), e.what(), e.details(), d.serial};
+        }
+      }
+      depz_calibration *cal = nullptr;
+      const depz_status s = depz::detail::guarded([&] { return hooks->camera_calibration(c, &cal); });
+      if (s != DEPZ_OK) {
+        const StoredError e = StoredError::of_thread(s);
+        return Refusal{e.code, e.message, e.details, d.serial};
+      }
+      c->base = Ref<depz_calibration>::adopt(cal);
+      return std::nullopt;
+    };
+  if (depz::platform::is_stand_in(d.os_id))  // TESTS ONLY: the stand-in camera's calibration is its file's
+    read_calibration = [c]() -> std::optional<Refusal> {
+      const std::optional<depz::platform::StandInCamera> st = depz::platform::stand_in_camera();
+      depz_calibration *cal = nullptr;
+      const depz_status s = st ? depz_calibration_from_json(st->calibration_json.c_str(), &cal) : DEPZ_E_CAMERA_NOT_FOUND;
+      if (s != DEPZ_OK) {
+        const StoredError e = StoredError::of_thread(s);
+        return Refusal{e.code, e.message, e.details, c->serial};
+      }
+      c->base = Ref<depz_calibration>::adopt(cal);
+      return std::nullopt;
+    };
+  cam::Resolved r;
+  const cam::DeviceFacts facts{d.serial, d.name, d.label, d.usb_serial, d.vid, d.pid};
+  if (auto refused = cam::resolve_device(facts, read_calibration, r)) return refused;
+  c->spec = r.spec;
+  c->camera_family = r.camera_family;
+  c->eye_rotation_deg = r.eye_rotation_deg;
+  out = std::move(camera);
+  return std::nullopt;
+}
+
+depz_status raise(const Refusal &r) { return fail(r.code, r.message.c_str(), r.details); }
+
+// resolve, looked at again while the refusal is one the camera may get over as it
+// settles (a flash read the system refused for a moment; the reference's scan_cameras).
+std::optional<Refusal> resolve_settled(depz_context *ctx, const Device &d, bool web, Ref<depz_camera> &out) {
+  return depz::sources::settle<std::optional<Refusal>>(
+      depz::sources::platform_find_retry(), [&] { return resolve(ctx, d, web, out); },
+      [](const std::optional<Refusal> &r) {
+        return r && r->code != DEPZ_E_CAMERA_NOT_FOUND && depz::sources::settling_refusal(r->code, r->details);
+      });
+}
+
+bool same_serial(std::string_view a, std::string_view b) {
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); i++) {
+    char x = a[i], y = b[i];
+    if (x >= 'A' && x <= 'Z') x = static_cast<char>(x - 'A' + 'a');
+    if (y >= 'A' && y <= 'Z') y = static_cast<char>(y - 'A' + 'a');
+    if (x != y) return false;
+  }
+  return true;
+}
+
+std::string_view trim(std::string_view s) {
+  while (!s.empty() && (s.front() == ' ' || (s.front() >= '\t' && s.front() <= '\r'))) s.remove_prefix(1);
+  while (!s.empty() && (s.back() == ' ' || (s.back() >= '\t' && s.back() <= '\r'))) s.remove_suffix(1);
+  return s;
+}
+
+// depz_scan_options_t of a call: NULL is the defaults (the web as the settings allow).
+depz_status read_options(const depz_scan_options_t *options, bool &web) {
+  const depz_scan_options_t o = depz::detail::read_in<depz_scan_options_t>(options, depz_scan_options_init);
+  if (o.web != 0 && o.web != 1)
+    return fail(DEPZ_E_INVALID_ARGUMENT, "depz_scan_options_t.web is 0 or 1",
+                json{{"web", o.web}}.dump());
+  web = o.web == 1;
+  return DEPZ_OK;
+}
+
+}  // namespace
+
+extern "C" {
+
+DEPZ_API depz_status depz_scan_cameras(depz_context *ctx, depz_camera_list **out) {
+  return depz_scan_cameras_with_options(ctx, nullptr, out);
+}
+
+DEPZ_API depz_status depz_scan_cameras_with_options(depz_context *ctx, const depz_scan_options_t *options,
+                                                    depz_camera_list **out) {
+  return guarded([&]() -> depz_status {
+    if (out == nullptr) return depz::detail::null_argument("out");
+    *out = nullptr;
+    if (ctx == nullptr) return depz::detail::null_argument("ctx");
+    bool web = true;
+    if (depz_status bad = read_options(options, web)) return bad;
+    auto list = Ref<depz_camera_list>::adopt(new depz_camera_list());
+    for (const Device &d : list_cameras()) {
+      depz_camera_list::Entry e;
+      e.status.struct_size = sizeof e.status;
+      Ref<depz_camera> camera;
+      if (const auto r = resolve_settled(ctx, d, web, camera)) {
+        if (r->code == DEPZ_E_LEGACY_CAMERA) {
+          // the old name's model words, "DEPZ" first (firmware that left it to the manufacturer string)
+          std::string model = cam::is_legacy_camera(d.vid, d.pid, d.label, d.usb_serial).model.value_or("");
+          if (!model.empty() && model.rfind(std::string(cam::name_prefix()) + " ", 0) != 0)
+            model = std::string(cam::name_prefix()) + " " + model;
+          e.serial = r->serial;
+          e.name = model;
+          e.status.state = DEPZ_CAMERA_NEEDS_UPDATE;
+        } else {
+          const json details = json::parse(r->details, nullptr, false);
+          std::string serial = d.serial;
+          if (details.is_object() && details.contains("serial") && details["serial"].is_string() &&
+              !details["serial"].get<std::string>().empty())
+            serial = details["serial"].get<std::string>();
+          e.serial = serial;
+          e.name = d.name;
+          e.status.state = DEPZ_CAMERA_UNUSABLE;
+        }
+        e.status.code = r->code;
+        e.message = r->message;
+        e.details = r->details;
+      } else {
+        e.serial = camera->serial;
+        e.name = camera->name;
+        e.status.state = DEPZ_CAMERA_USABLE;
+        e.status.code = DEPZ_OK;
+        e.camera = std::move(camera);
+      }
+      list->entries.push_back(std::move(e));
+    }
+    *out = list.give();
+    return DEPZ_OK;
+  });
+}
+
+DEPZ_API depz_status depz_find_camera(depz_context *ctx, const char *serial, depz_camera **out) {
+  return depz_find_camera_with_options(ctx, serial, nullptr, out);
+}
+
+DEPZ_API depz_status depz_find_camera_with_options(depz_context *ctx, const char *serial,
+                                                   const depz_scan_options_t *options, depz_camera **out) {
+  return guarded([&]() -> depz_status {
+    if (out == nullptr) return depz::detail::null_argument("out");
+    *out = nullptr;
+    if (ctx == nullptr) return depz::detail::null_argument("ctx");
+    bool web = true;
+    if (depz_status bad = read_options(options, web)) return bad;
+    if (serial != nullptr) {
+      // Looked for again while the camera settles after a close (Windows: it is away
+      // from the list, or its flash refused, for up to ~2 s; the reference's find_camera).
+      const std::string_view want = trim(serial);
+      const std::string serial_text(serial);
+      struct Found {
+        Ref<depz_camera> camera;
+        std::optional<Refusal> refused;
+      };
+      Found f = depz::sources::settle<Found>(
+          depz::sources::platform_find_retry(),
+          [&] {
+            Found r;
+            for (const Device &d : list_cameras()) {
+              if (!same_serial(d.serial, want)) continue;
+              r.refused = resolve(ctx, d, web, r.camera);
+              return r;
+            }
+            r.refused = Refusal{DEPZ_E_CAMERA_NOT_FOUND,
+                                "no DEPZ camera with the serial " + serial_text + " is attached", "{}", serial_text};
+            return r;
+          },
+          [](const Found &r) {
+            return r.refused && depz::sources::settling_refusal(r.refused->code, r.refused->details);
+          });
+      if (f.refused) return raise(*f.refused);
+      *out = f.camera.give();
+      return DEPZ_OK;
+    }
+    const std::vector<Device> devices = list_cameras();
+    std::vector<Refusal> failed;
+    for (const Device &d : devices) {
+      Ref<depz_camera> camera;
+      if (auto r = resolve_settled(ctx, d, web, camera)) {
+        failed.push_back(std::move(*r));
+        continue;
+      }
+      *out = camera.give();
+      return DEPZ_OK;
+    }
+    for (const Refusal &r : failed)  // an old camera's reason first
+      if (r.code == DEPZ_E_LEGACY_CAMERA) return raise(r);
+    if (!failed.empty()) return raise(failed.front());
+    return fail(DEPZ_E_CAMERA_NOT_FOUND, "no DEPZ camera is attached");
+  });
+}
+
+DEPZ_API depz_status depz_list_cameras(depz_context *ctx, depz_attached_list **out) {
+  return guarded([&]() -> depz_status {
+    if (out == nullptr) return depz::detail::null_argument("out");
+    *out = nullptr;
+    if (ctx == nullptr) return depz::detail::null_argument("ctx");
+    auto list = Ref<depz_attached_list>::adopt(new depz_attached_list());
+    for (depz::platform::ListedCamera &c : depz::platform::list_attached()) {
+      list->entries.push_back(c);
+    }
+    *out = list.give();
+    return DEPZ_OK;
+  });
+}
+
+DEPZ_API depz_status depz_attached_list_count(const depz_attached_list *l, size_t *n) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (l == nullptr) return depz::detail::null_argument("l");
+    if (n == nullptr) return depz::detail::null_argument("n");
+    *n = l->entries.size();
+    return DEPZ_OK;
+  });
+}
+
+DEPZ_API depz_status depz_attached_list_at(const depz_attached_list *l, size_t i, depz_attached_camera_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (l == nullptr) return depz::detail::null_argument("l");
+    if (depz_status bad = depz::detail::check_out(out)) return bad;
+    if (i >= l->entries.size()) return fail(DEPZ_E_INVALID_ARGUMENT, "no such entry", json{{"index", i}}.dump());
+    const depz::platform::ListedCamera &c = l->entries[i];
+    depz_attached_camera_t a{};
+    if (const char *field = depz::platform::to_c(c, a)) {
+      const std::string &v = std::string_view(field) == "name"     ? c.name
+                             : std::string_view(field) == "serial" ? c.serial
+                             : std::string_view(field) == "device" ? c.device
+                                                                   : c.os_id;
+      const size_t cap = std::string_view(field) == "name"     ? sizeof a.name
+                         : std::string_view(field) == "serial" ? sizeof a.serial
+                         : std::string_view(field) == "device" ? sizeof a.device
+                                                               : sizeof a.os_id;
+      return depz::detail::does_not_fit(field, cap, v.size() + 1);
+    }
+    depz::detail::write_out(out, a);
+    return DEPZ_OK;
+  });
+}
+
+DEPZ_API void depz_attached_list_release(depz_attached_list *l) {
+  depz::detail::guarded_void([&] {
+    depz::detail::release(l);
+  });
+}
+
+DEPZ_API depz_status depz_camera_list_count(const depz_camera_list *l, size_t *n) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (l == nullptr) return depz::detail::null_argument("l");
+    if (n == nullptr) return depz::detail::null_argument("n");
+    *n = l->entries.size();
+    return DEPZ_OK;
+  });
+}
+
+DEPZ_API depz_status depz_camera_list_status(const depz_camera_list *l, size_t i, depz_camera_status_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (l == nullptr) return depz::detail::null_argument("l");
+    if (depz_status bad = depz::detail::check_out(out)) return bad;
+    if (i >= l->entries.size()) return fail(DEPZ_E_INVALID_ARGUMENT, "no such entry", json{{"index", i}}.dump());
+    const depz_camera_list::Entry &e = l->entries[i];
+    depz_camera_status_t st = e.status;
+    if (depz_status bad = depz::detail::copy_text(st.serial, e.serial, "serial")) return bad;
+    if (depz_status bad = depz::detail::copy_text(st.name, e.name, "name")) return bad;
+    depz::detail::write_out(out, st);
+    return DEPZ_OK;
+  });
+}
+
+DEPZ_API depz_status depz_camera_list_camera(const depz_camera_list *l, size_t i, depz_camera **out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (out == nullptr) return depz::detail::null_argument("out");
+    *out = nullptr;
+    if (l == nullptr) return depz::detail::null_argument("l");
+    if (i >= l->entries.size()) return fail(DEPZ_E_INVALID_ARGUMENT, "no such entry", json{{"index", i}}.dump());
+    const depz_camera_list::Entry &e = l->entries[i];
+    if (!e.camera) return fail(e.status.code, e.message.c_str(), e.details);
+    *out = Ref<depz_camera>::share(e.camera.get()).give();
+    return DEPZ_OK;
+  });
+}
+
+DEPZ_API void depz_camera_list_release(depz_camera_list *l) {
+  depz::detail::guarded_void([&] {
+    depz::detail::release(l);
+  });
+}
+
+}  // extern "C"
+
+std::vector<depz::sources::ListedCamera> attached_camera_handles() {
+  std::vector<depz::sources::ListedCamera> out;
+  for (const Device &d : list_cameras()) out.push_back({d.serial, d.os_id});
+  return out;
+}

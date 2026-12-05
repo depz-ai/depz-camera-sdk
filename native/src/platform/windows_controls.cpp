@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// A camera's controls on Windows (open): DshowControls (dshow_controls.hpp, the rules)
+// over the IAMVideoProcAmp / IAMCameraControl of the camera's Media Foundation media
+// source (windows_media_source.hpp), as the reference's _WindowsCameraControls over its
+// DirectShow filter. The source stays open as long as the handle: a stream of the same
+// camera may be open beside it.
+#include "platform/windows_controls.hpp"
+
+#if defined(_WIN32)
+
+#include <cstdio>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+#include "common/abi.hpp"
+#include "platform/dshow_controls.hpp"
+#include "platform/windows_media_source.hpp"
+
+// the system's headers after ours (windows_com.hpp's rule)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <mfapi.h>
+#include <strmif.h>
+
+#include "platform/windows_com.hpp"
+
+namespace depz::platform::win {
+
+using com::Com;
+using com::ensure_com;
+using depz::detail::DepzError;
+
+namespace {
+
+std::string hex(HRESULT hr) {
+  char b[16];
+  std::snprintf(b, sizeof b, "0x%08lx", static_cast<unsigned long>(hr));
+  return b;
+}
+
+// One property set of the source; it keeps the source alive (shared with the other set).
+template <class I>
+class ComPropertySet final : public DshowPropertySet {
+ public:
+  ComPropertySet(std::shared_ptr<MediaSource> source, Com<I> iface)
+      : source_(std::move(source)), iface_(std::move(iface)) {}
+  ~ComPropertySet() override {
+    ensure_com();
+    iface_.reset();
+  }
+  std::pair<int32_t, int32_t> get(int32_t property) override {
+    ensure_com();
+    long value = 0, flags = 0;
+    const HRESULT hr = iface_->Get(property, &value, &flags);
+    if (hr != S_OK) throw std::runtime_error("Get(" + std::to_string(property) + ") failed: " + hex(hr));
+    return {static_cast<int32_t>(value), static_cast<int32_t>(flags)};
+  }
+  void set(int32_t property, int32_t value, int32_t flags) override {
+    ensure_com();
+    const HRESULT hr = iface_->Set(property, value, flags);
+    if (hr != S_OK) throw std::runtime_error("Set(" + std::to_string(property) + ") failed: " + hex(hr));
+  }
+
+ private:
+  std::shared_ptr<MediaSource> source_;
+  Com<I> iface_;
+};
+
+template <class I>
+std::unique_ptr<DshowPropertySet> property_set(const std::shared_ptr<MediaSource> &source, REFIID iid) {
+  Com<I> p;
+  if (FAILED(source->unknown()->QueryInterface(iid, reinterpret_cast<void **>(p.put()))) || !p) return nullptr;
+  return std::make_unique<ComPropertySet<I>>(source, std::move(p));
+}
+
+}  // namespace
+
+std::unique_ptr<CameraControls> open_windows_controls(const std::string &os_id) {
+  ensure_com();
+  std::shared_ptr<MediaSource> source = open_media_source(os_id);  // throws DepzError
+  auto vpa = property_set<IAMVideoProcAmp>(source, IID_IAMVideoProcAmp);
+  auto cc = property_set<IAMCameraControl>(source, IID_IAMCameraControl);
+  if (!vpa && !cc)
+    throw DepzError(DEPZ_E_UNAVAILABLE, "the camera gives neither IAMVideoProcAmp nor IAMCameraControl",
+                    "{\"os_id\": " + depz::detail::json_string(os_id) + "}");
+  return std::make_unique<DshowControls>(std::move(vpa), std::move(cc));
+}
+
+}  // namespace depz::platform::win
+
+#endif

@@ -1,0 +1,51 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The C# binding of the DEPZ camera SDK over its C ABI (libdepz, libdepz_inference,
+       libdepz_depth). netstandard2.1 for Unity and Mono, net8.0 for .NET. The native
+       libraries come from the native SDK's release archives, unpacked by
+       tools/pack_nupkg.py into $(DepzRuntimesDir) = runtimes/<rid>/native/. -->
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.1;net8.0</TargetFrameworks>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <RootNamespace>Depz.Camera.Sdk</RootNamespace>
+    <AssemblyName>Depz.Camera.Sdk</AssemblyName>
+    <IsTrimmable Condition="'$(TargetFramework)' == 'net8.0'">true</IsTrimmable>
+    <IsAotCompatible Condition="'$(TargetFramework)' == 'net8.0'">true</IsAotCompatible>
+
+    <PackageId>Depz.Camera.Sdk</PackageId>
+    <Version Condition="'$(Version)' == ''">0.0.0-dev</Version>
+    <Authors>DEPZ</Authors>
+    <Company>DEPZ</Company>
+    <Product>DEPZ Camera SDK</Product>
+    <Description>The DEPZ stereo camera SDK for .NET and Unity: cameras, recordings, the depth pipeline, own sources, stages and engines. A binding over the native SDK's C ABI; the native libraries for linux-x64, linux-arm64, win-x64 and osx-arm64 (Apple Silicon) are included.</Description>
+    <PackageTags>depz;stereo;depth;camera;computer-vision;unity</PackageTags>
+    <!-- The package's licence is the native SDK's EULA (its libraries under runtimes/ carry closed
+         parts), declared as the published Python wheels declare theirs (LicenseRef-Proprietary,
+         the EULA as the licence file); NuGet takes a file for a non-SPDX licence. The managed
+         sources stay Apache-2.0 (their SPDX lines, the public mirror). -->
+    <PackageLicenseFile Condition="'$(DepzLicenseDir)' != ''">licenses/EULA</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://depz.ai</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/depz-ai/depz-camera-sdk</RepositoryUrl>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <!-- nothing: netstandard2.1 has Span, Memory and MemoryManager (Unity 2021.2+) -->
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <!-- The native archives' licence documents as they are (EULA, LICENSE, NOTICE, third_party/),
+         staged by tools/pack_nupkg.py into $(DepzLicenseDir); licenses/EULA is the package's
+         licence file. -->
+    <None Include="$(DepzLicenseDir)/**/*" Condition="'$(DepzLicenseDir)' != ''" Pack="true" PackagePath="licenses" />
+    <None Include="$(DepzRuntimesDir)/**/*" Condition="'$(DepzRuntimesDir)' != ''" Pack="true" PackagePath="runtimes" />
+    <!-- A build for one runtime (-r) keeps the engine plugins in depz-engines/ (see the file). -->
+    <None Include="buildTransitive/Depz.Camera.Sdk.targets" Pack="true" PackagePath="buildTransitive/" />
+  </ItemGroup>
+</Project>

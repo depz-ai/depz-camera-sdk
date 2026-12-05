@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# Checks for the native SDK (clang-tidy -p <build dir>; CMAKE_EXPORT_COMPILE_COMMANDS=ON).
+# Not run in CI yet (N0 needs gcc and CMake only).
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  cert-err58-cpp,
+  clang-analyzer-*,
+  concurrency-*,
+  misc-*,
+  -misc-non-private-member-variables-in-classes,
+  -misc-no-recursion,
+  modernize-*,
+  -modernize-use-trailing-return-type,
+  -modernize-avoid-c-arrays,
+  performance-*,
+  readability-braces-around-statements,
+  readability-misleading-indentation
+HeaderFilterRegex: '(include/depz|src)/'
+WarningsAsErrors: ''
+FormatStyle: file

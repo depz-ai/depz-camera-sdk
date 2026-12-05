@@ -1,0 +1,148 @@
+"""The inference package's settings: one record, :class:`InferenceSettings`,
+and the one place the package reads its environment.
+
+The base's :class:`depz_camera_sdk.Settings` holds what every installation
+needs (the cache, the calibration web, recalibration, the logs); this record
+holds what only the engines need. At import the package takes a copy of its
+``DEPZ_*`` variables; the first :func:`current_inference_settings` turns that
+copy into an :class:`InferenceSettings` (:meth:`InferenceSettings.from_env`).
+Nothing in the package reads ``os.environ`` after that: a program changes a
+setting with :func:`configure_inference`. ``contracts/settings.json``
+``inference_settings`` is this record for other implementations
+(``scripts/export_contracts.py``); the C API's ``depz_inference_config_t``
+(``depz/inference.h``) has its fields except :attr:`InferenceSettings.rknn_runtime`,
+which is the Python reference's only.
+"""
+from __future__ import annotations
+
+import os
+import threading
+from dataclasses import dataclass, field, fields, replace
+from typing import Mapping, Optional
+from depz_camera_sdk.errors import DepzError, ErrorCode
+
+__all__ = ["InferenceSettings", "configure_inference", "current_inference_settings"]
+
+DEFAULT_TENSORRT_OPT_LEVEL = 1
+TENSORRT_OPT_LEVELS = range(0, 6)
+
+# The variables of this record (copied at import).
+VARIABLES = ("DEPZ_TENSORRT_OPT_LEVEL", "DEPZ_RKNN_RUNTIME", "DEPZ_MODEL_INDEX")
+
+
+def _setting(default, env: Optional[str], kind: str, meaning: str, *, c: bool = True):
+    return field(default=default, metadata={"env": env, "kind": kind, "meaning": meaning,
+                                            "c": c})
+
+
+@dataclass(frozen=True)
+class InferenceSettings:
+    """Everything the engines would otherwise take from the environment.
+
+    The package starts with :meth:`from_env` of the environment it was
+    imported in; :func:`configure_inference` replaces the settings for the
+    process. Each field names its ``DEPZ_*`` variable
+    (``contracts/settings.json`` ``inference_settings``)."""
+
+    tensorrt_opt_level: int = _setting(
+        DEFAULT_TENSORRT_OPT_LEVEL, "DEPZ_TENSORRT_OPT_LEVEL", "integer 0-5",
+        "TensorRT builder optimization level of the plans built from now on; the variable not a "
+        "number: the default; clamped to 0-5")
+    """TensorRT builder optimization level (0-5) of the plans built from
+    now on."""
+
+    rknn_runtime: Optional[str] = _setting(
+        None, "DEPZ_RKNN_RUNTIME", "path",
+        "the RKNN2 runtime library the rknn-npu engine loads; None: librknnrt.so of the "
+        "environment, then the system's. Process-wide: the library is loaded once, by the first "
+        "engine probe or rknn-npu model, and stays; a later change does not load another. Python "
+        "reference only (the native SDK reads DEPZ_RKNN_RUNTIME itself, also process-wide)",
+        c=False)
+    """The RKNN2 runtime library the ``rknn-npu`` engine loads; ``None``:
+    the environment's ``librknnrt.so``, then the system's.
+
+    Process-wide: the library is loaded once (the first engine probe, e.g.
+    :func:`~depz_camera_sdk_inference.describe_engines`, or the first
+    ``rknn-npu`` model) and stays loaded, so set it with
+    :func:`configure_inference` before that; a later change has no effect
+    in the same process. Not in the C API's ``depz_inference_config_t``."""
+
+    model_index: Optional[str] = _setting(
+        None, "DEPZ_MODEL_INDEX", "url",
+        "a mirror of the model files: a base URL (https:// or file://) serving each file at "
+        "<base>/<its registry slug>, asked instead of the depz.ai resolver; None (the variable "
+        "unset or blank): the resolver. The files are checked by the same sizes and hashes")
+    """A mirror of the model files: a base URL serving each file at
+    ``<base>/<registry slug>``, used instead of the depz.ai resolver
+    (hosts without that service, tests). ``None``: the resolver. What is
+    downloaded is checked against the catalog's size and SHA-256 either
+    way."""
+
+    def __post_init__(self) -> None:
+        level = self.tensorrt_opt_level
+        if isinstance(level, bool) or not isinstance(level, int) or level not in TENSORRT_OPT_LEVELS:
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                f"InferenceSettings.tensorrt_opt_level must be an integer 0-5, got {level!r}")
+        if self.rknn_runtime is not None:
+            object.__setattr__(self, "rknn_runtime", os.fspath(self.rknn_runtime) or None)
+        if self.model_index is not None:
+            if not isinstance(self.model_index, str):
+                raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                    f"InferenceSettings.model_index must be a URL or None, got {self.model_index!r}")
+            object.__setattr__(self, "model_index", self.model_index.strip() or None)
+
+    @classmethod
+    def from_env(cls, environ: Optional[Mapping[str, str]] = None) -> "InferenceSettings":
+        """The settings ``environ`` (default: this process's environment
+        now) gives; a variable that is not set leaves its field's default."""
+        env = os.environ if environ is None else environ
+        values: dict = {}
+        if "DEPZ_TENSORRT_OPT_LEVEL" in env:
+            try:
+                level = int(env["DEPZ_TENSORRT_OPT_LEVEL"])
+            except ValueError:
+                level = DEFAULT_TENSORRT_OPT_LEVEL
+            values["tensorrt_opt_level"] = max(0, min(5, level))
+        if env.get("DEPZ_RKNN_RUNTIME", "").strip():
+            values["rknn_runtime"] = env["DEPZ_RKNN_RUNTIME"].strip()
+        if env.get("DEPZ_MODEL_INDEX", "").strip():
+            values["model_index"] = env["DEPZ_MODEL_INDEX"].strip()
+        return cls(**values)
+
+
+# ── the process's settings ─────────────────────────────────────────────
+
+# What the environment held at import: the only read of it.
+_ENVIRON_AT_IMPORT: dict[str, str] = {k: v for k, v in os.environ.items() if k in VARIABLES}
+
+_lock = threading.Lock()
+_current: Optional[InferenceSettings] = None
+
+
+def current_inference_settings() -> InferenceSettings:
+    """The inference settings in force: the last :func:`configure_inference`'s,
+    else :meth:`InferenceSettings.from_env` of the environment the package
+    was imported in."""
+    global _current
+    with _lock:
+        if _current is None:
+            _current = InferenceSettings.from_env(_ENVIRON_AT_IMPORT)
+        return _current
+
+
+def configure_inference(settings: InferenceSettings) -> None:
+    """Replace the inference settings for this process. Child processes do
+    not inherit them: give a child the record (it is picklable) and call
+    ``configure_inference`` there."""
+    global _current
+    if not isinstance(settings, InferenceSettings):
+        raise DepzError(ErrorCode.INVALID_ARGUMENT,
+            f"configure_inference expects an InferenceSettings, got {type(settings).__name__}")
+    with _lock:
+        _current = replace(settings)
+
+
+def setting_fields():
+    """The fields of :class:`InferenceSettings` with their variable, kind,
+    meaning and whether the C API has them (for ``contracts/settings.json``)."""
+    return fields(InferenceSettings)

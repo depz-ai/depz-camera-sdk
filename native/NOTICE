@@ -1,0 +1,41 @@
+DEPZ Camera SDK
+Copyright 2026 DEPZ
+
+The libraries contain, linked in statically (their licence texts: share/doc/depz/
+third_party/ of an installed SDK or a release archive):
+
+- OpenCV 4.14.0 (core, imgproc, imgcodecs, flann, features2d, calib3d), Apache
+  License 2.0 (the text of LICENSE), https://github.com/opencv/opencv, with the code
+  it carries in these modules: libjpeg-turbo 3.1.2 (IJG licence, BSD-3-Clause, zlib
+  licence), zlib (zlib licence), Berkeley SoftFloat (BSD-3-Clause), the KAZE / AKAZE
+  features (BSD-3-Clause), dlpack (Apache-2.0), the MSCR chi table (BSD); the files
+  of third_party/opencv.
+- nlohmann/json 3.12.0, Copyright 2013-2025 Niels Lohmann, MIT licence.
+- Eigen 3.4.0 (header only, in the closed part's recalibration), Mozilla Public
+  License 2.0, unmodified; its source:
+  https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
+
+On Linux aarch64 the SDK carries MNN 3.6.2 (depz-engines/mnn-3.6.2/libMNN.so, our
+build of https://github.com/alibaba/MNN, unmodified), Copyright Alibaba Group,
+Apache License 2.0 (its LICENSE.txt beside it).
+
+libdepz_inference contains miniz 3.0.2 (zip reading for `depz engines install`),
+Copyright 2013-2014 RAD Game Tools and Valve Software, Copyright 2010-2014 Rich
+Geldreich and Tenacious Software LLC, MIT licence:
+https://github.com/richgel999/miniz/blob/3.0.2/LICENSE
+
+The onnx engine plugin (libdepz_engine_onnx, the closed part) is compiled against
+the ONNX Runtime 1.19.2 C API header, Copyright Microsoft Corporation, MIT licence
+(third_party/onnxruntime-1.19.2/LICENSE of the closed part). ONNX Runtime itself is
+not part of the SDK: `depz engines install cpu` fetches Microsoft's published build.
+
+The openvino engine plugin (libdepz_engine_openvino, the closed part) is compiled
+against the OpenVINO 2026.2.1 C API headers, Copyright Intel Corporation, Apache
+License 2.0 (third_party/openvino-2026.2.1/LICENSE of the closed part). OpenVINO
+itself is not part of the SDK: `depz engines install openvino` fetches Intel's
+published build (the PyPI openvino wheel's libraries).
+
+Rockchip's librknnrt is not part of the SDK, and no Rockchip file is in it: the rknn
+engine plugin declares the functions it calls itself. The board image provides the
+runtime, or `depz engines install rknn --accept-license rockchip` fetches Rockchip's
+published file after the licence is accepted.

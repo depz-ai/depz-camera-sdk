@@ -2,12 +2,12 @@
 
 The SDK and components built on it persist on-disk state across runs
 under one root: downloaded models, the engines' compiled-model caches
-(which turn a 30–60 s GPU compile into a <1 s load), the viewer's
-camera-info store.
+(which turn a 30–60 s GPU compile into a <1 s load). Nothing about a
+camera is kept here: a camera carries its calibration itself.
 
 Resolution order for :func:`get_cache_dir`:
 
-  1. A :func:`set_cache_dir` override for the current process.
+  1. :attr:`Settings.cache_dir` (:func:`configure`).
   2. The platform's per-user cache location (:func:`default_cache_dir`):
 
      - Linux:   ``$XDG_CACHE_HOME/depz``, else ``~/.cache/depz``
@@ -23,16 +23,16 @@ Consumers subdivide the root by purpose:
     cache_root = get_cache_dir()
     models = cache_root / "models"
     openvino_cache = cache_root / "openvino"
-    camera_info_cache = cache_root / "camera-info"
 """
 
 import os
 import sys
 from pathlib import Path
-from typing import Mapping, Optional, Union
+from typing import Mapping
 
+from ._settings import current_settings, platform_environ
 
-_OVERRIDE: Optional[Path] = None
+__all__ = ["get_cache_dir"]
 
 
 def _platform_cache_dir(platform: str, env: Mapping[str, str],
@@ -54,34 +54,15 @@ def _platform_cache_dir(platform: str, env: Mapping[str, str],
 
 
 def default_cache_dir() -> Path:
-    """The per-user cache root the SDK uses when no override is set —
-    see the module docstring for the per-platform locations."""
-    return _platform_cache_dir(sys.platform, os.environ, Path.home())
+    """The per-user cache root of this platform (where the cache is when
+    :attr:`Settings.cache_dir` is ``None``) — see the module docstring."""
+    return _platform_cache_dir(sys.platform, platform_environ(), Path.home())
 
 
 def get_cache_dir() -> Path:
-    """Return the active SDK cache root (always an absolute path): the
-    :func:`set_cache_dir` override if one is set, else
+    """Return the active SDK cache root (always an absolute path):
+    :attr:`Settings.cache_dir` of :func:`current_settings`, else
     :func:`default_cache_dir`. The directory is not created here —
     whoever writes into it creates it."""
-    if _OVERRIDE is not None:
-        return _OVERRIDE
-    return default_cache_dir()
-
-
-def set_cache_dir(path: Union[str, Path]) -> None:
-    """Override the cache root for the current process, e.g. to keep
-    everything on a data volume. ``~`` and environment variables in
-    ``path`` are expanded, and a relative path is made absolute against
-    the working directory at the time of the call — later ``chdir``\\ s
-    do not move the cache. Child processes do not inherit the override."""
-    global _OVERRIDE
-    expanded = os.path.expandvars(os.path.expanduser(os.fspath(path)))
-    _OVERRIDE = Path(os.path.abspath(expanded))
-
-
-def clear_cache_dir_override() -> None:
-    """Drop any :func:`set_cache_dir` override; :func:`get_cache_dir`
-    returns :func:`default_cache_dir` again. Mostly for tests."""
-    global _OVERRIDE
-    _OVERRIDE = None
+    chosen = current_settings().cache_dir
+    return Path(os.path.abspath(chosen)) if chosen else default_cache_dir()

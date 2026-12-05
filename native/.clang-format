@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# The style of the native SDK's C and C++ (clang-format 17 or later).
+BasedOnStyle: Google
+ColumnLimit: 120
+IndentWidth: 2
+DerivePointerAlignment: false
+PointerAlignment: Right
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+IncludeBlocks: Preserve
+SortIncludes: CaseSensitive

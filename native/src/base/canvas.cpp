@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The pipeline's canvas (canvas.hpp). Python: Pipeline._merged_request,
+// _rebuild_calibration_geometry, _refresh_plan, the worker's step 5.
+#include "base/canvas.hpp"
+
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <string>
+
+#include <opencv2/imgproc.hpp>
+
+#include "base/objects.hpp"
+#include "common/abi.hpp"
+#include "recording/replay.hpp"
+
+namespace depz::base {
+
+namespace {
+
+using detail::DepzError;
+
+constexpr uint32_t kBothEyes = DEPZ_CANVAS_EYE_LEFT | DEPZ_CANVAS_EYE_RIGHT;
+
+[[noreturn]] void throw_thread_error(depz_status s) {
+  const StoredError e = StoredError::of_thread(s);
+  throw DepzError(e.code, e.message, e.details);
+}
+
+bool same_region(const depz_canvas_request_t &a, const depz_canvas_request_t &b) {
+  if (a.has_region != b.has_region) return false;
+  if (!a.has_region) return true;
+  return a.region_x == b.region_x && a.region_y == b.region_y && a.region_w == b.region_w &&
+         a.region_h == b.region_h && a.region_frame_width == b.region_frame_width;
+}
+
+std::string describe(const depz_canvas_request_t &r) {
+  std::string s = std::to_string(r.width) + " x " + std::to_string(r.height) + ", eyes " + std::to_string(r.eyes) +
+                  ", shift " + std::to_string(r.right_shift_px);
+  if (r.has_region) s += ", a region";
+  return s;
+}
+
+// A stage's request as CanvasRequest.__post_init__ checks it.
+void check_request(const depz_stage &st, const depz_canvas_request_t &r) {
+  const std::string who = "{\"stage\": " + detail::json_string(st.name) + "}";
+  if (r.width < 1 || r.height < 1)
+    throw DepzError(DEPZ_E_INVALID_ARGUMENT, "a canvas request's width and height must be at least 1", who);
+  if (r.eyes == 0 || (r.eyes & ~kBothEyes) != 0)
+    throw DepzError(DEPZ_E_INVALID_ARGUMENT, "a canvas request's eyes must be one or both DEPZ_CANVAS_EYE_*", who);
+  if (r.right_shift_px < 0)
+    throw DepzError(DEPZ_E_INVALID_ARGUMENT, "a canvas request's right_shift_px must be at least 0", who);
+  if (r.right_shift_px != 0 && r.eyes != kBothEyes)
+    throw DepzError(DEPZ_E_INVALID_ARGUMENT, "a canvas request's right_shift_px needs both eyes", who);
+}
+
+geometry::InferenceRoi roi_of(const depz_roi_t &r) {
+  geometry::InferenceRoi g;
+  g.x = r.x;
+  g.y = r.y;
+  g.w = r.w;
+  g.h = r.h;
+  g.frame_width = r.frame_width;
+  return g;
+}
+
+// The eye images of a grabbed frame: side by side split by the source, or the
+// whole picture of a one-eye source.
+const DepzImage *eye_image(const depz_frame &f, int eye, bool stereo) {
+  if (!stereo) return eye == 0 ? f.find(DEPZ_IMAGE_RAW) : nullptr;
+  return f.find(eye == 0 ? DEPZ_IMAGE_LEFT : DEPZ_IMAGE_RIGHT);
+}
+
+}  // namespace
+
+std::optional<double> Canvas::model_focal() const noexcept {
+  if (!cal_) return std::nullopt;
+  if (std::isfinite(geometry_.fx)) return geometry_.fx;
+  // A latitude-longitude canvas (wide-angle lens): no projection, but pixels per radian of
+  // longitude - the same for recalibration's thresholds, which are angles.
+  if (geometry_.is_stereo != 0 && cal_->focal_canvas_px() > 0) return cal_->focal_canvas_px();
+  return std::nullopt;
+}
+
+void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration> cal) {
+  const depz_source_info_t &si = p->source->info;
+  stereo_ = si.is_stereo != 0;
+  const int32_t eye_w = stereo_ ? si.width / 2 : si.width;
+  const int32_t eye_h = si.height;
+
+  // _merged_request: size, region and shift must agree; the eyes are the union.
+  // _refresh_plan: a stage without a request reads both eyes.
+  bool merged = false;
+  bool mono_sdk_stage = false;  // the depth stage runs a mono model on this stereo source
+  depz_canvas_request_t req{};
+  const depz_stage *owner = nullptr;
+  uint32_t read = 0;
+  for (auto &ref : p->stages) {
+    const depz_stage &st = *ref.get();
+    depz_canvas_request_t r{};
+    r.struct_size = sizeof r;
+    int32_t wanted = 0;
+    if (st.vt.requested_canvas != nullptr) {
+      const depz_status s = detail::call_extension(
+          "stage.requested_canvas", [&] { return st.vt.requested_canvas(st.vt.user, &r, &wanted); });
+      if (s != DEPZ_OK) throw_thread_error(s);
+    }
+    if (wanted == 0) {
+      read |= kBothEyes;
+      continue;
+    }
+    r.struct_size = sizeof r;
+    check_request(st, r);
+    // An SDK stage asking for one eye of a stereo source (the depth stage's mono model):
+    // the pipeline's mono_eye (the C API keeps it in the configuration; the reference's
+    // DepthStage.requested_canvas asks for its mono_eye).
+    if (st.scopes != nullptr && stereo_ && r.eyes == DEPZ_CANVAS_EYE_LEFT) {
+      mono_sdk_stage = true;
+      // a replay's recorded eye, unless the caller chose one (DepthStage._adopt_recorded)
+      if (!p->mono_eye_pinned && p->followed_mono_eye >= 0) p->config.mono_eye = static_cast<depz_eye>(p->followed_mono_eye);
+      if (p->config.mono_eye == DEPZ_EYE_RIGHT) r.eyes = DEPZ_CANVAS_EYE_RIGHT;
+    }
+    read |= r.eyes;
+    if (!merged) {
+      req = r;
+      owner = &st;
+      merged = true;
+      continue;
+    }
+    if (r.width != req.width || r.height != req.height || r.right_shift_px != req.right_shift_px ||
+        !same_region(r, req))
+      throw DepzError(DEPZ_E_INVALID_ARGUMENT,
+                      "stages '" + owner->name + "' and '" + st.name + "' ask for different canvases (" +
+                          describe(req) + " / " + describe(r) + "); one pipeline rectifies onto one",
+                      "{\"stages\": [" + detail::json_string(owner->name) + ", " + detail::json_string(st.name) +
+                          "]}");
+    req.eyes |= r.eyes;
+  }
+  // what a recording's pipeline track keeps (DepthStage._recorded_settings: mono_eye
+  // when a mono model runs on a stereo camera)
+  p->recorded_mono_eye = mono_sdk_stage ? (p->config.mono_eye == DEPZ_EYE_RIGHT ? DEPZ_EYE_RIGHT : DEPZ_EYE_LEFT) : -1;
+  eye_l_ = (read & DEPZ_CANVAS_EYE_LEFT) != 0;
+  eye_r_ = stereo_ && (read & DEPZ_CANVAS_EYE_RIGHT) != 0;
+
+  int32_t w = 0, h = 0, shift = 0;
+  const depz_roi_t *region = nullptr;
+  depz_roi_t asked{};  // the merged request's own region (its flattened region_* fields)
+  geometry::Eye eye = geometry::Eye::left;
+  if (merged) {
+    w = req.width;
+    h = req.height;
+    // The C API keeps the region and the disparity offset in the pipeline's
+    // configuration (the reference: the depth stage's): they apply to the
+    // canvas a stage asks for, unless its request names its own.
+    if (req.has_region) {
+      asked.struct_size = sizeof asked;
+      asked.x = req.region_x;
+      asked.y = req.region_y;
+      asked.w = req.region_w;
+      asked.h = req.region_h;
+      asked.frame_width = req.region_frame_width;
+      region = &asked;
+    }
+    else if (p->has_roi) region = &p->roi;
+    shift = req.right_shift_px;
+    if (shift == 0 && req.eyes == kBothEyes) shift = p->config.disparity_offset_px;
+    if (!stereo_) shift = 0;
+    if (req.eyes == DEPZ_CANVAS_EYE_RIGHT) eye = geometry::Eye::right;
+  } else if (p->config.canvas_width > 0 && p->config.canvas_height > 0) {
+    w = p->config.canvas_width;
+    h = p->config.canvas_height;
+  } else {
+    w = eye_w;
+    h = eye_h;
+  }
+
+  // the recalibration track's px_basis (Python: _canvas_size, (w, h) of this canvas)
+  p->recorded_canvas_size = (static_cast<int64_t>(w) << 32) | static_cast<int64_t>(static_cast<uint32_t>(h));
+
+  depz_stage_geometry_t g{};
+  g.struct_size = sizeof g;
+  g.fx = g.fy = g.cx = g.cy = std::numeric_limits<double>::quiet_NaN();
+  g.baseline_m = std::numeric_limits<double>::quiet_NaN();
+  g.eye_rotation_deg = p->source->eye_rotation_deg();
+  g.is_stereo = stereo_ ? 1 : 0;
+  g.eye = eye == geometry::Eye::right ? DEPZ_EYE_RIGHT : DEPZ_EYE_LEFT;
+  source_cal_ = cal;
+  cal_.reset();
+  has_intrinsics_ = false;
+  if (!cal) {
+    // A program's own source (or an open-only build): no calibration, the eyes as captured.
+    g.canvas_width = eye_w;
+    g.canvas_height = eye_h;
+    g.is_rectified = 0;
+    g.has_layout = 0;
+    geometry_ = g;
+    return;
+  }
+  std::shared_ptr<geometry::Calibration> own(cal->clone());
+  std::optional<geometry::Mat34> P;
+  try {
+    geometry::InferenceRoi roi;
+    if (region != nullptr) roi = roi_of(*region);
+    P = own->prepare_canvas(std::array<int32_t, 2>{eye_w, eye_h}, w, h, region != nullptr ? &roi : nullptr, shift,
+                            eye);
+  } catch (const geometry::Error &e) {
+    throw DepzError(e.code(), e.what());
+  }
+  if (P) {
+    g.fx = (*P)[0];
+    g.cx = (*P)[2];
+    g.fy = (*P)[5];
+    g.cy = (*P)[6];
+  }
+  const bool stereo_cal = own->is_stereo() && stereo_;
+  if (stereo_cal) g.baseline_m = own->baseline_m();
+  g.is_stereo = stereo_cal ? 1 : 0;
+  g.canvas_width = w;
+  g.canvas_height = h;
+  g.is_rectified = 1;
+  if (const geometry::CanvasLayout *l = own->layout(); l != nullptr) {
+    g.has_layout = 1;
+    g.layout_scale = l->scale;
+    g.layout_valid_w = l->valid_w;
+    g.layout_valid_h = l->valid_h;
+    g.layout_pad_x = l->pad_x;
+    g.layout_pad_y = l->pad_y;
+    g.layout_eye_w = l->eye_w;
+    g.layout_eye_h = l->eye_h;
+    g.layout_frame_x = l->frame_x;
+    g.layout_frame_y = l->frame_y;
+    g.layout_frame_w = l->frame_w;
+    g.layout_frame_h = l->frame_h;
+    g.layout_right_shift_px = l->right_shift_px;
+    g.layout_eye = l->eye == geometry::Eye::right ? DEPZ_EYE_RIGHT : DEPZ_EYE_LEFT;
+    g.layout_canvas_width = w;
+    g.layout_canvas_height = h;
+    g.layout_is_latlon = P ? 0 : 1;
+    g.layout_is_border_replicate = own->border() == geometry::Border::replicate ? 1 : 0;
+  }
+  intrinsics_ = Intrinsics{};
+  intrinsics_.fx = g.fx;
+  intrinsics_.fy = g.fy;
+  intrinsics_.cx = g.cx - (g.has_layout ? g.layout_pad_x : 0);
+  intrinsics_.cy = g.cy - (g.has_layout ? g.layout_pad_y : 0);
+  has_intrinsics_ = true;
+  const size_t bytes = static_cast<size_t>(w) * static_cast<size_t>(h) * 3;
+  for (auto &b : buf_) b.assign(bytes, 0);
+  cal_ = std::move(own);
+  geometry_ = g;
+}
+
+int64_t Canvas::rectify(depz_frame &f, bool rectified) {
+  f.canvas[0] = f.canvas[1] = nullptr;
+  if (!cal_) {
+    // No calibration: the stages read the eyes as captured; no rectified stream.
+    for (int e = 0; e < 2; e++) {
+      const DepzImage *im = eye_image(f, e, stereo_);
+      if (im == nullptr) continue;
+      f.canvas[e] = im->data.data();
+      f.canvas_width = im->width;
+      f.canvas_height = im->height;
+      f.canvas_stride = im->stride_bytes;
+    }
+    f.canvas_cal.reset();
+    return 0;
+  }
+  std::chrono::steady_clock::duration remap_time{};
+  const int32_t w = geometry_.canvas_width, h = geometry_.canvas_height;
+  const int border = cal_->border() == geometry::Border::replicate ? cv::BORDER_REPLICATE : cv::BORDER_CONSTANT;
+  for (int e = 0; e < 2; e++) {
+    const bool for_stages = e == 0 ? eye_l_ : eye_r_;
+    const bool shown = rectified && (e == 0 || stereo_);
+    if (!for_stages && !shown) continue;
+    const geometry::FixedMap *map = cal_->map(e == 0 ? geometry::Eye::left : geometry::Eye::right);
+    const DepzImage *im = eye_image(f, e, stereo_);
+    if (map == nullptr || im == nullptr) continue;
+    if (map->width != w || map->height != h)
+      throw DepzError(DEPZ_E_INTERNAL, "the canvas map is not of the canvas's size");
+    const cv::Mat src(im->height, im->width, CV_8UC3, const_cast<unsigned char *>(im->data.data()),
+                      static_cast<size_t>(im->stride_bytes));
+    const cv::Mat m1(h, w, CV_16SC2, const_cast<int16_t *>(map->xy.data()));
+    const cv::Mat m2(h, w, CV_16UC1, const_cast<uint16_t *>(map->index.data()));
+    cv::Mat dst(h, w, CV_8UC3, buf_[e].data());
+    const auto r0 = std::chrono::steady_clock::now();
+    cv::remap(src, dst, m1, m2, cv::INTER_LINEAR, border, cv::Scalar(0, 0, 0));
+    remap_time += std::chrono::steady_clock::now() - r0;
+    if (dst.data != buf_[e].data()) throw DepzError(DEPZ_E_INTERNAL, "cv::remap did not write into the canvas");
+    if (for_stages) f.canvas[e] = buf_[e].data();
+    if (shown) {
+      // _valid_copy: the packet's rectified image is the valid region's copy.
+      const geometry::CanvasLayout *l = cal_->layout();
+      const int32_t x = l != nullptr ? l->pad_x : 0, y = l != nullptr ? l->pad_y : 0;
+      depz_image_t v{};
+      v.struct_size = sizeof v;
+      v.format = DEPZ_PIX_BGR8;
+      v.width = l != nullptr ? l->valid_w : w;
+      v.height = l != nullptr ? l->valid_h : h;
+      v.stride_bytes = w * 3;
+      v.data = buf_[e].data() + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 3;
+      const depz_status s = f.put(e == 0 ? DEPZ_IMAGE_RECTIFIED_LEFT : DEPZ_IMAGE_RECTIFIED_RIGHT, v);
+      if (s != DEPZ_OK) throw_thread_error(s);
+    }
+  }
+  f.canvas_width = w;
+  f.canvas_height = h;
+  f.canvas_stride = w * 3;
+  f.canvas_cal = cal_;
+  f.info.has_intrinsics = 1;
+  f.info.intrinsics_fx = intrinsics_.fx;
+  f.info.intrinsics_fy = intrinsics_.fy;
+  f.info.intrinsics_cx = intrinsics_.cx;
+  f.info.intrinsics_cy = intrinsics_.cy;
+  return std::chrono::duration_cast<std::chrono::microseconds>(remap_time).count();
+}
+
+void Canvas::clear_views(depz_frame &f) noexcept {
+  f.canvas[0] = f.canvas[1] = nullptr;
+  f.canvas_width = f.canvas_height = f.canvas_stride = 0;
+}
+
+}  // namespace depz::base

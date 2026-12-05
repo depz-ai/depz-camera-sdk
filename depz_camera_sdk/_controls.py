@@ -1,21 +1,25 @@
-"""Shared control descriptor + ``ControlOwner`` mixin.
+"""The one control record + ``ControlOwner`` mixin.
 
 Used by every class that exposes a list of self-describing runtime
-parameters to the UI: :class:`~depz_camera_sdk.filters.base.Filter`,
-:class:`~depz_camera_sdk.inference.base.DepthInferenceBase`,
+parameters: :class:`~depz_camera_sdk_depth.filters.Filter`,
+:class:`~depz_camera_sdk_depth.DepthInferenceBase`,
 :class:`~depz_camera_sdk.calibration.base.Calibration`,
-:class:`~depz_camera_sdk.pipeline.depth_pipeline.DepthPipeline`.
+:class:`~depz_camera_sdk.pipeline.pipeline.Pipeline`, and the
+camera's own controls (exposure, gain, ...: :attr:`CameraInfo.controls`,
+:meth:`Pipeline.list_camera_controls`).
 
-A :class:`Control` is the self-description of one runtime parameter (for
-UI + validation). The typed subclasses :class:`IntControl` / :class:`FloatControl`
-/ :class:`BoolControl` / :class:`StrControl` additionally act as read-only
-*descriptors* (via :class:`_ControlDescriptor`) — a host declares each control
-as a class attribute::
+A :class:`Control` is the self-description of one parameter: what its value
+is (:attr:`Control.type`: ``"int"``, ``"float"``, ``"bool"`` or ``"enum"``),
+its range or members, its default and - in a snapshot - its current value.
+How a program shows it (a slider, a list, a switch) follows from the type;
+the SDK says nothing about widgets. The typed subclasses :class:`IntControl`
+/ :class:`FloatControl` / :class:`BoolControl` / :class:`StrControl`
+additionally act as read-only *descriptors* (via :class:`_ControlDescriptor`)
+— a host declares each control as a class attribute::
 
     class SomeFilter(Filter):
         enabled  = BoolControl(default=False, label="Enable")
-        strength = FloatControl("number", default=0.5,
-                             min=0.0, max=1.0, step=0.05)
+        strength = FloatControl(default=0.5, min=0.0, max=1.0, step=0.05)
 
 From that single declaration:
   - the attribute name (``strength``) becomes the control's ``name``;
@@ -25,24 +29,30 @@ From that single declaration:
   - ``obj.strength = x`` raises — writes go through :meth:`ControlOwner.control_set`;
   - :meth:`ControlOwner._seed_control_defaults` populates it from ``default``.
 
-A :class:`Control` carries two orthogonal axes, both explicit:
-
-  - ``kind``       — *how the UI renders it* (slider / dropdown /
-                     checkbox). ``BoolControl`` / ``StrControl`` default it.
-  - ``value_type`` — *what the value is* (``int`` / ``float`` /
-                     ``bool`` / ``str``). Fixed by the typed subclass.
-
-Plain :class:`Control` (no descriptor behaviour) is also the data shape
-reused by camera-control specs
-(:class:`~depz_camera_sdk.cameras.camera_spec.CameraControl`), which
-subclass it directly as data."""
+An integer menu is an ``IntControl(type="enum", enum_values=...)``; a
+:class:`StrControl` is always a menu of strings (``type="enum"``)."""
 
 import logging
 import math
 from dataclasses import asdict, dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Optional
 
-_LOGGER = logging.getLogger("depz_camera_sdk.controls")
+from .errors import DepzError, ErrorCode
+
+
+def _round_to_int(control: "Control | None", x: float) -> int:
+    """``round(x)`` to an int with the codes of the vectors: NaN is the caller's
+    (``invalid_argument``), an infinity left by an open bound ``internal``."""
+    name = control.name if control is not None else "?"
+    if math.isnan(x):
+        raise DepzError(ErrorCode.INVALID_ARGUMENT, f"control {name}: cannot convert float NaN to integer",
+                        {"control": name})
+    if math.isinf(x):
+        raise DepzError(ErrorCode.INTERNAL, f"control {name}: cannot convert float infinity to integer",
+                        {"control": name})
+    return int(round(x))
+
+_LOGGER = logging.getLogger("depz_camera_sdk._controls")
 
 # Tolerance for "did coercion materially change the value?" checks.
 # Float step-snapping (e.g. 0.05 grids) and int rounding accumulate
@@ -59,168 +69,156 @@ def _coerce_changed(before: float, after: float) -> bool:
                             rel_tol=_COERCE_EPS_REL, abs_tol=_COERCE_EPS_ABS)
 
 
-# Allowed ``Control.kind`` / ``Control.value_type`` strings — module
-# constants so validation and any external caller check against the
-# same source of truth.
-CONTROL_KINDS: frozenset[str] = frozenset({"number", "enum", "boolean"})
-CONTROL_VALUE_TYPES: frozenset[str] = frozenset({"int", "float", "bool", "str"})
-
-# Which ``value_type``s each ``kind`` admits. A checkbox is always a
-# bool; a slider is an int or a float; a dropdown can carry any of the
-# three scalar types.
-_KIND_VALUE_TYPES: "dict[str, frozenset[str]]" = {
-    "boolean": frozenset({"bool"}),
-    "number": frozenset({"int", "float"}),
-    "enum": frozenset({"int", "float", "str"}),
-}
+CONTROL_TYPES: tuple[str, ...] = ("int", "float", "bool", "enum")
+"""The values of :attr:`Control.type` (``contracts/controls.json``)."""
 
 
 @dataclass(frozen=True)
 class Control:
-    """Self-description of one runtime control — pure data (fields +
-    validation + :meth:`to_dict`).
+    """One control — pure data (fields + validation + :meth:`to_dict`).
 
-    Declare controls on a host via the typed subclasses (:class:`IntControl`
-    etc.), which add read-only descriptor behaviour. ``Control`` itself is
-    the shared base, and the plain data shape that camera-control specs
-    (:class:`~depz_camera_sdk.cameras.camera_spec.CameraControl`)
-    subclass directly."""
+    The same record describes a parameter of a filter, a model, the
+    calibration or the pipeline, and a control of the camera. Declared on
+    a host through the typed subclasses (:class:`IntControl` etc.), which
+    add read-only descriptor behaviour; a camera's controls are plain
+    ``Control`` rows (:attr:`CameraInfo.controls`)."""
 
-    kind: str
-    """Widget hint: ``"number"`` / ``"enum"`` / ``"boolean"``. Controls
-    UI rendering only — see ``value_type`` for the data side."""
-
-    value_type: str
-    """Data type — one of :data:`CONTROL_VALUE_TYPES`. Fixed by the typed
-    subclass; :meth:`ControlOwner._coerce` keys off it."""
+    type: str
+    """What the value is: ``"int"``, ``"float"``, ``"bool"`` or ``"enum"``
+    (one of :attr:`enum_values`, whose values are all numbers or all
+    strings)."""
 
     default: Any = None
-    """Factory default. Used by UI 'Reset' and to seed the backing
+    """Factory default. Used by 'Reset' and to seed the backing
     attribute (:meth:`ControlOwner._seed_control_defaults`)."""
 
     label: str = ""
-    """Human-readable label for the UI row. Empty → use ``name``."""
+    """A short English name of the control (data: a default caption, a
+    log line); empty → use ``name``."""
 
     min: float | None = None
-    """Inclusive lower bound for ``kind="number"``."""
+    """Inclusive lower bound (``int`` / ``float``)."""
 
     max: float | None = None
-    """Inclusive upper bound for ``kind="number"``."""
+    """Inclusive upper bound (``int`` / ``float``)."""
 
     step: float | None = None
-    """Quantization for ``kind="number"`` sliders. Discrete-grid controls
-    (e.g. block_size must be odd) declare ``step`` + ``min``/``max``;
-    the base coercer enforces grid alignment."""
+    """Grid of an ``int`` / ``float`` value. Discrete-grid controls (e.g.
+    block_size must be odd) declare ``step`` + ``min``/``max``; the
+    coercion enforces grid alignment."""
 
     enum_values: "tuple[tuple[int | float | str, str], ...]" = ()
-    """``((value, label), ...)`` for ``kind="enum"`` only. The first
-    slot is the value (numeric for ``value_type`` int/float, a string
-    for ``value_type="str"``); the second is its UI label."""
+    """``((value, label), ...)`` for ``type="enum"`` only: each member's
+    value (all numbers or all strings) and its short label."""
 
     unit: str = ""
-    """Unit suffix (``"px"``, ``"%"``, ``"m"``); empty when unitless."""
+    """Unit suffix (``"px"``, ``"%"``, ``"m"``, ``"100us"``); empty when unitless."""
 
     name: str = ""
     """Control id within its owner. Filled automatically from the class
     attribute name when used as a control descriptor (see
     :class:`_ControlDescriptor`); passed explicitly when constructed as
-    plain data (:class:`~depz_camera_sdk.cameras.camera_spec.CameraControl`)."""
+    plain data (a camera's controls)."""
+
+    value: Any = None
+    """The current value in a snapshot (a camera's control as the camera
+    reads it back, a number: :meth:`Pipeline.list_camera_controls`);
+    ``None`` on a declaration and when it could not be read. A host's own
+    controls are read with :meth:`ControlOwner.control_get`."""
+
+    writable: bool = True
+    """``False`` for a read-only control (rare)."""
+
+    auto_companion: Optional[str] = None
+    """The name of the automatic switch that makes this control read-only
+    while it is on (``exposure.auto_companion == "auto_exposure"``); set on
+    the gated control, not on the switch. ``None`` for an ungated control.
+    ``reset_camera_controls`` turns such switches off first."""
+
+    updatable_by_auto: bool = True
+    """With :attr:`auto_companion` only: ``True`` when the value reads back
+    live while the automatic switch is on (``exposure``, ``gain``);
+    ``False`` when the read-back is then a stale value
+    (``white_balance``)."""
 
     # ── Validation ────────────────────────────────────────────────────
 
     def __post_init__(self) -> None:
-        # Data use (CameraControl) passes ``name`` explicitly → validate
+        # Data use (camera controls) passes ``name`` explicitly → validate
         # now. Descriptor use leaves ``name`` empty until __set_name__
-        # (see _ControlDescriptor), which validates once the name is known.
+        # records it; ControlOwner.__init_subclass__ then validates.
         if self.name:
             self._validate()
 
     def _validate(self) -> None:
         """Fail-fast validation of this static declaration — unknown
-        ``kind``, a ``value_type`` the ``kind`` can't carry, an enum
-        without members, a ``default`` outside its own range. Raises at
-        import, not on the first ``control_set`` in production."""
-        if self.kind not in CONTROL_KINDS:
-            raise ValueError(
-                f"control {self.name!r}: kind must be one of "
-                f"{sorted(CONTROL_KINDS)}, got {self.kind!r}")
-        if self.value_type not in CONTROL_VALUE_TYPES:
-            raise ValueError(
-                f"control {self.name!r}: value_type must be one of "
-                f"{sorted(CONTROL_VALUE_TYPES)}, got {self.value_type!r}")
-        allowed_vt = _KIND_VALUE_TYPES[self.kind]
-        if self.value_type not in allowed_vt:
-            raise ValueError(
-                f"control {self.name!r}: kind={self.kind!r} admits "
-                f"value_type {sorted(allowed_vt)}, got {self.value_type!r}")
-        if self.kind == "enum":
+        ``type``, an enum without members, a ``default`` outside its own
+        range. Raises at import, not on the first ``control_set`` in
+        production. Each failure is ``DepzError`` ``invalid_argument``."""
+        if self.type not in CONTROL_TYPES:
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                f"control {self.name!r}: type must be one of "
+                f"{list(CONTROL_TYPES)}, got {self.type!r}")
+        if self.type == "enum":
             self._validate_enum()
         elif self.enum_values:
-            raise ValueError(
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
                 f"control {self.name!r}: enum_values is only valid for "
-                f"kind='enum', not kind={self.kind!r}")
-        if self.kind == "number":
+                f"type='enum', not type={self.type!r}")
+        if self.type in ("int", "float"):
             self._validate_number()
 
     def _validate_enum(self) -> None:
-        """``kind="enum"``: members must be non-empty, type-match
-        ``value_type``, and the ``default`` (if set) must be one of
-        them."""
+        """``type="enum"``: members must be non-empty, all strings or all
+        numbers, and the ``default`` (if set) must be one of them."""
         if not self.enum_values:
-            raise ValueError(
-                f"control {self.name!r}: kind='enum' requires a non-empty "
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                f"control {self.name!r}: type='enum' requires a non-empty "
                 f"enum_values")
         members = [v for v, _ in self.enum_values]
-        if self.value_type == "str":
-            bad = [v for v in members if not isinstance(v, str)]
-            if bad:
-                raise ValueError(
-                    f"control {self.name!r}: value_type='str' enum requires "
-                    f"string members; got non-strings {bad}")
+        if all(isinstance(v, str) for v in members):
             allowed: set = set(members)
-        else:  # int / float
+            probe = self.default
+        elif any(isinstance(v, str) for v in members):
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                f"control {self.name!r}: enum members must be all strings or "
+                f"all numbers; got {members}")
+        else:
             try:
-                nums = [float(v) for v in members]
+                allowed = {float(v) for v in members}
             except (TypeError, ValueError):
-                raise ValueError(
+                raise DepzError(ErrorCode.INVALID_ARGUMENT,
                     f"control {self.name!r}: numeric enum has non-numeric "
                     f"members in {members}")
-            if self.value_type == "int" and not all(
-                    n.is_integer() for n in nums):
-                raise ValueError(
-                    f"control {self.name!r}: value_type='int' enum requires "
-                    f"integral members; got {members}")
-            allowed = set(nums)
-        if self.default is not None:
-            probe = (self.default if self.value_type == "str"
-                     else float(self.default))
-            if probe not in allowed:
-                raise ValueError(
-                    f"control {self.name!r}: default {self.default!r} is not "
-                    f"one of the enum values {sorted(allowed)}")
+            probe = None if self.default is None else float(self.default)
+        if probe is not None and probe not in allowed:
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                f"control {self.name!r}: default {self.default!r} is not "
+                f"one of the enum values {sorted(allowed)}")
 
     def _validate_number(self) -> None:
-        """``kind="number"``: ``min``/``max``/``step`` must be sane and
+        """``type`` int / float: ``min``/``max``/``step`` must be sane and
         ``default`` (if set) must fall inside ``[min, max]``."""
         if (self.min is not None and self.max is not None
                 and self.min > self.max):
-            raise ValueError(
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
                 f"control {self.name!r}: min ({self.min}) > max ({self.max})")
         if self.step is not None and self.step <= 0:
-            raise ValueError(
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
                 f"control {self.name!r}: step must be positive, got {self.step}")
         if self.default is not None:
             d = float(self.default)
             if self.min is not None and d < self.min:
-                raise ValueError(
+                raise DepzError(ErrorCode.INVALID_ARGUMENT,
                     f"control {self.name!r}: default {self.default!r} is below "
                     f"min {self.min}")
             if self.max is not None and d > self.max:
-                raise ValueError(
+                raise DepzError(ErrorCode.INVALID_ARGUMENT,
                     f"control {self.name!r}: default {self.default!r} is above "
                     f"max {self.max}")
 
     def to_dict(self) -> dict:
+        """Every field by name (``enum_values`` as ``[value, label]`` pairs)."""
         return asdict(self)
 
 
@@ -232,16 +230,19 @@ class _ControlDescriptor(Control):
     is what a :class:`ControlOwner` host declares as a class attribute.
 
     The split keeps the two roles honest: plain :class:`Control` is the
-    data shape (reused by camera-control specs), and only this branch
+    data shape (a camera's controls are plain rows), and only this branch
     carries the descriptor protocol. Use the typed subclasses
     (:class:`IntControl` etc.), never ``_ControlDescriptor`` directly."""
 
     def __set_name__(self, owner: type, name: str) -> None:
         # `Control` is frozen — use object.__setattr__ to record the
-        # attribute name the host bound us to, then validate now that
-        # the name (used in error messages) is known.
+        # attribute name the host bound us to. Validation is not here:
+        # Python 3.10 and 3.11 wrap an exception raised in __set_name__ in
+        # RuntimeError("Error calling __set_name__ ..."), 3.12 does not;
+        # ControlOwner.__init_subclass__ (called right after, never wrapped)
+        # validates, so the class statement raises the same DepzError on
+        # every Python.
         object.__setattr__(self, "name", name)
-        self._validate()
 
     def __get__(self, obj: "object | None", objtype: "type | None" = None) -> Any:
         """Read the live value from the host's ``_control_<name>`` backing
@@ -252,7 +253,7 @@ class _ControlDescriptor(Control):
         return getattr(obj, f"_control_{self.name}")
 
     def __set__(self, obj: object, value: Any) -> None:
-        raise AttributeError(
+        raise DepzError(ErrorCode.INVALID_ARGUMENT,
             f"control {self.name!r} is read-only — write it via "
             f"control_set({self.name!r}, ...)")
 
@@ -260,16 +261,30 @@ class _ControlDescriptor(Control):
 # ── Typed control subclasses ─────────────────────────────────────────────
 #
 # A host declares each control with one of these. The subclass fixes
-# ``value_type`` and the ``__get__`` return type, so reading
+# ``type`` (an int or float control may be an ``"enum"`` of such numbers)
+# and the ``__get__`` return type, so reading
 # ``host.<control>`` resolves to a concrete type in the IDE / type-checker.
 # ``__get__`` delegates to the base (typed ``Any``), so narrowing the
 # return annotation here is type-safe.
 
 @dataclass(frozen=True)
 class IntControl(_ControlDescriptor):
-    """A control whose value is an ``int`` (``"number"`` slider or
-    ``"enum"`` dropdown of integer codes)."""
-    value_type: str = "int"
+    """A control whose value is an ``int``: ``type="int"`` (a number in
+    ``[min, max]``), or ``type="enum"`` with integer members."""
+    type: str = "int"
+
+    def _validate(self) -> None:
+        """Also: an integer menu has ``int`` members only (no ``bool``,
+        no ``float``), so the stored value is an ``int`` — a float member
+        would be stored as a float and refused by e.g. OpenCV."""
+        super()._validate()
+        if self.type == "enum":
+            bad = [v for v, _ in self.enum_values
+                   if not isinstance(v, int) or isinstance(v, bool)]
+            if bad:
+                raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                    f"control {self.name!r}: an IntControl menu needs int "
+                    f"members; got {bad}")
 
     def __get__(self, obj: "object | None",
                 objtype: "type | None" = None) -> int:
@@ -278,8 +293,9 @@ class IntControl(_ControlDescriptor):
 
 @dataclass(frozen=True)
 class FloatControl(_ControlDescriptor):
-    """A control whose value is a ``float`` (``"number"`` slider)."""
-    value_type: str = "float"
+    """A control whose value is a ``float`` (``type="float"``: a number in
+    ``[min, max]``)."""
+    type: str = "float"
 
     def __get__(self, obj: "object | None",
                 objtype: "type | None" = None) -> float:
@@ -288,10 +304,8 @@ class FloatControl(_ControlDescriptor):
 
 @dataclass(frozen=True)
 class BoolControl(_ControlDescriptor):
-    """A control whose value is a ``bool`` (a checkbox). ``kind`` defaults
-    to ``"boolean"``."""
-    kind: str = "boolean"
-    value_type: str = "bool"
+    """A control whose value is a ``bool`` (``type="bool"``)."""
+    type: str = "bool"
 
     def __get__(self, obj: "object | None",
                 objtype: "type | None" = None) -> bool:
@@ -300,10 +314,9 @@ class BoolControl(_ControlDescriptor):
 
 @dataclass(frozen=True)
 class StrControl(_ControlDescriptor):
-    """A control whose value is a ``str``. ``kind`` defaults to ``"enum"``
-    (string controls are always dropdowns of a fixed value set)."""
-    kind: str = "enum"
-    value_type: str = "str"
+    """A control whose value is a ``str``: always one of a fixed set
+    (``type="enum"`` with string members)."""
+    type: str = "enum"
 
     def __get__(self, obj: "object | None",
                 objtype: "type | None" = None) -> str:
@@ -333,7 +346,7 @@ class ControlOwner:
       - :meth:`controls_to_dict()` → snapshot every current value.
 
     The ``control_`` prefix on the accessors is intentional: hosts
-    (``DepthPipeline``, ``Calibration``) already own ``get`` / ``set`` /
+    (``Pipeline``, ``Calibration``) already own ``get`` / ``set`` /
     ``to_dict`` for their own primary APIs."""
 
     # Populated per class by __init_subclass__ from the Control descriptors
@@ -346,6 +359,9 @@ class ControlOwner:
         # Collect every Control descriptor across the MRO — base-defined
         # controls first, subclass overrides win, class-body order kept
         # (dict preserves insertion order; re-insert keeps position).
+        for val in vars(cls).values():      # the class's own declarations
+            if isinstance(val, _ControlDescriptor):
+                val._validate()
         collected: "dict[str, Control]" = {}
         for klass in reversed(cls.__mro__):
             for attr, val in vars(klass).items():
@@ -364,7 +380,7 @@ class ControlOwner:
 
     def control_set(self, name: str, value: Any) -> Any:
         """Apply one control update: look up descriptor, coerce + clamp by
-        ``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
+        ``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
         onto ``_control_<name>``. Returns the value actually stored.
 
         Subclasses override to add side effects (e.g. SGBM rebuilds
@@ -428,34 +444,33 @@ class ControlOwner:
         control = type(self)._control_index.get(name)
         if control is None:
             owner = getattr(self, "SLUG", "") or type(self).__name__
-            raise KeyError(
+            raise DepzError(ErrorCode.NOT_FOUND,
                 f"unknown control {name!r} for {owner!r}; "
                 f"valid: {list(type(self)._control_index)}")
         return control
 
     # ── Coercion ──────────────────────────────────────────────────────
     #
-    # ``_coerce`` is a plain dispatch on ``kind``; each branch is its
-    # own small, independently testable helper. The result type is
-    # decided solely by ``control.value_type``.
+    # ``_coerce`` is a plain dispatch on ``type``; each branch is its
+    # own small, independently testable helper.
 
     @staticmethod
     def _coerce(control: Control, value: Any) -> Any:
-        """Coerce ``value`` for ``control`` — dispatch by ``kind``."""
-        if control.kind == "boolean":
+        """Coerce ``value`` for ``control`` — dispatch by ``type``."""
+        if control.type == "bool":
             return ControlOwner._coerce_bool(control, value)
-        if control.kind == "enum":
+        if control.type == "enum":
             return ControlOwner._coerce_enum(control, value)
-        if control.kind == "number":
+        if control.type in ("int", "float"):
             return ControlOwner._coerce_number(control, value)
-        raise ValueError(f"unknown control kind {control.kind!r}")
+        raise DepzError(ErrorCode.INVALID_ARGUMENT, f"unknown control type {control.type!r}")
 
     _TRUE_STRINGS = frozenset({"true", "1", "yes", "on"})
     _FALSE_STRINGS = frozenset({"false", "0", "no", "off", ""})
 
     @staticmethod
     def _coerce_bool(control: Control, value: Any) -> bool:
-        """``kind="boolean"``: bools and numbers by truthiness; strings
+        """``type="bool"``: bools and numbers by truthiness; strings
         by meaning. Values arriving over RPC / from config files are
         often strings, and ``bool("false")`` is ``True`` — so the common
         spellings are parsed (case-insensitive) and anything else is
@@ -466,40 +481,45 @@ class ControlOwner:
                 return True
             if text in ControlOwner._FALSE_STRINGS:
                 return False
-            raise ValueError(
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
                 f"control {control.name!r} is boolean; cannot interpret "
                 f"{value!r} (use true/false, 1/0, yes/no, on/off)")
         if value is None:
-            raise ValueError(
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
                 f"control {control.name!r} is boolean; got None")
         return bool(value)
 
     @staticmethod
     def _coerce_number(control: Control, value: Any) -> "int | float":
-        """``kind="number"``: cast to float, clamp to ``[min, max]``,
+        """``type`` int / float: cast to float, clamp to ``[min, max]``,
         snap to the ``step`` grid, then return ``int`` or ``float``
-        per ``control.value_type``.
+        per ``control.type``.
 
         Each transform that *materially* changes the value (clamp to a
         bound, snap to the step grid, round a fractional float to int)
         emits a ``WARNING`` — a silent clamp otherwise hides a caller
         bug (passed 1000, got 64, no signal). Float-noise-sized
         differences are not warned about (see :func:`_coerce_changed`)."""
-        raw = float(value)
+        try:
+            raw = float(value)
+        except (TypeError, ValueError):
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                            f"control {control.name!r} is a number; got {value!r}",
+                            {"control": control.name}) from None
         v = ControlOwner._clamp(raw, control.min, control.max)
         if _coerce_changed(raw, v):
             _LOGGER.warning(
                 "control %r: value %r out of range [%s, %s] — clamped to %r",
                 control.name, raw, control.min, control.max, v)
         if control.step is not None and control.step > 0:
-            snapped = ControlOwner._snap_to_grid(v, control.step, control.min, control.max)
+            snapped = ControlOwner._snap_to_grid(v, control.step, control.min, control.max, control)
             if _coerce_changed(v, snapped):
                 _LOGGER.warning(
                     "control %r: value %r off the %s-step grid — snapped to %r",
                     control.name, v, control.step, snapped)
             v = snapped
-        if control.value_type == "int":
-            iv = int(round(v))
+        if control.type == "int":
+            iv = _round_to_int(control, v)
             if _coerce_changed(v, iv):
                 _LOGGER.warning(
                     "control %r: value %r is not integral — rounded to %d",
@@ -509,24 +529,28 @@ class ControlOwner:
 
     @staticmethod
     def _coerce_enum(control: Control, value: Any) -> Any:
-        """``kind="enum"``: ``value`` must match one of ``enum_values``.
-        ``value_type="str"`` matches by string equality; numeric enums
-        compare as floats and return ``int``/``float`` per
-        ``value_type``."""
+        """``type="enum"``: ``value`` must match one of ``enum_values``
+        and the member itself is returned. String members match by
+        equality; numeric members compare as floats (``3.0`` is the member
+        ``3``)."""
         allowed = [val for val, _ in control.enum_values]
-        if control.value_type == "str":
+        if allowed and isinstance(allowed[0], str):
             if value not in allowed:
-                raise ValueError(
+                raise DepzError(ErrorCode.INVALID_ARGUMENT,
                     f"value {value!r} not in enum {allowed} "
                     f"for {control.name!r}")
             return value
-        v = float(value)
-        allowed_set = {float(a) for a in allowed}
-        if v not in allowed_set:
-            raise ValueError(
-                f"value {value!r} not in enum {sorted(allowed_set)} "
-                f"for {control.name!r}")
-        return int(v) if control.value_type == "int" else v
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                f"value {value!r} not in enum {allowed} for {control.name!r}")
+        for member in allowed:
+            if float(member) == v:
+                return member
+        raise DepzError(ErrorCode.INVALID_ARGUMENT,
+            f"value {value!r} not in enum {sorted(float(a) for a in allowed)} "
+            f"for {control.name!r}")
 
     @staticmethod
     def _clamp(v: float, lo: "float | None", hi: "float | None") -> float:
@@ -540,10 +564,11 @@ class ControlOwner:
 
     @staticmethod
     def _snap_to_grid(v: float, step: float,
-                      lo: "float | None", hi: "float | None") -> float:
+                      lo: "float | None", hi: "float | None",
+                      control: "Control | None" = None) -> float:
         """Snap ``v`` to the nearest ``lo + n*step`` grid point (grid
         origin is ``lo``, or ``0.0`` when ``lo`` is open), then re-clamp
         to ``hi`` so rounding can't push past the upper bound."""
         base = lo if lo is not None else 0.0
-        v = base + round((v - base) / step) * step
+        v = base + _round_to_int(control, (v - base) / step) * step
         return min(hi, v) if hi is not None else v

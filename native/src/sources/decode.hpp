@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// A frame's bytes as the camera sent them -> BGR, as the reference decodes them:
+// MJPG with cv2.imdecode (OpenCV's libjpeg-turbo), YUYV with
+// cv2.cvtColor(COLOR_YUV2BGR_YUYV), then each eye turned by the camera model's
+// eye_rotation_deg (cv2.rotate). Python: depz_camera_sdk.sources.base
+// (decode_yuyv, rotate_eyes, rotated_size, FrameSource.decode_to_bgr).
+//
+// Internal: never installed.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace depz::sources {
+
+struct Bgr {
+  int32_t width = 0, height = 0;
+  std::vector<unsigned char> data;  // height x width x 3, rows packed
+  bool empty() const noexcept { return data.empty(); }
+};
+
+// The frame decoded, its eyes turned; empty when it does not decode (a corrupt JPEG,
+// a short YUYV payload: an ordinary dropped frame). width / height: the YUYV frame's
+// (MJPG reads them from the JPEG). rotation: 0, 90 or -90 (+ = counter-clockwise).
+// out_width x out_height: the frame resized to it (cv::INTER_AREA) before the
+// turn, a live camera's output_eye (CameraSource.decode_to_bgr); 0: as decoded.
+// fourcc "NV12": cv::COLOR_YUV2BGR_NV12 of a packed W x H x 3/2 payload.
+Bgr decode_to_bgr(std::string_view payload, std::string_view fourcc, int32_t width, int32_t height,
+                  int32_t rotation, bool stereo, int32_t out_width = 0, int32_t out_height = 0);
+
+// One channel of 8 bits (a frame decoded to grayscale).
+struct Gray {
+  int32_t width = 0, height = 0;
+  std::vector<unsigned char> data;  // height x width, rows packed
+  bool empty() const noexcept { return data.empty(); }
+};
+
+// The frame as the camera sent it in grayscale at its capture size divided by
+// reduce (1, 2, 4 or 8), its eyes turned; empty when it does not decode.
+// FrameSource.decode_to_gray: MJPG by cv2.imdecode(IMREAD_REDUCED_GRAYSCALE_n),
+// YUYV its luma plane shrunk by cv2.resize INTER_AREA, NV12 (macOS: the MJPEG
+// the system decoded, W x H x 3/2 bytes) its Y plane likewise. Another reduce is refused with
+// DepzError invalid_argument (the reference's ValueError). contracts/imaging/decode_gray.json.
+Gray decode_to_gray(std::string_view payload, std::string_view fourcc, int32_t width, int32_t height,
+                    int32_t rotation, bool stereo, int reduce);
+
+// NV12 (macOS: the MJPEG the system decoded): a packed W x H*3/2 payload (the Y
+// plane, then CbCr) of an even width and height; anything else decodes to
+// nothing (Python: decode_nv12 / decode_nv12_gray returning None).
+bool nv12_fits(std::string_view payload, int32_t width, int32_t height);
+// The recorder's frame of an NV12 payload: cvtColor COLOR_YUV2BGR_NV12, then
+// imencode(".jpg", quality); empty when it does not fit or encode
+// (contracts/imaging/decode_nv12.json "jpeg").
+std::string nv12_to_jpeg(std::string_view payload, int32_t width, int32_t height, int quality);
+
+// Each eye of a decoded frame turned by rotation (both eyes side by side stay so).
+Bgr rotate_eyes(const Bgr &image, int32_t rotation, bool stereo);
+
+// The size of a width x height frame after rotate_eyes.
+std::pair<int32_t, int32_t> rotated_size(int32_t width, int32_t height, int32_t rotation, bool stereo);
+
+}  // namespace depz::sources

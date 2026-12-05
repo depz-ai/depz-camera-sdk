@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Times every frame of one capture (contracts/camera-timing/FORMAT.md section
+// 5). Python: depz_camera_sdk.timing.frame_timer.FrameTimer, a straight port.
+// One per stream (reset when the stream restarts). The family's model is
+// timing/exposure_model.hpp; a family without one is timed by its frames'
+// arrival (section 6) and its exposure is unknown (half the period).
+//
+// Thread-safe as the reference's: frame() from the capture thread,
+// note_control() from any thread that wrote or read a control,
+// note_frame_record() from the thread that reads the camera's records.
+//
+// Internal: never installed.
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <vector>
+
+#include "timing/clock_sync.hpp"
+#include "timing/timing_data.hpp"
+#include "timing/timing_tables.hpp"
+#include "timing/types.hpp"
+#include "timing/uvc_meta.hpp"
+
+namespace depz::timing {
+
+// A ClockSync with the contract's parameters.
+ClockSync new_clock_sync(int64_t clock_hz);
+
+class FrameTimer {
+ public:
+  FrameTimer(std::string_view family, std::string_view fourcc, int32_t eye_h, bool stereo,
+             std::optional<int64_t> nominal_period_ns = std::nullopt, Platform platform = this_platform(),
+             std::string clock_domain = host_clock(this_platform()).clock_domain);
+
+  void reset();  // a new stream: forget the clock, the periods and the controls seen
+
+  const std::optional<TimingModel> &model() const noexcept { return model_; }
+  // The family's frame_record when this capture can use the camera's own records.
+  const std::optional<FrameRecordConfig> &record_config() const noexcept { return record_config_; }
+
+  // The source saw control `name` ("auto_exposure", "exposure", "power_line_frequency" or "gain") at
+  // `value` while frame `frame` was being read out; in force from frame + latency_frames.
+  // `written`: a write the camera took (never a refused one); else a read-back. The mains
+  // filter changes no exposure by itself: the one in force at an exposure's write counts.
+  // `at_ns`: when the write started (host clock): with the anti-banding latch and the camera
+  // clock's time of the last frame, the frame the write counts from is the camera's.
+  void note_control(std::string_view name, std::optional<double> value, int64_t frame, bool written = false,
+                    std::optional<int64_t> at_ns = std::nullopt);
+  // Frames from the frame read out to the one a new exposure is in force for (the mode's).
+  int64_t latency_frames() const noexcept { return latency_frames_; }
+  // Frames from the frame read out to the one a new gain is in force for.
+  int64_t gain_latency_frames() const noexcept { return gain_latency_frames_; }
+  // The gain in force for frame `sequence` by the gain seen, or none. Internal: not on a
+  // frame's timing yet.
+  std::optional<double> gain_at(int64_t sequence);
+  // The family's anti-banding when this capture is one of its modes, else null.
+  const tables::AntiBandingData *anti_banding() const noexcept { return anti_banding_; }
+  std::optional<bool> auto_exposure();
+
+  // The camera recorded that frame `sequence` was exposed exposure_ns (the last 256 kept).
+  void note_frame_record(int64_t sequence, int64_t exposure_ns, int64_t exposure_uncertainty_ns,
+                         std::optional<CameraFrameRecord> record = std::nullopt);
+  void clear_frame_records();
+
+  // The timing of the frame numbered `sequence`, handed over at arrival_ns.
+  FrameTiming frame(int64_t sequence, int64_t arrival_ns, const UvcFrameTime *device = nullptr,
+                    std::optional<int64_t> utc_offset_ns = std::nullopt);
+
+  std::optional<int64_t> period_ns();        // measured by the camera clock, else nominal
+  std::optional<int64_t> clock_period_ns();  // measured by the camera clock
+  int64_t frames_lost();
+  std::optional<CameraFrameRecord> last_frame_record();  // the record the last frame's exposure came from
+
+  const std::optional<ClockSync> &sync() const noexcept { return sync_; }
+
+ private:
+  struct Record {
+    int64_t e, u;
+    std::optional<CameraFrameRecord> rec;
+  };
+  void reset_locked();
+  struct Control {
+    double effective;
+    double value;
+    std::optional<int64_t> filter;  // the filter in force at its write (none: not written here, or unknown)
+    std::optional<double> other;    // the other frame it may be in force from (a write near the latch)
+  };
+  struct Entry {
+    double value;
+    std::optional<int64_t> filter;
+  };
+  void note_control_locked(std::string_view name, double value, int64_t frame, bool written,
+                           std::optional<int64_t> at_ns);
+  std::optional<std::pair<int64_t, std::optional<int64_t>>> latch_frame(int64_t at_ns) const;
+  // (before, after) when a write near the latch leaves `frame` between two values
+  std::optional<std::pair<std::optional<Entry>, Entry>> doubt_at(const std::string &name, int64_t frame) const;
+  std::pair<int64_t, int64_t> estimate(const std::optional<Entry> &entry, std::optional<bool> automatic,
+                                       std::optional<int64_t> period) const;
+  std::optional<double> control_at(const std::string &name, int64_t frame) const;
+  const Control *entry_at(const std::string &name, int64_t frame) const;
+  std::optional<int64_t> readout_end_ticks(int64_t sequence, const UvcFrameTime &device);
+  std::optional<Record> record_for(int64_t sequence, std::optional<bool> auto_exposure) const;
+
+  std::optional<TimingModel> model_;
+  Platform platform_;
+  std::string clock_domain_;
+  std::optional<int64_t> nominal_period_;
+  int64_t delay_, delay_unc_;
+  std::optional<ClockSync> sync_;
+  std::optional<FrameRecordConfig> record_config_;
+  std::mutex mu_;
+
+  const tables::AntiBandingData *anti_banding_ = nullptr;
+  int64_t latency_frames_ = 3;
+  int64_t gain_latency_frames_ = 3;
+  std::optional<int64_t> rule_unc_;  // the period rule's overhead uncertainty in this mode
+  std::optional<std::pair<int64_t, int64_t>> last_end_;  // (frame, its last row's readout: camera clock)
+  // effective -inf for the first value seen
+  std::map<std::string, std::vector<Control>> controls_;
+  std::optional<int64_t> filter_;
+  std::optional<int64_t> prev_seq_;
+  std::optional<RefEvent> prev_ref_;
+  std::optional<int64_t> prev_ref_ticks_;
+  std::optional<std::pair<int64_t, int64_t>> pts_end_;  // (frame i, the end of its readout)
+  std::optional<int64_t> pts_step_;
+  std::optional<int64_t> clock_period_;
+  int64_t frames_lost_ = 0;
+  std::map<int64_t, Record> records_;
+  std::optional<bool> auto_latest_;
+  std::optional<CameraFrameRecord> last_frame_record_;
+};
+
+}  // namespace depz::timing

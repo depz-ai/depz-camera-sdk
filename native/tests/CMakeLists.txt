@@ -1,0 +1,593 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# ctest: the C ABI tests, the export check, the examples (examples/), and the
+# parity harness when contracts/ is there.
+include(${PROJECT_SOURCE_DIR}/cmake/Dependencies.cmake)
+
+add_executable(abi_tests abi_tests.cpp)
+target_link_libraries(abi_tests PRIVATE depz_depth depz_doctest depz_warnings)
+# src/: the internal headers some tests reach (not installed)
+target_include_directories(abi_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(abi_tests PRIVATE DEPZ_TEST_WITH_PRIVATE=$<BOOL:${DEPZ_WITH_PRIVATE}>
+                           DEPZ_SDK_VERSION="${DEPZ_VERSION}")
+add_test(NAME abi COMMAND abi_tests)
+set_tests_properties(abi PROPERTIES LABELS abi TIMEOUT 60)
+
+# depz.hpp's C++ wrappers (cameras, calibration, models, engines, controls, recalibration):
+# on a program's own source, and on the contract's recording when contracts/ is there.
+add_executable(cpp_wrappers cpp_wrappers.cpp)
+target_link_libraries(cpp_wrappers PRIVATE depz_depth depz_doctest depz_warnings)
+target_compile_definitions(cpp_wrappers PRIVATE DEPZ_TEST_WITH_PRIVATE=$<BOOL:${DEPZ_WITH_PRIVATE}>)
+add_test(NAME abi.cpp COMMAND cpp_wrappers)
+set_tests_properties(abi.cpp PROPERTIES LABELS abi TIMEOUT 120
+  ENVIRONMENT "DEPZ_CONTRACTS_DIR=$<$<BOOL:${DEPZ_CONTRACTS_DIR}>:${DEPZ_CONTRACTS_DIR}>")
+
+# Recordings through the C ABI: replay, the pipeline's worker, a recording of a replay.
+add_executable(abi_recording abi_recording.cpp)
+target_link_libraries(abi_recording PRIVATE depz_depth depz_doctest depz_json depz_warnings)
+# a live camera recorded through the source's stand_in seam (base/objects.hpp; the camera
+# specifications: depz_timing)
+target_link_libraries(abi_recording PRIVATE depz::internal depz_timing)
+target_compile_definitions(abi_recording PRIVATE DEPZ_TEST_WITH_PRIVATE=$<BOOL:${DEPZ_WITH_PRIVATE}>)
+# On the contract's recordings: not in the open tree alone (contracts/ is not published).
+if(EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
+  # The cases that wait out the reference's own timeouts (a command's 10 s, twice; a
+  # setter's 2 s; stop's 5 s; the metrics' windows) are tests of their own, so ctest runs
+  # them beside each other and beside the rest instead of one after the other in one
+  # process (about 45 s of deliberate waiting).
+  set(_rec_slow_commands "a pipeline's commands*")
+  set(_rec_slow_wedged "a pipeline's setters on a wedged worker*,stop gives up on a wedged worker*")
+  set(_rec_slow_metrics "metrics:*")
+  add_test(NAME abi.recording COMMAND abi_recording
+    "-tce=${_rec_slow_commands},${_rec_slow_wedged},${_rec_slow_metrics}")
+  add_test(NAME abi.recording.commands.withdrawn COMMAND abi_recording
+    "-tc=${_rec_slow_commands}" "-sc=not taken within 10 s*")
+  add_test(NAME abi.recording.commands.executing COMMAND abi_recording
+    "-tc=${_rec_slow_commands}" "-sc=taken? then longer*")
+  add_test(NAME abi.recording.commands.rest COMMAND abi_recording
+    "-tc=${_rec_slow_commands}" "-sce=not taken within 10 s*,taken? then longer*")
+  add_test(NAME abi.recording.wedged COMMAND abi_recording "-tc=${_rec_slow_wedged}")
+  add_test(NAME abi.recording.metrics COMMAND abi_recording "-tc=${_rec_slow_metrics}")
+  set_tests_properties(abi.recording abi.recording.commands.withdrawn abi.recording.commands.executing
+    abi.recording.commands.rest abi.recording.wedged abi.recording.metrics
+    PROPERTIES LABELS abi TIMEOUT 120 ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+endif()
+
+# The source's pump, generic over the kinds: counters, anchors, fan-out (sources.h).
+add_executable(abi_source_calls abi_source_calls.cpp)
+target_link_libraries(abi_source_calls PRIVATE depz_depth depz_doctest depz_warnings depz::internal depz_timing)
+if(EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
+  add_test(NAME abi.source-calls COMMAND abi_source_calls)
+  set_tests_properties(abi.source-calls PROPERTIES LABELS abi TIMEOUT 120
+    ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+endif()
+
+# Online recalibration through the C ABI on a program's own live camera (the reference's
+# test_recalibration_controller.py): wall-clock waits, so a long timeout.
+add_executable(abi_recalibration abi_recalibration.cpp)
+target_link_libraries(abi_recalibration PRIVATE depz depz_doctest depz_json depz_warnings)
+# the source vtable's calibration callback through base/objects.hpp's inline adapter, until
+# the field comes with the header (as abi_recording)
+target_link_libraries(abi_recalibration PRIVATE depz::internal)
+if(DEPZ_WITH_PRIVATE)
+  add_test(NAME abi.recalibration COMMAND abi_recalibration)
+  set_tests_properties(abi.recalibration PROPERTIES LABELS abi TIMEOUT 900 RUN_SERIAL TRUE)
+  # the test-only stand-in camera alone (DEPZ_TEST_STAND_IN_CAMERA): quick, also under the sanitizers
+  add_test(NAME abi.stand-in-camera COMMAND abi_recalibration "-tc=the test-only stand-in camera*")
+  set_tests_properties(abi.stand-in-camera PROPERTIES LABELS abi TIMEOUT 120)
+
+  # The same through the closed part's test seams (the reference's fakes and monkeypatches:
+  # a camera's correction store, a busy pipeline, a measurement that crashes;
+  # native-private/tests/recal_test_hooks.hpp). The seams are not exported: this program
+  # links libdepz's code itself (static, DEPZ_STATIC) with the closed part, and drives it
+  # through depz_* calls as any program; the seams only stage what the reference stages.
+  list(TRANSFORM DEPZ_BASE_SOURCES PREPEND "${PROJECT_SOURCE_DIR}/" OUTPUT_VARIABLE _depz_base_abs)
+  add_executable(abi_recalibration_hooks abi_recalibration_hooks.cpp ${_depz_base_abs})
+  target_compile_definitions(abi_recalibration_hooks PRIVATE DEPZ_BUILDING_DEPZ DEPZ_STATIC)
+  target_include_directories(abi_recalibration_hooks PRIVATE ${DEPZ_PRIVATE_DIR}/tests)
+  target_link_libraries(abi_recalibration_hooks PRIVATE depz_headers depz::internal depz_capture depz_timing
+                        depz_classical depz_controls depz_private_base depz_private_recalibration
+                        depz_private_calibration depz_doctest depz_json depz_warnings)
+  add_test(NAME abi.recalibration-hooks COMMAND abi_recalibration_hooks)
+  set_tests_properties(abi.recalibration-hooks PROPERTIES LABELS abi TIMEOUT 900 RUN_SERIAL TRUE)
+  # ... which libdepz has in a build of the tests without exporting them, and no client names
+  # (the SDK's public headers, the language SDKs); make_dist.py verify: a shipped one has none
+  set(_depz_clients ${PROJECT_SOURCE_DIR}/include)
+  foreach(client python python-depth python-inference csharp unity)
+    if(IS_DIRECTORY "${PROJECT_SOURCE_DIR}/../depz-camera-sdk-${client}")
+      list(APPEND _depz_clients "${PROJECT_SOURCE_DIR}/../depz-camera-sdk-${client}")
+    endif()
+  endforeach()
+  set(_depz_nm "")
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(_depz_nm -DNM=${CMAKE_NM})
+  endif()
+  string(REPLACE ";" "|" _depz_clients_arg "${_depz_clients}")  # one argument (the script splits it)
+  add_test(NAME exports.recal-test-seams
+    COMMAND ${CMAKE_COMMAND} -DLIB=$<TARGET_FILE:depz> ${_depz_nm} "-DCLIENTS=${_depz_clients_arg}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_test_seams.cmake)
+  set_tests_properties(exports.recal-test-seams PROPERTIES LABELS abi)
+endif()
+
+# The Linux capture: without a camera, and a short stream with DEPZ_TEST_CAMERA.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(unit_capture unit_capture.cpp)
+  target_link_libraries(unit_capture PRIVATE depz_capture depz_doctest depz_warnings)
+  add_test(NAME unit.capture COMMAND unit_capture)
+  set_tests_properties(unit.capture PROPERTIES LABELS unit TIMEOUT 60)
+  # A recording survives what stops it (R10 H-1, H-5): start, a full disk, a killed process.
+  add_executable(unit_recorder unit_recorder.cpp)
+  target_link_libraries(unit_recorder PRIVATE depz_capture depz_doctest depz_warnings)
+  add_test(NAME unit.recorder COMMAND unit_recorder)
+  set_tests_properties(unit.recorder PROPERTIES LABELS unit TIMEOUT 120)
+endif()
+
+# The capture's pump over the stream interface with a stand-in stream: every system.
+add_executable(unit_capture_stream unit_capture_stream.cpp)
+target_link_libraries(unit_capture_stream PRIVATE depz_capture depz_doctest depz_warnings)
+add_test(NAME unit.capture_stream COMMAND unit_capture_stream)
+set_tests_properties(unit.capture_stream PROPERTIES LABELS unit TIMEOUT 60)
+
+# The realtime replay's pump: a pause that lands while it makes a frame (the reference's
+# test_a_pause_while_the_pump_makes_a_frame_holds_that_frame) and a pacing wait that wakes
+# late (test_a_paced_replay_woken_late_keeps_the_recorded_gap_to_the_next_frame), on the
+# contract's recordings.
+add_executable(unit_replay_pump unit_replay_pump.cpp)
+target_link_libraries(unit_replay_pump PRIVATE depz_capture depz_doctest depz_warnings)
+if(EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
+  add_test(NAME unit.replay_pump COMMAND unit_replay_pump)
+  set_tests_properties(unit.replay_pump PROPERTIES LABELS unit TIMEOUT 60
+    ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+endif()
+
+# A source's camera controls (the pipeline's camera scope and the source's own) and its
+# initial controls over a stand-in control handle: every system.
+add_executable(unit_camera_scope unit_camera_scope.cpp)
+target_link_libraries(unit_camera_scope PRIVATE depz_capture depz_doctest depz_warnings)
+add_test(NAME unit.camera_scope COMMAND unit_camera_scope)
+set_tests_properties(unit.camera_scope PROPERTIES LABELS unit TIMEOUT 60)
+
+# macOS capture's rules without the system (FFmpeg's avfoundation as the reference runs it): every system.
+add_executable(unit_avf_rules unit_avf_rules.cpp)
+target_link_libraries(unit_avf_rules PRIVATE depz_capture depz_doctest depz_warnings)
+add_test(NAME unit.avf_rules COMMAND unit_avf_rules)
+set_tests_properties(unit.avf_rules PROPERTIES LABELS unit TIMEOUT 60)
+
+# macOS: the AVFoundation layer against the system, without a camera (DEPZ_TEST_CAMERA_MAC: one).
+if(APPLE)
+  add_executable(unit_avf_system unit_avf_system.cpp)
+  target_link_libraries(unit_avf_system PRIVATE depz_capture depz_doctest depz_warnings)
+  add_test(NAME unit.avf_system COMMAND unit_avf_system)
+  set_tests_properties(unit.avf_system PROPERTIES LABELS unit TIMEOUT 120)
+endif()
+
+# The open timing code where the vectors do not reach (pynum, the frame timer
+# without a family model) and, with the closed part, its geometry (refusals,
+# rollback, canvases): unit tests.
+add_executable(unit_timing unit_timing.cpp)
+target_link_libraries(unit_timing PRIVATE depz_timing depz_doctest depz_warnings)
+add_test(NAME unit.timing COMMAND unit_timing)
+set_tests_properties(unit.timing PROPERTIES LABELS unit TIMEOUT 60)
+# The open geometry, timing model, frame-info ring, camera catalog and depth
+# maths against small cases the reference made (open_fixtures.inc, written by
+# tools/native/make_open_fixtures.py): they need no contracts/.
+# The camera controls' rules apart from the system (DirectShow's flags, the UVC
+# requests): stand-ins, every system.
+add_executable(unit_camera_controls unit_camera_controls.cpp)
+target_link_libraries(unit_camera_controls PRIVATE depz_capture depz_doctest depz_warnings)
+add_test(NAME unit.camera-controls COMMAND unit_camera_controls)
+set_tests_properties(unit.camera-controls PROPERTIES LABELS unit TIMEOUT 60)
+
+# macOS's controls apart from the system (the transfer over IOUSBHost's request,
+# the opening rule, the storage controls across a new handle): stand-ins, every system.
+add_executable(unit_darwin_controls unit_darwin_controls.cpp)
+target_link_libraries(unit_darwin_controls PRIVATE depz_capture depz_doctest depz_warnings)
+add_test(NAME unit.darwin-controls COMMAND unit_darwin_controls)
+set_tests_properties(unit.darwin-controls PROPERTIES LABELS unit TIMEOUT 60)
+
+add_executable(unit_open unit_open.cpp)
+target_link_libraries(unit_open PRIVATE depz_timing depz_classical depz_doctest depz_json depz_warnings)
+target_include_directories(unit_open PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME unit.open COMMAND unit_open)
+set_tests_properties(unit.open PROPERTIES LABELS unit TIMEOUT 60)
+if(DEPZ_WITH_PRIVATE)
+  add_executable(unit_geometry ${DEPZ_PRIVATE_DIR}/tests/unit_geometry.cpp)
+  target_link_libraries(unit_geometry PRIVATE depz_timing depz_private_geometry depz_doctest depz_warnings)
+  target_include_directories(unit_geometry PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/parity)  # finite_compare.hpp
+  add_test(NAME unit.geometry COMMAND unit_geometry ${DEPZ_CONTRACTS_DIR})
+  set_tests_properties(unit.geometry PROPERTIES LABELS unit TIMEOUT 60)
+endif()
+
+# No test reaches an attached camera without its variable's leave (the flash read
+# of a build with the closed part sends requests to the camera): by the sources' text.
+add_test(NAME hardware_gate
+  COMMAND ${CMAKE_COMMAND} -DNATIVE=${PROJECT_SOURCE_DIR} -DPRIVATE=${DEPZ_PRIVATE_DIR}
+          -DCONTRACTS=${DEPZ_CONTRACTS_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/hardware_gate.cmake)
+set_tests_properties(hardware_gate PROPERTIES LABELS abi)
+
+# The classical matchers and the disparity rules where the vectors do not reach
+# (refusals, reuse between calls, strides, the coercion's edges).
+# The cross-process file lock of the downloads (flock; LockFileEx on Windows): on every platform.
+add_executable(unit_file_lock unit_file_lock.cpp)
+target_link_libraries(unit_file_lock PRIVATE depz_engines_core depz depz_doctest depz_json depz_warnings)
+add_test(NAME unit.file_lock COMMAND unit_file_lock)
+set_tests_properties(unit.file_lock PROPERTIES LABELS unit TIMEOUT 60)
+
+# The Windows device lists' parsing (REG_MULTI_SZ, instance ids, DEVPROP strings): on every
+# system; with the devices themselves on Windows (read only: no device is opened).
+add_executable(unit_windows_enum unit_windows_enum.cpp)
+target_link_libraries(unit_windows_enum PRIVATE depz_capture depz_doctest depz_warnings)
+add_test(NAME unit.windows_enum COMMAND unit_windows_enum)
+set_tests_properties(unit.windows_enum PROPERTIES LABELS unit TIMEOUT 120)
+
+# UTF-8 paths and environment (common/u8path.hpp) and the file code on a folder named
+# outside every ANSI code page: on every platform (the point is Windows).
+add_executable(unit_u8path unit_u8path.cpp)
+target_link_libraries(unit_u8path PRIVATE depz_engines_core depz_capture depz depz_doctest depz_json depz_warnings)
+add_test(NAME unit.u8path COMMAND unit_u8path)
+set_tests_properties(unit.u8path PROPERTIES LABELS unit TIMEOUT 60)
+
+# The HTTP stack's decisions (src/net/http: statuses, sizes, redirects, WinHTTP's error
+# codes) on every system; with DEPZ_TEST_HTTPS=1 on Windows, WinHTTP against the network
+# (reads only).
+add_executable(unit_http unit_http.cpp)
+target_link_libraries(unit_http PRIVATE depz_engines_core depz depz_doctest depz_json depz_warnings)
+add_test(NAME unit.http COMMAND unit_http)
+set_tests_properties(unit.http PROPERTIES LABELS unit TIMEOUT 120)
+
+# The download client against a local HTTP server (tests/http_test_server.hpp), the same cases on
+# every system: a body, Range resume, a server that ignores the Range, HTTP errors, a transfer
+# cut short, a refused connection, a redirect to http:// refused, an unreachable proxy
+# (HTTPS_PROXY), abort; the model download over http (resolver, sha256, a cut transfer).
+add_executable(unit_http_local unit_http_local.cpp)
+target_link_libraries(unit_http_local PRIVATE depz_engines_core depz depz_doctest depz_json depz_warnings)
+if(WIN32)
+  target_link_libraries(unit_http_local PRIVATE ws2_32)
+endif()
+add_test(NAME unit.http-local COMMAND unit_http_local)
+set_tests_properties(unit.http-local PROPERTIES LABELS unit TIMEOUT 120)
+
+add_executable(unit_classical unit_classical.cpp)
+target_link_libraries(unit_classical PRIVATE depz_classical depz_doctest depz_warnings)
+add_test(NAME unit.classical COMMAND unit_classical)
+set_tests_properties(unit.classical PROPERTIES LABELS unit TIMEOUT 60)
+
+# common/stage_geometry.hpp (header-only): needs the public headers and src/ only.
+add_executable(unit_stage_geometry unit_stage_geometry.cpp)
+target_include_directories(unit_stage_geometry PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(unit_stage_geometry PRIVATE depz_doctest depz_warnings)
+add_test(NAME unit.stage_geometry COMMAND unit_stage_geometry)
+set_tests_properties(unit.stage_geometry PROPERTIES LABELS unit TIMEOUT 60)
+
+# The pipeline's frames in flight (N5): a stand-in asynchronous stage (base/async_stage.hpp).
+add_executable(unit_pipeline_in_flight unit_pipeline_in_flight.cpp)
+target_link_libraries(unit_pipeline_in_flight PRIVATE depz_depth depz_internal depz_doctest depz_warnings)
+target_include_directories(unit_pipeline_in_flight PRIVATE ${PROJECT_SOURCE_DIR}/src)
+# It reaches into libdepz's objects (depz_stage::async, the pipeline's counters), whose type
+# information is not exported: UBSan's vptr check would need it.
+if("${CMAKE_CXX_FLAGS}" MATCHES "-fsanitize=")
+  target_compile_options(unit_pipeline_in_flight PRIVATE -fno-sanitize=vptr)
+endif()
+# The interactions with a correction, a region and a photo: on the contract's recording.
+if(DEPZ_WITH_PRIVATE AND EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
+  target_compile_definitions(unit_pipeline_in_flight PRIVATE DEPZ_TEST_RECORDING="${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
+endif()
+add_test(NAME unit.pipeline_in_flight COMMAND unit_pipeline_in_flight)
+set_tests_properties(unit.pipeline_in_flight PROPERTIES LABELS unit TIMEOUT 120)
+# A program's asynchronous stage over the C ABI (depz_stage_vtable_t submit / wait / complete /
+# cancel, parallel_runs): public API only.
+add_executable(unit_pipeline_program_async_stage unit_pipeline_program_async_stage.cpp)
+target_link_libraries(unit_pipeline_program_async_stage PRIVATE depz depz_doctest depz_warnings)
+if(DEPZ_WITH_PRIVATE AND EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")  # the seek: on the contract's recording
+  target_compile_definitions(unit_pipeline_program_async_stage PRIVATE DEPZ_TEST_RECORDING="${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
+endif()
+add_test(NAME unit.pipeline_program_async_stage COMMAND unit_pipeline_program_async_stage)
+set_tests_properties(unit.pipeline_program_async_stage PROPERTIES LABELS unit TIMEOUT 120)
+# An exception of the SDK thrown in one image is caught by its type in another
+# (src/common/visibility.hpp): a library built like the modules (hidden visibility, the
+# version script on GNU ld) and a program, both with hidden visibility (on Windows both in
+# this folder).
+add_library(depz_test_cross_image SHARED cross_image/library.cpp)
+target_compile_definitions(depz_test_cross_image PRIVATE DEPZ_TEST_CROSS_IMAGE_BUILDING)
+target_link_libraries(depz_test_cross_image PRIVATE depz depz_internal depz_warnings)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_link_options(depz_test_cross_image PRIVATE "LINKER:--version-script=${DEPZ_EXPORTS_MAP}")
+endif()
+add_executable(unit_cross_image cross_image/cross_image_tests.cpp)
+target_link_libraries(unit_cross_image PRIVATE depz_test_cross_image depz depz_internal depz_doctest depz_warnings)
+add_test(NAME unit.cross_image COMMAND unit_cross_image)
+set_tests_properties(unit.cross_image PROPERTIES LABELS unit TIMEOUT 60)
+
+add_executable(unit_controls unit_controls.cpp)
+target_link_libraries(unit_controls PRIVATE depz_controls depz_doctest depz_warnings)
+add_test(NAME unit.controls COMMAND unit_controls)
+set_tests_properties(unit.controls PROPERTIES LABELS unit TIMEOUT 60)
+
+# Each library exports exactly the functions its header declares: nm on Linux, the
+# export table (dumpbin, beside MSVC's link.exe) on Windows.
+set(_depz_symbols_tool "")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(_depz_symbols_tool -DNM=${CMAKE_NM})
+elseif(MSVC)
+  get_filename_component(_depz_linker_dir "${CMAKE_LINKER}" DIRECTORY)
+  find_program(DEPZ_DUMPBIN dumpbin HINTS "${_depz_linker_dir}")
+  if(DEPZ_DUMPBIN)
+    set(_depz_symbols_tool -DDUMPBIN=${DEPZ_DUMPBIN})
+  endif()
+endif()
+if(_depz_symbols_tool)
+  foreach(lib depz depz_inference depz_depth)
+    if(lib STREQUAL "depz")
+      set(header depz.h)
+    else()
+      string(REPLACE "depz_" "" header ${lib})
+      set(header ${header}.h)
+    endif()
+    # libdepz also exports the internal functions its internal header declares (exactly those):
+    # depz_internal_image_ops, for the other module libraries (porting.md, question 8).
+    set(internal "")
+    if(lib STREQUAL "depz")
+      set(internal -DINTERNAL_HEADER=${PROJECT_SOURCE_DIR}/src/common/image_ops.h)
+    endif()
+    add_test(NAME exports.${lib}
+      COMMAND ${CMAKE_COMMAND} -DLIB=$<TARGET_FILE:${lib}> -DHEADER=${PROJECT_SOURCE_DIR}/include/depz/${header}
+              ${internal} ${_depz_symbols_tool} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exports.cmake)
+    set_tests_properties(exports.${lib} PROPERTIES LABELS abi)
+  endforeach()
+endif()
+
+# c_api.md section 3: every function the headers export runs inside the exception guard
+# (the list generated from include/depz/*.h, checked against src/; also in make test-fast).
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME abi.guarded COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/check_guarded.py ${PROJECT_SOURCE_DIR})
+  set_tests_properties(abi.guarded PROPERTIES LABELS abi)
+endif()
+
+# The parity harness: the contract vectors against this library.
+# It links the timing and geometry code itself (internal C++, not the C ABI) and,
+# with the closed part, the closed part's runners (parity/parity.hpp).
+add_executable(parity parity/parity.cpp parity/cache_dir.cpp parity/metrics.cpp parity/calibration_api.cpp parity/camera_listing.cpp parity/camera_models.cpp parity/camera_timing.cpp parity/classical_depth.cpp
+  parity/controls.cpp parity/filters.cpp parity/filters_ceiling.cpp parity/postprocess.cpp parity/frame_info.cpp parity/stage_failure.cpp parity/photo.cpp parity/pipeline_config.cpp parity/canvas.cpp parity/pipeline_corrections.cpp parity/lens_models.cpp
+  parity/model_catalog.cpp parity/engine_slugs.cpp parity/recording.cpp parity/view_thumbnail.cpp parity/decode_gray.cpp parity/decode_nv12.cpp
+  parity/open_failures.cpp)
+target_link_libraries(parity PRIVATE depz_depth depz_capture depz_classical depz_controls depz_timing depz_doctest depz_json
+  depz_warnings)
+target_include_directories(parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/parity)
+target_compile_options(parity PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>)
+if(DEPZ_WITH_PRIVATE AND TARGET depz_private_parity)
+  target_link_libraries(parity PRIVATE depz_private_parity)
+  target_compile_definitions(parity PRIVATE DEPZ_PARITY_CLOSED=1)
+  target_link_libraries(parity PRIVATE depz_miniz)  # the golden runner's .npz reading
+endif()
+if(DEPZ_OPENCV_JPEG_SIMD_ON)
+  set(_depz_jpeg_label jpeg-simd)
+else()
+  set(_depz_jpeg_label jpeg-no-simd)
+endif()
+# One ctest entry per family (parity.<family>: ctest -j runs them side by side, each with
+# its own time), and parity.unit for the harness's other test cases, which also checks
+# that this list names every family of parity/parity.cpp's families(). The whole report:
+# tests/run_parity.py (make test-native).
+set(DEPZ_PARITY_FAMILIES errors calibration-storage lens-models camera-protocol camera-models camera-listing camera-family-modes camera-family-controls camera-resolve settings cache-dir metrics
+  calibration-sdk-json calibration-api rectification camera-timing frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 region error-cases
+  pipeline-description controls classical-depth model-support model-catalog engine-slugs engine-info runtime-version engines-onnx-cpu engines-openvino engines-onnx-cuda engines-rknn-npu
+  engines-mnn engines-tensorrt engines-dynamic-output filters filters-ceiling postprocess stage-failure photo pipeline-config canvas pipeline-corrections neural-depth neural-depth-onnx-cpu inference-controls pipeline-info golden region-runtime data c-api not-ported)
+string(REPLACE ";" "," _depz_parity_list "${DEPZ_PARITY_FAMILIES}")
+add_test(NAME parity.unit COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --expect-families ${_depz_parity_list}
+  -tce=families)
+set_tests_properties(parity.unit PROPERTIES LABELS "parity;${_depz_jpeg_label}" TIMEOUT 120)
+foreach(family ${DEPZ_PARITY_FAMILIES})
+  add_test(NAME parity.${family} COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --family ${family} -tc=families)
+  set_tests_properties(parity.${family} PROPERTIES LABELS "parity;${_depz_jpeg_label}" TIMEOUT 120)
+endforeach()
+# A sanitizer build (make test-native-san) runs model-support several times slower: measured
+# 44-100 s under ASan+UBSan with ctest -j on a loaded runner, and once over 120 s. Only there
+# it gets more time; the test and its assertions are the same.
+# recalibration: its model_geometry vectors (f/recal-first-apply) prepare 15 canvases, the
+# remap tables included, up to 1280x720 for the fisheye models: 18 of its 53 s under
+# ASan+UBSan on a pod alone, 62.5 s at -j4 on 4 cores, over 120 s on the 4-core hosted runner
+# (plain build 3.1 s, its recalibration step as fast as before). calibration-api and
+# rectification: 102.9 s and 72.2 s on the hosted runner (41 s and 33 s at -j4 on a pod's
+# 4 cores), about 2x that. The plain build's limits are the same.
+if("${CMAKE_CXX_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}" MATCHES "-fsanitize=")
+  set_tests_properties(parity.model-support parity.recalibration PROPERTIES TIMEOUT 300)
+  set_tests_properties(parity.calibration-api PROPERTIES TIMEOUT 210)
+  set_tests_properties(parity.rectification PROPERTIES TIMEOUT 150)
+endif()
+# golden's neural cases: they download the catalog's model and the cpu pack's pinned ONNX Runtime
+# (label network: ctest -LE network leaves it out where there is none)
+add_test(NAME parity.golden-network COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --family golden -tc=families)
+set_tests_properties(parity.golden-network PROPERTIES LABELS "parity;network;${_depz_jpeg_label}" TIMEOUT 900
+  ENVIRONMENT "DEPZ_PARITY_NETWORK=1")
+
+# The OpenCV linked is the one asked for, the JPEG decoder's SIMD included.
+add_executable(unit_opencv unit_opencv.cpp)
+target_link_libraries(unit_opencv PRIVATE depz_opencv depz_doctest depz_warnings)
+target_compile_definitions(unit_opencv PRIVATE DEPZ_JPEG_SIMD=$<BOOL:${DEPZ_OPENCV_JPEG_SIMD_ON}>)
+add_test(NAME unit.opencv COMMAND unit_opencv)
+set_tests_properties(unit.opencv PROPERTIES LABELS "unit;${_depz_jpeg_label}" TIMEOUT 30)
+
+# ---- the engines: the loader, the fetcher, the HTTP stack (tests/unit_engines.cpp) ----
+# Not on Windows yet: the stand-ins are ELF libraries (a version definition through a GNU
+# ld version script, sonames), and the tests read /proc/self/maps and fork + exec
+# (porting.md, "N-win: MSVC"). The Windows engine tests come with PE stand-ins.
+if(NOT WIN32)
+# Stand-ins: vendor runtimes named like ONNX Runtime's with an ELF version definition, and
+# engine plugins of this ABI and SDK version, of another ABI, of another SDK version.
+set(DEPZ_FAKE_DIR "${CMAKE_CURRENT_BINARY_DIR}/fake")
+foreach(v 1.2.3 1.3.0 1.0.0)
+  string(REPLACE "." "_" id ${v})
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fake_runtime_${id}.map"
+       "VERS_${v} { global: fake_runtime_version; fake_runtime_version_${id}; local: *; };\n")
+  add_library(fake_runtime_${id} SHARED engines/fake_runtime.c)
+  # the version in a symbol's name too, as TensorRT's tensorrt_version_10_16_1_11
+  target_compile_definitions(fake_runtime_${id} PRIVATE FAKE_RUNTIME_VERSION="${v}"
+                                                        FAKE_VERSION_SYMBOL=fake_runtime_version_${id})
+  set_target_properties(fake_runtime_${id} PROPERTIES OUTPUT_NAME onnxruntime VERSION ${v} SOVERSION 1
+    LIBRARY_OUTPUT_DIRECTORY "${DEPZ_FAKE_DIR}/runtime-${v}" C_VISIBILITY_PRESET hidden)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")  # an ELF version definition: GNU ld / lld only
+    target_link_options(fake_runtime_${id} PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_BINARY_DIR}/fake_runtime_${id}.map")
+  endif()
+endforeach()
+# librknnrt stand-ins: the version only in the file's bytes (no ELF version definition).
+foreach(v 2.5.0 2.4.0)
+  string(REPLACE "." "_" id ${v})
+  add_library(fake_rknnrt_${id} SHARED engines/fake_rknnrt.c)
+  target_compile_definitions(fake_rknnrt_${id} PRIVATE FAKE_RUNTIME_VERSION="${v}")
+  set_target_properties(fake_rknnrt_${id} PROPERTIES OUTPUT_NAME rknnrt
+    LIBRARY_OUTPUT_DIRECTORY "${DEPZ_FAKE_DIR}/rknnrt-${v}" C_VISIBILITY_PRESET hidden)
+endforeach()
+# The fake plugin under the rknn engine kind's name.
+add_library(fake_plugin_rknn MODULE engines/fake_plugin.cpp)
+target_compile_definitions(fake_plugin_rknn PRIVATE DEPZ_BUILDING_ENGINE_PLUGIN FAKE_ABI=1 FAKE_SDK="${DEPZ_VERSION}")
+target_link_libraries(fake_plugin_rknn PRIVATE depz depz_internal ${CMAKE_DL_LIBS})
+set_target_properties(fake_plugin_rknn PROPERTIES OUTPUT_NAME depz_engine_rknn
+  PREFIX "${DEPZ_ENGINE_PLUGIN_PREFIX}" SUFFIX "${DEPZ_ENGINE_PLUGIN_SUFFIX}"
+  LIBRARY_OUTPUT_DIRECTORY "${DEPZ_FAKE_DIR}/plugins-rknn" CXX_VISIBILITY_PRESET hidden)
+foreach(variant good bad_abi bad_sdk)
+  add_library(fake_plugin_${variant} MODULE engines/fake_plugin.cpp)
+  set(abi 1)
+  set(sdk "${DEPZ_VERSION}")   # the SDK version the libraries are built with (0.3.0rc1, not PROJECT_VERSION's 0.3.0)
+  if(variant STREQUAL "bad_abi")
+    set(abi 99)
+  elseif(variant STREQUAL "bad_sdk")
+    set(sdk "0.0.0-other")
+  endif()
+  target_compile_definitions(fake_plugin_${variant} PRIVATE DEPZ_BUILDING_ENGINE_PLUGIN FAKE_ABI=${abi} FAKE_SDK="${sdk}")
+  target_link_libraries(fake_plugin_${variant} PRIVATE depz depz_internal ${CMAKE_DL_LIBS})
+  set_target_properties(fake_plugin_${variant} PROPERTIES OUTPUT_NAME depz_engine_onnx
+  PREFIX "${DEPZ_ENGINE_PLUGIN_PREFIX}" SUFFIX "${DEPZ_ENGINE_PLUGIN_SUFFIX}"
+    LIBRARY_OUTPUT_DIRECTORY "${DEPZ_FAKE_DIR}/plugins-${variant}" CXX_VISIBILITY_PRESET hidden)
+endforeach()
+
+# A plugin linked to its runtime (as the mnn plugin is to libMNN): DT_NEEDED libonnxruntime.so.1,
+# no RPATH - it loads only once the loader has preloaded the component's runtime.
+add_library(fake_plugin_linked MODULE engines/fake_plugin.cpp)
+target_compile_definitions(fake_plugin_linked PRIVATE DEPZ_BUILDING_ENGINE_PLUGIN FAKE_ABI=1 FAKE_SDK="${DEPZ_VERSION}"
+                                                      FAKE_LINKED)
+target_link_libraries(fake_plugin_linked PRIVATE depz depz_internal fake_runtime_1_2_3 ${CMAKE_DL_LIBS})
+set_target_properties(fake_plugin_linked PROPERTIES OUTPUT_NAME depz_engine_onnx
+  PREFIX "${DEPZ_ENGINE_PLUGIN_PREFIX}" SUFFIX "${DEPZ_ENGINE_PLUGIN_SUFFIX}"
+  LIBRARY_OUTPUT_DIRECTORY "${DEPZ_FAKE_DIR}/plugins-linked" CXX_VISIBILITY_PRESET hidden SKIP_BUILD_RPATH ON)
+
+# The loader's PATH rule for a preloaded library's siblings (Windows; nothing elsewhere): every system.
+add_executable(unit_engines_dll_path unit_dll_path.cpp)
+target_link_libraries(unit_engines_dll_path PRIVATE depz_internal depz_doctest depz_warnings)
+add_test(NAME unit.engines_dll_path COMMAND unit_engines_dll_path)
+set_tests_properties(unit.engines_dll_path PROPERTIES LABELS unit TIMEOUT 60)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(unit_engines unit_engines.cpp)
+  target_link_libraries(unit_engines PRIVATE depz_engines_core depz depz_doctest depz_json depz_warnings)
+  target_include_directories(unit_engines PRIVATE "${miniz_SOURCE_DIR}")
+  target_compile_definitions(unit_engines PRIVATE
+    DEPZ_FAKE_DIR="${DEPZ_FAKE_DIR}"
+    DEPZ_SDK_VERSION="${DEPZ_VERSION}"
+    MINIZ_NO_ZLIB_COMPATIBLE_NAMES MINIZ_NO_ARCHIVE_WRITING_APIS MINIZ_NO_TIME)
+  # contracts/engines/runtime_version_vectors.json, when contracts/ is there (not in the public
+  # mirror's tree: contracts/ is not published)
+  if(EXISTS "${DEPZ_CONTRACTS_DIR}/engines/runtime_version_vectors.json")
+    target_compile_definitions(unit_engines PRIVATE DEPZ_CONTRACTS_DIR="${DEPZ_CONTRACTS_DIR}")
+  endif()
+  add_dependencies(unit_engines fake_runtime_1_2_3 fake_runtime_1_3_0 fake_runtime_1_0_0
+                   fake_plugin_good fake_plugin_bad_abi fake_plugin_bad_sdk
+                   fake_rknnrt_2_5_0 fake_rknnrt_2_4_0 fake_plugin_rknn fake_plugin_linked)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_test(NAME unit.engines COMMAND unit_engines)
+  set_tests_properties(unit.engines PROPERTIES LABELS unit TIMEOUT 120)
+else()
+  # Not built, not run: the suite and its stand-ins are Linux ones - runtimes with ELF
+  # version definitions, .so names, linux rows with glibc_min, /proc/self/maps, <link.h>
+  # - and a non-ELF system (macOS) has no stand-ins of its own yet (porting.md, macOS capture).
+  add_test(NAME unit.engines COMMAND ${CMAKE_COMMAND} -E echo
+           "SKIPPED: unit.engines needs the Linux (ELF) stand-in runtimes; none for ${CMAKE_SYSTEM_NAME} yet")
+  set_tests_properties(unit.engines PROPERTIES LABELS unit SKIP_REGULAR_EXPRESSION "SKIPPED:")
+endif()
+
+# The engines through the public C API (libdepz_inference): describe_engines with no
+# pack, a program's engine with no pack, the real onnx-cpu (with the closed part:
+# the onnx plugin, the cpu pack installed from the pinned wheel, engine-level parity).
+add_executable(engines_api_tests engines_api_tests.cpp)
+target_link_libraries(engines_api_tests PRIVATE depz_inference depz_doctest depz_json depz_warnings)
+target_compile_definitions(engines_api_tests PRIVATE
+  DEPZ_WHEEL_DIR="${DEPZ_ENGINE_WHEEL_DIR}"
+  DEPZ_CONTRACTS="${DEPZ_CONTRACTS_DIR}"
+  DEPZ_TEST_WITH_PRIVATE=$<BOOL:${DEPZ_WITH_PRIVATE}>
+  DEPZ_TEST_WITH_MNN=$<TARGET_EXISTS:depz_engine_mnn>
+  DEPZ_MNN_TEST_LIBRARY="${DEPZ_MNN_LIBRARY}"
+  DEPZ_BUILT_FAKE_PLUGIN="$<TARGET_FILE_NAME:fake_plugin_good>"
+  DEPZ_BUILT_ONNX_PLUGIN="$<$<TARGET_EXISTS:depz_engine_onnx>:$<TARGET_FILE_NAME:depz_engine_onnx>>"
+)
+target_include_directories(engines_api_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
+foreach(plugin depz_engine_onnx depz_engine_openvino depz_engine_rknn depz_engine_mnn depz_engine_tensorrt)
+  if(TARGET ${plugin})
+    add_dependencies(engines_api_tests ${plugin})
+  endif()
+endforeach()
+add_test(NAME engines.api COMMAND engines_api_tests)
+set_tests_properties(engines.api PROPERTIES LABELS unit TIMEOUT 300)
+endif()
+
+# An engine plugin exports exactly its plugin interface (cmake/depz_engine_plugin.map).
+foreach(plugin depz_engine_onnx depz_engine_openvino depz_engine_rknn depz_engine_mnn depz_engine_tensorrt)
+  if(_depz_symbols_tool AND TARGET ${plugin})
+    add_test(NAME exports.${plugin}
+      COMMAND ${CMAKE_COMMAND} -DLIB=$<TARGET_FILE:${plugin}> ${_depz_symbols_tool}
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/check_plugin_exports.cmake)
+    set_tests_properties(exports.${plugin} PROPERTIES LABELS abi)
+  endif()
+endforeach()
+# The vendored vendor headers are the ones their READMEs pin (sha256).
+if(DEPZ_WITH_PRIVATE)
+  add_test(NAME unit.vendored
+    COMMAND ${CMAKE_COMMAND} -DDIR=${DEPZ_PRIVATE_DIR}/third_party/onnxruntime-1.19.2
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_vendored.cmake)
+  set_tests_properties(unit.vendored PROPERTIES LABELS unit)
+  add_test(NAME unit.vendored_openvino
+    COMMAND ${CMAKE_COMMAND} -DDIR=${DEPZ_PRIVATE_DIR}/third_party/openvino-2026.2.1
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_vendored.cmake)
+  set_tests_properties(unit.vendored_openvino PROPERTIES LABELS unit)
+  add_test(NAME unit.vendored_tensorrt
+    COMMAND ${CMAKE_COMMAND} -DDIR=${DEPZ_PRIVATE_DIR}/third_party/tensorrt-10.8.0
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_vendored.cmake)
+  set_tests_properties(unit.vendored_tensorrt PROPERTIES LABELS unit)
+endif()
+
+# The installed SDK as a program of your own uses it (tests/check_installed.cmake): this
+# build installed into a folder with a space in its name, the examples built against it
+# through find_package(depz) and pkg-config, and run. Not in a sanitizer build (make
+# test-native-san): the programs it builds against the install are plain ones, and a library
+# built with -fsanitize=address loads only behind the ASan runtime ("ASan runtime does not come
+# first"); the shipped archive is never a sanitizer build.
+if(DEPZ_BUILD_EXAMPLES AND NOT "${CMAKE_CXX_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}" MATCHES "-fsanitize=")
+  add_test(NAME dist.installed
+    COMMAND ${CMAKE_COMMAND} -DINSTALL_FROM=${CMAKE_BINARY_DIR} "-DPREFIX=${CMAKE_BINARY_DIR}/dist test/prefix"
+            -DWORK=${CMAKE_BINARY_DIR}/dist-test-work -DCLOSED=${DEPZ_WITH_PRIVATE} -DLIBDIR=${CMAKE_INSTALL_LIBDIR}
+            -DRECORDING=${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv "-DGENERATOR=${CMAKE_GENERATOR}"
+            -DDEPTH=${DEPZ_EXAMPLE_DEPTH_TESTS}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_installed.cmake)
+  set_tests_properties(dist.installed PROPERTIES LABELS dist TIMEOUT 600 RUN_SERIAL TRUE)
+endif()
+
+# Every test program links the threads library (Threads::Threads, found at the top). Before glibc
+# 2.34 pthread is libpthread, not libc: a program whose own code starts a std::thread (most of
+# these: the ABI tests' sources, callbacks and pumps; the HTTP test server) does not link without
+# it there - the manylinux_2_28 release toolchain and any older-glibc system (abi_recalibration
+# was the one that failed first). The libraries' own Threads link is PRIVATE and does not reach a
+# program; one rule here instead of one per target, so a new test cannot miss it.
+function(_depz_tests_link_threads dir)
+  get_property(_targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+  foreach(_t IN LISTS _targets)
+    get_target_property(_type ${_t} TYPE)
+    if(_type STREQUAL "EXECUTABLE")
+      target_link_libraries(${_t} PRIVATE Threads::Threads)
+    endif()
+  endforeach()
+  get_property(_subs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+  foreach(_sub IN LISTS _subs)
+    _depz_tests_link_threads("${_sub}")
+  endforeach()
+endfunction()
+_depz_tests_link_threads("${CMAKE_CURRENT_SOURCE_DIR}")

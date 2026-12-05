@@ -1,0 +1,99 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* GENERATED: a copy of contracts/sdk/include/depz/base/context.h written by scripts/export_contracts.py. Change the contract, not this copy. */
+/* DEPZ Camera SDK - C API, the base module (libdepz): Context and configuration.
+ * A part of depz/depz.h, which includes the parts in order: include
+ * <depz/depz.h>, not this file. */
+#ifndef DEPZ_DEPZ_H
+#error "include <depz/depz.h>, not its parts"
+#endif /* a part of depz/depz.h */
+/* ==== Context and configuration =========================================== */
+
+/* A switch: zero is never "off" by accident. */
+typedef int32_t depz_switch;
+enum { DEPZ_SWITCH_DEFAULT = 0, DEPZ_SWITCH_ON = 1, DEPZ_SWITCH_OFF = 2 };
+
+/* Recalibration modes. */
+typedef int32_t depz_recal_mode;
+enum {
+  DEPZ_RECAL_AUTO = 0,        /* continuous for a live camera, off for a recording */
+  DEPZ_RECAL_OFF = 1,
+  DEPZ_RECAL_MANUAL = 2,      /* measure; correct only on depz_recal_trigger */
+  DEPZ_RECAL_CONTINUOUS = 3   /* measure and correct */
+};
+
+/* The terms of a correction (bits). */
+enum {
+  DEPZ_TERM_PITCH = 1, DEPZ_TERM_ROLL = 2, DEPZ_TERM_YAW = 4, DEPZ_TERM_TY = 8
+};
+
+/* Everything the base would otherwise take from the environment. The library
+ * reads no DEPZ_* variable by itself: depz_config_from_env does, when asked.
+ * The engines' settings are depz_inference_config_t (depz/inference.h). */
+typedef struct {
+  uint32_t struct_size;
+  uint32_t api_version;          /* = DEPZ_API_VERSION the caller was built with */
+  const char *cache_dir;         /* models and engine caches; NULL: the platform default */
+  const char *calibration_web;   /* server of the calibration web API; NULL: https://depz.ai;
+                                    "": never ask the web (DEPZ_CALIBRATION_API) */
+  depz_switch correction_store;  /* read and write the correction in the camera; default on
+                                    (DEPZ_CORRECTION_STORE) */
+  depz_recal_mode recalibration; /* what DEPZ_RECAL_AUTO of a pipeline means; default
+                                    DEPZ_RECAL_AUTO (DEPZ_RECALIBRATION) */
+  uint32_t recalibration_held_terms; /* DEPZ_TERM_* bits auto-recalibration may not change
+                                        by default; 0: none held (DEPZ_RECALIBRATION_TERMS) */
+  depz_log_level log_level;      /* the least level handed to log; default DEPZ_LOG_WARNING */
+  depz_log_fn log;               /* NULL: no log handler (silent) */
+  void *log_user;
+} depz_config_t;
+
+/* Sets struct_size, api_version and every default. Inline, as every *_init:
+ * compiled into the program with the program's sizeof (c_api.md section 3). */
+static inline void depz_config_init(depz_config_t *cfg) {
+  memset(cfg, 0, sizeof *cfg);
+  cfg->struct_size = (uint32_t)sizeof *cfg;
+  cfg->api_version = DEPZ_API_VERSION;
+  cfg->correction_store = DEPZ_SWITCH_DEFAULT;
+  cfg->recalibration = DEPZ_RECAL_AUTO;
+  cfg->log_level = DEPZ_LOG_WARNING;
+}
+
+/* Overwrites the fields of *inout whose DEPZ_* variable is set (contracts/
+ * settings.json). Strings it sets point into the process environment or into
+ * static storage of the library: valid until the context is created. */
+DEPZ_API depz_status depz_config_from_env(depz_config_t *inout);
+
+typedef struct depz_context depz_context;
+
+/* cfg->api_version above the library's DEPZ_API_VERSION:
+ * DEPZ_E_UNSUPPORTED_VERSION. The context copies cfg. cfg NULL: the defaults of
+ * depz_config_init. A NULL config ignores the environment; use depz_config_from_env
+ * to honour DEPZ_*. */
+DEPZ_API depz_status depz_context_create(const depz_config_t *cfg, depz_context **out);
+DEPZ_API void depz_context_release(depz_context *ctx);
+
+/* The context's cache root (models: <root>/models; the engines' caches), resolved
+ * when the context was made as the reference's get_cache_dir: cache_dir made
+ * absolute (~ expanded, against the working directory then), else the
+ * platform's per-user cache folder: $XDG_CACHE_HOME/depz (absolute only), else
+ * .cache/depz in the home folder; Library/Caches/depz in it (macOS);
+ * %LOCALAPPDATA%\depz\Cache, else AppData\Local\depz\Cache in it (Windows). Text rule (buf, cap, needed). Nothing is
+ * created. Python: depz_camera_sdk.cache_dir.get_cache_dir. */
+DEPZ_API depz_status depz_context_cache_dir(const depz_context *ctx, char *buf, size_t cap, size_t *needed);
+
+/* The host clock FrameTiming is on (ns). Python: host_clock_ns(). */
+DEPZ_API int64_t depz_host_clock_ns(void);
+
+/* The single-board computer this is (contracts/boards.json: the first entry
+ * whose match hits - a file that exists, a text in /proc/device-tree/model or
+ * in /proc/device-tree/compatible) and the recalibration profile it runs by
+ * default (the entry's recalibration_profile; normal without one). Read when
+ * asked; never fails but for a bad out. Python: system_info().board,
+ * .recalibration_profile; RecalibrationConfig.profile's default. */
+typedef int32_t depz_recal_profile;
+typedef struct {
+  uint32_t struct_size;
+  char board[24];                /* the entry's id ("rpi4", "rk3588", "jetson"); "" for none */
+  depz_recal_profile recalibration_profile;  /* DEPZ_PROFILE_NORMAL or _LIGHT */
+} depz_board_info_t;
+DEPZ_API depz_status depz_board_info(depz_board_info_t *out);
+

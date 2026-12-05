@@ -1,0 +1,9 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* GNU ld version script: a library exports its C functions (depz_*) and
+   nothing else - no C++ symbol, no symbol of a static library linked in. */
+{
+  global:
+    depz_*;
+  local:
+    *;
+};

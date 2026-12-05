@@ -1,0 +1,14 @@
+{
+  "name": "Depz.Camera.Sdk.Samples.LiveDepth",
+  "rootNamespace": "Depz.Camera.Sdk.Samples",
+  "references": ["Depz.Camera.Sdk.Unity"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": ["Depz.Camera.Sdk.dll"],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

@@ -1,0 +1,379 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// macOS: a camera's capture stream through AVFoundation: see avf_stream.hpp.
+// FFmpeg 8.1's libavdevice/avfoundation.m, step by step where the reference
+// depends on it (getDevicesWithMediaType, avf_read_header, add_video_device,
+// configure_video_device, get_video_config, avf_read_packet); the choices are
+// avf_rules'. Compiled with ARC.
+//
+// HARDWARE-TESTED 2026-12-04 on a Mac with the DEPZ Clarity CN7U6JFABC (porting.md).
+#import <AVFoundation/AVFoundation.h>
+#import <CoreMedia/CoreMedia.h>
+#import <CoreVideo/CoreVideo.h>
+#import <Foundation/Foundation.h>
+#include <dispatch/dispatch.h>
+#import <objc/runtime.h>
+
+#include <atomic>
+#include <cstdio>
+#include <memory>
+
+#include "common/abi.hpp"
+#include "platform/avf_stream.hpp"
+
+#if !__has_feature(objc_arc)
+#error "avf_stream.mm is compiled with ARC (-fobjc-arc)"
+#endif
+
+using depz::detail::DepzError;
+namespace avf = depz::platform::avf;
+
+namespace {
+
+// A retained sample, released with its owner.
+struct Sample {
+  CMSampleBufferRef ref = nullptr;
+  Sample() = default;
+  explicit Sample(CMSampleBufferRef r) : ref(r) {
+    if (ref != nullptr) CFRetain(ref);
+  }
+  Sample(Sample &&o) noexcept : ref(o.ref) { o.ref = nullptr; }
+  Sample &operator=(Sample &&o) noexcept {
+    if (this != &o) {
+      reset();
+      ref = o.ref;
+      o.ref = nullptr;
+    }
+    return *this;
+  }
+  Sample(const Sample &) = delete;
+  Sample &operator=(const Sample &) = delete;
+  ~Sample() { reset(); }
+  void reset() {
+    if (ref != nullptr) CFRelease(ref);
+    ref = nullptr;
+  }
+};
+
+[[noreturn]] void raise(const avf::Refusal &r) {
+  throw DepzError(r.code, r.message, r.details);
+}
+
+std::string text(NSString *s) {
+  if (s == nil) return std::string();
+  const char *utf8 = [s UTF8String];
+  return utf8 != nullptr ? std::string(utf8) : std::string();
+}
+
+std::string describe(NSError *e) {
+  return e != nil ? text(e.localizedDescription) : std::string("unknown error");
+}
+
+// FFmpeg's getDevicesWithMediaType: the discovery session of the device types
+// FFmpeg asks for (its compile-time choice by deployment target, here by the
+// running system).
+NSArray<AVCaptureDevice *> *devices_of(AVMediaType media) {
+  NSMutableArray<AVCaptureDeviceType> *types = [NSMutableArray array];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  if ([media isEqualToString:AVMediaTypeVideo]) {
+    [types addObject:AVCaptureDeviceTypeBuiltInWideAngleCamera];
+    if (@available(macOS 13.0, *)) [types addObject:AVCaptureDeviceTypeDeskViewCamera];
+    if (@available(macOS 14.0, *)) {
+      [types addObject:AVCaptureDeviceTypeContinuityCamera];
+      [types addObject:AVCaptureDeviceTypeExternal];
+    } else {
+      [types addObject:AVCaptureDeviceTypeExternalUnknown];
+    }
+  } else {
+    if (@available(macOS 14.0, *)) {
+      [types addObject:AVCaptureDeviceTypeExternal];
+    } else {
+      [types addObject:AVCaptureDeviceTypeExternalUnknown];
+    }
+  }
+#pragma clang diagnostic pop
+  AVCaptureDeviceDiscoverySession *s =
+      [AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:types
+                                                             mediaType:media
+                                                              position:AVCaptureDevicePositionUnspecified];
+  return s.devices != nil ? s.devices : @[];
+}
+
+std::vector<std::string> names_of(NSArray<AVCaptureDevice *> *devices) {
+  std::vector<std::string> out;
+  for (AVCaptureDevice *d in devices) out.push_back(text(d.localizedName));
+  return out;
+}
+
+}  // namespace
+
+namespace {
+
+using ReceiverSlot = avf::LatestSlot<Sample>;
+ptrdiff_t g_receiver_slot_offset = 0;  // of the receiver class's _slot
+
+// The delegate's one method: every sample into the slot (FFmpeg's AVFFrameReceiver).
+void receiver_did_output(id self, SEL, AVCaptureOutput *, CMSampleBufferRef sample, AVCaptureConnection *) {
+  ReceiverSlot *slot =
+      *reinterpret_cast<ReceiverSlot **>(static_cast<char *>((__bridge void *)self) + g_receiver_slot_offset);
+  slot->put(Sample(sample));
+}
+
+// The sample delegate's class, made at run time under a name of this image's own. Declared
+// with @interface it was one name in two images: libdepz and a program that links the capture
+// code itself as well (the parity runner) each registered "DepzAvfReceiver", and the
+// Objective-C runtime keeps one of the two ("Class DepzAvfReceiver is implemented in both
+// ... This may cause spurious casting failures"). Here each image has its class, once.
+Class receiver_class() {
+  static Class cls = [] {
+    char name[64];
+    std::snprintf(name, sizeof name, "DepzAvfReceiver_%p", static_cast<const void *>(&g_receiver_slot_offset));
+    Class c = objc_allocateClassPair([NSObject class], name, 0);
+    static_assert(alignof(ReceiverSlot *) == 8, "the ivar's alignment below is log2(8)");
+    class_addIvar(c, "_slot", sizeof(ReceiverSlot *), 3, @encode(void *));
+    Protocol *delegate = @protocol(AVCaptureVideoDataOutputSampleBufferDelegate);
+    class_addProtocol(c, delegate);
+    const SEL sel = @selector(captureOutput:didOutputSampleBuffer:fromConnection:);
+    const objc_method_description m = protocol_getMethodDescription(delegate, sel, NO, YES);
+    class_addMethod(c, sel, reinterpret_cast<IMP>(receiver_did_output), m.types);
+    objc_registerClassPair(c);
+    g_receiver_slot_offset = ivar_getOffset(class_getInstanceVariable(c, "_slot"));
+    return c;
+  }();
+  return cls;
+}
+
+id<AVCaptureVideoDataOutputSampleBufferDelegate> make_receiver(ReceiverSlot *slot) {
+  id r = [[receiver_class() alloc] init];
+  *reinterpret_cast<ReceiverSlot **>(static_cast<char *>((__bridge void *)r) + g_receiver_slot_offset) = slot;
+  return r;
+}
+
+}  // namespace
+
+namespace depz::platform {
+
+avf::Access camera_authorization(double wait_s) {
+  @autoreleasepool {
+    const AVAuthorizationStatus st = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo];
+    if (st != AVAuthorizationStatusNotDetermined) return static_cast<avf::Access>(static_cast<int>(st));
+    auto answer = std::make_shared<std::atomic<int>>(-1);
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo
+                             completionHandler:^(BOOL granted) {
+                               answer->store(granted ? 1 : 0);
+                               dispatch_semaphore_signal(done);
+                             }];
+    const long waited =
+        dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(wait_s * 1e9)));
+    if (waited != 0) return avf::Access::not_determined;
+    return answer->load() == 1 ? avf::Access::authorized : avf::Access::prompt_refused;
+  }
+}
+
+std::vector<std::pair<int, std::string>> avf_video_devices() {
+  @autoreleasepool {
+    return avf::number_devices(names_of(devices_of(AVMediaTypeVideo)), names_of(devices_of(AVMediaTypeMuxed)));
+  }
+}
+
+struct AvfStream::Impl {
+  avf::LatestSlot<Sample> slot;
+  AVCaptureSession *session = nil;
+  AVCaptureDevice *device = nil;
+  AVCaptureVideoDataOutput *output = nil;
+  id<AVCaptureVideoDataOutputSampleBufferDelegate> receiver = nil;  // make_receiver
+  dispatch_queue_t queue = nil;
+  id disconnected = nil, failed = nil;  // the notification observers
+  bool locked = false;
+
+  ~Impl() { shutdown(); }
+
+  void shutdown() {
+    @autoreleasepool {
+      if (session != nil && session.running) [session stopRunning];
+      if (output != nil) [output setSampleBufferDelegate:nil queue:nil];
+      if (queue != nil)
+        dispatch_sync(queue, ^{
+                      });  // no delegate call outlives the slot
+      NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+      if (disconnected != nil) [nc removeObserver:disconnected];
+      if (failed != nil) [nc removeObserver:failed];
+      disconnected = failed = nil;
+      if (locked && device != nil) [device unlockForConfiguration];
+      locked = false;
+      receiver = nil;
+      output = nil;
+      session = nil;
+      device = nil;
+      queue = nil;
+    }
+  }
+};
+
+namespace {
+
+// The capture format (avf::choose_format: porting.md § "macOS: the capture
+// format"), its frame duration, the device kept locked so that the session keeps
+// them. Returns the choice: the output's pixel format follows it.
+avf::Choice configure(AvfStream::Impl &s, const StreamRequest &r) {
+  NSArray<AVCaptureDeviceFormat *> *formats = s.device.formats != nil ? s.device.formats : @[];
+  std::vector<avf::Format> fs;
+  for (AVCaptureDeviceFormat *f in formats) {
+    const CMVideoDimensions d = CMVideoFormatDescriptionGetDimensions(f.formatDescription);
+    avf::Format x{
+        d.width, d.height, {}, static_cast<uint32_t>(CMFormatDescriptionGetMediaSubType(f.formatDescription))};
+    for (AVFrameRateRange *range in f.videoSupportedFrameRateRanges)
+      x.ranges.push_back({range.minFrameRate, range.maxFrameRate});
+    fs.push_back(std::move(x));
+  }
+  const avf::Choice c = avf::choose_format(fs, r.width, r.height, r.fps, r.fourcc);
+  if (!c.format) raise(avf::mode_refusal(r.os_id, r.width, r.height, r.fps, r.mode_slug));
+  if (![s.device lockForConfiguration:nil]) raise(avf::mode_refusal(r.os_id, r.width, r.height, r.fps, r.mode_slug));
+  s.locked = true;
+  @try {
+    s.device.activeFormat = formats[*c.format];
+    AVFrameRateRange *range = formats[*c.format].videoSupportedFrameRateRanges[c.range];
+    s.device.activeVideoMinFrameDuration = range.minFrameDuration;
+    s.device.activeVideoMaxFrameDuration = range.minFrameDuration;
+  } @catch (NSException *e) {
+    raise(avf::open_refusal(r.os_id, "the device refused its configuration: " + text(e.reason)));
+  }
+  return c;
+}
+
+}  // namespace
+
+AvfStream::AvfStream(const StreamRequest &r)
+    : impl_(std::make_unique<Impl>()), os_id_(r.os_id), width_(r.width), height_(r.height) {
+  // the permission first (Python: DarwinBackend.open_stream, check_camera_access)
+  if (auto refused = avf::access_refusal(camera_authorization(), r.os_id)) raise(*refused);
+  Impl &s = *impl_;
+  std::optional<avf::Refusal> failure;
+  @autoreleasepool {
+    @try {
+      NSArray<AVCaptureDevice *> *video = devices_of(AVMediaTypeVideo);
+      NSArray<AVCaptureDevice *> *muxed = devices_of(AVMediaTypeMuxed);
+      const std::optional<int> index = avf::index_of(r.os_id);
+      if (!index || static_cast<NSUInteger>(*index) >= video.count + muxed.count)
+        raise(avf::open_refusal(r.os_id, "Invalid device index"));
+      const bool is_muxed = static_cast<NSUInteger>(*index) >= video.count;
+      s.device =
+          is_muxed ? muxed[static_cast<NSUInteger>(*index) - video.count] : video[static_cast<NSUInteger>(*index)];
+      s.session = [[AVCaptureSession alloc] init];
+      NSError *error = nil;
+      AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice:s.device error:&error];
+      if (input == nil)
+        raise(avf::open_refusal(r.os_id, "Failed to create AV capture input device: " + describe(error)));
+      if (![s.session canAddInput:input]) raise(avf::open_refusal(r.os_id, "can't add video input to capture session"));
+      [s.session addInput:input];
+      s.output = [[AVCaptureVideoDataOutput alloc] init];
+      const avf::Choice choice = configure(s, r);
+      // a compressed format: the camera's own samples; else the chosen format's pixels (NV12, YUYV)
+      if (choice.pixel_format == 0)
+        s.output.videoSettings = @{};
+      else
+        s.output.videoSettings = @{(id)kCVPixelBufferPixelFormatTypeKey : @(choice.pixel_format)};
+      s.output.alwaysDiscardsLateVideoFrames = YES;  // FFmpeg's drop_late_frames
+      s.receiver = make_receiver(&s.slot);
+      s.queue = dispatch_queue_create("ai.depz.avf", DISPATCH_QUEUE_SERIAL);
+      [s.output setSampleBufferDelegate:s.receiver queue:s.queue];
+      if (![s.session canAddOutput:s.output])
+        raise(avf::open_refusal(r.os_id, "can't add video output to capture session"));
+      [s.session addOutput:s.output];
+      // the camera unplugged, the session failed: the stream's end (FFmpeg never notices)
+      avf::LatestSlot<Sample> *slot = &s.slot;
+      const std::string os_id = r.os_id;
+      NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+      s.disconnected = [nc addObserverForName:AVCaptureDeviceWasDisconnectedNotification
+                                       object:s.device
+                                        queue:nil
+                                   usingBlock:^(NSNotification *n) {
+                                     (void)n;
+                                     slot->fail(avf::stopped_refusal(os_id, "the camera was disconnected"));
+                                   }];
+      s.failed = [nc addObserverForName:AVCaptureSessionRuntimeErrorNotification
+                                 object:s.session
+                                  queue:nil
+                             usingBlock:^(NSNotification *n) {
+                               NSError *e = n.userInfo[AVCaptureSessionErrorKey];
+                               slot->fail(avf::stopped_refusal(os_id, "the capture session failed: " + describe(e)));
+                             }];
+      [s.session startRunning];
+    } @catch (NSException *e) {
+      failure = avf::open_refusal(r.os_id, text(e.reason));
+    }
+  }
+  if (failure) raise(*failure);
+  // FFmpeg's get_video_config: the first sample says what the camera sends; it is not delivered.
+  std::optional<avf::Refusal> ended;
+  std::optional<Sample> first = s.slot.take(static_cast<int32_t>(avf::kFirstFrameWaitS * 1000), &ended);
+  if (!first) raise(ended ? *ended : avf::first_frame_refusal(r.os_id));
+  CVImageBufferRef first_image = CMSampleBufferGetImageBuffer(first->ref);
+  fourcc_ = avf::detect_fourcc(first_image != nullptr,
+                               first_image != nullptr ? CVPixelBufferGetPixelFormatType(first_image) : 0, r.fourcc);
+}
+
+AvfStream::~AvfStream() {
+  close();
+}
+
+void AvfStream::close() {
+  if (impl_) impl_->shutdown();
+}
+
+std::optional<StreamFrame> AvfStream::next(int32_t timeout_ms) {
+  if (!impl_ || impl_->session == nil) throw DepzError(DEPZ_E_INVALID_STATE, "the stream is closed");
+  Impl &s = *impl_;
+  std::optional<avf::Refusal> ended;
+  std::optional<Sample> got = s.slot.take(timeout_ms, &ended);
+  if (!got) {
+    if (ended) raise(*ended);
+    // no notification came (no run loop to post it on, say): the device says it is gone
+    if (s.device != nil && !s.device.connected) {
+      s.slot.fail(avf::stopped_refusal(os_id_, "the camera was disconnected"));
+      raise(avf::stopped_refusal(os_id_, "the camera was disconnected"));
+    }
+    return std::nullopt;
+  }
+  StreamFrame f;
+  CMSampleTimingInfo timing;
+  CMItemCount count = 0;
+  if (CMSampleBufferGetOutputSampleTimingInfoArray(got->ref, 1, &timing, &count) == noErr) {
+    const CMTime &t = timing.presentationTimeStamp;
+    if (const auto us = avf::pts_us(t.value, t.timescale, (t.flags & kCMTimeFlags_Valid) != 0)) f.ts_ns = *us * 1000;
+  }
+  CVImageBufferRef image = CMSampleBufferGetImageBuffer(got->ref);
+  CMBlockBufferRef block = CMSampleBufferGetDataBuffer(got->ref);
+  if (image != nullptr) {
+    // the rows without their padding (av_image_copy_to_buffer, align 1): YUYV, or NV12's two planes
+    const bool nv12 = fourcc_ == "NV12";
+    if (CVPixelBufferIsPlanar(image) != (nv12 ? YES : NO) || (nv12 && CVPixelBufferGetPlaneCount(image) != 2) ||
+        CVPixelBufferLockBaseAddress(image, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) {
+      f.error = true;  // not the format the stream delivers: dropped (empty payload)
+      return f;
+    }
+    const size_t w = CVPixelBufferGetWidth(image), h = CVPixelBufferGetHeight(image);
+    if (nv12)
+      f.payload = avf::pack_nv12(static_cast<const uint8_t *>(CVPixelBufferGetBaseAddressOfPlane(image, 0)),
+                                 CVPixelBufferGetBytesPerRowOfPlane(image, 0),
+                                 static_cast<const uint8_t *>(CVPixelBufferGetBaseAddressOfPlane(image, 1)),
+                                 CVPixelBufferGetBytesPerRowOfPlane(image, 1), w, h);
+    else
+      f.payload = avf::pack_rows(static_cast<const uint8_t *>(CVPixelBufferGetBaseAddress(image)),
+                                 CVPixelBufferGetBytesPerRow(image), w * 2, h);
+    CVPixelBufferUnlockBaseAddress(image, kCVPixelBufferLock_ReadOnly);
+  } else if (block != nullptr) {
+    // the camera's own sample (capture_raw_data): its bytes untouched
+    const size_t n = CMBlockBufferGetDataLength(block);
+    f.payload.resize(n);
+    if (n > 0 && CMBlockBufferCopyDataBytes(block, 0, n, f.payload.data()) != kCMBlockBufferNoErr)
+      raise(avf::stopped_refusal(os_id_, "a sample's data could not be read"));
+  } else {
+    raise(avf::stopped_refusal(os_id_, "a sample without data"));
+  }
+  return f;
+}
+
+}  // namespace depz::platform

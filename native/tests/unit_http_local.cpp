@@ -1,0 +1,534 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The downloads' HTTP stack (src/net/http.cpp) against a local server (http_test_server.hpp),
+// on every platform: libcurl on Linux and macOS, WinHTTP on Windows, one contract - a body, a
+// resume with Range, a server that ignores the Range, an error status, a transfer cut short
+// and resumed, no server, a redirect to http refused, a stop by the sink; then the model
+// download (src/models/model_file.cpp) over it: the resolver, the sha256 checked, a wrong file
+// refused, an interrupted one fetched again. The engine fetcher's .part resume over http is in
+// unit_engines.cpp (Linux: its fake runtimes are ELF).
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <optional>
+#include <string>
+
+#include "engines/errors.hpp"
+#include "engines/sha256.hpp"
+#include "http_test_server.hpp"
+#include "models/model_file.hpp"
+#include "net/http.hpp"
+
+namespace fs = std::filesystem;
+using depz::engines::EngineError;
+using depz::testing::HttpTestServer;
+using depz::testing::Route;
+
+namespace {
+
+// This host can fetch http:// (Windows: WinHTTP, always; else the system's libcurl).
+bool can_fetch_http() {
+#if defined(_WIN32)
+  return true;
+#else
+  std::string why;
+  return !depz::net::libcurl_version(&why).empty();
+#endif
+}
+
+#define REQUIRE_HTTP()                                                        \
+  do {                                                                        \
+    if (!can_fetch_http()) {                                                  \
+      MESSAGE("skipped: no libcurl on this host (the offline path is tested)"); \
+      return;                                                                 \
+    }                                                                         \
+  } while (0)
+
+std::string body_of(size_t n, unsigned seed = 7) {
+  std::mt19937 rng(seed);
+  std::string s(n, '\0');
+  for (char &c : s) c = static_cast<char>(rng() & 0xFF);
+  return s;
+}
+
+struct Got {
+  std::string bytes;
+  uint64_t last_done = 0, last_total = 0;
+};
+
+depz::net::FetchRequest request(const std::string &url, Got &got, uint64_t offset = 0) {
+  depz::net::FetchRequest r;
+  r.url = url;
+  r.offset = offset;
+  r.sink = [&got](const void *d, size_t n) {
+    got.bytes.append(static_cast<const char *>(d), n);
+    return true;
+  };
+  r.progress = [&got](uint64_t done, uint64_t total) {
+    got.last_done = done;
+    if (total) got.last_total = total;
+    return true;
+  };
+  return r;
+}
+
+template <class F>
+EngineError expect_error(F &&f) {
+  try {
+    f();
+  } catch (const EngineError &e) {
+    return e;
+  }
+  FAIL("no error");
+  return EngineError(DEPZ_OK, "");
+}
+
+struct TempDir {
+  fs::path path;
+  TempDir() {
+    std::random_device rd;
+    path = fs::temp_directory_path() / ("depz-http-" + std::to_string(rd()) + std::to_string(rd()));
+    fs::create_directories(path);
+  }
+  ~TempDir() {
+    std::error_code ec;
+    fs::remove_all(path, ec);
+  }
+};
+
+// Sets (value != nullptr) or removes an environment variable; the old value back on scope exit.
+class EnvVar {
+ public:
+  EnvVar(const char *name, const char *value) : name_(name) {
+    if (const char *old = std::getenv(name)) old_ = old;
+    put(value);
+  }
+  ~EnvVar() { put(old_ ? old_->c_str() : nullptr); }
+
+ private:
+  void put(const char *v) {
+#if defined(_WIN32)
+    _putenv_s(name_.c_str(), v ? v : "");
+#else
+    if (v) setenv(name_.c_str(), v, 1);
+    else unsetenv(name_.c_str());
+#endif
+  }
+  std::string name_;
+  std::optional<std::string> old_;
+};
+
+std::string read_file(const fs::path &p) {
+  std::ifstream in(p, std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(in), {});
+}
+
+}  // namespace
+
+TEST_CASE("http: a body; a resume with Range gets the rest; the progress knows the total") {
+  REQUIRE_HTTP();
+  HttpTestServer s;
+  const std::string body = body_of(300000);
+  s.set("/f.bin", Route{body});
+  Got a;
+  depz::net::fetch(request(s.url("/f.bin"), a));
+  CHECK(a.bytes == body);
+  CHECK(a.last_done == body.size());
+  CHECK(a.last_total == body.size());
+  Got b;
+  depz::net::fetch(request(s.url("/f.bin"), b, 1000));
+  CHECK(b.bytes == body.substr(1000));
+  CHECK(b.last_total == body.size());  // the whole file's size, not the rest's
+  const auto reqs = s.requests();
+  REQUIRE(reqs.size() == 2);
+  CHECK(reqs[0].second.empty());
+  CHECK(reqs[1].second == "bytes=1000-");
+}
+
+TEST_CASE("http: a server that ignores the Range of a resume is refused (its bytes would start at 0)") {
+  REQUIRE_HTTP();
+  HttpTestServer s;
+  Route r{body_of(5000)};
+  r.ignore_range = true;
+  s.set("/f.bin", r);
+  Got g;
+  const EngineError e = expect_error([&] { depz::net::fetch(request(s.url("/f.bin"), g, 100)); });
+  CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(std::string(e.what()) == "the server does not resume downloads");
+  CHECK(e.details().at("http_status") == 200);
+}
+
+TEST_CASE("http: an error status is download_failed with the status") {
+  REQUIRE_HTTP();
+  HttpTestServer s;
+  Route r;
+  r.status = 403;
+  s.set("/forbidden", r);
+  Got g;
+  for (const auto &[path, status] : {std::pair<const char *, int>{"/missing", 404}, {"/forbidden", 403}}) {
+    CAPTURE(path);
+    const EngineError e = expect_error([&] { depz::net::fetch(request(s.url(path), g)); });
+    CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
+    CHECK(e.details().at("http_status") == status);
+    CHECK(e.details().at("url") == s.url(path));
+  }
+  CHECK(g.bytes.empty());  // an error page is never handed on as the file
+}
+
+TEST_CASE("http: a transfer cut short is download_failed; resumed from what arrived, it completes") {
+  REQUIRE_HTTP();
+  HttpTestServer s;
+  const std::string body = body_of(200000, 11);
+  Route r{body};
+  r.cut_after = 70000;
+  s.set("/f.bin", r);
+  Got g;
+  const EngineError e = expect_error([&] { depz::net::fetch(request(s.url("/f.bin"), g)); });
+  CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(g.bytes.size() <= 70000);
+  CHECK(g.bytes == body.substr(0, g.bytes.size()));
+  Got rest;
+  depz::net::fetch(request(s.url("/f.bin"), rest, g.bytes.size()));
+  CHECK(g.bytes + rest.bytes == body);
+}
+
+TEST_CASE("http: no server (a refused connection) is download_failed with the reason") {
+  REQUIRE_HTTP();
+  HttpTestServer alive;  // (Winsock started)
+  const uint16_t port = HttpTestServer::closed_port();
+  Got g;
+  const std::string url = "http://127.0.0.1:" + std::to_string(port) + "/f.bin";
+  const EngineError e = expect_error([&] { depz::net::fetch(request(url, g)); });
+  CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(e.details().at("url") == url);
+  CHECK(e.details().contains("error"));
+  CHECK(e.details().at("error").get<std::string>().size() > 0);
+}
+
+TEST_CASE("http: a redirect is followed to https only (a redirect to http is refused)") {
+  REQUIRE_HTTP();
+  HttpTestServer s;
+  s.set("/f.bin", Route{"payload"});
+  Route r;
+  r.location = s.url("/f.bin");
+  s.set("/moved", r);
+  Got g;
+  const EngineError e = expect_error([&] { depz::net::fetch(request(s.url("/moved"), g)); });
+  CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(g.bytes.empty());
+  for (const auto &rq : s.requests()) CHECK(rq.first == "/moved");  // never fetched over http
+}
+
+TEST_CASE("http: the sink or the progress stops a transfer: aborted") {
+  REQUIRE_HTTP();
+  HttpTestServer s;
+  s.set("/f.bin", Route{body_of(500000)});
+  depz::net::FetchRequest r;
+  r.url = s.url("/f.bin");
+  size_t seen = 0;
+  r.sink = [&](const void *, size_t n) {
+    seen += n;
+    return seen < 50000;
+  };
+  CHECK(expect_error([&] { depz::net::fetch(r); }).code() == DEPZ_E_ABORTED);
+  r.sink = [](const void *, size_t) { return true; };
+  r.progress = [](uint64_t done, uint64_t) { return done < 50000; };
+  CHECK(expect_error([&] { depz::net::fetch(r); }).code() == DEPZ_E_ABORTED);
+}
+
+TEST_CASE("http: a proxy (HTTPS_PROXY) that cannot be reached fails at once with download_failed, no 60 s wait") {
+  REQUIRE_HTTP();
+  HttpTestServer alive;  // (Winsock started)
+  const std::string proxy = "http://127.0.0.1:" + std::to_string(HttpTestServer::closed_port());
+  EnvVar no_proxy("NO_PROXY", nullptr), no_proxy_l("no_proxy", nullptr);
+  EnvVar https_proxy("HTTPS_PROXY", proxy.c_str()), https_proxy_l("https_proxy", proxy.c_str());
+  Got g;
+  const auto t0 = std::chrono::steady_clock::now();
+  const EngineError e = expect_error([&] { depz::net::fetch(request("https://downloads.depz.invalid/x.whl", g)); });
+  const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(e.details().at("url") == "https://downloads.depz.invalid/x.whl");
+  CHECK(e.details().at("error").get<std::string>().size() > 0);
+  CHECK(s < 15.0);
+  CHECK(g.bytes.empty());
+}
+
+TEST_CASE("models over http: resolved, the sha256 checked, a wrong file refused, an interrupted one fetched again") {
+  REQUIRE_HTTP();
+  HttpTestServer s;
+  TempDir t;
+  const std::string body = body_of(120000, 3);
+  depz::engines::Sha256 h;
+  h.update(body.data(), body.size());
+  const std::string sha = h.hex();
+  Route good{body};
+  good.cut_after = 40000;  // the first answer is cut short
+  s.set("/files/model-a", good);
+  s.set("/files/model-b", Route{body_of(120000, 4)});  // not the pinned file
+
+  depz::models::ModelFile f;
+  f.slug = "model-a";
+  f.filename = "a.onnx";
+  f.sha256 = sha;
+  f.size_bytes = body.size();
+  const std::string target = (t.path / "a.onnx").string();
+  const std::string index = s.url("/files");
+  // the cut answer: download_failed, nothing left in place
+  const EngineError cut = expect_error([&] { depz::models::resolve(f, target, nullptr, index); });
+  CHECK(cut.code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK_FALSE(fs::exists(target));
+  // again: the whole file, checked, in place
+  int64_t last = 0;
+  depz::models::resolve(f, target, [&](int64_t done, int64_t) { last = done; return true; }, index);
+  CHECK(read_file(target) == body);
+  CHECK(last == static_cast<int64_t>(body.size()));
+  CHECK(depz::models::is_cached(f, target));
+
+  depz::models::ModelFile wrong = f;
+  wrong.slug = "model-b";
+  wrong.filename = "b.onnx";
+  const std::string target_b = (t.path / "b.onnx").string();
+  const EngineError bad = expect_error([&] { depz::models::resolve(wrong, target_b, nullptr, index); });
+  CHECK(bad.code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(std::string(bad.what()).find("sha256 mismatch") != std::string::npos);
+  CHECK_FALSE(fs::exists(target_b));
+  for (const auto &e : fs::directory_iterator(t.path))
+    CHECK(e.path().extension() != ".part");  // no partial file left behind
+
+  // through the resolver: {"link": <url>}
+  Route link{"{\"link\": \"" + s.url("/files/model-a") + "\"}"};
+  s.set("/resolve", link);
+  depz::models::set_resolver_url_for_tests(s.url("/resolve"));
+  const std::string target_c = (t.path / "c.onnx").string();
+  depz::models::resolve(f, target_c, nullptr);
+  CHECK(read_file(target_c) == body);
+  depz::models::set_resolver_url_for_tests("");
+}
+
+// net::request (the calibration web API's client: src/calibration/web_client in the closed part):
+// a method, the headers given, a body, an answer of any status with its body, a server not
+// reached, no answer in time, a redirect followed by a GET only.
+TEST_CASE("request: a method, headers and a body; an answer of any status") {
+  if (!can_fetch_http()) {
+    MESSAGE("skipped: no libcurl on this host");
+    return;
+  }
+  HttpTestServer s;
+  Route created{std::string("{\"id\": 7}")};
+  created.answer = true;
+  created.status = 201;
+  s.set("/post", created);
+  Route refused{std::string("{\"error\": {\"code\": \"conflict\"}}")};
+  refused.answer = true;
+  refused.status = 409;
+  s.set("/refused", refused);
+
+  depz::net::Request req;
+  req.method = "POST";
+  req.url = s.url("/post");
+  req.headers = {{"Accept", "application/json"}, {"User-Agent", "depzcal"}, {"Content-Type", "application/json"}};
+  req.has_body = true;
+  req.body = "{\"pitch\": 0.001, \"note\": \"caf\\u00e9\"}";
+  const depz::net::Response a = depz::net::request(req);
+  CHECK(a.status == 201);
+  CHECK(a.body == "{\"id\": 7}");
+  auto seen = s.seen();
+  REQUIRE(seen.size() == 1);
+  CHECK(seen[0].method == "POST");
+  CHECK(seen[0].path == "/post");
+  CHECK(seen[0].header("user-agent") == "depzcal");
+  CHECK(seen[0].header("accept") == "application/json");
+  CHECK(seen[0].header("content-type") == "application/json");
+  CHECK_FALSE(seen[0].has_header("expect"));
+  CHECK(seen[0].body == req.body);
+
+  req.method = "PUT";
+  req.url = s.url("/refused");
+  const depz::net::Response b = depz::net::request(req);  // 400 and up: an answer, not a failure
+  CHECK(b.status == 409);
+  CHECK(b.body == "{\"error\": {\"code\": \"conflict\"}}");
+  seen = s.seen();
+  REQUIRE(seen.size() == 2);
+  CHECK(seen[1].method == "PUT");
+  CHECK(seen[1].body == req.body);
+
+  depz::net::Request get;
+  get.url = s.url("/nothing-here");
+  get.headers = {{"Accept", "application/json"}};
+  const depz::net::Response c = depz::net::request(get);
+  CHECK(c.status == 404);
+  seen = s.seen();
+  CHECK(seen.back().method == "GET");
+  CHECK(seen.back().body.empty());
+  CHECK_FALSE(seen.back().has_header("content-type"));
+}
+
+TEST_CASE("request: not reached, not answered in time, redirects") {
+  if (!can_fetch_http()) {
+    MESSAGE("skipped: no libcurl on this host");
+    return;
+  }
+  HttpTestServer s;
+  depz::net::Request req;
+  req.url = "http://127.0.0.1:" + std::to_string(HttpTestServer::closed_port()) + "/x";
+  req.timeout_s = 2;
+  CHECK_THROWS_AS(depz::net::request(req), depz::net::RequestFailed);
+
+  Route slow{std::string("{}")};
+  slow.answer = true;
+  slow.stall_ms = 1500;
+  s.set("/slow", slow);
+  req.url = s.url("/slow");
+  req.timeout_s = 0.5;
+  const auto t0 = std::chrono::steady_clock::now();
+  try {
+    const auto late = depz::net::request(req);
+    const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0);
+    FAIL("a stalled server's answer was taken: " << late.status << " after " << took.count() << " ms");
+  } catch (const depz::net::RequestFailed &e) {
+    CHECK(e.timed_out);
+  }
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(1400));
+
+  // a redirect to http:// is refused for a GET (https:// only); another method gets the 302 itself
+  Route moved;
+  moved.location = s.url("/elsewhere");
+  s.set("/moved", moved);
+  req.url = s.url("/moved");
+  req.timeout_s = 5;
+  CHECK_THROWS_AS(depz::net::request(req), depz::net::RequestFailed);
+  req.method = "POST";
+  req.has_body = true;
+  req.body = "{}";
+  CHECK(depz::net::request(req).status == 302);
+
+  CHECK_THROWS_AS(depz::net::request(depz::net::Request{"GET", "ftp://x/y", {}, false, "", 1}),
+                  std::invalid_argument);
+}
+
+// The tests' rule (CMakeLists.txt gives every test DEPZ_TEST_LOOPBACK_ONLY=1): a request to a site
+// is refused before anything leaves this machine; a server of the test's own still answers.
+TEST_CASE("request: a test reaches no site (DEPZ_TEST_LOOPBACK_ONLY)") {
+  const char *only = std::getenv("DEPZ_TEST_LOOPBACK_ONLY");
+  if (only == nullptr || std::string(only) != "1") {
+    MESSAGE("skipped: DEPZ_TEST_LOOPBACK_ONLY is not 1 (a tree configured with DEPZ_TESTS_MAY_STORE=1)");
+    return;
+  }
+  for (const char *url : {"https://depz.ai/api/calibration/v2/cameras/RN6AJ4130L/calibrations/1",
+                          "http://staging.depz.ai:8080/x", "https://user@depz.ai/x", "http://[2001:db8::1]/x"}) {
+    CAPTURE(url);
+    depz::net::Request req;
+    req.url = url;
+    req.timeout_s = 30;
+    const auto t0 = std::chrono::steady_clock::now();
+    try {
+      (void)depz::net::request(req);
+      FAIL("a request to a site was made");
+    } catch (const depz::net::RequestFailed &e) {
+      CHECK(std::string(e.what()).find("a test reaches no site") != std::string::npos);
+      CHECK_FALSE(e.timed_out);
+    }
+    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(200));  // nothing was asked
+  }
+  if (!can_fetch_http()) return;
+  HttpTestServer s;
+  Route ok{std::string("{}")};
+  ok.answer = true;
+  s.set("/here", ok);
+  depz::net::Request here;
+  here.url = s.url("/here");
+  CHECK(depz::net::request(here).status == 200);
+}
+
+// The same rule for fetch() (the model downloads, the resolver of their links): a site is
+// refused before anything leaves this machine, with download_failed and the reason in the
+// message and details; the variable set by the test itself (the rule must not depend on the
+// runner's environment); a server of the test's own still serves.
+TEST_CASE("fetch: a test reaches no site (DEPZ_TEST_LOOPBACK_ONLY)") {
+  EnvVar only("DEPZ_TEST_LOOPBACK_ONLY", "1");
+  for (const char *url : {"https://depz.ai/api/public/get-model-file-link?slug=x", "http://staging.depz.ai:8080/x",
+                          "https://user@depz.ai/x", "http://[2001:db8::1]/x", "https://LOCALHOST.example/x"}) {
+    CAPTURE(url);
+    Got g;
+    const auto t0 = std::chrono::steady_clock::now();
+    const EngineError e = expect_error([&] { depz::net::fetch(request(url, g)); });
+    CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
+    CHECK(std::string(e.what()).find("a test reaches no site") != std::string::npos);
+    CHECK(e.details().at("url").get<std::string>() == url);
+    CHECK(g.bytes.empty());
+    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(200));  // nothing was asked
+  }
+  {
+    // the same guard as request(): one rule
+    depz::net::Request req;
+    req.url = "https://depz.ai/x";
+    CHECK_THROWS_AS(depz::net::request(req), depz::net::RequestFailed);
+  }
+  // a file:// URL is this machine's
+  TempDir dir;
+  std::ofstream(dir.path / "f.bin", std::ios::binary) << "abc";
+  Got file;
+  std::string local_path = (dir.path / "f.bin").generic_string();
+  if (local_path.empty() || local_path[0] != '/') local_path = "/" + local_path;  // Windows: /C:/...
+  depz::net::fetch(request("file://" + local_path, file));
+  CHECK(file.bytes == "abc");
+  if (!can_fetch_http()) return;
+  HttpTestServer s;
+  s.set("/f.bin", Route{body_of(1000)});
+  Got local;
+  depz::net::fetch(request(s.url("/f.bin"), local));
+  CHECK(local.bytes == body_of(1000));
+  // and without the variable the guard is off (the site itself is not asked here)
+  EnvVar off("DEPZ_TEST_LOOPBACK_ONLY", nullptr);
+  Got again;
+  depz::net::fetch(request(s.url("/f.bin"), again));
+  CHECK(again.bytes == body_of(1000));
+}
+
+// Answers that come right around the request's time (the WinHTTP watchdog's race: the time runs out
+// as the call ends): each request ends as the full answer or as a timeout, within its time, and
+// nothing crashes. The server answers one connection at a time, so a stalled one delays the next.
+TEST_CASE("request: answers around the deadline end as the answer or as a timeout") {
+  if (!can_fetch_http()) {
+    MESSAGE("skipped: no libcurl on this host");
+    return;
+  }
+  HttpTestServer s;
+  int ok = 0, timed_out = 0;
+  for (int i = 0; i < 50; i++) {
+    Route edge{std::string("{\"i\": ") + std::to_string(i) + "}"};
+    edge.answer = true;
+    edge.stall_ms = 50 + 2 * i;  // 50 .. 148 ms around a 100 ms time
+    const std::string path = "/edge/" + std::to_string(i);
+    s.set(path, edge);
+    depz::net::Request req;
+    req.method = i % 2 ? "POST" : "GET";
+    req.has_body = i % 2 == 1;
+    req.body = req.has_body ? "{}" : "";
+    req.url = s.url(path);
+    req.timeout_s = 0.1;
+    const auto t0 = std::chrono::steady_clock::now();
+    try {
+      const auto r = depz::net::request(req);
+      CHECK(r.status == 200);
+      CHECK(r.body == edge.body);
+      ok++;
+    } catch (const depz::net::RequestFailed &e) {
+      INFO("request " << i << ": " << e.what());
+      CHECK(e.timed_out);
+      timed_out++;
+    }
+    const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0);
+    INFO("request " << i);
+    CHECK(took.count() < 100 + 400);
+  }
+  MESSAGE(ok << " answered, " << timed_out << " timed out");
+  CHECK(ok + timed_out == 50);
+  CHECK(timed_out > 0);
+}

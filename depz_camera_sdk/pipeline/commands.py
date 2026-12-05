@@ -1,11 +1,11 @@
-"""Worker-queue command objects + the inflight-slot dataclass.
+"""Worker-queue command objects.
 
-Every public DepthPipeline method that mutates worker-owned state
+Every public Pipeline method that mutates worker-owned state
 (filters, inference controls, calibration, streams, photo mode, seek)
 enqueues one of these. The pipeline's worker thread drains the queue
 between frames and dispatches each command to a ``_handle_*`` method.
 
-Pulled out of ``depth_pipeline.py`` so the command vocabulary is
+Pulled out of ``pipeline.py`` so the command vocabulary is
 visible at a glance — adding a new RPC mutation is "add a dataclass
 here, add a handler in the pipeline, add the dispatch entry". The
 pipeline file stays focused on the worker loop + handlers; the command
@@ -13,16 +13,15 @@ shapes themselves are inert data.
 
 All names are leading-underscore — these are pipeline-internal, not
 part of the public API. Direct callers should go through the
-:class:`DepthPipeline` methods that build and enqueue them.
+:class:`Pipeline` methods that build and enqueue them.
 """
+
+__all__: list = []          # internal: the API is the package's __all__
+
 
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Optional
-
-import numpy as np
-
-from ..engines import InferenceFuture
 
 
 # ── Command object hierarchy (enqueued from any thread) ────────────────
@@ -72,27 +71,55 @@ class _SetCalibrationControlCommand(_Command):
 @dataclass
 class _UpdateCalibrationCommand(_Command):
     """Online-recalibrator hook. ``patch`` is forwarded verbatim to
-    :meth:`Calibration.apply_update` — opaque to the SDK."""
+    :meth:`Calibration._apply_update` — opaque to the SDK."""
     patch: dict = field(default_factory=dict)
+    # apply_correction: the Correction the patch puts in force against the
+    # source's calibration (a recording's calibration packet says so); None
+    # for set_calibration (a whole calibration).
+    correction: Any = None
 
 
 @dataclass
-class _SetFilterCommand(_Command):
-    filter_slug: str = ""
+class _SetScopedControlCommand(_Command):
+    """One control of a scope a stage adds (``"inference"``,
+    ``"filter:<slug>"``): applied on the worker, where the owner may rebuild
+    its state (the SGBM matcher)."""
+    scope: str = ""
     name: str = ""
     value: Any = None
     applied_value: Any = None
 
 
 @dataclass
-class _SetInferenceControlCommand(_Command):
-    """Mutate one :class:`DepthInferenceBase` control (e.g. SGBM
-    block_size). Routed through the worker so backends that need to
-    rebuild internal state (cv2.StereoSGBM matcher) do so off the API
-    thread."""
+class _SetStageControlCommand(_Command):
+    """One control of a stage's own scope (``"stage:<name>"``): applied on
+    the worker; when the stage's canvas request changes with it, the
+    geometry is rebuilt (and the value taken back if refused)."""
+    stage: str = ""
     name: str = ""
     value: Any = None
     applied_value: Any = None
+
+
+@dataclass
+class _ReconfigureStageCommand(_Command):
+    """Run ``apply`` (a stage's change, e.g. a new region) on the worker,
+    then rebuild the geometry when the stage's canvas request changed; on a
+    refused geometry ``undo`` runs and the old geometry is rebuilt."""
+    stage: str = ""
+    apply: Any = None
+    undo: Any = None
+
+
+@dataclass
+class _SetControlsCommand(_Command):
+    """Several controls of one worker scope (``"calibration"``,
+    ``"stage:<name>"``, ``"inference"``, ``"filter:<slug>"``) in one worker step
+    (:meth:`ControlSet.set_many`): one wait for the worker instead of one
+    per control. ``refused``: the names not applied."""
+    scope: str = ""
+    values: dict = field(default_factory=dict)
+    refused: list = field(default_factory=list)
 
 
 @dataclass
@@ -108,6 +135,7 @@ class _SetStreamEnabledCommand(_Command):
 @dataclass
 class _SeekCommand(_Command):
     target_us: int = 0
+    frame: Optional[int] = None     # a frame index instead of target_us
 
 
 @dataclass
@@ -128,23 +156,25 @@ class _TriggerSnapshotCommand(_Command):
 
 
 @dataclass
-class _SetRecalibrationControlCommand(_Command):
-    """Mutate one :class:`RecalibrationController` control (e.g. ``ok_px``
-    or the ``enabled`` on/off). Routed through the worker so the
-    controller's ``control_set`` side effects (rebuilding the health
-    monitor on a ``window``/``ok_px`` change) run off the API thread.
-    Mirrors :class:`_SetInferenceControlCommand`.
-    No-op target (``self._recal_controller is None``) raises in
-    :meth:`DepthPipeline.set_recalibration_control` before enqueuing."""
-    name: str = ""
-    value: Any = None
-    applied_value: Any = None
+class _ApplyRecalibrationCommand(_Command):
+    """A correction from the recalibration thread. ``patch`` is a partial
+    calibration (see ``recalibration.estimator.build_patch``): absolute
+    against the factory calibration, so applying it again changes nothing.
+    The handler raises ``RecalibrationDeferred`` while a photo is being
+    taken; the recalibration thread then retries later. ``generation``: the
+    replacement count of the calibration the patch was built on — a patch
+    of an older calibration than the one in force is refused."""
+    patch: dict = field(default_factory=dict)
+    generation: int = 0
+    # What a recording's calibration packet says of it: ``correction``
+    # (Correction), ``kind``, ``before_px``, ``after_px`` (RecalibrationEvent).
+    record: Optional[dict] = None
 
 
 @dataclass
 class _SetPipelineControlCommand(_Command):
     """Generic pipeline-control mutation. Worker resolves ``name`` against
-    :meth:`DepthPipeline.controls`, coerces via the descriptor, stores,
+    :meth:`Pipeline.controls`, coerces via the descriptor, stores,
     and dispatches the per-control side effect. Mirrors the
     filter / inference / calibration command pattern.
 
@@ -154,22 +184,3 @@ class _SetPipelineControlCommand(_Command):
     name: str = ""
     value: Any = None
     applied_value: Any = None       # filled by worker on success
-
-
-# ── Inflight tracking ─────────────────────────────────────────────────
-
-
-@dataclass(slots=True)
-class _InflightSlot:
-    """One in-flight inference. Per-frame, lives until its future
-    completes and is post-processed into a FramePacket."""
-    future: InferenceFuture
-    frame_number: int                # pipeline-counter at submit time
-    left: Optional[np.ndarray]       # raw left, if "raw" stream enabled
-    right: Optional[np.ndarray]
-    rect_l: Optional[np.ndarray]     # rectified left, if "rectified" enabled
-    rect_r: Optional[np.ndarray]
-    capture_pts_us: int
-    submit_ts_ns: int
-    source_frame_idx: Optional[int] = None
-    is_snapshot: bool = False        # photo-mode snapshot trigger

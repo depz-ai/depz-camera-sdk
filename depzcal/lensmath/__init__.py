@@ -1,0 +1,18 @@
+"""The lens models' maths, in numpy: one implementation for the reference SDK's runtime and
+recalibration and for the tools' calibration solver (``depz_camera_tools.calibrate``).
+
+- :mod:`depzcal.lensmath.kb4`: Kannala-Brandt (OpenCV's fisheye) over the whole sphere:
+  projection, its Jacobians, unprojection;
+- :mod:`depzcal.lensmath.eucm`: the Enhanced Unified Camera Model: projection, Jacobians,
+  closed-form unprojection;
+- :mod:`depzcal.lensmath.splined`: mrcal's splined stereographic model: projection, its
+  Jacobians and spline basis, unprojection.
+
+Open (docs/architecture/boundary.md: native ``geometry/lens``; the owner, 2026-12-03): shipped
+as source in the codec's wheel and mirrored to the public repository, while the codec's reading
+and writing of the camera (``depzcal.codec``, ``depzcal.io``, ...) ship compiled. The native SDK is held to the same numbers by the vectors in
+``contracts/calibration-storage/`` (projection, EUCM) and ``contracts/rectification/``.
+It exports nothing here: import the modules.
+"""
+
+__all__: list[str] = []

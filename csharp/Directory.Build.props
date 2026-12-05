@@ -1,0 +1,14 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<Project>
+  <!-- Build output stays out of the source tree: build/csharp/ at the repository root. -->
+  <PropertyGroup>
+    <DepzRepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../'))</DepzRepoRoot>
+    <BaseOutputPath>$(DepzRepoRoot)build/csharp/bin/$(MSBuildProjectName)/</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(DepzRepoRoot)build/csharp/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+    <!-- No path of the building machine in the assemblies (the pdb path, source paths): the
+         same bytes from any checkout. -->
+    <PathMap>$(DepzRepoRoot)=/_/</PathMap>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

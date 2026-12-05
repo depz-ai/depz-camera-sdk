@@ -1,0 +1,119 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# DEPZ camera SDK for .NET and Unity
+
+`Depz.Camera.Sdk` is the C# binding of the DEPZ stereo camera SDK. It runs over the
+native SDK's C ABI (`libdepz`, `libdepz_inference`, `libdepz_depth`). The package
+carries those libraries for each platform, so no other install is needed.
+
+| | |
+|---|---|
+| Frameworks | `netstandard2.1` (Unity 2021.2+, Mono) and `net8.0` |
+| Platforms | linux-x64, linux-arm64, win-x64, osx-arm64 (macOS 15 Sequoia or newer, Apple Silicon; macOS: preview, not fully verified in 0.3.0); win-arm64: planned, not in 0.3.0 (`installer/platforms.json` disables Windows ARM64, so the package carries no win-arm64 libraries) |
+| Licence | the package: the DEPZ Camera Software License Agreement (`licenses/EULA`), as the native libraries under `runtimes/` carry closed parts; `licenses/` also holds the native SDK's LICENSE, NOTICE and `third_party/`. The C# sources themselves are Apache-2.0 (the public mirror) |
+
+## Use
+
+```csharp
+using Depz.Camera.Sdk;
+
+foreach (var c in DepzSdk.ScanCameras())
+    Console.WriteLine($"{c.Serial} {c.Name}: {c.State}");
+
+using var model = DepzInference.BuildInference("sgbm", "360x640");
+using var pipeline = new Pipeline(new CameraSource(DepzSdk.FindCamera()),
+    new Stage[] { new DepthStage(model) }, new PipelineConfig { Streams = Streams.Depth });
+pipeline.Start();
+using var frame = pipeline.Get(TimeSpan.FromSeconds(5));
+ReadOnlySpan<float> row = frame!.Depth!.Row<float>(180);   // metres, zero copy
+```
+
+The names follow the Python SDK's, one by one: `contracts/sdk/bindings/csharp_map.json`
+in the SDK's repository maps each C# name to its Python name, or says why it has none.
+
+- **Errors**: one exception type, `DepzException(Code, Message, Details)`. `ErrorCode`
+  holds the frozen codes of `contracts/errors.json`, and the C status values are the same
+  numbers.
+- **Lifetimes**: every native object is a `SafeHandle` behind an `IDisposable`, and the
+  handles may be disposed in any order. `FramePacket` images are `ImageView`s over the
+  native frame, with no copy. A span (`Bytes`, `Row<T>(y)`, `Pixels<T>()`) is valid until
+  its packet is disposed; reading it after that throws `ObjectDisposedException`.
+  `ImageView.Memory` holds a native reference of its own, so it stays valid as long as
+  it is reachable. The images are read only, because the library shares its frames.
+- **Your own source, stage, engine and model**: subclass `CustomFrameSource`, `Stage`,
+  `InferenceEngine` / `EngineSession` or `DepthInferenceBase`.
+  - The library calls them on its own threads (the pipeline's thread), one call at a
+    time per object.
+  - An exception thrown in a callback becomes that call's failure: a `DepzException` keeps
+    its code, message and details; any other exception gets a code by its
+    type (TimeoutException: timeout, FileNotFoundException: not_found, IOException: io_error,
+    ArgumentException: invalid_argument, otherwise internal). No exception crosses into native code.
+  - While the library holds the object, the binding keeps it alive with a `GCHandle`.
+    The library releases it with the release callback.
+  - A `SourceImage`'s pixels stay pinned until the next grab.
+
+## Logs
+
+The SDK is silent unless you give it a handler. It hands its records to `Settings.Log`
+at or above `Settings.LogLevel` (default `Warning`):
+
+```csharp
+DepzSdk.Configure(new Settings
+{
+    LogLevel = LogLevel.Info,
+    Log = (level, logger, message) => Console.Error.WriteLine($"{level} {logger}: {message}"),
+});
+```
+
+`logger` is the reference SDK's module path (`depz_camera_sdk.pipeline.pipeline`, ...;
+`contracts/sdk/log_events.json`), so the records can be filed with the Python SDK's records.
+The handler is called from any of the SDK's threads, also while a context is released. It
+must be thread-safe and must not call into the SDK. An exception it throws is dropped.
+
+## Unity, IL2CPP and AOT
+
+- **Unity**: use the Unity package `com.depz.camera-sdk` (`packages/depz-camera-sdk-unity/` in
+  the SDK's repository; the `.tgz` on each GitHub Release, installed with Package Manager > Add
+  package from tarball). It carries this package's `netstandard2.1` assembly and native libraries
+  byte for byte, with the import settings, the library load order, the engine plugins' place in a
+  player and a `link.xml` done for you; see its README. Copying the files into `Assets/Plugins/`
+  by hand is not supported (Unity probes `lib<name>.so`, the libraries name each other by their
+  versioned names, and a player build flattens `depz-engines/`).
+- **IL2CPP**: every callback the native code calls is a static method marked with
+  `[AOT.MonoPInvokeCallback]`, as IL2CPP requires. The binding defines the attribute
+  itself (IL2CPP recognises it by its full name). Its delegates are static fields made
+  once, so no delegate is collected while native code holds its pointer. The object
+  behind a callback travels as a `GCHandle` in the C `user` pointer. Nothing generic is
+  marshalled: every struct is blittable, and the `DllImport`s take pointers, `SafeHandle`s
+  and numbers only.
+- The callbacks of a running pipeline come from native threads. IL2CPP and Mono attach
+  those threads to the runtime on their first call. Do not touch Unity objects from a
+  `Stage` or a `CustomFrameSource`: hand the data to the main thread instead (a
+  `ConcurrentQueue`, read in `Update`).
+- Stripping: the binding needs no reflection. With managed stripping set to High, keep
+  `Depz.Camera.Sdk` (`link.xml`: `<assembly fullname="Depz.Camera.Sdk" preserve="all"/>`; the
+  Unity package hands the linker this itself): the native code reaches the callbacks only
+  through function pointers.
+- **NativeAOT** (`net8.0`): the assembly is marked trimmable and AOT-compatible. It uses
+  `DllImport` with blittable signatures and a resolver set up by a module initializer.
+
+## Build and test (repository)
+
+```bash
+python packages/depz-camera-sdk-csharp/tools/gen_bindings.py      # the P/Invoke layer and ErrorCode
+packages/depz-camera-sdk-csharp/tools/run_tests.sh                # .NET SDK, native build, probe, examples, tests
+python packages/depz-camera-sdk-csharp/tools/pack_nupkg.py --archives <dir> --version 0.3.0rc1   # -> 0.3.0-rc.1
+```
+
+- **Generated, never edited**: `Native/NativeMethods.g.cs` (every constant, struct,
+  callback and function of `contracts/sdk/include/depz/*.h`), `ErrorCode.g.cs`
+  (`contracts/errors.json`) and the tests' `AbiProbe.g.c`. `make check-generated` runs
+  the generator's `--check`.
+- **What the tests check**:
+  - every struct's size and field offsets against the C compiler's;
+  - the codes against the contract, and errors both ways across the ABI;
+  - recordings and the pipeline: a port of the client Python binding's tests;
+  - the four extension points, with forced garbage collections during their calls;
+  - the golden vectors' classical cases, by the contract's tolerance metric;
+  - the public surface map;
+  - the three examples (`examples/`: ListCameras, DepthToDisk, CustomStage), built
+    and run.

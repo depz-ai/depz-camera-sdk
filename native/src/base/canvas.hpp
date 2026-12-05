@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The pipeline's canvas (pipeline.md rule 2): the stages' requests merged, the
+// calibration in force prepared for that canvas (geometry::Calibration, closed),
+// the geometry the stages get, and the per-frame remap of the eyes onto the
+// preallocated canvas buffers. Python: Pipeline._merged_request,
+// _rebuild_calibration_geometry, _refresh_plan, and step 5 of the worker loop
+// (_canvas_remap, _valid_copy).
+//
+// Internal: never installed.
+#pragma once
+
+#include <depz/depz.h>
+
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include "base/objects.hpp"
+#include "geometry/calibration.hpp"
+
+struct depz_pipeline;
+struct depz_frame;
+
+namespace depz::base {
+
+// The pipeline's region (depz_pipeline_config_t.roi) changed while it may run: roi, or
+// none (NULL: the whole frame). Between frames; a running pipeline gets its canvas
+// built again at once (the rectification maps, not the model) and its stages
+// prepared again. A region the canvas refuses (not a region of the frame, or larger in
+// pixels than the stages' canvas): its error (invalid_argument), and the region and the
+// canvas in force stay. libdepz_depth reaches it through depz_internal_image_ops.
+depz_status set_region(depz_pipeline *p, const depz_roi_t *roi);
+
+class Canvas {
+ public:
+  // Merges the stages' requests and builds the canvas for `cal` (none: no
+  // rectification, the eyes as captured). Fills geometry(). Throws
+  // detail::DepzError (a stage's requested_canvas failing: its status) or
+  // geometry::Error (a canvas the calibration refuses).
+  void build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration> cal);
+
+  const depz_stage_geometry_t &geometry() const noexcept { return geometry_; }
+  const geometry::Calibration *source_calibration() const noexcept { return source_cal_.get(); }
+  // The calibration the canvas was built from, and its copy with the canvas placed (none
+  // without a calibration): the pipeline's calibration as the reference's after a frame.
+  const std::shared_ptr<const geometry::Calibration> &source() const noexcept { return source_cal_; }
+  std::shared_ptr<const geometry::Calibration> prepared() const noexcept { return cal_; }
+  // The delivered images' intrinsics (Python: Intrinsics): the canvas projection with the
+  // principal point moved by the padding; NaN on a latitude-longitude canvas; none
+  // without a calibration.
+  bool has_intrinsics() const noexcept { return has_intrinsics_; }
+  const Intrinsics &intrinsics() const noexcept { return intrinsics_; }
+  // The focal length of the canvas the stages get, pixels (the reference's
+  // _publish_model_geometry): the projection's fx; a stereo latitude-longitude canvas:
+  // its pixels per radian; none without a calibration.
+  std::optional<double> model_focal() const noexcept;
+
+  // Step 5 of the worker: the eyes the stages read (and both while the
+  // rectified stream is on) onto the canvas buffers; the frame's canvas views
+  // point at them (or at the eyes as captured without a calibration), and the
+  // valid-region copies go into the frame when `rectified`. Throws as build.
+  // Returns the time of the remap itself in microseconds (the reference's
+  // rectify_p50_us: _canvas_remap only, not the valid-region copies; 0 without a
+  // calibration or an eye to remap).
+  int64_t rectify(depz_frame &f, bool rectified);
+  // After the stages: the frame's canvas views are cleared (rule: valid
+  // inside process only).
+  static void clear_views(depz_frame &f) noexcept;
+
+ private:
+  std::shared_ptr<const geometry::Calibration> source_cal_;  // what the canvas was built from
+  std::shared_ptr<geometry::Calibration> cal_;                // its prepared copy
+  depz_stage_geometry_t geometry_{};
+  bool has_intrinsics_ = false;
+  Intrinsics intrinsics_{};
+  bool eye_l_ = true, eye_r_ = true;  // the eyes the stages read
+  bool stereo_ = false;
+  std::vector<unsigned char> buf_[2];
+  std::vector<unsigned char> crop_;
+};
+
+}  // namespace depz::base

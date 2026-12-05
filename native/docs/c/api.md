@@ -1,0 +1,5012 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- GENERATED from the headers in include/depz/. Do not edit. -->
+# API reference
+
+Generated from the public C headers `depz/depz.h` (with its parts `depz/base/*.h`),
+`depz/inference.h` and `depz/depth.h` (`include/depz/`): their
+declarations and doc-comments. Edit the doc-comments in the headers, not this file.
+
+## Contents
+
+- **Conventions**: [`DEPZ_API_VERSION`](#depz_api_version)
+- **Status codes**: [`depz_status`](#depz_status), [`depz_status_code`](#depz_status_code), [`depz_status_name`](#depz_status_name), [`depz_version`](#depz_version), [`depz_error_t`](#depz_error_t), [`depz_last_error`](#depz_last_error), [`depz_last_error_details`](#depz_last_error_details)
+- **Callbacks**: [`depz_progress_fn`](#depz_progress_fn), [`depz_log_level`](#depz_log_level), [`depz_log_fn`](#depz_log_fn)
+- **Context and configuration**: [`depz_switch`](#depz_switch), [`depz_recal_mode`](#depz_recal_mode), [`DEPZ_TERM_*`](#depz_term_), [`depz_config_t`](#depz_config_t), [`depz_config_init`](#depz_config_init), [`depz_config_from_env`](#depz_config_from_env), [`depz_context`](#depz_context), [`depz_context_create`](#depz_context_create), [`depz_context_release`](#depz_context_release), [`depz_context_cache_dir`](#depz_context_cache_dir), [`depz_host_clock_ns`](#depz_host_clock_ns), [`depz_recal_profile`](#depz_recal_profile), [`depz_board_info_t`](#depz_board_info_t), [`depz_board_info`](#depz_board_info)
+- **Cameras: identity is the serial**: [`depz_camera_state`](#depz_camera_state), [`depz_camera_status_t`](#depz_camera_status_t), [`depz_camera`](#depz_camera), [`depz_camera_list`](#depz_camera_list), [`depz_scan_options_t`](#depz_scan_options_t), [`depz_scan_options_init`](#depz_scan_options_init), [`depz_scan_cameras`](#depz_scan_cameras), [`depz_scan_cameras_with_options`](#depz_scan_cameras_with_options), [`depz_camera_list_count`](#depz_camera_list_count), [`depz_camera_list_status`](#depz_camera_list_status), [`depz_camera_list_camera`](#depz_camera_list_camera), [`depz_camera_list_release`](#depz_camera_list_release), [`depz_attached_camera_t`](#depz_attached_camera_t), [`depz_attached_list`](#depz_attached_list), [`depz_list_cameras`](#depz_list_cameras), [`depz_attached_list_count`](#depz_attached_list_count), [`depz_attached_list_at`](#depz_attached_list_at), [`depz_attached_list_release`](#depz_attached_list_release), [`depz_find_camera`](#depz_find_camera), [`depz_find_camera_with_options`](#depz_find_camera_with_options), [`depz_camera_release`](#depz_camera_release), [`depz_calibration_source`](#depz_calibration_source), [`depz_camera_info_t`](#depz_camera_info_t), [`depz_camera_info`](#depz_camera_info), [`depz_mode_t`](#depz_mode_t), [`depz_camera_mode_count`](#depz_camera_mode_count), [`depz_camera_mode_at`](#depz_camera_mode_at), [`depz_camera_family_modes_count`](#depz_camera_family_modes_count), [`depz_camera_family_mode_at`](#depz_camera_family_mode_at), [`depz_camera_family_mode`](#depz_camera_family_mode)
+- **Camera models: the product catalog**: [`depz_camera_model_t`](#depz_camera_model_t), [`depz_camera_model_of_serial`](#depz_camera_model_of_serial), [`depz_camera_model_of_pid`](#depz_camera_model_of_pid), [`depz_camera_model_of_sku`](#depz_camera_model_of_sku), [`depz_camera_model_former_sku`](#depz_camera_model_former_sku)
+- **Calibration**: [`depz_calibration`](#depz_calibration), [`depz_camera_calibration`](#depz_camera_calibration), [`depz_calibration_info_t`](#depz_calibration_info_t), [`depz_calibration_info`](#depz_calibration_info), [`depz_calibration_to_json`](#depz_calibration_to_json), [`depz_calibration_release`](#depz_calibration_release), [`depz_calibration_from_json`](#depz_calibration_from_json), [`depz_calibration_rescaled`](#depz_calibration_rescaled)
+- **Frames: pulled, reference counted**: [`depz_frame`](#depz_frame), [`depz_pixel_format`](#depz_pixel_format), [`depz_image_kind`](#depz_image_kind), [`depz_image_t`](#depz_image_t), [`depz_eye`](#depz_eye), [`depz_frame_info_t`](#depz_frame_info_t), [`depz_frame_info`](#depz_frame_info), [`depz_clock_domain`](#depz_clock_domain), [`depz_time_source`](#depz_time_source), [`depz_frame_timing_t`](#depz_frame_timing_t), [`depz_frame_timing`](#depz_frame_timing), [`depz_frame_image`](#depz_frame_image), [`depz_frame_payload`](#depz_frame_payload), [`depz_frame_retain`](#depz_frame_retain), [`depz_frame_release`](#depz_frame_release)
+- **Sources**: [`depz_source`](#depz_source), [`depz_source_create_camera`](#depz_source_create_camera), [`depz_source_set_base_calibration`](#depz_source_set_base_calibration), [`depz_replay_mode`](#depz_replay_mode), [`depz_replay_options_t`](#depz_replay_options_t), [`depz_replay_options_init`](#depz_replay_options_init), [`depz_source_create_recording`](#depz_source_create_recording), [`depz_source_open`](#depz_source_open), [`depz_source_grab`](#depz_source_grab), [`depz_source_close`](#depz_source_close), [`depz_source_release`](#depz_source_release), [`depz_source_info_t`](#depz_source_info_t), [`depz_source_info`](#depz_source_info), [`depz_source_anchors_t`](#depz_source_anchors_t), [`depz_source_stats_t`](#depz_source_stats_t), [`depz_source_stats`](#depz_source_stats), [`depz_source_pump_stats`](#depz_source_pump_stats), [`depz_source_anchors`](#depz_source_anchors), [`depz_source_fanout_fn`](#depz_source_fanout_fn), [`depz_source_add_fanout`](#depz_source_add_fanout), [`depz_source_remove_fanout`](#depz_source_remove_fanout), [`depz_source_decode_bgr`](#depz_source_decode_bgr), [`depz_source_decode_gray`](#depz_source_decode_gray)
+- **Pipeline**: [`DEPZ_STREAM_*`](#depz_stream_), [`depz_drop_policy`](#depz_drop_policy), [`depz_roi_t`](#depz_roi_t), [`DEPZ_PROFILE_*`](#depz_profile_), [`depz_recal_config_t`](#depz_recal_config_t), [`depz_recal_config_init`](#depz_recal_config_init), [`depz_pipeline_config_t`](#depz_pipeline_config_t), [`depz_pipeline_config_init`](#depz_pipeline_config_init), [`depz_pipeline`](#depz_pipeline), [`depz_stage`](#depz_stage), [`depz_pipeline_create`](#depz_pipeline_create), [`depz_pipeline_start`](#depz_pipeline_start), [`depz_pipeline_get`](#depz_pipeline_get), [`depz_pipeline_request_photo`](#depz_pipeline_request_photo), [`depz_pipeline_wait_photo`](#depz_pipeline_wait_photo), [`depz_pipeline_stop`](#depz_pipeline_stop), [`depz_pipeline_release`](#depz_pipeline_release), [`depz_pipeline_reset_camera_source`](#depz_pipeline_reset_camera_source), [`depz_pipeline_last_error`](#depz_pipeline_last_error), [`depz_pipeline_info_t`](#depz_pipeline_info_t), [`depz_pipeline_info`](#depz_pipeline_info), [`depz_pipeline_source_info`](#depz_pipeline_source_info), [`depz_pipeline_metrics_t`](#depz_pipeline_metrics_t), [`depz_pipeline_metrics`](#depz_pipeline_metrics), [`depz_pipeline_set_streams`](#depz_pipeline_set_streams), [`depz_pipeline_calibration`](#depz_pipeline_calibration), [`depz_pipeline_set_calibration`](#depz_pipeline_set_calibration), [`depz_pipeline_apply_correction`](#depz_pipeline_apply_correction)
+- **Recordings**: [`depz_recording_options_t`](#depz_recording_options_t), [`depz_recording_options_init`](#depz_recording_options_init), [`depz_recording_result_t`](#depz_recording_result_t), [`depz_recording_status_t`](#depz_recording_status_t), [`depz_recording_start`](#depz_recording_start), [`depz_recording_stop`](#depz_recording_stop), [`depz_recording_pause`](#depz_recording_pause), [`depz_recording_resume`](#depz_recording_resume), [`depz_recording_status`](#depz_recording_status), [`depz_recording_capture_still`](#depz_recording_capture_still), [`depz_source_recording_tracks_json`](#depz_source_recording_tracks_json), [`depz_source_embedded_camera_json`](#depz_source_embedded_camera_json)
+- **Replay**: [`depz_replay_info_t`](#depz_replay_info_t), [`depz_source_replay_info`](#depz_source_replay_info), [`depz_source_recorded_camera_controls_json`](#depz_source_recorded_camera_controls_json), [`depz_source_recorded_pipeline_json`](#depz_source_recorded_pipeline_json), [`depz_source_base_calibration`](#depz_source_base_calibration), [`depz_source_active_calibration`](#depz_source_active_calibration), [`depz_source_replay_pause`](#depz_source_replay_pause), [`depz_source_replay_resume`](#depz_source_replay_resume), [`depz_source_replay_seek_us`](#depz_source_replay_seek_us), [`depz_source_replay_seek_frame`](#depz_source_replay_seek_frame), [`depz_source_replay_step`](#depz_source_replay_step), [`depz_source_replay_set_loop`](#depz_source_replay_set_loop), [`depz_replay_pause`](#depz_replay_pause), [`depz_replay_resume`](#depz_replay_resume), [`depz_replay_seek_us`](#depz_replay_seek_us), [`depz_replay_seek_frame`](#depz_replay_seek_frame), [`depz_replay_step`](#depz_replay_step), [`depz_replay_status_t`](#depz_replay_status_t), [`depz_replay_status`](#depz_replay_status)
+- **Controls**: [`depz_scope`](#depz_scope), [`depz_control_type`](#depz_control_type), [`depz_control_t`](#depz_control_t), [`depz_enum_member_t`](#depz_enum_member_t), [`depz_camera_family_controls_count`](#depz_camera_family_controls_count), [`depz_camera_family_control_at`](#depz_camera_family_control_at), [`depz_camera_family_control_enum_member`](#depz_camera_family_control_enum_member), [`depz_controls_count`](#depz_controls_count), [`depz_controls_at`](#depz_controls_at), [`depz_control_get`](#depz_control_get), [`depz_control_enum_member`](#depz_control_enum_member), [`depz_control_set_number`](#depz_control_set_number), [`depz_control_set_text`](#depz_control_set_text), [`depz_controls_set_many_json`](#depz_controls_set_many_json), [`depz_controls_reset`](#depz_controls_reset), [`depz_source_controls_count`](#depz_source_controls_count), [`depz_source_controls_at`](#depz_source_controls_at), [`depz_source_control_get`](#depz_source_control_get), [`depz_source_control_set_number`](#depz_source_control_set_number), [`depz_source_set_initial_controls_json`](#depz_source_set_initial_controls_json), [`depz_source_set_exposure_poll_ns`](#depz_source_set_exposure_poll_ns)
+- **Calibration: controls and the canvas**: [`depz_calibration_control_count`](#depz_calibration_control_count), [`depz_calibration_control_at`](#depz_calibration_control_at), [`depz_calibration_control_enum_member`](#depz_calibration_control_enum_member), [`depz_calibration_with_control_number`](#depz_calibration_with_control_number), [`depz_calibration_with_control_text`](#depz_calibration_with_control_text), [`depz_canvas_options_t`](#depz_canvas_options_t), [`depz_canvas_options_init`](#depz_canvas_options_init), [`depz_calibration_with_canvas`](#depz_calibration_with_canvas), [`depz_canvas_layout_t`](#depz_canvas_layout_t), [`depz_calibration_canvas_layout`](#depz_calibration_canvas_layout), [`depz_calibration_canvas_projection`](#depz_calibration_canvas_projection), [`depz_calibration_canvas_map`](#depz_calibration_canvas_map), [`depz_calibration_rectify`](#depz_calibration_rectify), [`depz_calibration_disparity_to_depth`](#depz_calibration_disparity_to_depth), [`depz_calibration_depth_to_point_cloud`](#depz_calibration_depth_to_point_cloud)
+- **Recalibration**: [`depz_recal_state`](#depz_recal_state), [`depz_recal_grade`](#depz_recal_grade), [`depz_recal_status_t`](#depz_recal_status_t), [`depz_recal_status`](#depz_recal_status), [`depz_recal_unverified_reason`](#depz_recal_unverified_reason), [`depz_recal_configure`](#depz_recal_configure), [`depz_recal_trigger`](#depz_recal_trigger), [`depz_recal_reset`](#depz_recal_reset), [`depz_recal_set_reference_distance`](#depz_recal_set_reference_distance), [`depz_recal_event_kind`](#depz_recal_event_kind), [`depz_recal_event_t`](#depz_recal_event_t), [`depz_recal_history`](#depz_recal_history), [`depz_recal_history_get`](#depz_recal_history_get), [`depz_recal_history_count`](#depz_recal_history_count), [`depz_recal_history_at`](#depz_recal_history_at), [`depz_recal_history_release`](#depz_recal_history_release), [`depz_recal_sample_t`](#depz_recal_sample_t), [`depz_recal_samples`](#depz_recal_samples), [`depz_recal_samples_get`](#depz_recal_samples_get), [`depz_recal_samples_count`](#depz_recal_samples_count), [`depz_recal_samples_at`](#depz_recal_samples_at), [`depz_recal_samples_release`](#depz_recal_samples_release)
+- **Extensions**: [`depz_error_set`](#depz_error_set), [`depz_frame_put_image`](#depz_frame_put_image), [`depz_source_vtable_t`](#depz_source_vtable_t), [`depz_source_create_custom`](#depz_source_create_custom), [`depz_decode_options_t`](#depz_decode_options_t), [`depz_decode_options_init`](#depz_decode_options_init), [`depz_decode_bgr`](#depz_decode_bgr), [`depz_stage_geometry_t`](#depz_stage_geometry_t), [`DEPZ_CANVAS_EYE_*`](#depz_canvas_eye_), [`depz_canvas_request_t`](#depz_canvas_request_t), [`depz_stage_vtable_t`](#depz_stage_vtable_t), [`depz_stage_create`](#depz_stage_create), [`depz_stage_release`](#depz_stage_release), [`depz_stage_info`](#depz_stage_info)
+- **Settings (`depz/inference.h`)**: [`depz_inference_config_t`](#depz_inference_config_t), [`depz_inference_config_init`](#depz_inference_config_init), [`depz_inference_config_from_env`](#depz_inference_config_from_env), [`depz_inference_configure`](#depz_inference_configure)
+- **Models and engines (`depz/inference.h`)**: [`depz_default_for`](#depz_default_for), [`depz_model_info_t`](#depz_model_info_t), [`depz_model_count`](#depz_model_count), [`depz_model_at`](#depz_model_at), [`depz_model_variant_t`](#depz_model_variant_t), [`depz_model_variant_at`](#depz_model_variant_at), [`depz_engine_class_t`](#depz_engine_class_t), [`depz_engine_class_code`](#depz_engine_class_code), [`depz_engine_info_t`](#depz_engine_info_t), [`depz_engine_list`](#depz_engine_list), [`depz_describe_engines`](#depz_describe_engines), [`depz_engine_list_count`](#depz_engine_list_count), [`depz_engine_list_at`](#depz_engine_list_at), [`depz_engine_list_release`](#depz_engine_list_release)
+- **Engine packs: where the SDK's engines find their runtimes (`depz/inference.h`)**: [`depz_engine_add_search_path`](#depz_engine_add_search_path), [`depz_engine_probe`](#depz_engine_probe), [`depz_engines_options_t`](#depz_engines_options_t), [`depz_engines_options_init`](#depz_engines_options_init), [`depz_engines_list`](#depz_engines_list), [`depz_engines_install`](#depz_engines_install), [`depz_engines_install_from`](#depz_engines_install_from), [`depz_engines_pack`](#depz_engines_pack), [`depz_engines_verify`](#depz_engines_verify), [`depz_engines_prune`](#depz_engines_prune), [`DEPZ_MAX_REGION_SIZES`](#depz_max_region_sizes), [`depz_input_size_kind`](#depz_input_size_kind), [`depz_model_support_t`](#depz_model_support_t), [`depz_model_support`](#depz_model_support), [`depz_model_default_t`](#depz_model_default_t), [`depz_model_default`](#depz_model_default), [`DEPZ_MAX_INPUT_SIZES`](#depz_max_input_sizes), [`depz_input_sizes_t`](#depz_input_sizes_t), [`depz_model_input_sizes`](#depz_model_input_sizes), [`depz_engine_parse_slug`](#depz_engine_parse_slug), [`depz_model_is_cached`](#depz_model_is_cached), [`depz_model_download`](#depz_model_download), [`depz_model_files`](#depz_model_files), [`depz_engine_cache_status_t`](#depz_engine_cache_status_t), [`depz_engine_cache_status`](#depz_engine_cache_status), [`depz_engine_caches_clear`](#depz_engine_caches_clear), [`depz_inference`](#depz_inference), [`depz_inference_create`](#depz_inference_create), [`DEPZ_CPUS_*`](#depz_cpus_), [`depz_engine_option_t`](#depz_engine_option_t), [`depz_engine_options_t`](#depz_engine_options_t), [`depz_inference_create_with_options`](#depz_inference_create_with_options), [`depz_inference_release`](#depz_inference_release), [`depz_inference_retain`](#depz_inference_retain), [`depz_inference_info_t`](#depz_inference_info_t), [`depz_inference_info`](#depz_inference_info), [`depz_inference_infer`](#depz_inference_infer), [`depz_inference_warmup`](#depz_inference_warmup), [`depz_inference_set_intrinsics`](#depz_inference_set_intrinsics), [`depz_inference_control_set_number`](#depz_inference_control_set_number), [`depz_inference_control_set_text`](#depz_inference_control_set_text), [`depz_running_engine_info_t`](#depz_running_engine_info_t), [`depz_inference_engine_info`](#depz_inference_engine_info)
+- **Extensions: an own engine (`depz/inference.h`)**: [`depz_tensor_type`](#depz_tensor_type), [`depz_tensor_t`](#depz_tensor_t), [`depz_output_alloc_fn`](#depz_output_alloc_fn), [`depz_engine_vtable_t`](#depz_engine_vtable_t), [`depz_engine_register`](#depz_engine_register), [`depz_engine_unregister`](#depz_engine_unregister), [`depz_engine_session`](#depz_engine_session), [`depz_engine_open`](#depz_engine_open), [`depz_engine_session_input_count`](#depz_engine_session_input_count), [`depz_engine_session_input`](#depz_engine_session_input), [`depz_engine_session_run`](#depz_engine_session_run), [`depz_engine_session_release`](#depz_engine_session_release), [`depz_engine_open_with_options`](#depz_engine_open_with_options), [`depz_engine_session_running_info`](#depz_engine_session_running_info), [`depz_engine_session_parallel_runs`](#depz_engine_session_parallel_runs), [`depz_engine_session_bind`](#depz_engine_session_bind), [`depz_engine_session_run_bound`](#depz_engine_session_run_bound), [`depz_engine_session_output_count`](#depz_engine_session_output_count), [`depz_engine_session_output`](#depz_engine_session_output), [`depz_engine_outputs`](#depz_engine_outputs), [`depz_engine_session_run_outputs`](#depz_engine_session_run_outputs), [`depz_engine_outputs_count`](#depz_engine_outputs_count), [`depz_engine_outputs_at`](#depz_engine_outputs_at), [`depz_engine_outputs_release`](#depz_engine_outputs_release)
+- **Extensions: an own model (`depz/inference.h`)**: [`depz_model_vtable_t`](#depz_model_vtable_t), [`depz_inference_create_custom`](#depz_inference_create_custom)
+- **The depth stage (`depz/depth.h`)**: [`depz_depth_stage_create`](#depz_depth_stage_create), [`depz_pipeline_set_roi`](#depz_pipeline_set_roi), [`depz_pipeline_clear_roi`](#depz_pipeline_clear_roi)
+- **The region plan (`depz/depth.h`)**: [`depz_region_status`](#depz_region_status), [`depz_region_status_code`](#depz_region_status_code), [`depz_region_query_t`](#depz_region_query_t), [`depz_region_query_init`](#depz_region_query_init), [`depz_region_plan_t`](#depz_region_plan_t), [`depz_plan_region`](#depz_plan_region), [`depz_pipeline_disparity_to_depth`](#depz_pipeline_disparity_to_depth)
+- **The standard filters (`depz/depth.h`)**: [`depz_filter`](#depz_filter), [`depz_filter_domain`](#depz_filter_domain), [`depz_filter_create`](#depz_filter_create), [`depz_filter_release`](#depz_filter_release), [`depz_filter_slugs`](#depz_filter_slugs), [`depz_filter_info`](#depz_filter_info), [`depz_filter_domain_of`](#depz_filter_domain_of), [`depz_filter_context_t`](#depz_filter_context_t), [`depz_filter_set_context`](#depz_filter_set_context), [`depz_filter_apply`](#depz_filter_apply), [`depz_filter_reset`](#depz_filter_reset), [`depz_filter_controls_count`](#depz_filter_controls_count), [`depz_filter_controls_at`](#depz_filter_controls_at), [`depz_filter_control_get`](#depz_filter_control_get), [`depz_filter_control_set_number`](#depz_filter_control_set_number), [`depz_pipeline_filter_reset`](#depz_pipeline_filter_reset)
+
+## Conventions
+
+DEPZ Camera SDK - C API, the base module (libdepz).
+
+This header is a contract: declarations only. The native SDK
+(depz-camera-sdk-native, include/depz/depz.h: a copy written by
+scripts/export_contracts.py) implements it; the reference SDK (Python,
+depz_camera_sdk) defines the behaviour. contracts/sdk/c_api.md states the
+rules this header follows: naming, ABI and versions, ownership, threads,
+errors, configuration, defaults, extensions.
+
+The C API has three headers, one per library (c_api.md section 1):
+
+```text
+  depz/depz.h       libdepz            errors, context, cameras, calibration,
+                                       frames, sources, the pipeline and its
+                                       stages, controls, recalibration
+  depz/inference.h  libdepz_inference  models, engines, inference
+  depz/depth.h      libdepz_depth      the depth stage, region, depth
+```
+
+depz/depz.hpp is the header-only C++ wrapper over all three.
+
+ABI rules, in short:
+ - Every object is an opaque handle. A handle keeps what it was made from
+   alive (reference counts), so handles may be released in any order.
+ - Every public struct starts with uint32_t struct_size. The caller sets it
+   (sizeof of its own struct). The library reads and writes only the fields
+   that struct_size covers. New fields are only ever appended.
+ - Input structs are filled by their depz\_\*\_init function first (it sets
+   struct_size and the defaults). The \*\_init functions are static inline:
+   they run with the program's sizeof, and no function of the library ever
+   writes the library's sizeof into a program's struct. A field beyond the
+   caller's struct_size takes its default. A struct_size too small to read,
+   or an api_version above the library's: DEPZ_E_UNSUPPORTED_VERSION.
+ - Enums are int32_t. Their values are append-only and never change.
+ - Every function that can fail returns depz_status. Release functions
+   return nothing and accept NULL.
+ - Strings are UTF-8 and NUL-terminated. Strings inside structs are fixed
+   arrays (nothing to free); a value longer than the array is truncated at
+   a character boundary.
+ - A double that is "not known" is NaN.
+ - No C++ exception crosses this interface.
+
+Not in this API (see c_api.md, "Scope"): board calibration, firmware
+update, calibration writers, recording migration and .cameramodel
+converters (the Python-only package depz-camera-tools).
+
+Export of the functions: DEPZ_API (libdepz), DEPZ_INFERENCE_API
+(libdepz_inference), DEPZ_DEPTH_API (libdepz_depth). A program defines none
+of these. The build of a library defines DEPZ_BUILDING_DEPZ,
+DEPZ_BUILDING_INFERENCE or DEPZ_BUILDING_DEPTH; DEPZ_STATIC: linked
+statically (Windows: no import).
+
+### DEPZ_API_VERSION
+
+```c
+#define DEPZ_API_VERSION 1
+```
+
+Bumped only on an incompatible change of this interface (c_api.md).
+
+## Status codes
+
+### depz_status
+
+```c
+typedef int32_t depz_status;
+```
+
+### depz_status_code
+
+```c
+enum depz_status_code {
+  DEPZ_OK = 0,
+  /* BEGIN errors.json */
+  DEPZ_E_ABORTED = 1,
+  DEPZ_E_DOWNLOAD_FAILED = 2,
+  DEPZ_E_LEGACY_CAMERA = 3,
+  DEPZ_E_INVALID_SERIAL = 4,
+  DEPZ_E_UNRECOGNISED_CAMERA = 5,
+  DEPZ_E_CAMERA_NOT_FOUND = 6,
+  DEPZ_E_CAMERA_BUSY = 7,
+  DEPZ_E_CAMERA_PERMISSION_DENIED = 8,
+  DEPZ_E_NO_CALIBRATION = 9,
+  DEPZ_E_UNSUPPORTED_SCHEME = 10,
+  DEPZ_E_UNKNOWN_CAMERA_FAMILY = 11,
+  DEPZ_E_USB_BANDWIDTH = 12,
+  DEPZ_E_NO_FRAMES = 13,
+  DEPZ_E_CAPTURE_STOPPED = 14,
+  DEPZ_E_RECORDING_NEEDS_MIGRATION = 15,
+  DEPZ_E_RECALIBRATION_DEFERRED = 16,
+  DEPZ_E_MODEL_NEEDS_STEREO = 17,
+  DEPZ_E_RECORDING_UNSUPPORTED = 18,
+  DEPZ_E_MODEL_NOT_OFFERED = 19,
+  DEPZ_E_MODE_NOT_OFFERED = 20,
+  DEPZ_E_CALIBRATION_MALFORMED = 21,
+  DEPZ_E_CALIBRATION_WEB = 22,
+  DEPZ_E_FLASH_DEVICE = 23,
+  DEPZ_E_FIRMWARE_IMAGE = 24,
+  DEPZ_E_FLASH_ABORTED = 25,
+  DEPZ_E_UNAVAILABLE = 26,
+  DEPZ_E_UNSUPPORTED_PLATFORM = 27,
+  DEPZ_E_INVALID_ARGUMENT = 28,
+  DEPZ_E_NOT_FOUND = 29,
+  DEPZ_E_IO_ERROR = 30,
+  DEPZ_E_TIMEOUT = 31,
+  DEPZ_E_INTERNAL = 32,
+  DEPZ_E_INVALID_STATE = 33,
+  DEPZ_E_BUSY = 34,
+  DEPZ_E_NOT_IMPLEMENTED = 35,
+  DEPZ_E_UNSUPPORTED_VERSION = 36,
+  DEPZ_E_END_OF_STREAM = 37,
+  DEPZ_E_ENGINE_BUILD_FAILED = 38,
+  DEPZ_E_INVALID_DATA = 39,
+  DEPZ_E_CALIBRATION_FAILED = 40
+  /* END errors.json */
+};
+```
+
+0 = DEPZ_OK, then the codes of contracts/errors.json in file order: value =
+position in the file + 1. The values are frozen: errors.json only ever
+appends. GENERATED by scripts/export_contracts.py from errors.json (the block
+between the markers); a cancelled call is DEPZ_E_ABORTED.
+
+### depz_status_name
+
+```c
+DEPZ_API const char *depz_status_name(depz_status s);
+```
+
+The code's name as in errors.json ("camera_not_found"; "ok" for DEPZ_OK);
+a static string. An unknown value gives "unknown".
+
+### depz_version
+
+```c
+DEPZ_API const char *depz_version(void);
+```
+
+The library's release version as PEP 440 writes it ("0.3.0", "0.3.0rc1";
+c_api.md section 3, the version pattern); a static string.
+
+### depz_error_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  depz_status code;          /* DEPZ_OK when this thread had no failure yet */
+  char message[256];
+} depz_error_t;
+```
+
+The last failure of a call on THIS thread. message: a short English line
+for logs, never for people (a program words its own text by code).
+
+### depz_last_error
+
+```c
+DEPZ_API depz_status depz_last_error(depz_error_t *out);
+```
+
+See [`depz_error_t`](#depz_error_t).
+
+### depz_last_error_details
+
+```c
+DEPZ_API depz_status depz_last_error_details(char *buf, size_t cap, size_t *needed);
+```
+
+The details of that failure as a JSON object ("{}" when none). Copies at
+most cap bytes with the NUL; \*needed = the full size with the NUL. A buffer
+that is too small gives DEPZ_E_INVALID_ARGUMENT (and \*needed).
+
+## Callbacks
+
+### depz_progress_fn
+
+```c
+typedef int32_t (*depz_progress_fn)(void *user, const char *stage, int64_t done, int64_t total);
+```
+
+Progress of a blocking call. Called on the CALLER's thread, inside the
+call. stage: a short code ("download", "build", "warmup"). done / total:
+units of the stage (bytes for a download); total < 0 when unknown.
+Return 0 to go on; any other value cancels the call (status
+DEPZ_E_ABORTED).
+
+### depz_log_level
+
+```c
+typedef int32_t depz_log_level;
+enum { DEPZ_LOG_DEBUG = 10, DEPZ_LOG_INFO = 20, DEPZ_LOG_WARNING = 30, DEPZ_LOG_ERROR = 40 };
+```
+
+Log levels: the values of Python's logging.
+
+### depz_log_fn
+
+```c
+typedef void (*depz_log_fn)(void *user, depz_log_level level, const char *logger, const char *msg);
+```
+
+The log handler: the ONLY callback that may come from any thread, also
+from the SDK's own threads. It must be thread-safe and must not call back
+into the SDK. It gets the records at or above the context's log_level (a
+NULL handler: the library is silent; it never writes to stderr or a file).
+logger: the reference's module path ("depz_camera_sdk.sources.camera_source",
+"depz_camera_sdk_inference.engines.onnx", ...: contracts/sdk/c_api.md
+section 7), so a host files them as it files the reference's; msg: one
+English line for logs, never for people. Both strings are valid only
+during the call.
+
+## Context and configuration
+
+### depz_switch
+
+```c
+typedef int32_t depz_switch;
+enum { DEPZ_SWITCH_DEFAULT = 0, DEPZ_SWITCH_ON = 1, DEPZ_SWITCH_OFF = 2 };
+```
+
+A switch: zero is never "off" by accident.
+
+### depz_recal_mode
+
+```c
+typedef int32_t depz_recal_mode;
+enum {
+  DEPZ_RECAL_AUTO = 0,        /* continuous for a live camera, off for a recording */
+  DEPZ_RECAL_OFF = 1,
+  DEPZ_RECAL_MANUAL = 2,      /* measure; correct only on depz_recal_trigger */
+  DEPZ_RECAL_CONTINUOUS = 3   /* measure and correct */
+};
+```
+
+Recalibration modes.
+
+### DEPZ_TERM_*
+
+```c
+enum {
+  DEPZ_TERM_PITCH = 1, DEPZ_TERM_ROLL = 2, DEPZ_TERM_YAW = 4, DEPZ_TERM_TY = 8
+};
+```
+
+The terms of a correction (bits).
+
+### depz_config_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  uint32_t api_version;          /* = DEPZ_API_VERSION the caller was built with */
+  const char *cache_dir;         /* models and engine caches; NULL: the platform default */
+  const char *calibration_web;   /* server of the calibration web API; NULL: https://depz.ai;
+                                    "": never ask the web (DEPZ_CALIBRATION_API) */
+  depz_switch correction_store;  /* read and write the correction in the camera; default on
+                                    (DEPZ_CORRECTION_STORE) */
+  depz_recal_mode recalibration; /* what DEPZ_RECAL_AUTO of a pipeline means; default
+                                    DEPZ_RECAL_AUTO (DEPZ_RECALIBRATION) */
+  uint32_t recalibration_held_terms; /* DEPZ_TERM_* bits auto-recalibration may not change
+                                        by default; 0: none held (DEPZ_RECALIBRATION_TERMS) */
+  depz_log_level log_level;      /* the least level handed to log; default DEPZ_LOG_WARNING */
+  depz_log_fn log;               /* NULL: no log handler (silent) */
+  void *log_user;
+} depz_config_t;
+```
+
+Everything the base would otherwise take from the environment. The library
+reads no DEPZ\_\* variable by itself: depz_config_from_env does, when asked.
+The engines' settings are depz_inference_config_t (depz/inference.h).
+
+### depz_config_init
+
+```c
+static inline void depz_config_init(depz_config_t *cfg) {
+  memset(cfg, 0, sizeof *cfg);
+  cfg->struct_size = (uint32_t)sizeof *cfg;
+  cfg->api_version = DEPZ_API_VERSION;
+  cfg->correction_store = DEPZ_SWITCH_DEFAULT;
+  cfg->recalibration = DEPZ_RECAL_AUTO;
+  cfg->log_level = DEPZ_LOG_WARNING;
+}
+```
+
+Sets struct_size, api_version and every default. Inline, as every \*\_init:
+compiled into the program with the program's sizeof (c_api.md section 3).
+
+### depz_config_from_env
+
+```c
+DEPZ_API depz_status depz_config_from_env(depz_config_t *inout);
+```
+
+Overwrites the fields of \*inout whose DEPZ\_\* variable is set (contracts/
+settings.json). Strings it sets point into the process environment or into
+static storage of the library: valid until the context is created.
+
+### depz_context
+
+```c
+typedef struct depz_context depz_context;
+```
+
+### depz_context_create
+
+```c
+DEPZ_API depz_status depz_context_create(const depz_config_t *cfg, depz_context **out);
+```
+
+cfg->api_version above the library's DEPZ_API_VERSION:
+DEPZ_E_UNSUPPORTED_VERSION. The context copies cfg. cfg NULL: the defaults of
+depz_config_init. A NULL config ignores the environment; use depz_config_from_env
+to honour DEPZ\_\*.
+
+### depz_context_release
+
+```c
+DEPZ_API void depz_context_release(depz_context *ctx);
+```
+
+See [`depz_context_create`](#depz_context_create).
+
+### depz_context_cache_dir
+
+```c
+DEPZ_API depz_status depz_context_cache_dir(const depz_context *ctx, char *buf, size_t cap, size_t *needed);
+```
+
+The context's cache root (models: &lt;root>/models; the engines' caches), resolved
+when the context was made as the reference's get_cache_dir: cache_dir made
+absolute (~ expanded, against the working directory then), else the
+platform's per-user cache folder: $XDG_CACHE_HOME/depz (absolute only), else
+.cache/depz in the home folder; Library/Caches/depz in it (macOS);
+%LOCALAPPDATA%\depz\Cache, else AppData\Local\depz\Cache in it (Windows). Text rule (buf, cap, needed). Nothing is
+created. Python: depz_camera_sdk.cache_dir.get_cache_dir.
+
+### depz_host_clock_ns
+
+```c
+DEPZ_API int64_t depz_host_clock_ns(void);
+```
+
+The host clock FrameTiming is on (ns). Python: host_clock_ns().
+
+### depz_recal_profile
+
+```c
+typedef int32_t depz_recal_profile;
+```
+
+The single-board computer this is (contracts/boards.json: the first entry
+whose match hits - a file that exists, a text in /proc/device-tree/model or
+in /proc/device-tree/compatible) and the recalibration profile it runs by
+default (the entry's recalibration_profile; normal without one). Read when
+asked; never fails but for a bad out. Python: system_info().board,
+.recalibration_profile; RecalibrationConfig.profile's default.
+
+### depz_board_info_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char board[24];                /* the entry's id ("rpi4", "rk3588", "jetson"); "" for none */
+  depz_recal_profile recalibration_profile;  /* DEPZ_PROFILE_NORMAL or _LIGHT */
+} depz_board_info_t;
+```
+
+See [`depz_recal_profile`](#depz_recal_profile).
+
+### depz_board_info
+
+```c
+DEPZ_API depz_status depz_board_info(depz_board_info_t *out);
+```
+
+See [`depz_recal_profile`](#depz_recal_profile).
+
+## Cameras: identity is the serial
+
+### depz_camera_state
+
+```c
+typedef int32_t depz_camera_state;
+enum {
+  DEPZ_CAMERA_USABLE = 0,        /* the SDK opens it */
+  DEPZ_CAMERA_NEEDS_UPDATE = 1,  /* old firmware (legacy_camera): usable after an update */
+  DEPZ_CAMERA_UNUSABLE = 2       /* no update helps; code says why */
+};
+```
+
+A camera's serial and name fields (here, in depz_attached_camera_t,
+depz_camera_info_t and depz_source_info_t) hold the longest value the
+contract allows, with the NUL: a name is a USB string, at most 126 UTF-16
+units (a name with a packed calibration word uses non-ASCII letters: up to 3
+UTF-8 bytes each), so name[384]; a serial is a serial word of at most 32
+characters, or a name's word "&lt;serial>-&lt;F>-&lt;N>-&lt;V>-&lt;crc>", so serial[64]. A
+value that does not fit is never cut: the call that would write it fails
+with DEPZ_E_INVALID_DATA (details: the field, its size and the value's).
+
+### depz_camera_status_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char serial[64];               /* "" for a unit that shows none */
+  char name[384];                /* "DEPZ Varius"; "" when it names none */
+  depz_camera_state state;
+  depz_status code;              /* DEPZ_OK for a usable camera, else why not */
+} depz_camera_status_t;
+```
+
+One attached camera and what it can be used for. Python: CameraStatus.
+
+### depz_camera
+
+```c
+typedef struct depz_camera depz_camera;
+```
+
+A resolved camera: identity, capture modes, calibration. A value: holds no
+device open. Python: CameraInfo (formerly DepzCameraInfo).
+
+### depz_camera_list
+
+```c
+typedef struct depz_camera_list depz_camera_list;
+```
+
+What depz_scan_cameras found: a snapshot.
+
+### depz_scan_options_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t web;  /* 1 (default): the web when the configuration allows
+                   (calibration_web); 0: no network at all for this call, the
+                   calibration from the camera alone */
+} depz_scan_options_t;
+```
+
+How depz_scan_cameras_with_options / depz_find_camera_with_options read
+each camera. Python: scan_cameras(web=...), find_camera(serial, web=...).
+
+### depz_scan_options_init
+
+```c
+static inline void depz_scan_options_init(depz_scan_options_t *o) {
+  memset(o, 0, sizeof *o);
+  o->struct_size = (uint32_t)sizeof *o;
+  o->web = 1;
+}
+```
+
+### depz_scan_cameras
+
+```c
+DEPZ_API depz_status depz_scan_cameras(depz_context *ctx, depz_camera_list **out);
+```
+
+Every attached DEPZ camera, in the order the system lists them. Reads each
+camera (name, flash; the web when the configuration allows). \_with_options:
+the same with depz_scan_options_t (NULL: the defaults, as depz_scan_cameras).
+
+### depz_scan_cameras_with_options
+
+```c
+DEPZ_API depz_status depz_scan_cameras_with_options(depz_context *ctx, const depz_scan_options_t *options,
+                                                    depz_camera_list **out);
+```
+
+See [`depz_scan_cameras`](#depz_scan_cameras).
+
+### depz_camera_list_count
+
+```c
+DEPZ_API depz_status depz_camera_list_count(const depz_camera_list *l, size_t *n);
+```
+
+See [`depz_scan_cameras`](#depz_scan_cameras).
+
+### depz_camera_list_status
+
+```c
+DEPZ_API depz_status depz_camera_list_status(const depz_camera_list *l, size_t i,
+                                             depz_camera_status_t *out);
+```
+
+See [`depz_scan_cameras`](#depz_scan_cameras).
+
+### depz_camera_list_camera
+
+```c
+DEPZ_API depz_status depz_camera_list_camera(const depz_camera_list *l, size_t i, depz_camera **out);
+```
+
+The resolved camera of entry i; the code of the entry when it is not usable.
+
+### depz_camera_list_release
+
+```c
+DEPZ_API void depz_camera_list_release(depz_camera_list *l);
+```
+
+See [`depz_camera_list_camera`](#depz_camera_list_camera).
+
+### depz_attached_camera_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char name[384];                /* as its USB descriptor gives it ("DEPZ Minima"); "" none */
+  char serial[64];               /* as its USB descriptor gives it; "" none */
+  char device[384];              /* the system's name of its capture device, for people
+                                    (Linux /dev/videoN; Windows the DirectShow name;
+                                    macOS the AVFoundation index) */
+  char os_id[416];               /* the system's id of it (Linux /dev/videoN; Windows
+                                    "<index>\x1f<n-th of the name>\x1f<name>"; macOS
+                                    "<index>:none") */
+  int32_t accessible;            /* Linux: this user may open it (1) or not (0);
+                                    -1 where the system does not tell without opening */
+} depz_attached_camera_t;
+```
+
+The attached DEPZ cameras as the system lists them, found WITHOUT opening or
+reading any (no flash, no web): enumeration and USB descriptors alone. Whether
+the SDK can use one is depz_scan_cameras's answer. Python:
+system_info(list_cameras=True).cameras (AttachedCamera). A system the library
+cannot list yet gives an empty list.
+
+### depz_attached_list
+
+```c
+typedef struct depz_attached_list depz_attached_list;
+```
+
+See [`depz_attached_camera_t`](#depz_attached_camera_t).
+
+### depz_list_cameras
+
+```c
+DEPZ_API depz_status depz_list_cameras(depz_context *ctx, depz_attached_list **out);
+```
+
+See [`depz_attached_camera_t`](#depz_attached_camera_t).
+
+### depz_attached_list_count
+
+```c
+DEPZ_API depz_status depz_attached_list_count(const depz_attached_list *l, size_t *n);
+```
+
+See [`depz_attached_camera_t`](#depz_attached_camera_t).
+
+### depz_attached_list_at
+
+```c
+DEPZ_API depz_status depz_attached_list_at(const depz_attached_list *l, size_t i,
+                                           depz_attached_camera_t *out);
+```
+
+See [`depz_attached_camera_t`](#depz_attached_camera_t).
+
+### depz_attached_list_release
+
+```c
+DEPZ_API void depz_attached_list_release(depz_attached_list *l);
+```
+
+See [`depz_attached_camera_t`](#depz_attached_camera_t).
+
+### depz_find_camera
+
+```c
+DEPZ_API depz_status depz_find_camera(depz_context *ctx, const char *serial, depz_camera **out);
+```
+
+The attached camera with this serial (letter case ignored), freshly
+resolved; NULL: the first usable one. Not found: DEPZ_E_CAMERA_NOT_FOUND
+(never a NULL handle with DEPZ_OK). \_with_options: the same with
+depz_scan_options_t (NULL: the defaults, as depz_find_camera).
+
+### depz_find_camera_with_options
+
+```c
+DEPZ_API depz_status depz_find_camera_with_options(depz_context *ctx, const char *serial,
+                                                   const depz_scan_options_t *options, depz_camera **out);
+```
+
+See [`depz_find_camera`](#depz_find_camera).
+
+### depz_camera_release
+
+```c
+DEPZ_API void depz_camera_release(depz_camera *c);
+```
+
+See [`depz_find_camera`](#depz_find_camera).
+
+### depz_calibration_source
+
+```c
+typedef int32_t depz_calibration_source;
+enum {
+  DEPZ_CALIBRATION_SOURCE_NONE = 0,   /* not known (Python None) */
+  DEPZ_CALIBRATION_SOURCE_NAME = 1,   /* the word in the camera's USB name (schemes 5 and 8) */
+  DEPZ_CALIBRATION_SOURCE_FLASH = 2,  /* the camera's flash record (schemes 51, 81, 30, ...) */
+  DEPZ_CALIBRATION_SOURCE_WEB = 3     /* the web copy, by serial and calibration number */
+};
+```
+
+Where a camera's calibration was read from. Python: CalibrationSource (its value:
+"name", "flash", "web").
+
+### depz_camera_info_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char serial[64];
+  char name[384];
+  char camera_family[16];        /* "varius", "minima", "clarity", "odin", "odin_mini" */
+  int32_t eye_rotation_deg;      /* 0, 90, -90 (a Varius V) */
+  int32_t is_stereo;
+  /* appended: the camera's stored calibration (Python: CameraInfo.firmware,
+   * calibration_number, calibration_scheme, calibration_crc, calibration_source).
+   * Not known (a build without the calibration part; the reference's camera record
+   * that came from a recording): has_* 0, calibration_crc "", calibration_source
+   * DEPZ_CALIBRATION_SOURCE_NONE. */
+  int32_t has_firmware;
+  int32_t firmware;              /* F of the name's "<serial>-<F>-<N>-<V>" */
+  int32_t has_calibration_number;
+  int32_t calibration_number;    /* N: 1 the factory's, then counting up */
+  int32_t has_calibration_scheme;
+  int32_t calibration_scheme;    /* V: 5, 8, 51, 81, ... */
+  char calibration_crc[8];       /* 4 hexadecimal digits in lower case, as read (Python
+                                    keeps the text as the codec gives it); "" none */
+  int32_t calibration_source;    /* depz_calibration_source */
+} depz_camera_info_t;
+```
+
+### depz_camera_info
+
+```c
+DEPZ_API depz_status depz_camera_info(const depz_camera *c, depz_camera_info_t *out);
+```
+
+### depz_mode_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char slug[48];                 /* "640x360@30/MJPG/stereo": a stable key */
+  int32_t width, height;         /* the raw frame (side by side for stereo) */
+  int32_t eye_width, eye_height;
+  double fps;                    /* the rate asked for, not the rate delivered */
+  char fourcc[8];                /* "MJPG", "YUYV" */
+  int32_t stereo;
+  int32_t is_default;
+  /* appended (N8a2): the mode's geometry on the sensor's picture */
+  double scale_x, scale_y;       /* sensor pixels per frame pixel */
+  double crop_x, crop_y;         /* the part shown, in sensor pixels (0, 0: from the corner) */
+  char eye[8];                   /* a single-eye mode of a two-eye camera: "left", "right"; "" otherwise */
+  char kind[24];                 /* "native", "scale"; a removed mode's "anisotropic", "crop", "crop_anisotropic" */
+} depz_mode_t;
+```
+
+One capture mode the SDK offers. Python: CaptureMode (its geometry:
+ModeGeometry; the eye's pixel (x, y) shows the sensor's point
+(crop_x + (x + 0.5) \* scale_x - 0.5, crop_y + (y + 0.5) \* scale_y - 0.5)).
+
+### depz_camera_mode_count
+
+```c
+DEPZ_API depz_status depz_camera_mode_count(const depz_camera *c, size_t *n);
+```
+
+See [`depz_mode_t`](#depz_mode_t).
+
+### depz_camera_mode_at
+
+```c
+DEPZ_API depz_status depz_camera_mode_at(const depz_camera *c, size_t i, depz_mode_t *out);
+```
+
+See [`depz_mode_t`](#depz_mode_t).
+
+### depz_camera_family_modes_count
+
+```c
+DEPZ_API depz_status depz_camera_family_modes_count(const char *camera_family, size_t *n);
+```
+
+A camera family's offered capture modes, without a camera (Python:
+spec_by_camera_family(f).modes). camera_family: "varius", "minima",
+"clarity", "odin", "odin_mini"; another has none (n = 0), as the family
+controls (depz_camera_family_controls_count).
+
+### depz_camera_family_mode_at
+
+```c
+DEPZ_API depz_status depz_camera_family_mode_at(const char *camera_family, size_t i, depz_mode_t *out);
+```
+
+See [`depz_camera_family_modes_count`](#depz_camera_family_modes_count).
+
+### depz_camera_family_mode
+
+```c
+DEPZ_API depz_status depz_camera_family_mode(const char *camera_family, const char *slug, depz_mode_t *out);
+```
+
+A camera family's mode by its slug (Python: CameraSpec.get_mode): DEPZ_OK for
+an offered one; DEPZ_E_MODE_NOT_OFFERED for one the firmware advertises that
+the SDK does not offer (a crop of the sensor's picture, or squeezed
+unevenly: the reference's message and details, \*out filled with it all the
+same); DEPZ_E_NOT_FOUND for a slug the family has no mode of, or a family
+there is none of.
+
+## Camera models: the product catalog
+
+### depz_camera_model_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char id[16];                   /* the catalog's variant id: "v_BC6C" */
+  char sku[128];                 /* the sku of today */
+  int32_t former_sku_count;      /* the skus it had before (depz_camera_model_former_sku) */
+  char serial_prefix[8];         /* a valid serial is this prefix + exactly 8 of A-Z 0-9 */
+  char camera_family[16];        /* "varius", "minima", "clarity", "odin", "odin_mini" */
+  char firmware_image[16];       /* the family's image, or "varius_v" */
+  char usb_pid[8];               /* the model's USB product id: 4 lower-case hex digits */
+  int32_t eye_rotation_deg;      /* 0, 90, -90 (a Varius V) */
+  int32_t is_mono;
+  char lens_class[16];           /* "narrow" ... "panoptic" */
+  double baseline_m;             /* the nominal baseline; NaN: mono, or none in the catalog */
+  char name[128];                /* the catalog's full model name: "Stereo Camera Clarity ..." */
+  char short_name[96];           /* the name without kind words and version (the viewer's) */
+} depz_camera_model_t;
+```
+
+One camera model of the catalog (contracts/camera_models.json): what a valid
+serial names. Data compiled into the library: no I/O, no context. Python:
+CameraModel (mono is is_mono; former_skus: depz_camera_model_former_sku).
+
+### depz_camera_model_of_serial
+
+```c
+DEPZ_API depz_status depz_camera_model_of_serial(const char *serial, depz_camera_model_t *out);
+```
+
+The model a valid serial names (the bare serial "VRX6L1PSJ4", not the serial
+word). A serial that is not valid: DEPZ_E_NOT_FOUND. Python:
+camera_model_of_serial (None).
+
+### depz_camera_model_of_pid
+
+```c
+DEPZ_API depz_status depz_camera_model_of_pid(const char *pid, depz_camera_model_t *out);
+```
+
+The model of a USB product id: 4 hexadecimal digits, any case ("E004").
+None: DEPZ_E_NOT_FOUND. Python: depzcal.codec.camera_model_of_pid.
+
+### depz_camera_model_of_sku
+
+```c
+DEPZ_API depz_status depz_camera_model_of_sku(const char *sku, depz_camera_model_t *out);
+```
+
+The model of a catalog sku, of today or a former one. None: DEPZ_E_NOT_FOUND.
+Python: depzcal.codec.camera_model_of_sku.
+
+### depz_camera_model_former_sku
+
+```c
+DEPZ_API depz_status depz_camera_model_former_sku(const char *id, size_t i, char *buf, size_t cap,
+                                                  size_t *needed);
+```
+
+Former sku i of the model with this id. Text: section 4 (buf, cap, needed).
+An id the catalog has not: DEPZ_E_NOT_FOUND; i >= former_sku_count:
+DEPZ_E_INVALID_ARGUMENT.
+
+## Calibration
+
+### depz_calibration
+
+```c
+typedef struct depz_calibration depz_calibration;
+```
+
+A calibration: a value, never changed once made. The camera's base
+calibration, the one a pipeline has in force (with its correction) at the
+time of the call, or one read from its JSON. A change (another size, a
+control, a canvas) makes a new calibration. Python: Calibration.
+
+### depz_camera_calibration
+
+```c
+DEPZ_API depz_status depz_camera_calibration(const depz_camera *c, depz_calibration **out);
+```
+
+### depz_calibration_info_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t is_stereo;
+  double baseline_m;             /* NaN for a mono calibration */
+  int32_t image_width, image_height;  /* the eye size the calibration is for */
+  char lens_model[32];           /* Calibration.lens_model: "opencv5", "opencv8", "kb4", "eucm",
+                                  * "splined" (contracts/calibration/lens_models.json) */
+  /* Appended (struct_size): */
+  double focal_native_px;        /* the rectified focal length at the image size, px (a
+                                    latitude-longitude model: pixels per radian) */
+  double focal_canvas_px;        /* the canvas's (depz_calibration_with_canvas); NaN without one */
+} depz_calibration_info_t;
+```
+
+### depz_calibration_info
+
+```c
+DEPZ_API depz_status depz_calibration_info(const depz_calibration *cal, depz_calibration_info_t *out);
+```
+
+### depz_calibration_to_json
+
+```c
+DEPZ_API depz_status depz_calibration_to_json(const depz_calibration *cal, char *buf, size_t cap,
+                                              size_t *needed);
+```
+
+The SDK calibration JSON (contracts/calibration/sdk_json.md). Buffer rule
+as depz_last_error_details.
+
+### depz_calibration_release
+
+```c
+DEPZ_API void depz_calibration_release(depz_calibration *cal);
+```
+
+See [`depz_calibration_to_json`](#depz_calibration_to_json).
+
+### depz_calibration_from_json
+
+```c
+DEPZ_API depz_status depz_calibration_from_json(const char *json, depz_calibration **out);
+```
+
+A calibration read from the SDK calibration JSON: one camera (mono) or two
+(stereo: left, then right), the lens model named by polymorphic_name. Text
+that is not such a calibration: DEPZ_E_CALIBRATION_MALFORMED. Python:
+Calibration.from_json.
+
+### depz_calibration_rescaled
+
+```c
+DEPZ_API depz_status depz_calibration_rescaled(const depz_calibration *cal, int32_t width, int32_t height,
+                                               depz_calibration **out);
+```
+
+A new calibration for eyes of width x height, the same aspect ratio as the
+image size: fx, fy times s = width / image width, cx' = (cx + 0.5) \* s - 0.5
+(cy alike); distortion, rotation and translation unchanged; no canvas. A
+size not > 0 or another aspect ratio: DEPZ_E_INVALID_ARGUMENT. Python:
+Calibration.rescaled.
+
+## Frames: pulled, reference counted
+
+### depz_frame
+
+```c
+typedef struct depz_frame depz_frame;
+```
+
+### depz_pixel_format
+
+```c
+typedef int32_t depz_pixel_format;
+enum {
+  DEPZ_PIX_BGR8 = 1,             /* 3 x uint8 */
+  DEPZ_PIX_F32 = 2,              /* 1 x float32 */
+  DEPZ_PIX_XYZ_F32 = 3           /* 3 x float32 */
+};
+```
+
+### depz_image_kind
+
+```c
+typedef int32_t depz_image_kind;
+enum {
+  DEPZ_IMAGE_RAW = 1,            /* a grabbed frame decoded (side by side for stereo) */
+  DEPZ_IMAGE_LEFT = 2,           /* raw left eye, BGR8 */
+  DEPZ_IMAGE_RIGHT = 3,          /* raw right eye, BGR8 */
+  DEPZ_IMAGE_RECTIFIED_LEFT = 4, /* rectified on the model's canvas, BGR8 */
+  DEPZ_IMAGE_RECTIFIED_RIGHT = 5,
+  DEPZ_IMAGE_DISPARITY = 6,      /* canvas pixels, F32; valid above 0.1 px */
+  DEPZ_IMAGE_DEPTH = 7,          /* metres, F32; 0 = no depth */
+  DEPZ_IMAGE_POINT_CLOUD = 8,    /* metres, XYZ_F32, rectified frame of frame_info.eye */
+  /* Inside a stage's process only (Python: StageFrame.left / right): the whole
+   * canvas the stage reads, BGR8, the pipeline's own buffer, valid until process
+   * returns. Absent elsewhere (unavailable); depz_frame_put_image of these kinds
+   * is refused (DEPZ_E_INVALID_ARGUMENT). */
+  DEPZ_IMAGE_CANVAS_LEFT = 9,
+  DEPZ_IMAGE_CANVAS_RIGHT = 10
+};
+```
+
+The images of a frame.
+
+### depz_image_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  const void *data;
+  int32_t width, height;
+  int32_t stride_bytes;
+  depz_pixel_format format;
+} depz_image_t;
+```
+
+An image of a frame. data belongs to the frame and is valid until the
+frame's last reference is released. The library never writes it again.
+
+### depz_eye
+
+```c
+typedef int32_t depz_eye;
+enum { DEPZ_EYE_DEFAULT = 0, DEPZ_EYE_LEFT = 1, DEPZ_EYE_RIGHT = 2 };
+```
+
+### depz_frame_info_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int64_t frame_number;          /* the pipeline's counter (0 for a grabbed frame) */
+  int64_t pts_us;                /* source-local time of the capture library */
+  int64_t source_frame_index;    /* index in a recording; -1 live */
+  int64_t sequence;              /* a grabbed frame's grab counter (1 for the first grab, never reset);
+                                  * -1 in a pipeline frame */
+  depz_eye eye;                  /* the eye depth and point cloud are in */
+  int32_t right_shift_px;        /* the pipeline's disparity offset */
+  int32_t is_snapshot;
+  int32_t has_roi;
+  double roi_x, roi_y, roi_w, roi_h;  /* fractions of the rectified frame, when has_roi */
+  /* The pinhole intrinsics of this frame's images (the rectified eyes, disparity,
+   * depth and point cloud; the canvas it was rectified onto: it can change while the
+   * pipeline runs), in their pixels: the padding and the region of the canvas taken
+   * into account; NaN for a latitude-longitude canvas (a wide-angle lens).
+   * has_intrinsics 0 for a source without a calibration. Python: FramePacket.intrinsics
+   * (Intrinsics: fx, fy, cx, cy). */
+  int32_t has_intrinsics;
+  double intrinsics_fx, intrinsics_fy, intrinsics_cx, intrinsics_cy;
+  /* Appended (struct_size): a DEPZ Odin's own record of a frame (firmware feature
+   * frame-info, contracts/frame-info) this frame's exposure was taken from (a live
+   * DEPZ Odin with frame records, or its recording); has_frame_record 0: the
+   * exposure came from the controls (the frame_record_* fields are 0). The frame it
+   * was recorded for (the stream's numbering), the camera's frame counter, the
+   * exposure and the frame length in sensor lines. Python: RawFrame.frame_record
+   * (CameraFrameRecord: frame, counter, exposure_lines, frame_length_lines). */
+  int32_t has_frame_record;
+  int64_t frame_record_frame;
+  int64_t frame_record_counter;
+  int64_t frame_record_exposure_lines;
+  int64_t frame_record_frame_length_lines;
+} depz_frame_info_t;
+```
+
+### depz_frame_info
+
+```c
+DEPZ_API depz_status depz_frame_info(const depz_frame *f, depz_frame_info_t *out);
+```
+
+### depz_clock_domain
+
+```c
+typedef int32_t depz_clock_domain;
+enum { DEPZ_CLOCK_LINUX_MONOTONIC = 1, DEPZ_CLOCK_WINDOWS_QPC = 2, DEPZ_CLOCK_MACOS_MACH = 3 };
+```
+
+### depz_time_source
+
+```c
+typedef int32_t depz_time_source;
+enum { DEPZ_TIME_DEVICE_CLOCK = 1, DEPZ_TIME_ARRIVAL = 2 };
+```
+
+### depz_frame_timing_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int64_t exposure_start_ns;     /* start of the first row's exposure */
+  int64_t exposure_end_ns;       /* end of the last row's exposure (its readout) */
+  int64_t mid_exposure_ns;       /* (start + end) / 2 */
+  int64_t exposure_ns;
+  int64_t row_time_ns;
+  int64_t timestamp_uncertainty_ns;
+  int64_t exposure_uncertainty_ns;
+  depz_clock_domain clock_domain;
+  depz_time_source time_source;
+  int32_t has_utc_offset;
+  int64_t utc_offset_ns;         /* UTC (Unix epoch ns) = host time + this, when has_utc_offset */
+  int32_t rows;                  /* rows per eye of the captured frame; 0 when not known */
+} depz_frame_timing_t;
+```
+
+When the frame's rows were exposed, on the host clock (ns). Python:
+FrameTiming; the model and its vectors: contracts/camera-timing/. Row y of
+the captured frame was exposed from exposure_start_ns + y \* row_time_ns for
+exposure_ns. A frame without timing (a schema 4 recording): unavailable.
+
+### depz_frame_timing
+
+```c
+DEPZ_API depz_status depz_frame_timing(const depz_frame *f, depz_frame_timing_t *out);
+```
+
+See [`depz_frame_timing_t`](#depz_frame_timing_t).
+
+### depz_frame_image
+
+```c
+DEPZ_API depz_status depz_frame_image(const depz_frame *f, depz_image_kind kind, depz_image_t *out);
+```
+
+The image of this kind; a stream the frame does not carry: unavailable.
+
+### depz_frame_payload
+
+```c
+DEPZ_API depz_status depz_frame_payload(const depz_frame *f, const void **data, size_t *size);
+```
+
+A grabbed frame's bytes as the camera sent them (MJPEG or YUYV, by the
+mode's fourcc); valid until the frame is released.
+
+### depz_frame_retain
+
+```c
+DEPZ_API depz_frame *depz_frame_retain(depz_frame *f);  /* one more reference; returns f */
+```
+
+one more reference; returns f
+
+### depz_frame_release
+
+```c
+DEPZ_API void depz_frame_release(depz_frame *f);  /* one reference less */
+```
+
+one reference less
+
+## Sources
+
+### depz_source
+
+```c
+typedef struct depz_source depz_source;
+```
+
+### depz_source_create_camera
+
+```c
+DEPZ_API depz_status depz_source_create_camera(depz_camera *c, const char *mode_slug,
+                                               int32_t out_eye_w, int32_t out_eye_h,
+                                               depz_source **out);
+```
+
+A live camera. mode_slug: a depz_mode_t slug; NULL: the camera's default.
+out_eye_w / out_eye_h: the eye size delivered; 0, 0: the camera's rule.
+Opens nothing.
+
+### depz_source_set_base_calibration
+
+```c
+DEPZ_API depz_status depz_source_set_base_calibration(depz_source *s, const depz_calibration *cal,
+                                                      int32_t has_correction_store);
+```
+
+A live camera's base calibration given by the program in place of the one the
+camera was resolved with (Python: CameraSource over a CameraInfo whose
+base_calibration is not the camera's, e.g. one built by hand). It is the source's
+base calibration (depz_source_base_calibration) and, for every pipeline built on the
+source afterwards, the calibration before any recalibration: the canvas, the depth
+and recalibration's base. Kept across a close and reopen of the source.
+cal is borrowed for the call: the caller keeps its reference and may release it at
+once; the library keeps what it needs. A calibration of another eye size than the
+capture's is scaled to it, as every calibration is, never refused. cal NULL: the
+camera's own again, with its correction store (has_correction_store is then ignored).
+has_correction_store (0 or 1): 1 keeps the camera's correction store (recalibration
+reads and writes the camera's stored correction), as the reference does while
+CameraInfo.\_base_record is set; 0: none, as the reference's for a CameraInfo built
+by hand (\_base_record None). Give 1 only when cal is the camera's own calibration (an
+equal copy): with another, the corrections stored to the camera would be relative to
+the wrong base.
+As the reference's CameraSource.is_mono: a mono calibration makes the source of a
+stereo camera mono (depz_source_info_t.is_stereo 0: the picture as it comes is the one
+eye; its size stays the mode's); a stereo calibration on a mono camera leaves it mono
+(its left eye is the one used). A source that is not a live camera, or has_correction_store not 0 or 1:
+DEPZ_E_INVALID_ARGUMENT; an open source, or one a pipeline runs on:
+DEPZ_E_INVALID_STATE.
+
+### depz_replay_mode
+
+```c
+typedef int32_t depz_replay_mode;
+enum {
+  DEPZ_REPLAY_REALTIME = 0,      /* as the camera delivered: late frames are dropped */
+  DEPZ_REPLAY_EVERY_FRAME = 1    /* every frame, none dropped */
+};
+```
+
+### depz_replay_options_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  depz_replay_mode replay_mode;  /* default DEPZ_REPLAY_REALTIME */
+  depz_switch loop;              /* default off */
+  depz_switch pace_playback;     /* never faster than recorded; default on */
+} depz_replay_options_t;
+```
+
+### depz_replay_options_init
+
+```c
+static inline void depz_replay_options_init(depz_replay_options_t *o) {
+  memset(o, 0, sizeof *o);
+  o->struct_size = (uint32_t)sizeof *o;
+  o->replay_mode = DEPZ_REPLAY_REALTIME;
+  o->loop = DEPZ_SWITCH_DEFAULT;           /* off */
+  o->pace_playback = DEPZ_SWITCH_DEFAULT;  /* on */
+}
+```
+
+### depz_source_create_recording
+
+```c
+DEPZ_API depz_status depz_source_create_recording(depz_context *ctx, const char *path,
+                                                  const depz_replay_options_t *opt,
+                                                  depz_source **out);
+```
+
+A recording (contracts/recording/FORMAT.md, schema 6). opt NULL: the
+defaults. Schema 3: DEPZ_E_RECORDING_NEEDS_MIGRATION (migration is in the
+tools package); any other schema, or none: DEPZ_E_RECORDING_UNSUPPORTED.
+
+### depz_source_open
+
+```c
+DEPZ_API depz_status depz_source_open(depz_source *s);
+```
+
+### depz_source_grab
+
+```c
+DEPZ_API depz_status depz_source_grab(depz_source *s, int32_t timeout_ms, depz_frame **out);
+```
+
+One raw frame, waiting up to timeout_ms (-1: no limit). Nothing within
+the time: DEPZ_E_TIMEOUT. The end of a finite source (a recording that
+does not loop): DEPZ_E_END_OF_STREAM (Python: None with at_eof set). Not
+open: DEPZ_E_INVALID_STATE; a camera closed after it was opened:
+DEPZ_E_TIMEOUT at once (Python: None, the gap of a reopen). While a pipeline runs on the source:
+DEPZ_E_BUSY. A source that can give no more frames (a camera gone): its
+failure's code. One consumer only.
+
+### depz_source_close
+
+```c
+DEPZ_API depz_status depz_source_close(depz_source *s);
+```
+
+See [`depz_source_grab`](#depz_source_grab).
+
+### depz_source_release
+
+```c
+DEPZ_API void depz_source_release(depz_source *s);
+```
+
+See [`depz_source_grab`](#depz_source_grab).
+
+### depz_source_info_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char serial[64];
+  char name[384];
+  char camera_family[16];        /* "" when unknown */
+  int32_t width, height;         /* the frame as delivered */
+  double fps;                    /* the rate asked for */
+  int32_t is_live;
+  int32_t is_stereo;
+  /* Appended (struct_size): the clock the source's times are on, known at open
+     (Python: SourceInfo.clock_domain): the host clock's name ("linux_monotonic",
+     "windows_qpc", "macos_mach"), a recording's CLOCK_DOMAIN tag as written;
+     "unknown" when not known (a program's own source that says none). */
+  char clock_domain[32];
+  /* Appended (struct_size): the payload's format, known at open (Python:
+     FrameSource.fourcc): "MJPG" / "YUYV" (a program's own source may give any
+     case; the library upper-cases it, as the reference's source.fourcc.upper());
+     "" = no payload. NUL-terminated, at most 7 characters: an unterminated
+     array or characters other than letters and digits fail the open with
+     DEPZ_E_INVALID_DATA {"fourcc"}; a well-formed format a recording does not
+     keep (H264) is refused only by depz_recording_start. Constant from open to
+     close; a source that changes its mode closes and opens again (a recording
+     ends at close). A camera and a recording report theirs. */
+  char fourcc[8];
+  /* Appended (struct_size): 1 while this stream's exposures come from the
+     camera's own record of each frame (a DEPZ Odin with the firmware feature
+     frame-info, on Linux) - read when asked: 0 once the thread that reads them
+     gave up; 0 for every other source (a recording, a program's own).
+     Python: CameraSource.frame_records_active. */
+  int32_t is_frame_records_active;
+} depz_source_info_t;
+```
+
+Python: SourceInfo, without os_id (never shown outside).
+
+### depz_source_info
+
+```c
+DEPZ_API depz_status depz_source_info(const depz_source *s, depz_source_info_t *out);
+```
+
+Before open: DEPZ_E_INVALID_STATE.
+
+### depz_source_anchors_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t has_t0_monotonic;   /* 0: none (the field is 0) */
+  int64_t t0_monotonic_ns;    /* on depz_source_info_t.clock_domain's clock */
+  int32_t has_t0_utc;         /* 0: none (the field is 0) */
+  int64_t t0_utc_ns;          /* UTC (Unix epoch) of pts_us = 0 */
+} depz_source_anchors_t;
+```
+
+The anchors of pts_us = 0 (Python: FrameSource.t0_monotonic_ns, t0_utc_ns).
+Filled by a program's own source (its vtable's t0 callback): the library
+sets struct_size and has\_\* = 0 before the call; the source sets has\_\* = 1
+for what it knows and writes only fields within out->struct_size. The
+values are constant while the source is open (its pts_us = 0 does not move;
+the reference keeps t0_monotonic_ns across a reopen).
+
+**The source's pump: counters, anchors, fan-out (Python: FrameSource.stats, get_pump_stats, t0_monotonic_ns / t0_utc_ns, add_fanout / remove_fanout)**
+
+For all of them: s NULL (and out NULL where there is one, fn NULL for the
+fan-out) is DEPZ_E_INVALID_ARGUMENT.
+
+### depz_source_stats_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int64_t frames_captured;       /* a camera: frames read from the device since the source
+                                    was made (across a reopen) */
+  int64_t frames_lost;           /* a camera: frames lost in the current stream (gaps in
+                                    the driver's frame sequence; Linux only) */
+  int64_t packets_without_time;  /* a camera: packets without a timestamp (skipped) */
+} depz_source_stats_t;
+```
+
+Python: SourceStats, what FrameSource.stats() gives.
+
+### depz_source_stats
+
+```c
+DEPZ_API depz_status depz_source_stats(const depz_source *s, depz_source_stats_t *out);
+```
+
+The source's counters now. All zero for a recording and a program's own
+source (the reference counts nothing there), and for a camera never opened.
+
+### depz_source_pump_stats
+
+```c
+DEPZ_API depz_status depz_source_pump_stats(depz_source *s, int64_t *grabbed, int64_t *dropped);
+```
+
+Frames the source's own capture thread (its pump) read and dropped
+(drop-to-latest) since the last call; both reset on read, also when both
+pointers are NULL. A source with a pump (a camera, a realtime recording)
+counts whether open or not (none read: 0 and 0); one without (an every-frame
+recording, a program's own source) gives 1 and 0 per call, so that a
+consumer's per-frame metrics still tick. A pipeline running on the source is
+its reader (it reads it every frame for its metrics, as the reference's): a
+program's call then takes counts from the pipeline's metrics.
+
+### depz_source_anchors
+
+```c
+DEPZ_API depz_status depz_source_anchors(const depz_source *s, depz_source_anchors_t *out);
+```
+
+The anchors of pts_us = 0 now (depz_source_anchors_t, above). A camera:
+none of either until its first frame (the UTC one is taken again at the
+first frame after each open). A recording: has\_\* 1 always, with 0
+before open and when the tag is missing (a malformed file: FORMAT.md
+requires T0_HOST_NS), as the reference's MkvSource gives ints. A program's
+own source: what its vtable's t0 callback gave once a recording asked it
+(each has\_\* as it said), none before and without the callback.
+
+### depz_source_fanout_fn
+
+```c
+typedef depz_status (*depz_source_fanout_fn)(void *user, depz_frame *frame);
+```
+
+A frame as the source's capture thread read it, before drop-to-latest,
+borrowed for the call (depz_frame_retain to keep it): depz_frame_payload,
+depz_frame_info and depz_frame_timing work on it; it has no pictures
+(depz_frame_image: DEPZ_E_UNAVAILABLE). Return DEPZ_OK; another status is
+logged, nothing else follows (the frame goes on).
+
+### depz_source_add_fanout
+
+```c
+DEPZ_API depz_status depz_source_add_fanout(depz_source *s, depz_source_fanout_fn fn, void *user,
+                                            int32_t *fans_out);
+```
+
+Calls fn(user, frame) for every frame the source reads, on its capture
+thread, at the full rate (Python: FrameSource.add_fanout; the recorder's
+feed). It must be cheap (hand the frame to a queue). The registrations are
+called one after another in the order they were added, never at the same
+time as each other. \*fans_out (may be NULL): 1 when the source will really
+call it (it has a pump: a camera, a realtime recording; open or not), 0 when
+not (an every-frame recording, a program's own source): registered either
+way. Kept across a reopen. The same (fn, user) twice: called twice. From
+inside a callback: allowed, it takes effect from the next frame. fn must not
+close or release the source. None is called once the source's release
+began.
+
+### depz_source_remove_fanout
+
+```c
+DEPZ_API depz_status depz_source_remove_fanout(depz_source *s, depz_source_fanout_fn fn, void *user);
+```
+
+Removes one registration of (fn, user); none: nothing. When it returns, fn
+is not running for it on the capture thread and will not be called again;
+from inside a callback (on the capture thread): allowed, it returns without
+waiting for the call it is in.
+
+**The source's decode of its own bytes (open: Python FrameSource.decode_to_bgr, decode_to_gray; CameraSource's and MkvSource's)**
+
+data/size: a frame's bytes as this source gave them (depz_frame_payload of a
+grabbed or fanned-out frame), decoded with the source's own geometry: its
+fourcc, its capture size, its eye rotation; a camera's BGR scaled to its
+output eye size (INTER_AREA) first, then turned.
+Layout: the whole frame, a stereo one both eyes side by side, each eye turned
+in place (a Varius V: 90 degrees, so each eye's width and height swap; the
+eyes stay side by side).
+Before open: a recording (its size comes from the file at open):
+DEPZ_E_INVALID_STATE for a raw fourcc (the reference's FrameSource raises
+invalid_state, sources/base.py decode_to_bgr); MJPEG needs no size and
+decodes. A camera never opened, or closed: no capture size and no output
+size (the reference's \_release_device clears them, camera_source.py:771):
+raw bytes give DEPZ_E_UNAVAILABLE (the reference's None: decode_raw at 0 x 0,
+camera_source.py:889), MJPEG decodes at its own size, not scaled, turned once
+the camera was opened (its eye rotation is taken at the first open).
+Bytes that do not decode (a short raw payload, a damaged JPEG):
+DEPZ_E_UNAVAILABLE, the reference's None (a dropped frame). A program's own
+source has no bytes: DEPZ_E_UNAVAILABLE. s NULL, out NULL, data NULL with
+size > 0: DEPZ_E_INVALID_ARGUMENT.
+Threads: any thread, at the same time as the source's grab and fan-out (a
+recorder decoding fanned-out frames); the geometry is read as one snapshot.
+A source's mode and file are fixed, so bytes from an earlier open decode as
+they did then. Not at the same time as depz_source_open / \_close of the
+same source.
+
+### depz_source_decode_bgr
+
+```c
+DEPZ_API depz_status depz_source_decode_bgr(const depz_source *s, const void *data, size_t size,
+                                            depz_frame **out);
+```
+
+out: a new frame (depz_frame_release) holding only DEPZ_IMAGE_RAW, BGR8:
+width = the output eye width x 2 for a stereo camera with an output eye
+size, else the capture width (each eye's height for width after a turn).
+Not a pipeline frame: depz_frame_info gives zeros (pts_us 0, sequence 0,
+source_frame_index 0), depz_frame_timing and depz_frame_payload
+DEPZ_E_UNAVAILABLE.
+
+### depz_source_decode_gray
+
+```c
+DEPZ_API depz_status depz_source_decode_gray(const depz_source *s, const void *data, size_t size,
+                                             int32_t reduce, uint8_t *buf, size_t cap,
+                                             int32_t *width, int32_t *height);
+```
+
+Grayscale of the whole frame at the CAPTURE size divided by reduce (1, 2, 4
+or 8; another: DEPZ_E_INVALID_ARGUMENT), never the output eye size, then
+turned as above. The rounding differs by fourcc, as the reference's: a JPEG
+is reduced while decoded and rounds up (IMREAD_REDUCED_GRAYSCALE_n: ceil(w /
+reduce)); raw bytes give their luma box-averaged (INTER_AREA) to floor(w /
+reduce) x floor(h / reduce). Rows packed (\*width bytes each) into buf.
+The size query: buf NULL and cap 0 gives DEPZ_E_INVALID_ARGUMENT with \*width
+and \*height set (the bytes decoded); call again with cap >= width \* height.
+\*width and \*height are set whenever the bytes decode; cap below width \*
+height: DEPZ_E_INVALID_ARGUMENT, nothing written to buf.
+
+## Pipeline
+
+### DEPZ_STREAM_*
+
+```c
+enum {
+  DEPZ_STREAM_RAW = 1,
+  DEPZ_STREAM_RECTIFIED = 2,
+  DEPZ_STREAM_DISPARITY = 4,
+  DEPZ_STREAM_DEPTH = 8,
+  DEPZ_STREAM_CLOUD = 16
+};
+```
+
+Streams of a pipeline (bits). Enabling one enables what it needs.
+
+### depz_drop_policy
+
+```c
+typedef int32_t depz_drop_policy;
+enum {
+  DEPZ_DROP_OLDEST = 0,          /* a full output queue drops its oldest frame */
+  DEPZ_DROP_BLOCK = 1,           /* the pipeline waits for the consumer */
+  DEPZ_DROP_SOURCE_DEFAULT = 2   /* the source's: BLOCK for an every-frame replay (a slow
+                                    consumer loses no frame), OLDEST otherwise */
+};
+```
+
+### depz_roi_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  double x, y, w, h;             /* fractions of the rectified frame */
+  int32_t frame_width;           /* width of the whole frame at the model's scale, px */
+} depz_roi_t;
+```
+
+Region of the rectified frame the model runs on (the depth stage; set while
+it runs: depth.h). Python: InferenceRoi.
+
+Recalibration settings. Defaults: DEPZ_RECAL_AUTO (continuous for a live
+camera), persist on (the correction is written to the camera, with a copy
+on the web), no term held.
+
+### DEPZ_PROFILE_*
+
+```c
+enum { DEPZ_PROFILE_DEFAULT = 0, DEPZ_PROFILE_NORMAL = 1, DEPZ_PROFILE_LIGHT = 2 };
+```
+
+DEPZ_PROFILE_DEFAULT: this computer's (depz_board_info: light on a Raspberry Pi 4, else normal).
+
+### depz_recal_config_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  depz_recal_mode mode;
+  depz_recal_profile profile;
+  depz_switch persist;           /* default on */
+  depz_switch web_copy;          /* with persist: a copy of the correction on the web; default on */
+  uint32_t held_terms;           /* DEPZ_TERM_* bits auto-recalibration may not change */
+} depz_recal_config_t;
+```
+
+See [`DEPZ_PROFILE_*`](#depz_profile_).
+
+### depz_recal_config_init
+
+```c
+static inline void depz_recal_config_init(depz_recal_config_t *c) {
+  memset(c, 0, sizeof *c);
+  c->struct_size = (uint32_t)sizeof *c;
+  c->mode = DEPZ_RECAL_AUTO;
+  c->profile = DEPZ_PROFILE_DEFAULT;
+  c->persist = DEPZ_SWITCH_DEFAULT;        /* on */
+  c->web_copy = DEPZ_SWITCH_DEFAULT;       /* on */
+  c->held_terms = 0;
+}
+```
+
+See [`DEPZ_PROFILE_*`](#depz_profile_).
+
+### depz_pipeline_config_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  uint32_t streams;              /* DEPZ_STREAM_* bits; 0 (default): DEPZ_STREAM_DEPTH for a
+                                    pipeline with stages, DEPZ_STREAM_RECTIFIED without */
+  int32_t max_output_queue;      /* default 4 */
+  int32_t pipeline_depth;        /* frames in flight; 0: the SDK's rule */
+  depz_drop_policy output_drop_policy;  /* default DEPZ_DROP_SOURCE_DEFAULT */
+  depz_switch photo_mode;        /* default off */
+  const depz_recal_config_t *recalibration;  /* NULL: the defaults */
+  const depz_roi_t *roi;         /* NULL: the whole frame; else Python InferenceRoi's rule:
+                                    x, y, w, h finite, w and h > 0, inside the frame
+                                    (x + w, y + h <= 1 + 1e-6), frame_width >= 32 */
+  int32_t disparity_offset_px;   /* default 0 */
+  depz_eye mono_eye;             /* the eye a mono model sees; default: left (a
+                                    recording: the eye it recorded) */
+  double no_frames_after_s;      /* report no_frames after this; default 10; < 0: never
+                                    (Python None); 0 or NaN: refused */
+  /* Appended (struct_size): the canvas when no stage asks for one (a pipeline without
+     stages: rectified frames); 0, 0 (default): the eye's capture size. */
+  int32_t canvas_width, canvas_height;
+} depz_pipeline_config_t;
+```
+
+### depz_pipeline_config_init
+
+```c
+static inline void depz_pipeline_config_init(depz_pipeline_config_t *c) {
+  memset(c, 0, sizeof *c);
+  c->struct_size = (uint32_t)sizeof *c;
+  c->streams = 0;                          /* depth with stages, rectified without */
+  c->max_output_queue = 4;
+  c->pipeline_depth = 0;
+  c->output_drop_policy = DEPZ_DROP_SOURCE_DEFAULT;
+  c->photo_mode = DEPZ_SWITCH_DEFAULT;     /* off */
+  c->recalibration = NULL;
+  c->roi = NULL;
+  c->disparity_offset_px = 0;
+  c->mono_eye = DEPZ_EYE_DEFAULT;
+  c->no_frames_after_s = 10.0;
+}
+```
+
+### depz_pipeline
+
+```c
+typedef struct depz_pipeline depz_pipeline;
+```
+
+### depz_stage
+
+```c
+typedef struct depz_stage depz_stage;
+```
+
+A stage of a pipeline (section Extensions; the depth stage: depth.h).
+
+### depz_pipeline_create
+
+```c
+DEPZ_API depz_status depz_pipeline_create(depz_source *s, depz_stage *const *stages, size_t n_stages,
+                                          const depz_pipeline_config_t *cfg, depz_pipeline **out);
+```
+
+A pipeline on a source with its stages, run in this order on every frame
+(the depth stage: depth.h). n_stages 0: capture only - the raw eyes and, with
+DEPZ_STREAM_RECTIFIED (its default), the eyes rectified by the calibration in
+force onto canvas_width x canvas_height (else the eye's capture size), the
+valid region of the canvas (none without a calibration: a program's own
+source, an open-only build). Takes references to
+the source and the stages. No I/O. cfg NULL: the defaults. Two stages of one
+name: DEPZ_E_INVALID_ARGUMENT. What Python's InferenceRoi, PipelineConfig and DepthStage
+refuse is DEPZ_E_INVALID_ARGUMENT with their message, details {}, in their order
+(contracts/sdk/pipeline_config_vectors.json): a roi outside depz_roi_t's rule; streams
+bits of no stream; max_output_queue < 1; pipeline_depth < 0; output_drop_policy,
+photo_mode or mono_eye out of its enum; no_frames_after_s 0 or NaN; a canvas side < 1
+(0 x 0: none); disparity_offset_px < 0. Python: Pipeline(source, stages=[...]).
+
+### depz_pipeline_start
+
+```c
+DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_fn progress, void *user);
+```
+
+Opens the source and prepares the stages (the depth stage warms its engine
+up). Blocks. Once per pipeline: a second start, also after stop, is
+DEPZ_E_INVALID_STATE.
+
+### depz_pipeline_get
+
+```c
+DEPZ_API depz_status depz_pipeline_get(depz_pipeline *p, int32_t timeout_ms, depz_frame **out);
+```
+
+The next frame, waiting up to timeout_ms (-1: no limit). Nothing within the
+time: DEPZ_E_TIMEOUT. A finite source at its end with every frame taken:
+DEPZ_E_END_OF_STREAM (the pipeline keeps running: Python's get() gives None
+with at_eof set). Not running (before start, after stop):
+DEPZ_E_INVALID_STATE. The source failed (a camera gone): its failure's code,
+once the frames before it are taken. One consumer only (with
+depz_pipeline_wait_photo: see there).
+
+### depz_pipeline_request_photo
+
+```c
+DEPZ_API depz_status depz_pipeline_request_photo(depz_pipeline *p);
+```
+
+Photo mode (depz_pipeline_config_t.photo_mode, the pipeline control
+"photo_mode"): the stages run only on request. Every other frame goes out
+with its images only (a preview). Asks for the stages to run on the next
+frame. That frame is the photo: its is_snapshot is set. Outside photo mode
+it does nothing (the stages run on every frame). A pipeline without stages
+never takes a photo. Requests made before the photo is taken ask for one
+photo. Leaving photo mode withdraws the request. Returns at once; before
+start, the first frame is the photo. Python: Pipeline.request_photo().
+
+### depz_pipeline_wait_photo
+
+```c
+DEPZ_API depz_status depz_pipeline_wait_photo(depz_pipeline *p, int32_t timeout_ms, depz_frame **out);
+```
+
+The photo depz_pipeline_request_photo asked for: the next frame with
+is_snapshot set. The preview frames before it are taken out of the queue and
+released. timeout_ms covers the whole wait (-1: no limit). Once it has run
+out (also with 0), DEPZ_E_TIMEOUT comes before another frame is taken.
+Otherwise the statuses are depz_pipeline_get's: DEPZ_E_END_OF_STREAM,
+DEPZ_E_INVALID_STATE (not running) or the source's failure. Outside photo
+mode no frame is a photo: use depz_pipeline_get. Python:
+Pipeline.wait_photo(timeout), which gives None where this gives
+DEPZ_E_TIMEOUT, DEPZ_E_END_OF_STREAM or DEPZ_E_INVALID_STATE.
+depz_pipeline_get and depz_pipeline_wait_photo take from one queue:
+together they are the pipeline's one consumer; called at once from two
+threads, each frame goes to exactly one of them.
+
+### depz_pipeline_stop
+
+```c
+DEPZ_API depz_status depz_pipeline_stop(depz_pipeline *p);
+```
+
+Closes the source and stops the SDK's threads of this pipeline. After it
+returns no SDK thread touches the pipeline, its source or its stages. A
+web copy of a correction not sent yet stays in memory (depth 1) and is
+caught up from the camera at the next start. Frames still held stay valid.
+
+### depz_pipeline_release
+
+```c
+DEPZ_API void depz_pipeline_release(depz_pipeline *p);
+```
+
+See [`depz_pipeline_stop`](#depz_pipeline_stop).
+
+### depz_pipeline_reset_camera_source
+
+```c
+DEPZ_API depz_status depz_pipeline_reset_camera_source(depz_pipeline *p, int32_t timeout_ms, int32_t *reopened);
+```
+
+Closes the running pipeline's live source and opens it again in place (a
+wedged camera: the UVC auto-exposure fault that only a replug ends). The
+worker runs on: it gets no frames during the reopen. A reopen that fails
+is tried once more after 0.5 s; then its failure is returned:
+DEPZ_E_CAMERA_NOT_FOUND, DEPZ_E_CAMERA_BUSY,
+DEPZ_E_CAMERA_PERMISSION_DENIED, DEPZ_E_USB_BANDWIDTH (the source stays
+closed, the worker runs without frames: no_frames). Before start, after
+stop or on a source that is not live (a replay): DEPZ_OK with reopened 0,
+nothing touched, as in the reference. Blocks up to timeout_ms (-1: no
+limit); then DEPZ_E_TIMEOUT, the reopen going on (its end is the source's
+state: frames again, or none). A call while a reset is under way (also one
+past its limit) starts no second close and reopen: it waits, within its
+own timeout_ms, for that one's end and gives its result. depz_pipeline_stop
+waits for a reset under way to end; depz_pipeline_release is safe during
+one (the reset holds the pipeline until it ends). \*reopened (may be NULL):
+1 when the source was opened again. Python: Pipeline.reset_camera_source()
+(no limit).
+
+### depz_pipeline_last_error
+
+```c
+DEPZ_API depz_status depz_pipeline_last_error(depz_pipeline *p, depz_error_t *out);
+```
+
+The last problem of a running pipeline (no_frames, capture_stopped, ...):
+out->code DEPZ_OK when none. Python: last_error.
+
+### depz_pipeline_info_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t is_running;
+  char model[48];                /* model slug */
+  char variant[48];              /* native only: the variant the model was built with (the
+                                    reference's PipelineInfo has no variant yet) */
+  char engine[48];               /* the engine it runs on */
+  int32_t input_width, input_height;
+  uint32_t streams;              /* DEPZ_STREAM_* bits in force */
+  int32_t has_roi;
+  double roi_x, roi_y, roi_w, roi_h;  /* the region in force, when has_roi */
+  int32_t roi_frame_width;
+  /* The intrinsics of the images it delivers now (as depz_frame_info_t's); 0 until
+   * the pipeline has placed its first frame (started) or for a source without a
+   * calibration. Python: PipelineInfo.canvas_intrinsics. */
+  int32_t has_canvas_intrinsics;
+  double canvas_intrinsics_fx, canvas_intrinsics_fy, canvas_intrinsics_cx, canvas_intrinsics_cy;
+  /* Appended (struct_size): the model's display name, as the depth stage's info names it
+   * ("SGBM (360x640)", "lite-any-stereo on onnx-cpu"); "" without a model. Python:
+   * PipelineInfo.model_label; depz_inference_info_t.label). Cut to fit. */
+  char model_label[128];
+} depz_pipeline_info_t;
+```
+
+### depz_pipeline_info
+
+```c
+DEPZ_API depz_status depz_pipeline_info(depz_pipeline *p, depz_pipeline_info_t *out);
+```
+
+### depz_pipeline_source_info
+
+```c
+DEPZ_API depz_status depz_pipeline_source_info(depz_pipeline *p, depz_source_info_t *out);
+```
+
+### depz_pipeline_metrics_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  double camera_fps, inference_fps;
+  int64_t camera_drops, output_drops;
+  double camera_drops_per_s, output_drops_per_s;
+  int64_t decode_p50_us, rectify_p50_us, inference_p50_us, inference_p95_us;
+  int64_t postprocess_p50_us, worker_loop_p50_us, worker_loop_p95_us;
+  int64_t inference_in_flight;   /* engine runs under way (1 until N5's pipelining; 0 without stages) */
+} depz_pipeline_metrics_t;
+```
+
+Python: PipelineMetrics.
+
+### depz_pipeline_metrics
+
+```c
+DEPZ_API depz_status depz_pipeline_metrics(depz_pipeline *p, depz_pipeline_metrics_t *out);
+```
+
+See [`depz_pipeline_metrics_t`](#depz_pipeline_metrics_t).
+
+### depz_pipeline_set_streams
+
+```c
+DEPZ_API depz_status depz_pipeline_set_streams(depz_pipeline *p, uint32_t streams, int32_t cascade);
+```
+
+Streams on or off while it runs. Off is refused while a stream on depends
+on it (DEPZ_E_INVALID_ARGUMENT) unless cascade is nonzero.
+
+### depz_pipeline_calibration
+
+```c
+DEPZ_API depz_status depz_pipeline_calibration(depz_pipeline *p, depz_calibration **out);
+```
+
+The calibration in force now (with its correction): a snapshot. From the
+pipeline's creation on, started or not (before the first frame: the
+source's base calibration; once a frame was placed, with the canvas on it:
+depz_calibration_canvas_layout gives where the eye sits). DEPZ_E_UNAVAILABLE:
+the source has none (a program's own source) or the build has no closed
+part. Python: Pipeline.active_calibration.
+
+### depz_pipeline_set_calibration
+
+```c
+DEPZ_API depz_status depz_pipeline_set_calibration(depz_pipeline *p, const depz_calibration *cal);
+```
+
+Rectifies with cal from now on (the source's own calibration is left as it
+is). It is the calibration recalibration corrects from then on, starting
+from no correction, and a camera's stored correction no longer applies to
+it (nothing is written to the camera or the web). A recording notes the
+change with its next frame. The pipeline's calibration controls take cal's
+values. The pipeline keeps its own reference: the caller may release cal at
+once. A running pipeline applies it between two frames; one not running
+(not started yet, or stopped) at once, and returns DEPZ_OK. Refused, with
+nothing changed: DEPZ_E_INVALID_ARGUMENT for a NULL p or cal and for a mono
+calibration on a stereo source ("a stereo source needs a stereo
+calibration"); a stereo calibration of another size is taken and scaled to
+the source. On a running pipeline, as every command between frames:
+DEPZ_E_TIMEOUT when the worker did not take it in time (withdrawn, never
+applied later), DEPZ_E_INVALID_STATE when the pipeline stopped before it
+was applied. Python: Pipeline.set_calibration.
+
+### depz_pipeline_apply_correction
+
+```c
+DEPZ_API depz_status depz_pipeline_apply_correction(depz_pipeline *p, double pitch, double roll, double yaw,
+                                                    double ty);
+```
+
+Corrects the source's calibration by a correction: the right eye's turns and
+its move up or down as an angle of the baseline, radians (depz_recal_status_t's
+correction\_\* terms). Absolute against the source's calibration, so applying
+it twice changes nothing. Extrinsics only. Like depz_pipeline_set_calibration,
+the result is what recalibration corrects from then on, and a pipeline not
+running takes it at once. Refused, with nothing changed:
+DEPZ_E_INVALID_ARGUMENT for a NULL p and for a term that is not a finite
+number ("the correction's terms must be finite numbers");
+DEPZ_E_UNAVAILABLE without a stereo calibration of the source ("a correction
+needs a stereo calibration"); on a running pipeline DEPZ_E_TIMEOUT /
+DEPZ_E_INVALID_STATE as depz_pipeline_set_calibration. Python:
+Pipeline.apply_correction(Correction).
+
+## Recordings
+
+### depz_recording_options_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  const char *camera_controls_json;  /* {name: value} the file starts with; NULL:
+                                        as the camera reports them. Copied. */
+} depz_recording_options_t;
+```
+
+A pipeline's recording: the MKV of contracts/recording/FORMAT.md (schema 6),
+written by the SDK on its own thread (c_api.md section 9a). Python:
+pipeline.recording.start / stop / pause / resume / status / capture_still
+(the Recording handle).
+
+### depz_recording_options_init
+
+```c
+static inline void depz_recording_options_init(depz_recording_options_t *o) {
+  memset(o, 0, sizeof *o);
+  o->struct_size = (uint32_t)sizeof *o;
+  o->camera_controls_json = NULL;
+}
+```
+
+See [`depz_recording_options_t`](#depz_recording_options_t).
+
+### depz_recording_result_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char path[4096];
+  int64_t frames;
+  int64_t bytes;                 /* the camera's frames' bytes (not the file's size) */
+  double duration_s;             /* recorded time, first to last frame, by their times */
+  int64_t dropped;               /* frames the writer could not keep up with */
+  int32_t width, height;
+  char capture_mode[48];
+  int32_t has_error;
+  char error[256];               /* the writer's failure, when has_error */
+} depz_recording_result_t;
+```
+
+Python: RecordingResult.
+
+### depz_recording_status_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t is_recording;
+  char path[4096];               /* "" when idle */
+  int64_t frames_written;
+  int64_t bytes_written;         /* the camera's frames' bytes so far */
+  int64_t dropped;
+  double duration_s;             /* first frame to the latest, by their times */
+  int32_t is_paused;
+  int32_t width, height;
+  char capture_mode[48];
+  int32_t has_error;
+  char error[256];
+} depz_recording_status_t;
+```
+
+Python: RecordingStatus. Idle (nothing recorded; Python's status() is
+None): all zero, path "".
+
+### depz_recording_start
+
+```c
+DEPZ_API depz_status depz_recording_start(depz_pipeline *p, const char *path,
+                                          const depz_recording_options_t *opt);
+```
+
+Starts recording what the pipeline's source delivers, the camera's own
+bytes, on a running pipeline (else DEPZ_E_INVALID_STATE). A source without
+them, a program's own, is DEPZ_E_UNAVAILABLE; a live camera
+DEPZ_E_NOT_IMPLEMENTED until its source is native. One recording per
+pipeline at a time: DEPZ_E_INVALID_STATE. opt NULL: the defaults; its
+struct_size below the first version's: DEPZ_E_UNSUPPORTED_VERSION.
+
+### depz_recording_stop
+
+```c
+DEPZ_API depz_status depz_recording_stop(depz_pipeline *p, depz_recording_result_t *out);
+```
+
+Finishes the file. out may be NULL. Not recording: DEPZ_E_INVALID_STATE.
+
+### depz_recording_pause
+
+```c
+DEPZ_API depz_status depz_recording_pause(depz_pipeline *p);
+```
+
+Stop writing frames, keeping the file open, and write them again. Nothing
+being recorded: DEPZ_OK, nothing done (as the reference).
+
+### depz_recording_resume
+
+```c
+DEPZ_API depz_status depz_recording_resume(depz_pipeline *p);
+```
+
+See [`depz_recording_pause`](#depz_recording_pause).
+
+### depz_recording_status
+
+```c
+DEPZ_API depz_status depz_recording_status(depz_pipeline *p, depz_recording_status_t *out);
+```
+
+See [`depz_recording_pause`](#depz_recording_pause).
+
+### depz_recording_capture_still
+
+```c
+DEPZ_API depz_status depz_recording_capture_still(depz_pipeline *p, const char *path, int32_t timeout_ms,
+                                                  depz_recording_result_t *out);
+```
+
+A recording of one frame: the next frame the source delivers, waiting up
+to timeout_ms (-1: until a frame comes, the pipeline stops or its source
+ends; below -1: DEPZ_E_INVALID_ARGUMENT). No frame in time: DEPZ_OK with
+frames 0 (the file holds none). A recording that runs: DEPZ_E_INVALID_STATE.
+out may be NULL.
+
+### depz_source_recording_tracks_json
+
+```c
+DEPZ_API depz_status depz_source_recording_tracks_json(const depz_source *s, char *buf, size_t cap,
+                                                       size_t *needed);
+```
+
+A recording source's tracks as JSON {title: [[pts_us, packet], ...]}
+(Python: MkvSource.recording_tracks(); "{}" before depz_source_open), and
+the camera.json record it carries (Python: MkvSource.embedded_camera_info;
+"null" without one). Not a recording: DEPZ_E_INVALID_ARGUMENT. Text:
+section 4 (buf, cap, needed).
+
+### depz_source_embedded_camera_json
+
+```c
+DEPZ_API depz_status depz_source_embedded_camera_json(const depz_source *s, char *buf, size_t cap,
+                                                      size_t *needed);
+```
+
+See [`depz_source_recording_tracks_json`](#depz_source_recording_tracks_json).
+
+## Replay
+
+### depz_replay_info_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  depz_replay_mode replay_mode;
+  int32_t loop;                  /* rewinds at its end (depz_source_replay_set_loop) */
+  int64_t frame_count;           /* the frames of the file's frame index */
+  int64_t duration_us;           /* the container's duration; 0 when it says none */
+  double fps_measured;           /* the rate of the frame index; NaN with fewer than 2 frames */
+  double fps_target;             /* the rate the recorded capture mode declares (30 without one) */
+  int64_t current_frame;         /* the frame index of the position (the frame handed out
+                                    last, or a seek's target); -1 before the first */
+  int32_t is_paused;             /* paused, also when its end paused it */
+  int32_t at_eof;                /* played to its end without loop; 0 again after a seek or step */
+  /* Appended (struct_size), known at depz_source_open (before: "" and 0):
+     Python: MkvSource.mode_slug (its CAPTURE_MODE tag; "": None) and
+     eye_rotation_deg (the camera model's turn of the eyes, by the recorded serial).
+     stream_width / stream_height: always filled once open, the frames as stored,
+     before the eyes are turned; a binding gives them as Python's capture_size only
+     when eye_rotation_deg is not 0 (None otherwise: the delivered size). */
+  char mode_slug[64];
+  int32_t eye_rotation_deg;
+  int32_t stream_width, stream_height;
+} depz_replay_info_t;
+```
+
+A recording source: what the file says and where its replay is, asked
+without a grab, from any thread. Python: MkvSource.frame_count,
+duration_us, fps_measured, fps_target, at_eof, is_paused, loop,
+replay_mode. Before depz_source_open: the file's index is not read yet
+(frame_count 0, fps_measured NaN, duration_us 0). Not a recording:
+DEPZ_E_INVALID_ARGUMENT.
+
+### depz_source_replay_info
+
+```c
+DEPZ_API depz_status depz_source_replay_info(const depz_source *s, depz_replay_info_t *out);
+```
+
+See [`depz_replay_info_t`](#depz_replay_info_t).
+
+### depz_source_recorded_camera_controls_json
+
+```c
+DEPZ_API depz_status depz_source_recorded_camera_controls_json(const depz_source *s, char *buf, size_t cap,
+                                                               size_t *needed);
+```
+
+The camera controls and the pipeline settings a recording source holds at its
+position (the frame handed out last, or a seek's or a step's target), as JSON
+objects: its camera_controls track's packet in force ({name: value}) and its
+pipeline track's ({"mono_eye": ...}); "{}" before the first packet and before
+depz_source_open. Python: MkvSource.recorded_camera_controls /
+recorded_pipeline. Callable while a pipeline runs on the source: the packet in
+force at the source's position at the call (it moves with the worker). Not a
+recording: DEPZ_E_INVALID_ARGUMENT. Text: section 4 (buf, cap, needed).
+
+### depz_source_recorded_pipeline_json
+
+```c
+DEPZ_API depz_status depz_source_recorded_pipeline_json(const depz_source *s, char *buf, size_t cap,
+                                                        size_t *needed);
+```
+
+See [`depz_source_recorded_camera_controls_json`](#depz_source_recorded_camera_controls_json).
+
+### depz_source_base_calibration
+
+```c
+DEPZ_API depz_status depz_source_base_calibration(const depz_source *s, depz_calibration **out);
+```
+
+The calibration of a recording source: its base (the camera.json record's,
+known before open) or the one in force at its position (the track's packet
+at the frame handed out last or a seek's target; the base before). A live
+camera: its base calibration for both. A snapshot (a reference the caller
+releases). DEPZ_E_UNAVAILABLE: the source has none (a recording without a
+calibration, a program's own source) or the build has no closed part.
+Python: MkvSource.base_calibration / active_calibration (None).
+
+### depz_source_active_calibration
+
+```c
+DEPZ_API depz_status depz_source_active_calibration(const depz_source *s, depz_calibration **out);
+```
+
+See [`depz_source_base_calibration`](#depz_source_base_calibration).
+
+### depz_source_replay_pause
+
+```c
+DEPZ_API depz_status depz_source_replay_pause(depz_source *s);
+```
+
+Replay control of a recording source (Python: MkvSource.pause, resume,
+seek_relative_us, step_one_forward / step_one_backward, the loop setter).
+The rules (the reference's, contracts/sdk/porting.md "N8b"):
+ - pause: no frame is handed out until resume; a realtime replay drops the
+   frame waiting in its slot. A paused grab gives DEPZ_E_TIMEOUT (after at
+   most 50 ms for an every-frame replay).
+ - resume: plays on from the position; pacing starts again from there (no
+   catching up on the time paused). At the end, without a seek: nothing more.
+ - seek (to the frame at or before pts_us; seek_frame: exactly that frame of
+   the index) and step (+1 / -1 from the position: nothing at the last frame
+   forward or the first backward): at_eof is cleared and a paused replay
+   hands out exactly the one frame it lands on. Playing, it plays on from
+   there. Step and seek_frame without a frame index (an empty file):
+   DEPZ_E_INVALID_STATE; seek_frame outside the index:
+   DEPZ_E_INVALID_ARGUMENT.
+ - the end of a file that does not loop pauses the replay (is_paused and
+   at_eof); a realtime replay keeps its last frame for the next grab.
+ - loop: at the end it starts again at the first frame. The wrap is no
+   seek: a pause lets no frame through. A file without frames ends.
+Not open: DEPZ_E_INVALID_STATE. Not a recording: DEPZ_E_INVALID_ARGUMENT.
+Callable while a pipeline runs on the source, but then the pipeline's
+depz_replay\_\* calls are the ones to use (they keep its queue in step).
+
+### depz_source_replay_resume
+
+```c
+DEPZ_API depz_status depz_source_replay_resume(depz_source *s);
+```
+
+See [`depz_source_replay_pause`](#depz_source_replay_pause).
+
+### depz_source_replay_seek_us
+
+```c
+DEPZ_API depz_status depz_source_replay_seek_us(depz_source *s, int64_t pts_us);
+```
+
+See [`depz_source_replay_pause`](#depz_source_replay_pause).
+
+### depz_source_replay_seek_frame
+
+```c
+DEPZ_API depz_status depz_source_replay_seek_frame(depz_source *s, int64_t frame);
+```
+
+See [`depz_source_replay_pause`](#depz_source_replay_pause).
+
+### depz_source_replay_step
+
+```c
+DEPZ_API depz_status depz_source_replay_step(depz_source *s, int32_t direction);  /* +1 or -1 */
+```
+
++1 or -1
+
+See [`depz_source_replay_pause`](#depz_source_replay_pause).
+
+### depz_source_replay_set_loop
+
+```c
+DEPZ_API depz_status depz_source_replay_set_loop(depz_source *s, int32_t loop);
+```
+
+See [`depz_source_replay_pause`](#depz_source_replay_pause).
+
+### depz_replay_pause
+
+```c
+DEPZ_API depz_status depz_replay_pause(depz_pipeline *p);
+```
+
+A pipeline's replay (Python: pipeline.replay, the Replay handle; None for a
+live camera, here DEPZ_E_INVALID_ARGUMENT). pause / resume act on the
+source at once. seek and step need a running pipeline
+(DEPZ_E_INVALID_STATE) and run on its worker between two frames: a seek
+drops the frames in the output queue, tells every stage the frames lost
+their continuity (depz_stage_vtable_t.reset) and numbers the frames from 1
+again; a step keeps the queue and the stages' state. Both clear at_eof.
+pts_us below 0 is 0.
+
+### depz_replay_resume
+
+```c
+DEPZ_API depz_status depz_replay_resume(depz_pipeline *p);
+```
+
+See [`depz_replay_pause`](#depz_replay_pause).
+
+### depz_replay_seek_us
+
+```c
+DEPZ_API depz_status depz_replay_seek_us(depz_pipeline *p, int64_t pts_us);
+```
+
+See [`depz_replay_pause`](#depz_replay_pause).
+
+### depz_replay_seek_frame
+
+```c
+DEPZ_API depz_status depz_replay_seek_frame(depz_pipeline *p, int64_t frame);
+```
+
+See [`depz_replay_pause`](#depz_replay_pause).
+
+### depz_replay_step
+
+```c
+DEPZ_API depz_status depz_replay_step(depz_pipeline *p, int32_t direction);  /* +1 or -1 */
+```
+
++1 or -1
+
+See [`depz_replay_pause`](#depz_replay_pause).
+
+### depz_replay_status_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t is_paused;
+  int32_t at_eof;
+} depz_replay_status_t;
+```
+
+Python: Replay.is_paused, Replay.at_eof (the recording played to its end
+and every frame of it taken out of the pipeline).
+
+### depz_replay_status
+
+```c
+DEPZ_API depz_status depz_replay_status(depz_pipeline *p, depz_replay_status_t *out);
+```
+
+See [`depz_replay_status_t`](#depz_replay_status_t).
+
+## Controls
+
+### depz_scope
+
+```c
+typedef int32_t depz_scope;
+enum {
+  DEPZ_SCOPE_PIPELINE = 1,
+  DEPZ_SCOPE_INFERENCE = 2,
+  DEPZ_SCOPE_CALIBRATION = 3,
+  DEPZ_SCOPE_CAMERA = 4,
+  DEPZ_SCOPE_FILTER = 5,         /* with the filter's slug */
+  DEPZ_SCOPE_RECALIBRATION = 6,
+  DEPZ_SCOPE_STAGE = 7           /* with the stage's name */
+};
+```
+
+Who a control belongs to.
+
+### depz_control_type
+
+```c
+typedef int32_t depz_control_type;
+enum {
+  DEPZ_CONTROL_INT = 1,
+  DEPZ_CONTROL_FLOAT = 2,
+  DEPZ_CONTROL_BOOL = 3,
+  DEPZ_CONTROL_ENUM = 4          /* one of its members */
+};
+```
+
+### depz_control_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char name[48];                 /* the identifier within its owner */
+  char label[64];
+  char unit[8];                  /* "px", "m", "%"; "" unitless */
+  depz_control_type type;
+  int32_t is_text;               /* an enum of words: the *_text fields hold the values */
+  double min, max, step;         /* NaN when not bounded or not stepped */
+  double value;                  /* the current value */
+  char value_text[48];
+  double default_value;
+  char default_text[48];
+  int32_t enum_count;            /* members of an enum control */
+  int32_t writable;
+  int32_t has_value;             /* 0: value unknown (Python None: a camera control that
+                                  * could not be read, a description without a camera) */
+  int32_t has_default;           /* 0: no default (Python None) */
+  char auto_companion[48];       /* the automatic switch that gates it; "" none */
+  int32_t updatable_by_auto;     /* its value moves while that switch is on */
+} depz_control_t;
+```
+
+A control: data. Python: Control (one type field instead of kind and
+value_type). label: a short noun, data; a program may word its own.
+A value is a number for int, float, bool (0 / 1) and the members of a
+numeric enum; text for an enum whose members are words ("continuous").
+
+### depz_enum_member_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  double value;
+  char value_text[48];           /* when the control is_text */
+  char label[64];
+} depz_enum_member_t;
+```
+
+### depz_camera_family_controls_count
+
+```c
+DEPZ_API depz_status depz_camera_family_controls_count(const char *camera_family, size_t *n);
+```
+
+The controls of a camera family on this system (Python: camera_family_controls,
+and CameraInfo.controls by depz_camera_info's camera_family): names, ranges,
+defaults, automatic switches; has_value 0. An unknown family has none.
+
+### depz_camera_family_control_at
+
+```c
+DEPZ_API depz_status depz_camera_family_control_at(const char *camera_family, size_t i,
+                                                   depz_control_t *out);
+```
+
+See [`depz_camera_family_controls_count`](#depz_camera_family_controls_count).
+
+### depz_camera_family_control_enum_member
+
+```c
+DEPZ_API depz_status depz_camera_family_control_enum_member(const char *camera_family,
+                                                            const char *name, size_t i,
+                                                            depz_enum_member_t *out);
+```
+
+See [`depz_camera_family_controls_count`](#depz_camera_family_controls_count).
+
+### depz_controls_count
+
+```c
+DEPZ_API depz_status depz_controls_count(depz_pipeline *p, depz_scope sc, const char *filter_slug,
+                                         size_t *n);
+```
+
+filter_slug: the filter for DEPZ_SCOPE_FILTER, the stage's name for
+DEPZ_SCOPE_STAGE, else NULL. The controls of a scope do not change while
+the pipeline exists.
+DEPZ_SCOPE_CAMERA (Python: controls("camera")): a live camera's controls with
+the values read from the device now (has_value 0 for one that could not be
+read; none while the source is not open or gave no control handle); a
+replay's with the values recorded at the frame played last; a program's
+source's those its vtable's camera_control\_\* give (none without them).
+depz_control_get of a name the camera does not have:
+DEPZ_OK with has_value 0. depz_control_set_number writes the device at once,
+the value as a whole number (truncated): depz_control_get reads it back;
+DEPZ_E_UNAVAILABLE when the camera refuses it or the source has no control
+handle (a replay).
+
+### depz_controls_at
+
+```c
+DEPZ_API depz_status depz_controls_at(depz_pipeline *p, depz_scope sc, const char *filter_slug,
+                                      size_t i, depz_control_t *out);
+```
+
+See [`depz_controls_count`](#depz_controls_count).
+
+### depz_control_get
+
+```c
+DEPZ_API depz_status depz_control_get(depz_pipeline *p, depz_scope sc, const char *filter_slug,
+                                      const char *name, depz_control_t *out);
+```
+
+See [`depz_controls_count`](#depz_controls_count).
+
+### depz_control_enum_member
+
+```c
+DEPZ_API depz_status depz_control_enum_member(depz_pipeline *p, depz_scope sc,
+                                              const char *filter_slug, const char *name, size_t i,
+                                              depz_enum_member_t *out);
+```
+
+See [`depz_controls_count`](#depz_controls_count).
+
+### depz_control_set_number
+
+```c
+DEPZ_API depz_status depz_control_set_number(depz_pipeline *p, depz_scope sc,
+                                             const char *filter_slug, const char *name,
+                                             double value);
+```
+
+Sets a control; the value is coerced (clamped, snapped): depz_control_get
+gives the value in force. \_text for an enum of words, \_number otherwise.
+
+### depz_control_set_text
+
+```c
+DEPZ_API depz_status depz_control_set_text(depz_pipeline *p, depz_scope sc,
+                                           const char *filter_slug, const char *name,
+                                           const char *value);
+```
+
+See [`depz_control_set_number`](#depz_control_set_number).
+
+### depz_controls_set_many_json
+
+```c
+DEPZ_API depz_status depz_controls_set_many_json(depz_pipeline *p, depz_scope sc,
+                                                 const char *filter_slug, const char *values_json,
+                                                 char *refused_json, size_t cap, size_t *needed);
+```
+
+Several controls (Python: ControlSet.set_many): values_json an object
+{name: value}. The names not applied go into the buffer as a JSON array
+("[]": all were; section 4: buf, cap, needed). The camera's order is the one a
+camera needs: the automatic switches first, then the rest in the camera's own
+order, unknown names last; a control that already reads the value asked for is
+not written again.
+
+### depz_controls_reset
+
+```c
+DEPZ_API depz_status depz_controls_reset(depz_pipeline *p, depz_scope sc, const char *filter_slug,
+                                         char *refused_json, size_t cap, size_t *needed);
+```
+
+Every control of the scope back to its default; the names not applied as with
+depz_controls_set_many_json. The camera (UVC cameras keep their settings across
+a replug): the automatic switches off first, then every other control to its
+default, then the switches to theirs.
+
+### depz_source_controls_count
+
+```c
+DEPZ_API depz_status depz_source_controls_count(depz_source *s, size_t *n);
+```
+
+A source's own camera controls (Python: CameraSource.list_camera_controls,
+CameraSource.camera_controls get / set; MkvSource.list_camera_controls), with or
+without a pipeline on the source: the same as DEPZ_SCOPE_CAMERA of a pipeline on
+it, from any thread. A live camera's: none while it is not open or the system gave
+no control handle. A recording's: the values recorded at the frame played last
+(set: DEPZ_E_UNAVAILABLE). A program's source: those of its vtable's
+camera_control\_\* (none without them; a write goes to its camera_control_set
+as given, not truncated). Enum members: depz_camera_family_control_enum_member
+of the camera's family; a program's source's: depz_control_enum_member of a
+pipeline on it.
+
+### depz_source_controls_at
+
+```c
+DEPZ_API depz_status depz_source_controls_at(depz_source *s, size_t i, depz_control_t *out);
+```
+
+See [`depz_source_controls_count`](#depz_source_controls_count).
+
+### depz_source_control_get
+
+```c
+DEPZ_API depz_status depz_source_control_get(depz_source *s, const char *name, depz_control_t *out);
+```
+
+See [`depz_source_controls_count`](#depz_source_controls_count).
+
+### depz_source_control_set_number
+
+```c
+DEPZ_API depz_status depz_source_control_set_number(depz_source *s, const char *name, double value);
+```
+
+Writes the device at once, the value as a whole number (truncated); the frame
+timer hears of a write the camera took. DEPZ_E_UNAVAILABLE: no control handle, or
+the camera refused it. A storage control (pan_absolute, tilt_absolute,
+focus_absolute, zoom_absolute: the stored calibration correction) is read-only
+here and in DEPZ_SCOPE_CAMERA: DEPZ_E_INVALID_ARGUMENT, details {"name",
+"reason": "storage_control"}.
+
+### depz_source_set_initial_controls_json
+
+```c
+DEPZ_API depz_status depz_source_set_initial_controls_json(depz_source *s, const char *values_json);
+```
+
+A live camera's initial controls (Python: CameraSource(initial_controls=...)):
+values_json a JSON object {name: value}, kept by the source and applied at every
+depz_source_open right after its control handle opens, in the order given, as
+the reference's: each value as Python's float() reads it (a number, a bool, a
+number's text), written as a whole number; one that cannot be read or written
+(a storage control among them) is logged as a warning and skipped; one the
+camera refuses is skipped. Without a control handle none is applied. NULL or "{}"
+clears them. values_json not an object, or a source that is not a live camera:
+DEPZ_E_INVALID_ARGUMENT; an open source: DEPZ_E_INVALID_STATE.
+
+### depz_source_set_exposure_poll_ns
+
+```c
+DEPZ_API depz_status depz_source_set_exposure_poll_ns(depz_source *s, int64_t poll_ns);
+```
+
+How often a live camera's capture reads the timing controls back (auto_exposure,
+exposure, power_line_frequency) to time each frame's exposure (Python:
+CameraSource(exposure_poll_s=...), in ns: int(max(0, s) \* 1e9)): every poll_ns of
+frame arrival; 0: only at the open. The default is 1 s (1000000000). Kept by the
+source for its every open. poll_ns below 0, or a source that is not a live camera:
+DEPZ_E_INVALID_ARGUMENT; an open source: DEPZ_E_INVALID_STATE.
+
+## Calibration: controls and the canvas
+
+After the records they use (controls, eyes, images, regions: above).
+
+### depz_calibration_control_count
+
+```c
+DEPZ_API depz_status depz_calibration_control_count(const depz_calibration *cal, size_t *n);
+```
+
+The calibration's controls with their values in it: canvas_fit_mode, and
+rectify_alpha (OpenCV) or horizontal_fov_rad, vertical_fov_rad,
+mono_projection (the latitude-longitude models). Python: controls(),
+control_get, controls_to_dict. has_value and has_default as Python's None:
+1 for a control with its value / default (a calibration's controls have
+both: each is declared with a default and seeded with it), else 0.
+
+### depz_calibration_control_at
+
+```c
+DEPZ_API depz_status depz_calibration_control_at(const depz_calibration *cal, size_t i, depz_control_t *out);
+```
+
+See [`depz_calibration_control_count`](#depz_calibration_control_count).
+
+### depz_calibration_control_enum_member
+
+```c
+DEPZ_API depz_status depz_calibration_control_enum_member(const depz_calibration *cal, const char *name,
+                                                          size_t i, depz_enum_member_t *out);
+```
+
+Member i of an enum control. A name it has not: DEPZ_E_NOT_FOUND.
+
+### depz_calibration_with_control_number
+
+```c
+DEPZ_API depz_status depz_calibration_with_control_number(const depz_calibration *cal, const char *name,
+                                                          double value, depz_calibration **out);
+```
+
+A new calibration with one control set, coerced as the reference's
+control_set (clamped to [min, max], snapped to the step; rectify_alpha -1:
+OpenCV's automatic alpha) and the rectification made again; no canvas. A
+name it has not: DEPZ_E_NOT_FOUND (details {"control"}); a value an enum
+does not have, or a text that is no number for a number:
+DEPZ_E_INVALID_ARGUMENT. \_text for an enum of words (a number given as text
+is read as a number). Python: control_set (the binding's Calibration takes
+the new one).
+
+### depz_calibration_with_control_text
+
+```c
+DEPZ_API depz_status depz_calibration_with_control_text(const depz_calibration *cal, const char *name,
+                                                        const char *value, depz_calibration **out);
+```
+
+See [`depz_calibration_with_control_number`](#depz_calibration_with_control_number).
+
+**The canvas: the rectified eyes as a model sees them**
+
+(contracts/rectification/README.md)
+
+### depz_canvas_options_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t canvas_width, canvas_height;  /* > 0 */
+  int32_t eye_width, eye_height;  /* one eye as the camera delivers it (the calibration is
+                                     rescaled to it); 0, 0: the calibration's image size */
+  const depz_roi_t *roi;         /* a region of the rectified frame instead of all of it; NULL:
+                                    the whole frame (a pinhole canvas only) */
+  int32_t right_shift_px;        /* the right eye's window this far to the left (stereo, pinhole) */
+  depz_eye eye;                  /* the eye depth and points are in; default: left */
+} depz_canvas_options_t;
+```
+
+### depz_canvas_options_init
+
+```c
+static inline void depz_canvas_options_init(depz_canvas_options_t *o) {
+  memset(o, 0, sizeof *o);
+  o->struct_size = (uint32_t)sizeof *o;
+  o->roi = NULL;
+  o->right_shift_px = 0;
+  o->eye = DEPZ_EYE_DEFAULT;
+}
+```
+
+### depz_calibration_with_canvas
+
+```c
+DEPZ_API depz_status depz_calibration_with_canvas(const depz_calibration *cal, const depz_canvas_options_t *opt,
+                                                  depz_calibration **out);
+```
+
+A new calibration ready to rectify onto a canvas: its maps, layout and
+canvas projection. A roi outside depz_roi_t's rule (Python InferenceRoi's
+message: contracts/sdk/pipeline_config_vectors.json), a canvas not > 0, a region larger than the canvas, a
+region or a shift on a latitude-longitude canvas, the right eye of a mono
+calibration or with a shift, eye sizes of another aspect ratio:
+DEPZ_E_INVALID_ARGUMENT. opt NULL: DEPZ_E_INVALID_ARGUMENT (the canvas size
+is required). Python: the canvas of a pipeline (Calibration.\_prepare_canvas).
+
+### depz_canvas_layout_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  double scale;                  /* raw eye -> canvas pixel ratio */
+  int32_t valid_w, valid_h;      /* the unpadded rectified region, canvas px */
+  int32_t pad_x, pad_y;          /* its top-left corner in the canvas */
+  int32_t eye_w, eye_h;          /* the raw eye */
+  int32_t frame_x, frame_y, frame_w, frame_h;  /* a region's place in the whole frame; 0: none */
+  int32_t right_shift_px;
+  depz_eye eye;                  /* DEPZ_EYE_LEFT or DEPZ_EYE_RIGHT */
+  int32_t canvas_width, canvas_height;
+  int32_t is_latlon;             /* a latitude-longitude canvas (else pinhole) */
+  int32_t is_border_replicate;   /* remap's border repeats the edge (else black) */
+} depz_canvas_layout_t;
+```
+
+Where the rectified eye sits in the canvas. Python: CanvasLayout.
+
+### depz_calibration_canvas_layout
+
+```c
+DEPZ_API depz_status depz_calibration_canvas_layout(const depz_calibration *cal, depz_canvas_layout_t *out);
+```
+
+Without a canvas: DEPZ_E_INVALID_STATE.
+
+### depz_calibration_canvas_projection
+
+```c
+DEPZ_API depz_status depz_calibration_canvas_projection(const depz_calibration *cal, depz_eye eye,
+                                                        double out[12]);
+```
+
+The 3 x 4 projection (row major) of an eye on a pinhole canvas; DEPZ_EYE_DEFAULT:
+the canvas's eye (the one depth and points are in). A latitude-longitude
+canvas has none: DEPZ_E_UNAVAILABLE; without a canvas: DEPZ_E_INVALID_STATE;
+the right eye of a mono calibration: DEPZ_E_INVALID_ARGUMENT.
+
+### depz_calibration_canvas_map
+
+```c
+DEPZ_API depz_status depz_calibration_canvas_map(const depz_calibration *cal, depz_eye eye, int16_t *xy,
+                                                 uint16_t *index, size_t pixels);
+```
+
+The canvas's remap of an eye (DEPZ_EYE_DEFAULT: left) in OpenCV's fixed point
+(CV_16SC2 + CV_16UC1): canvas pixel k (row by row) reads the raw eye at
+(xy[2k] + (index[k] & 31) / 32, xy[2k+1] + (index[k] >> 5) / 32);
+(-1, -1, 0) where the lens model does not cover it. Into the caller's
+buffers; pixels = canvas_width \* canvas_height (else DEPZ_E_INVALID_ARGUMENT).
+Without a canvas: DEPZ_E_INVALID_STATE.
+
+### depz_calibration_rectify
+
+```c
+DEPZ_API depz_status depz_calibration_rectify(const depz_calibration *cal, depz_eye eye, const depz_image_t *raw,
+                                              void *out, int32_t out_stride_bytes);
+```
+
+A raw eye (BGR8, any size) rectified onto the canvas: OpenCV's remap,
+bilinear, with the canvas's border; into the caller's canvas_width x
+canvas_height BGR8 buffer (out_stride_bytes >= 3 \* canvas_width). Python:
+the canvas remap of a calibration.
+
+### depz_calibration_disparity_to_depth
+
+```c
+DEPZ_API depz_status depz_calibration_disparity_to_depth(const depz_calibration *cal, const float *disparity,
+                                                         int32_t width, int32_t height, float *depth);
+```
+
+Disparity on the canvas (canvas px; float32, width x height, row by row)
+to depth in metres: z = f \* B / d on a pinhole canvas, the slant range on a
+latitude-longitude one; 0 where d <= 0.1 px. Float32 arithmetic as the
+reference. Into the caller's buffer. A mono calibration: DEPZ_E_UNAVAILABLE;
+a latitude-longitude calibration without a canvas: DEPZ_E_INVALID_STATE.
+Python: Calibration.disparity_to_depth.
+
+### depz_calibration_depth_to_point_cloud
+
+```c
+DEPZ_API depz_status depz_calibration_depth_to_point_cloud(const depz_calibration *cal, const float *depth,
+                                                           int32_t width, int32_t height, float *points);
+```
+
+Depth (m) to points (x, y, z float32 per pixel, row by row) in the
+rectified frame of the canvas eye. A map of the canvas's valid size is the
+valid region (its pixel 0, 0 is canvas pixel pad_x, pad_y). A pinhole
+canvas not made yet: DEPZ_E_INVALID_STATE. Python:
+Calibration.depth_to_point_cloud.
+
+## Recalibration
+
+### depz_recal_state
+
+```c
+typedef int32_t depz_recal_state;
+enum {
+  DEPZ_RECAL_STATE_UNAVAILABLE = 0,
+  DEPZ_RECAL_STATE_OFF = 1,
+  DEPZ_RECAL_STATE_STARTING = 2,   /* no measurement yet */
+  DEPZ_RECAL_STATE_NO_TEXTURE = 3, /* too few matched points */
+  DEPZ_RECAL_STATE_ALIGNED = 4,
+  DEPZ_RECAL_STATE_ADJUSTING = 5,  /* a correction is pending and will be applied */
+  DEPZ_RECAL_STATE_DRIFT = 6,      /* a correction is pending and waits for a trigger */
+  DEPZ_RECAL_STATE_MISALIGNED = 7  /* poor, nothing pending: see reason */
+};
+```
+
+### depz_recal_grade
+
+```c
+typedef int32_t depz_recal_grade;
+enum { DEPZ_GRADE_UNKNOWN = 0, DEPZ_GRADE_GOOD = 1, DEPZ_GRADE_FAIR = 2, DEPZ_GRADE_POOR = 3 };
+```
+
+### depz_recal_status_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t available;           /* 0 for a mono camera or a lens model without support */
+  char code[24];      /* status.json "unavailable" code; "" when available */
+  depz_recal_mode mode;           /* the mode in force (never DEPZ_RECAL_AUTO) */
+  depz_recal_profile profile;     /* the profile in force (never DEPZ_PROFILE_DEFAULT) */
+  depz_recal_state state;
+  depz_recal_grade grade;
+  double misalignment_px;         /* NaN until measured */
+  double uncertainty_px;          /* NaN until measured */
+  int32_t points;
+  double coverage;                /* 0..1 */
+  double vertical_px, roll_deg, offset_px;  /* the correction in force, in model pixels / degrees */
+  /* The correction in force, term by term (Python: Correction): the turns of
+   * the right eye and its move up or down (as an angle of the baseline),
+   * radians; all 0 on the base calibration. Extrinsics only. */
+  double correction_pitch, correction_roll, correction_yaw, correction_ty;
+  int32_t scale_verified;
+  char reason[32];                /* status.json "reason" code; "" when unavailable */
+  uint32_t unverified_terms;      /* DEPZ_TERM_* bits the matches could not vouch for */
+  char storage[48];               /* status.json "storage" value, or "not stored: <code>" */
+  int64_t measurements;
+  int64_t corrections_applied;
+  int32_t busy;                /* a triggered recalibration runs */
+  double measure_ms;
+  double interval_s;
+} depz_recal_status_t;
+```
+
+Python: RecalibrationStatus. The code vocabularies (reason, storage,
+unverified terms) are those of contracts/recalibration/status.json.
+
+### depz_recal_status
+
+```c
+DEPZ_API depz_status depz_recal_status(depz_pipeline *p, depz_recal_status_t *out);
+```
+
+See [`depz_recal_status_t`](#depz_recal_status_t).
+
+### depz_recal_unverified_reason
+
+```c
+DEPZ_API depz_status depz_recal_unverified_reason(depz_pipeline *p, uint32_t term, char *code,
+                                                  size_t cap);
+```
+
+Why one unverified term could not be vouched for: a status.json
+"unverified_terms" code ("camera_still", ...); "" when the term is checked.
+
+### depz_recal_configure
+
+```c
+DEPZ_API depz_status depz_recal_configure(depz_pipeline *p, const depz_recal_config_t *c);
+```
+
+Changes the settings while the pipeline runs (as depz_pipeline_config_t's
+recalibration at create).
+
+### depz_recal_trigger
+
+```c
+DEPZ_API depz_status depz_recal_trigger(depz_pipeline *p, int32_t wait_ms, int32_t *applied);
+```
+
+Recalibrates now: measures a short burst and applies a significant
+correction, whatever the mode. wait_ms 0: returns at once (watch the
+status); else waits up to wait_ms (DEPZ_E_TIMEOUT). \*applied (may be NULL):
+1 when a correction was applied.
+
+### depz_recal_reset
+
+```c
+DEPZ_API depz_status depz_recal_reset(depz_pipeline *p, int32_t wait_ms);
+```
+
+Back to the camera's base calibration; forgets the stored correction (in
+the camera when persist is on). Python: Recalibration.reset_correction().
+
+### depz_recal_set_reference_distance
+
+```c
+DEPZ_API depz_status depz_recal_set_reference_distance(depz_pipeline *p, double true_m,
+                                                       double measured_m, int32_t wait_ms);
+```
+
+Sets the depth scale from one known distance: a point the pipeline gives
+at measured_m metres is true_m metres away.
+
+### depz_recal_event_kind
+
+```c
+typedef int32_t depz_recal_event_kind;
+enum {
+  DEPZ_RECAL_EVENT_AUTO = 1,      /* continuous mode */
+  DEPZ_RECAL_EVENT_MANUAL = 2,    /* a trigger */
+  DEPZ_RECAL_EVENT_RESTORE = 3,   /* the stored correction, applied at start */
+  DEPZ_RECAL_EVENT_REFERENCE = 4, /* a known distance */
+  DEPZ_RECAL_EVENT_RESET = 5,
+  DEPZ_RECAL_EVENT_ROLLBACK = 6   /* a correction that did not hold up, taken back */
+};
+```
+
+### depz_recal_event_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  double time;                  /* wall clock, seconds since the epoch */
+  depz_recal_event_kind kind;
+  double before_px, after_px;     /* NaN when not measured */
+  double vertical_px, roll_deg, offset_px;
+  double correction_pitch, correction_roll, correction_yaw, correction_ty;  /* in force after it */
+} depz_recal_event_t;
+```
+
+One change recalibration made. Python: RecalibrationEvent.
+
+### depz_recal_history
+
+```c
+typedef struct depz_recal_history depz_recal_history;
+```
+
+This run's changes at or after since_s (wall clock): a snapshot.
+
+### depz_recal_history_get
+
+```c
+DEPZ_API depz_status depz_recal_history_get(depz_pipeline *p, double since_s,
+                                            depz_recal_history **out);
+```
+
+See [`depz_recal_history`](#depz_recal_history).
+
+### depz_recal_history_count
+
+```c
+DEPZ_API depz_status depz_recal_history_count(const depz_recal_history *h, size_t *n);
+```
+
+See [`depz_recal_history`](#depz_recal_history).
+
+### depz_recal_history_at
+
+```c
+DEPZ_API depz_status depz_recal_history_at(const depz_recal_history *h, size_t i,
+                                           depz_recal_event_t *out);
+```
+
+See [`depz_recal_history`](#depz_recal_history).
+
+### depz_recal_history_release
+
+```c
+DEPZ_API void depz_recal_history_release(depz_recal_history *h);
+```
+
+See [`depz_recal_history`](#depz_recal_history).
+
+### depz_recal_sample_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  double time;                  /* wall clock, seconds since the epoch */
+  double misalignment_px;       /* as depz_recal_status_t's at that time */
+  double uncertainty_px;        /* its one-sigma uncertainty */
+  depz_recal_grade grade;
+  int32_t points;               /* matched points the estimate rested on */
+  double coverage;              /* share of the image (0..1) that held matched points */
+} depz_recal_sample_t;
+```
+
+One measurement of the alignment (only those with an estimate: the grade is
+never DEPZ_GRADE_UNKNOWN). Python: RecalibrationSample.
+
+### depz_recal_samples
+
+```c
+typedef struct depz_recal_samples depz_recal_samples;
+```
+
+This run's measurements at or after since_s (wall clock), oldest first (the
+last 1200): a snapshot. Python: Recalibration.samples(since).
+
+### depz_recal_samples_get
+
+```c
+DEPZ_API depz_status depz_recal_samples_get(depz_pipeline *p, double since_s,
+                                            depz_recal_samples **out);
+```
+
+See [`depz_recal_samples`](#depz_recal_samples).
+
+### depz_recal_samples_count
+
+```c
+DEPZ_API depz_status depz_recal_samples_count(const depz_recal_samples *s, size_t *n);
+```
+
+See [`depz_recal_samples`](#depz_recal_samples).
+
+### depz_recal_samples_at
+
+```c
+DEPZ_API depz_status depz_recal_samples_at(const depz_recal_samples *s, size_t i,
+                                           depz_recal_sample_t *out);
+```
+
+See [`depz_recal_samples`](#depz_recal_samples).
+
+### depz_recal_samples_release
+
+```c
+DEPZ_API void depz_recal_samples_release(depz_recal_samples *s);
+```
+
+See [`depz_recal_samples`](#depz_recal_samples).
+
+## Extensions
+
+A program extends the SDK with its own frame source and its own pipeline
+stage here, its own engine and model in inference.h (c_api.md section 12).
+Each is a vtable: a struct of callbacks with struct_size first, the
+program's user pointer and a release callback. The library copies the
+vtable (the fields struct_size covers; a field beyond it is NULL) and calls
+release(user) once, when the last reference to the object goes (a create
+that fails does not call it: user stays the program's). A callback
+returns DEPZ_OK or a status; depz_error_set gives that failure its message
+and details. Callbacks of a running pipeline come from the pipeline's
+thread (section 5): one at a time per object, never two at once.
+
+### depz_error_set
+
+```c
+DEPZ_API void depz_error_set(depz_status code, const char *message, const char *details_json);
+```
+
+For an extension's callback: the failure it is about to return, with a
+short English message and its details (a JSON object; NULL: none). The call
+that ran the callback fails with this code, and depz_last_error gives the
+message and details. Python: raise DepzError(code, message, details) - as
+there, no message (NULL or "") is the code's meaning of errors.json; details
+that are not a JSON object are kept as their text under "details".
+DEPZ_OK clears the thread's last error.
+
+### depz_frame_put_image
+
+```c
+DEPZ_API depz_status depz_frame_put_image(depz_frame *f, depz_image_kind kind, const depz_image_t *img);
+```
+
+Puts an image into a frame that is still being made: inside a stage's
+process (or submit, or complete) callback, for the frame it got. A frame already handed out is
+refused (DEPZ_E_INVALID_STATE): the library never changes a frame a program
+holds. The pixels are copied; img->data stays the caller's. An image of this
+kind already in the frame is replaced; the pixels depz_frame_image gave for
+the one replaced stay valid while the frame lives.
+
+**An own frame source. Python: FrameSource (open, grab, close).**
+
+### depz_source_vtable_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  void *user;
+  /* Opens the source and describes it: *info has its struct_size set and is
+   * otherwise zero. Required. */
+  depz_status (*open)(void *user, depz_source_info_t *info);
+  /* One frame: the picture (BGR8; both eyes side by side for a stereo source)
+   * and its time (pts_us, source-local). image->data stays the source's: the
+   * library copies it before the next call. Waits up to timeout_ms (-1: no
+   * limit); nothing within the time: DEPZ_E_TIMEOUT; the end of a finite
+   * source: DEPZ_E_END_OF_STREAM. Required. */
+  depz_status (*grab)(void *user, int32_t timeout_ms, depz_image_t *image, int64_t *pts_us);
+  /* Closes it; it may be opened again. NULL: nothing to do. */
+  depz_status (*close)(void *user);
+  /* The last reference went: free user. NULL: nothing to free. */
+  void (*release)(void *user);
+  /* Appended (struct_size): a source that gives a camera's own bytes as well
+   * as the pictures (Python: a FrameSource's RawFrame.payload), so that a
+   * pipeline on it can record it; their format is the info's fourcc. The bytes
+   * of the frame the last grab gave, as the camera sent them: called only while
+   * a recording runs on the source, on the grab's thread, right after a grab
+   * that gave DEPZ_OK. *data / *size stay valid until the next grab or close;
+   * the library copies them before either. A recording stores them verbatim,
+   * a replay decodes them by the fourcc. A non-OK status, or data NULL / size
+   * 0: that frame is not recorded; the recording stops with that status (its
+   * result's error) and depz_pipeline_last_error tells it; the picture goes
+   * on. NULL: the source gives pictures only, and depz_recording_start refuses
+   * (DEPZ_E_UNAVAILABLE); so it does for a fourcc "" or other than MJPG / YUYV
+   * (details {"fourcc": ...}). */
+  depz_status (*payload)(void *user, const void **data, size_t *size);
+  /* The anchors of pts_us = 0: called once per recording, after its first
+   * frame's grab, on the grab's thread. The recording needs the monotonic one
+   * (the file's T0_HOST_NS tag): NULL here, depz_recording_start refuses
+   * (DEPZ_E_UNAVAILABLE, details {"missing": "t0"}); has_t0_monotonic 0 at the
+   * first frame, the recording fails (DEPZ_E_UNAVAILABLE, details
+   * {"missing": "t0_monotonic_ns"}; its result's error and
+   * depz_pipeline_last_error); a non-OK status, the recording fails with that
+   * status. Without the UTC one, T0_UTC_NS is the wall clock when the library
+   * writes the first frame (later than its capture by the queues). */
+  depz_status (*t0)(void *user, depz_source_anchors_t *out);
+  /* The source's calibration in force (Python: FrameSource.active_calibration):
+   * called when a pipeline is made on the source (depz_pipeline_create, the
+   * caller's thread, the source maybe not open yet: the reference's Pipeline
+   * reads active_calibration at its making, pipeline.py:303; not while
+   * another pipeline runs on it), after every open that succeeded (reopens
+   * included, the opening thread) and after every grab that gave a frame
+   * (the pipeline's worker), as the reference's pipeline reads it per frame
+   * (pipeline.py _sync_calibration_to_source).
+   * Never at the same time as the source's grab or close (the same thread,
+   * after the grab returned): a source needs no lock for it. A failure at
+   * the pipeline's making fails depz_pipeline_create with that status.
+   * DEPZ_OK with *out set: another calibration, in force from this frame on:
+   * a new calibration the source made for this call (depz_calibration_from_json,
+   * ...); the library owns it from then on and releases it; the source neither
+   * uses nor releases it after the call. Give one only when it changed: each
+   * one given is adopted anew (the geometry rebuilt). DEPZ_OK with *out NULL
+   * or DEPZ_E_NOT_FOUND: unchanged (none until a first one came). Another
+   * status: *out is ignored (the source must not set it) and the call that
+   * ran it fails with that status: an open closes the source again (close);
+   * at a grab that frame fails, the next grabs go on.
+   * The first one given, at an open or at a grab, is the source's base
+   * calibration, as a camera's or a recording's (depz_source_base_calibration);
+   * the latest is its active one (depz_source_active_calibration); before the
+   * first both give DEPZ_E_UNAVAILABLE. The pipeline takes it as the reference
+   * takes a replay's: depz_pipeline_calibration gives it, frames are
+   * rectified with it, recalibration (available for a stereo one; its default
+   * mode by the info's is_live) and depz_pipeline_apply_correction work
+   * against it; the pipeline's replay_calibration_mode "none" keeps the
+   * first; there is no correction store (nothing stored, no web copy).
+   * - A mono calibration makes the source mono at its open, whatever the
+   *   info's is_stereo (Python: FrameSource.is_mono, sources/base.py:201-213:
+   *   a mono active calibration is a mono source).
+   * - The eye layout is the open's while the source is open (the reference's
+   *   pipeline takes is_mono once, at its making: pipeline.py:476): a
+   *   calibration given at a grab whose is_stereo is not the open source's
+   *   (a first one included) fails that frame with DEPZ_E_INVALID_DATA,
+   *   details {"calibration": "is_stereo"}, and is not adopted.
+   * - A calibration of another eye size than the frames is scaled to them
+   *   (the reference's _rebuild_calibration_geometry, pipeline.py: "built for
+   *   a different SBS resolution ... adapt"), never refused.
+   * - A reopen that gives none keeps the one in force (the reference adopts a
+   *   source's calibration only when there is one: "target_cal is None:
+   *   return").
+   * NULL: no calibration. */
+  depz_status (*calibration)(void *user, depz_calibration **out);
+  /* Appended (struct_size): the source's camera controls, its DEPZ_SCOPE_CAMERA
+   * and depz_source_control_* (Python: a FrameSource's list_camera_controls and
+   * its camera_controls handle's get / set). From any thread the program calls
+   * those functions on; the library does not serialize them with grab.
+   * - camera_controls_count / camera_control_at: the controls listed, each
+   *   with its current value (has_value 0: unknown); both or neither. NULL:
+   *   none listed. A control's enum members (enum_count of them):
+   *   camera_control_enum_member; NULL: an enum lists none.
+   * - camera_control_set: the control handle (Python: camera_controls not
+   *   None). The value as given (no rounding, no clamping): *taken 1 when the
+   *   camera took it, 0 when it refused (DEPZ_E_UNAVAILABLE "the camera
+   *   refused ..."); a status other than DEPZ_OK fails the write with it. A
+   *   storage control (pan_absolute, tilt_absolute, focus_absolute,
+   *   zoom_absolute) is refused before it is called, as for a camera. NULL: no
+   *   handle; a write is DEPZ_E_UNAVAILABLE ("a program's frames").
+   * - camera_control_get: the handle's read of one control (*has_value 0:
+   *   none), with the handle only; NULL: the value the list gives. */
+  size_t (*camera_controls_count)(void *user);
+  depz_status (*camera_control_at)(void *user, size_t i, depz_control_t *out);
+  depz_status (*camera_control_enum_member)(void *user, const char *name, size_t i, depz_enum_member_t *out);
+  depz_status (*camera_control_get)(void *user, const char *name, int32_t *has_value, double *value);
+  depz_status (*camera_control_set)(void *user, const char *name, double value, int32_t *taken);
+} depz_source_vtable_t;
+```
+
+### depz_source_create_custom
+
+```c
+DEPZ_API depz_status depz_source_create_custom(depz_context *ctx, const depz_source_vtable_t *vt,
+                                               depz_source **out);
+```
+
+A source made of the program's callbacks. It is used like any source:
+depz_source_open / grab / close, or under a pipeline.
+
+### depz_decode_options_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t eye_rotation_deg;      /* 0, 90, -90 (+ = counter-clockwise); default 0 */
+  int32_t is_stereo;             /* both eyes side by side, each turned; default 0: one picture */
+} depz_decode_options_t;
+```
+
+How depz_decode_bgr turns the eyes. Python: FrameSource.eye_rotation_deg, is_mono.
+
+### depz_decode_options_init
+
+```c
+static inline void depz_decode_options_init(depz_decode_options_t *o) {
+  memset(o, 0, sizeof *o);
+  o->struct_size = (uint32_t)sizeof *o;
+}
+```
+
+See [`depz_decode_options_t`](#depz_decode_options_t).
+
+### depz_decode_bgr
+
+```c
+DEPZ_API depz_status depz_decode_bgr(const void *data, size_t size, const char *fourcc, int32_t width,
+                                     int32_t height, const depz_decode_options_t *opt, depz_frame **out);
+```
+
+A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's
+own source: YUYV ("YUYV" in any case, width x height its size), else MJPEG (it
+reads its own size; as the reference, every other fourcc is read as MJPEG), each
+eye then turned (opt; NULL: the defaults). \*out: a new frame with the picture as
+its DEPZ_IMAGE_RAW (BGR8), nothing else; the caller releases it
+(depz_frame_release, c_api.md section 4). Bytes that do not decode (a corrupt
+JPEG, empty bytes, a short YUYV payload; an ordinary dropped frame, Python's
+None): DEPZ_E_UNAVAILABLE. A rotation not 0, 90 or -90: DEPZ_E_INVALID_ARGUMENT
+(the reference's message); fourcc or out NULL: DEPZ_E_INVALID_ARGUMENT. Python:
+FrameSource.decode_to_bgr's default.
+
+**An own pipeline stage. Python: Stage (name, streams, prepare(geometry), process(frame), controls(), info()).**
+
+### depz_stage_geometry_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t canvas_width, canvas_height;  /* the eye images a stage gets, px */
+  double fx, fy, cx, cy;                /* the canvas intrinsics, px; NaN when not known */
+  double baseline_m;                    /* NaN for one eye or when not known */
+  int32_t eye_rotation_deg;             /* 0, 90, -90 (a Varius V) */
+  int32_t is_stereo;
+  int32_t is_rectified;                 /* 0: the eyes as captured */
+  /* Appended (struct_size). The eye the intrinsics, depth and point cloud are
+   * in: left, or right when a stage asked for that eye alone. */
+  depz_eye eye;
+  /* Where the rectified eye sits in the canvas: depz_canvas_layout_t's fields
+   * (as depz_calibration_canvas_layout gives them), when the pipeline rectifies
+   * (has_layout; is_rectified is then 1 too: a source with a calibration; a
+   * program's own source has none, both stay 0). */
+  int32_t has_layout;
+  double layout_scale;
+  int32_t layout_valid_w, layout_valid_h;
+  int32_t layout_pad_x, layout_pad_y;
+  int32_t layout_eye_w, layout_eye_h;
+  int32_t layout_frame_x, layout_frame_y, layout_frame_w, layout_frame_h;
+  int32_t layout_right_shift_px;
+  depz_eye layout_eye;
+  int32_t layout_canvas_width, layout_canvas_height;
+  int32_t layout_is_latlon;
+  int32_t layout_is_border_replicate;
+} depz_stage_geometry_t;
+```
+
+What the pipeline tells its stages before the first frame and after each
+change. Python: StageGeometry.
+
+### DEPZ_CANVAS_EYE_*
+
+```c
+enum { DEPZ_CANVAS_EYE_LEFT = 1, DEPZ_CANVAS_EYE_RIGHT = 2 };
+```
+
+What a stage asks the pipeline to rectify onto. Python: CanvasRequest. The
+requests of a pipeline's stages must agree on size, region and shift (start
+fails with DEPZ_E_INVALID_ARGUMENT otherwise); the eyes are their union.
+
+### depz_canvas_request_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t width, height;         /* the canvas, px (a model's input) */
+  uint32_t eyes;                 /* DEPZ_CANVAS_EYE_* bits; 0: DEPZ_E_INVALID_ARGUMENT */
+  int32_t has_region;            /* 0: the whole rectified frame */
+  double region_x, region_y, region_w, region_h;  /* depz_roi_t's fields, when has_region */
+  int32_t region_frame_width;
+  int32_t right_shift_px;        /* both eyes only: the right eye's window this many px to the left */
+} depz_canvas_request_t;
+```
+
+See [`DEPZ_CANVAS_EYE_*`](#depz_canvas_eye_).
+
+### depz_stage_vtable_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  const char *name;              /* unique within a pipeline: "depth", "my_filter"; copied */
+  uint32_t streams;              /* DEPZ_STREAM_* bits this stage adds: it runs on
+                                    a frame only while one of them is on (pull);
+                                    0: it is never called */
+  void *user;
+  /* Before the first frame and after each change of geometry. NULL: nothing. */
+  depz_status (*prepare)(void *user, const depz_stage_geometry_t *g);
+  /* Every frame, in the order of the pipeline's stages: reads the frame
+   * (depz_frame_image) and adds to it (depz_frame_put_image). Required.
+   * A failure drops this frame only (no later stage runs on it; the
+   * pipeline goes on): depz_pipeline_last_error tells it until a later frame
+   * gets through every stage. DEPZ_E_ABORTED (the stop path) drops it
+   * quietly. Python: an exception in Stage.process / StagePending.finish.
+   * last_error's message is "DepzError: <message>"; a binding's stage that
+   * fails with its language's exception names it in the details' string
+   * "exception_type" (the message then "<exception_type>: <message>"; the key
+   * is not kept in last_error's details). */
+  depz_status (*process)(void *user, depz_frame *f);
+  /* Its controls (scope DEPZ_SCOPE_STAGE with its name). NULL: none. */
+  size_t (*control_count)(void *user);
+  depz_status (*control_at)(void *user, size_t i, depz_control_t *out);
+  depz_status (*control_set_number)(void *user, const char *name, double value);
+  depz_status (*control_set_text)(void *user, const char *name, const char *value);
+  /* What it is, a JSON object (buffer rule of depz_last_error_details).
+   * NULL: {"name": ...}. */
+  depz_status (*info)(void *user, char *buf, size_t cap, size_t *needed);
+  /* The last reference went: free user. NULL: nothing to free. */
+  void (*release)(void *user);
+  /* Appended (struct_size): the frames lost their continuity (a replay's
+   * seek): forget per-frame state (a temporal filter's). From the pipeline's
+   * worker, between two frames. NULL: nothing to forget. Python: Stage._reset. */
+  void (*reset)(void *user);
+  /* Appended (struct_size). The canvas it needs (Python: requested_canvas):
+   * fills *req (struct_size set, the rest zero on entry) and sets *wanted to 1;
+   * *wanted left 0: no wish. A flag, not a status, so that a failure is a
+   * failure: a status other than DEPZ_OK (with depz_error_set's message) fails
+   * start. Called on start's thread before prepare, never per frame. NULL: no
+   * wish. */
+  depz_status (*requested_canvas)(void *user, depz_canvas_request_t *req, int32_t *wanted);
+  /* Python: Stage.warmup. Once, in start, on a thread of the pipeline's while
+   * the source opens on start's thread (both callbacks may run at the same
+   * time); start waits for it and fails with its status. NULL: nothing. */
+  depz_status (*warmup)(void *user);
+  /* Appended (struct_size). The frames it computes at once (Python: info()'s
+   * "parallel_runs"; the stage's depz_stage_info / the pipeline's info report
+   * what its info callback says); 0: 1; < 0: depz_stage_create
+   * DEPZ_E_INVALID_ARGUMENT, details {"parallel_runs": n}. A pipeline without
+   * pipeline_depth keeps one more frame in flight than its stages' largest (no
+   * ceiling but pipeline_depth's own), as the reference. Read at start, never
+   * per frame. Counted with or without the asynchronous four below; without
+   * them no frame overlaps in this stage, whatever it says. */
+  int32_t parallel_runs;
+  /* Appended (struct_size). An asynchronous stage (Python: Stage.process
+   * returning a StagePending): the pipeline keeps frames in flight
+   * (pipeline_depth). All four, or none (a partial set: depz_stage_create
+   * DEPZ_E_INVALID_ARGUMENT, details {"vtable": "submit,wait,complete,cancel",
+   * "missing": [...]}). With them the pipeline calls submit instead of process
+   * (process stays required). C and the Python binding; the C++ wrapper's
+   * depz::Stage has no asynchronous form yet.
+   *
+   * The lifecycle is the one of depz_model_vtable_t's runs: every run submit
+   * started ends with exactly one complete or exactly one cancel, never both,
+   * never neither; a failing submit starts no run. Unlike the model's, every
+   * call here is on the pipeline's worker, one at a time: no call overlaps
+   * another (no run thread).
+   *
+   * submit (Python: Stage.process): as process, on the frame's canvases (read
+   * inside submit only: they are the next frame's afterwards). *run NULL with
+   * DEPZ_OK: the frame is done now (its streams written; Python's None) - so,
+   * unlike a model's run, a stage's run is never NULL. Else *run is the frame's
+   * work in flight, the program's, opaque. A failure drops the frame, as a
+   * failing process.
+   *
+   * wait (Python: StagePending.done when timeout_ms is 0, else
+   * StagePending.wait): DEPZ_OK: done; DEPZ_E_TIMEOUT: not yet; any other
+   * status: the work failed - the frame is dropped with it (as a failing
+   * process), complete is not called, cancel ends the run. Only the oldest
+   * frame in flight is waited for; timeout_ms is bounded (a stop is seen between two
+   * waits; once the worker has seen it, the runs left are cancelled, not waited for).
+   *
+   * complete (Python: StagePending.finish): once, after wait gave DEPZ_OK, in
+   * frame order; ends the run whatever it returns. f is the frame submit got
+   * (valid from submit until the run's complete or cancel returns): it reads
+   * the earlier stages' streams and writes its own (depz_frame_image /
+   * depz_frame_put_image), not the canvases. A failure drops that frame only
+   * (the rules of process).
+   *
+   * cancel: ends a run whose frame was dropped (a seek, a rebuild, stop: oldest
+   * first) or whose wait failed; no complete follows. Every run has ended
+   * before the stage's release. */
+  depz_status (*submit)(void *user, depz_frame *f, void **run);
+  depz_status (*wait)(void *user, void *run, int32_t timeout_ms);
+  depz_status (*complete)(void *user, void *run, depz_frame *f);
+  void (*cancel)(void *user, void *run);
+} depz_stage_vtable_t;
+```
+
+### depz_stage_create
+
+```c
+DEPZ_API depz_status depz_stage_create(const depz_stage_vtable_t *vt, depz_stage **out);
+```
+
+### depz_stage_release
+
+```c
+DEPZ_API void depz_stage_release(depz_stage *st);
+```
+
+### depz_stage_info
+
+```c
+DEPZ_API depz_status depz_stage_info(const depz_stage *st, char *buf, size_t cap, size_t *needed);
+```
+
+The stage's info() JSON. Buffer rule as depz_last_error_details.
+
+## Settings (`depz/inference.h`)
+
+DEPZ Camera SDK - C API, the inference module (libdepz_inference).
+
+Models, engines and inference: the catalog (contracts/models.json), what
+this host runs (contracts/models/engines.json), the cache and the download,
+a model loaded on an engine; and the program's own engines and models.
+Contract rules: contracts/sdk/c_api.md; the base types: depz/depz.h.
+
+### depz_inference_config_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  uint32_t api_version;          /* = DEPZ_API_VERSION the caller was built with */
+  int32_t tensorrt_opt_level;    /* 0..5; default 1 (DEPZ_TENSORRT_OPT_LEVEL) */
+  /* Appended (struct_size). */
+  const char *model_index;       /* a mirror of the model files: a base URL (https://, file://) serving
+                                    each at <base>/<registry slug>, asked instead of the depz.ai
+                                    resolver; NULL: the resolver (DEPZ_MODEL_INDEX). Copied by
+                                    depz_inference_configure; from_env's points into the environment
+                                    or this thread's storage until its next call */
+} depz_inference_config_t;
+```
+
+Everything the inference library would otherwise take from the environment
+(contracts/settings.json "inference_settings", the fields with "c": true).
+Python: InferenceSettings. The library reads no DEPZ\_\* variable by itself:
+depz_inference_config_from_env does, when asked.
+
+### depz_inference_config_init
+
+```c
+static inline void depz_inference_config_init(depz_inference_config_t *cfg) {
+  memset(cfg, 0, sizeof *cfg);
+  cfg->struct_size = (uint32_t)sizeof *cfg;
+  cfg->api_version = DEPZ_API_VERSION;
+  cfg->tensorrt_opt_level = 1;
+}
+```
+
+Sets struct_size, api_version and every default (inline, as every \*\_init).
+
+### depz_inference_config_from_env
+
+```c
+DEPZ_INFERENCE_API depz_status depz_inference_config_from_env(depz_inference_config_t *inout);
+```
+
+Overwrites the fields of \*inout whose DEPZ\_\* variable is set (contracts/
+settings.json "inference_settings", vectors "inference_from_env").
+
+### depz_inference_configure
+
+```c
+DEPZ_INFERENCE_API depz_status depz_inference_configure(depz_context *ctx,
+                                                        const depz_inference_config_t *cfg);
+```
+
+Puts the inference settings of a context (the context copies cfg; NULL: the
+defaults). Models created from then on use them. Python: configure_inference.
+
+## Models and engines (`depz/inference.h`)
+
+### depz_default_for
+
+```c
+typedef int32_t depz_default_for;
+enum {
+  DEPZ_DEFAULT_FOR_NONE = 0,     /* not a recommended model */
+  DEPZ_DEFAULT_FOR_STEREO = 1,   /* for a source with two eyes */
+  DEPZ_DEFAULT_FOR_MONO = 2      /* for a source with one eye */
+};
+```
+
+What a model is the catalog's recommended model for (contracts/models/catalog.json
+default_for). Python: ModelInfo.default_for, None / "stereo" / "mono".
+
+### depz_model_info_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char slug[48];                 /* "lite-any-stereo" */
+  char label[64];                /* short display name (data) */
+  int32_t neural;
+  int32_t mono;               /* a monocular depth model */
+  int32_t outputs_depth;         /* gives depth itself, not disparity */
+  int32_t variant_count;
+  /* Appended (struct_size): the catalog's depth facts (contracts/models.json). */
+  double max_disparity_px;       /* the largest disparity it outputs, input pixels; 0: no fixed
+                                    ceiling or not known */
+  int32_t disparity_offset_verified;  /* a disparity offset was measured to work with it */
+  int32_t consistency_check;     /* it has the left-right consistency check (a control) */
+  /* Appended (struct_size): the catalog's licence and recommendation (contracts/models.json;
+   * "" is Python's None). */
+  char licence[64];              /* the licence of the weights: "MIT", "non-commercial" */
+  char licence_url[256];         /* where the licence is written */
+  depz_default_for default_for;  /* the recommended model for a source with two eyes / one eye
+                                    (contracts/models/catalog.json); DEPZ_DEFAULT_FOR_NONE */
+  char default_variant[48];      /* with default_for: the recommended variant */
+} depz_model_info_t;
+```
+
+One model family of the catalog (contracts/models.json).
+
+### depz_model_count
+
+```c
+DEPZ_INFERENCE_API depz_status depz_model_count(depz_context *ctx, size_t *n);
+```
+
+See [`depz_model_info_t`](#depz_model_info_t).
+
+### depz_model_at
+
+```c
+DEPZ_INFERENCE_API depz_status depz_model_at(depz_context *ctx, size_t i, depz_model_info_t *out);
+```
+
+See [`depz_model_info_t`](#depz_model_info_t).
+
+### depz_model_variant_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char slug[48];                 /* "v2-s-640x384" */
+  char label[64];
+  int32_t input_width, input_height;  /* 0, 0: any size (a classical matcher) */
+  /* Appended (struct_size): */
+  double disparity_error_px;     /* typical disparity error at this size, input pixels; 0 means
+                                    none: not measured */
+} depz_model_variant_t;
+```
+
+### depz_model_variant_at
+
+```c
+DEPZ_INFERENCE_API depz_status depz_model_variant_at(depz_context *ctx, const char *model_slug, size_t i,
+                                                     depz_model_variant_t *out);
+```
+
+### depz_engine_class_t
+
+```c
+typedef int32_t depz_engine_class_t;
+```
+
+An engine's coarse hardware class (contracts/models/engines.json "engine_classes"):
+frozen ids, never renumbered or reused, a class only ever appended; 0 is unknown.
+The order of the classes is their "rank" there, not these values. Python:
+EngineInfo.engine_class (the name; a program ranks the classes by the contract's "rank").
+GENERATED by scripts/export_contracts.py from engines.json (the block between
+the markers).
+
+### depz_engine_class_code
+
+```c
+enum depz_engine_class_code {
+  DEPZ_ENGINE_CLASS_UNKNOWN = 0,
+  /* BEGIN engines.json engine_classes */
+  DEPZ_ENGINE_CLASS_CPU = 1,
+  DEPZ_ENGINE_CLASS_IGPU = 2,
+  DEPZ_ENGINE_CLASS_NVIDIA = 3
+  /* END engines.json engine_classes */
+};
+```
+
+See [`depz_engine_class_t`](#depz_engine_class_t).
+
+### depz_engine_info_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char slug[48];                 /* "onnx-cuda", "openvino-GPU.0", "tensorrt-fp16" */
+  char kind[16];                 /* runtime: "onnx", "openvino", "tensorrt", "rknn" */
+  char device[32];               /* the slug's tail ("" for a bare slug: mnn) */
+  int32_t available;          /* this host can run it now */
+  depz_status unavailable_code;  /* DEPZ_OK when available, else DEPZ_E_UNAVAILABLE */
+  char precisions[32];           /* comma-separated: "fp32,fp16" */
+  int32_t explicit_only;      /* runs only when asked for by name */
+  char options[64];              /* comma-separated engine options it takes: "cpus,num_threads" */
+  /* Appended (struct_size): the native SDK's engine packs (contracts/models/engines.json "packs"). */
+  int32_t installed;             /* its plugin and its runtime's files are there (the runtime's version
+                                    read from the file, nothing loaded); a program's engine: 1 */
+  int32_t usable;                /* -1: not probed yet (depz_engine_probe, or the first open);
+                                    0: probed and cannot run here; 1: probed and runs */
+  char unavailable_reason[256];  /* "" when available; else why, naming the command that installs
+                                    what is missing: "engine pack not installed: depz engines install cpu" */
+  char runtime_version[32];      /* the vendor runtime's version as "major.minor.patch", "" when none:
+                                    "1.26.0"; TensorRT 10.16.1.11 is "10.16.1" (the reference's form) */
+  int32_t untested;              /* the runtime (its full version) is above the pack's
+                                    runtime_versions.max_tested */
+  /* Appended (struct_size). */
+  int32_t hidden;                /* left out of what a host offers (engines.json "hidden"; Python:
+                                    list_engines("available") leaves it out): built when asked for by
+                                    name, and the rule may still pick one that is not explicit_only */
+  /* Appended (struct_size). */
+  depz_engine_class_t engine_class;  /* DEPZ_ENGINE_CLASS_*: engines.json "engine_class" (an engine it
+                                    does not name, a program's own: cpu) */
+} depz_engine_info_t;
+```
+
+One engine the SDK knows and whether this host runs it. Python: EngineInfo.
+
+### depz_engine_list
+
+```c
+typedef struct depz_engine_list depz_engine_list;
+```
+
+Every engine, in the order of contracts/models/engines.json (order_arm on
+ARM); a snapshot of the host at the time of the call.
+
+### depz_describe_engines
+
+```c
+DEPZ_INFERENCE_API depz_status depz_describe_engines(depz_context *ctx, depz_engine_list **out);
+```
+
+See [`depz_engine_list`](#depz_engine_list).
+
+### depz_engine_list_count
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_list_count(const depz_engine_list *l, size_t *n);
+```
+
+See [`depz_engine_list`](#depz_engine_list).
+
+### depz_engine_list_at
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_list_at(const depz_engine_list *l, size_t i, depz_engine_info_t *out);
+```
+
+See [`depz_engine_list`](#depz_engine_list).
+
+### depz_engine_list_release
+
+```c
+DEPZ_INFERENCE_API void depz_engine_list_release(depz_engine_list *l);
+```
+
+See [`depz_engine_list`](#depz_engine_list).
+
+## Engine packs: where the SDK's engines find their runtimes (`depz/inference.h`)
+
+The SDK's engines are plugins (one per engine kind, shipped with the SDK);
+the vendor runtimes they need (ONNX Runtime, ...) are components installed
+into an engines directory by the fetcher (below, or the `depz engines` CLI).
+Nothing here downloads on its own. The directories searched, in order:
+those added with depz_engine_add_search_path; DEPZ_ENGINE_PATH (":"-separated,
+";" on Windows; ignored in a privileged process: setuid / AT_SECURE); the
+shared engines directory (~/.local/share/depz/engines; %LOCALAPPDATA%\depz\engines).
+A directory holds &lt;dir>/\_runtimes/&lt;name>-&lt;version>-&lt;hash>/, or a runtime's
+files themselves (a pip package's library folder). The search paths are
+the process's, as the engine registry and the one ONNX Runtime a process
+loads. The plugins come only from the SDK's own folder
+(&lt;libdir>/depz-engines/), never from these directories.
+
+### depz_engine_add_search_path
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_add_search_path(const char *dir);
+```
+
+### depz_engine_probe
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_probe(const char *slug, depz_engine_info_t *out);
+```
+
+Whether an engine runs here: loads its runtime and checks the device and
+driver (the "usable" level; depz_describe_engines only looks at files).
+Cached per process. out: as depz_engine_list_at's, with usable 0 or 1.
+
+### depz_engines_options_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  const char *engines_dir;       /* NULL: the shared engines directory */
+  const char *index_mirror;      /* NULL: DEPZ_ENGINE_INDEX, else the manifest's URLs; a base URL
+                                    (https://, file://) that serves the pinned files by name */
+  const char *platform;          /* NULL: this host; "linux-x86_64", "linux-aarch64", "macos-arm64",
+                                    "windows-amd64", "windows-arm64" (pack only: another host's) */
+  const char *accept_licenses;   /* comma-separated licences accepted: "nvidia,rockchip" */
+  const char *ref_id;            /* the SDK install that references what it installs; NULL:
+                                    "depz-native-<version>" */
+} depz_engines_options_t;
+```
+
+The fetcher. Zero-filled (struct_size set) = the defaults.
+
+### depz_engines_options_init
+
+```c
+static inline void depz_engines_options_init(depz_engines_options_t *o) {
+  memset(o, 0, sizeof *o);
+  o->struct_size = (uint32_t)sizeof *o;
+}
+```
+
+See [`depz_engines_options_t`](#depz_engines_options_t).
+
+### depz_engines_list
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engines_list(const depz_engines_options_t *o, char *json, size_t cap,
+                                                 size_t *needed);
+```
+
+Every pack of the manifest for the platform: JSON into the caller's buffer
+({"engines_dir", "platform", "packs": [{"name", "engines", "offered" (the
+pack has files for the platform), "installed", "download_size", "disk_size",
+"components": [{..., "source": "download" or "bundled"}]}]}). A bundled
+component ships with the SDK (beside its plugins): installed when its file
+is there, download_size 0.
+
+### depz_engines_install
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engines_install(const depz_engines_options_t *o, const char *packs,
+                                                    depz_progress_fn progress, void *user);
+```
+
+Downloads (resuming an interrupted download), checks sha256 and size,
+extracts the manifest's files and renames them into place, under the
+directory's lock; writes this install's ref file. packs: comma-separated.
+A component this host cannot run (glibc, macOS, arch) is refused with the
+reason (DEPZ_E_UNSUPPORTED_PLATFORM) before anything is downloaded. A
+bundled component (it ships with the SDK) needs nothing: DEPZ_OK, nothing
+written; its file missing from the SDK is DEPZ_E_NOT_FOUND. depz_engines_pack
+adds nothing for it; depz_engines_verify hashes it.
+
+### depz_engines_install_from
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engines_install_from(const depz_engines_options_t *o, const char *archive,
+                                                         depz_progress_fn progress, void *user);
+```
+
+Installs the packs an archive of depz_engines_pack names; no network. Every
+file of the archive must be one this SDK's manifest pins for those packs on
+this host (size and sha256); anything else, or a component the manifest
+does not list, is refused before anything is installed.
+
+### depz_engines_pack
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engines_pack(const depz_engines_options_t *o, const char *packs,
+                                                 const char *archive_path, depz_progress_fn progress, void *user);
+```
+
+Downloads and checks the packs' pinned files for o->platform (any
+platform) and writes them, as downloaded, into an archive (tar) at
+archive_path, for depz_engines_install_from on a host without network.
+
+### depz_engines_verify
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engines_verify(const depz_engines_options_t *o, size_t *checked);
+```
+
+Re-hashes every installed file. A difference: DEPZ_E_IO_ERROR, details
+{"mismatched": [...]}. \*checked: the files hashed.
+
+### depz_engines_prune
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engines_prune(const depz_engines_options_t *o, size_t *removed);
+```
+
+Removes the components no ref file names (another SDK's ref keeps
+them) and the completed downloads (an unfinished one stays, to resume);
+only when called. \*removed: the components removed.
+
+### DEPZ_MAX_REGION_SIZES
+
+```c
+#define DEPZ_MAX_REGION_SIZES 64
+```
+
+The most region sizes depz_model_support_t carries. Raising it changes the
+struct's size: an ABI change (a contract test fails when a list is longer).
+
+### depz_input_size_kind
+
+```c
+typedef int32_t depz_input_size_kind;
+enum {
+  DEPZ_INPUT_SIZE_LISTED = 0,    /* only the sizes given */
+  DEPZ_INPUT_SIZE_ANY = 1        /* any size of the engine's multiple */
+};
+```
+
+Which input sizes a model or a region may use (Python: "any" / "listed"):
+depz_model_support_t's region_kind, depz_input_sizes_t's kind.
+
+### depz_model_support_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t ok;
+  char code[32];                 /* "" when ok, else an engines.json model_support code:
+                                    "not_offered", "precision_not_verified", ... */
+  char precision[8];             /* the precision the engine computes the model in (compat.json:
+                                    "fp32", "fp16", "tf32"), "" for the engine's own default */
+  int32_t verified;
+  /* Appended (struct_size). */
+  char reason[512];              /* "" when ok, else the sentence for people (Python: reason) */
+  /* Appended (struct_size): the inputs a region of the variant's whole frame may use. */
+  depz_input_size_kind region_kind; /* DEPZ_INPUT_SIZE_ANY: the region's own size;
+                                    DEPZ_INPUT_SIZE_LISTED: one of region_sizes */
+  int32_t region_size_count;     /* LISTED: the sizes; 0 with ANY (or none smaller) */
+  int32_t region_sizes[DEPZ_MAX_REGION_SIZES][2]; /* (h, w) - height first, as Python's
+                                    ModelSupport.region_sizes - smallest first */
+  /* Appended (struct_size): the limits of a region and of a model input, in pixels at the model's
+     density (contracts/models/engines.json region_limits; Python: ModelSupport.region_limits, a
+     RegionLimits record, its fields without the region_limits_ prefix). */
+  int32_t region_limits_min_width;          /* the narrowest region the helpers produce */
+  int32_t region_limits_min_height;         /* the lowest */
+  int32_t region_limits_good_width;         /* below these the networks measurably lose accuracy */
+  int32_t region_limits_good_height;
+  int32_t region_limits_input_multiple;     /* a network's input sides are multiples of it */
+  int32_t region_limits_left_margin_max_px; /* columns of real scene left of a region in the input: */
+  int32_t region_limits_left_margin_share;  /* min(left_margin_max_px, region width / left_margin_share) */
+  /* Appended (struct_size): the smallest input the engine computes the model correctly at
+     (compat.json min_input of the entry that decides the model on the engine; an input with a
+     side below it is refused: below_min_input). 0, 0: no such floor. Python:
+     ModelSupport.min_input, (h, w) or None. */
+  int32_t min_input_height;
+  int32_t min_input_width;
+} depz_model_support_t;
+```
+
+Whether an engine may run a model at a size (contracts/models/engines.json
+model_support). Pure: no download, says nothing about the host. Python:
+ModelSupport.
+
+### depz_model_support
+
+```c
+DEPZ_INFERENCE_API depz_status depz_model_support(depz_context *ctx, const char *slug, const char *variant,
+                                                  const char *engine, int32_t in_w, int32_t in_h,
+                                                  depz_model_support_t *out);
+```
+
+in_w, in_h: the model input; 0, 0: the variant's own size. variant NULL: none (the
+rules of the family; a size then comes only from in_w, in_h). On the Rockchip NPU
+(rknn-npu) and on mnn the answer depends on this board's processor
+(/proc/device-tree/compatible): the files DEPZ built for it, the precision measured
+on it.
+
+### depz_model_default_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t has_default;           /* 0: no default for this engine on this host */
+  char family[48];               /* the model family: "lite-any-stereo" */
+  char variant[48];              /* its variant: "v2-s-640x384" */
+} depz_model_default_t;
+```
+
+The model to run on engine when nobody chooses one, on this host: has_default 1 and the
+family and variant (always a whole frame), or has_default 0 (family, variant "") - no
+default for this engine on this host (the caller's applies: the catalog's recommended
+model, default_for).
+The Rockchip NPU (an engine of kind rknn): the prebuilt default of this board's
+processor (contracts/models/prebuilt_sizes.json); else this board's default
+(contracts/models/devices.json boards, depz_board_info's board) on the engines it
+names. engine NULL: has_default 0. Pure data, a recommendation: the SDK never applies it
+(depz_inference_create takes the model it is given). Fills \*out (struct_size set by
+the caller). Python: default_model (engines.model_policy) -> (family, variant) or None.
+
+### depz_model_default
+
+```c
+DEPZ_INFERENCE_API depz_status depz_model_default(depz_context *ctx, const char *engine, depz_model_default_t *out);
+```
+
+See [`depz_model_default_t`](#depz_model_default_t).
+
+Which model input sizes depz_inference_create's in_w, in_h accept for a model (a catalog
+family or a program's own, depz_model_register) on engine: fills \*out (struct_size set by
+the caller), as depz_model_support_t's region_kind / region_sizes.
+kind DEPZ_INPUT_SIZE_ANY: any size whose sides are multiples of engines.json
+region_limits.input_multiple (a classical matcher, or a network with a free-size file on an
+engine that pins a shape at load); sizes then the catalog's, for reference.
+kind DEPZ_INPUT_SIZE_LISTED: only the sizes given (the catalog's variants; on an engine that
+runs only files built ahead for the device, the Rockchip NPU, the sizes DEPZ built for this
+board's processor, none when the model is not offered there).
+sizes[0 .. count): (h, w) - height first, as region_sizes and Python's (H, W) - the
+variants' once each, in the catalog's order (the prebuilt list: smallest first); more than
+DEPZ_MAX_INPUT_SIZES: DEPZ_E_INTERNAL.
+engine NULL or "": the engine the default rule (depz_inference_create's) takes for the
+model's recommended variant (else its first) on this host; when no installed engine may run
+it: LISTED, the catalog's sizes (a classical matcher: ANY, the catalog's sizes). An engine
+slug in any case; a slug whose kind engines.json does not know is taken as it is and pins
+nothing: LISTED, the catalog's sizes (no error). Pure: no download.
+ctx, slug or out NULL: DEPZ_E_INVALID_ARGUMENT. An unknown model: DEPZ_E_NOT_FOUND.
+Python: input_size_support(slug, engine) -> ("any" | "listed", ((h, w), ...)).
+
+### DEPZ_MAX_INPUT_SIZES
+
+```c
+#define DEPZ_MAX_INPUT_SIZES 64
+```
+
+Part of the ABI, never changed: depz_input_sizes_t's layout depends on it.
+
+### depz_input_sizes_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  depz_input_size_kind kind;
+  int32_t count;                 /* sizes in use */
+  int32_t sizes[DEPZ_MAX_INPUT_SIZES][2]; /* (h, w) - height first */
+} depz_input_sizes_t;
+```
+
+See [`DEPZ_MAX_INPUT_SIZES`](#depz_max_input_sizes).
+
+### depz_model_input_sizes
+
+```c
+DEPZ_INFERENCE_API depz_status depz_model_input_sizes(depz_context *ctx, const char *slug, const char *engine,
+                                                      depz_input_sizes_t *out);
+```
+
+See [`DEPZ_MAX_INPUT_SIZES`](#depz_max_input_sizes).
+
+### depz_engine_parse_slug
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_parse_slug(const char *slug, char *buf, size_t cap, size_t *needed);
+```
+
+An engine slug's two parts: the JSON object {"kind": "&lt;kind>", "device_or_ep": "&lt;tail>"},
+split at the first "-": the kind lowercased, the tail as it is ("openvino-GPU.0":
+"openvino", "GPU.0"); a bare kind of ASCII letters, digits and "\_" has the tail ""
+("MNN": "mnn", ""). Whether the engine exists is not asked: a well-formed slug of no
+engine ("bogus") parses, and depz_model_support answers it unknown_engine,
+depz_inference_create / depz_model_files DEPZ_E_INVALID_ARGUMENT (depz_describe_engines).
+slug NULL or "", an empty part ("-", "a-", "-x"), a bare word of other characters, or not
+ASCII: DEPZ_E_INVALID_ARGUMENT, the reference's message,
+details {"engine": "&lt;slug>"} ("None" for NULL). buf: the buffer
+rule of depz_last_error_details. Vectors: contracts/model-support/engine_slugs.json.
+Python: parse_engine_slug (engines) -> (kind, device_or_ep).
+
+### depz_model_is_cached
+
+```c
+DEPZ_INFERENCE_API depz_status depz_model_is_cached(depz_context *ctx, const char *slug, const char *variant,
+                                                    const char *engine, int32_t in_w, int32_t in_h,
+                                                    int32_t *is_cached);
+```
+
+Whether the files depz_inference_create would use are in the cache.
+engine NULL: the engine the default rule picks.
+
+### depz_model_download
+
+```c
+DEPZ_INFERENCE_API depz_status depz_model_download(depz_context *ctx, const char *slug, const char *variant,
+                                                   const char *engine, int32_t in_w, int32_t in_h,
+                                                   depz_progress_fn progress, void *user);
+```
+
+Downloads (and checks) the files of a model for an engine and size. Blocks.
+Not offered: DEPZ_E_MODEL_NOT_OFFERED before anything is downloaded. The files
+go to &lt;root>/models/ (the context's cache root: depz_context_cache_dir). A file's URL comes from the model registry's resolver
+(https://depz.ai/api/public/get-model-file-link?slug=...), or, with the
+context's depz_inference_config_t.model_index, &lt;model_index>/&lt;slug> (a mirror:
+https://, file://; its files are checked against the same sha256 and size). A failed download:
+DEPZ_E_DOWNLOAD_FAILED, nothing cached; progress: the "download" bytes, a
+nonzero return cancels (DEPZ_E_ABORTED).
+
+### depz_model_files
+
+```c
+DEPZ_INFERENCE_API depz_status depz_model_files(depz_context *ctx, const char *slug, const char *variant,
+                                                const char *engine, int32_t in_w, int32_t in_h, char *buf,
+                                                size_t cap, size_t *needed);
+```
+
+The files depz_model_download fetches (and depz_inference_create runs) for the same
+arguments: a JSON array of absolute paths under the context's cache root, the entry
+point first ([] for a classical matcher). Python: download_model's return value.
+Downloads nothing and does not need the files to be there; the request is checked as
+depz_model_download checks it (DEPZ_E_MODEL_NOT_OFFERED, DEPZ_E_NOT_FOUND, ...).
+Buffer rule as depz_last_error_details.
+
+### depz_engine_cache_status_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t tensorrt_plans;
+  int64_t tensorrt_bytes;
+  int32_t tensorrt_opt_level;    /* 0-5; a description without one: 3 (TensorRT's own default);
+                                    -1: no plan (Python None) */
+} depz_engine_cache_status_t;
+```
+
+What the engine caches under the context's cache root hold for one model variant
+(Python: engine_cache_status -> EngineCacheStatus): its TensorRT plans (any precision,
+TensorRT version or GPU), their bytes with their descriptions, the optimization level
+the newest was built with. Reads file names and the plans' descriptions only. An
+unknown family or variant: DEPZ_E_NOT_FOUND.
+
+### depz_engine_cache_status
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_cache_status(depz_context *ctx, const char *family, const char *variant,
+                                                        depz_engine_cache_status_t *out);
+```
+
+See [`depz_engine_cache_status_t`](#depz_engine_cache_status_t).
+
+### depz_engine_caches_clear
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_caches_clear(depz_context *ctx, const char *kinds, const char *family,
+                                                        const char *variant, char *buf, size_t cap,
+                                                        size_t *needed);
+```
+
+Deletes engine caches under the context's cache root (Python: clear_engine_caches);
+downloaded models are kept. kinds: comma-separated engine kinds ("openvino", "onnx",
+"tensorrt", "mnn": a program's own ONNX files converted on the device; the catalog's MNN
+files are downloads, kept; "coreml" / "migraphx": ONNX Runtime's CoreML / MIGraphX compiled
+models); NULL or "":
+all, in that order. family and variant (both or neither): only
+that variant's TensorRT plans and their descriptions; kinds must then be NULL or
+"tensorrt". Checked in this order, nothing deleted on a failure: an unknown kind, one of
+family / variant, another kind with a family (DEPZ_E_INVALID_ARGUMENT), an unknown family
+or variant (DEPZ_E_NOT_FOUND). buf: a JSON array of what was deleted (the folders, or
+the variant's files), buffer rule as depz_last_error_details, but the caches are cleared
+BEFORE the list is written: a buffer that is too small gives DEPZ_E_INVALID_ARGUMENT
+and \*needed with the caches already cleared, and the list is lost (buf NULL, cap 0:
+clear without the list). A file that cannot be deleted does not stop the rest. Call it
+with no engine running.
+
+### depz_inference
+
+```c
+typedef struct depz_inference depz_inference;
+```
+
+### depz_inference_create
+
+```c
+DEPZ_INFERENCE_API depz_status depz_inference_create(depz_context *ctx, const char *slug, const char *variant,
+                                                     const char *engine, int32_t in_w, int32_t in_h,
+                                                     depz_progress_fn progress, void *user,
+                                                     depz_inference **out);
+```
+
+Loads a model on an engine. Blocks (an engine build can take minutes).
+slug and variant are required: there is no default model.
+engine given: exactly that engine, or DEPZ_E_MODEL_NOT_OFFERED /
+DEPZ_E_UNAVAILABLE; never another. engine NULL: the first engine of the
+engines.json order that this host has, that is not explicit-only and for
+which depz_model_support is ok and verified; none: DEPZ_E_UNAVAILABLE.
+Downloads on first use (Python: build_inference): every refusal above (and a wrong
+option, DEPZ_E_INVALID_ARGUMENT) comes before anything is downloaded; then the files
+that are not cached are fetched exactly as depz_model_download fetches them (to
+&lt;cache_dir>/models/, from model_index or the model registry, size and sha256 checked,
+one process per file): a failed download (offline included) DEPZ_E_DOWNLOAD_FAILED,
+nothing cached; progress: the "download" bytes, non-zero cancels (DEPZ_E_ABORTED);
+then "prepare" (0, 1) before the engine is created for a network - nonzero cancels:
+DEPZ_E_ABORTED, nothing created - and (1, 1) after it, also when that failed (its
+return ignored); a classical matcher reports no "prepare".
+A cached file costs only stat() calls. To run without network access, fetch first
+with depz_model_download, or set model_index to a mirror (a local folder or server).
+Then "prepare" (0, 1) before the engine is created for a network - nonzero
+cancels: DEPZ_E_ABORTED, nothing created - and (1, 1) after it, also when
+that failed (its return ignored); a classical matcher reports no "prepare".
+
+### DEPZ_CPUS_*
+
+```c
+enum {
+  DEPZ_CPUS_DEFAULT = 0,  /* not given: the engine's default ("big" for mnn) */
+  DEPZ_CPUS_BIG = 1,      /* the fastest cluster of a big.LITTLE CPU */
+  DEPZ_CPUS_LITTLE = 2,   /* the slowest cluster */
+  DEPZ_CPUS_ALL = 3,      /* every core the process may use */
+  DEPZ_CPUS_LIST = 4      /* the cores of cpu_list */
+};
+```
+
+Options of the engine that runs a model: contracts/models/engines.json
+"options" of its kind (depz_engine_info_t.options names them). Zero-filled
+(struct_size set) = the engine's defaults. The common knobs are fields;
+an engine's own extras are named items with JSON values. An option the
+engine does not take (a field set or an item), a name twice, or a wrong
+value: DEPZ_E_INVALID_ARGUMENT before anything is loaded, the message and
+details naming it (details: engine and options, or engine and option); a
+name is never ignored. Append-only: a caller built against an older
+header passes its smaller struct_size and gets the defaults for the rest.
+Python: build_inference(..., engine_options={"num_threads": 4,
+"max_concurrent_runs": 2}).
+
+### depz_engine_option_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  const char *name;
+  const char *value;
+} depz_engine_option_t;
+```
+
+One engine-specific option: its name (one of engines.json "options" of the
+engine's kind other than the fields' - "do_models_cache" (openvino),
+"builder_optimization_level" (tensorrt), ...) and its value as JSON text:
+"true", "3". cpus, num_threads and max_concurrent_runs are
+fields, never items: an item of one of these names is that option's wrong
+value (DEPZ_E_INVALID_ARGUMENT naming it, after the check that the engine
+takes the option - how a binding passes a value the field cannot hold,
+num_threads=0 or cpus="middle", to get the reference's error). tensorrt's
+builder_optimization_level, not given: depz_inference_config_t's
+tensorrt_opt_level (depz_inference_configure).
+struct_size: sizeof(depz_engine_option_t) of the
+header the caller was built with, the same in every item of the list
+(another: DEPZ_E_UNSUPPORTED_VERSION).
+
+### depz_engine_options_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t cpus;              /* DEPZ_CPUS_* (mnn) */
+  int32_t cpu_list[64];      /* DEPZ_CPUS_LIST: core numbers */
+  int32_t cpu_list_count;
+  int32_t num_threads;       /* the threads inside one run (onnx, openvino,
+                                mnn); 0: the default - the CPUs this process
+                                may use (a container's quota and the
+                                affinity, never the host's core count; the
+                                fast cores of a big.LITTLE CPU), at most
+                                engines.json default_threads.max */
+  /* Appended (struct_size). */
+  int32_t max_concurrent_runs;          /* the runs in flight at once (onnx,
+                                           openvino, rknn); 0: the default */
+  const depz_engine_option_t *items;    /* the engine's own extras */
+  size_t count;                         /* items' count; 0: none */
+} depz_engine_options_t;
+```
+
+See [`depz_engine_option_t`](#depz_engine_option_t).
+
+### depz_inference_create_with_options
+
+```c
+DEPZ_INFERENCE_API depz_status depz_inference_create_with_options(depz_context *ctx, const char *slug,
+                                                                  const char *variant, const char *engine,
+                                                                  int32_t in_w, int32_t in_h,
+                                                                  const depz_engine_options_t *options,
+                                                                  depz_progress_fn progress, void *user,
+                                                                  depz_inference **out);
+```
+
+As depz_inference_create, with engine options (NULL: none).
+
+### depz_inference_release
+
+```c
+DEPZ_INFERENCE_API void depz_inference_release(depz_inference *inf);
+```
+
+See [`depz_inference_create_with_options`](#depz_inference_create_with_options).
+
+### depz_inference_retain
+
+```c
+DEPZ_INFERENCE_API depz_inference *depz_inference_retain(depz_inference *inf);
+```
+
+One more reference (a stage that runs an inference holds one); returns inf.
+
+### depz_inference_info_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char model[48];                /* model slug */
+  char variant[48];
+  char engine[48];               /* "" for an own model that names none */
+  int32_t input_width, input_height;  /* 0, 0: any size (a classical matcher) */
+  int32_t mono;                  /* a monocular depth model */
+  int32_t outputs_depth;         /* gives depth itself, not disparity */
+  /* Appended (struct_size). */
+  int32_t max_concurrent_runs;   /* the runs its engine takes at once (the
+                                    engine option max_concurrent_runs:
+                                    depz_engine_session_parallel_runs; Python
+                                    engine_info().max_concurrent_runs); 1 for
+                                    a model without an engine. A pipeline
+                                    keeps one frame more in flight. */
+  /* Appended (struct_size). The model's disparity ceiling, input pixels: the catalog's
+   * max_disparity_px when the catalog has a model of this slug, else the own model's
+   * (depz_model_vtable_t.max_disparity_px); 0: no fixed ceiling or not known. Python:
+   * DepthInferenceBase.max_disparity_px (None: 0). The depth stage's reliability filter
+   * drops what is within range_margin of it (plus the canvas's right shift). */
+  double max_disparity_px;
+  /* Appended (struct_size). Its display name (Python InferenceBase.label): an own model's
+   * depz_model_vtable_t.label, else the reference's rule - a classical matcher "SGBM (360x640)"
+   * / "StereoBM (360x640)" (its input, h x w), a model on an engine "<slug> on <engine>", else
+   * the slug. Cut to fit at a character boundary. */
+  char label[128];
+} depz_inference_info_t;
+```
+
+What an inference runs.
+
+### depz_inference_info
+
+```c
+DEPZ_INFERENCE_API depz_status depz_inference_info(const depz_inference *inf, depz_inference_info_t *out);
+```
+
+See [`depz_inference_info_t`](#depz_inference_info_t).
+
+### depz_inference_infer
+
+```c
+DEPZ_INFERENCE_API depz_status depz_inference_infer(depz_inference *inf, const depz_image_t *left,
+                                                    const depz_image_t *right, float *out,
+                                                    int32_t out_stride_bytes);
+```
+
+Runs the model once on a canvas pair: BGR8 images of the model's input size
+(any size when it has none); right NULL for a mono model. out: F32 of the
+size of left, caller-owned, out_stride_bytes its row stride: disparity in
+canvas pixels, or depth in metres when outputs_depth. Blocks. What the depth
+stage calls on every frame.
+
+### depz_inference_warmup
+
+```c
+DEPZ_INFERENCE_API depz_status depz_inference_warmup(depz_inference *inf);
+```
+
+The engine's first run (Python DepthInferenceBase.warmup: one run with every
+input zero; a GPU's or NPU's first compile happens here). Blocks. An own
+model without warmup: nothing. What the depth stage calls before the first
+frame.
+
+### depz_inference_set_intrinsics
+
+```c
+DEPZ_INFERENCE_API depz_status depz_inference_set_intrinsics(depz_inference *inf, double fx, double fy, double cx,
+                                                             double cy);
+```
+
+The canvas intrinsics in px (Python DepthInferenceBase.set_intrinsics):
+the models that use them (Metric3D: its metric depth) keep them; the
+others ignore them. What the depth stage calls when the canvas changes.
+
+### depz_inference_control_set_number
+
+```c
+DEPZ_INFERENCE_API depz_status depz_inference_control_set_number(depz_inference *inf, const char *name,
+                                                                 double value);
+```
+
+Sets one of the model's controls (Python: the model's control_set, SgbmInference's
+block_size): the controls a pipeline's DEPZ_SCOPE_INFERENCE reaches on the depth stage
+that runs this inference - the same values, the same coercion (clamped, snapped) and the
+same errors as depz_control_set_number / \_text with that scope: a name the model has not
+(an own model has none): DEPZ_E_NOT_FOUND; a value it does not take, a read-only control:
+DEPZ_E_INVALID_ARGUMENT. \_text for an enum of words, \_number otherwise. Waits for a
+running infer; the next one runs with the value. inf, name or value NULL:
+DEPZ_E_INVALID_ARGUMENT.
+
+### depz_inference_control_set_text
+
+```c
+DEPZ_INFERENCE_API depz_status depz_inference_control_set_text(depz_inference *inf, const char *name,
+                                                               const char *value);
+```
+
+See [`depz_inference_control_set_number`](#depz_inference_control_set_number).
+
+### depz_running_engine_info_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t has_engine;            /* 0: a model without an engine (a classical matcher, an own
+                                    model that reports none); the rest "" / -1 */
+  char slug[48];                 /* the engine's slug: "tensorrt-fp16" */
+  char precision[8];             /* "fp16" / "fp32"; "": the runtime's default for the device
+                                    (OpenVINO without a precision, ONNX Runtime). A TensorRT FP16
+                                    build that failed its check: "fp32" */
+  int32_t fp32_layers;           /* TensorRT: the layers an FP16 build kept in FP32; -1: other engines */
+  int32_t total_layers;          /* TensorRT: the plan's layers; -1: other engines */
+  int32_t opt_level;             /* TensorRT: the builder optimization level (0-5); -1: other engines */
+  int32_t max_concurrent_runs;   /* the runs in flight at once (the engine option
+                                    max_concurrent_runs: the engine's pool,
+                                    depz_engine_session_parallel_runs); 1 when has_engine is 0 */
+} depz_running_engine_info_t;
+```
+
+What a model's engine really runs as: the precision a TensorRT plan was
+built in, its layers kept in FP32, its optimization level, which the slug
+alone does not say. Python: InferenceBase.engine_info() ->
+RunningEngineInfo, None when has_engine is 0. "" and -1 are Python's None.
+
+### depz_inference_engine_info
+
+```c
+DEPZ_INFERENCE_API depz_status depz_inference_engine_info(const depz_inference *inf,
+                                                          depz_running_engine_info_t *out);
+```
+
+Fills \*out (struct_size set by the caller). Vectors: contracts/engine-info/.
+
+## Extensions: an own engine (`depz/inference.h`)
+
+An engine runs model files: Python InferenceEngine (input_shapes, submit,
+shutdown). A registered engine is one more engine of
+depz_describe_engines and of depz_engine_open, by its slug. The registry is
+the process's (Python: the engine registry). Vtable rules: depz.h,
+Extensions.
+
+### depz_tensor_type
+
+```c
+typedef int32_t depz_tensor_type;
+enum { DEPZ_TENSOR_F32 = 1, DEPZ_TENSOR_F16 = 2, DEPZ_TENSOR_U8 = 3, DEPZ_TENSOR_I32 = 4, DEPZ_TENSOR_I64 = 5 };
+```
+
+### depz_tensor_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  depz_tensor_type type;
+  int32_t rank;                  /* 0..8 */
+  int64_t shape[8];              /* -1: a dimension of any size */
+  void *data;
+  size_t size_bytes;
+} depz_tensor_t;
+```
+
+A tensor: dense, row-major. For a shape only (depz_engine_session_input),
+data is NULL and size_bytes 0.
+
+### depz_output_alloc_fn
+
+```c
+typedef void *(*depz_output_alloc_fn)(void *alloc_user, size_t i, const depz_tensor_t *output);
+```
+
+The library's buffer for output i of a run whose outputs the engine sizes
+(depz_engine_vtable_t.run_outputs): output carries the type, rank and
+shape the run gave (its data and size_bytes are not read). It returns
+memory for exactly those (size_bytes of a dense row-major tensor), owned
+by the library; NULL with the thread's last error set (an index out of
+order, a second call for one output, a bad type, rank or dimension): the
+engine returns that error's code (depz_last_error) and writes nothing.
+
+### depz_engine_vtable_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  const char *slug;              /* "my-npu": unique among the engines; copied */
+  const char *kind;              /* the runtime, "custom" when NULL; copied */
+  const char *precisions;        /* comma-separated, "fp32" when NULL; copied */
+  void *user;
+  /* Whether this host can run it now. NULL: always. */
+  int32_t (*is_available)(void *user);
+  /* Loads a model file; *session: the engine's own state for it. Required. */
+  depz_status (*open)(void *user, const char *model_path, void **session);
+  /* The model's inputs, in declared order (Python input_shapes). */
+  size_t (*input_count)(void *session);
+  depz_status (*input_at)(void *session, size_t i, depz_tensor_t *out);
+  /* One run: reads the inputs, writes the outputs' data (buffers of the
+   * caller, of the sizes the model gives). Blocks. Required. */
+  depz_status (*run)(void *session, const depz_tensor_t *inputs, size_t n_inputs,
+                     depz_tensor_t *outputs, size_t n_outputs);
+  /* Frees a session. Required. */
+  void (*close)(void *session);
+  /* The engine is unregistered and no session is left: free user. */
+  void (*release)(void *user);
+  /* Appended (struct_size). NULL: open with no options only. options_json:
+   * the engine's options, a JSON object ("{}" for none): the SDK's onnx
+   * engines take "num_threads" (ONNX Runtime's intra-op threads, the CPU
+   * provider; default: the CPUs this process may use, at most
+   * engines.json default_threads.max), "max_concurrent_runs" (the runs at
+   * once, default 1) and "input_shape" (the shape input_at reports for an
+   * input of its rank whose dimensions are free; ONNX Runtime takes any
+   * shape at run time);
+   * the openvino engines "num_threads" (INFERENCE_NUM_THREADS, the CPU
+   * device), "max_concurrent_runs" (the runs at once, default 2), "precision"
+   * ("fp32" / "fp16"; absent: the device's default), "cache_dir" (the SDK
+   * cache root: compiled blobs in <cache_dir>/openvino; absent: no cache),
+   * "do_models_cache" (false: no cache) and "input_shape" (pins every input
+   * of its rank), as the reference's OpenVINOEngine;
+   * mnn takes "cpus" ("big", "little", "all" or a list of core numbers),
+   * "num_threads" (MNN's threads; default: the cores of cpus, no more than
+   * the process may use) and "precision" ("fp32", "fp16"), and runs
+   * a prebuilt .mnn file (no converter in the native SDK). The onnx,
+   * openvino and mnn engines also take "output_name": the session has that
+   * one output of the model (a name it does not have: DEPZ_E_NOT_FOUND), as
+   * the reference's engines run one; without it, every output of the model,
+   * in declared order (the reference runs the first). */
+  depz_status (*open_with_options)(void *user, const char *model_path, const char *options_json, void **session);
+  /* The runs worth making at once on this session (N slots sharing the
+   * model's weights). NULL: 1. */
+  int32_t (*parallel_runs)(void *session);
+  /* Binds caller-owned buffers to a slot once, then run_bound runs it with
+   * no allocation; runs of different slots may be concurrent. NULL: the
+   * library keeps the tensors and calls run. */
+  depz_status (*bind)(void *session, int32_t slot, const depz_tensor_t *inputs, size_t n_inputs,
+                      depz_tensor_t *outputs, size_t n_outputs);
+  depz_status (*run_bound)(void *session, int32_t slot);
+  /* Appended (struct_size). The session's outputs, in declared order, as
+   * input_count / input_at: type, rank and shape, -1 for a dimension the
+   * model leaves free until a run; rank 0 when the engine knows the shape
+   * only after a run (mnn). NULL: the engine lists no outputs. */
+  size_t (*output_count)(void *session);
+  depz_status (*output_at)(void *session, size_t i, depz_tensor_t *out);
+  /* Appended (struct_size). What the session runs as (depz_engine_session_running_info,
+   * and depz_inference_engine_info of a model on it; the library sets struct_size,
+   * has_engine 1 and slug, the rest "" / -1, before the call). NULL: the slug and the
+   * "precision" option the session was opened with, if any (Python
+   * InferenceEngine.engine_info's default). Called on the thread of the caller of
+   * those functions, possibly while a run of the session is under way. A failure
+   * status fails the call with that status and the message the callback set
+   * (depz_error_set). */
+  depz_status (*running_info)(void *session, depz_running_engine_info_t *out);
+  /* Appended (struct_size). One run whose outputs the engine sizes
+   * (depz_engine_session_run_outputs): reads the inputs, runs, then for each
+   * output in order (output_count of them) calls alloc(alloc_user, i, its
+   * type, rank and shape) once and writes the output's data into the buffer
+   * it returns. For an output of a free dimension (-1 or rank 0 in
+   * output_at): its shape is the run's. A run whose output breaks the
+   * model's rule (empty, or not of the declared rank and static dimensions;
+   * the reference's checked_output) fails DEPZ_E_INTERNAL with the details
+   * "shape" (the run's) and "declared" (output_at's, -1 for a free
+   * dimension; null for rank 0) before any alloc of that output. Blocks;
+   * thread-safe as run. NULL: the library allocates the outputs of
+   * output_at (each dimension known; else DEPZ_E_NOT_IMPLEMENTED) and calls
+   * run. */
+  depz_status (*run_outputs)(void *session, const depz_tensor_t *inputs, size_t n_inputs,
+                             depz_output_alloc_fn alloc, void *alloc_user);
+} depz_engine_vtable_t;
+```
+
+### depz_engine_register
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_register(const depz_engine_vtable_t *vt);
+```
+
+A slug that is taken: DEPZ_E_INVALID_ARGUMENT.
+
+### depz_engine_unregister
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_unregister(const char *slug);
+```
+
+Takes it out of the registry; its open sessions stay valid. Unknown: DEPZ_E_NOT_FOUND.
+
+### depz_engine_session
+
+```c
+typedef struct depz_engine_session depz_engine_session;
+```
+
+A model file loaded on an engine: what an own model (below) runs.
+
+### depz_engine_open
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_open(const char *engine, const char *model_path,
+                                                depz_engine_session **out);
+```
+
+See [`depz_engine_session`](#depz_engine_session).
+
+### depz_engine_session_input_count
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_session_input_count(const depz_engine_session *s, size_t *n);
+```
+
+See [`depz_engine_session`](#depz_engine_session).
+
+### depz_engine_session_input
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_session_input(const depz_engine_session *s, size_t i,
+                                                         depz_tensor_t *out);
+```
+
+See [`depz_engine_session`](#depz_engine_session).
+
+### depz_engine_session_run
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_session_run(depz_engine_session *s, const depz_tensor_t *inputs,
+                                                       size_t n_inputs, depz_tensor_t *outputs,
+                                                       size_t n_outputs);
+```
+
+See [`depz_engine_session`](#depz_engine_session).
+
+### depz_engine_session_release
+
+```c
+DEPZ_INFERENCE_API void depz_engine_session_release(depz_engine_session *s);
+```
+
+See [`depz_engine_session`](#depz_engine_session).
+
+### depz_engine_open_with_options
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_open_with_options(const char *engine, const char *model_path,
+                                                             const char *options_json, depz_engine_session **out);
+```
+
+As depz_engine_open, with the engine's options (JSON object; NULL: none).
+
+### depz_engine_session_running_info
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_session_running_info(const depz_engine_session *s,
+                                                                depz_running_engine_info_t *out);
+```
+
+What the session runs as (Python InferenceEngine.engine_info): the engine
+vtable's running_info, or its default.
+
+### depz_engine_session_parallel_runs
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_session_parallel_runs(const depz_engine_session *s, int32_t *n);
+```
+
+The runs worth making at once (the engine's slots), at least 1.
+
+### depz_engine_session_bind
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_session_bind(depz_engine_session *s, int32_t slot,
+                                                        const depz_tensor_t *inputs, size_t n_inputs,
+                                                        depz_tensor_t *outputs, size_t n_outputs);
+```
+
+Binds the caller's buffers to slot (0 .. parallel_runs-1) once; they stay
+the caller's and must outlive the binding (a later bind replaces it).
+
+### depz_engine_session_run_bound
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_session_run_bound(depz_engine_session *s, int32_t slot);
+```
+
+Runs a bound slot: no allocation in the library. Thread-safe across slots.
+
+### depz_engine_session_output_count
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_session_output_count(const depz_engine_session *s, size_t *n);
+```
+
+The session's outputs (what run and bind take, in this order): their
+count, and each one's type, rank and shape (-1: free until a run; rank 0:
+known only after a run; data NULL). An engine that lists no outputs: count 0, and
+depz_engine_session_output DEPZ_E_INVALID_ARGUMENT. Python: the outputs
+of the reference's engines (one: output_name, else the first).
+
+### depz_engine_session_output
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_session_output(const depz_engine_session *s, size_t i,
+                                                          depz_tensor_t *out);
+```
+
+See [`depz_engine_session_output_count`](#depz_engine_session_output_count).
+
+### depz_engine_outputs
+
+```c
+typedef struct depz_engine_outputs depz_engine_outputs;
+```
+
+The outputs of one run, in the library's memory, of the shapes the run
+gave: what depz_engine_session_run_outputs returns.
+
+### depz_engine_session_run_outputs
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_session_run_outputs(depz_engine_session *s, const depz_tensor_t *inputs,
+                                                               size_t n_inputs, depz_engine_outputs **out);
+```
+
+One run whose outputs the library allocates, so that an output whose
+shape the model leaves free until a run (a data-dependent dimension: -1
+or rank 0 in depz_engine_session_output) comes back whole (Python
+InferenceEngine.submit's array). Blocks; thread-safe as
+depz_engine_session_run. An output that breaks the model's rule (empty,
+or not of its declared rank and static dimensions) fails the run with
+DEPZ_E_INTERNAL, details "shape" and "declared" (the reference's
+checked_output); the session goes on. An engine without the vtable's
+run_outputs: its outputs of output_at, each dimension known (else
+DEPZ_E_NOT_IMPLEMENTED). \*out: NULL on failure.
+
+### depz_engine_outputs_count
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_outputs_count(const depz_engine_outputs *o, size_t *n);
+```
+
+See [`depz_engine_session_run_outputs`](#depz_engine_session_run_outputs).
+
+### depz_engine_outputs_at
+
+```c
+DEPZ_INFERENCE_API depz_status depz_engine_outputs_at(const depz_engine_outputs *o, size_t i, depz_tensor_t *out);
+```
+
+Output i: type, rank, shape and data (the handle's: valid until
+depz_engine_outputs_release; size_bytes of them).
+
+### depz_engine_outputs_release
+
+```c
+DEPZ_INFERENCE_API void depz_engine_outputs_release(depz_engine_outputs *o);
+```
+
+See [`depz_engine_outputs_at`](#depz_engine_outputs_at).
+
+## Extensions: an own model (`depz/inference.h`)
+
+### depz_model_vtable_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  const char *slug;              /* the model's name; copied */
+  const char *variant;           /* NULL: ""; copied */
+  const char *engine;            /* the engine it runs on, for information; NULL: ""; copied */
+  int32_t input_width, input_height;  /* 0, 0: any size */
+  int32_t mono;                  /* a monocular model: infer gets right = NULL */
+  int32_t outputs_depth;         /* infer writes depth in metres, not disparity */
+  void *user;
+  /* Once before the first frame. NULL: nothing. */
+  depz_status (*warmup)(void *user);
+  /* The canvas intrinsics, when they change. NULL: not needed. */
+  depz_status (*set_intrinsics)(void *user, double fx, double fy, double cx, double cy);
+  /* As depz_inference_infer. Required. */
+  depz_status (*infer)(void *user, const depz_image_t *left, const depz_image_t *right, float *out,
+                       int32_t out_stride_bytes);
+  /* The last reference went: free user. */
+  void (*release)(void *user);
+  /* Appended (struct_size). The runs its engine computes at once (Python:
+   * InferenceBase.parallel_runs; depz_inference_info_t.max_concurrent_runs); 0: 1.
+   * With the asynchronous four below it is the depth stage's parallel_runs: a
+   * pipeline without pipeline_depth keeps max_concurrent_runs + 1 frames in flight,
+   * as the reference. Without them (infer only) the stage runs one frame at a time,
+   * whatever it says. */
+  int32_t max_concurrent_runs;
+  /* Appended (struct_size). depz_inference_engine_info (the library sets struct_size,
+   * has_engine 0, "" and -1 before the call). NULL: has_engine 0 (Python
+   * InferenceBase.engine_info's default: None). Called on the thread of
+   * depz_inference_engine_info's caller, never during warmup, set_intrinsics or infer
+   * of the same inference (the library holds the inference's lock). A failure status
+   * fails the call with that status and the message the callback set (depz_error_set). */
+  depz_status (*engine_info)(void *user, depz_running_engine_info_t *out);
+  /* Appended (struct_size). The model's disparity ceiling, input pixels (Python
+   * MAX_DISPARITY_PX); 0: no fixed ceiling or not known. A slug of the catalog takes the
+   * catalog's instead (Python _catalog_fact): depz_inference_info_t.max_disparity_px. */
+  double max_disparity_px;
+  /* Appended (struct_size). The model's display name (Python InferenceBase.label;
+   * depz_inference_info_t.label, depz_pipeline_info_t.model_label); NULL or "": the
+   * default rule (depz_inference_info_t.label); copied (a longer one is cut to 127 bytes
+   * where it is reported). */
+  const char *label;
+  /* Appended (struct_size). Asynchronous runs: the pipeline's path (frames in flight,
+   * pipeline_depth). All four, or none (a partial set: depz_inference_create_custom
+   * DEPZ_E_INVALID_ARGUMENT, details {"vtable": "submit,wait,complete,cancel",
+   * "missing": [...]}). infer stays required either way: depz_inference_infer and a
+   * model without the four use it.
+   *
+   * Every run that submit started (DEPZ_OK) ends with exactly one complete or exactly
+   * one cancel, never both, never neither; a failing submit starts no run (*run is
+   * ignored, neither follows). *run is the program's, opaque, may be NULL. Runs are
+   * waited and completed in submit order (FIFO) and the frames come out in order.
+   * release is called only after every run has ended.
+   *
+   * submit (Python: InferenceBase.submit -> its future): on the pipeline's worker,
+   * under the inference's lock (the model's controls as they are then; never at the
+   * same time as warmup, set_intrinsics, engine_info or infer). Returns once the run
+   * is queued, without waiting for its result; it may block only for the engine's own
+   * admission. The library submits up to the pipeline's pipeline_depth frames (the
+   * reference's: more than max_concurrent_runs when the program asks for it); a run
+   * the engine cannot start yet waits in the program's queue, as the reference's
+   * engines do. left / right: the library's copies of the canvases, valid until this
+   * run's complete or cancel returns (right NULL for a mono model). A run uses the
+   * intrinsics in force at its submit.
+   *
+   * wait (Python: the future's wait): on the library's run thread, not under the
+   * lock; timeout_ms 0..N (never unbounded: a stop is seen between two waits).
+   * DEPZ_OK: done; DEPZ_E_TIMEOUT: not yet; any other status: the run failed - the
+   * frame fails with it (the message through depz_error_set), complete is not
+   * called, the library calls cancel to end the run.
+   *
+   * complete (Python: future.result(), then postprocess): once, on the thread of
+   * this run's wait, after wait gave DEPZ_OK: writes the map as infer does and ends
+   * the run. A failure fails that frame only.
+   *
+   * wait and complete may overlap submit of a later run and the waits of the
+   * library's other runs: the program must be safe for that.
+   *
+   * cancel (Python: the dropped future): ends a run whose frame was dropped (a seek,
+   * a rebuild, stop) or whose wait failed; on the run thread, never at the same time
+   * as wait or complete of the same run; no complete follows. */
+  depz_status (*submit)(void *user, const depz_image_t *left, const depz_image_t *right, void **run);
+  depz_status (*wait)(void *user, void *run, int32_t timeout_ms);
+  depz_status (*complete)(void *user, void *run, float *out, int32_t out_stride_bytes);
+  void (*cancel)(void *user, void *run);
+} depz_model_vtable_t;
+```
+
+A depth model of the program's: Python DepthInferenceBase (input_size,
+warmup, set_intrinsics, submit + postprocess as one infer). It becomes an
+inference like one of the catalog: the depth stage runs it.
+
+### depz_inference_create_custom
+
+```c
+DEPZ_INFERENCE_API depz_status depz_inference_create_custom(depz_context *ctx, const depz_model_vtable_t *vt,
+                                                            depz_inference **out);
+```
+
+## The depth stage (`depz/depth.h`)
+
+DEPZ Camera SDK - C API, the depth module (libdepz_depth).
+
+The depth stage: a model of inference.h run on every frame of a pipeline
+(Python: DepthStage), its region of interest, and depth from disparity.
+Contract rules: contracts/sdk/c_api.md.
+
+### depz_depth_stage_create
+
+```c
+DEPZ_DEPTH_API depz_status depz_depth_stage_create(depz_inference *inf, depz_stage **out);
+```
+
+The depth stage, named "depth": runs inf on the canvas pair of every frame
+and adds DEPZ_IMAGE_DISPARITY (DEPZ_IMAGE_DEPTH for a model that gives
+depth), and depth and the point cloud where the calibration gives them. Its
+region, disparity offset and the eye of a mono model are those of the
+pipeline's config. Takes a reference to inf. A stereo model on a one-eye
+source: DEPZ_E_MODEL_NEEDS_STEREO at depz_pipeline_start. Python:
+DepthStage(model).
+
+### depz_pipeline_set_roi
+
+```c
+DEPZ_DEPTH_API depz_status depz_pipeline_set_roi(depz_pipeline *p, const depz_roi_t *roi);
+```
+
+The region of the depth stage while the pipeline runs (the config's roi;
+clear_roi: the whole frame again). Python: DepthStage.set_region. A
+running pipeline applies it on its worker between frames: the canvas and
+its rectification maps are built again for it (not the model) and the
+stages prepared again; every later frame's info (has_roi, roi\_\*) gives the
+part of the frame its maps cover. A region that is not one of the frame
+(depz_roi_t's rule, Python InferenceRoi's, with its messages:
+contracts/sdk/pipeline_config_vectors.json) or whose pixels (w \* frame_width
+wide, h \* the frame's height at that density high) do not fit the model
+input: DEPZ_E_INVALID_ARGUMENT, and the region in force stays. A pipeline that does not run keeps the region for
+depz_pipeline_start, which checks it. roi NULL: DEPZ_E_INVALID_ARGUMENT.
+
+### depz_pipeline_clear_roi
+
+```c
+DEPZ_DEPTH_API depz_status depz_pipeline_clear_roi(depz_pipeline *p);
+```
+
+See [`depz_pipeline_set_roi`](#depz_pipeline_set_roi).
+
+## The region plan (`depz/depth.h`)
+
+### depz_region_status
+
+```c
+typedef int32_t depz_region_status;
+```
+
+What a region plan made of the rectangle (Python: RegionStatus). FROZEN ids,
+written between the markers from contracts/region/region_status.json. Every
+status but DEPZ_REGION_SUPPORTED means the whole frame.
+
+### depz_region_status_code
+
+```c
+enum depz_region_status_code {
+  /* BEGIN region_status.json */
+  DEPZ_REGION_SUPPORTED = 0,
+  DEPZ_REGION_REFUSED_WIDE_ANGLE = 1,
+  DEPZ_REGION_NO_SMALLER_SIZE = 2,
+  DEPZ_REGION_NO_INPUT_SIZE = 3
+  /* END region_status.json */
+};
+```
+
+See [`depz_region_status`](#depz_region_status).
+
+### depz_region_query_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  const char *model;               /* models.json slug */
+  const char *variant;
+  const char *engine;              /* NULL: the engine depz_inference_create would take */
+  int32_t eye_width, eye_height;   /* one eye, px: only its aspect ratio matters */
+  int32_t has_rect;                /* 0 (default): the whole frame */
+  double x, y, w, h;               /* the rectangle, fractions of the rectified frame */
+  int32_t full_width, full_height; /* the whole frame's model input (the region's density);
+                                      0, 0 (default): the whole frame's own */
+  const char *lens_model;          /* the calibration's (depz_calibration_info_t.lens_model);
+                                      NULL (default): not checked */
+} depz_region_query_t;
+```
+
+What depz_plan_region plans (Python: plan_region's arguments). Start from
+depz_region_query_init; a field beyond struct_size keeps its default.
+
+### depz_region_query_init
+
+```c
+static inline void depz_region_query_init(depz_region_query_t *q) {
+  memset(q, 0, sizeof *q);
+  q->struct_size = (uint32_t)sizeof *q;
+}
+```
+
+See [`depz_region_query_t`](#depz_region_query_t).
+
+### depz_region_plan_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  depz_region_status status;
+  int32_t has_region;              /* 0: the whole frame */
+  double region_x, region_y, region_w, region_h;  /* depz_roi_t's fields, when has_region */
+  int32_t region_frame_width;
+  int32_t has_input;               /* 0: the variant's own size */
+  int32_t input_width, input_height;
+} depz_region_plan_t;
+```
+
+The plan (Python: RegionPlan). Build the model at the input (depz_inference_create
+in_w, in_h; has_input 0: the variant's own size) and, when has_region, pass the region
+(a depz_roi_t of region_x/y/w/h, region_frame_width) as depz_pipeline_config_t.roi.
+
+### depz_plan_region
+
+```c
+DEPZ_DEPTH_API depz_status depz_plan_region(depz_context *ctx, const depz_region_query_t *q,
+                                            depz_region_plan_t *out);
+```
+
+The model input and the region that run model on a rectangle of the frame,
+or on the whole frame (has_rect 0: a portrait eye's portrait input). Pure: no
+download, no pipeline. An unknown model or variant: DEPZ_E_NOT_FOUND; a bad
+eye size, rectangle or full size: DEPZ_E_INVALID_ARGUMENT. A refusal is a
+status, never an error. Python: plan_region.
+
+### depz_pipeline_disparity_to_depth
+
+```c
+DEPZ_DEPTH_API depz_status depz_pipeline_disparity_to_depth(depz_pipeline *p, const depz_image_t *disparity,
+                                                            float *out, int32_t out_stride_bytes);
+```
+
+Depth (metres, 0 where none) from a disparity image of this pipeline's
+canvas, as the pipeline computes it. out: F32, the size of disparity,
+caller-owned; out_stride_bytes its row stride. A mono pipeline:
+DEPZ_E_UNAVAILABLE.
+
+## The standard filters (`depz/depth.h`)
+
+### depz_filter
+
+```c
+typedef struct depz_filter depz_filter;
+```
+
+One of the standard filters, by slug (the chain a depth stage runs; its
+filters' controls: DEPZ_SCOPE_FILTER, Python "filter:&lt;slug>"). It works on the map of
+its domain, in place; a dropped value becomes 0 (a point: 0, 0, 0). Not
+thread-safe: one thread at a time per filter.
+
+### depz_filter_domain
+
+```c
+typedef int32_t depz_filter_domain;
+enum {
+  DEPZ_FILTER_DISPARITY = 0,   /* h x w float32 disparities (px), before depth */
+  DEPZ_FILTER_DEPTH = 1,       /* h x w float32 depths (m) */
+  DEPZ_FILTER_POINT_CLOUD = 2  /* h x w x 3 float32 points (m), organized */
+};
+```
+
+### depz_filter_create
+
+```c
+DEPZ_DEPTH_API depz_status depz_filter_create(depz_context *ctx, const char *slug, depz_filter **out);
+```
+
+The filter of this slug, its controls at their defaults (enabled false):
+"reliability", "speckle", "zclip", "edge", "temporal_ema", "bbox",
+"stat_outlier"; another slug: DEPZ_E_NOT_FOUND {"filter": slug}. A
+standalone filter has its own controls: depz_filter_controls_count / \_at, depz_filter_control_get /
+\_set_number below. The filters of a pipeline's depth stage are other
+objects: their controls are DEPZ_SCOPE_FILTER with the filter's slug
+(depz_control\_\*, depz.h), coerced the same way.
+
+### depz_filter_release
+
+```c
+DEPZ_DEPTH_API void depz_filter_release(depz_filter *f);
+```
+
+See [`depz_filter_create`](#depz_filter_create).
+
+### depz_filter_slugs
+
+```c
+DEPZ_DEPTH_API depz_status depz_filter_slugs(char *buf, size_t cap, size_t *needed);
+```
+
+The slugs of the standard chain in its order, a JSON array (buffer rule of
+depz_last_error_details).
+
+### depz_filter_info
+
+```c
+DEPZ_DEPTH_API depz_status depz_filter_info(const depz_filter *f, char *buf, size_t cap, size_t *needed);
+```
+
+{"slug", "label", "operates_on" ("disparity", "depth", "point_cloud"),
+"controls": [{"name", "type", "label", "unit", "min", "max", "step",
+"default", "value"}]} (buffer rule of depz_last_error_details).
+
+### depz_filter_domain_of
+
+```c
+DEPZ_DEPTH_API depz_status depz_filter_domain_of(const depz_filter *f, depz_filter_domain *out);
+```
+
+See [`depz_filter_info`](#depz_filter_info).
+
+### depz_filter_context_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  int32_t left_room_px;
+  double disparity_floor_px;
+  double disparity_ceiling_px;
+} depz_filter_context_t;
+```
+
+What the maps are (Python: FilterContext): the columns of scene the model
+saw left of the map's first column, and the range of disparities it can
+give (ceiling NaN: none). NULL: FilterContext() - no room, floor 0, no
+ceiling; a field beyond struct_size: its value there.
+
+### depz_filter_set_context
+
+```c
+DEPZ_DEPTH_API depz_status depz_filter_set_context(depz_filter *f, const depz_filter_context_t *context);
+```
+
+See [`depz_filter_context_t`](#depz_filter_context_t).
+
+### depz_filter_apply
+
+```c
+DEPZ_DEPTH_API depz_status depz_filter_apply(depz_filter *f, float *data, int32_t width, int32_t height,
+                                             int64_t stride_bytes);
+```
+
+Runs the filter on data in place: height rows of width values (the point
+cloud: width points of 3 floats), stride_bytes apart. A disabled filter
+leaves data as it is.
+
+### depz_filter_reset
+
+```c
+DEPZ_DEPTH_API depz_status depz_filter_reset(depz_filter *f);
+```
+
+Forgets what the filter keeps between frames (a new scene, a new size).
+
+### depz_filter_controls_count
+
+```c
+DEPZ_DEPTH_API depz_status depz_filter_controls_count(const depz_filter *f, int32_t *count);
+```
+
+A standalone filter's controls (Python: Filter.controls, control_get,
+control_set): the same rows and the same coercion as DEPZ_SCOPE_FILTER of a
+depth stage (one code path: clamped, snapped, an int rounded, then the
+filter's own rules, such as zclip's max kept above min). out: the struct of
+depz_controls_at (struct_size set by the caller), its value the one in
+force. An index outside [0, count): DEPZ_E_INVALID_ARGUMENT. An unknown name:
+DEPZ_E_NOT_FOUND {"control": name, ...}. A bool is set as a
+number (nonzero: true); there are no text controls. A value the coercion
+refuses (NaN to an int): DEPZ_E_INVALID_ARGUMENT, the value in force kept.
+depz_filter_control_get gives the value stored after a set.
+
+### depz_filter_controls_at
+
+```c
+DEPZ_DEPTH_API depz_status depz_filter_controls_at(const depz_filter *f, int32_t i, depz_control_t *out);
+```
+
+See [`depz_filter_controls_count`](#depz_filter_controls_count).
+
+### depz_filter_control_get
+
+```c
+DEPZ_DEPTH_API depz_status depz_filter_control_get(const depz_filter *f, const char *name, depz_control_t *out);
+```
+
+See [`depz_filter_controls_count`](#depz_filter_controls_count).
+
+### depz_filter_control_set_number
+
+```c
+DEPZ_DEPTH_API depz_status depz_filter_control_set_number(depz_filter *f, const char *name, double value);
+```
+
+See [`depz_filter_controls_count`](#depz_filter_controls_count).
+
+### depz_pipeline_filter_reset
+
+```c
+DEPZ_DEPTH_API depz_status depz_pipeline_filter_reset(depz_pipeline *p, const char *slug);
+```
+
+Resets one filter of the pipeline's depth stage (the reference: a stage filter's
+reset()): asked here, done by the pipeline's worker between two frames, so
+the next frame after the call sees a reset filter. Returns once asked (no
+wait). An unknown slug or a pipeline without a depth stage: DEPZ_E_NOT_FOUND
+{"filter": slug}.

@@ -1,0 +1,678 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Controls by scope (open: control descriptors). The camera's scope and a
+// camera family's controls here (Python: ControlSet with scope "camera",
+// CameraSource.list_camera_controls, MkvSource.list_camera_controls,
+// Pipeline._camera_control_get / _set, camera_family_controls); every other
+// scope through base/control_scopes (the pipeline's own, a stage's, the scopes a
+// stage adds, the calibration's).
+#include <depz/depz.h>
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <optional>
+#include <set>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+
+#include "base/control_scopes.hpp"
+#include "base/objects.hpp"
+#include "base/pipeline_recording.hpp"
+#include "cameras/camera_specs.hpp"
+#include "common/abi.hpp"
+#include "platform/camera_controls.hpp"
+#include "recording/recorder.hpp"
+#include "recording/replay.hpp"
+#include "sources/camera_capture.hpp"
+#include "sources/camera_scope.hpp"
+
+using depz::detail::check_out;
+using depz::detail::copy_text;
+using depz::detail::copy_text_or_throw;
+using depz::detail::fail;
+using depz::detail::guarded;
+using depz::detail::null_argument;
+using depz::detail::write_out;
+using depz::detail::write_text;
+namespace cameras = depz::cameras;
+
+namespace {
+
+using ojson = depz::recording::ojson;
+
+using depz::sources::CameraScope;
+using depz::sources::ControlTable;
+using depz::sources::describe;
+using depz::sources::family_table;
+
+depz_status enum_member_of(const cameras::ControlData *c, const char *name, size_t i, depz_enum_member_t *out) {
+  if (c == nullptr)
+    return fail(DEPZ_E_NOT_FOUND, "no such control", ojson{{"control", name}}.dump());
+  if (i >= c->n_members) return fail(DEPZ_E_INVALID_ARGUMENT, "no such member of the control");
+  depz_enum_member_t m{};
+  m.struct_size = sizeof m;
+  m.value = c->members[i].value;
+  if (depz_status bad = copy_text(m.label, c->members[i].label, "label")) return bad;
+  write_out(out, m);
+  return DEPZ_OK;
+}
+
+// A program's callback that failed: its error, thrown (the scope's calls run in guarded()).
+void check_callback(depz_status st) {
+  if (st == DEPZ_OK) return;
+  const StoredError e = StoredError::of_thread(st);
+  throw depz::detail::DepzError(e.code, e.message, e.details);
+}
+
+// A program's source's camera controls: its vtable's camera_control_* (NULL: none).
+depz::sources::ProgramControls program_controls(const depz_source_vtable_t &vt) {
+  using depz::detail::call_extension;
+  depz::sources::ProgramControls c;
+  void *user = vt.user;
+  if (auto *count = vt.camera_controls_count; count && vt.camera_control_at) {
+    auto *at = vt.camera_control_at;
+    c.list = [count, at, user]() {
+      size_t n = 0;
+      check_callback(call_extension("source.camera_controls_count", [&] {
+        n = count(user);
+        return DEPZ_OK;
+      }));
+      std::vector<depz_control_t> out;
+      for (size_t i = 0; i < n; i++) {
+        depz_control_t one{};
+        one.struct_size = sizeof one;
+        check_callback(call_extension("source.camera_control_at", [&] { return at(user, i, &one); }));
+        one.struct_size = sizeof one;
+        one.name[sizeof one.name - 1] = one.label[sizeof one.label - 1] = one.unit[sizeof one.unit - 1] = '\0';
+        one.value_text[sizeof one.value_text - 1] = one.default_text[sizeof one.default_text - 1] = '\0';
+        one.auto_companion[sizeof one.auto_companion - 1] = '\0';
+        out.push_back(one);
+      }
+      return out;
+    };
+  }
+  if (auto *fn = vt.camera_control_enum_member) {
+    c.enum_member = [fn, user](const std::string &name, size_t i) -> std::optional<depz_enum_member_t> {
+      depz_enum_member_t m{};
+      m.struct_size = sizeof m;
+      check_callback(call_extension("source.camera_control_enum_member", [&] { return fn(user, name.c_str(), i, &m); }));
+      m.struct_size = sizeof m;
+      m.value_text[sizeof m.value_text - 1] = m.label[sizeof m.label - 1] = '\0';
+      return m;
+    };
+  }
+  if (auto *fn = vt.camera_control_get) {
+    c.get = [fn, user](const std::string &name) -> std::optional<double> {
+      int32_t has = 0;
+      double v = 0;
+      check_callback(call_extension("source.camera_control_get", [&] { return fn(user, name.c_str(), &has, &v); }));
+      return has ? std::optional<double>(v) : std::nullopt;
+    };
+  }
+  if (auto *fn = vt.camera_control_set) {
+    c.set = [fn, user](const std::string &name, double value) {
+      int32_t taken = 0;
+      check_callback(call_extension("source.camera_control_set", [&] { return fn(user, name.c_str(), value, &taken); }));
+      return taken != 0;
+    };
+  }
+  return c;
+}
+
+// What a source gives its camera scope (CameraScope: the pipeline's and the source's own).
+depz::sources::CameraScopeSource scope_source(depz_source &s) {
+  using Kind = depz::sources::CameraScopeSource::Kind;
+  depz::sources::CameraScopeSource v;
+  if (s.kind == depz_source::Kind::camera && s.camera) {
+    v.kind = Kind::camera;
+    v.family = s.camera->camera_family;
+    {
+      std::lock_guard<std::mutex> lock(s.capture_mu);  // a reopen replaces it
+      v.capture = s.capture.get();
+    }
+    v.capture_mu = &s.capture_mu;
+    v.capture_slot = &s.capture;
+  } else if (s.kind == depz_source::Kind::recording) {
+    v.kind = Kind::recording;
+    v.family = s.replay_family;
+    v.replay = s.replay.get();
+  } else if (s.kind == depz_source::Kind::custom) {
+    v.program = program_controls(s.vt);
+  }
+  v.handle = s.camera_controls();
+  return v;
+}
+
+// The checks of every call: a pipeline, a scope that is a depz_scope.
+depz_status scope_args(depz_pipeline *p, depz_scope sc) {
+  if (p == nullptr) return null_argument("p");
+  if (sc < DEPZ_SCOPE_PIPELINE || sc > DEPZ_SCOPE_STAGE)
+    return fail(DEPZ_E_INVALID_ARGUMENT, "unknown control scope", ojson{{"scope", sc}}.dump());
+  return DEPZ_OK;
+}
+
+// The call on the camera's scope or on any other: camera(CameraScope&) or
+// other(base::Scope&), the latter under the lock its owner needs.
+template <class Camera, class Other>
+depz_status dispatch(depz_pipeline *p, depz_scope sc, const char *slug, Camera &&camera, Other &&other) {
+  if (const depz_status s = scope_args(p, sc); s != DEPZ_OK) return s;
+  return guarded([&]() -> depz_status {
+    if (sc == DEPZ_SCOPE_CAMERA) {
+      CameraScope cam(scope_source(*p->source.get()));
+      return camera(cam);
+    }
+    const auto scope = depz::base::scope_of(p, sc, slug);
+    return other(*scope);
+  });
+}
+
+// The written-after notes of a camera write (Python: Recording.note_controls).
+void note_recording(depz_pipeline *p) {
+  std::lock_guard<std::mutex> lock(p->rmu);
+  if (p->recorder && p->recorder->is_running()) p->recorder->note_controls();
+}
+
+// A running pipeline's worker applies a scope's change between frames (Python:
+// Pipeline._control_submit / _control_submit_many through _submit): the reference's command
+// and its timeout; `check` whether the caller checks the value first (the pipeline's and a
+// stage's controls). The camera's scope is written at once (not a worker command).
+struct Route {
+  const char *command;
+  double timeout_s;
+  bool check;
+};
+
+Route route_of(depz_scope sc) {
+  switch (sc) {
+    case DEPZ_SCOPE_PIPELINE: return {"SetPipelineControlCommand", depz_pipeline::kCommandTimeoutFastS, true};
+    case DEPZ_SCOPE_CALIBRATION: return {"SetCalibrationControlCommand", depz_pipeline::kCommandTimeoutSlowS, false};
+    case DEPZ_SCOPE_STAGE: return {"SetStageControlCommand", depz_pipeline::kCommandTimeoutSlowS, true};
+    default: return {"SetScopedControlCommand", depz_pipeline::kCommandTimeoutFastS, false};  // inference, a filter
+  }
+}
+
+void put(depz::base::Scope &s, std::string_view name, double value) { s.set_number(name, value); }
+void put(depz::base::Scope &s, std::string_view name, std::string_view value) { s.set_text(name, value); }
+void put(depz::base::Scope &s, std::string_view name, const std::string &value) { s.set_text(name, value); }
+void check(depz::base::Scope &s, std::string_view name, double value) { s.check_number(name, value); }
+void check(depz::base::Scope &s, std::string_view name, std::string_view value) { s.check_text(name, value); }
+
+bool is_running(depz_pipeline *p) {
+  std::lock_guard<std::mutex> lock(p->mutex);
+  return p->state == depz_pipeline::State::running;
+}
+
+// After a calibration control's change (_handle_set_calibration_control: the frames in
+// flight drained, the control set, _rebuild_calibration_geometry): the canvas rebuilt
+// before the call returns. On the worker (the command), or here when the worker does not run.
+void calibration_rebuilt(depz_pipeline *p) {
+  if (const depz_status s = depz::base::rebuild_geometry(p); s != DEPZ_OK) {
+    const StoredError e = StoredError::of_thread(s);
+    throw depz::detail::DepzError(e.code, e.message, e.details);
+  }
+}
+
+// A stopped pipeline (stop is final: no start, no worker after it) rebuilds here; one never
+// started has no canvas yet (start builds it). Called with no scope held: the scope holds
+// ctlmu, which the rebuild takes.
+void rebuilt_if_stopped(depz_pipeline *p, depz_scope sc) {
+  if (sc != DEPZ_SCOPE_CALIBRATION) return;
+  bool stopped = false;
+  {
+    std::lock_guard<std::mutex> lock(p->mutex);
+    stopped = p->state == depz_pipeline::State::stopped;
+  }
+  if (stopped) calibration_rebuilt(p);
+}
+
+// set(name, value) of a scope but the camera's: on a running pipeline's worker, else here.
+// The scope is looked up here first (not_found before anything is queued), and checked
+// when the reference checks it.
+template <class Value>
+depz_status scope_set(depz_pipeline *p, depz_scope sc, const char *slug, const char *name, const Value &value) {
+  if (const depz_status s = scope_args(p, sc); s != DEPZ_OK) return s;
+  return guarded([&]() -> depz_status {
+    const Route r = route_of(sc);
+    bool here = false;
+    // p->mutex before the scope, never under it: the scope holds ctlmu, and a stop holds
+    // p->mutex while its worker finishes a frame under ctlmu (a set racing stop waited for
+    // the stop, the stop for the worker, the worker for the set's ctlmu: the worker detached)
+    const bool running = is_running(p);
+    {
+      const auto scope = depz::base::scope_of(p, sc, slug);
+      if (!running) {  // no worker to race with: here (the reference's _exec_command)
+        put(*scope, name, value);
+        here = true;
+      } else if (r.check) {
+        check(*scope, name, value);
+      }
+    }
+    if (here) {
+      rebuilt_if_stopped(p, sc);  // the scope (and its ctlmu) released
+      return DEPZ_OK;
+    }
+    // owned copies: a command still executing after its caller's timeout outlives the call
+    const std::string s = slug != nullptr ? slug : "", n = name;
+    const bool has_slug = slug != nullptr;
+    using Held = std::conditional_t<std::is_same_v<Value, double>, double, std::string>;
+    return depz::base::run_on_worker(p, r.command, r.timeout_s, [p, sc, s, has_slug, n, v = Held(value)] {
+      put(*depz::base::scope_of(p, sc, has_slug ? s.c_str() : nullptr), n, v);
+      if (sc == DEPZ_SCOPE_CALIBRATION) calibration_rebuilt(p);
+    });
+  });
+}
+
+// Writes values in the camera's order (ControlSet.set_many); the names not applied.
+std::vector<std::string> camera_set_many(depz_pipeline *p, CameraScope &cam, const ojson &values) {
+  const std::vector<depz_control_t> now = cam.list();
+  std::map<std::string, std::optional<double>> held;
+  std::set<std::string> gates;
+  std::vector<std::string> names;
+  for (const depz_control_t &c : now) {
+    held[c.name] = c.has_value ? std::optional<double>(c.value) : std::nullopt;
+    if (c.auto_companion[0] != '\0') gates.insert(c.auto_companion);
+    names.emplace_back(c.name);
+  }
+  std::vector<std::pair<std::string, ojson>> todo;  // the values to write, in the order given
+  for (const auto &[n, v] : values.items()) {
+    const auto it = held.find(n);
+    if (it != held.end() && it->second && v.is_number() && *it->second == v.get<double>()) continue;
+    todo.emplace_back(n, v);
+  }
+  auto wanted = [&](const std::string &n) {
+    for (const auto &t : todo)
+      if (t.first == n) return true;
+    return false;
+  };
+  std::vector<std::string> order;
+  for (const std::string &n : names)
+    if (gates.count(n) && wanted(n)) order.push_back(n);
+  for (const std::string &n : names)
+    if (!gates.count(n) && wanted(n)) order.push_back(n);
+  for (const auto &t : todo)
+    if (!held.count(t.first)) order.push_back(t.first);
+  std::vector<std::string> refused;
+  for (const std::string &n : order) {
+    const ojson *v = nullptr;
+    for (const auto &t : todo)
+      if (t.first == n) v = &t.second;
+    try {
+      if (!v->is_number() || v->is_boolean()) {
+        if (!v->is_boolean()) throw depz::detail::DepzError(DEPZ_E_INVALID_ARGUMENT, "not a number");
+        cam.set(n, v->get<bool>() ? 1.0 : 0.0);
+      } else {
+        cam.set(n, v->get<double>());
+      }
+      note_recording(p);
+    } catch (const depz::detail::DepzError &) {
+      refused.push_back(n);
+    }
+  }
+  return refused;
+}
+
+// ControlSet.reset for the camera; the names not applied.
+std::vector<std::string> camera_reset(depz_pipeline *p, CameraScope &cam) {
+  const std::vector<depz_control_t> controls = cam.list();
+  std::set<std::string> autos;
+  for (const depz_control_t &c : controls)
+    if (c.auto_companion[0] != '\0') autos.insert(c.auto_companion);
+  std::vector<std::string> refused;
+  auto write = [&](const std::string &name, double value) {
+    try {
+      cam.set(name, value);
+      note_recording(p);
+    } catch (const depz::detail::DepzError &) {
+      if (std::find(refused.begin(), refused.end(), name) == refused.end()) refused.push_back(name);
+    }
+  };
+  // Off: a boolean switch at 0, a menu one (UVC exposure mode) manual at 1.
+  for (const depz_control_t &c : controls)
+    if (autos.count(c.name)) write(c.name, c.type == DEPZ_CONTROL_BOOL ? 0.0 : 1.0);
+  for (const depz_control_t &c : controls)
+    if (!autos.count(c.name) && c.has_default) write(c.name, c.default_value);
+  for (const depz_control_t &c : controls)
+    if (autos.count(c.name) && c.has_default) write(c.name, c.default_value);
+  return refused;
+}
+
+// ControlSet.set_many of a scope other than the camera's: in the order given; the
+// names not applied. A number (a bool as 0 / 1) by set_number, a text by set_text.
+std::vector<std::string> scope_set_many(depz::base::Scope &s, const ojson &values) {
+  std::vector<std::string> refused;
+  for (const auto &[n, v] : values.items()) {
+    try {
+      if (v.is_boolean()) s.set_number(n, v.get<bool>() ? 1.0 : 0.0);
+      else if (v.is_number()) s.set_number(n, v.get<double>());
+      else if (v.is_string()) s.set_text(n, v.get<std::string>());
+      else throw depz::detail::DepzError(DEPZ_E_INVALID_ARGUMENT, "not a number or a text");
+    } catch (const depz::detail::DepzError &) {
+      refused.push_back(n);
+    }
+  }
+  return refused;
+}
+
+depz_status names_out(const std::vector<std::string> &names, char *buf, size_t cap, size_t *needed) {
+  return write_text(ojson(names).dump(), buf, cap, needed);
+}
+
+// set_many of a scope but the camera's (Python: ControlSet.set_many). The pipeline's own:
+// one set per control, a refusal (a timeout too) is a name not applied; any other scope's:
+// one worker command for them all (_SetControlsCommand), whose timeout fails the call.
+depz_status scope_many(depz_pipeline *p, depz_scope sc, const char *slug, const ojson &values, char *refused_json,
+                       size_t cap, size_t *needed) {
+  if (const depz_status s = scope_args(p, sc); s != DEPZ_OK) return s;
+  return guarded([&]() -> depz_status {
+    depz::base::scope_of(p, sc, slug);  // an unknown scope: not_found before anything is queued
+    if (!is_running(p)) {
+      std::vector<std::string> refused;
+      {
+        const auto scope = depz::base::scope_of(p, sc, slug);
+        refused = scope_set_many(*scope, values);
+      }
+      rebuilt_if_stopped(p, sc);
+      return names_out(refused, refused_json, cap, needed);
+    }
+    std::vector<std::string> refused;
+    if (sc == DEPZ_SCOPE_PIPELINE) {
+      for (const auto &[n, v] : values.items()) {
+        depz_status s = DEPZ_E_INVALID_ARGUMENT;
+        if (v.is_boolean()) s = scope_set(p, sc, slug, n.c_str(), v.get<bool>() ? 1.0 : 0.0);
+        else if (v.is_number()) s = scope_set(p, sc, slug, n.c_str(), v.get<double>());
+        else if (v.is_string()) s = scope_set(p, sc, slug, n.c_str(), std::string_view(v.get_ref<const std::string &>()));
+        if (s != DEPZ_OK) refused.push_back(n);
+      }
+      return names_out(refused, refused_json, cap, needed);
+    }
+    const std::string s = slug != nullptr ? slug : "";
+    const bool has_slug = slug != nullptr;
+    auto out = std::make_shared<std::vector<std::string>>();  // outlives a call that timed out
+    if (const depz_status st = depz::base::run_on_worker(
+            p, "SetControlsCommand", depz_pipeline::kCommandTimeoutSlowS,
+            [out, p, sc, s, has_slug, values] {
+              *out = scope_set_many(*depz::base::scope_of(p, sc, has_slug ? s.c_str() : nullptr), values);
+              if (sc == DEPZ_SCOPE_CALIBRATION) calibration_rebuilt(p);
+            });
+        st != DEPZ_OK)
+      return st;
+    return names_out(*out, refused_json, cap, needed);
+  });
+}
+
+// The writable controls' defaults of a scope (what ControlSet.reset sets).
+ojson scope_defaults(depz::base::Scope &s) {
+  ojson d = ojson::object();
+  const size_t n = s.count();
+  for (size_t i = 0; i < n; i++) {
+    depz_control_t c{};
+    c.struct_size = sizeof c;
+    s.at(i, &c);
+    if (!c.writable) continue;
+    if (c.is_text) {
+      if (c.default_text[0] != '\0') d[c.name] = std::string(c.default_text);
+    } else if (!std::isnan(c.default_value)) {
+      d[c.name] = c.default_value;
+    }
+  }
+  return d;
+}
+
+}  // namespace
+
+namespace depz::base {
+
+// Python: DepthPipeline._snapshot_camera_controls with _typed_control_value: one device
+// read per control, the ones it could not read left out; a bool as bool, an int (and a
+// whole enum value) as int, any other number as float.
+ojson camera_controls_snapshot(depz_source &s) {
+  ojson out = ojson::object();
+  // a source without controls: {} (a program's: without a control handle)
+  if (!s.camera_controls() && !(s.kind == depz_source::Kind::custom && s.vt.camera_control_set)) return out;
+  const CameraScope cam(scope_source(s));
+  for (const depz_control_t &c : cam.list()) {
+    if (!c.has_value) continue;
+    const double v = c.value;
+    if (c.type == DEPZ_CONTROL_BOOL)
+      out[c.name] = v != 0;
+    else if (c.type == DEPZ_CONTROL_INT || (c.type == DEPZ_CONTROL_ENUM && std::floor(v) == v))
+      out[c.name] = static_cast<int64_t>(std::llround(v));
+    else
+      out[c.name] = v;
+  }
+  return out;
+}
+
+}  // namespace depz::base
+
+extern "C" {
+
+DEPZ_API depz_status depz_camera_family_controls_count(const char *camera_family, size_t *n) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (camera_family == nullptr) return null_argument("camera_family");
+    if (n == nullptr) return null_argument("n");
+    *n = family_table(camera_family).n;
+    return DEPZ_OK;
+  });
+}
+
+DEPZ_API depz_status depz_camera_family_control_at(const char *camera_family, size_t i, depz_control_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (camera_family == nullptr) return null_argument("camera_family");
+    if (const depz_status s = check_out(out); s != DEPZ_OK) return s;
+    return guarded([&]() -> depz_status {
+      const ControlTable t = family_table(camera_family);
+      if (i >= t.n) return fail(DEPZ_E_INVALID_ARGUMENT, "no such control of the family");
+      write_out(out, describe(t.rows[i], std::nullopt));
+      return DEPZ_OK;
+    });
+  });
+}
+
+DEPZ_API depz_status depz_camera_family_control_enum_member(const char *camera_family, const char *name, size_t i,
+                                                            depz_enum_member_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (camera_family == nullptr) return null_argument("camera_family");
+    if (name == nullptr) return null_argument("name");
+    if (const depz_status s = check_out(out); s != DEPZ_OK) return s;
+    return enum_member_of(family_table(camera_family).find(name), name, i, out);
+  });
+}
+
+DEPZ_API depz_status depz_controls_count(depz_pipeline *p, depz_scope sc, const char *filter_slug, size_t *n) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (n == nullptr) return null_argument("n");
+    return dispatch(
+        p, sc, filter_slug,
+        [&](CameraScope &cam) -> depz_status {
+          *n = cam.count();  // no device read
+          return DEPZ_OK;
+        },
+        [&](depz::base::Scope &s) -> depz_status {
+          *n = s.count();
+          return DEPZ_OK;
+        });
+  });
+}
+
+DEPZ_API depz_status depz_controls_at(depz_pipeline *p, depz_scope sc, const char *filter_slug, size_t i,
+                                      depz_control_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (const depz_status s = check_out(out); s != DEPZ_OK) return s;
+    return dispatch(
+        p, sc, filter_slug,
+        [&](CameraScope &cam) -> depz_status {
+          const std::optional<depz_control_t> c = cam.at(i);  // this control's read only
+          if (!c) return fail(DEPZ_E_INVALID_ARGUMENT, "no such control of the scope");
+          write_out(out, *c);
+          return DEPZ_OK;
+        },
+        [&](depz::base::Scope &s) -> depz_status {
+          s.at(i, out);
+          return DEPZ_OK;
+        });
+  });
+}
+
+DEPZ_API depz_status depz_control_get(depz_pipeline *p, depz_scope sc, const char *filter_slug, const char *name,
+                                      depz_control_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (name == nullptr) return null_argument("name");
+    if (const depz_status s = check_out(out); s != DEPZ_OK) return s;
+    return dispatch(
+        p, sc, filter_slug,
+        [&](CameraScope &cam) -> depz_status {
+          write_out(out, cam.get(name));
+          return DEPZ_OK;
+        },
+        [&](depz::base::Scope &s) -> depz_status {
+          s.get(name, out);
+          return DEPZ_OK;
+        });
+  });
+}
+
+DEPZ_API depz_status depz_control_enum_member(depz_pipeline *p, depz_scope sc, const char *filter_slug,
+                                              const char *name, size_t i, depz_enum_member_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (name == nullptr) return null_argument("name");
+    if (const depz_status s = check_out(out); s != DEPZ_OK) return s;
+    return dispatch(
+        p, sc, filter_slug,
+        [&](CameraScope &cam) -> depz_status {
+          write_out(out, cam.enum_member(name, i));
+          return DEPZ_OK;
+        },
+        [&](depz::base::Scope &s) -> depz_status {
+          s.member(name, i, out);
+          return DEPZ_OK;
+        });
+  });
+}
+
+DEPZ_API depz_status depz_control_set_number(depz_pipeline *p, depz_scope sc, const char *filter_slug,
+                                             const char *name, double value) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (name == nullptr) return null_argument("name");
+    if (sc == DEPZ_SCOPE_CAMERA)
+      return dispatch(
+          p, sc, filter_slug,
+          [&](CameraScope &cam) -> depz_status {
+            cam.set(name, value);
+            note_recording(p);
+            return DEPZ_OK;
+          },
+          [&](depz::base::Scope &) -> depz_status { return DEPZ_OK; });
+    return scope_set(p, sc, filter_slug, name, value);
+  });
+}
+
+DEPZ_API depz_status depz_control_set_text(depz_pipeline *p, depz_scope sc, const char *filter_slug,
+                                           const char *name, const char *value) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (name == nullptr) return null_argument("name");
+    if (value == nullptr) return null_argument("value");
+    if (sc == DEPZ_SCOPE_CAMERA)
+      return dispatch(
+          p, sc, filter_slug,
+          [&](CameraScope &) -> depz_status {
+            return fail(DEPZ_E_INVALID_ARGUMENT, "a camera control's value is a number: depz_control_set_number",
+                        ojson{{"name", name}}.dump());
+          },
+          [&](depz::base::Scope &) -> depz_status { return DEPZ_OK; });
+    return scope_set(p, sc, filter_slug, name, std::string_view(value));
+  });
+}
+
+DEPZ_API depz_status depz_controls_set_many_json(depz_pipeline *p, depz_scope sc, const char *filter_slug,
+                                                 const char *values_json, char *refused_json, size_t cap,
+                                                 size_t *needed) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (values_json == nullptr) return null_argument("values_json");
+    const ojson values = ojson::parse(values_json, nullptr, false);
+    if (values.is_discarded() || !values.is_object())
+      return fail(DEPZ_E_INVALID_ARGUMENT, "values_json is not a JSON object");
+    if (sc == DEPZ_SCOPE_CAMERA)
+      return dispatch(
+          p, sc, filter_slug,
+          [&](CameraScope &cam) { return names_out(camera_set_many(p, cam, values), refused_json, cap, needed); },
+          [&](depz::base::Scope &) { return DEPZ_OK; });
+    return scope_many(p, sc, filter_slug, values, refused_json, cap, needed);
+  });
+}
+
+DEPZ_API depz_status depz_controls_reset(depz_pipeline *p, depz_scope sc, const char *filter_slug,
+                                         char *refused_json, size_t cap, size_t *needed) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (sc == DEPZ_SCOPE_CAMERA)
+      return dispatch(
+          p, sc, filter_slug, [&](CameraScope &cam) { return names_out(camera_reset(p, cam), refused_json, cap, needed); },
+          [&](depz::base::Scope &) { return DEPZ_OK; });
+    // Python: ControlSet.reset is set_many of the writable controls' defaults
+    std::optional<ojson> defaults;
+    if (const depz_status s = dispatch(p, sc, filter_slug, [&](CameraScope &) { return DEPZ_OK; },
+                                       [&](depz::base::Scope &scope) {
+                                         defaults = scope_defaults(scope);
+                                         return DEPZ_OK;
+                                       });
+        s != DEPZ_OK)
+      return s;
+    return scope_many(p, sc, filter_slug, *defaults, refused_json, cap, needed);
+  });
+}
+
+// ---- a source's own camera controls (CameraSource.list_camera_controls, camera_controls) ----
+// The pipeline's DEPZ_SCOPE_CAMERA on the same source, with or without a pipeline on it.
+
+DEPZ_API depz_status depz_source_controls_count(depz_source *s, size_t *n) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (s == nullptr) return null_argument("s");
+    if (n == nullptr) return null_argument("n");
+    return guarded([&]() -> depz_status {
+      *n = CameraScope(scope_source(*s)).count();  // no device read
+      return DEPZ_OK;
+    });
+  });
+}
+
+DEPZ_API depz_status depz_source_controls_at(depz_source *s, size_t i, depz_control_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (s == nullptr) return null_argument("s");
+    if (const depz_status st = check_out(out); st != DEPZ_OK) return st;
+    return guarded([&]() -> depz_status {
+      const std::optional<depz_control_t> c = CameraScope(scope_source(*s)).at(i);  // this control's read only
+      if (!c) return fail(DEPZ_E_INVALID_ARGUMENT, "no such control of the source");
+      write_out(out, *c);
+      return DEPZ_OK;
+    });
+  });
+}
+
+DEPZ_API depz_status depz_source_control_get(depz_source *s, const char *name, depz_control_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (s == nullptr) return null_argument("s");
+    if (name == nullptr) return null_argument("name");
+    if (const depz_status st = check_out(out); st != DEPZ_OK) return st;
+    return guarded([&]() -> depz_status {
+      write_out(out, CameraScope(scope_source(*s)).get(name));
+      return DEPZ_OK;
+    });
+  });
+}
+
+DEPZ_API depz_status depz_source_control_set_number(depz_source *s, const char *name, double value) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (s == nullptr) return null_argument("s");
+    if (name == nullptr) return null_argument("name");
+    return guarded([&]() -> depz_status {
+      CameraScope(scope_source(*s)).set(name, value);
+      return DEPZ_OK;
+    });
+  });
+}
+
+}  // extern "C"

@@ -1,0 +1,14 @@
+{
+  "name": "Depz.Camera.Sdk.Unity.EditorTests",
+  "rootNamespace": "Depz.Camera.Sdk.Unity.Tests",
+  "references": ["UnityEngine.TestRunner", "UnityEditor.TestRunner", "Depz.Camera.Sdk.Unity", "Depz.Camera.Sdk.Unity.Editor"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll", "Depz.Camera.Sdk.dll"],
+  "autoReferenced": false,
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

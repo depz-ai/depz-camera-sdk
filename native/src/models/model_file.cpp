@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Model files into the cache: the reference's inference/model_file.py and
+// inference/_download.py.
+#include "models/model_file.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <sstream>
+#include <system_error>
+
+#if defined(_WIN32)
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+#include "engines/archive.hpp"
+#include "engines/errors.hpp"
+#include "engines/file_lock.hpp"
+#include "engines/sha256.hpp"
+#include "net/http.hpp"
+#include "common/u8path.hpp"
+
+namespace fs = std::filesystem;
+using depz::engines::EngineError;
+using depz::engines::FileLock;
+
+namespace depz::models {
+
+namespace {
+
+const char kResolver[] = "https://depz.ai/api/public/get-model-file-link";
+
+struct Resolver {
+  std::mutex mutex;
+  std::string url;                          // "" : kResolver
+  std::map<std::string, std::string> links;  // slug -> link (the per-process cache)
+};
+
+Resolver &resolver() {
+  static Resolver *r = new Resolver();
+  return *r;
+}
+
+std::string quote(const std::string &s) {  // urllib.parse.quote(s, safe="")
+  static const char hex[] = "0123456789ABCDEF";
+  std::string out;
+  for (unsigned char c : s) {
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' ||
+        c == '-' || c == '~') {
+      out += static_cast<char>(c);
+    } else {
+      out += '%';
+      out += hex[c >> 4];
+      out += hex[c & 15];
+    }
+  }
+  return out;
+}
+
+std::string meta_path(const std::string &target) { return target + ".meta.json"; }
+
+std::optional<nlohmann::json> read_meta(const std::string &target) {
+  std::ifstream in(u8::path(meta_path(target)), std::ios::binary);
+  if (!in) return std::nullopt;
+  std::stringstream ss;
+  ss << in.rdbuf();
+  const nlohmann::json j = nlohmann::json::parse(ss.str(), nullptr, false);
+  if (j.is_discarded() || !j.is_object()) return std::nullopt;
+  return j;
+}
+
+// A fresh temp file next to target: <target>.<random>.part (same filesystem: the rename is atomic).
+std::string unique_temp_path(const std::string &target) {
+#if defined(_WIN32)
+  for (int i = 0;; i++) {
+    const std::string p = target + "." + std::to_string(std::rand()) + std::to_string(i) + ".part";
+    std::FILE *f = u8::fopen(p, "wbx");
+    if (f) {
+      std::fclose(f);
+      return p;
+    }
+    if (i > 100) throw EngineError(DEPZ_E_IO_ERROR, "no temporary file next to the target", {{"path", target}});
+  }
+#else
+  std::string tmpl = target + ".XXXXXX.part";
+  const int fd = mkstemps(tmpl.data(), 5);
+  if (fd < 0) throw EngineError(DEPZ_E_IO_ERROR, "no temporary file next to the target", {{"path", target}});
+  close(fd);
+  return tmpl;
+#endif
+}
+
+void remove_quietly(const std::string &p) {
+  std::error_code ec;
+  fs::remove(u8::path(p), ec);
+}
+
+// <target>.*.part and <target>.part: only while holding the target's lock.
+void remove_stale_parts(const std::string &target) {
+  const fs::path t = u8::path(target);
+  const std::string prefix = u8::str(t.filename()) + ".";
+  std::error_code ec;
+  for (fs::directory_iterator it(t.parent_path(), ec), end; !ec && it != end; it.increment(ec)) {
+    const std::string name = u8::str(it->path().filename());
+    if (name.size() > prefix.size() + 5 && name.rfind(prefix, 0) == 0 && name.size() >= 5 &&
+        name.compare(name.size() - 5, 5, ".part") == 0)
+      remove_quietly(u8::str(it->path()));
+  }
+  remove_quietly(target + ".part");
+}
+
+
+std::string resolve_link(const std::string &slug) {
+  Resolver &r = resolver();
+  std::string base;
+  {
+    std::lock_guard<std::mutex> lock(r.mutex);
+    if (auto it = r.links.find(slug); it != r.links.end()) return it->second;
+    base = r.url.empty() ? kResolver : r.url;
+  }
+  std::string body;
+  net::FetchRequest req;
+  req.url = base + "?slug=" + quote(slug);
+  req.sink = [&](const void *data, size_t n) {
+    body.append(static_cast<const char *>(data), n);
+    return body.size() < (1u << 20);
+  };
+  try {
+    net::fetch(req);
+  } catch (const EngineError &e) {
+    nlohmann::json d = e.details();
+    d["slug"] = slug;
+    throw EngineError(e.code() == DEPZ_E_UNAVAILABLE ? DEPZ_E_UNAVAILABLE : DEPZ_E_DOWNLOAD_FAILED,
+                      "failed to resolve slug '" + slug + "': " + e.what(), d);
+  }
+  const nlohmann::json j = nlohmann::json::parse(body, nullptr, false);
+  std::string link;
+  if (!j.is_discarded() && j.is_object() && j.contains("link") && j["link"].is_string()) link = j["link"];
+  if (link.empty())
+    throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "failed to resolve slug '" + slug + "': no link in the answer",
+                      {{"slug", slug}, {"status", nullptr}});
+  std::lock_guard<std::mutex> lock(r.mutex);
+  r.links[slug] = link;
+  return link;
+}
+
+// Streams url into dest; (size, sha256) of what was written.
+std::pair<uint64_t, std::string> http_download(const std::string &url, const std::string &dest,
+                                               const DownloadProgress &progress, std::optional<uint64_t> expected) {
+  std::FILE *f = u8::fopen(dest, "wb");
+  if (f == nullptr) throw EngineError(DEPZ_E_IO_ERROR, "the file cannot be written", {{"path", dest}});
+  engines::Sha256 sha;
+  uint64_t done = 0;
+  bool bad = false;
+  net::FetchRequest req;
+  req.url = url;
+  req.sink = [&](const void *data, size_t n) {
+    if (std::fwrite(data, 1, n, f) != n) {
+      bad = true;
+      return false;
+    }
+    sha.update(data, n);
+    done += n;
+    return true;
+  };
+  if (progress)
+    req.progress = [&](uint64_t d, uint64_t total) {
+      const int64_t t = total > 0 ? static_cast<int64_t>(total) : expected ? static_cast<int64_t>(*expected) : -1;
+      return progress(static_cast<int64_t>(d), t);
+    };
+  try {
+    net::fetch(req);
+  } catch (...) {
+    std::fclose(f);
+    if (bad) throw EngineError(DEPZ_E_IO_ERROR, "the file cannot be written", {{"path", dest}});
+    throw;
+  }
+  if (std::fclose(f) != 0 || bad) throw EngineError(DEPZ_E_IO_ERROR, "the file cannot be written", {{"path", dest}});
+  return {done, sha.hex()};
+}
+
+// _fetch: the slug resolved, the payload streamed into dest; a link kept from before that
+// answers 403 / 404 (an expired signed link, a moved file) is resolved once again.
+std::pair<uint64_t, std::string> fetch_slug(const ModelFile &f, const std::string &dest,
+                                            const DownloadProgress &progress, const std::string &index,
+                                            const LogSink &log) {
+  bool was_kept = false;
+  if (index.empty()) {
+    std::lock_guard<std::mutex> lock(resolver().mutex);
+    was_kept = resolver().links.count(f.slug) > 0;
+  }
+  std::string url = url_of(f.slug, index);
+  // Without the query: a signed link's signature does not belong in a log.
+  if (log) log(20, "downloading " + url.substr(0, url.find('?')) + " (slug=" + f.slug + ") -> " + dest);
+  try {
+    try {
+      return http_download(url, dest, progress, f.size_bytes);
+    } catch (const EngineError &e) {
+      const auto &d = e.details();
+      const long status = d.contains("http_status") && d["http_status"].is_number() ? d["http_status"].get<long>() : 0;
+      if (!(e.code() == DEPZ_E_DOWNLOAD_FAILED && was_kept && (status == 403 || status == 404))) throw;
+      if (log)
+        log(20, "cached link for slug " + f.slug + " answered HTTP " + std::to_string(status) +
+                    " - resolving it again");
+      url = url_of(f.slug, index, true);
+      return http_download(url, dest, progress, f.size_bytes);
+    }
+  } catch (const EngineError &e) {
+    if (e.code() != DEPZ_E_DOWNLOAD_FAILED && e.code() != DEPZ_E_NOT_FOUND) throw;
+    nlohmann::json d = e.details();
+    d["slug"] = f.slug;
+    if (!d.contains("status")) d["status"] = d.contains("http_status") ? d["http_status"] : nlohmann::json(nullptr);
+    throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "download of slug '" + f.slug + "' failed: " + e.what(), d);
+  }
+}
+
+void write_meta(const std::string &target, uint64_t size, const std::string &sha256, const std::string &slug) {
+  const std::string path = meta_path(target);
+  const std::string tmp = unique_temp_path(path);
+  // json.dumps' default form, as the reference writes it
+  const std::string text = "{\"size\": " + std::to_string(size) + ", \"sha256\": " + nlohmann::json(sha256).dump() +
+                           ", \"slug\": " + nlohmann::json(slug).dump() + "}";
+  std::FILE *f = u8::fopen(tmp, "wb");
+  const bool ok = f != nullptr && std::fwrite(text.data(), 1, text.size(), f) == text.size();
+  if (f) std::fclose(f);
+  std::error_code ec;
+  if (ok) fs::rename(u8::path(tmp), u8::path(path), ec);
+  if (!ok || ec) {
+    remove_quietly(tmp);
+    throw EngineError(DEPZ_E_IO_ERROR, "the sidecar cannot be written", {{"path", path}});
+  }
+}
+
+void download_locked(const ModelFile &f, const std::string &target, const DownloadProgress &progress,
+                     const std::string &index, const LogSink &log) {
+  remove_stale_parts(target);
+  const std::string tmp = unique_temp_path(target);
+  const std::string arch = f.archive_member ? unique_temp_path(target) : std::string();
+  try {
+    uint64_t size = 0;
+    std::string digest;
+    if (!f.archive_member) {
+      std::tie(size, digest) = fetch_slug(f, tmp, progress, index, log);
+    } else {
+      const std::string arch_digest = fetch_slug(f, arch, progress, index, log).second;
+      if (f.archive_sha256 && arch_digest != *f.archive_sha256)
+        throw EngineError(DEPZ_E_DOWNLOAD_FAILED,
+                          "archive sha256 mismatch for slug '" + f.slug + "': expected " + *f.archive_sha256 +
+                              ", got " + arch_digest,
+                          {{"slug", f.slug}, {"status", nullptr}});
+      try {
+        digest = engines::zip_extract_member(arch, *f.archive_member, tmp, &size);
+      } catch (const EngineError &e) {
+        const nlohmann::json &d0 = e.details();
+        const bool unreadable = e.code() == DEPZ_E_IO_ERROR && d0.contains("path") && d0["path"] == arch;
+        if (e.code() == DEPZ_E_IO_ERROR && !unreadable) throw;  // the cache cannot be written
+        nlohmann::json d = d0;
+        d["slug"] = f.slug;
+        d["status"] = nullptr;
+        throw EngineError(DEPZ_E_DOWNLOAD_FAILED,
+                          unreadable ? "archive for slug '" + f.slug + "' is not a readable ZIP"
+                                     : "archive for slug '" + f.slug + "': " + e.what(),
+                          d);
+      }
+      remove_quietly(arch);
+    }
+    if (f.size_bytes && size != *f.size_bytes)
+      throw EngineError(DEPZ_E_DOWNLOAD_FAILED,
+                        "size mismatch for slug '" + f.slug + "': expected " + std::to_string(*f.size_bytes) +
+                            " bytes, got " + std::to_string(size),
+                        {{"slug", f.slug}, {"status", nullptr}});
+    if (f.sha256 && digest != *f.sha256)
+      throw EngineError(DEPZ_E_DOWNLOAD_FAILED,
+                        "sha256 mismatch for slug '" + f.slug + "': expected " + *f.sha256 + ", got " + digest,
+                        {{"slug", f.slug}, {"status", nullptr}});
+    // The old sidecar first: a process that dies between the two renames leaves a file
+    // without a sidecar (accepted on its size), never one a stale sidecar contradicts.
+    remove_quietly(meta_path(target));
+    std::error_code ec;
+    fs::rename(u8::path(tmp), u8::path(target), ec);
+    if (ec) throw EngineError(DEPZ_E_IO_ERROR, "the file cannot be put in place", {{"path", target}});
+    write_meta(target, size, digest, f.slug);
+  } catch (...) {
+    remove_quietly(tmp);
+    if (!arch.empty()) remove_quietly(arch);
+    throw;
+  }
+  remove_quietly(tmp);
+  if (!arch.empty()) remove_quietly(arch);
+}
+
+}  // namespace
+
+bool is_cached(const ModelFile &f, const std::string &target) {
+  std::error_code ec;
+  const fs::file_status st = fs::status(u8::path(target), ec);
+  if (ec || !fs::is_regular_file(st)) return false;
+  const uint64_t size = fs::file_size(u8::path(target), ec);
+  if (ec) return false;
+  if (f.size_bytes && size != *f.size_bytes) return false;
+  if (const auto meta = read_meta(target)) {
+    const auto s = meta->find("size");
+    if (s == meta->end() || !s->is_number_integer() || s->get<uint64_t>() != size) return false;
+    const auto slug = meta->find("slug");
+    if (slug != meta->end() && !slug->is_null() && !(slug->is_string() && slug->get<std::string>() == f.slug))
+      return false;
+  }
+  return true;
+}
+
+void resolve(const ModelFile &f, const std::string &target, const DownloadProgress &progress,
+             const std::string &index, const LogSink &log) {
+  if (is_cached(f, target)) return;
+  std::error_code ec;
+  fs::create_directories(u8::path(target).parent_path(), ec);
+  if (ec) throw EngineError(DEPZ_E_IO_ERROR, "the cache folder cannot be made", {{"path", target}});
+  FileLock lock(target + ".lock");  // engines/file_lock.hpp: flock; LockFileEx on Windows
+  if (is_cached(f, target)) return;  // another process fetched it while this one waited
+  download_locked(f, target, progress, index, log);
+}
+
+std::string url_of(const std::string &slug, const std::string &index, bool reresolve) {
+  if (!index.empty()) {
+    std::string base = index;
+    while (!base.empty() && base.back() == '/') base.pop_back();
+    return base + "/" + quote(slug);
+  }
+  if (reresolve) {
+    std::lock_guard<std::mutex> lock(resolver().mutex);
+    resolver().links.erase(slug);
+  }
+  return resolve_link(slug);
+}
+
+void set_resolver_url_for_tests(const std::string &url) {
+  std::lock_guard<std::mutex> lock(resolver().mutex);
+  resolver().url = url;
+  resolver().links.clear();
+}
+
+}  // namespace depz::models

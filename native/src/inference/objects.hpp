@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The objects behind the handles of libdepz_inference.
+#pragma once
+
+#include <depz/inference.h>
+
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "common/abi.hpp"
+
+namespace depz::controls {
+class Owner;
+}
+
+// A registered engine: shared by the registry and its open sessions.
+struct DepzEngine {
+  std::string slug, kind, precisions;
+  depz_engine_vtable_t vt{};
+  DepzEngine() = default;
+  DepzEngine(const DepzEngine &) = delete;
+  DepzEngine &operator=(const DepzEngine &) = delete;
+  ~DepzEngine() {
+    if (vt.release) vt.release(vt.user);
+  }
+};
+
+// A slot of a session: the caller's buffers bound once (depz_engine_session_bind), run
+// with no allocation (depz_engine_session_run_bound); one run per slot at a time.
+struct DepzSlot {
+  std::mutex mutex;
+  bool bound = false;
+  std::vector<depz_tensor_t> inputs, outputs;  // the caller's tensors (their data stays the caller's)
+};
+
+struct depz_engine_session : depz::detail::Object {
+  std::shared_ptr<DepzEngine> engine;
+  void *session = nullptr;
+  std::vector<std::unique_ptr<DepzSlot>> slots;  // parallel_runs of them
+  std::string precision_option;  // the "precision" option it was opened with ("" none): running_info's default
+  ~depz_engine_session() override {
+    if (session && engine->vt.close) engine->vt.close(session);
+  }
+};
+
+// The outputs of one depz_engine_session_run_outputs: each tensor's data is one of buffers.
+struct depz_engine_outputs : depz::detail::Object {
+  std::vector<depz_tensor_t> tensors;
+  std::vector<std::unique_ptr<std::byte[]>> buffers;
+};
+
+struct depz_engine_list : depz::detail::Object {
+  std::vector<depz_engine_info_t> engines;
+};
+
+namespace depz::inference_async {
+
+// One frame's run of a network in flight (N5; Python: the engine's InferenceFuture):
+// the map once done. The runner fills it on its run thread; the depth stage reads it on
+// the pipeline's worker.
+struct Job {
+  std::mutex mu;
+  std::condition_variable cv;
+  bool started = false, finished = false, cancelled = false;
+  depz_status code = DEPZ_OK;  // the run's failure (finished only)
+  std::string message;
+  std::vector<float> map;  // the canvas's height rows of width floats (finished, DEPZ_OK only)
+
+  bool done() {
+    std::lock_guard<std::mutex> lock(mu);
+    return finished;
+  }
+  bool wait(int64_t timeout_ms) {
+    std::unique_lock<std::mutex> lock(mu);
+    return cv.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return finished; });
+  }
+  // The runner: true when the job is to run now; a cancelled one is finished aborted.
+  bool take() {
+    std::lock_guard<std::mutex> lock(mu);
+    if (cancelled) {
+      code = DEPZ_E_ABORTED;
+      message = "the frame was dropped before its run";
+      finished = true;
+      cv.notify_all();
+      return false;
+    }
+    started = true;
+    return true;
+  }
+  void finish(depz_status c, std::string m) {
+    std::lock_guard<std::mutex> lock(mu);
+    code = c;
+    message = std::move(m);
+    finished = true;
+    cv.notify_all();
+  }
+  // The pipeline dropped the frame: not run if it has not started.
+  void cancel() {
+    std::lock_guard<std::mutex> lock(mu);
+    if (!started) cancelled = true;
+  }
+};
+
+// A network's runs on its engine's slots, several at once (the session's parallel_runs):
+// the closed part's (depz_inference::runner, owned by vt.user). submit is called under
+// depz_inference::mutex: the model's controls are taken as they are then.
+class Runner {
+ public:
+  virtual ~Runner() = default;
+  virtual int32_t parallel_runs() const = 0;
+  // The canvases (BGR8, the model's input size; right NULL for a mono model) are copied:
+  // the job owns what it runs on.
+  virtual std::shared_ptr<Job> submit(const depz_image_t *left, const depz_image_t *right) = 0;
+  // The inference ends on the runner's own thread (a callback of a run dropped the last
+  // reference: a program's garbage collector): it cannot wait for itself. true: the
+  // runner took itself over - it ends its runs, then calls release(user) and frees
+  // itself on that thread; false: not on its thread (end it as usual).
+  virtual bool end_on_own_thread(void (*release)(void *), void *user) {
+    (void)release;
+    (void)user;
+    return false;
+  }
+};
+
+}  // namespace depz::inference_async
+
+struct depz_inference : depz::detail::Object {
+  std::string slug, variant, engine, label;  // label: the vtable's, "" for the default rule
+  depz_model_vtable_t vt{};
+  std::mutex mutex;  // one infer at a time, or one call of controls' owner
+  // The controls of a model of the catalog (the closed part's, owned by vt.user: it lives
+  // as long as the inference); nullptr for an own model. Used under mutex only. The
+  // depth stage's DEPZ_SCOPE_INFERENCE (libdepz_depth) and depz_inference_control_set_*
+  // reach the model through it (porting.md, n/inference-controls).
+  depz::controls::Owner *controls = nullptr;
+  // A network's asynchronous runs (N5; owned by vt.user); nullptr: infer only (a classical
+  // matcher, an own model: the reference's synchronous models).
+  depz::inference_async::Runner *runner = nullptr;
+  // An own model's asynchronous runs (its vtable's submit / wait / complete / cancel):
+  // the runner above; ended (every run completed or cancelled) before release.
+  std::unique_ptr<depz::inference_async::Runner> own_runner;
+  ~depz_inference() override {
+    if (own_runner && own_runner->end_on_own_thread(vt.release, vt.user)) {
+      (void)own_runner.release();  // its thread frees it, after its runs and release
+      return;
+    }
+    own_runner.reset();
+    if (vt.release) vt.release(vt.user);
+  }
+};

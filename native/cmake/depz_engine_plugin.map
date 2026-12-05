@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* GNU ld version script of an engine plugin (libdepz_engine_<kind>): it
+   exports its plugin interface (src/engines/plugin_abi.h) and nothing else -
+   no C++ symbol, no vendor symbol, no depz_* of the SDK's libraries. */
+{
+  global:
+    depz_engine_plugin_*;
+  local:
+    *;
+};

@@ -3,9 +3,10 @@
 Plain-.py module (NOT in ``_compile_manifest.COMPILE``). Nothing here runs
 at import time — the SDK stays a well-behaved library. Entry points opt in:
 
-- the viewer server calls :func:`configure_logging` in ``__main__.main()``,
-- the pipeline-host child calls it first thing in ``run_pipeline_host``
-  (reusing the parent's session via :func:`get_child_log_config`),
+- a program calls :func:`configure_logging` once, naming its process
+  (``component``; the viewer: ``"server"``),
+- a child process it starts calls it first thing, joining the parent's
+  session (:func:`get_child_log_config`),
 - SDK-standalone users call :func:`enable_default_logging`.
 
 Log directory resolution (:func:`resolve_log_dir`), first match wins:
@@ -26,10 +27,15 @@ Session layout — one directory per app run, one file per process (a shared
 FileHandler across processes is unsafe on Windows):
 
     <log_root>/<session>/
-        server.log               viewer server process
-        pipeline-host-<pid>.log  each pipeline child (pid-suffixed)
-        ui.log                   forwarded browser errors
+        <component>.log          the process that started the session
+        <component>-<pid>.log    each process that joined it (pid-suffixed:
+                                 several may run at once)
+        <file>                   a logger given a file of its own
+                                 (:func:`attach_logger_file`)
         sdk.log                  standalone-SDK runs
+
+(What a program names its files is the program's: the viewer, for
+example, writes ``server.log``, ``pipeline-host-<pid>.log`` and ``ui.log``.)
 
 Console keeps the pre-existing format; files add process/thread names and
 always capture DEBUG regardless of the console level. Old sessions are
@@ -47,6 +53,12 @@ import threading
 import time
 from pathlib import Path
 from typing import Optional, Union
+
+from ._settings import platform_environ
+
+__all__ = ["configure_logging", "enable_default_logging", "get_child_log_config",
+           "active_session_dir", "attach_logger_file", "resolve_log_dir",
+           "THROTTLE", "ThrottledLogger", "log_once", "log_step"]
 
 
 CONSOLE_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -74,10 +86,10 @@ def _user_log_dir() -> Path:
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Logs" / "depz"
     if os.name == "nt":
-        local_app_data = Path(os.environ.get("LOCALAPPDATA")
+        local_app_data = Path(platform_environ().get("LOCALAPPDATA")
                               or Path.home() / "AppData" / "Local")
         return local_app_data / "depz" / "Logs"
-    state_home = os.environ.get("XDG_STATE_HOME")
+    state_home = platform_environ().get("XDG_STATE_HOME")
     base = Path(state_home) if state_home else Path.home() / ".local" / "state"
     return base / "depz" / "logs"
 
@@ -87,7 +99,7 @@ def resolve_log_dir(explicit: Union[str, Path, None] = None) -> Path:
     module docstring for the precedence chain."""
     if explicit:
         return Path(explicit).expanduser()
-    env = os.environ.get("DEPZ_LOG_DIR")
+    env = platform_environ().get("DEPZ_LOG_DIR", "").strip()
     if env:
         return Path(env).expanduser()
     cwd = Path.cwd()
@@ -104,8 +116,8 @@ def configure_logging(*, component: str,
     """Configure root logging for this process. Idempotent — the first
     call wins; later calls return the active session dir unchanged.
 
-    ``component`` names this process's log file (``"server"``,
-    ``"pipeline-host"`` — pid-suffixed, ``"sdk"``). ``level`` sets the
+    ``component`` names this process's log file (pid-suffixed when it
+    joins another process's ``session``; ``"sdk"`` for a standalone run). ``level`` sets the
     CONSOLE threshold; the file handler always records DEBUG. ``session``
     lets a child process join its parent's session directory (see
     :func:`get_child_log_config`).
@@ -140,9 +152,10 @@ def configure_logging(*, component: str,
         session_dir = log_root / session
 
         filename = component
-        if component == "pipeline-host":
-            # Several children can run within one session — pid-suffix so
-            # they never share a file (unsafe on Windows).
+        if not own_session:
+            # A process that joins another's session (a child): several
+            # can run within one session — pid-suffix so they never share
+            # a file (unsafe on Windows).
             filename = f"{component}-{os.getpid()}"
 
         try:
@@ -214,8 +227,8 @@ def active_session_dir() -> Optional[Path]:
 
 def attach_logger_file(logger_name: str, filename: str) -> Optional[Path]:
     """Give one named logger its own rotating file inside the active
-    session directory (e.g. forwarded browser errors →
-    ``depz_camera_viewer.client`` → ``ui.log``). Propagation stays on, so
+    session directory (e.g. a program's forwarded browser errors in a file
+    of their own). Propagation stays on, so
     records still reach the console and the component log. Returns the
     file path, or ``None`` when logging is unconfigured / console-only."""
     if _ACTIVE is None:
@@ -313,16 +326,119 @@ def _install_excepthooks() -> None:
         if issubclass(exc_type, KeyboardInterrupt):
             sys.__excepthook__(exc_type, exc, tb)
             return
-        logging.getLogger("uncaught").critical(
+        logging.getLogger("depz_camera_sdk.uncaught").critical(
             "uncaught exception", exc_info=(exc_type, exc, tb))
 
     def _thread_hook(args):
         if issubclass(args.exc_type, SystemExit):
             return
-        logging.getLogger("uncaught").critical(
+        logging.getLogger("depz_camera_sdk.uncaught").critical(
             "uncaught exception in thread %r",
             args.thread.name if args.thread else "?",
             exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
 
     sys.excepthook = _sys_hook
     threading.excepthook = _thread_hook
+
+
+# ── Structured-log helpers ──────────────────────────────────────────────
+#
+# Used by the SDK and by programs on it (the viewer logs the same way); one
+# policy — no silent failures, no log floods:
+#
+# - ThrottledLogger: per-frame / hot-loop failure paths. The first occurrence
+#   of a key logs at once WITH its traceback; repeats within the window are
+#   counted; the window's end emits one summary (with the latest traceback)
+#   with the count. A camera failing every frame at 30 fps gives ~1 line per
+#   10 s, not 300.
+# - log_once: one-shot degradation notices ("controls unavailable: camera
+#   sliders disabled"); the first time per key, never again in the process.
+# - log_step: success milestones in one greppable convention
+#   (grep "STEP ok:" logs/<session>/*.log shows the whole startup ladder:
+#   hardware-scan -> runtimes -> cameras-resolved -> camera-open -> ...).
+
+class ThrottledLogger:
+    """Per-key rate-limited exception logging for hot paths.
+
+    Thread-safe; monotonic-clock based. Call :meth:`log_exception` from
+    inside an ``except`` block — the active exception's traceback is
+    attached to the first occurrence and to each window summary.
+    """
+
+    def __init__(self, interval_s: float = 10.0) -> None:
+        self._interval = float(interval_s)
+        self._lock = threading.Lock()
+        # key -> [window_start_monotonic, suppressed_count]
+        self._state: dict = {}
+
+    def log_exception(self, logger: logging.Logger, key: str,
+                      msg: str, *args, level: int = logging.ERROR) -> None:
+        """Log ``msg % args`` at ``level`` with the current traceback —
+        subject to per-``key`` throttling (see class docstring)."""
+        now = time.monotonic()
+        with self._lock:
+            st = self._state.get(key)
+            if st is None:
+                self._state[key] = [now, 0]
+                suffix = ""
+            elif now - st[0] >= self._interval:
+                elapsed = now - st[0]
+                suppressed = st[1]
+                self._state[key] = [now, 0]
+                suffix = (f" (repeated {suppressed} more times in last "
+                          f"{elapsed:.1f}s)") if suppressed else ""
+            else:
+                st[1] += 1
+                return
+        # exc_info only if we're actually inside an except block —
+        # avoids the confusing "NoneType: None" trailer otherwise.
+        exc_info = sys.exc_info()[0] is not None
+        logger.log(level, msg + suffix, *args, exc_info=exc_info)
+
+
+# Process-wide default throttle. Call sites share it with namespaced keys
+# ("camera_source.grab", "ws.stats.recording_status", ...) so importing
+# modules don't each need to manage an instance.
+THROTTLE = ThrottledLogger()
+
+
+_ONCE_LOCK = threading.Lock()
+_ONCE_KEYS: set = set()
+
+
+def log_once(logger: logging.Logger, key: str, msg: str, *args,
+             level: int = logging.WARNING, exc_info: bool = False) -> None:
+    """Log ``msg % args`` the first time ``key`` is seen in this process;
+    subsequent calls are no-ops. For one-shot degradation notices where
+    repeating adds noise but silence would hide real behavior change."""
+    with _ONCE_LOCK:
+        if key in _ONCE_KEYS:
+            return
+        _ONCE_KEYS.add(key)
+    if exc_info and sys.exc_info()[0] is None:
+        exc_info = False
+    logger.log(level, msg, *args, exc_info=exc_info)
+
+
+def reset_once_keys() -> None:
+    """Forget all :func:`log_once` keys. Test helper."""
+    with _ONCE_LOCK:
+        _ONCE_KEYS.clear()
+
+
+def log_step(logger: logging.Logger, area: str, detail: str = "",
+             **fields) -> None:
+    """Emit a success-milestone line: ``STEP ok: <area>: <detail> k=v ...``.
+
+    One consistent, greppable convention for "this stage worked" across
+    the SDK and viewer. ``fields`` are appended as ``key=value`` pairs.
+    """
+    parts = []
+    if detail:
+        parts.append(str(detail))
+    parts.extend(f"{k}={v}" for k, v in fields.items())
+    tail = " ".join(parts)
+    if tail:
+        logger.info("STEP ok: %s: %s", area, tail)
+    else:
+        logger.info("STEP ok: %s", area)

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+prefix=${pcfiledir}/../..
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: depz-inference
+Description: DEPZ camera SDK, native: models, engines, inference (depz/inference.h)
+Version: @DEPZ_VERSION@
+Requires: depz = @DEPZ_VERSION@
+Libs: -L${libdir} -ldepz_inference
+Cflags: -I${includedir}

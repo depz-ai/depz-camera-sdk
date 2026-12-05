@@ -1,0 +1,182 @@
+DEPZ Camera Software License Agreement
+Version 2.0, December 2026
+
+This agreement ("Agreement") is between you and Uhplast Sp. z o.o., Olowiana 11,
+85-461 Bydgoszcz, Poland (KRS 0000964089, NIP 9671454514), the maker of DEPZ
+products ("DEPZ", "we", "us"). It governs the DEPZ camera software that we
+publish in compiled or binary form: the DEPZ Camera SDK packages
+(depz-camera-sdk, depz-camera-sdk-base, depz-camera-sdk-inference,
+depz-camera-sdk-depth and later DEPZ SDK modules), the native DEPZ libraries
+(libdepz, libdepz_inference, libdepz_depth and later modules), the DEPZ
+language bindings, the DEPZ Camera Tools (depz-camera-tools), the DEPZ
+metadata codec (depz-camera-metadata-codec), the DEPZ Camera Viewer
+(depz-camera-viewer), the installers, and their bundled assets and
+documentation (together, the "Software").
+By installing or using the Software you agree to this Agreement. If you use the
+Software on behalf of an organization, you agree on its behalf and confirm you
+may do so.
+
+1. Definitions.
+   "DEPZ Camera" means a camera, camera module or sensor made or sold by DEPZ or
+   its authorized resellers.
+   "DEPZ Data" means images, video, recordings, depth, point clouds and other
+   data captured with a DEPZ Camera, including such data processed later.
+   "Your Product" means your application, device, service or system that uses
+   the Software with DEPZ Cameras or DEPZ Data and adds substantial
+   functionality of its own.
+
+2. License grant. We grant you a free, worldwide, non-exclusive,
+   non-transferable license to:
+   (a) install and use the Software, for any purpose including commercial use,
+       with DEPZ Cameras and DEPZ Data;
+   (b) develop, test and run Your Product with the Software;
+   (c) distribute unmodified copies of the Software's compiled parts (wheels,
+       libraries, installers) only as part of Your Product, including inside
+       device images, containers and installers of Your Product, and let your
+       customers use them under terms at least as protective of DEPZ as this
+       Agreement;
+   (d) publish benchmarks and test results of the Software, if you state the
+       hardware, software versions and settings used.
+
+3. Restrictions. Except as expressly allowed above or by applicable law, you may
+   not:
+   (a) use the Software's compiled parts with cameras that are not DEPZ
+       Cameras, or to process data that is not DEPZ Data (the open-source
+       portions under section 4 have no such limit);
+   (b) redistribute, sell, rent, lease or sublicense the Software on a
+       standalone basis or as a software development kit of your own;
+   (c) decompile, disassemble, extract or otherwise reverse-engineer the
+       compiled parts of the Software, except to the extent applicable law
+       expressly permits it despite this restriction;
+   (d) modify, patch or circumvent the Software's compiled parts, including
+       checks of camera identity, serial numbers or calibration;
+   (e) remove or alter copyright, licence or proprietary notices;
+   (f) use DEPZ names, logos or trademarks except to state truthfully that Your
+       Product works with DEPZ Cameras;
+   (g) use the Software in violation of law, including export-control and
+       sanctions laws.
+
+4. Open-source portions. Portions of the Software that are published in source
+   form at https://github.com/depz-ai/depz-camera-sdk are additionally
+   available under the Apache License, Version 2.0 stated there; for those
+   files you may choose either license (the "Open Portions"). When you use the
+   Open Portions under the Apache License, section 3(a)-(d) does not apply to
+   them. Files published there earlier under the MIT License remain available
+   under the MIT License for those published versions.
+   Third-party components are licensed under their own terms (see the notices
+   shipped with the Software). Neural-network models that the Software
+   downloads are licensed by their authors under their own terms, which may
+   forbid commercial use; the Software shows each model's licence, and you are
+   responsible for complying with it.
+
+5. Online services and data. The Software contacts DEPZ services (depz.ai and
+   the storage it names) only as follows:
+   (a) Calibration corrections, automatically. Auto-recalibration is on by
+       default for a live DEPZ Camera. Each correction it stores in the camera
+       is also sent to depz.ai in the background: the camera's serial number,
+       its calibration number and the four correction angles. If depz.ai does
+       not yet hold that camera's base calibration, the Software sends it too
+       (the calibration values and the bytes stored in the camera). DEPZ keeps
+       these corrections as a history, so that a camera's correction can be
+       restored.
+   (b) Calibration reads, automatically. When a camera's calibration or
+       correction cannot be read from the camera itself, the Software asks
+       depz.ai for it by the camera's serial number and calibration number.
+   (c) Actions you start. When you write a new calibration into a camera, the
+       Software sends that calibration to depz.ai. When you update a camera
+       with old firmware, the Software asks depz.ai for the camera's model and
+       calibration and, if the camera's serial number must change, tells
+       depz.ai the new one. Camera firmware is included in the Software; it
+       does not check online for updates of the Software or of firmware.
+   (d) Model downloads. When a neural-network model that is not on your
+       computer is first used, the Software asks depz.ai for its download
+       address by the model's name and downloads the file from DEPZ storage or
+       from the address registered for that model.
+   (e) Diagnostics, only when you start them. When you choose to send
+       diagnostics in the Viewer, it first shows you the exact report it will
+       send; only when you confirm does it send that report to DEPZ support,
+       and only over HTTPS. The report contains: the connected camera's name
+       (its USB product string), model and serial number and where that serial
+       number was read from, and the serial number of any other camera
+       attached; the environment (operating system and its version, Python and
+       library versions, processor, memory size, graphics and neural-
+       processing hardware and their drivers, the inference engines, and folder
+       paths, in which your home folder is shown as "~" and your user name on
+       the computer does not appear); the depth model and the engine it runs
+       on, if one is running when the report is made; the facts of the
+       TensorRT engine plans (graphics processor, compute capability, precision
+       and the plans' cache keys) and the TensorRT build policy (the precision
+       in which each model family is verified); the local time and time zone
+       of the report; and excerpts of the Viewer's logs, which may contain
+       camera serial numbers. DEPZ uses the report only to give support and to
+       diagnose faults, and keeps it as our privacy policy states.
+   Like any internet request, each request also shows your IP address and the
+   name of the program. The Software does not send images, video, depth, point
+   clouds or recordings, and it sends no usage statistics or telemetry. The
+   installers, and the engine installation they or you start, download from
+   GitHub, PyPI and the providers of the components they install (for example
+   NVIDIA and Rockchip), not from DEPZ services; the Viewer's page loads its
+   fonts from Google Fonts.
+   You can turn these features off: the environment variable
+   DEPZ_CALIBRATION_API=off (or the SDK setting calibration_web = "") stops (a)
+   to (c); switching auto-recalibration off, or its web copy
+   (RecalibrationConfig(web_copy=False); DEPZ_RECALIBRATION=off; in the Viewer:
+   recalibration mode Off, "Remember corrections" off, "Send corrections to
+   depz.ai" off, or --no-recalibration) stops (a); with "Send corrections to
+   depz.ai" off, corrections are still stored in the camera. Models already on
+   your computer are used without contacting DEPZ. With these features off,
+   calibration from the website, the web copy of corrections, the update of old
+   cameras and model downloads are unavailable. Our privacy policy at
+   https://depz.ai/policies/privacy describes how we handle this data.
+
+6. Camera firmware and calibration. The Software can update the firmware and
+   the stored calibration of DEPZ Cameras when you start such an action. Do not
+   disconnect the camera while it runs. An interrupted update can make a camera
+   unusable; DEPZ's hardware warranty, not this Agreement, governs such cases.
+
+7. Feedback and contributions. If you send us suggestions or bug reports, we
+   may use them without obligation. Code contributions to the Open Portions are
+   governed by the Apache License, Version 2.0 (section 5 of that licence).
+
+8. Ownership. The Software is licensed, not sold. DEPZ and its licensors retain
+   all right, title and interest in the Software, including all
+   intellectual-property rights.
+
+9. Updates and changes. We may provide updates at our discretion and have no
+   obligation to keep any version, service or model available. We may publish
+   a new version of this Agreement; it applies to Software versions released
+   after it.
+
+10. No warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY OF DEPTH OR
+    MEASUREMENTS, AND NON-INFRINGEMENT. THE SOFTWARE IS NOT DESIGNED OR
+    CERTIFIED FOR SAFETY-CRITICAL USE (FOR EXAMPLE MEDICAL DEVICES, VEHICLE
+    CONTROL, OR PROTECTION OF PERSONS); IF YOU USE IT IN SUCH A SYSTEM, YOU ARE
+    SOLELY RESPONSIBLE FOR ITS SAFETY.
+
+11. Limitation of liability. TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW,
+    IN NO EVENT SHALL DEPZ BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL,
+    CONSEQUENTIAL OR PUNITIVE DAMAGES, OR ANY LOSS OF PROFITS, REVENUE, DATA OR
+    GOODWILL, ARISING FROM OR RELATED TO THE SOFTWARE. DEPZ'S TOTAL LIABILITY
+    UNDER THIS AGREEMENT SHALL NOT EXCEED USD 100.
+    Nothing in this Agreement excludes or limits liability that cannot be
+    excluded or limited under applicable law, including liability for damage
+    caused intentionally, or the statutory rights of consumers.
+
+12. Termination. This Agreement terminates automatically if you breach it and
+    do not cure the breach within 30 days of notice. On termination you must
+    stop using and distributing the Software; copies already distributed to
+    your customers as part of Your Product before the breach remain licensed to
+    them. Sections 4, 7, 8, 10, 11, 12 and 13 survive termination.
+
+13. General. This Agreement is governed by the laws of Poland, excluding its
+    conflict-of-laws rules and the UN Convention on Contracts for the
+    International Sale of Goods; for business users the courts of Poland have
+    exclusive jurisdiction; for consumers, mandatory consumer-protection and
+    jurisdiction rules of their country of residence apply. If a provision is
+    unenforceable, the rest remains in effect. This Agreement is the entire
+    agreement about the Software; a separate signed agreement with DEPZ takes
+    precedence over it.
+
+Contact: https://depz.ai

@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The closed entry points: where the open libraries call the closed part
+// (depz-camera-sdk-native-private, docs/architecture/boundary.md). Each module
+// has a table of hooks, one per closed C function, with that function's
+// signature. The closed part's static library fills the table
+// (depz_private_install_<module>); a build without it has no table, and each
+// closed function returns DEPZ_E_UNAVAILABLE. A hook left NULL is unavailable
+// too.
+//
+// The list is also the open-only test's (tests/abi_tests.cpp): every closed
+// entry point is unavailable there.
+#pragma once
+
+#include <depz/depth.h>
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "common/abi.hpp"
+
+namespace depz::controls {
+class Owner;  // common/controls.hpp
+}
+namespace depz::sources {
+struct FrameRecords;  // sources/frame_records.hpp
+}
+
+namespace depz::closed {
+
+// A pipeline's recalibration (closed: its controller and thread). The pipeline
+// creates it with itself (recal_session; none: unavailable), starts it once the
+// source is open and the stages are prepared, offers it every frame the source
+// gives (from the worker: never blocks) and stops it after the worker ended and
+// before the source closes; it stays for the status until the pipeline goes.
+struct RecalSession {
+  virtual ~RecalSession() = default;
+  virtual void start() = 0;
+  virtual void offer(const depz_frame &f) = 0;
+  virtual void stop() = 0;
+  // What the camera holds as last read or written: {pitch, roll, yaw, ty}; none when
+  // nothing was read (a recording's stored_correction; Python: Recalibration._stored).
+  virtual std::optional<std::array<double, 4>> stored_correction() const = 0;
+  // A recording's recalibration track now (Python: DepthPipeline._recalibration_record):
+  // the settings in force (RecalibrationConfig.to_dict) and the state of the last
+  // measurement with px_basis, the canvas size [w, h], each a JSON object; none when
+  // recalibration is unavailable (a mono camera). Any thread.
+  virtual std::optional<std::pair<std::string, std::string>> recording_record() const = 0;
+  // After every build of the canvas (the reference's _publish_model_geometry): the focal
+  // length of the depth model's input, pixels (the canvas projection's fx; a
+  // latitude-longitude canvas: its pixels per radian). Recalibration reports in its pixels.
+  virtual void set_model_geometry(double focal_px) = 0;
+  // Recalibration is on (available, its mode not off): it owns the stereo geometry, so a
+  // replay's calibration packet is adopted without its cameras block (the reference's
+  // _sync_calibration_to_source). Any thread.
+  virtual bool owns_geometry() const = 0;
+};
+
+// What the closed part read a camera's base calibration as (its calibration
+// storage's record): kept with the camera's calibration, opaque to the open part but
+// for what CameraInfo shows of it (depz_camera_info; Python: CameraInfo.firmware,
+// calibration_number, calibration_scheme, calibration_crc, calibration_source, each
+// None when the record has none).
+struct CameraRecord {
+  virtual ~CameraRecord() = default;
+  std::optional<int64_t> firmware, number, scheme;
+  std::optional<std::string> crc, source;
+  // The record's part of a recording's camera.json, a JSON object in this order:
+  // firmware, calibration_number, calibration_scheme, calibration_crc,
+  // calibration_source (each null when the record has none). Python: the
+  // CameraInfo properties of the same names (to_dict).
+  virtual std::string recording_fields_json() const = 0;
+};
+
+// libdepz: a camera's calibration storage (read as the open enumeration
+// resolves a camera: src/base/cameras.cpp), calibration, recalibration.
+struct BaseHooks {
+  depz_status (*camera_calibration)(const depz_camera *, depz_calibration **);
+  RecalSession *(*recal_session)(depz_pipeline *);  // throws nothing; nullptr: none
+  depz_status (*recal_status)(depz_pipeline *, depz_recal_status_t *);
+  depz_status (*recal_unverified_reason)(depz_pipeline *, uint32_t, char *, size_t);
+  depz_status (*recal_configure)(depz_pipeline *, const depz_recal_config_t *);
+  depz_status (*recal_trigger)(depz_pipeline *, int32_t, int32_t *);
+  depz_status (*recal_reset)(depz_pipeline *, int32_t);
+  depz_status (*recal_set_reference_distance)(depz_pipeline *, double, double, int32_t);
+  depz_status (*recal_history_get)(depz_pipeline *, double, depz_recal_history **);
+  depz_status (*recal_samples_get)(depz_pipeline *, double, depz_recal_samples **);
+  // The calibration scope's controls (Python: the pipeline's Calibration, a ControlOwner):
+  // their owner, which lives as long as the pipeline; nullptr: the pipeline has no
+  // calibration. Called under the pipeline's ctlmu, and so are the owner's get and store.
+  // No C function: depz_controls_* with DEPZ_SCOPE_CALIBRATION (base/control_scopes.cpp).
+  ::depz::controls::Owner *(*calibration_controls)(depz_pipeline *);
+  // The user's calibration and correction (Python: Pipeline.set_calibration /
+  // apply_correction): the patch, the pipeline's state, recalibration's rebase.
+  depz_status (*pipeline_set_calibration)(depz_pipeline *, const depz_calibration *);
+  depz_status (*pipeline_apply_correction)(depz_pipeline *, double, double, double, double);
+  // The frame records of the camera behind a video node (an Odin's ring, contracts/frame-info;
+  // Python: the backend's open_frame_records): opened, probed and seeded before its stream
+  // starts, or none (another camera, firmware or system). clock: the host clock of the head
+  // reads. Throws nothing. NULL: none (an open-only build; not Linux). No C function.
+  std::unique_ptr<::depz::sources::FrameRecords> (*frame_records)(const std::string &node,
+                                                                  std::function<int64_t()> clock);
+};
+
+// libdepz_inference: the models of the catalog (their integration, the
+// compatibility rule) and the engines' implementations.
+struct InferenceHooks {
+  depz_status (*model_support)(depz_context *, const char *, const char *, const char *, int32_t, int32_t,
+                               depz_model_support_t *);
+  depz_status (*inference_create)(depz_context *, const char *, const char *, const char *, int32_t, int32_t,
+                                  depz_progress_fn, void *, depz_inference **);
+  depz_status (*inference_create_with_options)(depz_context *, const char *, const char *, const char *, int32_t,
+                                               int32_t, const depz_engine_options_t *, depz_progress_fn, void *,
+                                               depz_inference **);
+  // Which files a request runs is the model base's (closed); fetching them is the open
+  // models/model_file.hpp.
+  depz_status (*model_is_cached)(depz_context *, const char *, const char *, const char *, int32_t, int32_t,
+                                 int32_t *);
+  depz_status (*model_download)(depz_context *, const char *, const char *, const char *, int32_t, int32_t,
+                                depz_progress_fn, void *);
+  depz_status (*model_files)(depz_context *, const char *, const char *, const char *, int32_t, int32_t, char *,
+                             size_t, size_t *);
+  // The engine caches (engines/caches.py): the catalog's variants are the model base's.
+  depz_status (*engine_cache_status)(depz_context *, const char *, const char *, depz_engine_cache_status_t *);
+  depz_status (*engine_caches_clear)(depz_context *, const char *, const char *, const char *, char *, size_t,
+                                     size_t *);
+  // engines.model_policy.default_model on this host (its processor and board).
+  depz_status (*model_default)(depz_context *, const char *, depz_model_default_t *);
+  // factory.input_size_support(slug, engine) on this host: the JSON text.
+  depz_status (*model_input_sizes)(depz_context *, const char *, const char *, depz_input_sizes_t *);
+};
+
+// libdepz_depth: the region (preprocessing) and depth from disparity
+// (postprocessing).
+struct DepthHooks {
+  depz_status (*pipeline_set_roi)(depz_pipeline *, const depz_roi_t *);
+  depz_status (*pipeline_clear_roi)(depz_pipeline *);
+  depz_status (*pipeline_disparity_to_depth)(depz_pipeline *, const depz_image_t *, float *, int32_t);
+  depz_status (*plan_region)(depz_context *, const depz_region_query_t *, depz_region_plan_t *);
+};
+
+// The module's table; nullptr when the build has no closed part.
+const BaseHooks *base_hooks() noexcept;
+const InferenceHooks *inference_hooks() noexcept;
+const DepthHooks *depth_hooks() noexcept;
+
+}  // namespace depz::closed
+
+// Filled by the closed part (C++ linkage, hidden: inside the module library).
+void depz_private_install_base(depz::closed::BaseHooks &hooks);
+void depz_private_install_inference(depz::closed::InferenceHooks &hooks);
+void depz_private_install_depth(depz::closed::DepthHooks &hooks);
+
+// The body of a closed C function: its hook, or unavailable.
+#define DEPZ_CLOSED_CALL(table, hook, ...)                                                   \
+  do {                                                                                       \
+    const auto *depz_table_ = (table);                                                       \
+    if (depz_table_ == nullptr || depz_table_->hook == nullptr)                              \
+      return ::depz::detail::closed_unavailable("depz_" #hook);                              \
+    return ::depz::detail::guarded([&]() -> depz_status { return depz_table_->hook(__VA_ARGS__); }); \
+  } while (0)
+
+// The table of a module: in its library, once.
+#if DEPZ_WITH_PRIVATE
+#define DEPZ_CLOSED_TABLE(Type, name, install) \
+  const Type *name() noexcept {                \
+    static const Type table = [] {             \
+      Type t{};                                \
+      install(t);                              \
+      return t;                                \
+    }();                                       \
+    return &table;                             \
+  }
+#else
+#define DEPZ_CLOSED_TABLE(Type, name, install) \
+  const Type *name() noexcept { return nullptr; }
+#endif

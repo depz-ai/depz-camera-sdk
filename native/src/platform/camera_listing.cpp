@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The attached DEPZ cameras from each system's raw facts (camera_listing.hpp):
+// the reference's platform.base.match_usb_device and the list_cameras of
+// platform.linux / .windows / .darwin, which contracts/cameras/listing.json
+// pins (parity family camera-listing).
+#include "camera_listing.hpp"
+
+#include "platform/stand_in_camera.hpp"
+
+#include <cstdlib>
+#include <string_view>
+
+#include "cameras/name_rule.hpp"
+#include "common/abi.hpp"
+#if defined(_WIN32)
+#include "platform/windows_enum.hpp"
+#elif defined(__APPLE__)
+#include "platform/avf_stream.hpp"
+#include "platform/darwin_registry.hpp"
+#endif
+
+#if defined(__linux__)
+#include <unistd.h>
+#endif
+
+namespace depz::platform {
+
+namespace cam = depz::cameras;
+
+namespace {
+
+bool is_ascii(std::string_view s) {
+  for (char c : s)
+    if (static_cast<unsigned char>(c) >= 0x80) return false;
+  return true;
+}
+
+// The word of a camera's name that is its USB serial number, in lower case:
+// "<serial>-<F>-<N>-<V>-<crc>" of a name of the scheme, else the last word
+// (old firmware: the bare serial). Python: platform.base._serial_number_word.
+std::string serial_number_word(const std::string &name) {
+  const cam::NameReading today = cam::read_name(name);
+  if (today.status == "ok" && today.serial_word && today.crc)
+    return cam::lower_text(*today.serial_word + "-" + *today.crc);
+  const std::string_view s = cam::strip_text(name);
+  const size_t space = s.rfind(' ');
+  return cam::lower_text(space == std::string_view::npos ? s : s.substr(space + 1));
+}
+
+// The bare serial, in lower case, of a USB serial number or of a name's word
+// that is one. Python: platform.base._bare_serial.
+std::string bare_serial(const std::optional<std::string> &word) {
+  return cam::lower_text(cam::split_serial_word(cam::strip_text(word.value_or(""))).serial);
+}
+
+bool starts_with(const std::string &s, const std::string &prefix) { return s.compare(0, prefix.size(), prefix) == 0; }
+
+std::optional<ListedCamera> identify(const std::string &label, const std::optional<std::string> &usb_serial,
+                                     const std::optional<std::string> &vid, const std::optional<std::string> &pid) {
+  const auto parsed = cam::parse_depz_iproduct(label, usb_serial, vid, pid);
+  if (!parsed) return std::nullopt;
+  ListedCamera c;
+  c.name = parsed->first;
+  c.serial = parsed->second;
+  c.label = label;
+  c.usb_serial = usb_serial;
+  c.vid = vid;
+  c.pid = pid;
+  return c;
+}
+
+// Windows and macOS: a capture known by its name, with the USB device that is its.
+std::optional<ListedCamera> identify_named(const std::string &reported, const std::vector<UsbDescriptor> &usb) {
+  UsbDescriptor d = match_usb_device(reported, usb).value_or(UsbDescriptor{reported, {}, {}, {}});
+  const std::string label = d.name && !d.name->empty() ? *d.name : reported;
+  return identify(label, d.usb_serial, d.vid, d.pid);
+}
+
+}  // namespace
+
+std::optional<UsbDescriptor> match_usb_device(const std::string &reported, const std::vector<UsbDescriptor> &devices) {
+  const std::string_view stripped = cam::strip_text(reported);
+  if (stripped.empty()) return std::nullopt;
+  const std::string word = serial_number_word(reported);
+  std::vector<const UsbDescriptor *> same;
+  for (const UsbDescriptor &d : devices)
+    if (d.usb_serial && !d.usb_serial->empty() && cam::lower_text(cam::strip_text(*d.usb_serial)) == word)
+      same.push_back(&d);
+  if (same.size() == 1) return *same[0];
+  if (same.empty() && stripped.find(' ') != std::string_view::npos && is_ascii(word)) {
+    const std::string serial = bare_serial(word);
+    for (const UsbDescriptor &d : devices)
+      if (d.usb_serial && !d.usb_serial->empty() && !serial.empty() && bare_serial(d.usb_serial) == serial)
+        same.push_back(&d);
+    if (same.size() == 1) return *same[0];
+  }
+  if (!same.empty()) return std::nullopt;
+  std::vector<const UsbDescriptor *> hits, exact;
+  for (const UsbDescriptor &d : devices)
+    if (d.name && !d.name->empty() && starts_with(*d.name, reported)) {
+      hits.push_back(&d);
+      if (*d.name == reported) exact.push_back(&d);
+    }
+  if (exact.size() == 1) return *exact[0];
+  if (hits.size() == 1 && exact.empty()) return *hits[0];
+  return std::nullopt;
+}
+
+std::vector<ListedCamera> list_linux(const LinuxFacts &facts) {
+  std::vector<ListedCamera> out;
+  for (size_t i = 0; i < facts.devices.size(); i++) {
+    const UsbVideoDevice &d = facts.devices[i];
+    const std::optional<std::string> label = d.label();
+    if (!label || label->empty()) continue;
+    auto c = identify(*label, d.usb_serial, d.vid, d.pid);
+    if (!c) continue;
+    c->os_id = d.os_id;
+    c->device = d.os_id;
+    if (i < facts.accessible.size()) c->accessible = facts.accessible[i];
+    out.push_back(std::move(*c));
+  }
+  return out;
+}
+
+std::vector<ListedCamera> list_windows(const NamedCaptureFacts &facts) {
+  std::vector<ListedCamera> out;
+  std::vector<std::string> seen;  // the names so far: the n-th capture of a name
+  for (size_t position = 0; position < facts.captures.size(); position++) {
+    const std::string &name = facts.captures[position].name;
+    size_t name_index = 0;
+    for (const std::string &s : seen) name_index += s == name ? 1 : 0;
+    seen.push_back(name);
+    auto c = identify_named(name, facts.usb_devices);
+    if (!c) continue;
+    // the reference's _encode_os_id: ffmpeg's dshow input binds on the name as it is
+    c->os_id = std::to_string(position) + "\x1f" + std::to_string(name_index) + "\x1f" + name;
+    c->device = name;
+    out.push_back(std::move(*c));
+  }
+  return out;
+}
+
+std::vector<ListedCamera> list_macos(const NamedCaptureFacts &facts) {
+  std::vector<ListedCamera> out;
+  for (const NamedCapture &n : facts.captures) {
+    auto c = identify_named(n.name, facts.usb_devices);
+    if (!c) continue;
+    c->os_id = std::to_string(n.index) + ":none";
+    c->device = c->os_id;
+    out.push_back(std::move(*c));
+  }
+  return out;
+}
+
+NamedCaptureFacts macos_listing_facts(const std::vector<std::pair<int, std::string>> &devices,
+                                      const std::vector<avf::RegistryDevice> &registry) {
+  NamedCaptureFacts f;
+  for (const auto &[index, name] : devices) f.captures.push_back({name, index});
+  for (const avf::UsbFacts &u : avf::depz_usb_devices(registry, "1bcf"))  // depzcal.codec.DEPZ_VID
+    f.usb_devices.push_back({u.name, u.usb_serial, u.vid, u.pid});
+  return f;
+}
+
+const char *to_c(const ListedCamera &c, depz_attached_camera_t &out) {
+  using depz::detail::copy_whole;
+  out = depz_attached_camera_t{};
+  out.struct_size = sizeof out;
+  if (!copy_whole(out.name, sizeof out.name, c.name)) return "name";
+  if (!copy_whole(out.serial, sizeof out.serial, c.serial)) return "serial";
+  if (!copy_whole(out.device, sizeof out.device, c.device)) return "device";
+  if (!copy_whole(out.os_id, sizeof out.os_id, c.os_id)) return "os_id";
+  out.accessible = c.accessible ? (*c.accessible ? 1 : 0) : -1;
+  return nullptr;
+}
+
+bool devices_blocked() {
+  const char *v = std::getenv("DEPZ_TEST_NO_DEVICES");
+  return v != nullptr && *v != '\0' && std::string_view(v) != "0";
+}
+
+void refuse_if_devices_blocked(const std::string &what) {
+  if (!devices_blocked()) return;
+  throw depz::detail::DepzError(DEPZ_E_CAMERA_PERMISSION_DENIED,
+                                "tests outside `-m hardware` may not open a camera or USB device (" + what +
+                                    "): DEPZ_TEST_NO_DEVICES is set (the root conftest.py's block)",
+                                "{}");
+}
+
+std::vector<ListedCamera> list_attached() {
+  // TESTS ONLY (DEPZ_TEST_STAND_IN_CAMERA, stand_in_camera.hpp): the stand-in camera alone,
+  // also while DEPZ_TEST_NO_DEVICES blocks the real ones (it is none)
+  if (std::optional<StandInCamera> stand_in = stand_in_camera()) return {std::move(stand_in->listed)};
+  // DEPZ_TEST_SYSFS_ROOT: a test's own sysfs tree (a stand-in camera); unset: /sys
+  const char *root = std::getenv("DEPZ_TEST_SYSFS_ROOT");
+  const bool stand_in = root != nullptr && *root != '\0';
+#if defined(__linux__)
+  if (devices_blocked() && !stand_in) return {};  // a test run: no real camera is listed
+#else
+  (void)stand_in;
+  if (devices_blocked()) return {};               // the stand-in tree is Linux's alone
+#endif
+#if defined(__linux__)
+  LinuxFacts facts;
+  facts.devices = list_usb_video_devices(stand_in ? root : "/sys");
+  for (const UsbVideoDevice &d : facts.devices)
+    facts.accessible.emplace_back(::access(d.os_id.c_str(), R_OK | W_OK) == 0);
+  return list_linux(facts);
+#elif defined(_WIN32)
+  return list_windows(win::listing_facts());
+#elif defined(__APPLE__)
+  return list_macos(macos_listing_facts(avf_video_devices(), registry_usb_devices()));
+#else
+  return {};
+#endif
+}
+
+}  // namespace depz::platform

@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// A live camera's capture: the stream, a pump thread that reads every frame and
+// keeps the latest (drop-to-latest), and each frame's timing - by the camera's
+// own clock from the UVC metadata node where there is one, else by its arrival
+// (FrameTimer, N2). Python: CameraSource's pump (_pump_frames, _time_frame).
+// The stream and the camera clock are the system's (platform/capture_stream.hpp:
+// Linux V4L2, macOS AVFoundation, Windows Media Foundation).
+//
+// The exposure is the timing model's: the controls a CameraSource reads back now
+// and then (exposure_poll_s) and the camera's own frame records (an Odin's) are
+// read through the camera's control handle, which is the closed camera part's;
+// they are not followed here yet (porting.md, N3).
+//
+// Internal: never installed.
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <depz/depz.h>
+
+#include "common/abi.hpp"
+#include "recording/recorder.hpp"
+#include "sources/frame_records.hpp"
+#include "timing/frame_timer.hpp"
+
+namespace depz::platform {
+class CaptureStream;
+class FrameClock;
+class CameraControls;
+struct StreamRequest;
+}  // namespace depz::platform
+
+namespace depz::sources {
+
+// A camera as the system lists it now: its serial and its device handle.
+struct ListedCamera {
+  std::string serial, os_id;
+};
+
+// The device handle of the camera with this serial as the system lists it now
+// (CameraSource._resolve_os_id; R10-20): a handle bound at discovery may name
+// another device by now (Linux renumbers a replugged camera). Throws DepzError
+// camera_not_found ({"serial": ...}) when it is not attached. The bound handle
+// when the system cannot list its cameras (list throws) or there is no serial.
+std::string resolve_camera_os_id(const std::string &serial, const std::string &bound,
+                                 const std::function<std::vector<ListedCamera>()> &list);
+
+struct CaptureOptions {
+  std::string node;          // the camera's os_id ("/dev/videoN", macOS "<index>:none")
+  std::string serial;        // the camera's serial (macOS binds its USB device by it)
+  std::string mode_slug;     // the mode's slug, for messages
+  std::string camera_family;  // the timing model's family ("" : none: arrival times)
+  std::string fourcc = "MJPG";
+  int32_t width = 0, height = 0;  // the capture mode's frame (both eyes)
+  double fps = 30;
+  bool stereo = true;
+  // The stream: the system's (platform::open_capture_stream) unless given (tests).
+  std::function<std::unique_ptr<platform::CaptureStream>(const platform::StreamRequest &)> open_stream;
+  bool camera_clock = true;  // read the camera clock (Linux: the metadata node), when the family has a model
+  // How often the pump reads the timing controls back (CameraSource's exposure_poll_s: a
+  // camera's auto exposure changes them on its own); 0: once, when the controls come.
+  int64_t exposure_poll_ns = 1000000000;
+  // The camera's own frame records (an Odin's ring, contracts/frame-info), opened before
+  // the stream starts when the family's timing model can use them in this mode: the
+  // system's (the closed part's, Linux); throws or gives none when there are none. Empty:
+  // no records (a stand-in, an open-only build).
+  std::function<std::unique_ptr<FrameRecords>(const std::string &node)> open_frame_records;
+  // The pts_us origin of an earlier stream of the same source (its
+  // t0_monotonic_ns): pts_us goes on across a reopen (CameraSource; R10-15).
+  std::optional<int64_t> t0_monotonic_ns;
+  // The counters of the earlier streams of the same source: frames read (the frames'
+  // sequence goes on from it) and packets without time; CameraSource counts them since
+  // the source was made (_sequence, _packets_without_time), across a reopen.
+  int64_t frames_read_before = 0, without_time_before = 0;
+  // The source's fan-out (a recording's feed) from the stream's first frame on; the
+  // source sets it again once the capture is its own (set_fanout).
+  std::function<void(const recording::RecFrame &)> fanout;
+  // Where the capture's records go (common/log.hpp; the camera source's logger):
+  // level, message. Empty: none. Called from open() and from the pump thread.
+  std::function<void(depz_log_level, const std::string &)> log;
+  // The clocks (tests: a stand-in camera's fixed ones): the host clock (ns) and UTC
+  // minus it. Empty: the system's (host_clock_ns, utc_offset_ns below).
+  std::function<int64_t()> host_clock_ns, utc_offset_ns;
+};
+
+// How an open is tried again (Windows; the reference's open_stream retry). A camera that
+// was just closed can stop its next stream right after it opened and then leave the USB
+// bus for about 2 s (a real Varius on Windows 11: every other open; FFmpeg shows it as
+// EIO, Media Foundation as a stream that stops before its first frame): such an open,
+// and a camera not found, are tried again after each of pauses_ms. Empty pauses_ms:
+// one try, the first frame not waited for (Linux, macOS).
+struct OpenRetry {
+  std::vector<int> pauses_ms;
+  std::function<void(int ms)> pause;  // empty: the thread sleeps
+  int32_t first_frame_ms = 5000;      // how long an open waits for its first frame
+};
+
+// The system's rule: Windows 0.25, 0.5, 1.0, 1.25 and 2.0 s (5.0 s in all); elsewhere none.
+OpenRetry platform_open_retry();
+// find_camera's and scan_cameras' settle (the reference's SETTLE_PAUSES for find and
+// scan): the same table on Windows and macOS; elsewhere none.
+OpenRetry platform_find_retry();
+
+// A refusal the camera may get over while it settles after a close (the reference's
+// rule): camera_not_found, or io_error whose details' reason is flash_read_failed.
+bool settling_refusal(int code, const std::string &details_json);
+
+// attempt() run again after each of retry.pauses_ms while settling(its result); the
+// last result is given (find_camera; each camera of scan_cameras). Nothing is kept
+// between tries.
+template <class R, class Attempt, class Settling>
+R settle(const OpenRetry &retry, Attempt &&attempt, Settling &&settling) {
+  for (size_t i = 0;; i++) {
+    R r = attempt();
+    if (i >= retry.pauses_ms.size() || !settling(r)) return r;
+    if (retry.pause) retry.pause(retry.pauses_ms[i]);
+    else std::this_thread::sleep_for(std::chrono::milliseconds(retry.pauses_ms[i]));
+  }
+}
+
+class CameraCapture;
+
+// A capture opened under retry: options() gives each try's options (the camera found
+// again by its serial: it may throw camera_not_found), then the capture opens; with
+// retry.pauses_ms, an open whose stream stops before its first frame is closed and
+// counts as camera_not_found. after_open(cap) then runs on the open capture (the
+// source's controls beside it): what it throws closes that capture and is the try's
+// failure, so its camera_not_found is tried again like the open's (a camera that left
+// the USB bus while it settles). camera_not_found is tried again after each pause;
+// after the last, or any other failure, thrown. log: each try that is given up.
+std::unique_ptr<CameraCapture> open_capture(const std::function<CaptureOptions()> &options, const OpenRetry &retry,
+                                            const std::function<void(depz_log_level, const std::string &)> &log = {},
+                                            const std::function<void(CameraCapture &)> &after_open = {});
+
+// The control handle beside a stream (CameraSource.open: open_controls): open()'s
+// camera_not_found is raised (the camera is not the one asked for, or it is away: the
+// open fails, or open_capture tries again); any other DepzError gives none (the stream
+// runs without controls, the correction then not kept in the camera). failed: told of
+// that failure's message (the reference warns of it: the stream's controls, the exposure's
+// read-back among them, are not there).
+template <class Open>
+auto controls_or_none(Open &&open, const std::function<void(const std::string &)> &failed = {})
+    -> decltype(open()) {
+  try {
+    return open();
+  } catch (const depz::detail::DepzError &e) {
+    if (e.code() == DEPZ_E_CAMERA_NOT_FOUND) throw;
+    if (failed) failed(e.what());
+    return {};
+  }
+}
+
+// CameraCapture::grab as a status, for the C API's sources (grab_camera): a frame (status
+// DEPZ_OK, out set), none within the time (DEPZ_E_TIMEOUT), or the pump's failure (the
+// stream stopped: its code, message and details). Never throws: a DepzError out of the
+// pipeline's worker thread would end the process (std::terminate).
+struct GrabResult {
+  depz_status status = DEPZ_OK;
+  std::string message, details = "{}";
+  std::optional<recording::RecFrame> frame;
+};
+GrabResult grab_status(CameraCapture &cap, int32_t timeout_ms) noexcept;
+
+class CameraCapture {
+ public:
+  explicit CameraCapture(CaptureOptions o);
+  ~CameraCapture();
+  CameraCapture(const CameraCapture &) = delete;
+  CameraCapture &operator=(const CameraCapture &) = delete;
+
+  // Opens the stream and starts the pump. Throws DepzError (see CaptureStream).
+  void open();
+  // After open: waits up to timeout_ms for the first frame (kept for grab). The pump's
+  // failure before any frame: its message; else none (a frame, or none within the time).
+  std::optional<std::string> stopped_before_first_frame(int32_t timeout_ms);
+  void close();
+  bool is_open() const noexcept { return pump_.joinable(); }
+  // While open_capture still owns this capture's open (its first frame awaited, the
+  // controls beside it opened): a stop of the stream then is that try's failure, told
+  // by the open (tried again or raised), so the pump logs it as a warning, as the
+  // reference's failed open attempt; once the open returned, a stop is an error.
+  void set_opening(bool opening) noexcept { opening_.store(opening); }
+  const CaptureOptions &options() const noexcept { return o_; }
+
+  // The latest frame, waiting up to timeout_ms; none within the time. The pump's
+  // failure (the camera gone): DepzError capture_stopped.
+  std::optional<recording::RecFrame> grab(int32_t timeout_ms);
+  // Every frame the pump reads, before drop-to-latest (a recording's feed).
+  void set_fanout(std::function<void(const recording::RecFrame &)> fn);
+
+  int32_t capture_width() const noexcept { return capture_w_; }
+  int32_t capture_height() const noexcept { return capture_h_; }
+  // What the camera sends (the stream's detected format; the decoder and the
+  // timing follow it) and the clock of pts_us (Python: clock_domain). Valid once open.
+  const std::string &fourcc() const noexcept { return fourcc_; }
+  const std::string &clock_domain() const noexcept { return clock_domain_; }
+  // The frame timer's model (none: frames timed by their arrival). Valid once open.
+  std::optional<timing::TimingModel> timing_model() const {
+    return timer_ ? timer_->model() : std::optional<timing::TimingModel>();
+  }
+  // The host clock time of pts_us = 0: the first frame's of the first stream,
+  // kept across a reopen (pts_us goes on).
+  std::optional<int64_t> t0_monotonic_ns() const;
+  // The UTC of pts_us = 0, taken again at each stream's first frame (the UTC
+  // offset of the current stream): t0_utc_ns + pts_us * 1000 is a frame's UTC.
+  std::optional<int64_t> t0_utc_ns() const;
+  bool has_camera_clock() const;
+  // (frames grabbed, frames dropped by drop-to-latest, packets without time)
+  std::array<int64_t, 3> counts() const;
+  // A recording's stats (Python: CameraSource.stats): frames read and packets without
+  // time since the source was made (the options' counts before this stream added),
+  // frames lost in this stream (the frame timer's gaps in the camera's sequence).
+  std::array<int64_t, 3> recording_stats() const;
+  // Whether this stream's exposures come from the camera's own record of each frame
+  // (a DEPZ Odin with the firmware feature frame-info, on Linux) - while the thread that
+  // reads them runs (Python: CameraSource.frame_records_active). Any thread.
+  bool frame_records_active() const;
+  // A control written to the camera (CameraSource._on_control_set): the frame
+  // timer hears of it for the frame after the last one read (a new exposure is
+  // in force a few frames later). Any thread.
+  // A write the camera took: `at_ns` when it started (host clock); `filter` the mains filter
+  // read at an exposure's write (FrameTimer: FORMAT.md section 5 step 3).
+  void note_control(std::string_view name, double value, int64_t at_ns, std::optional<double> filter);
+  // The camera's control handle beside the stream (the source's, opened once the stream
+  // runs; none: closed or not given). The frame timer is told the timing controls
+  // (TIMING_CONTROLS) as they read now, for the stream's first frame on (CameraSource's
+  // _open_frame_timing), and the pump reads them back every exposure_poll_ns of arrival.
+  void set_controls(std::shared_ptr<platform::CameraControls> controls);
+  // The host clock (the options' or the system's): a control write's time (at_ns).
+  int64_t now_ns() const;
+
+ private:
+  void pump();
+  recording::RecFrame frame_of(std::string payload, int64_t ts_ns, int64_t arrival_ns);
+  int64_t next_frame_no(int64_t pts_ns);
+  void close_clock();
+  // the pump's poll of the timing controls (CameraSource._time_frame)
+  void poll_controls(int64_t arrival_ns, int64_t seq);
+  void seed_controls(platform::CameraControls &controls);  // the timing controls, from frame 0
+  // CameraSource._open_frame_records (before the stream) and _make_record_poller (after the timer)
+  std::unique_ptr<FrameRecords> open_records();
+  void make_record_poller(std::unique_ptr<FrameRecords> records);
+
+  CaptureOptions o_;
+  std::unique_ptr<platform::CaptureStream> stream_;
+  std::unique_ptr<platform::FrameClock> clock_;
+  std::unique_ptr<timing::FrameTimer> timer_;
+  std::unique_ptr<FrameRecordPoller> poller_;  // this stream's, while the records are read
+  int32_t capture_w_ = 0, capture_h_ = 0;
+  std::string fourcc_, clock_domain_;
+  bool host_clock_ts_ = false;  // the stream's times are on the host clock (linux_monotonic)
+
+  // the pump's state (the clock and the sequence: Linux's pump only)
+  [[maybe_unused]] int64_t clock_misses_ = 0;
+  [[maybe_unused]] bool clock_matched_ = false;
+  std::atomic<int64_t> frame_no_{-1};  // also read by note_control
+  std::optional<int64_t> frame_no_pts_ns_;
+  std::optional<int64_t> utc_offset_ns_;
+  int64_t utc_taken_ns_ = 0;
+  [[maybe_unused]] int64_t sequence_ = 0;
+
+  mutable std::mutex mu_;
+  std::condition_variable cv_;
+  std::optional<recording::RecFrame> latest_;
+  std::optional<int64_t> t0_monotonic_ns_, t0_utc_ns_;
+  std::function<void(const recording::RecFrame &)> fanout_;
+  std::shared_ptr<platform::CameraControls> controls_;  // under mu_
+  int64_t next_poll_ns_ = 0;                            // the pump's
+  bool clock_open_ = false;
+  std::optional<std::pair<depz_status, std::string>> pump_error_;
+  int64_t grabbed_ = 0, dropped_ = 0, without_time_ = 0;
+  std::atomic<bool> stop_{false};
+  std::atomic<bool> opening_{false};  // set_opening
+  void log_stop(const char *what);
+  std::thread pump_;
+};
+
+// UTC (Unix epoch ns) minus the host clock now: the tightest of 3 tries
+// (Python: timing.host_clock.utc_offset_ns).
+int64_t utc_offset_ns();
+// The host clock, ns (timing/host_clock.hpp).
+int64_t host_clock_ns();
+
+}  // namespace depz::sources

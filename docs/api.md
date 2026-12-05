@@ -1,254 +1,184 @@
 # API reference
 
-Auto-generated from the package's public surface (the union of
-`__all__` across `depz_camera_sdk` and its subpackages) by
-`scripts/gen_api_md.py` — run `make docs` to regenerate. Edit the
-docstrings in the source, not this file.
+The Python SDK as `pip install depz-camera-sdk` installs it: the modules
+`depz_camera_sdk` (package depz-camera-sdk-base), `depz_camera_sdk_inference`
+(depz-camera-sdk-inference) and `depz_camera_sdk_depth` (depz-camera-sdk-depth), the
+union of their `__all__`. Generated from the docstrings in the source: never edit
+this file.
+
+Each camera family has its own pages next to this one:
+[DEPZ Varius](varius/introduction.md) · [DEPZ Varius V](varius-v/introduction.md) · [DEPZ Minima](minima/introduction.md) · [DEPZ Clarity](clarity/introduction.md) · [DEPZ Odin](odin/introduction.md) · [DEPZ Odin Mini](odin-mini/introduction.md).
 
 ## Contents
 
-- **Pipeline**: [`DepthPipeline`](#depthpipeline), [`FramePacket`](#framepacket), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`PipelineMetrics`](#pipelinemetrics)
-- **Sources**: [`FrameSource`](#framesource), [`CameraSource`](#camerasource), [`MkvSource`](#mkvsource), [`CameraInfo`](#camerainfo), [`RawFrame`](#rawframe), [`resolve_source_arg`](#resolve_source_arg)
-- **Inference**: [`DepthInferenceBase`](#depthinferencebase), [`NeuralStereoInferenceBase`](#neuralstereoinferencebase), [`NeuralMonoInferenceBase`](#neuralmonoinferencebase), [`SgbmInference`](#sgbminference), [`StereoBMInference`](#stereobminference), [`RectifyOnlyInference`](#rectifyonlyinference), [`build_inference`](#build_inference), [`stderr_progress`](#stderr_progress), [`available_inferences`](#available_inferences), [`get_inference`](#get_inference), [`register_inference`](#register_inference), [`InferenceVariant`](#inferencevariant), [`ModelFile`](#modelfile), [`LiteAnyStereoInference`](#liteanystereoinference), [`LiteAnyStereoMInference`](#liteanystereominference), [`LightStereoInference`](#lightstereoinference), [`CREStereoInitialInference`](#crestereoinitialinference), [`CREStereoCombinedInference`](#crestereocombinedinference), [`CFastFoundationStereoInference`](#cfastfoundationstereoinference), [`DepthAnythingV2SmallInference`](#depthanythingv2smallinference), [`Metric3DV2VitSmallInference`](#metric3dv2vitsmallinference), [`onnx_variant`](#onnx_variant), [`cache_root`](#cache_root), [`IMAGENET_BLOB_MEAN`](#imagenet_blob_mean), [`IMAGENET_BLOB_SCALE`](#imagenet_blob_scale)
-- **Engines**: [`available_engines`](#available_engines), [`list_engines`](#list_engines), [`recommend_engine`](#recommend_engine), [`InferenceEngine`](#inferenceengine), [`InferenceFuture`](#inferencefuture), [`EventFuture`](#eventfuture), [`ENGINE_CLASSES`](#engine_classes), [`class_rank`](#class_rank), [`classify_engine`](#classify_engine), [`make_engine`](#make_engine), [`parse_engine_slug`](#parse_engine_slug), [`priority_rank`](#priority_rank), [`engine_for_model`](#engine_for_model), [`tensorrt_precision`](#tensorrt_precision)
-- **Calibration**: [`Calibration`](#calibration), [`CanvasLayout`](#canvaslayout), [`OpenCVBasicCalibration`](#opencvbasiccalibration), [`OpenCVFisheyeCalibration`](#opencvfisheyecalibration), [`register_calibration`](#register_calibration), [`registered_polymorphic_names`](#registered_polymorphic_names)
-- **Filters**: [`Filter`](#filter), [`DisparityFilter`](#disparityfilter), [`DepthFilter`](#depthfilter), [`PointCloudFilter`](#pointcloudfilter), [`SpeckleFilter`](#specklefilter), [`ZClipFilter`](#zclipfilter), [`EdgeFilter`](#edgefilter), [`TemporalEmaFilter`](#temporalemafilter), [`BoundingBoxFilter`](#boundingboxfilter), [`StatisticalOutlierFilter`](#statisticaloutlierfilter), [`default_filter_chain`](#default_filter_chain)
-- **Cameras**: [`fetch_camera_info_json`](#fetch_camera_info_json), [`DepzCameraInfo`](#depzcamerainfo), [`list_connected_depz_cameras`](#list_connected_depz_cameras), [`get_first_connected_depz_camera`](#get_first_connected_depz_camera), [`get_connected_depz_camera_by_serial`](#get_connected_depz_camera_by_serial), [`CaptureMode`](#capturemode), [`CameraControl`](#cameracontrol), [`CameraSpec`](#cameraspec), [`DEPZ_VARIUS`](#depz_varius), [`DEPZ_MINIMA`](#depz_minima), [`DEPZ_CLARITY`](#depz_clarity), [`DEPZ_MONO`](#depz_mono), [`DEPZ_MONO_MINI`](#depz_mono_mini), [`REGISTRY`](#registry), [`spec_by_sku`](#spec_by_sku), [`list_connected_depz_cameras_detailed`](#list_connected_depz_cameras_detailed)
-- **Platform**: [`PlatformBackend`](#platformbackend), [`CameraControls`](#cameracontrols), [`VideoDeviceInfo`](#videodeviceinfo), [`current_backend`](#current_backend)
+- **Pipeline**: [`Pipeline`](#pipeline), [`Stage`](#stage), [`CanvasRequest`](#canvasrequest), [`StageGeometry`](#stagegeometry), [`StageBuildContext`](#stagebuildcontext), [`StageFrame`](#stageframe), [`StagePending`](#stagepending), [`build_pipeline`](#build_pipeline), [`register_stage_kind`](#register_stage_kind), [`PipelineConfig`](#pipelineconfig), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`ErrorInfo`](#errorinfo), [`Stream`](#stream), [`ControlSet`](#controlset), [`Replay`](#replay), [`Recording`](#recording), [`RecordingOptions`](#recordingoptions), [`FramePacket`](#framepacket), [`Intrinsics`](#intrinsics), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationMode`](#recalibrationmode), [`RecalibrationProfile`](#recalibrationprofile), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`Correction`](#correction), [`PipelineMetrics`](#pipelinemetrics), [`RecalibrationState`](#recalibrationstate), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationReason`](#recalibrationreason), [`RecalibrationUnavailable`](#recalibrationunavailable), [`RecalibrationSample`](#recalibrationsample)
+- **Sources**: [`FrameSource`](#framesource), [`CameraSource`](#camerasource), [`MkvSource`](#mkvsource), [`SourceInfo`](#sourceinfo), [`SourceStats`](#sourcestats), [`RawFrame`](#rawframe), [`FrameTiming`](#frametiming), [`RECORDING_SCHEMA`](#recording_schema), [`RecordingTrack`](#recordingtrack), [`RecordingAttachment`](#recordingattachment), [`RecordedCamera`](#recordedcamera), [`RecordingInfo`](#recordinginfo), [`read_recording_info`](#read_recording_info), [`recording_json`](#recording_json)
+- **Inference**: [`__version__`](#__version__), [`InferenceSettings`](#inferencesettings), [`configure_inference`](#configure_inference), [`current_inference_settings`](#current_inference_settings), [`build_inference`](#build_inference), [`download_model`](#download_model), [`is_model_cached`](#is_model_cached), [`stderr_progress`](#stderr_progress), [`input_size_support`](#input_size_support), [`list_models`](#list_models), [`ModelInfo`](#modelinfo), [`ModelVariantInfo`](#modelvariantinfo), [`get_inference`](#get_inference), [`register_inference`](#register_inference), [`cache_root`](#cache_root), [`InferenceVariant`](#inferencevariant), [`ModelFile`](#modelfile), [`onnx_variant`](#onnx_variant), [`InferenceBase`](#inferencebase), [`host_info`](#host_info), [`HostInfo`](#hostinfo), [`GpuInfo`](#gpuinfo)
+- **Engines**: [`describe_engines`](#describe_engines), [`list_engines`](#list_engines), [`EngineInfo`](#engineinfo), [`model_support`](#model_support), [`ModelSupport`](#modelsupport), [`RegionLimits`](#regionlimits), [`RunningEngineInfo`](#runningengineinfo), [`default_model`](#default_model), [`engine_cache_status`](#engine_cache_status), [`EngineCacheStatus`](#enginecachestatus), [`clear_engine_caches`](#clear_engine_caches), [`InferenceEngine`](#inferenceengine), [`InferenceFuture`](#inferencefuture), [`EventFuture`](#eventfuture), [`make_engine`](#make_engine), [`parse_engine_slug`](#parse_engine_slug), [`tensorrt_precision`](#tensorrt_precision)
+- **Depth**: [`__version__`](#__version__), [`DepthStage`](#depthstage), [`DepthInferenceBase`](#depthinferencebase), [`NeuralInferenceBase`](#neuralinferencebase), [`NeuralStereoInferenceBase`](#neuralstereoinferencebase), [`NeuralMonoInferenceBase`](#neuralmonoinferencebase), [`ClassicStereoInferenceBase`](#classicstereoinferencebase), [`StereoPairOutput`](#stereopairoutput), [`IMAGENET_BLOB_MEAN`](#imagenet_blob_mean), [`IMAGENET_BLOB_SCALE`](#imagenet_blob_scale), [`LiteAnyStereoInference`](#liteanystereoinference), [`LiteAnyStereoMInference`](#liteanystereominference), [`LightStereoInference`](#lightstereoinference), [`CREStereoInitialInference`](#crestereoinitialinference), [`CREStereoCombinedInference`](#crestereocombinedinference), [`CFastFoundationStereoInference`](#cfastfoundationstereoinference), [`DepthAnythingV2SmallInference`](#depthanythingv2smallinference), [`Metric3DV2VitSmallInference`](#metric3dv2vitsmallinference), [`SgbmInference`](#sgbminference), [`StereoBMInference`](#stereobminference), [`plan_region`](#plan_region), [`input_size_for_eye`](#input_size_for_eye), [`region_limits`](#region_limits), [`calibration_supports_region`](#calibration_supports_region), [`RegionPlan`](#regionplan), [`RegionStatus`](#regionstatus)
+- **Calibration**: [`Calibration`](#calibration), [`CanvasLayout`](#canvaslayout), [`LensModel`](#lensmodel), [`InferenceRoi`](#inferenceroi), [`OpenCVBasicCalibration`](#opencvbasiccalibration), [`OpenCVFisheyeCalibration`](#opencvfisheyecalibration), [`EUCMCalibration`](#eucmcalibration), [`MrcalSplinedCalibration`](#mrcalsplinedcalibration)
+- **Filters**: [`Filter`](#filter), [`FilterContext`](#filtercontext), [`DisparityFilter`](#disparityfilter), [`DepthFilter`](#depthfilter), [`PointCloudFilter`](#pointcloudfilter)
+- **Cameras**: [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`CameraStatus`](#camerastatus), [`CameraInfo`](#camerainfo), [`CalibrationSource`](#calibrationsource), [`camera_family_controls`](#camera_family_controls), [`camera_family_modes`](#camera_family_modes), [`CaptureMode`](#capturemode), [`ModeGeometry`](#modegeometry), [`CameraState`](#camerastate)
 - **Controls**: [`Control`](#control), [`IntControl`](#intcontrol), [`FloatControl`](#floatcontrol), [`BoolControl`](#boolcontrol), [`StrControl`](#strcontrol)
-- **Cache**: [`get_cache_dir`](#get_cache_dir), [`set_cache_dir`](#set_cache_dir)
+- **Cache**: [`get_cache_dir`](#get_cache_dir)
+- **Depz_Camera_Sdk**: [`__version__`](#__version__), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial)
+- **System**: [`system_info`](#system_info), [`SystemInfo`](#systeminfo), [`AttachedCamera`](#attachedcamera)
+- **_Settings**: [`Settings`](#settings), [`configure`](#configure), [`current_settings`](#current_settings)
 - **Logging_Setup**: [`configure_logging`](#configure_logging), [`enable_default_logging`](#enable_default_logging)
+- **Errors**: [`DepzError`](#depzerror), [`ErrorCode`](#errorcode)
+- **Timing**: [`host_clock_ns`](#host_clock_ns)
+- **Recalibration**: [`Recalibration`](#recalibration), [`MEASURE_EYE_WIDTH`](#measure_eye_width)
 
 ## Pipeline
 
-### DepthPipeline
+### Pipeline
 
 ```python
-class DepthPipeline(source: 'FrameSource | str | Path | Any | None' = None, *, inference: 'DepthInferenceBase | tuple[str, str] | None' = None, enable_raw: bool = False, enable_rectified: bool = False, enable_disparity: bool = False, enable_depth: bool = True, enable_cloud: bool = False, max_output_queue: int = 4, pipeline_depth: int = 2, output_drop_policy: str = 'drop_oldest', photo_mode: bool = False, recalibration_enabled: bool = False) -> None
+class Pipeline(source: depz_camera_sdk.FrameSource, stages: Iterable[depz_camera_sdk.Stage] = (), config: Optional[depz_camera_sdk.PipelineConfig] = None) -> None
 ```
 
-Depth SDK pipeline. Single-shot lifecycle. Drives any
-:class:`DepthInferenceBase` (stereo-disparity neural, classical SGBM,
-monocular metric depth, rectify-only) over any
-:class:`FrameSource` (live UVC camera or MKV replay).
+The SDK's pipeline: ``source`` → decode → rectify → ``stages`` →
+:class:`FramePacket`. Captures from any :class:`FrameSource` (a live
+camera, ``CameraSource(find_camera(serial), mode)``, or a recording,
+``MkvSource(path)``), rectifies each frame once with the unit's
+calibration, keeps the calibration aligned (:attr:`recalibration`),
+records (:attr:`recording`) and replays (:attr:`replay`); its stages add
+their streams (``Pipeline(source, [DepthStage(build_inference(...))])``:
+depth). Without stages it hands out the rectified and raw frames.
+:func:`build_pipeline` builds one from a description (data).
+
+Construction does no I/O: the source and the stages are built by the
+caller, and ``config`` (:class:`PipelineConfig`) says how it runs. The
+source is opened and the stages warmed up in :meth:`start`; frames come
+out of :meth:`get`; :meth:`stop` ends it.
 
 Single-shot: one ``start()`` … ``stop()`` per instance — ``stop()``
-shuts the engine down, and so does a ``start()`` that fails. To
-change the source (live ↔ replay) or the model, build a new
-pipeline.
+shuts the stages down, and so does a ``start()`` that fails; a second
+``start()`` raises ``DepzError`` (``invalid_state``). To change the
+source or a model, build a new pipeline. ``stop()`` is the thread
+boundary: once it returns, no thread of the SDK touches the pipeline.
 
-Construction opens nothing: the source is opened and the engine
-warmed up in :meth:`start`. Given a built ``inference`` instance the
-constructor is cheap. Given the ``(inference_slug, variant_slug)``
-shortcut — or nothing, which means :attr:`DEFAULT_INFERENCE` — it
-calls :func:`build_inference` itself, which downloads the model on
-first use and loads it; build the inference yourself when you need
-to control when that happens. Frames flow out via :meth:`get`.
+Runtime changes: :meth:`controls` (per scope), :meth:`set_stream_enabled`,
+:meth:`set_calibration`, :meth:`apply_correction`, a stage's own
+(:meth:`stage`); a running pipeline applies them between frames.
+:meth:`info` and :attr:`metrics` describe it.
 
-Pipeline-level runtime controls follow the same descriptor pattern as
-filters / inference / calibration — see :meth:`controls` for the
-list. Mutations from RPC threads go through
-:meth:`set_pipeline_control` (enqueues a worker command);
-introspection via :meth:`pipeline_info`. Stream-graph gates
-(``raw`` / ``rectified`` / ``disparity`` / ``depth`` / ``cloud``)
-have a separate API (:meth:`set_stream_enabled`) because their
-cascade semantics don't fit a flat coerce-and-clamp descriptor.
-
-**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
-
-| control | type | default | range / values | unit |
-|---|---|---|---|---|
-| `photo_mode` | bool | `False` | — | — |
-| `output_drop_policy` | str | `drop_oldest` | `drop_oldest`, `block` | — |
-| `replay_calibration_mode` | str | `all` | `all`, `exclude_controls`, `none` | — |
-
-#### DepthPipeline.is_running *(property)*
+#### Pipeline.is_running *(property)*
 
 True while the worker thread is alive. False after a worker
 crash (see :attr:`last_error`) — :meth:`stop` must still be
 called then to release the source and the engine.
 
-#### DepthPipeline.last_error *(property)*
+#### Pipeline.last_error *(property)*
 
-Crash detail of the worker thread — ``{"message", "traceback"}``
-— or ``None`` while healthy. Set when the worker dies on an
-unhandled exception; cleared by :meth:`start`. Poll together with
-:attr:`is_running` to distinguish "stopped on request" from
-"crashed" (UI surfaces the latter as a pipeline_error toast).
+What went wrong (:class:`ErrorInfo`), or ``None`` while healthy.
+Set when the worker dies on an unhandled exception (:attr:`is_running`
+then False; :attr:`ErrorInfo.detail` has the traceback); while it
+runs, when a stage raises in ``process`` or in its pending's
+``finish`` (that frame is dropped; the code is the exception's
+``DepzError`` code, ``internal`` for any other exception (a bug), the
+message ``"Type: message"``; cleared when a
+later frame gets through its stages), or with the code ``no_frames`` when a live source has delivered no
+frame for :attr:`PipelineConfig.no_frames_after_s` seconds (cleared
+when frames come again); cleared by :meth:`start`. Poll together
+with :attr:`is_running` to tell "stopped on request", "stalled" and
+"crashed" apart.
 
-#### DepthPipeline.camera_info *(property)*
-
-Geometry / identity of the opened source; ``None`` before
-:meth:`start`.
-
-#### DepthPipeline.source *(property)*
+#### Pipeline.source *(property)*
 
 The frame source this pipeline reads from — for querying it
-(``duration_us``, ``is_mono``, replay position, …). The pipeline
-owns its lifecycle: do not ``open()`` / ``close()`` it or call
-``grab()`` on it while the pipeline is running.
+(``duration_us``, ``is_mono``, …). The pipeline owns its lifecycle
+once started: do not ``open()`` / ``close()`` it or call ``grab()``
+on it while the pipeline is running.
 
-#### DepthPipeline.inference *(property)*
+#### Pipeline.active_calibration *(property)*
 
-The inference this pipeline runs. Read its properties freely;
-change its controls through :meth:`set_inference_control` so the
-change is applied between frames.
+The calibration in effect right now: the source's, with every
+change made since (controls, :meth:`set_calibration`,
+:meth:`apply_correction`, recalibration's corrections, a replay's
+recorded history). What the worker rectifies each frame with, and
+what to use for any geometry question.
 
-#### DepthPipeline.list_filters
+#### Pipeline.metrics *(property)*
 
-```python
-list_filters(self) -> list[dict]
-```
+The live performance counters (a snapshot).
 
-Self-describing snapshot of every filter in the chain.
+#### Pipeline.recalibration *(property)*
 
-Each entry: ``{"slug", "label", "operates_on", "controls",
-"state"}``. ``controls`` is the static descriptor list (drives
-UI rendering); ``state`` is the live control values right now.
-Use :meth:`set_filter_control` to mutate.
+Online recalibration of the stereo calibration: its settings
+(``config`` / ``configure``), ``status()``, ``history()``,
+``samples()``, ``trigger()``, ``reset_correction()`` and
+``set_reference_distance()``. Always present;
+``recalibration.status().available`` is False for a mono camera.
 
-#### DepthPipeline.inference_info
+#### Pipeline.replay *(property)*
 
-```python
-inference_info(self) -> dict
-```
+Pause, seek and step a recording (:class:`Replay`); ``None`` for
+a live camera.
 
-Self-describing snapshot of the active DepthInferenceBase.
+#### Pipeline.recording *(property)*
 
-Returns ``{"slug", "label", "input_size", "controls", "state"}``.
-``controls`` is the static descriptor list (drives UI rendering);
-``state`` is the live control values. Use
-:meth:`set_inference_control` to mutate.
+Record the camera to an MKV file (:class:`Recording`).
 
-#### DepthPipeline.recalibration_info
+#### Pipeline.stages *(property)*
 
-```python
-recalibration_info(self) -> Optional[dict]
-```
+The stages, in the order they run on every frame.
 
-Self-describing snapshot of the online-recalibration controller, or
-``None`` when the pipeline is mono / recalibration is unsupported.
-
-Mirrors :meth:`inference_info` / :meth:`list_filters` shape:
-``{"slug", "controls", "state"}``. ``controls`` is the static
-descriptor list (drives UI rendering — the tuning knobs + the
-``enabled`` on/off); ``state`` is the live control values. Use
-:meth:`set_recalibration_control` to mutate. The *runtime* state
-(state machine, health, last_event) is the separate
-:attr:`recalibration_status` surface — config here, observability
-there, the same split as ``pipeline_info`` vs ``metrics``.
-
-#### DepthPipeline.control_set
+#### Pipeline.stage
 
 ```python
-control_set(self, name: str, value: Any) -> Any
+stage(self, name: str) -> depz_camera_sdk.Stage
 ```
 
-Worker-side control apply (ControlOwner contract). The base impl
-validates + stores via ``setattr``; this override only adds
-the per-control side effect (clearing ``_snapshot_pending`` when
-leaving photo mode).
+The stage named ``name``; ``DepzError`` ``not_found`` when there is none.
 
-DO NOT call from RPC threads — the pipeline's mutable state is
-worker-owned, and direct mutation races with the running
-worker. Use :meth:`set_pipeline_control` from outside the
-worker; it routes through the command queue and waits.
-
-#### DepthPipeline.pipeline_info
+#### Pipeline.info
 
 ```python
-pipeline_info(self) -> dict
+info(self) -> depz_camera_sdk.PipelineInfo
 ```
 
-Self-describing snapshot of pipeline-level controls. Mirrors
-:meth:`inference_info` / :meth:`list_filters` shape: ``controls``
-is the static descriptor list, ``state`` is the live values.
+What the pipeline runs, as of now (:class:`PipelineInfo`): the
+source, the stages (each one's :meth:`Stage.info`), the streams, the
+canvas fit; the model, its engine and input, the region and the
+filters of a depth stage.
 
-#### DepthPipeline.set_pipeline_control
+#### Pipeline.controls
 
 ```python
-set_pipeline_control(self, name: str, value: Any) -> Any
+controls(self, scope: str) -> depz_camera_sdk.ControlSet
 ```
 
-Mutate one pipeline-level control from an RPC thread. See
-:meth:`controls` for the current set. Enqueues a worker
-command and waits.
+The controls of one ``scope`` (:class:`ControlSet`):
+``"pipeline"``, ``"calibration"``, ``"camera"``, ``"stage:<name>"``
+(a stage's own) and the scopes a stage adds (the depth stage:
+``"inference"``, ``"filter:<slug>"``, :attr:`PipelineInfo.filters`).
+An unknown scope raises ``DepzError`` ``not_found``.
 
-Validation runs synchronously on the caller's thread (so
-``KeyError`` / ``ValueError`` raise before enqueuing). Returns
-the value actually applied. Same wait-for-worker pattern as
-:meth:`set_filter_control` / :meth:`set_inference_control`.
-
-#### DepthPipeline.active_calibration *(property)*
-
-The calibration in effect right now —
-:attr:`calibration_override` if set, otherwise
-:attr:`base_calibration`. This is what the worker reads on
-each frame and what consumers should use for any active
-geometry / projection question.
-
-#### DepthPipeline.canvas_fit_mode *(property)*
-
-#### DepthPipeline.streams_enabled *(property)*
-
-#### DepthPipeline.metrics *(property)*
-
-#### DepthPipeline.recording_status *(property)*
-
-#### DepthPipeline.recalibration_status *(property)*
-
-Snapshot of the background online-recalibration loop, or None when
-the pipeline is mono / recalibration is unsupported. Read-only; the
-returned dataclass is reachable via attribute access (no import needed
-— concealed, not exported in ``__init__``).
-
-#### DepthPipeline.recalibration_history
+#### Pipeline.start
 
 ```python
-recalibration_history(self, since: float = 0.0)
+start(self, progress: Optional[Callable[[str, int, int], Optional[bool]]] = None) -> None
 ```
 
-#### DepthPipeline.recalibration_buffer_meta
+Open source, warm the stages up, spawn worker.
 
-```python
-recalibration_buffer_meta(self)
-```
-
-#### DepthPipeline.recalibration_buffer_points
-
-```python
-recalibration_buffer_points(self, slot: int)
-```
-
-#### DepthPipeline.recalibration_buffer_jpeg
-
-```python
-recalibration_buffer_jpeg(self, slot: int, eye: str = 'l', max_w: int = 0)
-```
-
-#### DepthPipeline.recalibration_clear_service
-
-```python
-recalibration_clear_service(self)
-```
-
-Manual override: clear the sticky service_advised flag + failure
-count (the panel's "needs service" label click).
-
-#### DepthPipeline.start
-
-```python
-start(self) -> None
-```
-
-Open source, prepare engine, spawn worker.
+``progress(stage, done, total)`` is told the ``"warmup"`` of the
+stages (their engines) (``(0, 1)`` / ``(1, 1)``: a first compile on some engines
+takes a minute) on the caller's thread; a true return at its start
+cancels the start (``DepzError`` ``aborted``) —
+:mod:`depz_camera_sdk.progress`.
 
 If any step fails the pipeline is torn down exactly as
-:meth:`stop` would (source closed, warmup joined, engine shut
+:meth:`stop` would (source closed, warmup joined, stages shut
 down) before the error propagates — a failed start holds no
 resources, and the instance is spent like a stopped one.
 
-#### DepthPipeline.stop
+A pipeline is started once: stop(), a failed start and a crashed
+worker abort and shut down its stages, which cannot run again. A
+second start() raises ``DepzError`` (``invalid_state``); build a new pipeline.
+
+#### Pipeline.stop
 
 ```python
 stop(self) -> None
@@ -259,7 +189,7 @@ recording. Idempotent. Also the cleanup call after a worker
 crash (:attr:`is_running` already False, :attr:`last_error` set):
 the device and the engine stay held until this runs.
 
-#### DepthPipeline.reset_camera_source
+#### Pipeline.reset_camera_source
 
 ```python
 reset_camera_source(self) -> bool
@@ -276,12 +206,13 @@ already tolerates, so this is safe to call on a running pipeline.
 
 Frame geometry is unchanged across a same-device reopen, so no
 calibration rebuild is needed. Returns ``True`` if a reopen was
-performed.
+performed; ``False``, touching nothing, before :meth:`start` and
+after :meth:`stop` (the source stays closed).
 
-#### DepthPipeline.get
+#### Pipeline.get
 
 ```python
-get(self, timeout: Optional[float] = None) -> Optional[depz_camera_sdk.pipeline.types.FramePacket]
+get(self, timeout: Optional[float] = None) -> Optional[depz_camera_sdk.FramePacket]
 ```
 
 Pop the next :class:`FramePacket` from the output queue.
@@ -289,361 +220,183 @@ Pop the next :class:`FramePacket` from the output queue.
 Default ``timeout=None`` blocks until a packet arrives; it
 returns ``None`` only when there is nothing more to wait for —
 the pipeline is not running, or a replay reached end-of-file
-(see :attr:`at_eof`). Pass an explicit ``timeout=<seconds>`` to
+(:attr:`Replay.at_eof`). Pass an explicit ``timeout=<seconds>`` to
 treat a slow / hung worker as a watchdog event — the call
 returns ``None`` when no packet shows up in that window.
+One consumer: call it from one thread.
 
-Note: pipeline-level *controls* are read via
-:meth:`control_get(name)` (the :class:`~depz_camera_sdk._controls.ControlOwner`
-contract). Different namespace, different prefix — no
-collision.
-
-#### DepthPipeline.at_eof *(property)*
-
-True when a bounded source (a replay without ``loop``) has
-been played to the end and every packet it produced has been
-consumed. Goes back to False after a seek or step. Always False
-for live cameras and looping replays.
-
-#### DepthPipeline.get_snapshot
+#### Pipeline.request_photo
 
 ```python
-get_snapshot(self, timeout: Optional[float] = None) -> Optional[depz_camera_sdk.pipeline.types.FramePacket]
+request_photo(self) -> None
 ```
 
-Wait for the result of a photo-mode snapshot, dropping any
-live-preview bypass packets in the meantime. Returns the first
-:class:`FramePacket` whose :attr:`FramePacket.is_snapshot`
-is True, or None on timeout (or pipeline stop).
+Photo mode (the ``pipeline`` control ``photo_mode``): run the
+model on the next frame. The packet that carries its result has
+:attr:`FramePacket.is_snapshot` set (:meth:`wait_photo` waits for
+it). Outside photo mode the model runs on every frame and this
+does nothing.
 
-Typical usage::
+Repeated requests before the photo is taken ask for one photo.
+Returns at once: a burst of requests during a slow inference lands
+in the command queue together and is merged there.
 
-    pipeline.set_pipeline_control("photo_mode", True)
-    pipeline.start()
-    ...
-    pipeline.trigger_snapshot()
-    result = pipeline.get_snapshot(timeout=30.0)
-
-Outside photo mode no packet ever has ``is_snapshot=True`` —
-:meth:`get_snapshot` will block until the timeout expires. If
-you want "next packet, snapshot or not," use :meth:`get`.
-
-``timeout`` is the OVERALL deadline in seconds (None = wait
-forever). Bypass packets dropped en route don't reset it.
-
-#### DepthPipeline.set_filter_control
+#### Pipeline.wait_photo
 
 ```python
-set_filter_control(self, filter_slug: str, name: str, value: Any) -> Any
+wait_photo(self, timeout: Optional[float] = None) -> Optional[depz_camera_sdk.FramePacket]
 ```
 
-Mutate one filter control, e.g.
-``set_filter_control("speckle", "max_size", 80)``. Goes through the
-worker thread's command queue (see :meth:`_submit` for the
-timeout / stopped-pipeline behaviour shared by every setter).
-Returns the value actually stored (after coercion + clamp by
-the filter).
+The packet of the photo :meth:`request_photo` asked for: the next
+one with :attr:`FramePacket.is_snapshot`, dropping the preview
+packets before it. ``None`` when ``timeout`` seconds pass (``None``:
+no limit) or the pipeline stops. Outside photo mode no packet is a
+photo — use :meth:`get`.
 
-#### DepthPipeline.set_inference_control
+#### Pipeline.set_stream_enabled
 
 ```python
-set_inference_control(self, name: str, value: Any) -> Any
+set_stream_enabled(self, stream: depz_camera_sdk.Stream, enabled: bool, *, cascade: bool = False) -> tuple[bool, str]
 ```
 
-Mutate one DepthInferenceBase control, e.g.
-``set_inference_control("num_disparities", 128)`` for SGBM.
-Routed through the worker so backends rebuild their internal
-state (cv2.StereoSGBM matcher) on the worker thread, never on
-the API thread. Returns the value actually stored (after
-coercion + clamp by the inference).
+Switch one :class:`Stream` of the packets on or off.
 
-#### DepthPipeline.set_recalibration_control
+Switching on also switches on what it needs (``depth`` needs
+``disparity``). Switching off is refused while a stream that
+needs this one is on, unless ``cascade=True`` — then those go off
+with it.
+
+Returns ``(applied, reason)``: ``(True, "")`` when the change was
+made, ``(False, "depended on by: …")`` when it was refused.
+:meth:`info` has the resulting set (``streams``).
+
+#### Pipeline.set_calibration
 
 ```python
-set_recalibration_control(self, name: str, value: Any) -> Any
+set_calibration(self, calibration: depz_camera_sdk.Calibration) -> None
 ```
 
-Mutate one online-recalibration control, e.g.
-``set_recalibration_control("enabled", False)`` to pause the loop or
-``set_recalibration_control("ok_px", 0.8)`` to retune the trigger.
-Routed through the worker so the controller's ``control_set`` side
-effects (rebuilding the health monitor on a ``window``/``ok_px``
-change) run off the API thread. Returns the value actually stored
-(after coercion + clamp by the controller). Mirrors
-:meth:`set_inference_control`. Raises ``RuntimeError`` when the
-pipeline is mono / recalibration is unsupported (the controller is
-``None``) — introspect via :meth:`recalibration_info` first.
+Rectify with ``calibration`` from now on (the camera's own one
+is left as it is). It is the calibration online recalibration
+corrects from then on, starting from no correction, and a camera's
+stored correction no longer applies to it. A recording notes the
+change with its next frame.
 
-#### DepthPipeline.set_calibration_control
+A stereo source needs a stereo calibration, and a calibration of
+another lens model than the one in force (its class: an OpenCV one,
+5 or 8 terms, is one model here) is not taken either (``DepzError``
+``invalid_argument``; nothing changes).
+
+#### Pipeline.apply_correction
 
 ```python
-set_calibration_control(self, name: str, value: Any) -> Any
+apply_correction(self, correction: depz_camera_sdk.Correction) -> None
 ```
 
-Generic calibration-control mutation. Concrete `Calibration` impl
-decides which control names are valid (e.g. opencv_basic accepts
-'rectify_alpha'). Drains in-flight inference + rebuilds canvas
-remap + resets stateful filters. Returns the value actually
-applied (after coercion + clamp by the calibration impl).
+Correct the source's calibration by ``correction`` (the eyes
+turned by its angles; :class:`Correction`) — absolute against the
+source's calibration, so applying it twice changes nothing. Like
+:meth:`set_calibration`, the result is what recalibration corrects
+from then on. Stereo only (``DepzError`` ``unavailable``
+otherwise); terms that are not finite numbers are refused
+(``invalid_argument``; nothing changes).
 
-#### DepthPipeline.update_calibration
+### Stage
 
 ```python
-update_calibration(self, patch: dict) -> None
+class Stage() -> None
 ```
 
-Apply an online-recalibrator patch. `patch` is opaque to the
-SDK — `Calibration.apply_update` interprets it. Same drain +
-rebuild + filter-reset path as `set_calibration_control`.
+One stage of a :class:`~depz_camera_sdk.Pipeline`: it adds
+:attr:`streams` to every frame that wants them. Subclass it, declare the
+stage's controls as class attributes (:class:`~depz_camera_sdk.IntControl`
+…; their scope is ``"stage:<name>"``) and implement :meth:`process`.
 
-#### DepthPipeline.trigger_snapshot
+The rules (``contracts/sdk/pipeline.md``): a stage runs on the pipeline's
+worker, on the frame the pipeline rectified once; it never rectifies,
+grabs frames, queues frames or starts threads of its own; the canvases it
+gets are the pipeline's buffers (no copy). It is told the geometry by
+:meth:`prepare`, asks for its canvas with :meth:`requested_canvas`, and is
+called once per frame (:meth:`process`; an asynchronous stage's
+:meth:`StagePending.finish` once more).
+
+#### Stage.streams *(property)*
+
+The streams this stage adds to frames (none: it is never called).
+
+#### Stage.pipeline *(property)*
+
+The pipeline the stage belongs to (``None`` before it is given to
+one).
+
+#### Stage.requested_canvas
 
 ```python
-trigger_snapshot(self) -> None
+requested_canvas(self) -> Optional[depz_camera_sdk.CanvasRequest]
 ```
 
-Arm a one-shot inference for the next frame. Only meaningful
-when ``photo_mode`` is enabled (set via
-:meth:`set_pipeline_control`) — outside photo mode inference
-runs every frame, so this is a no-op.
+The canvas the stage needs (:class:`CanvasRequest`), or ``None``
+when any will do. Asked before the first frame and after each of the
+stage's controls changes (never per frame).
 
-Idempotent: repeated calls before the snapshot fires don't
-queue multiple inferences. Each fired snapshot disarms the
-flag, so re-clicking Snap after the result lands re-arms it.
-
-Fire-and-forget — does NOT wait for the worker to process the
-command. That's deliberate: if the user spams Snap during a
-slow inference, all triggers should land in the command queue
-as a batch so the handler's "already pending" dedup
-coalesces them. A blocking wait would serialize the spam
-one-frame-apart and defeat the dedup.
-
-#### DepthPipeline.set_stream_enabled
+#### Stage.prepare
 
 ```python
-set_stream_enabled(self, name: str, enabled: bool, *, cascade: bool = False) -> tuple[bool, str]
+prepare(self, geometry: depz_camera_sdk.StageGeometry) -> None
 ```
 
-Toggle one stream on/off in the FramePacket emission graph.
+Before the first frame and after every change of the geometry
+(:class:`StageGeometry`), on the pipeline's worker (or the caller's
+thread of a stopped pipeline). Frames in flight are gone by then.
 
-Enable always cascades upstream dependencies (you can't compute
-depth without disparity, so enabling depth flips disparity on
-too). Disable is refused while a downstream stream still
-consumes this one, unless ``cascade=True`` — then those are
-switched off with it.
-
-Returns ``(applied, reason)``: ``(True, "")`` when the change
-was made, ``(False, "depended on by: …")`` when a disable was
-refused. Read :attr:`streams_enabled` for the resulting state
-(including anything a cascade flipped).
-
-Safe to call before ``start()``: with no worker thread the
-stream graph is changed directly; on a running pipeline the
-worker applies it between frames.
-
-#### DepthPipeline.step_replay
+#### Stage.process
 
 ```python
-step_replay(self, direction: str = 'forward') -> None
+process(self, frame: depz_camera_sdk.StageFrame) -> Optional[depz_camera_sdk.StagePending]
 ```
 
-Advance / rewind exactly one frame in MKV replay.
+One frame (:class:`StageFrame`): compute the wanted streams and set
+them on ``frame.packet``. Return ``None`` when done, or a
+:class:`StagePending` when the work runs on (an engine's own
+threads).
 
-Unlike :meth:`seek`, this doesn't compute a PTS target and
-doesn't reset stateful filters. The source's libav demuxer
-moves by exactly one packet (one decoded frame), avoiding
-keyframe-rounding / fps-jitter artifacts that PTS-target
-seeks suffer from.
-
-Caller should pause the replay first (otherwise normal
-playback continues to overwrite the stepped frame). Raises
-``RuntimeError`` if the source is not seekable or the pipeline
-is not running.
-
-#### DepthPipeline.seek
+#### Stage.info
 
 ```python
-seek(self, *, monotonic_ns: Optional[int] = None, utc_ns: Optional[int] = None, relative_us: Optional[int] = None, fraction: Optional[float] = None) -> None
+info(self) -> dict
 ```
 
-Reposition a replay. Give exactly one target: an absolute
-``monotonic_ns`` / ``utc_ns`` timestamp, a stream-relative
-``relative_us`` offset, or a ``fraction`` (0..1) of the duration.
-Raises ``RuntimeError`` if the source is not seekable or the
-pipeline is not running.
+What the stage is, a JSON object: at least ``name``, ``kind``,
+``streams`` and ``parallel_runs`` (frames it computes at once; the
+pipeline keeps one more than the largest in flight).
 
-#### DepthPipeline.is_pausable *(property)*
-
-#### DepthPipeline.is_paused *(property)*
-
-#### DepthPipeline.pause
+#### Stage.warmup
 
 ```python
-pause(self) -> None
+warmup(self) -> None
 ```
 
-Pause the source. Raises if the source is not pausable
-(live cameras, mocks).
+Heavy preparation (a model's first compile), on start, next to the
+source's opening.
 
-Metric freezing follows automatically: the worker thread
-syncs ``metrics.frozen`` to ``source.is_paused`` on every
-iter — so this also covers MkvSource auto-pausing on EOF,
-not just explicit RPC pauses. See
-:meth:`_worker_loop_inner` for the reset-on-play-edge logic
-that keeps every play session starting at zero.
-
-#### DepthPipeline.resume
+#### Stage.abort
 
 ```python
-resume(self) -> None
+abort(self) -> None
 ```
 
-Resume a paused source. Raises if not pausable. Worker
-zeroes metrics on the paused→playing edge — see
-:meth:`pause` for the rationale.
+Cancel the work in flight now (the pipeline stops).
 
-#### DepthPipeline.t0_monotonic_ns *(property)*
-
-CLOCK_MONOTONIC anchor of the active source (the wall time
-of the source's first emitted frame). `pts_us=0` corresponds
-to this anchor. None on a live source until its pump has
-produced the first frame.
-
-#### DepthPipeline.t0_utc_ns *(property)*
-
-UTC anchor of the active source. None for live sources
-without a wall-clock anchor; replay sources read this from
-the recording's metadata.
-
-#### DepthPipeline.pts_to_monotonic_ns
+#### Stage.shutdown
 
 ```python
-pts_to_monotonic_ns(self, pts_us: int) -> Optional[int]
+shutdown(self, abandon: bool = False) -> None
 ```
 
-Convert a packet's pts_us to absolute CLOCK_MONOTONIC
-nanoseconds. Returns None when no anchor is available.
+Release what the stage holds; ``abandon``: without waiting for
+work in flight.
 
-#### DepthPipeline.pts_to_utc_ns
-
-```python
-pts_to_utc_ns(self, pts_us: int) -> Optional[int]
-```
-
-Convert a packet's pts_us to absolute UTC nanoseconds.
-Returns None when no UTC anchor is available.
-
-#### DepthPipeline.set_camera_control
-
-```python
-set_camera_control(self, name: str, value: float) -> bool
-```
-
-Direct write to the camera-control fd. Bypasses the cmd-queue
-because V4L2 ioctl is independent of pipeline state — it
-touches a separate fd held by the source. Returns ``False`` for
-replay sources (no live fd to write to).
-
-#### DepthPipeline.get_camera_control
-
-```python
-get_camera_control(self, name: str) -> Optional[float]
-```
-
-Read one named camera-control value.
-
-Live source: V4L2 ioctl read off the source's parallel fd.
-Replay source: fall back to the history-driven snapshot via
-:meth:`FrameSource.list_camera_controls` so consumers see the
-same shape and the value that was active at the most recently
-emitted frame's PTS.
-
-#### DepthPipeline.list_camera_controls
-
-```python
-list_camera_controls(self)
-```
-
-Snapshot of every camera control of the active source: live
-values for a camera, the values recorded at the current playback
-position for a replay, ``[]`` for sources that know no controls.
-
-Returns ``list[CameraControl]`` — public, platform-neutral
-descriptors with ``current_value`` / ``min`` / ``max`` /
-``step``. Use :meth:`set_camera_control` /
-:meth:`get_camera_control` to write/read individual controls by
-name afterwards (writing needs a live camera).
-
-Re-call to refresh — values are point-in-time snapshots.
-
-#### DepthPipeline.start_recording
-
-```python
-start_recording(self, path: str | pathlib.Path, camera_controls: Optional[dict] = None) -> None
-```
-
-Start recording an MKV at ``path``.
-
-The camera-info payload (the JSON the device-info endpoint
-returned, embedded verbatim as an MKV attachment) is sourced
-automatically from whatever the source is bound to:
-
-- Live :class:`CameraSource` constructed with ``camera_info=…``
-  → uses ``source.camera_info.to_dict()``.
-- :class:`MkvSource` → uses its embedded ``camera_info.json``.
-- Anything else (custom source, no DepzCameraInfo) →
-  synthesizes from ``self.active_calibration.to_dict()`` + identity.
-
-``camera_controls`` is an optional caller override for the
-initial camera-state snapshot; default comes from the
-controller's provider callback.
-
-#### DepthPipeline.stop_recording
-
-```python
-stop_recording(self) -> depz_camera_sdk.pipeline.types.RecordingResult
-```
-
-Finish the recording started by :meth:`start_recording` and
-return its result. If the recorder's writer failed, the result
-carries the failure in :attr:`RecordingResult.error`. Raises
-``RuntimeError`` when nothing is being recorded.
-
-#### DepthPipeline.capture_single_frame
-
-```python
-capture_single_frame(self, path: 'str | Path', *, timeout: float = 2.0) -> depz_camera_sdk.pipeline.types.RecordingResult
-```
-
-Save the next raw frame as a one-frame MKV at ``path`` — a
-still that carries the calibration and can be replayed through
-the full pipeline like any recording. Blocks until the frame is
-written or ``timeout`` seconds pass (then ``frames == 0``).
-Raises ``RuntimeError`` if a recording is already in progress.
-
-#### DepthPipeline.pause_recording
-
-```python
-pause_recording(self) -> None
-```
-
-Pause the active recording — stop writing frames while keeping
-the output file open. Resumes the same recording on
-:meth:`resume_recording`. No-op when not recording.
-
-Note: the recorder is fed internally by the worker, so pause/resume
-can only be driven from inside the SDK — it can't be gated by an
-external consumer. Kept here for that reason.
-
-#### DepthPipeline.resume_recording
-
-```python
-resume_recording(self) -> None
-```
-
-Resume a paused recording into the same file.
-
-#### DepthPipeline.control_get
+#### Stage.control_get
 
 ```python
 control_get(self, name: str) -> Any
@@ -653,7 +406,21 @@ Return the current value of one control by name — reads its
 ``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
 (the descriptor) but takes the name as a string.
 
-#### DepthPipeline.controls_to_dict
+#### Stage.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### Stage.controls_to_dict
 
 ```python
 controls_to_dict(self) -> dict
@@ -662,10 +429,10 @@ controls_to_dict(self) -> dict
 Snapshot every current control value — for the UI live-state
 pane, recorder sidecar, etc.
 
-#### DepthPipeline.controls
+#### Stage.controls
 
 ```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
 ```
 
 This host's control descriptors — the class-level
@@ -673,10 +440,417 @@ This host's control descriptors — the class-level
 allocation). The single public accessor shared by every
 ControlOwner: filters, inference, calibration, pipeline.
 
+### CanvasRequest
+
+```python
+class CanvasRequest(width: int, height: int, eyes: 'tuple[str, ...]' = ('left', 'right'), region: 'Optional[InferenceRoi]' = None, right_shift_px: int = 0) -> None
+```
+
+What a stage asks the pipeline to rectify onto
+(:meth:`Stage.requested_canvas`). The stages of one pipeline must agree on
+size, region and shift; the eyes are their union.
+
+#### CanvasRequest.eye *(property)*
+
+The eye the canvas's intrinsics, depth and cloud are in.
+
+### StageGeometry
+
+```python
+class StageGeometry(canvas_width: int, canvas_height: int, fx: float, fy: float, cx: float, cy: float, baseline_m: float, eye_rotation_deg: int, is_stereo: bool, is_rectified: bool, eye: str, layout: 'Optional[CanvasLayout]' = None) -> None
+```
+
+What the pipeline tells its stages (:meth:`Stage.prepare`) before the
+first frame and after every change of calibration, capture size or
+request: the canvas the stage's images are on. The C form is
+``depz_stage_geometry_t``.
+
+#### StageGeometry.has_intrinsics *(property)*
+
+The canvas has a projection matrix (:attr:`fx` is a number).
+
+### StageBuildContext
+
+```python
+class StageBuildContext(source: 'FrameSource', progress: 'Optional[_progress.Progress]' = None) -> None
+```
+
+What a stage's builder (:func:`register_stage_kind`) gets besides its
+part of the description.
+
+### StageFrame
+
+```python
+class StageFrame(packet: depz_camera_sdk.FramePacket, left: Optional[numpy.ndarray], right: Optional[numpy.ndarray], wanted: frozenset[depz_camera_sdk.Stream]) -> None
+```
+
+The frame a stage gets in :meth:`Stage.process`: the packet being made
+(the stage writes its streams into it), the canvases and the streams the
+frame wants. The canvases are the pipeline's own buffers, valid until
+``process`` returns (an asynchronous stage copies them into its input
+then).
+
+### StagePending
+
+```python
+class StagePending(*args, **kwargs)
+```
+
+An asynchronous stage's frame in flight (:meth:`Stage.process`'s
+return): the pipeline polls :meth:`done` / :meth:`wait` and then calls
+:meth:`finish` once, on its worker, in frame order.
+
+#### StagePending.done
+
+```python
+done(self) -> bool
+```
+
+The work is complete (no wait).
+
+#### StagePending.wait
+
+```python
+wait(self, timeout: Optional[float] = None) -> bool
+```
+
+Wait up to ``timeout`` seconds; True when complete.
+
+#### StagePending.finish
+
+```python
+finish(self) -> None
+```
+
+Write the stage's streams into the frame; raises what the work
+raised.
+
+### build_pipeline
+
+```python
+build_pipeline(source: 'FrameSource', description: dict, config: 'Optional[PipelineConfig]' = None, *, progress: 'Optional[_progress.Progress]' = None) -> 'Pipeline'
+```
+
+THE factory: a :class:`Pipeline` on ``source`` running the stages
+``description`` lists (``contracts/sdk/pipeline_description.schema.json``)
+with ``config``. A description the schema refuses raises ``DepzError``
+``invalid_argument`` (details ``path``: where); a kind no installed
+module provides, ``unavailable``. The description's ``canvas`` is
+:attr:`PipelineConfig.canvas_size` (a config naming another size:
+``invalid_argument``, path ``/canvas``). Building a stage may download and
+load its model (the depth stage: ``build_inference``), reported to
+``progress`` (``progress(stage, done, total)``,
+:mod:`depz_camera_sdk.progress`; a cancel raises ``aborted``). Does no
+other I/O: :meth:`Pipeline.start` opens the source.
+
+### register_stage_kind
+
+```python
+register_stage_kind(kind: str, build: 'Callable[[dict, StageBuildContext], Stage]', schema: 'Optional[dict]' = None) -> None
+```
+
+Register the builder of one kind of stage: ``build(spec, context)`` gets
+the stage's part of a description (``{"kind": kind, ...}``, valid by the
+schema) and a :class:`StageBuildContext`, and returns the
+:class:`Stage`. Called by the module that provides the kind (the depth
+stage: ``"depth"``), or by a program for a stage of its own; registering
+a kind again replaces its builder (and schema).
+
+``schema``: what the stage's part of a description must meet, a JSON
+Schema (``type``, ``required``, ``properties``, ``additionalProperties``,
+``const``, ``enum``, ``minimum`` / ``maximum`` / ``exclusiveMinimum``,
+``minLength``, ``items`` / ``minItems`` / ``maxItems``, ``anyOf``,
+``oneOf``); a description it refuses raises ``invalid_argument`` with the
+path of the fault. ``None``: only ``kind`` is checked, the builder checks
+the rest. A kind of the contract's schema (``"depth"``) keeps the
+contract's: a ``schema`` for it raises ``DepzError`` ``invalid_argument``.
+
+### PipelineConfig
+
+```python
+class PipelineConfig(streams: Optional[frozenset[depz_camera_sdk.Stream]] = None, max_output_queue: int = 4, pipeline_depth: Optional[int] = None, output_drop_policy: Optional[str] = None, photo_mode: bool = False, recalibration: Optional[depz_camera_sdk.RecalibrationConfig] = None, no_frames_after_s: Optional[float] = 10.0, canvas_size: Optional[tuple[int, int]] = None) -> None
+```
+
+How a :class:`Pipeline` runs: ``Pipeline(source, stages,
+PipelineConfig(...))``. Every field has a default; the ones that are
+also ``pipeline`` controls (``photo_mode``, ``output_drop_policy``) can
+be changed while it runs (``pipeline.controls("pipeline").set(...)``).
+What belongs to a stage is its own (the depth stage's region, disparity
+offset and mono eye: :class:`~depz_camera_sdk_depth.DepthStage`).
+
+### PipelineInfo
+
+```python
+class PipelineInfo(source: 'Optional[SourceInfo]', model: str, model_label: str, engine: Optional[str], input_size: 'tuple[int, int]', max_disparity_px: Optional[float], disparity_offset_verified: bool, roi: 'Optional[InferenceRoi]', streams: 'frozenset[Stream]', filters: 'tuple[FilterInfo, ...]', canvas_fit_mode: str, mono_eye_applies: bool, canvas_layout: 'Optional[CanvasLayout]' = None, canvas_intrinsics: 'Optional[Intrinsics]' = None, stages: 'tuple[dict, ...]' = ()) -> None
+```
+
+What a :class:`Pipeline` runs, as of the call
+(:meth:`Pipeline.info`). The model's fields are its depth stage's (empty
+without one; step 3 of the SDK split moves them to the stage's
+``info()``).
+
+### FilterInfo
+
+```python
+class FilterInfo(slug: str, label: str, operates_on: str) -> None
+```
+
+One filter of the pipeline's chain (:attr:`PipelineInfo.filters`);
+its controls are ``pipeline.controls("filter:<slug>")``.
+
+### ErrorInfo
+
+```python
+class ErrorInfo(code: depz_camera_sdk.ErrorCode, message: str, detail: Optional[str] = None) -> None
+```
+
+What went wrong in a running pipeline
+(:attr:`Pipeline.last_error`).
+
+### Stream
+
+```python
+class Stream(*values)
+```
+
+A stream of :class:`FramePacket` the pipeline can hand out
+(:attr:`PipelineConfig.streams`, :meth:`Pipeline.set_stream_enabled`).
+Enabling one enables what it needs (``depth`` needs ``disparity``,
+``cloud`` both).
+
+### ControlSet
+
+```python
+class ControlSet(pipeline: 'Pipeline', scope: str) -> None
+```
+
+The controls of one scope of a pipeline (:meth:`Pipeline.controls`):
+
+- ``"pipeline"`` — the pipeline's own (``photo_mode``,
+  ``output_drop_policy``, ``replay_calibration_mode``);
+- ``"stage:<name>"`` — a stage's own (the depth stage's
+  ``disparity_offset_px``, ``mono_eye``);
+- ``"inference"`` — the depth model's (a classical matcher's block size,
+  a network's left-right check, …);
+- ``"calibration"`` — the rectification's (``rectify_alpha``,
+  ``canvas_fit_mode``, …);
+- ``"filter:<slug>"`` — one filter's (:attr:`PipelineInfo.filters`);
+- ``"camera"`` — the camera's own (exposure, gain, …): written to the
+  device directly; a recording has its recorded values and no writes.
+
+:meth:`list` describes them with their current values
+(:class:`~depz_camera_sdk.Control`, ``value`` filled in). :meth:`set`
+coerces a value to the control (clamped to its range, snapped to its
+step) and returns what was applied; an unknown name raises
+``DepzError`` ``not_found``, a value of the wrong kind ``invalid_argument``. A change of a
+running pipeline is applied between frames.
+
+#### ControlSet.scope *(property)*
+
+The scope this set belongs to.
+
+#### ControlSet.list
+
+```python
+list(self) -> list[depz_camera_sdk.Control]
+```
+
+Every control of the scope, its current value in ``value``. For
+the camera: the live values (a recording: the values recorded at
+the frame played last); a control the device could not read has
+``value`` ``None``.
+
+#### ControlSet.get
+
+```python
+get(self, name: str) -> Any
+```
+
+The current value of one control (``DepzError`` ``not_found`` for an unknown
+name). For the camera: the value read from the device, ``None``
+when it cannot be read or the camera has no such control.
+
+#### ControlSet.set
+
+```python
+set(self, name: str, value: Any) -> Any
+```
+
+Change one control; returns the value applied (after coercion).
+For the camera: written to the device at once; returns the value
+read back (``None`` when it cannot be read back); ``DepzError``
+``unavailable`` when the camera refuses it or the source has no
+writable controls (a recording); ``invalid_argument`` (``details``
+``{"name", "reason": "storage_control"}``) for the controls that hold
+the stored calibration correction (``pan_absolute``, ``tilt_absolute``,
+``focus_absolute``, ``zoom_absolute``): read-only here, the
+recalibration's correction store writes them.
+
+#### ControlSet.set_many
+
+```python
+set_many(self, values: Mapping[str, Any]) -> list[str]
+```
+
+Change several controls. Returns the names not applied (unknown,
+refused, a bad value: each is logged), ``[]`` when all were.
+
+The model's, the rectification's and a filter's are applied in one
+step of a running pipeline, in the order given (one wait, not one
+per control). For the camera the order is the one a camera needs:
+the automatic switches first (a control gated by one is not
+writable while it is on), then the rest in the camera's own order,
+unknown names last; a control that already reads the value asked
+for is not written again.
+
+#### ControlSet.reset
+
+```python
+reset(self) -> list[str]
+```
+
+Every control of the scope back to its default. Returns the
+names not applied (``[]``: all were). For the camera (UVC cameras
+keep their settings across a replug): the automatic switches off
+first, so what they gate is writable, then every other control to
+its default, then the switches to theirs.
+
+### Replay
+
+```python
+class Replay(pipeline: 'Pipeline') -> None
+```
+
+Moving through a recording (``pipeline.replay``; ``None`` for a live
+camera). Seeking and stepping need a running pipeline
+(``DepzError`` ``invalid_state`` otherwise).
+
+#### Replay.is_paused *(property)*
+
+The replay is paused (also when it paused itself at its end).
+
+#### Replay.at_eof *(property)*
+
+The recording has been played to its end (without ``loop``) and
+every packet it produced has been taken. False again after a seek
+or a step.
+
+#### Replay.pause
+
+```python
+pause(self) -> None
+```
+
+Pause: no new frames until :meth:`resume` (a seek or a step
+still shows the frame it lands on).
+
+#### Replay.resume
+
+```python
+resume(self) -> None
+```
+
+Play on from where it is.
+
+#### Replay.seek
+
+```python
+seek(self, pts_us: Optional[int] = None, *, frame: Optional[int] = None) -> None
+```
+
+Go to a time (``pts_us``, microseconds from the first frame:
+:attr:`FramePacket.pts_us`) or to a frame by its index (``frame``,
+0-based). Give exactly one. Stateful filters start over.
+
+#### Replay.step
+
+```python
+step(self, direction: int) -> None
+```
+
+Exactly one frame forward (``+1``) or back (``-1``); pause
+first, or playing on moves past it. Stateful filters keep their
+state.
+
+### Recording
+
+```python
+class Recording(pipeline: 'Pipeline') -> None
+```
+
+Recording what the camera delivers to an MKV file
+(``pipeline.recording``): the raw stream as it came, the camera's
+identity and calibration, the calibration changes and the camera's
+settings over time — a file that replays through a pipeline like the
+camera itself. One recording at a time.
+
+#### Recording.start
+
+```python
+start(self, path: str | pathlib.Path, options: Optional[depz_camera_sdk.RecordingOptions] = None) -> None
+```
+
+Start recording to ``path`` (``DepzError`` ``invalid_state``
+when a recording runs).
+
+#### Recording.stop
+
+```python
+stop(self) -> depz_camera_sdk.RecordingResult
+```
+
+Finish the recording and return its summary (a writer failure in
+:attr:`RecordingResult.error`). ``DepzError`` ``invalid_state`` when
+nothing is being recorded.
+
+#### Recording.pause
+
+```python
+pause(self) -> None
+```
+
+Stop writing frames, keeping the file open (no-op when not
+recording).
+
+#### Recording.resume
+
+```python
+resume(self) -> None
+```
+
+Write frames again into the same file.
+
+#### Recording.status
+
+```python
+status(self) -> Optional[depz_camera_sdk.RecordingStatus]
+```
+
+The recording's progress; ``None`` when nothing is recorded.
+
+#### Recording.capture_still
+
+```python
+capture_still(self, path: str | pathlib.Path, *, timeout: float = 2.0) -> depz_camera_sdk.RecordingResult
+```
+
+Save the next frame as a one-frame MKV at ``path``: a still with
+the calibration, replayable like any recording. Blocks until it is
+written or ``timeout`` seconds pass (then ``frames == 0``).
+``DepzError`` ``invalid_state`` while a recording runs.
+
+### RecordingOptions
+
+```python
+class RecordingOptions(camera_controls: Optional[dict[str, float]] = None) -> None
+```
+
+Options of ``pipeline.recording.start(path, options)``.
+
 ### FramePacket
 
 ```python
-class FramePacket(frame_number: int, pts_us: int, source_frame_idx: Optional[int] = None, left: Optional[numpy.ndarray] = None, right: Optional[numpy.ndarray] = None, rectified_left: Optional[numpy.ndarray] = None, rectified_right: Optional[numpy.ndarray] = None, disparity: Optional[numpy.ndarray] = None, depth: Optional[numpy.ndarray] = None, point_cloud: Optional[numpy.ndarray] = None, is_snapshot: bool = False) -> None
+class FramePacket(frame_number: int, pts_us: int, source_frame_idx: Optional[int] = None, timing: 'Optional[FrameTiming]' = None, left: Optional[numpy.ndarray] = None, right: Optional[numpy.ndarray] = None, rectified_left: Optional[numpy.ndarray] = None, rectified_right: Optional[numpy.ndarray] = None, disparity: Optional[numpy.ndarray] = None, depth: Optional[numpy.ndarray] = None, point_cloud: Optional[numpy.ndarray] = None, roi: 'Optional[tuple[float, float, float, float]]' = None, right_shift_px: int = 0, is_snapshot: bool = False, eye: str = 'left', intrinsics: 'Optional[Intrinsics]' = None) -> None
 ```
 
 One processed stereo frame — what `pipeline.get()` returns.
@@ -684,6 +858,29 @@ One processed stereo frame — what `pipeline.get()` returns.
 All array fields are optional and may be None when their stream has
 been disabled via `set_stream_enabled`. Shapes/dtypes are documented
 on each field.
+
+#### FramePacket.rectified_eye *(property)*
+
+The rectified picture :attr:`depth` and :attr:`point_cloud` line
+up with — the one to show next to them: :attr:`rectified_right`
+when :attr:`eye` is ``"right"``, else :attr:`rectified_left`.
+
+### Intrinsics
+
+```python
+class Intrinsics(fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+The pinhole intrinsics of the images a pipeline delivers
+(:attr:`FramePacket.rectified_left` / ``rectified_right``, and the
+disparity, depth and point cloud on the same grid), in their pixels: a
+point ``(X, Y, Z)`` of :attr:`FramePacket.point_cloud` is at column
+``fx * X / Z + cx``, row ``fy * Y / Z + cy``. The padding and the region
+of the canvas are already taken into account. All NaN for a
+latitude-longitude canvas (a wide-angle lens), which has no projection
+matrix. In C the four fields are flattened into ``depz_frame_info_t``
+(``intrinsics_fx`` ...) and ``depz_pipeline_info_t``
+(``canvas_intrinsics_fx`` ...).
 
 ### RecordingStatus
 
@@ -697,6 +894,160 @@ class RecordingStatus(is_recording: bool, path: Optional[str], frames_written: i
 class RecordingResult(path: str, frames: int, bytes: int, duration_s: float, dropped: int, width: int = 0, height: int = 0, capture_mode: str = '', error: Optional[str] = None) -> None
 ```
 
+### RecalibrationConfig
+
+```python
+class RecalibrationConfig(mode: depz_camera_sdk.RecalibrationMode = <RecalibrationMode.CONTINUOUS: 'continuous'>, profile: depz_camera_sdk.RecalibrationProfile = <factory>, persist: bool = True, web_copy: bool = True, auto_pitch: bool = True, auto_roll: bool = True, auto_yaw: bool = True, auto_ty: bool = True) -> None
+```
+
+Settings of recalibration: ``PipelineConfig(recalibration=...)`` at
+construction, :meth:`Recalibration.configure` while it runs,
+:attr:`Recalibration.config` to read them.
+
+The defaults are what a live camera runs with when nothing is said:
+measure and correct by itself, store every correction in the camera
+with a copy on the web, all four terms.
+
+#### RecalibrationConfig.held_terms *(property)*
+
+The terms recalibration may not change (``auto_<term>`` off).
+
+#### RecalibrationConfig.to_dict
+
+```python
+to_dict(self) -> dict
+```
+
+JSON-safe dict of the fields.
+
+#### RecalibrationConfig.from_dict *(classmethod)*
+
+```python
+from_dict(cls, d: dict) -> depz_camera_sdk.RecalibrationConfig
+```
+
+From :meth:`to_dict`'s form; missing fields take their defaults,
+an unknown one is refused (``DepzError`` ``invalid_argument``).
+
+### RecalibrationMode
+
+```python
+class RecalibrationMode(*values)
+```
+
+What recalibration does while the pipeline runs.
+
+### RecalibrationProfile
+
+```python
+class RecalibrationProfile(*values)
+```
+
+How much work recalibration does.
+
+### RecalibrationStatus
+
+```python
+class RecalibrationStatus(available: bool, code: Optional[depz_camera_sdk.pipeline.RecalibrationUnavailable], mode: depz_camera_sdk.RecalibrationMode, profile: depz_camera_sdk.RecalibrationProfile, state: depz_camera_sdk.pipeline.RecalibrationState, grade: depz_camera_sdk.pipeline.RecalibrationGrade, reason: Optional[depz_camera_sdk.pipeline.RecalibrationReason], misalignment_px: Optional[float], uncertainty_px: Optional[float], points: int, coverage: float, vertical_px: float, roll_deg: float, offset_px: float, correction: depz_camera_sdk.Correction, scale_verified: bool, measurements: int, corrections_applied: int, busy: bool, measure_ms: float, interval_s: float, last_event: Optional[depz_camera_sdk.RecalibrationEvent] = None, error: Optional[str] = None, unverified_terms: dict = <factory>, storage: str = 'none') -> None
+```
+
+Snapshot of recalibration: how well the two eyes are aligned right
+now and what the tracker is doing about it. Returned by
+``pipeline.recalibration.status()``. Every field is a number or a code;
+a program (or the viewer) words them.
+
+#### RecalibrationStatus.to_dict
+
+```python
+to_dict(self) -> dict
+```
+
+JSON-safe dict of the fields (``last_event`` and ``correction``
+nested, codes as strings).
+
+### RecalibrationEvent
+
+```python
+class RecalibrationEvent(time: float, kind: str, before_px: Optional[float], after_px: Optional[float], vertical_px: float, roll_deg: float, offset_px: float, correction: depz_camera_sdk.Correction = <factory>) -> None
+```
+
+One change that recalibration made to the calibration.
+
+#### RecalibrationEvent.to_dict
+
+```python
+to_dict(self) -> dict
+```
+
+JSON-safe dict of the fields (``correction`` as its dict).
+
+### Correction
+
+```python
+class Correction(pitch: float = 0.0, roll: float = 0.0, yaw: float = 0.0, ty: float = 0.0) -> None
+```
+
+A correction of the factory extrinsics: how the right eye turned and
+moved against the left since the camera was calibrated. Absolute
+against the base calibration, independent of image size; all zero is
+the base calibration itself. Extrinsics only — the intrinsics are never
+changed.
+
+``pitch`` — a turn about the horizontal axis (one eye looks up),
+``roll`` — about the optical axis, ``yaw`` — about the vertical axis
+(toe-in or toe-out: it moves the depth scale), radians; ``ty`` — the
+eye moved up or down: the baseline turned about the optical axis by this
+angle, radians (1 mm on a 100 mm baseline is 0.01).
+
+#### Correction.as_array
+
+```python
+as_array(self) -> numpy.ndarray
+```
+
+The terms in the order of ``pitch, roll, yaw, ty``.
+
+#### Correction.from_array *(classmethod)*
+
+```python
+from_array(cls, a) -> depz_camera_sdk.Correction
+```
+
+From the four terms in the order of :meth:`as_array`.
+
+#### Correction.to_dict
+
+```python
+to_dict(self) -> dict
+```
+
+``{"pitch", "roll", "yaw", "ty"}`` — radians, plain floats.
+
+#### Correction.from_dict *(classmethod)*
+
+```python
+from_dict(cls, d: dict) -> depz_camera_sdk.Correction
+```
+
+Missing terms are zero; anything else in ``d`` is ignored.
+
+#### Correction.is_finite
+
+```python
+is_finite(self) -> bool
+```
+
+All four terms are finite numbers.
+
+#### Correction.vertical *(property)*
+
+Row offset at the image centre, / focal length.
+
+#### Correction.offset *(property)*
+
+Disparity offset at the image centre, / focal length — what moves
+the depth scale.
+
 ### PipelineMetrics
 
 ```python
@@ -704,6 +1055,56 @@ class PipelineMetrics(camera_fps: float, inference_fps: float, camera_drops: int
 ```
 
 Snapshot of pipeline performance — produced by `pipeline.metrics`.
+
+### RecalibrationState
+
+```python
+class RecalibrationState(*values)
+```
+
+One word for what recalibration is doing (:attr:`RecalibrationStatus.state`).
+
+### RecalibrationGrade
+
+```python
+class RecalibrationGrade(*values)
+```
+
+Quality of the calibration in use, against what the active depth
+model tolerates (:attr:`RecalibrationStatus.grade`).
+
+### RecalibrationReason
+
+```python
+class RecalibrationReason(*values)
+```
+
+What the tracker decided at the last measurement
+(:attr:`RecalibrationStatus.reason`; contracts/recalibration/status.json).
+
+### RecalibrationUnavailable
+
+```python
+class RecalibrationUnavailable(*values)
+```
+
+Why recalibration is unavailable (:attr:`RecalibrationStatus.code`).
+
+### RecalibrationSample
+
+```python
+class RecalibrationSample(time: float, misalignment_px: float, uncertainty_px: float, grade: depz_camera_sdk.pipeline.RecalibrationGrade, points: int, coverage: float) -> None
+```
+
+One measurement of the alignment (:meth:`Recalibration.samples`).
+
+#### RecalibrationSample.to_dict
+
+```python
+to_dict(self) -> dict
+```
+
+JSON-safe dict of the fields.
 
 ## Sources
 
@@ -726,7 +1127,7 @@ single-threaded surface).
 #### FrameSource.open
 
 ```python
-open(self) -> depz_camera_sdk.sources.types.CameraInfo
+open(self) -> depz_camera_sdk.SourceInfo
 ```
 
 Open underlying device or file. Returns geometry/identity.
@@ -735,7 +1136,7 @@ Raises on failure.
 #### FrameSource.grab
 
 ```python
-grab(self, timeout: float = 1.0) -> Optional[depz_camera_sdk.sources.types.RawFrame]
+grab(self, timeout: float = 1.0) -> Optional[depz_camera_sdk.RawFrame]
 ```
 
 Return the next frame, waiting up to ``timeout`` seconds.
@@ -777,8 +1178,17 @@ False keeps existing stereo sources unaffected.
 
 #### FrameSource.fourcc *(property)*
 
-Wire-format fourcc of `RawFrame.jpeg` payload. Default 'MJPG'.
-Sources producing other byte layouts (YUYV, NV12, ...) override.
+The fourcc of the `RawFrame.payload` layout: ``"MJPG"`` (a JPEG,
+the default), ``"YUYV"`` or ``"NV12"`` (macOS hands a camera's MJPEG
+over decoded, as NV12). Sources producing other byte layouts override.
+
+#### FrameSource.eye_rotation_deg *(property)*
+
+The turn of each eye (degrees, + = counter-clockwise; 0, 90 or
+-90) every decode applies (:func:`rotate_eyes`): not 0 for a
+camera whose sensors are mounted turned (a Varius V), whose
+calibration is for the turned eyes. Taken from the camera model
+the serial names, at ``open()``; 0 before.
 
 #### FrameSource.capture_size *(property)*
 
@@ -786,24 +1196,59 @@ Sources producing other byte layouts (YUYV, NV12, ...) override.
 — what a recorder must declare for the stream — or ``None`` when
 it is the same as the delivered size reported by ``open()``.
 Differs only for sources that rescale after decoding
-(:class:`CameraSource` with ``output_eye``).
+(:class:`CameraSource` with ``output_eye``) or turn the eyes
+(:attr:`eye_rotation_deg`).
 
 #### FrameSource.decode_to_bgr
 
 ```python
-decode_to_bgr(self, raw: depz_camera_sdk.sources.types.RawFrame) -> Optional[numpy.ndarray]
+decode_to_bgr(self, raw: depz_camera_sdk.RawFrame) -> Optional[numpy.ndarray]
 ```
 
 Decode the wire bytes into a BGR HxWx3 uint8 array.
 
 Default implementation handles MJPG (cv2.imdecode reads dims
-from the JPEG header) and YUYV (raw layout — frame size taken
+from the JPEG header), YUYV and NV12 (raw layouts — frame size taken
 from the ``_info`` attribute the source sets in ``open()``).
 Sources with other byte layouts, or whose payload size differs
 from the size they report, override.
 
+With turned sensors (:attr:`eye_rotation_deg`) each eye comes
+turned.
+
 Returns None when the frame cannot be decoded — corrupt JPEG,
 truncated raw payload — and the caller skips it.
+
+#### FrameSource.decode_to_gray
+
+```python
+decode_to_gray(self, raw: depz_camera_sdk.RawFrame, reduce: int = 1) -> Optional[numpy.ndarray]
+```
+
+Decode the wire bytes into a grayscale HxW uint8 array at the
+CAPTURE size divided by ``reduce`` (1, 2, 4 or 8) — the frame as the
+camera sent it, not the delivered size ``decode_to_bgr`` may have
+scaled it to. Both eyes side by side for a stereo source, each
+turned by :attr:`eye_rotation_deg`.
+
+A reduced image is the box average of the full one, so a pixel
+centre maps back as ``x_full = reduce * x + (reduce - 1) / 2``.
+
+Safe to call from any thread: it reads only the payload and the
+geometry fixed at ``open()``. Returns None when the frame cannot be
+decoded.
+
+#### FrameSource.recorded_camera_controls *(property)*
+
+The camera controls a recording holds at the current frame
+(its ``camera_controls`` track: ``{name: value}``). ``{}`` for a
+live camera and for sources that are no recording.
+
+#### FrameSource.recorded_pipeline *(property)*
+
+The pipeline settings a recording holds at the current frame
+(its ``pipeline`` track: ``mono_eye``). ``{}`` for a live camera and
+for sources that are no recording.
 
 #### FrameSource.camera_controls *(property)*
 
@@ -812,14 +1257,14 @@ Camera-control handle (CameraControls). None for replay/mock.
 #### FrameSource.list_camera_controls
 
 ```python
-list_camera_controls(self) -> list[depz_camera_sdk.cameras.camera_spec.CameraControl]
+list_camera_controls(self) -> list[depz_camera_sdk.Control]
 ```
 
 Snapshot of the camera controls available on this
 source. Returns ``[]`` for sources that don't expose controls
 (replay, mocks). Live cameras override.
 
-Each :class:`CameraControl` carries a *snapshot* of `current_value`
+Each :class:`~depz_camera_sdk.Control` carries a *snapshot* of its `value`
 / `min` / `max` / `step` at the moment of the call — these may
 change over time (auto-exposure, manual writes). Re-call to
 refresh.
@@ -828,6 +1273,16 @@ Controls not actually available on the current platform are
 omitted. The returned list is therefore "what you can really
 use right now" — safe to drive a UI from directly.
 
+#### FrameSource.stats
+
+```python
+stats(self) -> depz_camera_sdk.SourceStats
+```
+
+The source's counters now (:class:`SourceStats`: frames captured,
+lost, packets without a time). All zero by default: a recording or a
+mock counts nothing.
+
 #### FrameSource.mode *(property)*
 
 CaptureMode the source was configured with. None when irrelevant.
@@ -835,7 +1290,7 @@ CaptureMode the source was configured with. None when irrelevant.
 #### FrameSource.add_fanout
 
 ```python
-add_fanout(self, cb: Callable[[depz_camera_sdk.sources.types.RawFrame], NoneType]) -> bool
+add_fanout(self, cb: Callable[[depz_camera_sdk.RawFrame], NoneType]) -> bool
 ```
 
 Register a callback invoked on every grabbed frame at full
@@ -849,7 +1304,7 @@ pipeline worker instead, one frame per consumed frame.
 #### FrameSource.remove_fanout
 
 ```python
-remove_fanout(self, cb: Callable[[depz_camera_sdk.sources.types.RawFrame], NoneType]) -> None
+remove_fanout(self, cb: Callable[[depz_camera_sdk.RawFrame], NoneType]) -> None
 ```
 
 Inverse of add_fanout. Default: no-op.
@@ -873,9 +1328,9 @@ the lifetime of this source. ``None`` if the source doesn't
 ship one.
 
 For :class:`CameraSource`: the calibration bound to the
-:class:`DepzCameraInfo` (server-shape device-info payload).
+:class:`CameraInfo` (read from the camera itself).
 For :class:`MkvSource`: parsed once from the recording's
-``camera_info.json`` attachment.
+``camera.json`` attachment.
 
 Pair with :attr:`active_calibration` for the in-effect-now one
 (which differs only on replay sources that crossed an
@@ -913,39 +1368,18 @@ doesn't model a discrete mode (mocks).
 
 #### FrameSource.t0_monotonic_ns *(property)*
 
-Monotonic-clock anchor for ``RawFrame.pts_us``. Live cameras
-set this on the first emitted frame; replay sources set it
-eagerly from the recording's first packet timestamp. ``None``
-until the source has produced its first frame.
+Anchor of ``RawFrame.pts_us`` on :attr:`SourceInfo.clock_domain`
+(the capture library's clock: CLOCK_MONOTONIC on Linux only).
+Live cameras set this on the first emitted frame; replay sources
+set it eagerly from the recording's first packet timestamp.
+``None`` until the source has produced its first frame. When a
+frame was exposed, on a host clock: ``RawFrame.timing``.
 
 #### FrameSource.t0_utc_ns *(property)*
 
 UTC anchor for ``RawFrame.pts_us`` in nanoseconds. Replay
-sources read this from the recording's metadata; live cameras
-without a wall-clock anchor return ``None``.
-
-#### FrameSource.pts_to_monotonic_ns
-
-```python
-pts_to_monotonic_ns(self, pts_us: int) -> Optional[int]
-```
-
-Convert a stream-relative `pts_us` to absolute CLOCK_MONOTONIC
-nanoseconds on the source's clock domain. Returns None when the
-source has no monotonic anchor (e.g. mock source pre-open).
-
-Default impl works for any source that publishes
-`t0_monotonic_ns`; concrete sources can override if they need
-a non-linear mapping (none currently do).
-
-#### FrameSource.pts_to_utc_ns
-
-```python
-pts_to_utc_ns(self, pts_us: int) -> Optional[int]
-```
-
-Convert pts_us to absolute UTC nanoseconds. Default impl uses
-`t0_utc_ns`; returns None if no UTC anchor.
+sources read this from the recording's metadata; a live camera
+takes it at its first frame. ``None`` before.
 
 #### FrameSource.seek_relative_us
 
@@ -985,13 +1419,11 @@ Inverse of `pause()`. Default raises.
 ### CameraSource
 
 ```python
-class CameraSource(camera_info: 'DepzCameraInfo', mode: 'CaptureMode | None' = None, initial_controls: 'dict[str, float] | None' = None, output_eye: 'tuple[int, int] | None' = None) -> None
+class CameraSource(camera_info: 'CameraInfo', mode: 'CaptureMode | None' = None, initial_controls: 'dict[str, float] | None' = None, output_eye: 'tuple[int, int] | None' = None, exposure_poll_s: float = 1.0) -> None
 ```
 
 Live camera capture. Constructor parameters describe the desired
 capture mode; `open()` actually grabs the device.
-
-#### CameraSource.os_id *(property)*
 
 #### CameraSource.mode *(property)*
 
@@ -1005,12 +1437,35 @@ the same :class:`CaptureMode` from the matched
 
 #### CameraSource.camera_controls *(property)*
 
+#### CameraSource.t0_utc_ns *(property)*
+
+UTC (Unix epoch ns) of ``pts_us = 0``: on Linux exact to the host's
+wall clock (the kernel's frame time is on CLOCK_MONOTONIC, whose
+offset to UTC the source takes); on Windows and macOS the first
+frame's arrival (the capture library's clock cannot be read).
+``None`` until the first frame. Taken again at the first frame after
+each :meth:`open` (``pts_us`` goes on across a reopen): it stays the
+UTC of ``pts_us = 0``, with the UTC offset of the current stream.
+
+#### CameraSource.stats
+
+```python
+stats(self) -> depz_camera_sdk.SourceStats
+```
+
+The capture's counters now (:class:`SourceStats`): frames read
+from the device since the source was created, frames lost in the
+current stream (gaps in the driver's frame sequence; a frame without
+a camera-clock record counts a gap in the kernel's frame times only
+by the period the camera clock measured, never by the mode's nominal
+one; Linux only), packets without a timestamp (skipped).
+
 #### CameraSource.camera_info *(property)*
 
 The resolved camera identity bound to this source. Always
 non-None: :meth:`__init__` rejects raw paths so this is
 guaranteed to carry path + sku + spec + calibration. Read by
-:meth:`DepthPipeline.start_recording` to embed the camera-info
+:meth:`Pipeline.start_recording` to embed the camera-info
 payload as an MKV attachment without the caller having to
 plumb anything separately.
 
@@ -1029,20 +1484,16 @@ replay timeline, no history catch-up.
 #### CameraSource.list_camera_controls
 
 ```python
-list_camera_controls(self) -> list[depz_camera_sdk.cameras.camera_spec.CameraControl]
+list_camera_controls(self) -> list[depz_camera_sdk.Control]
 ```
 
-Snapshot of every camera control on this device.
+Snapshot of every camera control on this device: the camera's
+:attr:`CameraInfo.controls` (what controls exist, their type, range
+or members, default, automatic switch) with ``value`` read from the
+device now (``None`` for one that could not be read).
 
-The matched :class:`CameraSpec` is the single source of truth for
-what controls exist and their valid ranges (``min`` / ``max`` /
-``step`` / ``default`` / ``label`` / ``unit`` / ``enum_values``
-/ ``kind`` / cascade gates). The platform handle is used only to
-snapshot the *current* value — driver QUERYCTRL fallbacks are
-gone, the spec is authoritative.
-
-Returns ``[]`` when the source isn't open or no CameraSpec is
-matched.
+Returns ``[]`` when the source isn't open or gave no control
+handle.
 
 #### CameraSource.is_live *(property)*
 
@@ -1057,59 +1508,51 @@ to this anchor.
 
 #### CameraSource.fourcc *(property)*
 
-#### CameraSource.frames_captured *(property)*
-
-Frames the capture thread has read from the device since the
-source was created. Advances at the true camera rate whether or
-not anything consumes the frames — a liveness signal that is
-independent of a slow or stalled pipeline.
-
 #### CameraSource.capture_size *(property)*
 
 ``(width, height)`` the device actually streams — the size of
 every :attr:`RawFrame.payload`, and therefore of a recording.
 With ``output_eye`` the delivered frames (and the
-:class:`CameraInfo` from :meth:`open`) are smaller. ``None``
+:class:`SourceInfo` from :meth:`open`) are smaller. ``None``
 until the source has been opened.
 
 #### CameraSource.open
 
 ```python
-open(self) -> depz_camera_sdk.sources.types.CameraInfo
+open(self) -> depz_camera_sdk.SourceInfo
 ```
 
-#### CameraSource.add_fanout
+#### CameraSource.frame_records_active *(property)*
 
-```python
-add_fanout(self, cb: Callable[[depz_camera_sdk.sources.types.RawFrame], NoneType]) -> bool
-```
-
-Register callback called on every grabbed frame at full camera rate.
-Callback runs on the pump thread — must be cheap (typically
-queue.put_nowait). Used by recorder so dataset gets full-rate
-even when inference can't keep up. Always delivers (True).
-
-#### CameraSource.remove_fanout
-
-```python
-remove_fanout(self, cb: Callable[[depz_camera_sdk.sources.types.RawFrame], NoneType]) -> None
-```
+Whether this stream's exposures come from the camera's own record
+of each frame (a DEPZ Odin with the firmware feature frame-info, on
+Linux) - while the thread that reads them runs.
 
 #### CameraSource.decode_to_bgr
 
 ```python
-decode_to_bgr(self, raw: depz_camera_sdk.sources.types.RawFrame) -> 'Optional[np.ndarray]'
+decode_to_bgr(self, raw: depz_camera_sdk.RawFrame) -> Optional[numpy.ndarray]
 ```
 
 Decode wire bytes to BGR, then resize to the delivered size
-when an ``output_eye`` target is set. Overrides the base impl
-because YUYV reshape must use the CAPTURED dims (``_info`` may
+when an ``output_eye`` target is set, then turn each eye by
+:attr:`eye_rotation_deg`. Overrides the base impl
+because a raw (YUYV / NV12) reshape must use the CAPTURED dims (``_info`` may
 already report the scaled size).
+
+#### CameraSource.decode_to_gray
+
+```python
+decode_to_gray(self, raw: depz_camera_sdk.RawFrame, reduce: int = 1) -> Optional[numpy.ndarray]
+```
+
+Grayscale frame at the CAPTURED size divided by ``reduce`` —
+never the ``output_eye`` size. See :meth:`FrameSource.decode_to_gray`.
 
 #### CameraSource.grab
 
 ```python
-grab(self, timeout: float = 1.0) -> Optional[depz_camera_sdk.sources.types.RawFrame]
+grab(self, timeout: float = 1.0) -> Optional[depz_camera_sdk.RawFrame]
 ```
 
 Pop the latest available frame (drops older ones).
@@ -1117,16 +1560,40 @@ Pop the latest available frame (drops older ones).
 Blocks up to `timeout` seconds for a frame to appear if buffer
 empty. Returns None on timeout (camera momentarily silent).
 
-Raises ``RuntimeError`` once the capture thread has died (device
+Raises :class:`DepzError` (``capture_stopped``) once the capture thread has died (device
 error, stream ended) and its last frame has been handed out —
 the camera will not produce another frame until it is reopened,
 and a silent ``None`` forever would look like a healthy but idle
 pipeline.
 
-During a :meth:`DepthPipeline.reset_camera_source` reopen gap the
+During a :meth:`Pipeline.reset_camera_source` reopen gap the
 source is transiently closed — grab() returns ``None`` then, so
 the pipeline worker rides through the reset. A never-opened
 source raises — that's a caller bug, not a transient state.
+
+#### CameraSource.close
+
+```python
+close(self) -> None
+```
+
+#### CameraSource.add_fanout
+
+```python
+add_fanout(self, cb: Callable[[depz_camera_sdk.RawFrame], NoneType]) -> bool
+```
+
+Register a callback for every frame at full source rate, run on
+the pump thread before drop-to-latest (it must be cheap, typically
+``queue.put_nowait``). Returns whether the pump will really call
+it; when not, the recorder takes its frames from the pipeline
+worker instead.
+
+#### CameraSource.remove_fanout
+
+```python
+remove_fanout(self, cb: Callable[[depz_camera_sdk.RawFrame], NoneType]) -> None
+```
 
 #### CameraSource.get_pump_stats
 
@@ -1134,16 +1601,9 @@ source raises — that's a caller bug, not a transient state.
 get_pump_stats(self) -> tuple[int, int]
 ```
 
-Return (frames_grabbed, frames_dropped) since last call.
-Both counters reset on each call. Worker polls this to feed the
-pipeline's MetricsCollector — keeps camera_fps separate from
-inference_fps.
-
-#### CameraSource.close
-
-```python
-close(self) -> None
-```
+(frames grabbed, frames dropped) since the last call; both reset
+on read. Without a running pump, (1, 0) per call so the pipeline's
+metrics still tick.
 
 #### CameraSource.at_eof *(property)*
 
@@ -1162,38 +1622,29 @@ split). Live cameras read this from the active
 calibration's :attr:`Calibration.is_stereo` (inverted). Default
 False keeps existing stereo sources unaffected.
 
+#### CameraSource.eye_rotation_deg *(property)*
+
+The turn of each eye (degrees, + = counter-clockwise; 0, 90 or
+-90) every decode applies (:func:`rotate_eyes`): not 0 for a
+camera whose sensors are mounted turned (a Varius V), whose
+calibration is for the turned eyes. Taken from the camera model
+the serial names, at ``open()``; 0 before.
+
+#### CameraSource.recorded_camera_controls *(property)*
+
+The camera controls a recording holds at the current frame
+(its ``camera_controls`` track: ``{name: value}``). ``{}`` for a
+live camera and for sources that are no recording.
+
+#### CameraSource.recorded_pipeline *(property)*
+
+The pipeline settings a recording holds at the current frame
+(its ``pipeline`` track: ``mono_eye``). ``{}`` for a live camera and
+for sources that are no recording.
+
 #### CameraSource.duration_us *(property)*
 
 Total duration in microseconds, or None for unbounded (live) sources.
-
-#### CameraSource.t0_utc_ns *(property)*
-
-UTC anchor for ``RawFrame.pts_us`` in nanoseconds. Replay
-sources read this from the recording's metadata; live cameras
-without a wall-clock anchor return ``None``.
-
-#### CameraSource.pts_to_monotonic_ns
-
-```python
-pts_to_monotonic_ns(self, pts_us: int) -> Optional[int]
-```
-
-Convert a stream-relative `pts_us` to absolute CLOCK_MONOTONIC
-nanoseconds on the source's clock domain. Returns None when the
-source has no monotonic anchor (e.g. mock source pre-open).
-
-Default impl works for any source that publishes
-`t0_monotonic_ns`; concrete sources can override if they need
-a non-linear mapping (none currently do).
-
-#### CameraSource.pts_to_utc_ns
-
-```python
-pts_to_utc_ns(self, pts_us: int) -> Optional[int]
-```
-
-Convert pts_us to absolute UTC nanoseconds. Default impl uses
-`t0_utc_ns`; returns None if no UTC anchor.
 
 #### CameraSource.seek_relative_us
 
@@ -1238,9 +1689,10 @@ class MkvSource(path: str | pathlib.Path, replay_mode: str = 'realtime', loop: b
 
 Replay an SDK-recorded MKV as a `FrameSource`.
 
-On ``open()`` it reads the four JSON attachments embedded in the MKV
-(``camera_info``, ``pipeline_config``, ``calibration_history``,
-``camera_state_history``), then paces frames per ``replay_mode``
+A DEPZ recording of schema 6 (``contracts/recording/FORMAT.md``; an
+older one is refused with ``DepzError`` ``recording_needs_migration`` or
+``recording_unsupported``). On ``open()`` it reads the camera record
+(``camera.json``) and the tracks, then paces frames per ``replay_mode``
 (``"realtime"`` = wall-clock pump thread + drop-to-latest;
 ``"every_frame"`` = synchronous, blocks on the consumer). Exposes
 pause / resume, PTS seek, and exact single-step (when
@@ -1259,6 +1711,12 @@ Wire format of the recorded video stream. Cached from codec
 metadata at open(); ``"MJPG"`` before open() (matches the ABC
 default).
 
+#### MkvSource.capture_size *(property)*
+
+``(width, height)`` of the recorded frames when they differ
+from the delivered ones (a camera with turned sensors: the file
+holds them unturned), else ``None``.
+
 #### MkvSource.mode_slug *(property)*
 
 Capture-mode slug recorded by the producer (read from the
@@ -1268,7 +1726,7 @@ recordings that don't carry the tag.
 #### MkvSource.base_calibration *(property)*
 
 Calibration parsed once at :meth:`open` from the
-recording's ``camera_info.json`` attachment — frozen for the
+recording's ``camera.json`` attachment — frozen for the
 lifetime of this source.
 
 #### MkvSource.active_calibration *(property)*
@@ -1305,15 +1763,29 @@ read each time the end is reached.
 
 #### MkvSource.embedded_camera_info *(property)*
 
-A copy of the camera-info payload stored in the recording
-(identity + ``base_calibration``, the shape
-:meth:`DepzCameraInfo.to_dict` writes), or ``None`` when the
-file carries no such attachment.
+A copy of the recording's camera record (``camera.json``: the
+serial, the name, the firmware, the calibration's number, scheme,
+crc and source, ``base_calibration``, ``stored_correction``), or
+``None`` when the file carries none.
 
 #### MkvSource.fps_target *(property)*
 
-Rate requested when the file was recorded (FPS_TARGET tag).
-Aspirational — playback does not use it.
+The rate the recorded capture mode declares (its ``CAPTURE_MODE``
+slug; 30 without one). Not the rate delivered (:attr:`fps_measured`);
+playback does not use it.
+
+#### MkvSource.recording_tracks
+
+```python
+recording_tracks(self) -> dict[str, list[tuple[int, dict]]]
+```
+
+Every track of the recording as read at :meth:`open`
+(``contracts/recording/FORMAT.md`` section 4): ``{title: [(pts_us,
+packet), ...]}`` in time order - the calibration's causes and
+corrections, the recalibration's state, the camera controls, the
+pipeline settings, the frame timing, the counters, the pauses. For
+analysis; a replay applies them by itself. ``{}`` before ``open()``.
 
 #### MkvSource.fps_measured *(property)*
 
@@ -1325,6 +1797,16 @@ index. ``None`` when the index was not built.
 #### MkvSource.t0_utc_ns *(property)*
 
 #### MkvSource.clock_domain *(property)*
+
+#### MkvSource.recorded_camera_controls *(property)*
+
+The camera controls recorded at the current frame (advanced
+with every grab, step and seek); ``{}`` before the first packet.
+
+#### MkvSource.recorded_pipeline *(property)*
+
+The pipeline settings recorded at the current frame
+(``mono_eye``); ``{}`` before the first packet.
 
 #### MkvSource.list_camera_controls
 
@@ -1338,14 +1820,14 @@ cameras, so consumer UIs (web-viewer's camera panel) get live-
 updating values during playback without special-casing replay.
 
 Built from the matched :class:`CameraSpec`'s control literals
-plus ``_current_camera_state`` (advanced per frame). Empty list
+plus the ``camera_controls`` packet in force (advanced per frame). Empty list
 when no SKU / spec match (recordings from cameras the SDK
 doesn't know).
 
 #### MkvSource.open
 
 ```python
-open(self) -> depz_camera_sdk.sources.types.CameraInfo
+open(self) -> depz_camera_sdk.SourceInfo
 ```
 
 #### MkvSource.is_pausable *(property)*
@@ -1367,39 +1849,8 @@ resume(self) -> None
 #### MkvSource.grab
 
 ```python
-grab(self, timeout: float = 1.0) -> Optional[depz_camera_sdk.sources.types.RawFrame]
+grab(self, timeout: float = 1.0) -> Optional[depz_camera_sdk.RawFrame]
 ```
-
-#### MkvSource.add_fanout
-
-```python
-add_fanout(self, cb: Callable[[depz_camera_sdk.sources.types.RawFrame], NoneType]) -> bool
-```
-
-Register callback called on every demuxed frame at full file
-rate, BEFORE drop-to-latest. Callback runs on the pump thread;
-must not block.
-
-Delivers (returns True) only in ``realtime`` mode. In
-``every_frame`` mode there is no pump, the callback would never
-be invoked, and False tells the recorder to take its frames
-from the pipeline worker instead.
-
-#### MkvSource.remove_fanout
-
-```python
-remove_fanout(self, cb: Callable[[depz_camera_sdk.sources.types.RawFrame], NoneType]) -> None
-```
-
-#### MkvSource.get_pump_stats
-
-```python
-get_pump_stats(self) -> tuple[int, int]
-```
-
-(grabbed, dropped) since last call. Realtime mode draws on
-the pump's counters. every_frame mode has no pump → defer to
-the ABC default (1, 0) so pipeline metrics still tick.
 
 #### MkvSource.seek_relative_us
 
@@ -1441,6 +1892,34 @@ Raises if the source was opened with ``build_frame_index=False``.
 close(self) -> None
 ```
 
+#### MkvSource.add_fanout
+
+```python
+add_fanout(self, cb: Callable[[depz_camera_sdk.RawFrame], NoneType]) -> bool
+```
+
+Register a callback for every frame at full source rate, run on
+the pump thread before drop-to-latest (it must be cheap, typically
+``queue.put_nowait``). Returns whether the pump will really call
+it; when not, the recorder takes its frames from the pipeline
+worker instead.
+
+#### MkvSource.remove_fanout
+
+```python
+remove_fanout(self, cb: Callable[[depz_camera_sdk.RawFrame], NoneType]) -> None
+```
+
+#### MkvSource.get_pump_stats
+
+```python
+get_pump_stats(self) -> tuple[int, int]
+```
+
+(frames grabbed, frames dropped) since the last call; both reset
+on read. Without a running pump, (1, 0) per call so the pipeline's
+metrics still tick.
+
 #### MkvSource.is_mono *(property)*
 
 True when the source delivers a single-eye frame (no SBS
@@ -1449,74 +1928,95 @@ split). Live cameras read this from the active
 calibration's :attr:`Calibration.is_stereo` (inverted). Default
 False keeps existing stereo sources unaffected.
 
-#### MkvSource.capture_size *(property)*
+#### MkvSource.eye_rotation_deg *(property)*
 
-``(width, height)`` of the frames in :attr:`RawFrame.payload`
-— what a recorder must declare for the stream — or ``None`` when
-it is the same as the delivered size reported by ``open()``.
-Differs only for sources that rescale after decoding
-(:class:`CameraSource` with ``output_eye``).
+The turn of each eye (degrees, + = counter-clockwise; 0, 90 or
+-90) every decode applies (:func:`rotate_eyes`): not 0 for a
+camera whose sensors are mounted turned (a Varius V), whose
+calibration is for the turned eyes. Taken from the camera model
+the serial names, at ``open()``; 0 before.
 
 #### MkvSource.decode_to_bgr
 
 ```python
-decode_to_bgr(self, raw: depz_camera_sdk.sources.types.RawFrame) -> Optional[numpy.ndarray]
+decode_to_bgr(self, raw: depz_camera_sdk.RawFrame) -> Optional[numpy.ndarray]
 ```
 
 Decode the wire bytes into a BGR HxWx3 uint8 array.
 
 Default implementation handles MJPG (cv2.imdecode reads dims
-from the JPEG header) and YUYV (raw layout — frame size taken
+from the JPEG header), YUYV and NV12 (raw layouts — frame size taken
 from the ``_info`` attribute the source sets in ``open()``).
 Sources with other byte layouts, or whose payload size differs
 from the size they report, override.
 
+With turned sensors (:attr:`eye_rotation_deg`) each eye comes
+turned.
+
 Returns None when the frame cannot be decoded — corrupt JPEG,
 truncated raw payload — and the caller skips it.
+
+#### MkvSource.decode_to_gray
+
+```python
+decode_to_gray(self, raw: depz_camera_sdk.RawFrame, reduce: int = 1) -> Optional[numpy.ndarray]
+```
+
+Decode the wire bytes into a grayscale HxW uint8 array at the
+CAPTURE size divided by ``reduce`` (1, 2, 4 or 8) — the frame as the
+camera sent it, not the delivered size ``decode_to_bgr`` may have
+scaled it to. Both eyes side by side for a stereo source, each
+turned by :attr:`eye_rotation_deg`.
+
+A reduced image is the box average of the full one, so a pixel
+centre maps back as ``x_full = reduce * x + (reduce - 1) / 2``.
+
+Safe to call from any thread: it reads only the payload and the
+geometry fixed at ``open()``. Returns None when the frame cannot be
+decoded.
 
 #### MkvSource.camera_controls *(property)*
 
 Camera-control handle (CameraControls). None for replay/mock.
 
+#### MkvSource.stats
+
+```python
+stats(self) -> depz_camera_sdk.SourceStats
+```
+
+The source's counters now (:class:`SourceStats`: frames captured,
+lost, packets without a time). All zero by default: a recording or a
+mock counts nothing.
+
 #### MkvSource.mode *(property)*
 
 CaptureMode the source was configured with. None when irrelevant.
 
-#### MkvSource.pts_to_monotonic_ns
+### SourceInfo
 
 ```python
-pts_to_monotonic_ns(self, pts_us: int) -> Optional[int]
+class SourceInfo(name: str, serial: str, width: int, height: int, fps: float, is_live: bool, clock_domain: str, camera_family: Optional[str] = None) -> None
 ```
 
-Convert a stream-relative `pts_us` to absolute CLOCK_MONOTONIC
-nanoseconds on the source's clock domain. Returns None when the
-source has no monotonic anchor (e.g. mock source pre-open).
+Geometry + identity descriptor for a live or replayed source (a
+frame source's; the attached camera itself is
+:class:`~depz_camera_sdk.cameras.CameraInfo`).
 
-Default impl works for any source that publishes
-`t0_monotonic_ns`; concrete sources can override if they need
-a non-linear mapping (none currently do).
-
-#### MkvSource.pts_to_utc_ns
+### SourceStats
 
 ```python
-pts_to_utc_ns(self, pts_us: int) -> Optional[int]
+class SourceStats(frames_captured: int = 0, frames_lost: int = 0, packets_without_time: int = 0) -> None
 ```
 
-Convert pts_us to absolute UTC nanoseconds. Default impl uses
-`t0_utc_ns`; returns None if no UTC anchor.
-
-### CameraInfo
-
-```python
-class CameraInfo(os_id: str, camera_name: str, camera_serial: str, width: int, height: int, fps: float, is_live: bool, clock_domain: str, sku: Optional[str] = None) -> None
-```
-
-Geometry + identity descriptor for a live or replayed source.
+A frame source's counters (:meth:`FrameSource.stats`), read at one
+moment. All zero for a source that counts nothing (a recording, a
+mock).
 
 ### RawFrame
 
 ```python
-class RawFrame(payload: bytes, pts_us: int, sequence: int, source_frame_idx: Optional[int] = None) -> None
+class RawFrame(payload: bytes, pts_us: int, sequence: int, source_frame_idx: Optional[int] = None, timing: 'Optional[FrameTiming]' = None, device_time: 'Optional[UvcFrameTime]' = None, frame_record: 'Optional[CameraFrameRecord]' = None) -> None
 ```
 
 Raw frame straight from a FrameSource — packet bytes + a single
@@ -1527,1070 +2027,377 @@ captures, raw YUYV frame for YUYV captures. Suitable for either
 decode (cv2.imdecode for MJPG) or fan-out to recorder (no
 re-encode).
 
-``pts_us`` is microseconds since stream start on the source's clock
-domain. Source-local — integer math, no rounding. Live cameras
-anchor at the V4L2 timestamp of the first emitted frame; replay
-anchors at the MKV stream start (== container PTS).
+``pts_us`` is microseconds since stream start on the capture
+library's clock (:attr:`SourceInfo.clock_domain`). Source-local —
+integer math, no rounding. A live camera anchors at the frame time
+the capture library gave its first frame (Linux: the kernel's V4L2
+timestamp, CLOCK_MONOTONIC: when the driver handled the frame's first
+packet, 0..4 ms late; Windows / macOS: DirectShow's / AVFoundation's
+own frame time); replay anchors at the MKV stream start (== container
+PTS, milliseconds).
 
-Absolute time on the source's clock domain is derived as
-``source.t0_monotonic_ns + pts_us * 1000`` (returns int_ns,
-bit-exact, no float in the timing chain). For UTC use
-``source.t0_utc_ns + pts_us * 1000``. The clock domain itself is
-on :class:`CameraInfo`, not duplicated per-frame.
+Absolute time on that clock is ``source.t0_monotonic_ns + pts_us *
+1000``; UTC ``source.t0_utc_ns + pts_us * 1000``. Neither says when
+the frame was EXPOSED (tens of ms earlier, row by row): that is
+:attr:`timing` (:class:`FrameTiming`), on a host clock a program can
+read, with its uncertainty.
 
-### resolve_source_arg
+### FrameTiming
 
 ```python
-resolve_source_arg(source) -> depz_camera_sdk.sources.base.FrameSource
+class FrameTiming(exposure_start_ns: int, exposure_end_ns: int, exposure_ns: int, row_time_ns: int, timestamp_uncertainty_ns: int, exposure_uncertainty_ns: int, clock_domain: str, utc_offset_ns: Optional[int], time_source: str, rows: int = 0) -> None
 ```
 
-Dispatch a source argument into a concrete :class:`FrameSource`.
-See module docstring for recognized forms.
+When a frame was exposed, row by row, on the host clock.
+
+A DEPZ camera has a rolling shutter: row ``y`` of the frame (``y`` = 0
+at the top of the captured frame, before any turn of a Varius V's eyes)
+was exposed from ``exposure_start_ns + y * row_time_ns`` for
+``exposure_ns``; it ended at ``exposure_start_ns + exposure_ns +
+y * row_time_ns``. :attr:`exposure_end_ns` is the end of the last row's.
+
+The rows are those of the CAPTURED frame (:attr:`rows` of them, per eye):
+a source that delivers a smaller frame (``output_eye``: Clarity and Odin
+capture 720 rows and deliver 360 by default) delivers rows that span
+several - give :meth:`row_exposure_ns` the delivered frame's height
+(``rows=``). A Varius V's delivered eyes are turned: the captured rows are
+their columns.
+
+Times are integer nanoseconds on the host clock :attr:`clock_domain`
+(:func:`depz_camera_sdk.host_clock_ns` reads it now); UTC is
+``t + utc_offset_ns``. How good they are says
+:attr:`timestamp_uncertainty_ns` (when rows were read out) and
+:attr:`exposure_uncertainty_ns` (how long they were exposed), honestly:
+a camera clock read through the Linux metadata node gives tens of
+microseconds, a frame timed by its arrival (Windows, macOS) milliseconds.
+The model and its constants: ``contracts/camera-timing/``.
+
+#### FrameTiming.mid_exposure_ns *(property)*
+
+The middle of the frame's exposure (middle row, middle of its
+exposure): one number for those who need one.
+
+#### FrameTiming.row_exposure_ns
+
+```python
+row_exposure_ns(self, row: int, rows: Optional[int] = None) -> tuple[int, int]
+```
+
+``(start, end)`` of the exposure of row ``row`` (host clock, ns): a
+row of the captured frame, or - with ``rows`` - of a frame of ``rows``
+rows showing the same picture (the delivered frame of a source with
+``output_eye``): its centre on the captured rows (the rows it averages).
+
+### RECORDING_SCHEMA
+
+`int` constant.
+
+The schema of the recordings this SDK writes - and the only one it opens.
+
+### RecordingTrack
+
+```python
+class RecordingTrack(*values)
+```
+
+The tracks of a recording (subtitle streams found by this ``title``;
+``contracts/recording/FORMAT.md`` section 4), in the order the writer
+declares them. A ``str``: it compares with its value.
+
+### RecordingAttachment
+
+```python
+class RecordingAttachment(*values)
+```
+
+The attachments of a recording (FORMAT.md section 3). A ``str``.
+
+### RecordedCamera
+
+```python
+class RecordedCamera(serial: 'str', name: 'str', firmware: 'Optional[int]', calibration_number: 'Optional[int]', calibration_scheme: 'Optional[int]', calibration_crc: 'Optional[str]', calibration_source: 'Optional[str]', base_calibration: 'Optional[dict]', stored_correction: 'Optional[Correction]') -> None
+```
+
+The camera record a recording carries (its ``camera.json``, FORMAT.md
+section 3). Each field but ``serial`` and ``name`` is ``None`` when the
+file does not know it (a source that was no live camera, a migrated file).
+
+### RecordingInfo
+
+```python
+class RecordingInfo(schema: int, capture_mode: Optional[str], clock_domain: str, timing_clock_domain: Optional[str], t0_host_ns: int, t0_utc_ns: int, sdk_version: Optional[str], timing_model: Optional[str], migrated_from_schema: Optional[int], camera: Optional[depz_camera_sdk.sources.recording_schema.RecordedCamera]) -> None
+```
+
+What a recording says of itself (FORMAT.md sections 2 and 3): its tags
+and its camera record. :func:`read_recording_info` reads it from a file.
+
+### read_recording_info
+
+```python
+read_recording_info(path: 'str | Path') -> depz_camera_sdk.sources.recording_schema.RecordingInfo
+```
+
+The tags and the camera record of the recording at ``path`` (its header:
+no frame is read). Refuses a file of another schema as
+:class:`~depz_camera_sdk.MkvSource` does: ``DepzError``
+``recording_needs_migration`` (schema 3) or ``recording_unsupported``; ``not_found`` /
+``io_error`` for a file that is not there or cannot be read.
+
+### recording_json
+
+```python
+recording_json(value, *, indent: 'int | None' = None) -> bytes
+```
+
+The UTF-8 JSON of a recording's metadata (the ``camera.json``
+attachment, with ``indent=2``; one packet of a track, compact). A float that is not finite is written
+as ``null``: JSON has no NaN or Infinity, and a reader of another
+language refuses them (``contracts/recording/FORMAT.md``).
 
 ## Inference
 
-### DepthInferenceBase
+### __version__
 
-```python
-class DepthInferenceBase()
-```
-
-Stereo disparity computation — neural, classical, or no-op.
-
-Lifecycle (driven by :class:`DepthPipeline`):
-  - construction: cheap. No model load, no matcher allocation.
-  - :meth:`warmup`: heavy compile / allocation. Runs once on
-    ``pipeline.start()``.
-  - per-frame: pipeline calls :meth:`submit` with the rectified
-    canvas pair, polls the returned :class:`InferenceFuture`, then
-    calls :meth:`postprocess` on the raw output.
-  - :meth:`shutdown`: release native resources. Idempotent.
-
-Controls:
-  - :meth:`controls` returns the static descriptor list — drives UI
-    introspection and the default :meth:`set` clamp logic (inherited
-    from :class:`~depz_camera_sdk.._controls.ControlOwner`).
-  - :meth:`set(name, value)` mutates one control. Default impl
-    coerces + clamps via the descriptor and stores via setattr.
-    Subclasses override to add side effects (e.g. SGBM rebuilds
-    its matcher when controls change) — call ``super().set(...)``
-    first.
-
-Concrete classes register via ``@register_inference("slug")`` —
-the decorator sets :data:`SLUG` and adds the class to the inference
-registry. The class declares its catalog metadata (:attr:`LABEL`,
-:attr:`NEURAL`, and its variants via :meth:`_variants`) so the UI
-can list it without instantiating.
-
-#### DepthInferenceBase.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### DepthInferenceBase.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### DepthInferenceBase.input_size *(property)*
-
-``(canvas_h, canvas_w)`` — drives the calibration's canvas
-remap. For neural backends this is the model's compiled input
-size; for SGBM it's whatever the user picked at construction.
-
-#### DepthInferenceBase.label *(property)*
-
-Human-readable label for UI / logs (e.g. ``"OpenVINO CPU
-(lightstereo-II)"``).
-
-#### DepthInferenceBase.submit
-
-```python
-submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-Submit one inference. Sync backends wrap the result in a
-pre-completed :class:`EventFuture` so the worker's polling
-loop is uniform.
-
-#### DepthInferenceBase.postprocess
-
-```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
-```
-
-Raw inference output → 2D disparity in canvas pixels
-(``valid_h × valid_w`` float32, sliced to the unpadded region
-of the canvas).
-
-#### DepthInferenceBase.warmup
-
-```python
-warmup(self) -> None
-```
-
-Pre-compile / pre-allocate. Default no-op (classical
-backends usually have nothing to warm); neural backends
-override to compile the engine.
-
-#### DepthInferenceBase.abort
-
-```python
-abort(self) -> None
-```
-
-Abort the in-flight inference NOW (stop/cancel path).
-Default no-op — classical backends run synchronously; neural
-backends delegate to the engine (see
-:class:`~depz_camera_sdk.engines.base.AbortedInference`).
-
-#### DepthInferenceBase.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-Release native resources. Default no-op; override only when
-a backend holds GPU/NPU contexts. ``abandon=True`` (stop path)
-must not block on in-flight work.
-
-#### DepthInferenceBase.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-Push canvas-space intrinsics to the inference. Default
-no-op — most backends don't need them (classical matchers,
-relative-depth nets, stereo nets that already consume a
-rectified pair).
-
-Called by the pipeline whenever the canvas remap is rebuilt
-(start, calibration update, fit-mode change). Focus-aware
-monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
-
-#### DepthInferenceBase.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### DepthInferenceBase.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### DepthInferenceBase.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### DepthInferenceBase.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### NeuralStereoInferenceBase
-
-```python
-class NeuralStereoInferenceBase(engine: depz_camera_sdk.engines.base.InferenceEngine) -> None
-```
-
-Stereo (disparity) inference backed by an ONNX/OpenVINO engine.
-
-Defaults: both eyes go through the class's blob recipe
-(:attr:`BLOB_MEAN` / :attr:`BLOB_SCALE`) into a two-input network;
-the output map, cropped to the valid canvas region, is the
-disparity in canvas pixels. Per-network classes
-(:class:`LightStereoInference`, :class:`CREStereoInitialInference`,
-…) set class attributes and override only what differs.
-
-Controls: none — nothing is tunable once the model is compiled.
-Pick different weights or a different engine instead.
-
-#### NeuralStereoInferenceBase.preprocess
-
-```python
-preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
-```
-
-#### NeuralStereoInferenceBase.postprocess
-
-```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
-```
-
-#### NeuralStereoInferenceBase.make_blob_params *(classmethod)*
-
-```python
-make_blob_params(cls) -> cv2.dnn.Image2BlobParams
-```
-
-The network's input recipe as ``cv2.dnn.Image2BlobParams``:
-BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
-float32, no resize. A classmethod so tools can preprocess for a
-network without building an engine:
-``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
-
-#### NeuralStereoInferenceBase.engine_slug *(property)*
-
-Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
-instance, which :func:`make_engine` stamps at construction.
-
-#### NeuralStereoInferenceBase.model_path *(property)*
-
-Resolved absolute path of the .onnx file.
-
-#### NeuralStereoInferenceBase.input_size *(property)*
-
-#### NeuralStereoInferenceBase.label *(property)*
-
-#### NeuralStereoInferenceBase.warmup
-
-```python
-warmup(self) -> None
-```
-
-#### NeuralStereoInferenceBase.abort
-
-```python
-abort(self) -> None
-```
-
-#### NeuralStereoInferenceBase.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-#### NeuralStereoInferenceBase.submit
-
-```python
-submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-#### NeuralStereoInferenceBase.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### NeuralStereoInferenceBase.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### NeuralStereoInferenceBase.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-Push canvas-space intrinsics to the inference. Default
-no-op — most backends don't need them (classical matchers,
-relative-depth nets, stereo nets that already consume a
-rectified pair).
-
-Called by the pipeline whenever the canvas remap is rebuilt
-(start, calibration update, fit-mode change). Focus-aware
-monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
-
-#### NeuralStereoInferenceBase.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### NeuralStereoInferenceBase.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### NeuralStereoInferenceBase.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### NeuralStereoInferenceBase.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### NeuralMonoInferenceBase
-
-```python
-class NeuralMonoInferenceBase(engine: depz_camera_sdk.engines.base.InferenceEngine) -> None
-```
-
-Monocular-depth base.
-
-Defaults: the left eye goes through the class's blob recipe into a
-single-input network (the right canvas is ignored — ``None`` on the
-mono pipeline path); the output map, cropped to the valid canvas
-region and passed through the depth affine, is the depth.
-
-The two controls ``depth_scale`` and ``depth_offset`` apply
-``scale·raw + offset`` (defaults 1.0 / 0.0 — a no-op). Tune them
-once you know one reference distance.
-
-**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
-
-| control | type | default | range / values | unit |
-|---|---|---|---|---|
-| `depth_scale` | float | `1.0` | 0.001…1000.0 step 0.001 | — |
-| `depth_offset` | float | `0.0` | -100.0…100.0 step 0.01 | m |
-
-#### NeuralMonoInferenceBase.preprocess
-
-```python
-preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
-```
-
-#### NeuralMonoInferenceBase.postprocess
-
-```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
-```
-
-#### NeuralMonoInferenceBase.make_blob_params *(classmethod)*
-
-```python
-make_blob_params(cls) -> cv2.dnn.Image2BlobParams
-```
-
-The network's input recipe as ``cv2.dnn.Image2BlobParams``:
-BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
-float32, no resize. A classmethod so tools can preprocess for a
-network without building an engine:
-``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
-
-#### NeuralMonoInferenceBase.engine_slug *(property)*
-
-Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
-instance, which :func:`make_engine` stamps at construction.
-
-#### NeuralMonoInferenceBase.model_path *(property)*
-
-Resolved absolute path of the .onnx file.
-
-#### NeuralMonoInferenceBase.input_size *(property)*
-
-#### NeuralMonoInferenceBase.label *(property)*
-
-#### NeuralMonoInferenceBase.warmup
-
-```python
-warmup(self) -> None
-```
-
-#### NeuralMonoInferenceBase.abort
-
-```python
-abort(self) -> None
-```
-
-#### NeuralMonoInferenceBase.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-#### NeuralMonoInferenceBase.submit
-
-```python
-submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-#### NeuralMonoInferenceBase.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### NeuralMonoInferenceBase.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### NeuralMonoInferenceBase.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-Push canvas-space intrinsics to the inference. Default
-no-op — most backends don't need them (classical matchers,
-relative-depth nets, stereo nets that already consume a
-rectified pair).
+`str` constant.
 
-Called by the pipeline whenever the canvas remap is rebuilt
-(start, calibration update, fit-mode change). Focus-aware
-monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
+### InferenceSettings
 
-#### NeuralMonoInferenceBase.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### NeuralMonoInferenceBase.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### NeuralMonoInferenceBase.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### NeuralMonoInferenceBase.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### SgbmInference
-
-```python
-class SgbmInference(canvas_size: 'tuple[int, int]') -> None
-```
-
-Classical Semi-Global Block Matching (cv2.StereoSGBM).
-
-Construction takes only the canvas size; every matcher parameter
-is a runtime control seeded from its descriptor default::
-
-    inf = SgbmInference(canvas_size=(360, 640))
-    # Tune controls at runtime via the pipeline:
-    pipe.set_inference_control("num_disparities", 128)
-    pipe.set_inference_control("block_size", 7)
-
-**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
-
-| control | type | default | range / values | unit |
-|---|---|---|---|---|
-| `min_disparity` | int | `0` | -128…128 step 1 | px |
-| `num_disparities` | int | `128` | 16…512 step 16 | px |
-| `block_size` | int | `5` | 3…21 step 2 | px |
-| `P1` | int | `0` | 0…4096 step 1 | — |
-| `P2` | int | `0` | 0…16384 step 1 | — |
-| `disp12_max_diff` | int | `1` | -1…32 step 1 | — |
-| `uniqueness_ratio` | int | `10` | 0…50 step 1 | % |
-| `speckle_window_size` | int | `100` | 0…400 step 1 | — |
-| `speckle_range` | int | `2` | 0…32 step 1 | — |
-| `pre_filter_cap` | int | `63` | 0…63 step 1 | — |
-| `mode` | int | `2` | `0.0`, `1.0`, `2.0`, `3.0` | — |
-
-#### SgbmInference.label *(property)*
-
-#### SgbmInference.input_size *(property)*
-
-#### SgbmInference.submit
-
-```python
-submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-#### SgbmInference.postprocess
-
-```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
-```
-
-#### SgbmInference.control_set
-
-```python
-control_set(self, name, value)
-```
-
-#### SgbmInference.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### SgbmInference.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### SgbmInference.warmup
-
-```python
-warmup(self) -> None
-```
-
-Pre-compile / pre-allocate. Default no-op (classical
-backends usually have nothing to warm); neural backends
-override to compile the engine.
-
-#### SgbmInference.abort
-
-```python
-abort(self) -> None
-```
-
-Abort the in-flight inference NOW (stop/cancel path).
-Default no-op — classical backends run synchronously; neural
-backends delegate to the engine (see
-:class:`~depz_camera_sdk.engines.base.AbortedInference`).
-
-#### SgbmInference.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-Release native resources. Default no-op; override only when
-a backend holds GPU/NPU contexts. ``abandon=True`` (stop path)
-must not block on in-flight work.
-
-#### SgbmInference.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-Push canvas-space intrinsics to the inference. Default
-no-op — most backends don't need them (classical matchers,
-relative-depth nets, stereo nets that already consume a
-rectified pair).
-
-Called by the pipeline whenever the canvas remap is rebuilt
-(start, calibration update, fit-mode change). Focus-aware
-monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
-
-#### SgbmInference.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### SgbmInference.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### SgbmInference.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### StereoBMInference
-
-```python
-class StereoBMInference(canvas_size: 'tuple[int, int]') -> None
-```
-
-Classical block matching (cv2.StereoBM).
-
-Construction takes only the canvas size; every matcher parameter
-is a runtime control seeded from its descriptor default::
-
-    inf = StereoBMInference(canvas_size=(360, 640))
-    pipe.set_inference_control("num_disparities", 96)
-    pipe.set_inference_control("block_size", 9)
-
-**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
-
-| control | type | default | range / values | unit |
-|---|---|---|---|---|
-| `min_disparity` | int | `0` | -128…128 step 1 | px |
-| `num_disparities` | int | `96` | 16…512 step 16 | px |
-| `block_size` | int | `9` | 5…51 step 2 | px |
-| `pre_filter_type` | int | `1` | `0.0`, `1.0` | — |
-| `pre_filter_size` | int | `9` | 5…51 step 2 | px |
-| `pre_filter_cap` | int | `31` | 1…63 step 1 | — |
-| `texture_threshold` | int | `10` | 0…2000 step 1 | — |
-| `uniqueness_ratio` | int | `15` | 0…50 step 1 | % |
-| `speckle_window_size` | int | `100` | 0…400 step 1 | — |
-| `speckle_range` | int | `2` | 0…32 step 1 | — |
-| `disp12_max_diff` | int | `-1` | -1…32 step 1 | — |
-
-#### StereoBMInference.label *(property)*
-
-#### StereoBMInference.input_size *(property)*
-
-#### StereoBMInference.submit
-
-```python
-submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-#### StereoBMInference.postprocess
-
 ```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
+class InferenceSettings(tensorrt_opt_level: int = 1, rknn_runtime: Optional[str] = None, model_index: Optional[str] = None) -> None
 ```
 
-#### StereoBMInference.control_set
+Everything the engines would otherwise take from the environment.
 
-```python
-control_set(self, name, value)
-```
-
-#### StereoBMInference.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### StereoBMInference.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### StereoBMInference.warmup
-
-```python
-warmup(self) -> None
-```
-
-Pre-compile / pre-allocate. Default no-op (classical
-backends usually have nothing to warm); neural backends
-override to compile the engine.
-
-#### StereoBMInference.abort
-
-```python
-abort(self) -> None
-```
-
-Abort the in-flight inference NOW (stop/cancel path).
-Default no-op — classical backends run synchronously; neural
-backends delegate to the engine (see
-:class:`~depz_camera_sdk.engines.base.AbortedInference`).
-
-#### StereoBMInference.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-Release native resources. Default no-op; override only when
-a backend holds GPU/NPU contexts. ``abandon=True`` (stop path)
-must not block on in-flight work.
-
-#### StereoBMInference.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-Push canvas-space intrinsics to the inference. Default
-no-op — most backends don't need them (classical matchers,
-relative-depth nets, stereo nets that already consume a
-rectified pair).
-
-Called by the pipeline whenever the canvas remap is rebuilt
-(start, calibration update, fit-mode change). Focus-aware
-monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
-
-#### StereoBMInference.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### StereoBMInference.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### StereoBMInference.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### RectifyOnlyInference
-
-```python
-class RectifyOnlyInference(canvas_size: 'tuple[int, int]') -> None
-```
+The package starts with :meth:`from_env` of the environment it was
+imported in; :func:`configure_inference` replaces the settings for the
+process. Each field names its ``DEPZ_*`` variable
+(``contracts/settings.json`` ``inference_settings``).
 
-Inference-shaped no-op for pipelines that only need rectification.
+#### InferenceSettings.from_env *(classmethod)*
 
-Use when you want the pipeline's calibration / rectification /
-canvas-fit machinery to run on every frame, but no inference. The
-worker emits :class:`FramePacket` with ``rectified_left`` /
-``rectified_right`` populated (per ``set_stream_enabled``) and
-``disparity = depth = point_cloud = None`` on every frame. Useful
-for:
-
-- capturing rectified stereo pairs for offline analysis
-- feeding rectified frames into a different downstream consumer
-- sanity-checking calibration without paying inference cost
-
-Construct with the canvas size you want — that drives the
-rectifier's canvas-fit math the same way an ONNX model's input
-shape would::
-
-    inf = RectifyOnlyInference(canvas_size=(360, 640))   # H × W
-    DepthPipeline(source=src, inference=inf)
-
-The pipeline recognises this class by type and routes every frame
-to the bypass path (no preprocess, no submit, no postprocess).
-
-#### RectifyOnlyInference.input_size *(property)*
-
-#### RectifyOnlyInference.label *(property)*
-
-#### RectifyOnlyInference.submit
-
-```python
-submit(self, *_args, **_kwargs) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-#### RectifyOnlyInference.postprocess
-
-```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
-```
-
-#### RectifyOnlyInference.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### RectifyOnlyInference.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### RectifyOnlyInference.warmup
-
 ```python
-warmup(self) -> None
+from_env(cls, environ: Optional[Mapping[str, str]] = None) -> 'InferenceSettings'
 ```
-
-Pre-compile / pre-allocate. Default no-op (classical
-backends usually have nothing to warm); neural backends
-override to compile the engine.
-
-#### RectifyOnlyInference.abort
-
-```python
-abort(self) -> None
-```
-
-Abort the in-flight inference NOW (stop/cancel path).
-Default no-op — classical backends run synchronously; neural
-backends delegate to the engine (see
-:class:`~depz_camera_sdk.engines.base.AbortedInference`).
-
-#### RectifyOnlyInference.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-Release native resources. Default no-op; override only when
-a backend holds GPU/NPU contexts. ``abandon=True`` (stop path)
-must not block on in-flight work.
-
-#### RectifyOnlyInference.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-Push canvas-space intrinsics to the inference. Default
-no-op — most backends don't need them (classical matchers,
-relative-depth nets, stereo nets that already consume a
-rectified pair).
-
-Called by the pipeline whenever the canvas remap is rebuilt
-(start, calibration update, fit-mode change). Focus-aware
-monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
-
-#### RectifyOnlyInference.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### RectifyOnlyInference.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
 
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
+The settings ``environ`` (default: this process's environment
+now) gives; a variable that is not set leaves its field's default.
 
-#### RectifyOnlyInference.controls_to_dict
+### configure_inference
 
 ```python
-controls_to_dict(self) -> dict
+configure_inference(settings: depz_camera_sdk_inference.InferenceSettings) -> None
 ```
 
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
+Replace the inference settings for this process. Child processes do
+not inherit them: give a child the record (it is picklable) and call
+``configure_inference`` there.
 
-#### RectifyOnlyInference.controls
+### current_inference_settings
 
 ```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
+current_inference_settings() -> depz_camera_sdk_inference.InferenceSettings
 ```
 
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
+The inference settings in force: the last :func:`configure_inference`'s,
+else :meth:`InferenceSettings.from_env` of the environment the package
+was imported in.
 
 ### build_inference
 
 ```python
-build_inference(inference_slug: str, inference_variant_slug: str, *, engine_slug: Optional[str] = None, download_progress_cb: Optional[Callable[[int, int], NoneType]] = None) -> depz_camera_sdk.inference.base.DepthInferenceBase
+build_inference(inference_slug: str, inference_variant_slug: str, *, engine: Optional[str] = None, input_size: Optional[tuple[int, int]] = None, progress: Optional[Callable[[str, int, int], Optional[bool]]] = None, engine_options: Optional[dict] = None) -> depz_camera_sdk_inference.InferenceBase
 ```
 
 One-shot: ``(inference_slug, variant_slug)`` → fully-initialized
-:class:`DepthInferenceBase`.
+:class:`InferenceBase`.
 
-1. :func:`get_inference` resolves the inference class, then
+1. :func:`~depz_camera_sdk_inference.get_inference` resolves the
+   inference class (an unknown slug: ``not_found``), then
    :meth:`get_variant` looks up the variant.
-2. :meth:`InferenceVariant.resolve_files` populates the cache
-   (downloads on first use; cache hit is read-only ``stat()``s).
+2. The files are fetched as :func:`download_model` does (downloads on
+   first use; a cache hit is read-only ``stat()`` calls).
 3. Classical inferences (``cls.NEURAL = False``) are constructed
    directly with ``variant.inference_kwargs``. Neural ones get an
    :class:`InferenceEngine` built around the entry-point file and
    passed via ``engine=``.
 
-``engine_slug`` defaults to :func:`recommend_engine` (best engine
-available on this host); on an NVIDIA GPU with TensorRT installed
-that default becomes ``tensorrt-fp16`` / ``-fp32`` for the models
-verified for it (:func:`depz_camera_sdk.engines.engine_for_model`).
-An explicit ``engine_slug`` is used as given. Downloads are silent unless
-``download_progress_cb(done_bytes, total_bytes)`` is given —
-:func:`stderr_progress` returns one that draws a console progress
-line.
+``engine`` — the engine slug (:func:`~depz_camera_sdk_inference.describe_engines`), in
+any case (``openvino-npu`` is ``openvino-NPU``); one that is not listed there
+raises ``DepzError`` ``invalid_argument`` before anything is downloaded. Given,
+the model runs on EXACTLY that engine, never another: an engine that
+must not run this model at this size raises ``DepzError`` with the code
+``model_not_offered`` (:func:`~depz_camera_sdk_inference.model_support` — today:
+Depth Anything on TensorRT, Metric3D on ``tensorrt-fp16``, Metric3D
+and C-Fast-FoundationStereo on the Intel NPU, C-FFS on TensorRT at
+1920x1088 and on ``tensorrt-fp16`` from 960 px, some Lite Any Stereo
+sizes on the Intel NPU; on the Rockchip NPU, a model or a size DEPZ did
+not build for the board, or whose file is outside the tolerance on
+it); an engine this host does not have raises ``unavailable`` as the
+engine is constructed, before the model is loaded — its message names
+what is missing (the Rockchip NPU off a supported board: before the
+size is looked at). The precision the engine computes in is the
+contract's (:attr:`~depz_camera_sdk_inference.ModelSupport.precision`). Omitted, the
+rule of the data applies: the first engine of the contract's fixed
+order (``contracts/models/engines.json`` ``order``: TensorRT, CUDA, …,
+the CPU) that the host has, that is not ``explicit_only`` and for which
+:func:`~depz_camera_sdk_inference.model_support` is ok and verified — on an
+NVIDIA GPU with TensorRT ``tensorrt-fp16`` / ``-fp32`` for the models
+verified for it, CUDA for the others; on a Rockchip board the NPU for
+the models and sizes DEPZ built for it, the CPU for the rest. No engine
+installed raises ``unavailable``. All of these are raised before
+anything is downloaded; a failed download raises ``download_failed``.
 
-To pass engine options (``cache_dir``, ``nireq``, …) build the
-engine yourself: ``cls(engine=make_engine(slug, path, **options))``.
+``progress(stage, done, total)`` — told, on the caller's thread, the
+``"download"`` bytes, ``"prepare"`` (the engine is created for the
+model) and ``"build"`` (TensorRT builds a plan: minutes, once); a true
+return cancels the call (``aborted``) —
+:mod:`depz_camera_sdk.progress`. Silent without one;
+:func:`stderr_progress` draws a console line.
+
+``input_size`` — ``(H, W)`` of the model input when it should differ
+from the variant's own, e.g. the canvas of a region of interest
+(``depz_camera_sdk_depth.roi_canvas_size``). A classical matcher takes any size. A
+network needs sides that are multiples of
+:data:`INPUT_SIZE_MULTIPLE`; it takes any such size when its family
+ships a file for free sizes
+and the engine can pin one (ONNX Runtime, OpenVINO, TensorRT);
+otherwise the size must be one of the catalog's — the file of the
+variant with that size is used. On the Rockchip NPU (``rknn-npu``)
+the size — ``input_size`` or the variant's own — must be one DEPZ
+built for the board's processor; that file is downloaded. :func:`input_size_support` tells
+which case applies. The variant still names the model and what is
+known about it; the engine is built for ``input_size``.
+
+``engine_options`` — options of the engine that runs the model, as
+``engines.json`` ``options`` lists them for its kind and
+:attr:`EngineInfo.options` names them. ``num_threads`` is the threads
+inside one run (ONNX Runtime, OpenVINO, MNN; default: the CPUs this
+process may use - a container's quota, the affinity, the fast cores of
+a big.LITTLE CPU - at most ``engines.json`` ``default_threads.max``),
+``max_concurrent_runs`` the runs in flight at once (ONNX Runtime,
+OpenVINO, RKNN); ``mnn`` also takes ``device`` = ``"cpu"`` (the only
+device today) and ``cpus`` = ``"big"`` /
+``"little"`` / ``"all"`` / a list of core numbers, OpenVINO
+``do_models_cache``, TensorRT ``builder_optimization_level``. An option
+that engine does not take, or a wrong value, is ``DepzError``
+``invalid_argument`` (before anything is downloaded). What
+``build_inference`` sets itself (``engines.json`` ``make_engine_options``
+of the kind: the input shape, the output, the precision,
+the board's processor, ``cache_dir``) is not an option here: build the
+engine yourself for those: ``cls(engine=make_engine(slug, path, **options))``.
+
+### download_model
+
+```python
+download_model(inference_slug: str, inference_variant_slug: str, *, engine: Optional[str] = None, input_size: Optional[tuple[int, int]] = None, progress: Optional[Callable[[str, int, int], Optional[bool]]] = None) -> list[pathlib.Path]
+```
+
+Download (and check) the files :func:`build_inference` would run for
+the same arguments, without loading anything; the paths, the entry
+point first (empty for a classical matcher, which has none). Files
+already in the cache are not fetched again (a cache hit is a few
+``stat()`` calls).
+
+The engine and the size are checked first, as in
+:func:`build_inference`: a model the engine may not run raises
+``DepzError`` (``model_not_offered``) before any byte is fetched; with
+no ``engine`` the engine :func:`build_inference` would take decides the
+file (on a Rockchip board the NPU's own file). A failed download raises
+``download_failed``. ``progress(stage, done, total)`` is told the
+``"download"`` bytes on the caller's thread; a true return cancels
+(``aborted``) — :mod:`depz_camera_sdk.progress`.
+
+### is_model_cached
+
+```python
+is_model_cached(inference_slug: str, variant_slug: str, *, engine: Optional[str] = None, input_size: Optional[tuple[int, int]] = None) -> bool
+```
+
+Whether the file :func:`build_inference` would run for the same
+arguments is in the cache already (a start then downloads nothing):
+on the Rockchip NPU the file DEPZ built for this board and size, at
+a size that is not the variant's own the family's free-size file or
+the catalog file of that size, else the variant's files. With no
+``engine`` the engine :func:`build_inference` would choose.
+Read-only: ``stat()`` calls, no download, no hashing. A model that
+cannot run on the engine (or at the size) is ``False``.
 
 ### stderr_progress
 
 ```python
-stderr_progress() -> Callable[[int, int], NoneType]
+stderr_progress() -> Callable[[str, int, int], Optional[bool]]
 ```
 
-A ``download_progress_cb`` that draws a one-line progress display
-on stderr — for scripts and CLIs; the library itself never prints.
-Throttled to ~10 Hz; ends the line when the download completes.
-Make a fresh one per :func:`build_inference` /
-:meth:`InferenceVariant.resolve_files` call::
+A ``progress`` function (:mod:`depz_camera_sdk.progress`)
+that draws a one-line display on stderr — for scripts and CLIs; the
+library itself never prints. A download shows its bytes (throttled to
+~10 Hz, the line ends when it completes); the other stages print their
+name when they start. Make a fresh one per call::
 
-    build_inference(slug, variant, download_progress_cb=stderr_progress())
+    build_inference(slug, variant, progress=stderr_progress())
 
-### available_inferences
+### input_size_support
 
 ```python
-available_inferences() -> tuple[typing.Type[depz_camera_sdk.inference.base.DepthInferenceBase], ...]
+input_size_support(inference_slug: str, engine: Optional[str] = None) -> tuple[str, tuple[tuple[int, int], ...]]
 ```
 
-Every registered inference class, sorted by slug for
-deterministic UI listing.
+Which model input sizes ``input_size=`` of :func:`build_inference`
+accepts for an inference, as ``(kind, sizes)``, on ``engine`` - for
+None the engine :func:`build_inference` would take for the family
+(its recommended variant, else its first) on this host:
+
+* ``("any", sizes)`` — any ``(H, W)`` whose sides are multiples of
+  :data:`INPUT_SIZE_MULTIPLE`: a classical matcher, or a network
+  that ships a file for free sizes and an engine that can use it
+  (``engine`` given and one of ONNX Runtime, OpenVINO,
+  MNN, TensorRT);
+* ``("listed", sizes)`` — only the listed sizes: the catalog's
+  variants; on an engine that runs only files built ahead for the
+  device (the Rockchip NPU, ``rknn-npu``) the sizes DEPZ built for
+  this board's processor (``contracts/models/artifacts.json``) —
+  empty when the model is not offered there.
+
+``sizes`` is the catalog's own ``(H, W)`` list, or the prebuilt list
+(without the sizes whose files were measured on a board of this
+processor outside the tolerance). Pure — no downloads.
+
+### list_models
+
+```python
+list_models() -> list[depz_camera_sdk_inference.ModelInfo]
+```
+
+Every model the SDK can build (:func:`~depz_camera_sdk_inference.build_inference`),
+sorted by slug: the registered inference classes, the catalog's and a
+program's own (:func:`register_inference`). Pure: nothing is
+downloaded.
+
+### ModelInfo
+
+```python
+class ModelInfo(slug: str, label: str, neural: bool, mono: bool, outputs_depth: bool, licence: Optional[str], licence_url: Optional[str], default_for: Optional[str], default_variant: Optional[str], variants: tuple[depz_camera_sdk_inference.ModelVariantInfo, ...], max_disparity_px: Optional[float] = None, disparity_offset_verified: bool = False, consistency_check: bool = False) -> None
+```
+
+One model of the catalog (:func:`list_models`).
+
+### ModelVariantInfo
+
+```python
+class ModelVariantInfo(slug: str, label: str, input_size: Optional[tuple[int, int]], disparity_error_px: Optional[float] = None) -> None
+```
+
+One variant of a model (:attr:`ModelInfo.variants`).
 
 ### get_inference
 
 ```python
-get_inference(slug: str) -> Type[depz_camera_sdk.inference.base.DepthInferenceBase]
+get_inference(slug: str) -> Type[depz_camera_sdk_inference.InferenceBase]
 ```
 
-Look up an inference class by slug. Raises ``KeyError`` with a
-friendly message listing the registered slugs if the slug is
-unknown.
+The registered inference class of a model slug (the extension
+surface: its variants, controls and class facts). An unknown slug
+raises ``DepzError`` with the code ``not_found``.
 
 ### register_inference
 
@@ -2598,14 +2405,26 @@ unknown.
 register_inference(slug: str)
 ```
 
-Decorator: register a concrete :class:`DepthInferenceBase`
+Decorator: register a concrete :class:`InferenceBase`
 subclass under ``slug`` and set its :attr:`SLUG`. Nothing is
 changed on the class if registration is refused.
+
+### cache_root
+
+```python
+cache_root() -> pathlib.Path
+```
+
+Root directory of the downloaded-model cache: ``models/`` under
+the SDK-wide cache root (:func:`depz_camera_sdk.get_cache_dir`), so
+one :attr:`depz_camera_sdk.Settings.cache_dir` call moves everything.
+Created lazily by :meth:`InferenceVariant.resolve_files` when the
+first variant lands.
 
 ### InferenceVariant
 
 ```python
-class InferenceVariant(slug: str, label: str, files_to_download: tuple[depz_camera_sdk.inference.base.ModelFile, ...] = (), input_size: Optional[tuple[int, int]] = None, inference_kwargs: dict[str, typing.Any] = <factory>, configurations: dict[str, typing.Any] = <factory>, _inference_slug: str = '') -> None
+class InferenceVariant(slug: str, label: str, files_to_download: tuple[depz_camera_sdk_inference.ModelFile, ...] = (), input_size: Optional[tuple[int, int]] = None, inference_kwargs: dict[str, typing.Any] = <factory>, configurations: dict[str, typing.Any] = <factory>) -> None
 ```
 
 One concrete configuration of an inference.
@@ -2616,7 +2435,7 @@ pair — stable, URL-safe, unique within the inference's catalog.
 
 ``files_to_download`` lists every file the variant needs on disk.
 Empty tuple = nothing to fetch (classical algorithms — SGBM,
-StereoBM, rectify-only). For neural variants the **first** entry
+StereoBM). For neural variants the **first** entry
 is the entry point the engine loads.
 
 ``input_size`` is the ``(H, W)`` canvas the variant runs at — the
@@ -2626,7 +2445,7 @@ size for classical ones. ``None`` when a variant does not pin one.
 ``inference_kwargs`` are forwarded verbatim to the inference's
 constructor by :func:`build_inference`
 (``cls(engine=..., **variant.inference_kwargs)``). Use this for
-per-variant ctor args — SGBM/StereoBM/RectifyOnly ``canvas_size``,
+per-variant ctor args — SGBM/StereoBM ``canvas_size``,
 etc.
 
 ``configurations`` is opaque to the framework — free-form metadata
@@ -2634,14 +2453,14 @@ for consumers; the catalog stores the viewer's model-picker facts
 under ``"selector_meta"``. Not passed to the constructor or the
 engine.
 
-``inference_slug`` is bound by :meth:`DepthInferenceBase.variants`
+``inference_slug`` is bound by :meth:`InferenceBase.variants`
 when the inference enumerates its catalog — concrete classes don't
 pass it when constructing the dataclass.
 
 #### InferenceVariant.inference_slug *(property)*
 
 Inference identifier (e.g. ``"lightstereo"``). Raises
-``ValueError`` when read on a variant whose registry binding
+``DepzError`` ``invalid_argument`` when read on a variant whose registry binding
 hasn't happened (``_inference_slug`` is empty).
 
 #### InferenceVariant.cache_dir *(property)*
@@ -2679,7 +2498,7 @@ ready-made console progress line.
 ### ModelFile
 
 ```python
-class ModelFile(slug: str, filename: str, sha256: Optional[str] = None, size_bytes: Optional[int] = None, archive_member: Optional[str] = None) -> None
+class ModelFile(slug: str, filename: str, sha256: Optional[str] = None, size_bytes: Optional[int] = None, archive_member: Optional[str] = None, archive_sha256: Optional[str] = None) -> None
 ```
 
 One file an :class:`InferenceVariant` needs at runtime.
@@ -2702,6 +2521,9 @@ also gives the UI a progress total before the HTTP response is read.
 (zip currently supported). The resolved URL points at an archive,
 we open it in-memory / via tempfile, copy the named member into
 ``filename``, and discard the archive — variant cache stays small.
+``archive_sha256``, when declared, is checked on the downloaded
+archive itself before anything is extracted (``sha256`` remains the
+extracted file's).
 
 #### ModelFile.is_cached
 
@@ -2746,1261 +2568,17 @@ flow when :attr:`archive_member` is set.
 The stored file is verified against :attr:`size_bytes` and
 :attr:`sha256` (when declared) and, for direct downloads,
 against the server's Content-Length; on any mismatch nothing is
-cached and ``RuntimeError`` is raised. ``timeout`` bounds each
+cached and :class:`DownloadError` (a ``RuntimeError``, code
+``download_failed``) is raised — as for a slug that does not
+resolve or a failed transfer. ``timeout`` bounds each
 connect / read, not the whole transfer. Concurrent downloads of
 the same target — other threads or other processes — are
 serialized by a lock file next to it.
 
-### LiteAnyStereoInference
-
-```python
-class LiteAnyStereoInference(engine: depz_camera_sdk.engines.base.InferenceEngine) -> None
-```
-
-LiteAnyStereo V2 S — fast disparity stereo. Takes RGB 0..255 (the
-network normalises internally); the ONNX exports have concrete H×W
-dims.
-
-The M size is :class:`LiteAnyStereoMInference` — a separate family,
-because the viewer keys the active preset card, its resolution list
-and the chosen resolution by family.
-
-#### LiteAnyStereoInference.preprocess
-
-```python
-preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
-```
-
-#### LiteAnyStereoInference.postprocess
-
-```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
-```
-
-#### LiteAnyStereoInference.make_blob_params *(classmethod)*
-
-```python
-make_blob_params(cls) -> cv2.dnn.Image2BlobParams
-```
-
-The network's input recipe as ``cv2.dnn.Image2BlobParams``:
-BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
-float32, no resize. A classmethod so tools can preprocess for a
-network without building an engine:
-``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
-
-#### LiteAnyStereoInference.engine_slug *(property)*
-
-Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
-instance, which :func:`make_engine` stamps at construction.
-
-#### LiteAnyStereoInference.model_path *(property)*
-
-Resolved absolute path of the .onnx file.
-
-#### LiteAnyStereoInference.input_size *(property)*
-
-#### LiteAnyStereoInference.label *(property)*
-
-#### LiteAnyStereoInference.warmup
-
-```python
-warmup(self) -> None
-```
-
-#### LiteAnyStereoInference.abort
-
-```python
-abort(self) -> None
-```
-
-#### LiteAnyStereoInference.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-#### LiteAnyStereoInference.submit
-
-```python
-submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-#### LiteAnyStereoInference.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### LiteAnyStereoInference.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### LiteAnyStereoInference.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-Push canvas-space intrinsics to the inference. Default
-no-op — most backends don't need them (classical matchers,
-relative-depth nets, stereo nets that already consume a
-rectified pair).
-
-Called by the pipeline whenever the canvas remap is rebuilt
-(start, calibration update, fit-mode change). Focus-aware
-monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
-
-#### LiteAnyStereoInference.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### LiteAnyStereoInference.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### LiteAnyStereoInference.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### LiteAnyStereoInference.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### LiteAnyStereoMInference
-
-```python
-class LiteAnyStereoMInference(engine: depz_camera_sdk.engines.base.InferenceEngine) -> None
-```
-
-LiteAnyStereo V2 M — the same network with a deeper cost
-aggregation: about a third slower than S and clearly more accurate
-(Middlebury zero-shot Bad2.0 5.47 vs 8.87 in the paper). Same input
-and output contract as S.
-
-#### LiteAnyStereoMInference.preprocess
-
-```python
-preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
-```
-
-#### LiteAnyStereoMInference.postprocess
-
-```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
-```
-
-#### LiteAnyStereoMInference.make_blob_params *(classmethod)*
-
-```python
-make_blob_params(cls) -> cv2.dnn.Image2BlobParams
-```
-
-The network's input recipe as ``cv2.dnn.Image2BlobParams``:
-BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
-float32, no resize. A classmethod so tools can preprocess for a
-network without building an engine:
-``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
-
-#### LiteAnyStereoMInference.engine_slug *(property)*
-
-Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
-instance, which :func:`make_engine` stamps at construction.
-
-#### LiteAnyStereoMInference.model_path *(property)*
-
-Resolved absolute path of the .onnx file.
-
-#### LiteAnyStereoMInference.input_size *(property)*
-
-#### LiteAnyStereoMInference.label *(property)*
-
-#### LiteAnyStereoMInference.warmup
-
-```python
-warmup(self) -> None
-```
-
-#### LiteAnyStereoMInference.abort
-
-```python
-abort(self) -> None
-```
-
-#### LiteAnyStereoMInference.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-#### LiteAnyStereoMInference.submit
-
-```python
-submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-#### LiteAnyStereoMInference.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### LiteAnyStereoMInference.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### LiteAnyStereoMInference.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-Push canvas-space intrinsics to the inference. Default
-no-op — most backends don't need them (classical matchers,
-relative-depth nets, stereo nets that already consume a
-rectified pair).
-
-Called by the pipeline whenever the canvas remap is rebuilt
-(start, calibration update, fit-mode change). Focus-aware
-monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
-
-#### LiteAnyStereoMInference.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### LiteAnyStereoMInference.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### LiteAnyStereoMInference.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### LiteAnyStereoMInference.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### LightStereoInference
-
-```python
-class LightStereoInference(engine: depz_camera_sdk.engines.base.InferenceEngine) -> None
-```
-
-LightStereo — fast disparity stereo. ImageNet-normalised input;
-the ONNX exports pin (H, W) in the graph.
-
-#### LightStereoInference.preprocess
-
-```python
-preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
-```
-
-#### LightStereoInference.postprocess
-
-```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
-```
-
-#### LightStereoInference.make_blob_params *(classmethod)*
-
-```python
-make_blob_params(cls) -> cv2.dnn.Image2BlobParams
-```
-
-The network's input recipe as ``cv2.dnn.Image2BlobParams``:
-BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
-float32, no resize. A classmethod so tools can preprocess for a
-network without building an engine:
-``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
-
-#### LightStereoInference.engine_slug *(property)*
-
-Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
-instance, which :func:`make_engine` stamps at construction.
-
-#### LightStereoInference.model_path *(property)*
-
-Resolved absolute path of the .onnx file.
-
-#### LightStereoInference.input_size *(property)*
-
-#### LightStereoInference.label *(property)*
-
-#### LightStereoInference.warmup
-
-```python
-warmup(self) -> None
-```
-
-#### LightStereoInference.abort
-
-```python
-abort(self) -> None
-```
-
-#### LightStereoInference.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-#### LightStereoInference.submit
-
-```python
-submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-#### LightStereoInference.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### LightStereoInference.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### LightStereoInference.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-Push canvas-space intrinsics to the inference. Default
-no-op — most backends don't need them (classical matchers,
-relative-depth nets, stereo nets that already consume a
-rectified pair).
-
-Called by the pipeline whenever the canvas remap is rebuilt
-(start, calibration update, fit-mode change). Focus-aware
-monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
-
-#### LightStereoInference.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### LightStereoInference.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### LightStereoInference.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### LightStereoInference.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### CREStereoInitialInference
-
-```python
-class CREStereoInitialInference(engine: depz_camera_sdk.engines.base.InferenceEngine) -> None
-```
-
-High-accuracy stereo (CREStereo iter2 init export).
-
-#### CREStereoInitialInference.preprocess
-
-```python
-preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
-```
-
-#### CREStereoInitialInference.postprocess
-
-```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
-```
-
-#### CREStereoInitialInference.make_blob_params *(classmethod)*
-
-```python
-make_blob_params(cls) -> cv2.dnn.Image2BlobParams
-```
-
-The network's input recipe as ``cv2.dnn.Image2BlobParams``:
-BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
-float32, no resize. A classmethod so tools can preprocess for a
-network without building an engine:
-``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
-
-#### CREStereoInitialInference.engine_slug *(property)*
-
-Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
-instance, which :func:`make_engine` stamps at construction.
-
-#### CREStereoInitialInference.model_path *(property)*
-
-Resolved absolute path of the .onnx file.
-
-#### CREStereoInitialInference.input_size *(property)*
-
-#### CREStereoInitialInference.label *(property)*
-
-#### CREStereoInitialInference.warmup
-
-```python
-warmup(self) -> None
-```
-
-#### CREStereoInitialInference.abort
-
-```python
-abort(self) -> None
-```
-
-#### CREStereoInitialInference.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-#### CREStereoInitialInference.submit
-
-```python
-submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-#### CREStereoInitialInference.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### CREStereoInitialInference.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### CREStereoInitialInference.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-Push canvas-space intrinsics to the inference. Default
-no-op — most backends don't need them (classical matchers,
-relative-depth nets, stereo nets that already consume a
-rectified pair).
-
-Called by the pipeline whenever the canvas remap is rebuilt
-(start, calibration update, fit-mode change). Focus-aware
-monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
-
-#### CREStereoInitialInference.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### CREStereoInitialInference.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### CREStereoInitialInference.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### CREStereoInitialInference.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### CREStereoCombinedInference
-
-```python
-class CREStereoCombinedInference(engine: depz_camera_sdk.engines.base.InferenceEngine) -> None
-```
-
-CREStereo combined-stage stereo (init + next, single graph).
-
-#### CREStereoCombinedInference.preprocess
-
-```python
-preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray) -> tuple[numpy.ndarray, ...]
-```
-
-Four blobs: the pair at half resolution for the init stage,
-then at full resolution for the refinement stage.
-
-#### CREStereoCombinedInference.postprocess
-
-```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
-```
-
-#### CREStereoCombinedInference.make_blob_params *(classmethod)*
-
-```python
-make_blob_params(cls) -> cv2.dnn.Image2BlobParams
-```
-
-The network's input recipe as ``cv2.dnn.Image2BlobParams``:
-BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
-float32, no resize. A classmethod so tools can preprocess for a
-network without building an engine:
-``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
-
-#### CREStereoCombinedInference.engine_slug *(property)*
-
-Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
-instance, which :func:`make_engine` stamps at construction.
-
-#### CREStereoCombinedInference.model_path *(property)*
-
-Resolved absolute path of the .onnx file.
-
-#### CREStereoCombinedInference.input_size *(property)*
-
-#### CREStereoCombinedInference.label *(property)*
-
-#### CREStereoCombinedInference.warmup
-
-```python
-warmup(self) -> None
-```
-
-#### CREStereoCombinedInference.abort
-
-```python
-abort(self) -> None
-```
-
-#### CREStereoCombinedInference.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-#### CREStereoCombinedInference.submit
-
-```python
-submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-#### CREStereoCombinedInference.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### CREStereoCombinedInference.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### CREStereoCombinedInference.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-Push canvas-space intrinsics to the inference. Default
-no-op — most backends don't need them (classical matchers,
-relative-depth nets, stereo nets that already consume a
-rectified pair).
-
-Called by the pipeline whenever the canvas remap is rebuilt
-(start, calibration update, fit-mode change). Focus-aware
-monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
-
-#### CREStereoCombinedInference.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### CREStereoCombinedInference.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### CREStereoCombinedInference.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### CREStereoCombinedInference.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### CFastFoundationStereoInference
-
-```python
-class CFastFoundationStereoInference(engine: depz_camera_sdk.engines.base.InferenceEngine) -> None
-```
-
-C-Fast-FoundationStereo — real-time zero-shot stereo disparity.
-ImageNet-normalised input (the export strips in-graph
-normalisation). The ONNX exports pin (H, W) in the graph and emit a
-single ``disparity`` output.
-
-#### CFastFoundationStereoInference.preprocess
-
-```python
-preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
-```
-
-#### CFastFoundationStereoInference.postprocess
-
-```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
-```
-
-#### CFastFoundationStereoInference.make_blob_params *(classmethod)*
-
-```python
-make_blob_params(cls) -> cv2.dnn.Image2BlobParams
-```
-
-The network's input recipe as ``cv2.dnn.Image2BlobParams``:
-BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
-float32, no resize. A classmethod so tools can preprocess for a
-network without building an engine:
-``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
-
-#### CFastFoundationStereoInference.engine_slug *(property)*
-
-Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
-instance, which :func:`make_engine` stamps at construction.
-
-#### CFastFoundationStereoInference.model_path *(property)*
-
-Resolved absolute path of the .onnx file.
-
-#### CFastFoundationStereoInference.input_size *(property)*
-
-#### CFastFoundationStereoInference.label *(property)*
-
-#### CFastFoundationStereoInference.warmup
-
-```python
-warmup(self) -> None
-```
-
-#### CFastFoundationStereoInference.abort
-
-```python
-abort(self) -> None
-```
-
-#### CFastFoundationStereoInference.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-#### CFastFoundationStereoInference.submit
-
-```python
-submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-#### CFastFoundationStereoInference.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### CFastFoundationStereoInference.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### CFastFoundationStereoInference.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-Push canvas-space intrinsics to the inference. Default
-no-op — most backends don't need them (classical matchers,
-relative-depth nets, stereo nets that already consume a
-rectified pair).
-
-Called by the pipeline whenever the canvas remap is rebuilt
-(start, calibration update, fit-mode change). Focus-aware
-monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
-
-#### CFastFoundationStereoInference.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### CFastFoundationStereoInference.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### CFastFoundationStereoInference.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### CFastFoundationStereoInference.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### DepthAnythingV2SmallInference
-
-```python
-class DepthAnythingV2SmallInference(engine: depz_camera_sdk.engines.base.InferenceEngine) -> None
-```
-
-Monocular relative-depth via DPT-S backbone. ImageNet-normalised
-input; relative-depth output → user-tunable scale + offset.
-
-**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
-
-| control | type | default | range / values | unit |
-|---|---|---|---|---|
-| `depth_scale` | float | `1.0` | 0.001…1000.0 step 0.001 | — |
-| `depth_offset` | float | `0.0` | -100.0…100.0 step 0.01 | m |
-
-#### DepthAnythingV2SmallInference.preprocess
-
-```python
-preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
-```
-
-#### DepthAnythingV2SmallInference.postprocess
-
-```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
-```
-
-#### DepthAnythingV2SmallInference.make_blob_params *(classmethod)*
-
-```python
-make_blob_params(cls) -> cv2.dnn.Image2BlobParams
-```
-
-The network's input recipe as ``cv2.dnn.Image2BlobParams``:
-BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
-float32, no resize. A classmethod so tools can preprocess for a
-network without building an engine:
-``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
-
-#### DepthAnythingV2SmallInference.engine_slug *(property)*
-
-Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
-instance, which :func:`make_engine` stamps at construction.
-
-#### DepthAnythingV2SmallInference.model_path *(property)*
-
-Resolved absolute path of the .onnx file.
-
-#### DepthAnythingV2SmallInference.input_size *(property)*
-
-#### DepthAnythingV2SmallInference.label *(property)*
-
-#### DepthAnythingV2SmallInference.warmup
-
-```python
-warmup(self) -> None
-```
-
-#### DepthAnythingV2SmallInference.abort
-
-```python
-abort(self) -> None
-```
-
-#### DepthAnythingV2SmallInference.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-#### DepthAnythingV2SmallInference.submit
-
-```python
-submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-#### DepthAnythingV2SmallInference.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### DepthAnythingV2SmallInference.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### DepthAnythingV2SmallInference.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-Push canvas-space intrinsics to the inference. Default
-no-op — most backends don't need them (classical matchers,
-relative-depth nets, stereo nets that already consume a
-rectified pair).
-
-Called by the pipeline whenever the canvas remap is rebuilt
-(start, calibration update, fit-mode change). Focus-aware
-monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
-
-#### DepthAnythingV2SmallInference.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### DepthAnythingV2SmallInference.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### DepthAnythingV2SmallInference.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### DepthAnythingV2SmallInference.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### Metric3DV2VitSmallInference
-
-```python
-class Metric3DV2VitSmallInference(engine: depz_camera_sdk.engines.base.InferenceEngine) -> None
-```
-
-Monocular metric depth with focal-length awareness (Metric3D V2,
-ViT-S/14 backbone).
-
-**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
-
-| control | type | default | range / values | unit |
-|---|---|---|---|---|
-| `depth_scale` | float | `1.0` | 0.001…1000.0 step 0.001 | — |
-| `depth_offset` | float | `0.0` | -100.0…100.0 step 0.01 | m |
-
-#### Metric3DV2VitSmallInference.set_intrinsics
-
-```python
-set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
-```
-
-#### Metric3DV2VitSmallInference.postprocess
-
-```python
-postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.calibration.base.CanvasLayout) -> numpy.ndarray
-```
-
-#### Metric3DV2VitSmallInference.preprocess
-
-```python
-preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
-```
-
-#### Metric3DV2VitSmallInference.make_blob_params *(classmethod)*
-
-```python
-make_blob_params(cls) -> cv2.dnn.Image2BlobParams
-```
-
-The network's input recipe as ``cv2.dnn.Image2BlobParams``:
-BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
-float32, no resize. A classmethod so tools can preprocess for a
-network without building an engine:
-``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
-
-#### Metric3DV2VitSmallInference.engine_slug *(property)*
-
-Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
-instance, which :func:`make_engine` stamps at construction.
-
-#### Metric3DV2VitSmallInference.model_path *(property)*
-
-Resolved absolute path of the .onnx file.
-
-#### Metric3DV2VitSmallInference.input_size *(property)*
-
-#### Metric3DV2VitSmallInference.label *(property)*
-
-#### Metric3DV2VitSmallInference.warmup
-
-```python
-warmup(self) -> None
-```
-
-#### Metric3DV2VitSmallInference.abort
-
-```python
-abort(self) -> None
-```
-
-#### Metric3DV2VitSmallInference.shutdown
-
-```python
-shutdown(self, abandon: bool = False) -> None
-```
-
-#### Metric3DV2VitSmallInference.submit
-
-```python
-submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk.engines.base.InferenceFuture
-```
-
-#### Metric3DV2VitSmallInference.variants *(classmethod)*
-
-```python
-variants(cls) -> tuple[depz_camera_sdk.inference.base.InferenceVariant, ...]
-```
-
-Catalog of every supported variant, each bound to this
-inference's :data:`SLUG` (the cache layout, the download flow
-and :func:`build_inference` need that back-pointer). Pure — no
-I/O, cheap to recompute.
-
-Do not override: declare the variants in :meth:`_variants`.
-
-#### Metric3DV2VitSmallInference.get_variant *(classmethod)*
-
-```python
-get_variant(cls, slug: str)
-```
-
-Look up a single variant by slug. Convenience over
-``next(v for v in cls.variants() if v.slug == slug)``. Raises
-``KeyError`` with a helpful message listing the inference's
-known variant slugs.
-
-#### Metric3DV2VitSmallInference.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### Metric3DV2VitSmallInference.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### Metric3DV2VitSmallInference.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### Metric3DV2VitSmallInference.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
 ### onnx_variant
 
 ```python
-onnx_variant(*, slug: str, label: str, input_size: tuple[int, int], model_slug: str, selector_meta: dict, archive_member: Optional[str] = None, sha256: Optional[str] = None, size_bytes: Optional[int] = None) -> depz_camera_sdk.inference.base.InferenceVariant
+onnx_variant(*, slug: str, label: str, input_size: tuple[int, int], model_slug: str, selector_meta: dict, archive_member: Optional[str] = None, sha256: Optional[str] = None, size_bytes: Optional[int] = None) -> depz_camera_sdk_inference.InferenceVariant
 ```
 
 The common catalog entry: one ONNX file, stored as ``model.onnx``
@@ -4010,52 +2588,222 @@ download (see :class:`ModelFile`); ``archive_member`` names the
 ``.onnx`` inside it when the download is a zip. ``selector_meta``
 lands in ``configurations["selector_meta"]``.
 
-### cache_root
+A slug of ``contracts/models/catalog.json`` takes its SHA-256, size
+and ZIP member from there (the one place they are written); the
+arguments are for a model outside the catalog.
+
+### InferenceBase
 
 ```python
-cache_root() -> pathlib.Path
+class InferenceBase()
 ```
 
-Root directory of the downloaded-model cache: ``models/`` under
-the SDK-wide cache root (:func:`depz_camera_sdk.get_cache_dir`), so
-one :func:`depz_camera_sdk.set_cache_dir` call moves everything.
-Created lazily by :meth:`InferenceVariant.resolve_files` when the
-first variant lands.
+A model as the inference package sees it: its catalog facts (the
+class), and an instance that takes input images and returns the engine's
+raw output.
 
-### IMAGENET_BLOB_MEAN
+Lifecycle (driven by the stage that runs it):
+  - construction: cheap. No model load, no matcher allocation.
+  - :meth:`warmup`: heavy compile / allocation, once, on the pipeline's
+    start.
+  - per frame: :meth:`submit` with the input images, an
+    :class:`~depz_camera_sdk_inference.engines.InferenceFuture` back.
+  - :meth:`shutdown`: release native resources. Idempotent.
 
-`tuple` constant.
+Controls are declared as class attributes (``ControlOwner``: the
+descriptors of ``depz_camera_sdk``).
 
-Built-in immutable sequence.
+Concrete classes register via ``@register_inference("slug")`` — the
+decorator sets :data:`SLUG` and adds the class to the registry. The class
+declares its facts (:attr:`LABEL`, :attr:`NEURAL`, :attr:`MONO`); its
+variants are the catalog's (``contracts/models.json``), so a program can
+list it without instantiating.
 
-If no argument is given, the constructor returns an empty tuple.
-If iterable is specified the tuple is initialized from iterable's items.
+#### InferenceBase.variants *(classmethod)*
 
-If the argument is a tuple, the return value is the same object.
+```python
+variants(cls) -> tuple
+```
 
-### IMAGENET_BLOB_SCALE
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
 
-`tuple` constant.
+Do not override: declare the variants in :meth:`_variants`.
 
-Built-in immutable sequence.
+#### InferenceBase.get_variant *(classmethod)*
 
-If no argument is given, the constructor returns an empty tuple.
-If iterable is specified the tuple is initialized from iterable's items.
+```python
+get_variant(cls, slug: str)
+```
 
-If the argument is a tuple, the return value is the same object.
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### InferenceBase.input_size *(property)*
+
+``(H, W)`` of the model's input: a network's compiled input
+size; a classical matcher's, what it was constructed with.
+
+#### InferenceBase.label *(property)*
+
+Human-readable label for UI / logs (e.g. ``"lightstereo on
+openvino-CPU"``).
+
+#### InferenceBase.parallel_runs *(property)*
+
+How many submitted inputs the model computes at the same time:
+1, or its engine's (a Rockchip NPU with several cores runs one per
+core). A stage reports it in its ``info()`` and a pipeline keeps one
+more frame than this in flight by default.
+
+#### InferenceBase.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+The engine the model runs on, as it really runs
+(:class:`~depz_camera_sdk_inference.RunningEngineInfo`: the precision a
+TensorRT plan computes in, its layers kept in FP32, its optimization
+level); None for a model without an engine (a classical matcher).
+
+#### InferenceBase.submit
+
+```python
+submit(self, *images) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+Submit one inference on the input images (BGR uint8 ``H×W×3``,
+:attr:`input_size`). Synchronous models wrap the result in a
+completed :class:`~depz_camera_sdk_inference.engines.EventFuture`
+so the caller's polling is uniform.
+
+#### InferenceBase.warmup
+
+```python
+warmup(self) -> None
+```
+
+Pre-compile / pre-allocate. Default no-op (classical
+models usually have nothing to warm); networks compile their
+engine here.
+
+#### InferenceBase.abort
+
+```python
+abort(self) -> None
+```
+
+Abort the in-flight inference NOW (stop/cancel path).
+Default no-op — classical models run synchronously; networks
+delegate to the engine (see
+:class:`~depz_camera_sdk_inference.engines.base.AbortedInference`).
+
+#### InferenceBase.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+Release native resources. Default no-op; override only when
+a model holds GPU/NPU contexts. ``abandon=True`` (stop path)
+must not block on in-flight work.
+
+#### InferenceBase.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### InferenceBase.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### InferenceBase.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### InferenceBase.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### host_info
+
+```python
+host_info(*, check_cuda_libs: bool = False) -> depz_camera_sdk_inference.HostInfo
+```
+
+The facts about this computer (:class:`HostInfo`), read now; never raises (a fact that
+cannot be read is None / False). ``check_cuda_libs``: also try to load the CUDA libraries
+of the installed ONNX Runtime's line (:attr:`HostInfo.cuda_libs_missing`) - this loads them
+into the process. Facts only: which engine to use, what to tell a user, is the caller's.
+The board, the operating system and the attached cameras are the base's
+(``depz_camera_sdk.system_info``).
+
+### HostInfo
+
+```python
+class HostInfo(gpu: Optional[depz_camera_sdk_inference.GpuInfo], cuda_major: Optional[int], cuda_line: int, cuda_libs_missing: Optional[tuple[str, ...]], wsl: bool, wsl_gpu: bool, jetson_model: Optional[str], rockchip_soc: Optional[str], rknn_runtime: Optional[str], rknn_runtime_version: Optional[str], cpu_clusters: tuple[tuple[int, ...], ...] = ()) -> None
+```
+
+Facts about this computer (:func:`host_info`), read at the time of the call.
+
+### GpuInfo
+
+```python
+class GpuInfo(name: Optional[str], driver: Optional[str], compute_capability: Optional[tuple[int, int]], vram_mb: Optional[int]) -> None
+```
+
+The first NVIDIA GPU as NVML reports it; a field is None when NVML does not tell it.
 
 ## Engines
 
-### available_engines
+### describe_engines
 
 ```python
-available_engines() -> list[str]
+describe_engines() -> list[depz_camera_sdk_inference.EngineInfo]
 ```
 
-Alias of ``list_engines("available")`` — the host's usable
-engines, priority-sorted. Kept as the short name for the
-overwhelmingly common case; see :func:`list_engines` for the other
-scopes.
+Every engine the SDK knows, in the contract's fixed order
+(``contracts/models/engines.json`` ``order``), each with whether this
+host can run it (:class:`EngineInfo`). An OpenVINO device the host has
+several of is listed once per device (``openvino-GPU.0``,
+``openvino-GPU.1``); a detected engine the order does not name comes
+last. Facts only: which one to use is the caller's choice
+(``build_inference`` without an engine takes the first of these that
+is available, not ``explicit_only`` and may run the model:
+:func:`~depz_camera_sdk_inference.model_support`). The C API's
+``depz_describe_engines``.
 
 ### list_engines
 
@@ -4063,31 +2811,159 @@ scopes.
 list_engines(scope: str = 'available') -> list[str]
 ```
 
-Engine slugs for the requested `scope`, **sorted by priority**.
+Engine slugs for the requested `scope`, in the contract's fixed
+order (``contracts/models/engines.json`` ``order``).
 
 scope="available" (default)
     Loadable on this host right now, minus policy-hidden engines —
-    what UIs should offer and recommenders should pick from.
-    ``[0]`` is the best choice (== :func:`recommend_engine`).
+    what UIs should offer.
 scope="detected"
     Loadable on this host *including* hidden engines — for
     diagnostics ("what did the probe actually see?").
 scope="full"
     Every (kind, device/EP) combination the SDK supports, straight
-    from :data:`_PRIORITY_ORDER` — static, no host probing. Includes
+    from the contract's order — static, no host probing. Includes
     hidden entries; a slug's absence here means the SDK has no code
     path for it at all.
 scope="hidden"
-    The policy-hidden slugs (see :data:`_HIDDEN_ENGINES`) — what
+    The policy-hidden slugs (the contract's ``hidden``) — what
     separates "detected" from "available".
 
-### recommend_engine
+### EngineInfo
 
 ```python
-recommend_engine() -> Optional[str]
+class EngineInfo(slug: str, kind: str, device: str, available: bool, unavailable_reason: Optional[str], precisions: tuple[str, ...], explicit_only: bool = False, options: tuple[str, ...] = (), installed: bool = False, usable: Optional[bool] = None, runtime_version: Optional[str] = None, untested: bool = False, hidden: bool = False, engine_class: str = 'cpu') -> None
 ```
 
-Best available engine slug for this host, or None if none loadable.
+One inference engine and whether this host can run it — a fact,
+no recommendation (:func:`describe_engines`).
+
+### model_support
+
+```python
+model_support(family: str, variant: Optional[str], engine: str, input_size: Optional[tuple[int, int]] = None) -> depz_camera_sdk_inference.ModelSupport
+```
+
+Whether ``engine`` may run ``family`` / ``variant`` (at
+``input_size`` ``(H, W)``, else the variant's own size), from
+``contracts/models/compat.json`` and the size data. Not ok: a
+``never`` entry (C-Fast-FoundationStereo on the Rockchip NPU and the
+Intel NPU, Depth Anything on TensorRT, Metric3D on the Intel NPU), a
+TensorRT precision below the verified one (Metric3D on
+``tensorrt-fp16``), a size below the engine's ``min_input`` (the Intel
+NPU on small Lite Any Stereo inputs) or at one of its ``refused_from``
+sizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960
+px), or — on the Rockchip NPU — a size DEPZ did not build for this
+board, or whose file was measured on such a board outside the
+tolerance (``contracts/models/artifacts.json``). OpenVINO device suffixes
+(``NPU.0``) are ignored; the slug is taken in any case (``openvino-npu``
+is ``openvino-NPU``), and one that is not an engine of the SDK is not
+ok (``unknown_engine``). Says nothing about whether this host has the
+engine (:func:`~depz_camera_sdk_inference.describe_engines`). Pure — no download.
+
+``build_inference(..., engine=engine)`` raises
+``DepzError`` (``model_not_offered``) with :attr:`ModelSupport.reason` exactly
+when this is not ok. A ``family`` that is not a ``str`` is ``DepzError``
+``invalid_argument`` (details: ``family``, its repr).
+
+### ModelSupport
+
+```python
+class ModelSupport(family: str, variant: Optional[str], engine: str, input_size: Optional[tuple[int, int]], ok: bool, code: Optional[str], reason: Optional[str], precision: Optional[str], verified: bool = True, region_kind: str = 'any', region_sizes: tuple[tuple[int, int], ...] = (), region_limits: depz_camera_sdk_inference.RegionLimits = <factory>, min_input: Optional[tuple[int, int]] = None) -> None
+```
+
+Whether an engine may run a model at a size: the answer of
+:func:`model_support` (``contracts/models/engines.json``
+``model_support`` documents the shape and the codes).
+
+### RegionLimits
+
+```python
+class RegionLimits(min_width: int = 128, min_height: int = 64, good_width: int = 320, good_height: int = 96, input_multiple: int = 32, left_margin_max_px: int = 96, left_margin_share: int = 8) -> None
+```
+
+The limits of a region of the frame and of a model input, in pixels at
+the model's density (:attr:`ModelSupport.region_limits`; ``engines.json``
+``region_limits``: the same for every model and engine today).
+
+### RunningEngineInfo
+
+```python
+class RunningEngineInfo(slug: str, precision: Optional[str] = None, fp32_layers: Optional[int] = None, total_layers: Optional[int] = None, opt_level: Optional[int] = None, max_concurrent_runs: int = 1) -> None
+```
+
+The engine a built model runs on, as it really runs
+(:meth:`~depz_camera_sdk_inference.InferenceBase.engine_info`):
+what a TensorRT plan was built as, which the slug alone does not say.
+
+### default_model
+
+```python
+default_model(engine_slug: Optional[str]) -> Optional[tuple[str, str]]
+```
+
+The model ``(family, variant)`` to run on ``engine_slug`` when
+nobody chooses one, or None when the engine has no default of its own
+(the caller's applies: the catalog's recommended model,
+:attr:`ModelInfo.default_for <depz_camera_sdk_inference.ModelInfo.default_for>`,
+the viewer's preset order). On the Rockchip NPU it is the board's
+``default`` of ``contracts/models/prebuilt_sizes.json``: a whole frame
+at the PC size - Lite Any Stereo M on the strong NPUs (RK3588 / RK3576),
+S on the weak ones - never a strip or a region. On a CPU board of
+``devices.json`` ``boards`` (Raspberry Pi 4) it is the board's
+``default`` on the engines it names: a whole frame at the size the
+board runs at a usable frame rate.
+
+Pure data, a recommendation for a program to show or offer: the SDK
+never applies it. A pipeline, :func:`~depz_camera_sdk_inference.build_inference`
+and :class:`~depz_camera_sdk_depth.DepthStage` always take the model
+the program names (there is no default model); a program (the viewer)
+decides whether to use this one.
+
+### engine_cache_status
+
+```python
+engine_cache_status(family: str, variant: str) -> depz_camera_sdk_inference.EngineCacheStatus
+```
+
+What the engine caches hold for one model variant: its TensorRT
+plans, their size and the optimization level of the newest one (a
+settings panel shows it, and offers :func:`clear_engine_caches` for the
+variant after a GPU or power-mode change). Reads file names and the
+plans' descriptions only. An unknown family or variant raises
+``DepzError`` (``not_found``).
+
+### EngineCacheStatus
+
+```python
+class EngineCacheStatus(family: str, variant: str, tensorrt_plans: int, tensorrt_bytes: int, tensorrt_opt_level: Optional[int]) -> None
+```
+
+What the engine caches hold for one model variant
+(:func:`engine_cache_status`).
+
+### clear_engine_caches
+
+```python
+clear_engine_caches(kinds: 'tuple[str, ...] | list[str] | None' = None, *, family: Optional[str] = None, variant: Optional[str] = None) -> 'list[str]'
+```
+
+Delete the engines' on-disk caches under :func:`depz_camera_sdk.get_cache_dir`:
+``openvino`` (compiled blobs), ``onnx`` (optimized graphs), ``tensorrt`` (built plans),
+``mnn`` (a program's own ONNX files converted on the device; the catalog's MNN files are
+downloads, kept with the models), ``coreml`` (ONNX Runtime's CoreML compiled models),
+``migraphx`` (ONNX Runtime's MIGraphX compiled models).
+``kinds``: the engine kinds to clear (None: all). The next start of a model on such an
+engine compiles (TensorRT: builds) again - slower once. Downloaded models are kept.
+
+With ``family`` and ``variant``: only that model variant's TensorRT plans (and their
+descriptions), so the next start builds one for the GPU as it is now; ``kinds`` must
+then be None or ``("tensorrt",)`` (the other caches cannot be told apart per model).
+An unknown family or variant raises ``DepzError`` (``not_found``).
+
+Returns what was deleted: the folders, or for one variant its files. A file that
+cannot be deleted (read-only on Windows: its attribute is cleared and the delete
+retried) does not stop the rest. Call it with no engine running.
 
 ### InferenceEngine
 
@@ -4130,10 +3006,26 @@ architecture's canvas size. Multi-resolution models report
 the full-res input; downsampled inputs are produced by the
 architecture's preprocess from the same canvas.
 
+#### InferenceEngine.parallel_runs *(property)*
+
+How many submitted frames the engine computes at the same time
+(1; a Rockchip NPU with several cores runs one per core). A
+pipeline keeps one more than this in flight by default.
+
+#### InferenceEngine.engine_info
+
+```python
+engine_info(self) -> depz_camera_sdk_inference.RunningEngineInfo
+```
+
+What this engine runs as (:class:`RunningEngineInfo`). The
+default: the slug and the ``precision`` attribute an engine sets
+when it was asked for one.
+
 #### InferenceEngine.submit
 
 ```python
-submit(self, *blobs: numpy.ndarray) -> depz_camera_sdk.engines.base.InferenceFuture
+submit(self, *blobs: numpy.ndarray) -> depz_camera_sdk_inference.engines.InferenceFuture
 ```
 
 Submit one inference. The number/shape of blobs must match
@@ -4217,8 +3109,9 @@ Two-sided contract:
   :class:`InferenceFuture` interface (`done` / `wait` / `result`).
 - **Engine side** (subclass / engine implementer) calls exactly one
   of :meth:`set_result` / :meth:`set_error` when inference
-  completes. Both are idempotent in the sense that the second call
-  is a no-op (once the event is set the future is done).
+  completes. The first call wins; a later one is a no-op (an
+  engine that aborts finishes its futures itself, and a backend
+  callback may still come after that).
 
 #### EventFuture.done
 
@@ -4254,46 +3147,14 @@ set_error(self, exc: BaseException) -> None
 
 Mark the future failed. Engine-side.
 
-### ENGINE_CLASSES
-
-`tuple` constant.
-
-Built-in immutable sequence.
-
-If no argument is given, the constructor returns an empty tuple.
-If iterable is specified the tuple is initialized from iterable's items.
-
-If the argument is a tuple, the return value is the same object.
-
-### class_rank
-
-```python
-class_rank(klass: str) -> int
-```
-
-Sort key for engine classes — higher = more capable. Raises
-:class:`ValueError` on a class not in :data:`ENGINE_CLASSES` (bad
-model metadata should fail loudly, not sort arbitrarily).
-
-### classify_engine
-
-```python
-classify_engine(slug: str) -> str
-```
-
-Coarse hardware class (see :data:`ENGINE_CLASSES`) for an engine
-slug. OpenVINO multi-device suffixes (``GPU.0``) strip before
-lookup; unknown slugs default to ``"cpu"`` — the conservative floor
-for capability matching.
-
 ### make_engine
 
 ```python
-make_engine(slug: str, model_path: str, **kwargs) -> depz_camera_sdk.engines.base.InferenceEngine
+make_engine(slug: str, model_path: str, **kwargs) -> depz_camera_sdk_inference.engines.InferenceEngine
 ```
 
 Construct the engine identified by `slug` against `model_path`.
-`slug` is one of the strings returned by :func:`available_engines`,
+`slug` is one of the strings returned by :func:`list_engines`,
 e.g. ``"openvino-CPU"`` or ``"onnx-cuda"``. User input is accepted
 in any case — both kind and device/EP tail are normalized to the
 canonical form each backend expects (OpenVINO devices uppercase,
@@ -4305,11 +3166,14 @@ one output of a multi-head model) and ``cache_dir`` (override
 :func:`depz_camera_sdk.get_cache_dir` for the engine's on-disk
 cache: ``<cache_dir>/openvino/`` compiled blobs,
 ``<cache_dir>/onnx-opt/`` optimized graphs, ``<cache_dir>/tensorrt/``
-TensorRT plans; the RKNN engine keeps no cache). ``nireq`` and
-``do_models_cache`` are OpenVINO-only; ``num_threads`` is
-ONNX-only; ``builder_optimization_level`` is TensorRT-only; ``soc``
-is RKNN-only. An option the chosen kind does not have raises
-``TypeError`` naming it and listing the ones that apply.
+TensorRT plans; the RKNN engine keeps no cache). ``num_threads`` (the
+threads inside one run) is ONNX Runtime's, OpenVINO's and MNN's;
+``max_concurrent_runs`` (the runs in flight at once) ONNX Runtime's,
+OpenVINO's and RKNN's; ``do_models_cache`` is OpenVINO-only;
+``builder_optimization_level`` is TensorRT-only; ``soc`` is RKNN-only
+(``engines.json``: ``options`` and ``make_engine_options`` per kind).
+An option the chosen kind does not have is ``DepzError``
+``invalid_argument`` naming it and listing the ones that apply.
 
 ### parse_engine_slug
 
@@ -4317,11 +3181,16 @@ is RKNN-only. An option the chosen kind does not have raises
 parse_engine_slug(slug: str) -> tuple[str, str]
 ```
 
-Split an engine slug into (kind, device_or_ep). The kind is
-lowercased — user input is accepted in any case; the tail is
+Split an engine slug into (kind, device_or_ep). A slug is
+``<kind>-<device_or_ep>`` (both parts not empty) or a bare ``<kind>``
+(ASCII letters, digits and ``_``; its device_or_ep is ``""``: ``mnn``).
+The kind is lowercased — user input is accepted in any case; the tail is
 returned verbatim and normalized later by :func:`make_engine`
-per-kind. Raises :class:`ValueError` if the slug doesn't have
-the expected `kind-tail` shape.
+per-kind. Raises ``DepzError`` ``invalid_argument`` if the slug has
+neither shape, or is not ASCII (every engine slug is: one lowercasing
+everywhere, the native library's too). Whether the slug names an engine
+of the SDK is not this function's question: a well-formed unknown slug
+(``bogus``) is ``unknown_engine`` where an engine is looked up.
 
 >>> parse_engine_slug("openvino-CPU")
 ('openvino', 'CPU')
@@ -4329,40 +3198,12 @@ the expected `kind-tail` shape.
 ('onnx', 'cuda')
 >>> parse_engine_slug("OPENVINO-CPU")
 ('openvino', 'CPU')
->>> parse_engine_slug("bogus")
+>>> parse_engine_slug("MNN")
+('mnn', '')
+>>> parse_engine_slug("onnx-")
 Traceback (most recent call last):
     ...
-ValueError: engine slug must look like '<kind>-<device_or_ep>', got 'bogus'
-
-### priority_rank
-
-```python
-priority_rank(slug: str) -> int
-```
-
-Public alias of :func:`_priority_rank` — the canonical engine
-priority for a slug. Exposed so downstream consumers (notably
-``depz_camera_viewer.model_selector``) can rank engines without
-duplicating :data:`_PRIORITY_ORDER` (and the ARM swap). Returns are
-sort keys (lower = higher priority); only relative order matters.
-
-### engine_for_model
-
-```python
-engine_for_model(inference_slug: str, variant_slug: Optional[str], engine_slug: Optional[str], engines: Optional[Iterable[str]] = None) -> Optional[str]
-```
-
-The engine that should run this model when ``engine_slug`` was
-asked for.
-
-Requests for anything but an NVIDIA engine come back unchanged. For
-an NVIDIA engine the answer is ``tensorrt-<precision>`` when the
-model is verified for it and that engine is installed, else
-``onnx-cuda`` when that is installed, else the request itself (a
-Jetson has no ``onnx-cuda`` to fall back to).
-
-``engines`` — the loadable engine slugs, hidden ones included;
-defaults to ``list_engines("detected")``.
+depz_camera_sdk.DepzError: engine slug must look like '<kind>' or '<kind>-<device_or_ep>', got 'onnx-'
 
 ### tensorrt_precision
 
@@ -4374,12 +3215,3044 @@ The precision ``inference_slug`` is verified for on TensorRT
 (``"fp16"`` / ``"fp32"``), or None: not verified, stay on CUDA.
 Families missing from the table (a user's own model) are None.
 
+## Depth
+
+### __version__
+
+`str` constant.
+
+### DepthStage
+
+```python
+class DepthStage(inference: depz_camera_sdk_depth.DepthInferenceBase, *, region: Optional[depz_camera_sdk.InferenceRoi] = None, mono_eye: Optional[str] = None, disparity_offset_px: int = 0) -> None
+```
+
+A depth model as a pipeline stage: ``Pipeline(source,
+[DepthStage(build_inference(model, variant))])``. Name and kind
+``depth``; adds the streams ``disparity`` (a stereo model), ``depth`` and
+``cloud``.
+
+``region``: run the model on a part of the rectified frame
+(:class:`~depz_camera_sdk.InferenceRoi`; :meth:`set_region` while it
+runs). ``mono_eye``: the eye a monocular model sees on a stereo camera
+(``"left"`` / ``"right"``; ``None``: left, and a replay follows the eye
+the recording was made with). ``disparity_offset_px``: a stereo model's
+disparity offset (the right eye's window moved left, so nearer objects
+come into range — and everything farther than that disparity's distance
+goes out of it). The last two are the controls of the scope
+``"stage:depth"``; the model's own are the scope ``"inference"``, the
+filters' ``"filter:<slug>"``.
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `disparity_offset_px` |  | `0` | 0…1024 step 1 | px |
+| `mono_eye` |  | `left` | `left`, `right` | — |
+
+#### DepthStage.inference *(property)*
+
+The model this stage runs. Read its properties freely; change its
+controls through the pipeline's ``controls("inference")`` so the
+change is applied between frames.
+
+#### DepthStage.region *(property)*
+
+The region of the rectified frame the model runs on; ``None``:
+the whole frame.
+
+#### DepthStage.filters *(property)*
+
+The filter chain, in its order (scopes ``"filter:<slug>"``).
+
+#### DepthStage.streams *(property)*
+
+#### DepthStage.info
+
+```python
+info(self) -> dict
+```
+
+#### DepthStage.set_region
+
+```python
+set_region(self, region: Optional[depz_camera_sdk.InferenceRoi]) -> None
+```
+
+Run the model on a region of the rectified frame, or on the
+whole frame again (``None``).
+
+Moving a region is cheap (the rectification maps are rebuilt, the
+model is not). Its SIZE in pixels is bounded by the model's input
+size — a region that does not fit raises ``DepzError`` ``invalid_argument`` and leaves
+the current one in place; to change the size build the inference
+for it (``build_inference(..., input_size=...)``,
+:func:`~depz_camera_sdk_depth.roi_canvas_size`) and a new
+pipeline. Depth, disparity, the rectified images and the point
+cloud of every later packet cover the region only; the cloud stays
+in the camera's coordinates (:attr:`FramePacket.roi` tells which part
+of the frame a packet covers). A running pipeline applies it between
+frames.
+
+#### DepthStage.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+#### DepthStage.requested_canvas
+
+```python
+requested_canvas(self) -> Optional[depz_camera_sdk.CanvasRequest]
+```
+
+#### DepthStage.prepare
+
+```python
+prepare(self, geometry: depz_camera_sdk.StageGeometry) -> None
+```
+
+#### DepthStage.process
+
+```python
+process(self, frame: depz_camera_sdk.StageFrame) -> depz_camera_sdk_depth.stage._DepthPending
+```
+
+#### DepthStage.warmup
+
+```python
+warmup(self) -> None
+```
+
+#### DepthStage.abort
+
+```python
+abort(self) -> None
+```
+
+#### DepthStage.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+#### DepthStage.pipeline *(property)*
+
+The pipeline the stage belongs to (``None`` before it is given to
+one).
+
+#### DepthStage.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### DepthStage.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### DepthStage.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### DepthInferenceBase
+
+```python
+class DepthInferenceBase()
+```
+
+A depth model: stereo disparity or monocular depth, neural or
+classical — what :class:`~depz_camera_sdk_depth.DepthStage` runs.
+
+Lifecycle (driven by the depth stage), on top of
+:class:`~depz_camera_sdk_inference.InferenceBase`'s:
+  - per frame: the stage calls :meth:`submit` with the rectified
+    canvas pair, polls the returned :class:`InferenceFuture`, then
+    calls :meth:`postprocess` on the raw output.
+
+Controls:
+  - :meth:`controls` returns the static descriptor list — drives UI
+    introspection and the default :meth:`set` clamp logic (inherited
+    from the base SDK's ``ControlOwner``).
+  - :meth:`set(name, value)` mutates one control. Default impl
+    coerces + clamps via the descriptor and stores via setattr.
+    Subclasses override to add side effects (e.g. SGBM rebuilds
+    its matcher when controls change) — call ``super().set(...)``
+    first.
+
+#### DepthInferenceBase.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### DepthInferenceBase.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### DepthInferenceBase.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+Submit one inference. Sync backends wrap the result in a
+pre-completed :class:`EventFuture` so the worker's polling
+loop is uniform.
+
+#### DepthInferenceBase.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+Raw inference output → 2D disparity in canvas pixels
+(``valid_h × valid_w`` float32, sliced to the unpadded region
+of the canvas).
+
+#### DepthInferenceBase.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### DepthInferenceBase.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### DepthInferenceBase.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### DepthInferenceBase.input_size *(property)*
+
+``(H, W)`` of the model's input: a network's compiled input
+size; a classical matcher's, what it was constructed with.
+
+#### DepthInferenceBase.label *(property)*
+
+Human-readable label for UI / logs (e.g. ``"lightstereo on
+openvino-CPU"``).
+
+#### DepthInferenceBase.parallel_runs *(property)*
+
+How many submitted inputs the model computes at the same time:
+1, or its engine's (a Rockchip NPU with several cores runs one per
+core). A stage reports it in its ``info()`` and a pipeline keeps one
+more frame than this in flight by default.
+
+#### DepthInferenceBase.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+The engine the model runs on, as it really runs
+(:class:`~depz_camera_sdk_inference.RunningEngineInfo`: the precision a
+TensorRT plan computes in, its layers kept in FP32, its optimization
+level); None for a model without an engine (a classical matcher).
+
+#### DepthInferenceBase.warmup
+
+```python
+warmup(self) -> None
+```
+
+Pre-compile / pre-allocate. Default no-op (classical
+models usually have nothing to warm); networks compile their
+engine here.
+
+#### DepthInferenceBase.abort
+
+```python
+abort(self) -> None
+```
+
+Abort the in-flight inference NOW (stop/cancel path).
+Default no-op — classical models run synchronously; networks
+delegate to the engine (see
+:class:`~depz_camera_sdk_inference.engines.base.AbortedInference`).
+
+#### DepthInferenceBase.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+Release native resources. Default no-op; override only when
+a model holds GPU/NPU contexts. ``abandon=True`` (stop path)
+must not block on in-flight work.
+
+#### DepthInferenceBase.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### DepthInferenceBase.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### DepthInferenceBase.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### DepthInferenceBase.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### NeuralInferenceBase
+
+```python
+class NeuralInferenceBase(engine: depz_camera_sdk_inference.engines.InferenceEngine) -> None
+```
+
+Engine + the pre/post-processing every network shares. Subclassed
+by :class:`NeuralStereoInferenceBase` (two eyes in, disparity out)
+and :class:`NeuralMonoInferenceBase` (one eye in, depth out), which
+supply default :meth:`preprocess` / :meth:`postprocess`. A concrete
+network class (under ``models/``) normally only sets class
+attributes — :attr:`BLOB_MEAN` / :attr:`BLOB_SCALE`,
+:attr:`OUTPUT_CHANNEL`, :attr:`INPUT_SIZE`, :attr:`OUTPUT_NAME` —
+and overrides a method only where its network really differs.
+
+#### NeuralInferenceBase.make_blob_params *(classmethod)*
+
+```python
+make_blob_params(cls) -> cv2.dnn.Image2BlobParams
+```
+
+The network's input recipe as ``cv2.dnn.Image2BlobParams``:
+BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
+float32, no resize. A classmethod so tools can preprocess for a
+network without building an engine:
+``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
+
+#### NeuralInferenceBase.engine_slug *(property)*
+
+Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
+instance, which :func:`make_engine` stamps at construction.
+
+#### NeuralInferenceBase.model_path *(property)*
+
+Resolved absolute path of the .onnx file.
+
+#### NeuralInferenceBase.input_size *(property)*
+
+#### NeuralInferenceBase.label *(property)*
+
+#### NeuralInferenceBase.parallel_runs *(property)*
+
+#### NeuralInferenceBase.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+#### NeuralInferenceBase.warmup
+
+```python
+warmup(self) -> None
+```
+
+#### NeuralInferenceBase.abort
+
+```python
+abort(self) -> None
+```
+
+#### NeuralInferenceBase.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+#### NeuralInferenceBase.preprocess
+
+```python
+preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
+```
+
+BGR canvas pair (uint8 HxWx3) → engine input blobs.
+
+Returns NCHW float32 blobs in the order the model declares
+its inputs. The stereo / mono bases implement the usual
+``(left, right)`` / ``(left,)``; multi-stage networks (CREStereo
+combined: 4 blobs) override.
+
+#### NeuralInferenceBase.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+Raw engine output → 2D map in canvas pixels
+(``valid_h × valid_w`` float32, sliced to the unpadded region
+of the canvas). Stereo subclasses return disparity; mono
+subclasses return depth (or relative depth).
+
+#### NeuralInferenceBase.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### NeuralInferenceBase.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### NeuralInferenceBase.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### NeuralInferenceBase.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### NeuralInferenceBase.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### NeuralInferenceBase.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### NeuralInferenceBase.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### NeuralInferenceBase.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### NeuralInferenceBase.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### NeuralInferenceBase.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### NeuralStereoInferenceBase
+
+```python
+class NeuralStereoInferenceBase(engine: depz_camera_sdk_inference.engines.InferenceEngine) -> None
+```
+
+Stereo (disparity) inference backed by an ONNX/OpenVINO engine.
+
+Defaults: both eyes go through the class's blob recipe
+(:attr:`BLOB_MEAN` / :attr:`BLOB_SCALE`) into a two-input network;
+the output map, cropped to the valid canvas region, is the
+disparity in canvas pixels. Per-network classes
+(:class:`LightStereoInference`, :class:`CREStereoInitialInference`,
+…) set class attributes and override only what differs.
+
+Controls: ``consistency_check`` — the left-right check. The network
+runs a second time on the mirrored pair and every pixel the two
+passes disagree on (by more than ``consistency_tolerance`` pixels)
+is dropped. It costs a second inference per frame and removes most
+wrong pixels together with everything one eye cannot see: on
+Middlebury crops 77–95 % of the wrong pixels and 12–25 % of the
+correct ones.
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `consistency_check` |  | `False` | — | — |
+| `consistency_tolerance` |  | `1.0` | 0.25…8.0 step 0.25 | px |
+
+#### NeuralStereoInferenceBase.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### NeuralStereoInferenceBase.preprocess
+
+```python
+preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
+```
+
+#### NeuralStereoInferenceBase.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+#### NeuralStereoInferenceBase.make_blob_params *(classmethod)*
+
+```python
+make_blob_params(cls) -> cv2.dnn.Image2BlobParams
+```
+
+The network's input recipe as ``cv2.dnn.Image2BlobParams``:
+BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
+float32, no resize. A classmethod so tools can preprocess for a
+network without building an engine:
+``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
+
+#### NeuralStereoInferenceBase.engine_slug *(property)*
+
+Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
+instance, which :func:`make_engine` stamps at construction.
+
+#### NeuralStereoInferenceBase.model_path *(property)*
+
+Resolved absolute path of the .onnx file.
+
+#### NeuralStereoInferenceBase.input_size *(property)*
+
+#### NeuralStereoInferenceBase.label *(property)*
+
+#### NeuralStereoInferenceBase.parallel_runs *(property)*
+
+#### NeuralStereoInferenceBase.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+#### NeuralStereoInferenceBase.warmup
+
+```python
+warmup(self) -> None
+```
+
+#### NeuralStereoInferenceBase.abort
+
+```python
+abort(self) -> None
+```
+
+#### NeuralStereoInferenceBase.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+#### NeuralStereoInferenceBase.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### NeuralStereoInferenceBase.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### NeuralStereoInferenceBase.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### NeuralStereoInferenceBase.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### NeuralStereoInferenceBase.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### NeuralStereoInferenceBase.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### NeuralStereoInferenceBase.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### NeuralStereoInferenceBase.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### NeuralStereoInferenceBase.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### NeuralMonoInferenceBase
+
+```python
+class NeuralMonoInferenceBase(engine: depz_camera_sdk_inference.engines.InferenceEngine) -> None
+```
+
+Monocular-depth base.
+
+Defaults: the left eye goes through the class's blob recipe into a
+single-input network (the right canvas is ignored — ``None`` on the
+mono pipeline path); the output map, cropped to the valid canvas
+region and passed through the depth affine, is the depth.
+
+The two controls ``depth_scale`` and ``depth_offset`` apply
+``scale·raw + offset`` (defaults 1.0 / 0.0 — a no-op). Tune them
+once you know one reference distance.
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `depth_scale` |  | `1.0` | 0.001…1000.0 step 0.001 | — |
+| `depth_offset` |  | `0.0` | -100.0…100.0 step 0.01 | m |
+
+#### NeuralMonoInferenceBase.preprocess
+
+```python
+preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
+```
+
+#### NeuralMonoInferenceBase.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+#### NeuralMonoInferenceBase.make_blob_params *(classmethod)*
+
+```python
+make_blob_params(cls) -> cv2.dnn.Image2BlobParams
+```
+
+The network's input recipe as ``cv2.dnn.Image2BlobParams``:
+BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
+float32, no resize. A classmethod so tools can preprocess for a
+network without building an engine:
+``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
+
+#### NeuralMonoInferenceBase.engine_slug *(property)*
+
+Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
+instance, which :func:`make_engine` stamps at construction.
+
+#### NeuralMonoInferenceBase.model_path *(property)*
+
+Resolved absolute path of the .onnx file.
+
+#### NeuralMonoInferenceBase.input_size *(property)*
+
+#### NeuralMonoInferenceBase.label *(property)*
+
+#### NeuralMonoInferenceBase.parallel_runs *(property)*
+
+#### NeuralMonoInferenceBase.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+#### NeuralMonoInferenceBase.warmup
+
+```python
+warmup(self) -> None
+```
+
+#### NeuralMonoInferenceBase.abort
+
+```python
+abort(self) -> None
+```
+
+#### NeuralMonoInferenceBase.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+#### NeuralMonoInferenceBase.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### NeuralMonoInferenceBase.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### NeuralMonoInferenceBase.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### NeuralMonoInferenceBase.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### NeuralMonoInferenceBase.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### NeuralMonoInferenceBase.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### NeuralMonoInferenceBase.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### NeuralMonoInferenceBase.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### NeuralMonoInferenceBase.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### NeuralMonoInferenceBase.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### ClassicStereoInferenceBase
+
+```python
+class ClassicStereoInferenceBase(canvas_size: tuple[int, int]) -> None
+```
+
+Common scaffolding for OpenCV block matchers
+(:class:`SgbmInference`, :class:`StereoBMInference`).
+
+Subclasses implement :meth:`_rebuild_matcher` (build / re-build
+the cv2 matcher from the current attribute values) and
+:meth:`controls` (the runtime control descriptor list). Everything
+else — fixed canvas size, grayscale conversion, sync future,
+int16-to-pixel cast, postprocess crop, set() rebuild trigger —
+is shared here.
+
+#### ClassicStereoInferenceBase.input_size *(property)*
+
+#### ClassicStereoInferenceBase.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### ClassicStereoInferenceBase.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+#### ClassicStereoInferenceBase.control_set
+
+```python
+control_set(self, name, value)
+```
+
+#### ClassicStereoInferenceBase.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### ClassicStereoInferenceBase.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### ClassicStereoInferenceBase.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### ClassicStereoInferenceBase.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### ClassicStereoInferenceBase.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### ClassicStereoInferenceBase.label *(property)*
+
+Human-readable label for UI / logs (e.g. ``"lightstereo on
+openvino-CPU"``).
+
+#### ClassicStereoInferenceBase.parallel_runs *(property)*
+
+How many submitted inputs the model computes at the same time:
+1, or its engine's (a Rockchip NPU with several cores runs one per
+core). A stage reports it in its ``info()`` and a pipeline keeps one
+more frame than this in flight by default.
+
+#### ClassicStereoInferenceBase.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+The engine the model runs on, as it really runs
+(:class:`~depz_camera_sdk_inference.RunningEngineInfo`: the precision a
+TensorRT plan computes in, its layers kept in FP32, its optimization
+level); None for a model without an engine (a classical matcher).
+
+#### ClassicStereoInferenceBase.warmup
+
+```python
+warmup(self) -> None
+```
+
+Pre-compile / pre-allocate. Default no-op (classical
+models usually have nothing to warm); networks compile their
+engine here.
+
+#### ClassicStereoInferenceBase.abort
+
+```python
+abort(self) -> None
+```
+
+Abort the in-flight inference NOW (stop/cancel path).
+Default no-op — classical models run synchronously; networks
+delegate to the engine (see
+:class:`~depz_camera_sdk_inference.engines.base.AbortedInference`).
+
+#### ClassicStereoInferenceBase.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+Release native resources. Default no-op; override only when
+a model holds GPU/NPU contexts. ``abandon=True`` (stop path)
+must not block on in-flight work.
+
+#### ClassicStereoInferenceBase.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### ClassicStereoInferenceBase.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### ClassicStereoInferenceBase.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### StereoPairOutput
+
+```python
+class StereoPairOutput(left: numpy.ndarray, mirrored: numpy.ndarray, tolerance_px: float = 1.0) -> None
+```
+
+What a stereo network returns for one frame when the left-right
+check is on: the ordinary output and the output for the mirrored
+pair (right eye mirrored as "left", left eye mirrored as "right"),
+which is the right eye's disparity map, mirrored. The pipeline
+compares the two and drops the pixels they disagree on.
+
+### IMAGENET_BLOB_MEAN
+
+`tuple` constant.
+
+### IMAGENET_BLOB_SCALE
+
+`tuple` constant.
+
+### LiteAnyStereoInference
+
+```python
+class LiteAnyStereoInference(engine: depz_camera_sdk_inference.engines.InferenceEngine) -> None
+```
+
+LiteAnyStereo V2 S — fast disparity stereo. Takes RGB 0..255 (the
+network normalises internally). Its variants - one per camera feed
+width, the height padded to /32 - and their measured facts are
+``contracts/models.json``.
+
+The M size is :class:`LiteAnyStereoMInference` — a separate family,
+because the viewer keys the active preset card, its resolution list
+and the chosen resolution by family.
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `consistency_check` |  | `False` | — | — |
+| `consistency_tolerance` |  | `1.0` | 0.25…8.0 step 0.25 | px |
+
+#### LiteAnyStereoInference.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### LiteAnyStereoInference.preprocess
+
+```python
+preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
+```
+
+#### LiteAnyStereoInference.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+#### LiteAnyStereoInference.make_blob_params *(classmethod)*
+
+```python
+make_blob_params(cls) -> cv2.dnn.Image2BlobParams
+```
+
+The network's input recipe as ``cv2.dnn.Image2BlobParams``:
+BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
+float32, no resize. A classmethod so tools can preprocess for a
+network without building an engine:
+``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
+
+#### LiteAnyStereoInference.engine_slug *(property)*
+
+Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
+instance, which :func:`make_engine` stamps at construction.
+
+#### LiteAnyStereoInference.model_path *(property)*
+
+Resolved absolute path of the .onnx file.
+
+#### LiteAnyStereoInference.input_size *(property)*
+
+#### LiteAnyStereoInference.label *(property)*
+
+#### LiteAnyStereoInference.parallel_runs *(property)*
+
+#### LiteAnyStereoInference.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+#### LiteAnyStereoInference.warmup
+
+```python
+warmup(self) -> None
+```
+
+#### LiteAnyStereoInference.abort
+
+```python
+abort(self) -> None
+```
+
+#### LiteAnyStereoInference.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+#### LiteAnyStereoInference.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### LiteAnyStereoInference.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### LiteAnyStereoInference.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### LiteAnyStereoInference.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### LiteAnyStereoInference.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### LiteAnyStereoInference.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### LiteAnyStereoInference.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### LiteAnyStereoInference.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### LiteAnyStereoInference.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### LiteAnyStereoMInference
+
+```python
+class LiteAnyStereoMInference(engine: depz_camera_sdk_inference.engines.InferenceEngine) -> None
+```
+
+LiteAnyStereo V2 M — the same network with a deeper cost
+aggregation: about a third slower than S and clearly more accurate
+(Middlebury zero-shot Bad2.0 5.47 vs 8.87 in the paper). Same input
+and output contract as S.
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `consistency_check` |  | `False` | — | — |
+| `consistency_tolerance` |  | `1.0` | 0.25…8.0 step 0.25 | px |
+
+#### LiteAnyStereoMInference.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### LiteAnyStereoMInference.preprocess
+
+```python
+preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
+```
+
+#### LiteAnyStereoMInference.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+#### LiteAnyStereoMInference.make_blob_params *(classmethod)*
+
+```python
+make_blob_params(cls) -> cv2.dnn.Image2BlobParams
+```
+
+The network's input recipe as ``cv2.dnn.Image2BlobParams``:
+BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
+float32, no resize. A classmethod so tools can preprocess for a
+network without building an engine:
+``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
+
+#### LiteAnyStereoMInference.engine_slug *(property)*
+
+Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
+instance, which :func:`make_engine` stamps at construction.
+
+#### LiteAnyStereoMInference.model_path *(property)*
+
+Resolved absolute path of the .onnx file.
+
+#### LiteAnyStereoMInference.input_size *(property)*
+
+#### LiteAnyStereoMInference.label *(property)*
+
+#### LiteAnyStereoMInference.parallel_runs *(property)*
+
+#### LiteAnyStereoMInference.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+#### LiteAnyStereoMInference.warmup
+
+```python
+warmup(self) -> None
+```
+
+#### LiteAnyStereoMInference.abort
+
+```python
+abort(self) -> None
+```
+
+#### LiteAnyStereoMInference.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+#### LiteAnyStereoMInference.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### LiteAnyStereoMInference.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### LiteAnyStereoMInference.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### LiteAnyStereoMInference.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### LiteAnyStereoMInference.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### LiteAnyStereoMInference.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### LiteAnyStereoMInference.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### LiteAnyStereoMInference.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### LiteAnyStereoMInference.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### LightStereoInference
+
+```python
+class LightStereoInference(engine: depz_camera_sdk_inference.engines.InferenceEngine) -> None
+```
+
+LightStereo — fast disparity stereo. ImageNet-normalised input;
+the ONNX exports pin (H, W) in the graph.
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `consistency_check` |  | `False` | — | — |
+| `consistency_tolerance` |  | `1.0` | 0.25…8.0 step 0.25 | px |
+
+#### LightStereoInference.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### LightStereoInference.preprocess
+
+```python
+preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
+```
+
+#### LightStereoInference.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+#### LightStereoInference.make_blob_params *(classmethod)*
+
+```python
+make_blob_params(cls) -> cv2.dnn.Image2BlobParams
+```
+
+The network's input recipe as ``cv2.dnn.Image2BlobParams``:
+BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
+float32, no resize. A classmethod so tools can preprocess for a
+network without building an engine:
+``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
+
+#### LightStereoInference.engine_slug *(property)*
+
+Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
+instance, which :func:`make_engine` stamps at construction.
+
+#### LightStereoInference.model_path *(property)*
+
+Resolved absolute path of the .onnx file.
+
+#### LightStereoInference.input_size *(property)*
+
+#### LightStereoInference.label *(property)*
+
+#### LightStereoInference.parallel_runs *(property)*
+
+#### LightStereoInference.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+#### LightStereoInference.warmup
+
+```python
+warmup(self) -> None
+```
+
+#### LightStereoInference.abort
+
+```python
+abort(self) -> None
+```
+
+#### LightStereoInference.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+#### LightStereoInference.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### LightStereoInference.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### LightStereoInference.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### LightStereoInference.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### LightStereoInference.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### LightStereoInference.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### LightStereoInference.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### LightStereoInference.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### LightStereoInference.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### CREStereoInitialInference
+
+```python
+class CREStereoInitialInference(engine: depz_camera_sdk_inference.engines.InferenceEngine) -> None
+```
+
+High-accuracy stereo (CREStereo iter2 init export).
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `consistency_check` |  | `False` | — | — |
+| `consistency_tolerance` |  | `1.0` | 0.25…8.0 step 0.25 | px |
+
+#### CREStereoInitialInference.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### CREStereoInitialInference.preprocess
+
+```python
+preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
+```
+
+#### CREStereoInitialInference.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+#### CREStereoInitialInference.make_blob_params *(classmethod)*
+
+```python
+make_blob_params(cls) -> cv2.dnn.Image2BlobParams
+```
+
+The network's input recipe as ``cv2.dnn.Image2BlobParams``:
+BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
+float32, no resize. A classmethod so tools can preprocess for a
+network without building an engine:
+``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
+
+#### CREStereoInitialInference.engine_slug *(property)*
+
+Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
+instance, which :func:`make_engine` stamps at construction.
+
+#### CREStereoInitialInference.model_path *(property)*
+
+Resolved absolute path of the .onnx file.
+
+#### CREStereoInitialInference.input_size *(property)*
+
+#### CREStereoInitialInference.label *(property)*
+
+#### CREStereoInitialInference.parallel_runs *(property)*
+
+#### CREStereoInitialInference.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+#### CREStereoInitialInference.warmup
+
+```python
+warmup(self) -> None
+```
+
+#### CREStereoInitialInference.abort
+
+```python
+abort(self) -> None
+```
+
+#### CREStereoInitialInference.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+#### CREStereoInitialInference.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### CREStereoInitialInference.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### CREStereoInitialInference.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### CREStereoInitialInference.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### CREStereoInitialInference.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### CREStereoInitialInference.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### CREStereoInitialInference.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### CREStereoInitialInference.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### CREStereoInitialInference.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### CREStereoCombinedInference
+
+```python
+class CREStereoCombinedInference(engine: depz_camera_sdk_inference.engines.InferenceEngine) -> None
+```
+
+CREStereo combined-stage stereo (init + next, single graph).
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `consistency_check` |  | `False` | — | — |
+| `consistency_tolerance` |  | `1.0` | 0.25…8.0 step 0.25 | px |
+
+#### CREStereoCombinedInference.preprocess
+
+```python
+preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray) -> tuple[numpy.ndarray, ...]
+```
+
+Four blobs: the pair at half resolution for the init stage,
+then at full resolution for the refinement stage.
+
+#### CREStereoCombinedInference.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### CREStereoCombinedInference.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+#### CREStereoCombinedInference.make_blob_params *(classmethod)*
+
+```python
+make_blob_params(cls) -> cv2.dnn.Image2BlobParams
+```
+
+The network's input recipe as ``cv2.dnn.Image2BlobParams``:
+BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
+float32, no resize. A classmethod so tools can preprocess for a
+network without building an engine:
+``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
+
+#### CREStereoCombinedInference.engine_slug *(property)*
+
+Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
+instance, which :func:`make_engine` stamps at construction.
+
+#### CREStereoCombinedInference.model_path *(property)*
+
+Resolved absolute path of the .onnx file.
+
+#### CREStereoCombinedInference.input_size *(property)*
+
+#### CREStereoCombinedInference.label *(property)*
+
+#### CREStereoCombinedInference.parallel_runs *(property)*
+
+#### CREStereoCombinedInference.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+#### CREStereoCombinedInference.warmup
+
+```python
+warmup(self) -> None
+```
+
+#### CREStereoCombinedInference.abort
+
+```python
+abort(self) -> None
+```
+
+#### CREStereoCombinedInference.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+#### CREStereoCombinedInference.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### CREStereoCombinedInference.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### CREStereoCombinedInference.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### CREStereoCombinedInference.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### CREStereoCombinedInference.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### CREStereoCombinedInference.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### CREStereoCombinedInference.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### CREStereoCombinedInference.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### CREStereoCombinedInference.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### CFastFoundationStereoInference
+
+```python
+class CFastFoundationStereoInference(engine: depz_camera_sdk_inference.engines.InferenceEngine) -> None
+```
+
+C-Fast-FoundationStereo — real-time zero-shot stereo disparity.
+ImageNet-normalised input (the export strips in-graph
+normalisation). The ONNX exports pin (H, W) in the graph and emit a
+single ``disparity`` output.
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `consistency_check` |  | `False` | — | — |
+| `consistency_tolerance` |  | `1.0` | 0.25…8.0 step 0.25 | px |
+
+#### CFastFoundationStereoInference.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### CFastFoundationStereoInference.preprocess
+
+```python
+preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
+```
+
+#### CFastFoundationStereoInference.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+#### CFastFoundationStereoInference.make_blob_params *(classmethod)*
+
+```python
+make_blob_params(cls) -> cv2.dnn.Image2BlobParams
+```
+
+The network's input recipe as ``cv2.dnn.Image2BlobParams``:
+BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
+float32, no resize. A classmethod so tools can preprocess for a
+network without building an engine:
+``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
+
+#### CFastFoundationStereoInference.engine_slug *(property)*
+
+Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
+instance, which :func:`make_engine` stamps at construction.
+
+#### CFastFoundationStereoInference.model_path *(property)*
+
+Resolved absolute path of the .onnx file.
+
+#### CFastFoundationStereoInference.input_size *(property)*
+
+#### CFastFoundationStereoInference.label *(property)*
+
+#### CFastFoundationStereoInference.parallel_runs *(property)*
+
+#### CFastFoundationStereoInference.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+#### CFastFoundationStereoInference.warmup
+
+```python
+warmup(self) -> None
+```
+
+#### CFastFoundationStereoInference.abort
+
+```python
+abort(self) -> None
+```
+
+#### CFastFoundationStereoInference.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+#### CFastFoundationStereoInference.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### CFastFoundationStereoInference.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### CFastFoundationStereoInference.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### CFastFoundationStereoInference.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### CFastFoundationStereoInference.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### CFastFoundationStereoInference.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### CFastFoundationStereoInference.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### CFastFoundationStereoInference.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### CFastFoundationStereoInference.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### DepthAnythingV2SmallInference
+
+```python
+class DepthAnythingV2SmallInference(engine: depz_camera_sdk_inference.engines.InferenceEngine) -> None
+```
+
+Monocular relative depth via a DPT-S backbone. ImageNet-normalised
+input; the network's relative inverse depth becomes depth through
+``1 / (depth_scale · raw + depth_offset)``, 0 beyond ``max_range``.
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `depth_scale` |  | `1.0` | 0.001…1000.0 step 0.001 | 1/m |
+| `depth_offset` |  | `0.0` | -100.0…100.0 step 0.001 | 1/m |
+| `max_range` |  | `20.0` | 0.1…1000.0 step 0.1 | m |
+
+#### DepthAnythingV2SmallInference.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+#### DepthAnythingV2SmallInference.preprocess
+
+```python
+preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
+```
+
+#### DepthAnythingV2SmallInference.make_blob_params *(classmethod)*
+
+```python
+make_blob_params(cls) -> cv2.dnn.Image2BlobParams
+```
+
+The network's input recipe as ``cv2.dnn.Image2BlobParams``:
+BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
+float32, no resize. A classmethod so tools can preprocess for a
+network without building an engine:
+``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
+
+#### DepthAnythingV2SmallInference.engine_slug *(property)*
+
+Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
+instance, which :func:`make_engine` stamps at construction.
+
+#### DepthAnythingV2SmallInference.model_path *(property)*
+
+Resolved absolute path of the .onnx file.
+
+#### DepthAnythingV2SmallInference.input_size *(property)*
+
+#### DepthAnythingV2SmallInference.label *(property)*
+
+#### DepthAnythingV2SmallInference.parallel_runs *(property)*
+
+#### DepthAnythingV2SmallInference.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+#### DepthAnythingV2SmallInference.warmup
+
+```python
+warmup(self) -> None
+```
+
+#### DepthAnythingV2SmallInference.abort
+
+```python
+abort(self) -> None
+```
+
+#### DepthAnythingV2SmallInference.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+#### DepthAnythingV2SmallInference.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### DepthAnythingV2SmallInference.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### DepthAnythingV2SmallInference.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### DepthAnythingV2SmallInference.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### DepthAnythingV2SmallInference.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### DepthAnythingV2SmallInference.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### DepthAnythingV2SmallInference.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### DepthAnythingV2SmallInference.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### DepthAnythingV2SmallInference.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### DepthAnythingV2SmallInference.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### Metric3DV2VitSmallInference
+
+```python
+class Metric3DV2VitSmallInference(engine: depz_camera_sdk_inference.engines.InferenceEngine) -> None
+```
+
+Monocular metric depth with focal-length awareness (Metric3D V2,
+ViT-S/14 backbone).
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `depth_scale` |  | `1.0` | 0.001…1000.0 step 0.001 | — |
+| `depth_offset` |  | `0.0` | -100.0…100.0 step 0.01 | m |
+
+#### Metric3DV2VitSmallInference.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+#### Metric3DV2VitSmallInference.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+#### Metric3DV2VitSmallInference.preprocess
+
+```python
+preprocess(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> tuple[numpy.ndarray, ...]
+```
+
+#### Metric3DV2VitSmallInference.make_blob_params *(classmethod)*
+
+```python
+make_blob_params(cls) -> cv2.dnn.Image2BlobParams
+```
+
+The network's input recipe as ``cv2.dnn.Image2BlobParams``:
+BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
+float32, no resize. A classmethod so tools can preprocess for a
+network without building an engine:
+``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``.
+
+#### Metric3DV2VitSmallInference.engine_slug *(property)*
+
+Engine slug (e.g. ``"openvino-CPU"``). Read from the engine
+instance, which :func:`make_engine` stamps at construction.
+
+#### Metric3DV2VitSmallInference.model_path *(property)*
+
+Resolved absolute path of the .onnx file.
+
+#### Metric3DV2VitSmallInference.input_size *(property)*
+
+#### Metric3DV2VitSmallInference.label *(property)*
+
+#### Metric3DV2VitSmallInference.parallel_runs *(property)*
+
+#### Metric3DV2VitSmallInference.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+#### Metric3DV2VitSmallInference.warmup
+
+```python
+warmup(self) -> None
+```
+
+#### Metric3DV2VitSmallInference.abort
+
+```python
+abort(self) -> None
+```
+
+#### Metric3DV2VitSmallInference.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+#### Metric3DV2VitSmallInference.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray | None) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### Metric3DV2VitSmallInference.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### Metric3DV2VitSmallInference.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### Metric3DV2VitSmallInference.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### Metric3DV2VitSmallInference.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### Metric3DV2VitSmallInference.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### Metric3DV2VitSmallInference.control_set
+
+```python
+control_set(self, name: str, value: Any) -> Any
+```
+
+Apply one control update: look up descriptor, coerce + clamp by
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
+onto ``_control_<name>``. Returns the value actually stored.
+
+Subclasses override to add side effects (e.g. SGBM rebuilds
+its matcher when controls change) — call ``super().control_set(...)``
+for the coerce/store, then act on the new value.
+
+#### Metric3DV2VitSmallInference.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### Metric3DV2VitSmallInference.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### SgbmInference
+
+```python
+class SgbmInference(canvas_size: tuple[int, int]) -> None
+```
+
+Classical Semi-Global Block Matching (cv2.StereoSGBM).
+
+Construction takes only the canvas size; every matcher parameter
+is a runtime control seeded from its descriptor default::
+
+    inf = SgbmInference(canvas_size=(360, 640))
+    # Tune controls at runtime via the pipeline:
+    pipe.set_inference_control("num_disparities", 128)
+    pipe.set_inference_control("block_size", 7)
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `min_disparity` |  | `0` | -128…128 step 1 | px |
+| `num_disparities` |  | `128` | 16…512 step 16 | px |
+| `block_size` |  | `5` | 3…21 step 2 | px |
+| `P1` |  | `0` | 0…4096 step 1 | — |
+| `P2` |  | `0` | 0…16384 step 1 | — |
+| `disp12_max_diff` |  | `1` | -1…32 step 1 | — |
+| `uniqueness_ratio` |  | `10` | 0…50 step 1 | % |
+| `speckle_window_size` |  | `100` | 0…400 step 1 | — |
+| `speckle_range` |  | `2` | 0…32 step 1 | — |
+| `pre_filter_cap` |  | `63` | 0…63 step 1 | — |
+| `mode` |  | `2` | `0`, `1`, `2`, `3` | — |
+
+#### SgbmInference.label *(property)*
+
+#### SgbmInference.input_size *(property)*
+
+#### SgbmInference.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### SgbmInference.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+#### SgbmInference.control_set
+
+```python
+control_set(self, name, value)
+```
+
+#### SgbmInference.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### SgbmInference.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### SgbmInference.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### SgbmInference.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### SgbmInference.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### SgbmInference.parallel_runs *(property)*
+
+How many submitted inputs the model computes at the same time:
+1, or its engine's (a Rockchip NPU with several cores runs one per
+core). A stage reports it in its ``info()`` and a pipeline keeps one
+more frame than this in flight by default.
+
+#### SgbmInference.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+The engine the model runs on, as it really runs
+(:class:`~depz_camera_sdk_inference.RunningEngineInfo`: the precision a
+TensorRT plan computes in, its layers kept in FP32, its optimization
+level); None for a model without an engine (a classical matcher).
+
+#### SgbmInference.warmup
+
+```python
+warmup(self) -> None
+```
+
+Pre-compile / pre-allocate. Default no-op (classical
+models usually have nothing to warm); networks compile their
+engine here.
+
+#### SgbmInference.abort
+
+```python
+abort(self) -> None
+```
+
+Abort the in-flight inference NOW (stop/cancel path).
+Default no-op — classical models run synchronously; networks
+delegate to the engine (see
+:class:`~depz_camera_sdk_inference.engines.base.AbortedInference`).
+
+#### SgbmInference.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+Release native resources. Default no-op; override only when
+a model holds GPU/NPU contexts. ``abandon=True`` (stop path)
+must not block on in-flight work.
+
+#### SgbmInference.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### SgbmInference.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### SgbmInference.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### StereoBMInference
+
+```python
+class StereoBMInference(canvas_size: tuple[int, int]) -> None
+```
+
+Classical block matching (cv2.StereoBM).
+
+Construction takes only the canvas size; every matcher parameter
+is a runtime control seeded from its descriptor default::
+
+    inf = StereoBMInference(canvas_size=(360, 640))
+    pipe.set_inference_control("num_disparities", 96)
+    pipe.set_inference_control("block_size", 9)
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `min_disparity` |  | `0` | -128…128 step 1 | px |
+| `num_disparities` |  | `96` | 16…512 step 16 | px |
+| `block_size` |  | `9` | 5…51 step 2 | px |
+| `pre_filter_type` |  | `1` | `0`, `1` | — |
+| `pre_filter_size` |  | `9` | 5…51 step 2 | px |
+| `pre_filter_cap` |  | `31` | 1…63 step 1 | — |
+| `texture_threshold` |  | `10` | 0…2000 step 1 | — |
+| `uniqueness_ratio` |  | `15` | 0…50 step 1 | % |
+| `speckle_window_size` |  | `100` | 0…400 step 1 | — |
+| `speckle_range` |  | `2` | 0…32 step 1 | — |
+| `disp12_max_diff` |  | `-1` | -1…32 step 1 | — |
+
+#### StereoBMInference.label *(property)*
+
+#### StereoBMInference.input_size *(property)*
+
+#### StereoBMInference.submit
+
+```python
+submit(self, canvas_l: numpy.ndarray, canvas_r: numpy.ndarray) -> depz_camera_sdk_inference.engines.InferenceFuture
+```
+
+#### StereoBMInference.postprocess
+
+```python
+postprocess(self, raw_output: numpy.ndarray, canvas_layout: depz_camera_sdk.CanvasLayout) -> numpy.ndarray
+```
+
+#### StereoBMInference.control_set
+
+```python
+control_set(self, name, value)
+```
+
+#### StereoBMInference.max_disparity_px *(property)*
+
+The model's disparity ceiling in input pixels (the catalog's
+``max_disparity_px``; :attr:`MAX_DISPARITY_PX` for a model outside
+it); objects nearer than the matching distance come out wrong.
+
+#### StereoBMInference.disparity_offset_verified *(property)*
+
+Whether a disparity offset was measured to work with this model
+(the catalog's ``disparity_offset_verified``;
+:attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
+
+#### StereoBMInference.set_intrinsics
+
+```python
+set_intrinsics(self, fx: float, fy: float, cx: float, cy: float) -> None
+```
+
+Push canvas-space intrinsics to the inference. Default
+no-op — most backends don't need them (classical matchers,
+relative-depth nets, stereo nets that already consume a
+rectified pair).
+
+Called by the stage whenever the canvas remap is rebuilt
+(start, calibration update, fit-mode change). Focus-aware
+monocular metric-depth networks (Metric3D) override to remember
+them and scale their output to metric depth.
+
+#### StereoBMInference.variants *(classmethod)*
+
+```python
+variants(cls) -> tuple
+```
+
+Catalog of every supported variant (:class:`InferenceVariant`),
+each bound to this inference's :data:`SLUG` (the cache layout, the
+download flow and :func:`build_inference` need that back-pointer).
+Pure — no I/O, cheap to recompute.
+
+Do not override: declare the variants in :meth:`_variants`.
+
+#### StereoBMInference.get_variant *(classmethod)*
+
+```python
+get_variant(cls, slug: str)
+```
+
+Look up a single variant by slug. Convenience over
+``next(v for v in cls.variants() if v.slug == slug)``. An
+unknown slug raises ``DepzError`` with the code ``not_found``
+(the known variant slugs in its details).
+
+#### StereoBMInference.parallel_runs *(property)*
+
+How many submitted inputs the model computes at the same time:
+1, or its engine's (a Rockchip NPU with several cores runs one per
+core). A stage reports it in its ``info()`` and a pipeline keeps one
+more frame than this in flight by default.
+
+#### StereoBMInference.engine_info
+
+```python
+engine_info(self) -> Optional[depz_camera_sdk_inference.RunningEngineInfo]
+```
+
+The engine the model runs on, as it really runs
+(:class:`~depz_camera_sdk_inference.RunningEngineInfo`: the precision a
+TensorRT plan computes in, its layers kept in FP32, its optimization
+level); None for a model without an engine (a classical matcher).
+
+#### StereoBMInference.warmup
+
+```python
+warmup(self) -> None
+```
+
+Pre-compile / pre-allocate. Default no-op (classical
+models usually have nothing to warm); networks compile their
+engine here.
+
+#### StereoBMInference.abort
+
+```python
+abort(self) -> None
+```
+
+Abort the in-flight inference NOW (stop/cancel path).
+Default no-op — classical models run synchronously; networks
+delegate to the engine (see
+:class:`~depz_camera_sdk_inference.engines.base.AbortedInference`).
+
+#### StereoBMInference.shutdown
+
+```python
+shutdown(self, abandon: bool = False) -> None
+```
+
+Release native resources. Default no-op; override only when
+a model holds GPU/NPU contexts. ``abandon=True`` (stop path)
+must not block on in-flight work.
+
+#### StereoBMInference.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### StereoBMInference.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### StereoBMInference.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### plan_region
+
+```python
+plan_region(roi, *, inference: str, variant: str, eye_size: 'tuple[int, int]', engine: Optional[str] = None, full_size: 'Optional[tuple[int, int]]' = None, calibration=None) -> depz_camera_sdk_depth.RegionPlan
+```
+
+What a pipeline is built with to run the model on a region (a :class:`RegionPlan`):
+the region, the model input that holds it, and what the plan made of the rectangle.
+
+``roi``: ``{x, y, w, h}`` (or a 4-tuple, or an :class:`InferenceRoi`), fractions of the
+rectified frame; ``None`` for the whole frame. ``inference`` / ``variant``: the model
+(``models.json`` slug and variant); ``engine``: its engine slug (``None``: the engine
+:func:`~depz_camera_sdk_inference.build_inference` would take for the variant on this host);
+``eye_size``: ``(width, height)`` of one camera eye - only its aspect ratio matters.
+``full_size``: the model input ``(H, W)`` the whole frame runs at (the density of the
+region); ``None``: the whole frame's own (the variant's size, turned for portrait eyes).
+``calibration``: the camera's; ``None``: not checked (pass it whenever there is one).
+
+``roi=None``: the whole frame - ``region`` ``None``, ``model_input`` the variant's own size
+(``None``) or the portrait one for a portrait eye (one call gives the model input for the
+whole frame and a region alike). A rectangle: ``region`` and the ``model_input`` that holds
+it - ``DepthStage(model, region=plan.region)`` with a model built at ``plan.model_input``
+(``build_inference(..., input_size=plan.model_input)``) runs the region - unless the plan
+refuses it (``region`` ``None``, the whole frame):
+
+* :attr:`RegionStatus.REFUSED_WIDE_ANGLE`: the calibration shows no region
+  (:func:`calibration_supports_region`: a wide-angle lens model); ``model_input`` the whole
+  frame's;
+* :attr:`RegionStatus.NO_SMALLER_SIZE`: the model runs only at listed sizes, none smaller
+  than the whole frame's; ``model_input`` ``None``;
+* :attr:`RegionStatus.NO_INPUT_SIZE`: the model declares no input size; ``model_input``
+  ``None``.
+
+### input_size_for_eye
+
+```python
+input_size_for_eye(model: str, variant: str, eye_size: 'tuple[int, int]', engine: Optional[str] = None) -> 'Optional[tuple[int, int]]'
+```
+
+The model input ``(H, W)`` to build ``variant`` with for the whole frame of a camera whose
+eye is ``eye_size`` ``(width, height)`` - pass it as ``input_size`` to
+:func:`~depz_camera_sdk_inference.build_inference`; ``None`` = the variant's own size.
+
+The catalog's sizes are landscape (wider than high), like the eyes of most cameras: for a
+landscape (or square) eye the answer is ``None``. A portrait eye - a camera with turned
+sensors, a Varius V, delivers 720x1280 eyes - gets a portrait input of the same pixel count:
+the variant's size turned (640x384 -> 384x640) where the model takes any size
+(``input_size_support`` ``"any"``: classical matchers, networks with a free-size file on an
+engine that pins it). A model that runs only at listed sizes takes the nearest listed
+portrait size; without one it keeps its own landscape size, into which the portrait frame is
+fitted with bars on both sides (valid, at a lower pixel density).
+
+### region_limits
+
+```python
+region_limits() -> dict
+```
+
+The region size limits (pixels at the model's density) and the margin rule.
+
+### calibration_supports_region
+
+```python
+calibration_supports_region(calibration) -> bool
+```
+
+Whether a calibration can show a region of the frame (and shift the right eye for a
+disparity offset): the pinhole ones can, the wide-angle ones (latitude-longitude canvas:
+fisheye, EUCM, splined) cannot.
+
+### RegionPlan
+
+```python
+class RegionPlan(status: depz_camera_sdk_depth.RegionStatus, region: 'Optional[InferenceRoi]', model_input: 'Optional[tuple[int, int]]') -> None
+```
+
+The result of :func:`plan_region`: what a pipeline is built with to run the model on a
+region (C: ``depz_region_plan_t``).
+
+### RegionStatus
+
+```python
+class RegionStatus(*values)
+```
+
+What a region plan made of the rectangle (:attr:`RegionPlan.status`). The ids are
+frozen (``contracts/region/region_status.json``; C: ``depz_region_status``).
+
 ## Calibration
 
 ### Calibration
 
 ```python
-class Calibration(*, canvas_fit_mode: 'str | None' = None) -> None
+class Calibration(*, canvas_fit_mode: str | None = None) -> None
 ```
 
 Calibration: rectifier + canvas-fit remap + depth/cloud projection.
@@ -4397,8 +6270,8 @@ class attributes. The shared :attr:`canvas_fit_mode` control lives
 here on the base, so every subclass inherits it.
 
 Runtime params follow the same descriptor pattern as
-:class:`~depz_camera_sdk.filters.base.Filter` and
-:class:`~depz_camera_sdk.inference.base.DepthInferenceBase` — each is a
+:class:`~depz_camera_sdk_depth.filters.Filter` and
+:class:`~depz_camera_sdk_depth.DepthInferenceBase` — each is a
 :class:`~depz_camera_sdk._controls.Control` (with kind / min / max / step /
 enum_values / unit / label). :meth:`control_set` (ControlOwner contract,
 overridden here) coerces + stores via the descriptor and triggers
@@ -4413,11 +6286,34 @@ math, and depth-projection math — that all lives on this base.
 
 | control | type | default | range / values | unit |
 |---|---|---|---|---|
-| `canvas_fit_mode` | str | `fit-with-padding-middle` | `fit-with-padding-middle`, `fit-with-padding-upper-left`, `fill-with-cropping` | — |
+| `canvas_fit_mode` |  | `fit-with-padding-middle` | `fit-with-padding-middle`, `fit-with-padding-upper-left`, `fill-with-cropping` | — |
 
 #### Calibration.baseline_m *(property)*
 
 #### Calibration.focal_native_px *(property)*
+
+#### Calibration.range_factor_m
+
+```python
+range_factor_m(self, rectify_alpha: Optional[float] = None) -> Optional[float]
+```
+
+``focal · baseline / frame width`` in metres — the one number that turns a stereo
+model's pixel limits into distances at any frame size (the focal length scales with the
+frame): ``depth = range_factor_m · frame_width / disparity``; with
+``inference.resolution_meta.working_range_m`` the nearest and farthest usable distance.
+
+The focal length is the RECTIFIED one, which depends on ``rectify_alpha``: given, the
+factor a pipeline rectifying with that value will have (``-1``: automatic); ``None``: as
+this calibration is set. This calibration is not changed. ``None`` for a mono
+calibration or one without a usable geometry.
+
+#### Calibration.lens_model *(property)*
+
+The lens model of this calibration (:class:`LensModel`). An OpenCV
+calibration whose k4, k5, k6 are exactly 0 in every eye is
+:attr:`LensModel.OPENCV5` (the storage codec's rule), any other
+:attr:`LensModel.OPENCV8`.
 
 #### Calibration.is_stereo *(property)*
 
@@ -4427,110 +6323,46 @@ calibration — no right-eye intrinsics, no baseline. Mono
 pipelines route depth from the inference instead of computing
 it via :meth:`disparity_to_depth`.
 
-#### Calibration.canvas_layout *(property)*
-
-Geometry of the rectified eye inside the canvas. ``None``
-until :meth:`compute_canvas_remap` runs; reset to ``None`` when
-rectification params change.
-
-#### Calibration.P_left_canvas *(property)*
-
-Canvas-space projection matrix of the left rectified eye —
-a 3×4 ``[K_canvas | t]`` (intrinsics in canvas pixels, plus
-baseline-translation column for stereo / zeros for mono).
-
-``None`` until :meth:`compute_canvas_remap` runs. Read by
-focus-aware mono inference backends (UniDepth, Metric3D) so
-they can ingest the right intrinsics for the canvas the
-pipeline asks them to consume.
-
-#### Calibration.can_handle *(classmethod)*
+#### Calibration.from_json *(classmethod)*
 
 ```python
-can_handle(cls, d: dict) -> bool
+from_json(cls, text: str | bytes) -> depz_camera_sdk.Calibration
 ```
 
-True when any camera in the dict advertises this class's
-:attr:`POLYMORPHIC_NAME`. That's the sole identification signal —
-no ``kind`` tag, no structural sniffing.
+Read a calibration from the SDK's calibration JSON
+(``contracts/calibration/sdk_json.md``, schema ``sdk_json.schema.json``):
+``{"cameras": [...], <controls>}`` with one camera (mono) or two
+(stereo: left, then right), the lens model named by the first
+camera's ``polymorphic_name``. Called on :class:`Calibration` it
+picks the class of that lens model; on a lens model's class it reads
+that model only.
 
-#### Calibration.from_dict *(classmethod)*
+Raises :class:`~depz_camera_sdk.DepzError` ``calibration_malformed``
+for text that is not such a calibration.
+
+#### Calibration.to_json
 
 ```python
-from_dict(cls, d: dict) -> 'Calibration'
+to_json(self) -> str
 ```
 
-Build a ``Calibration`` from a cereal-shaped dict.
+This calibration as the SDK's calibration JSON (what
+:meth:`from_json` reads back): the controls, then ``cameras``.
 
-- Called on the abstract base (``Calibration.from_dict(d)``):
-  dispatches to the registered impl whose :meth:`can_handle`
-  returns True (first match wins).
-- Called on a concrete subclass: directly constructs an
-  instance via :meth:`_populate` + :meth:`_compute_rectification`.
-
-#### Calibration.load
+#### Calibration.rescaled
 
 ```python
-load(self, data: dict) -> None
+rescaled(self, width: int, height: int) -> depz_camera_sdk.Calibration
 ```
 
-Populate from a cereal-shaped dict and recompute rectification.
-Convenience wrapper for callers that already have a constructed
-instance (e.g. a subclass picked up from config) and want to
-mutate it in place rather than building a new one via
-:meth:`from_dict`.
+A new calibration for frames of ``width`` x ``height`` per eye,
+the same aspect ratio as :attr:`image_size`: fx, fy times
+s = width / image width, cx' = (cx + 0.5) * s - 0.5 (cy alike: pixel
+centres at whole coordinates); the distortion, the rotation and the
+translation do not change. This calibration is not changed.
 
-#### Calibration.to_dict
-
-```python
-to_dict(self) -> dict
-```
-
-Emit the standard cereal-shaped dict. Subclasses don't
-usually need to override — only :meth:`_distortion_params_dict`.
-
-Mono calibrations emit a single-camera entry with no ``role``
-key (`role=None`) and `camera_index=0`. Stereo emits the
-``role="left"`` / ``role="right"`` pair with indices 0 / 1.
-
-#### Calibration.apply_update
-
-```python
-apply_update(self, patch: dict) -> None
-```
-
-Apply an online-recalibrator patch in-place.
-
-Two forms supported:
-  • Full-state — patch contains a cereal-shaped ``cameras`` list
-    (anywhere via :meth:`_extract_cameras`). Re-populate
-    everything and recompute rectification.
-  • Partial — class-specific subset; dispatched to
-    :meth:`_apply_partial`.
-
-Either form is all-or-nothing: if the patch is malformed or
-the rectification cannot be computed from it, the calibration
-is restored to exactly what it was (canvas remap included) and
-the error propagates.
-
-Pipeline drains in-flight inference + resets stateful filters
-BEFORE calling this, so impls can rebuild eagerly without locks.
-
-#### Calibration.adapt_to_resolution
-
-```python
-adapt_to_resolution(self, eye_w: int, eye_h: int) -> None
-```
-
-Adjust intrinsics so they match the actual capture eye-size.
-
-Default policy: if the capture size is a uniform scale of the
-calibration size, rescale K/image_size by that factor; otherwise
-raise. ``D`` (distortion coefficients) is scale-invariant under
-uniform image rescale for both pinhole-radtan and Kannala–Brandt.
-
-Subclasses override only when they need different behaviour
-(e.g. an image-size-invariant calibration that no-ops here).
+Raises :class:`~depz_camera_sdk.DepzError` ``invalid_argument`` when
+the aspect ratio differs.
 
 #### Calibration.control_set
 
@@ -4540,7 +6372,7 @@ control_set(self, key: str, value: Any) -> Any
 
 Update one named runtime control and rebuild geometry. Same
 side-effect-on-control_set pattern as :class:`Filter` /
-:class:`DepthInferenceBase` — base impl coerces and stores, this
+:class:`~depz_camera_sdk_depth.DepthInferenceBase` — base impl coerces and stores, this
 override layers on the geometry rebuild.
 
 Side-effect dispatch: :meth:`_compute_rectification` for numeric
@@ -4550,70 +6382,6 @@ rebuilds the remap separately, since canvas size also varies).
 Subclasses override only when they need special semantics
 (sentinels, cross-control constraints) — call ``super().control_set``
 for the unaffected branches.
-
-#### Calibration.set_canvas_fit_mode
-
-```python
-set_canvas_fit_mode(self, mode: str) -> None
-```
-
-#### Calibration.compute_canvas_remap
-
-```python
-compute_canvas_remap(self, canvas_w: int, canvas_h: int) -> None
-```
-
-Build a combined rectify + canvas-fit remap (cv2.remap from raw
-eye directly to canvas-sized rectified image, in one pass).
-
-Generic w.r.t. concrete calibration kind: uses the K/D/R/P
-produced by `_compute_rectification` and dispatches the actual
-kernel via `_init_undistort_rectify_map`. On the mono path
-only the left maps are built; the right buffer stays unallocated
-and :meth:`canvas_remap` returns ``(canvas_l, None)``.
-
-#### Calibration.canvas_remap
-
-```python
-canvas_remap(self, raw_l: numpy.ndarray, raw_r: Optional[numpy.ndarray]) -> tuple[numpy.ndarray, typing.Optional[numpy.ndarray]]
-```
-
-Rectify + scale-to-canvas in one cv2.remap pass per eye.
-
-┌──────────────────────────────────────────────────────────┐
-│ DANGER — ALIASED RETURN                                  │
-│ The returned arrays are views into internal pre-          │
-│ allocated buffers. They become INVALID on the next call  │
-│ to canvas_remap (the buffers are reused). Lifetime  │
-│ ends when:                                               │
-│   • the next canvas_remap call starts, OR           │
-│   • compute_canvas_remap reallocates buffers (resize), OR│
-│   • the Calibration instance is GC'd.                    │
-│ If you need to retain past any of those, use             │
-│ `canvas_remap_copy` instead, or `.copy()` the views │
-│ explicitly. Anything that holds the views across worker  │
-│ iterations is a silent corruption bug.                   │
-└──────────────────────────────────────────────────────────┘
-
-Pipeline's worker is the only caller that uses this safely —
-it consumes the views inside the same iteration (model
-preprocess copies into a fresh tensor; rect_l/rect_r get
-explicit `.copy()` before going into the inflight slot).
-
-#### Calibration.canvas_remap_copy
-
-```python
-canvas_remap_copy(self, raw_l: numpy.ndarray, raw_r: Optional[numpy.ndarray]) -> tuple[numpy.ndarray, typing.Optional[numpy.ndarray]]
-```
-
-Safe variant of `canvas_remap` — returns fresh
-copies that have no lifetime constraint.
-
-Use this when you don't fully understand or can't enforce
-the aliasing contract documented on `canvas_remap`.
-Costs one extra allocation pair per call (~3 MB at
-canvas 1280×720); negligible vs the cv2.remap itself for
-correctness-critical or low-fps consumers.
 
 #### Calibration.disparity_to_depth
 
@@ -4636,7 +6404,9 @@ depth_to_point_cloud(self, depth_m: numpy.ndarray) -> numpy.ndarray
 ```
 
 Back-project depth to a 3D point cloud (h, w, 3) in meters,
-in the rectified-left camera frame (X right, Y down, Z forward).
+in the rectified camera frame of the canvas eye — the left one,
+or the right one for a canvas built with ``eye="right"`` (X right,
+Y down, Z forward).
 
 ``depth_m`` is normally the VALID region of the canvas —
 ``valid_h × valid_w``, what every inference ``postprocess``
@@ -4645,8 +6415,8 @@ returns after cropping the letterbox padding away; its pixel
 principal point is shifted accordingly. A full-canvas-sized map
 is back-projected with the canvas intrinsics as they are.
 
-Default: pinhole unprojection using rectified P_left intrinsics.
-Override for fisheye / omnidir.
+Default: pinhole unprojection using the canvas eye's rectified
+intrinsics (:attr:`P_eye_canvas`). Override for fisheye / omnidir.
 
 #### Calibration.control_get
 
@@ -4670,7 +6440,7 @@ pane, recorder sidecar, etc.
 #### Calibration.controls
 
 ```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
 ```
 
 This host's control descriptors — the class-level
@@ -4681,22 +6451,84 @@ ControlOwner: filters, inference, calibration, pipeline.
 ### CanvasLayout
 
 ```python
-class CanvasLayout(scale: float, valid_w: int, valid_h: int, pad_x: int, pad_y: int, eye_h: int, eye_w: int) -> None
+class CanvasLayout(scale: float, valid_w: int, valid_h: int, pad_x: int, pad_y: int, eye_h: int, eye_w: int, frame_x: int = 0, frame_y: int = 0, frame_w: int = 0, frame_h: int = 0, right_shift_px: int = 0, eye: str = 'left') -> None
 ```
 
 Geometry of the rectified eye inside the model's fixed-size canvas.
 
-Produced by :meth:`Calibration.compute_canvas_remap`. The model
+Produced by :meth:`Calibration._compute_canvas_remap`. The model
 sees a `canvas_w × canvas_h` image, but only ``valid_w × valid_h``
 of it is real rectified content; the rest is letterbox padding (or,
 in ``crop`` mode, off-canvas content the rectifier didn't draw).
 Postprocess slices the disparity back to that valid region so
 downstream stages don't see padding.
 
+#### CanvasLayout.roi *(property)*
+
+The region of the rectified frame the valid area covers, as
+``(x, y, w, h)`` fractions of the frame; ``None`` when it is the
+whole frame.
+
+### LensModel
+
+```python
+class LensModel(*values)
+```
+
+The lens model of a calibration (:attr:`Calibration.lens_model`; a ``str``, so it
+compares with its value). The same names as ``contracts/calibration/lens_models.json``,
+the calibration programs' solver and the storage schemes.
+
+### InferenceRoi
+
+```python
+class InferenceRoi(x: float, y: float, w: float, h: float, frame_width: int) -> None
+```
+
+A region of the rectified frame the depth model runs on instead
+of the whole frame.
+
+``x, y, w, h`` are fractions of the rectified frame (origin top
+left). ``frame_width`` is the pixel density: the width in pixels the
+WHOLE frame would have at the scale the region is fed to the model —
+the same number as the width of a full-frame model size. A region
+of ``w = 0.5`` at ``frame_width = 1280`` is 640 model pixels wide,
+exactly as detailed as the same part of a 1280-wide full frame.
+
+The model's input (the canvas) must be at least as large as the
+region in pixels; what is left over is filled with the real scene
+around the region — to its left first, where a stereo network finds
+the matches for the region's left edge — and cut off again after
+inference. :func:`depz_camera_sdk_depth.roi_canvas_size` gives
+the canvas for a region.
+
+#### InferenceRoi.pixel_rect
+
+```python
+pixel_rect(self, frame_h: int) -> tuple[int, int, int, int]
+```
+
+``(x, y, w, h)`` in pixels of a frame ``frame_width`` wide and
+``frame_h`` high, clipped to it.
+
+#### InferenceRoi.to_dict
+
+```python
+to_dict(self) -> dict
+```
+
+#### InferenceRoi.from_dict *(classmethod)*
+
+```python
+from_dict(cls, d: dict | depz_camera_sdk.InferenceRoi | None) -> Optional[depz_camera_sdk.InferenceRoi]
+```
+
+Build from :meth:`to_dict` output; ``None`` stays ``None``.
+
 ### OpenCVBasicCalibration
 
 ```python
-class OpenCVBasicCalibration(*, rectify_alpha: 'float | None' = None, canvas_fit_mode: 'str | None' = None) -> None
+class OpenCVBasicCalibration(*, rectify_alpha: float | None = None, canvas_fit_mode: str | None = None) -> None
 ```
 
 Pinhole + 8-coefficient radtan distortion.
@@ -4712,8 +6544,13 @@ Rectification: ``cv2.stereoRectify`` + ``cv2.initUndistortRectifyMap``.
 
 | control | type | default | range / values | unit |
 |---|---|---|---|---|
-| `canvas_fit_mode` | str | `fit-with-padding-middle` | `fit-with-padding-middle`, `fit-with-padding-upper-left`, `fill-with-cropping` | — |
-| `rectify_alpha` | float | `0.0` | 0.0…1.0 step 0.01 | — |
+| `canvas_fit_mode` |  | `fit-with-padding-middle` | `fit-with-padding-middle`, `fit-with-padding-upper-left`, `fill-with-cropping` | — |
+| `rectify_alpha` |  | `0.0` | 0.0…1.0 step 0.01 | — |
+
+#### OpenCVBasicCalibration.lens_model *(property)*
+
+:attr:`LensModel.OPENCV5` when k4, k5, k6 are exactly 0 in every
+eye (how the codec stores it), else :attr:`LensModel.OPENCV8`.
 
 #### OpenCVBasicCalibration.control_set
 
@@ -4725,6 +6562,22 @@ control_set(self, key: str, value: Any) -> Any
 
 #### OpenCVBasicCalibration.focal_native_px *(property)*
 
+#### OpenCVBasicCalibration.range_factor_m
+
+```python
+range_factor_m(self, rectify_alpha: Optional[float] = None) -> Optional[float]
+```
+
+``focal · baseline / frame width`` in metres — the one number that turns a stereo
+model's pixel limits into distances at any frame size (the focal length scales with the
+frame): ``depth = range_factor_m · frame_width / disparity``; with
+``inference.resolution_meta.working_range_m`` the nearest and farthest usable distance.
+
+The focal length is the RECTIFIED one, which depends on ``rectify_alpha``: given, the
+factor a pipeline rectifying with that value will have (``-1``: automatic); ``None``: as
+this calibration is set. This calibration is not changed. ``None`` for a mono
+calibration or one without a usable geometry.
+
 #### OpenCVBasicCalibration.is_stereo *(property)*
 
 True when the calibration was built from two cameras (left +
@@ -4733,174 +6586,46 @@ calibration — no right-eye intrinsics, no baseline. Mono
 pipelines route depth from the inference instead of computing
 it via :meth:`disparity_to_depth`.
 
-#### OpenCVBasicCalibration.canvas_layout *(property)*
-
-Geometry of the rectified eye inside the canvas. ``None``
-until :meth:`compute_canvas_remap` runs; reset to ``None`` when
-rectification params change.
-
-#### OpenCVBasicCalibration.P_left_canvas *(property)*
-
-Canvas-space projection matrix of the left rectified eye —
-a 3×4 ``[K_canvas | t]`` (intrinsics in canvas pixels, plus
-baseline-translation column for stereo / zeros for mono).
-
-``None`` until :meth:`compute_canvas_remap` runs. Read by
-focus-aware mono inference backends (UniDepth, Metric3D) so
-they can ingest the right intrinsics for the canvas the
-pipeline asks them to consume.
-
-#### OpenCVBasicCalibration.can_handle *(classmethod)*
+#### OpenCVBasicCalibration.from_json *(classmethod)*
 
 ```python
-can_handle(cls, d: dict) -> bool
+from_json(cls, text: str | bytes) -> depz_camera_sdk.Calibration
 ```
 
-True when any camera in the dict advertises this class's
-:attr:`POLYMORPHIC_NAME`. That's the sole identification signal —
-no ``kind`` tag, no structural sniffing.
+Read a calibration from the SDK's calibration JSON
+(``contracts/calibration/sdk_json.md``, schema ``sdk_json.schema.json``):
+``{"cameras": [...], <controls>}`` with one camera (mono) or two
+(stereo: left, then right), the lens model named by the first
+camera's ``polymorphic_name``. Called on :class:`Calibration` it
+picks the class of that lens model; on a lens model's class it reads
+that model only.
 
-#### OpenCVBasicCalibration.from_dict *(classmethod)*
+Raises :class:`~depz_camera_sdk.DepzError` ``calibration_malformed``
+for text that is not such a calibration.
+
+#### OpenCVBasicCalibration.to_json
 
 ```python
-from_dict(cls, d: dict) -> 'Calibration'
+to_json(self) -> str
 ```
 
-Build a ``Calibration`` from a cereal-shaped dict.
+This calibration as the SDK's calibration JSON (what
+:meth:`from_json` reads back): the controls, then ``cameras``.
 
-- Called on the abstract base (``Calibration.from_dict(d)``):
-  dispatches to the registered impl whose :meth:`can_handle`
-  returns True (first match wins).
-- Called on a concrete subclass: directly constructs an
-  instance via :meth:`_populate` + :meth:`_compute_rectification`.
-
-#### OpenCVBasicCalibration.load
+#### OpenCVBasicCalibration.rescaled
 
 ```python
-load(self, data: dict) -> None
+rescaled(self, width: int, height: int) -> depz_camera_sdk.Calibration
 ```
 
-Populate from a cereal-shaped dict and recompute rectification.
-Convenience wrapper for callers that already have a constructed
-instance (e.g. a subclass picked up from config) and want to
-mutate it in place rather than building a new one via
-:meth:`from_dict`.
+A new calibration for frames of ``width`` x ``height`` per eye,
+the same aspect ratio as :attr:`image_size`: fx, fy times
+s = width / image width, cx' = (cx + 0.5) * s - 0.5 (cy alike: pixel
+centres at whole coordinates); the distortion, the rotation and the
+translation do not change. This calibration is not changed.
 
-#### OpenCVBasicCalibration.to_dict
-
-```python
-to_dict(self) -> dict
-```
-
-Emit the standard cereal-shaped dict. Subclasses don't
-usually need to override — only :meth:`_distortion_params_dict`.
-
-Mono calibrations emit a single-camera entry with no ``role``
-key (`role=None`) and `camera_index=0`. Stereo emits the
-``role="left"`` / ``role="right"`` pair with indices 0 / 1.
-
-#### OpenCVBasicCalibration.apply_update
-
-```python
-apply_update(self, patch: dict) -> None
-```
-
-Apply an online-recalibrator patch in-place.
-
-Two forms supported:
-  • Full-state — patch contains a cereal-shaped ``cameras`` list
-    (anywhere via :meth:`_extract_cameras`). Re-populate
-    everything and recompute rectification.
-  • Partial — class-specific subset; dispatched to
-    :meth:`_apply_partial`.
-
-Either form is all-or-nothing: if the patch is malformed or
-the rectification cannot be computed from it, the calibration
-is restored to exactly what it was (canvas remap included) and
-the error propagates.
-
-Pipeline drains in-flight inference + resets stateful filters
-BEFORE calling this, so impls can rebuild eagerly without locks.
-
-#### OpenCVBasicCalibration.adapt_to_resolution
-
-```python
-adapt_to_resolution(self, eye_w: int, eye_h: int) -> None
-```
-
-Adjust intrinsics so they match the actual capture eye-size.
-
-Default policy: if the capture size is a uniform scale of the
-calibration size, rescale K/image_size by that factor; otherwise
-raise. ``D`` (distortion coefficients) is scale-invariant under
-uniform image rescale for both pinhole-radtan and Kannala–Brandt.
-
-Subclasses override only when they need different behaviour
-(e.g. an image-size-invariant calibration that no-ops here).
-
-#### OpenCVBasicCalibration.set_canvas_fit_mode
-
-```python
-set_canvas_fit_mode(self, mode: str) -> None
-```
-
-#### OpenCVBasicCalibration.compute_canvas_remap
-
-```python
-compute_canvas_remap(self, canvas_w: int, canvas_h: int) -> None
-```
-
-Build a combined rectify + canvas-fit remap (cv2.remap from raw
-eye directly to canvas-sized rectified image, in one pass).
-
-Generic w.r.t. concrete calibration kind: uses the K/D/R/P
-produced by `_compute_rectification` and dispatches the actual
-kernel via `_init_undistort_rectify_map`. On the mono path
-only the left maps are built; the right buffer stays unallocated
-and :meth:`canvas_remap` returns ``(canvas_l, None)``.
-
-#### OpenCVBasicCalibration.canvas_remap
-
-```python
-canvas_remap(self, raw_l: numpy.ndarray, raw_r: Optional[numpy.ndarray]) -> tuple[numpy.ndarray, typing.Optional[numpy.ndarray]]
-```
-
-Rectify + scale-to-canvas in one cv2.remap pass per eye.
-
-┌──────────────────────────────────────────────────────────┐
-│ DANGER — ALIASED RETURN                                  │
-│ The returned arrays are views into internal pre-          │
-│ allocated buffers. They become INVALID on the next call  │
-│ to canvas_remap (the buffers are reused). Lifetime  │
-│ ends when:                                               │
-│   • the next canvas_remap call starts, OR           │
-│   • compute_canvas_remap reallocates buffers (resize), OR│
-│   • the Calibration instance is GC'd.                    │
-│ If you need to retain past any of those, use             │
-│ `canvas_remap_copy` instead, or `.copy()` the views │
-│ explicitly. Anything that holds the views across worker  │
-│ iterations is a silent corruption bug.                   │
-└──────────────────────────────────────────────────────────┘
-
-Pipeline's worker is the only caller that uses this safely —
-it consumes the views inside the same iteration (model
-preprocess copies into a fresh tensor; rect_l/rect_r get
-explicit `.copy()` before going into the inflight slot).
-
-#### OpenCVBasicCalibration.canvas_remap_copy
-
-```python
-canvas_remap_copy(self, raw_l: numpy.ndarray, raw_r: Optional[numpy.ndarray]) -> tuple[numpy.ndarray, typing.Optional[numpy.ndarray]]
-```
-
-Safe variant of `canvas_remap` — returns fresh
-copies that have no lifetime constraint.
-
-Use this when you don't fully understand or can't enforce
-the aliasing contract documented on `canvas_remap`.
-Costs one extra allocation pair per call (~3 MB at
-canvas 1280×720); negligible vs the cv2.remap itself for
-correctness-critical or low-fps consumers.
+Raises :class:`~depz_camera_sdk.DepzError` ``invalid_argument`` when
+the aspect ratio differs.
 
 #### OpenCVBasicCalibration.disparity_to_depth
 
@@ -4923,7 +6648,9 @@ depth_to_point_cloud(self, depth_m: numpy.ndarray) -> numpy.ndarray
 ```
 
 Back-project depth to a 3D point cloud (h, w, 3) in meters,
-in the rectified-left camera frame (X right, Y down, Z forward).
+in the rectified camera frame of the canvas eye — the left one,
+or the right one for a canvas built with ``eye="right"`` (X right,
+Y down, Z forward).
 
 ``depth_m`` is normally the VALID region of the canvas —
 ``valid_h × valid_w``, what every inference ``postprocess``
@@ -4932,8 +6659,8 @@ returns after cropping the letterbox padding away; its pixel
 principal point is shifted accordingly. A full-canvas-sized map
 is back-projected with the canvas intrinsics as they are.
 
-Default: pinhole unprojection using rectified P_left intrinsics.
-Override for fisheye / omnidir.
+Default: pinhole unprojection using the canvas eye's rectified
+intrinsics (:attr:`P_eye_canvas`). Override for fisheye / omnidir.
 
 #### OpenCVBasicCalibration.control_get
 
@@ -4957,7 +6684,7 @@ pane, recorder sidecar, etc.
 #### OpenCVBasicCalibration.controls
 
 ```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
 ```
 
 This host's control descriptors — the class-level
@@ -4968,27 +6695,24 @@ ControlOwner: filters, inference, calibration, pipeline.
 ### OpenCVFisheyeCalibration
 
 ```python
-class OpenCVFisheyeCalibration(*, horizontal_fov_rad: 'float | None' = None, vertical_fov_rad: 'float | None' = None, canvas_fit_mode: 'str | None' = None) -> None
+class OpenCVFisheyeCalibration(*, horizontal_fov_rad: float | None = None, vertical_fov_rad: float | None = None, canvas_fit_mode: str | None = None) -> None
 ```
 
 Kannala–Brandt fisheye, lon/lat-rectified.
+
+Intrinsics: K = [[f, 0, cx], [0, f·ar, cy], [0, 0, 1]]
+            D = [k1, k2, k3, k4]   (cv2.fisheye)
+Extrinsics: OpenCV's, ``X_right = R · X_left + T`` (Rodrigues vector,
+            metres).
 
 **Runtime controls** — read via the attribute, set via the owner's `set_*` API:
 
 | control | type | default | range / values | unit |
 |---|---|---|---|---|
-| `canvas_fit_mode` | str | `fit-with-padding-middle` | `fit-with-padding-middle`, `fit-with-padding-upper-left`, `fill-with-cropping` | — |
-| `horizontal_fov_rad` | float | `3.141592653589793` | 0.0001…6.283185307179586 step 0.001 | rad |
-| `vertical_fov_rad` | float | `3.141592653589793` | 0.0001…6.283185307179586 step 0.001 | rad |
-
-#### OpenCVFisheyeCalibration.compute_canvas_remap
-
-```python
-compute_canvas_remap(self, canvas_w: int, canvas_h: int) -> None
-```
-
-Build an ERP remap from raw fisheye → canvas-sized
-equirectangular image, for both eyes.
+| `canvas_fit_mode` |  | `fit-with-padding-middle` | `fit-with-padding-middle`, `fit-with-padding-upper-left`, `fill-with-cropping` | — |
+| `horizontal_fov_rad` |  | `3.141592653589793` | 0.0001…6.283185307179586 step 0.001 | rad |
+| `vertical_fov_rad` |  | `3.141592653589793` | 0.0001…6.283185307179586 step 0.001 | rad |
+| `mono_projection` |  | `pinhole` | `pinhole`, `latlon` | — |
 
 #### OpenCVFisheyeCalibration.disparity_to_depth
 
@@ -4996,17 +6720,10 @@ equirectangular image, for both eyes.
 disparity_to_depth(self, disparity_canvas_px: numpy.ndarray) -> numpy.ndarray
 ```
 
-Convert ERP horizontal disparity (canvas pixels) to slant
-range (meters). Uses the spherical-stereo triangulation:
-
-    r_L = b · cos(θ_R) / (cos(φ) · sin(Δθ))
-
-where θ_L, θ_R are the left/right azimuth angles for the same
-scene point, Δθ = θ_L − θ_R is the angular disparity, φ is the
-elevation, and b is the baseline.
-
-Returns slant range, NOT z-forward depth. For a flat-image
-depth-like buffer use ``r * cos(θ_L) * cos(φ)`` if needed.
+Canvas disparity (pixels of longitude) → slant range in metres:
+``r_L = b · cos θ_R / sin Δθ`` with ``Δθ`` the disparity in radians
+and ``θ_R = θ_L − Δθ``. The distance from the left camera's centre,
+NOT z-forward depth (``r · cos φ · cos θ`` gives that).
 
 #### OpenCVFisheyeCalibration.depth_to_point_cloud
 
@@ -5014,12 +6731,39 @@ depth-like buffer use ``r * cos(θ_L) * cos(φ)`` if needed.
 depth_to_point_cloud(self, range_m: numpy.ndarray) -> numpy.ndarray
 ```
 
-Back-project ERP slant range to 3D points in the rectified-
-left frame (X right along baseline, Y down, Z forward).
+Slant range → points ``(H, W, 3)`` of the rectified frame of the
+canvas eye - the left camera's, or the right's for ``eye="right"``:
+both share the rectified basis (X along the baseline, Y down, Z
+forward) - along each pixel's ray. A mono calibration: the same
+on its ``"latlon"`` canvas; on its ``"pinhole"`` canvas the base
+class's z-forward pinhole back-projection.
 
 #### OpenCVFisheyeCalibration.baseline_m *(property)*
 
 #### OpenCVFisheyeCalibration.focal_native_px *(property)*
+
+#### OpenCVFisheyeCalibration.range_factor_m
+
+```python
+range_factor_m(self, rectify_alpha: Optional[float] = None) -> Optional[float]
+```
+
+``focal · baseline / frame width`` in metres — the one number that turns a stereo
+model's pixel limits into distances at any frame size (the focal length scales with the
+frame): ``depth = range_factor_m · frame_width / disparity``; with
+``inference.resolution_meta.working_range_m`` the nearest and farthest usable distance.
+
+The focal length is the RECTIFIED one, which depends on ``rectify_alpha``: given, the
+factor a pipeline rectifying with that value will have (``-1``: automatic); ``None``: as
+this calibration is set. This calibration is not changed. ``None`` for a mono
+calibration or one without a usable geometry.
+
+#### OpenCVFisheyeCalibration.lens_model *(property)*
+
+The lens model of this calibration (:class:`LensModel`). An OpenCV
+calibration whose k4, k5, k6 are exactly 0 in every eye is
+:attr:`LensModel.OPENCV5` (the storage codec's rule), any other
+:attr:`LensModel.OPENCV8`.
 
 #### OpenCVFisheyeCalibration.is_stereo *(property)*
 
@@ -5029,110 +6773,46 @@ calibration — no right-eye intrinsics, no baseline. Mono
 pipelines route depth from the inference instead of computing
 it via :meth:`disparity_to_depth`.
 
-#### OpenCVFisheyeCalibration.canvas_layout *(property)*
-
-Geometry of the rectified eye inside the canvas. ``None``
-until :meth:`compute_canvas_remap` runs; reset to ``None`` when
-rectification params change.
-
-#### OpenCVFisheyeCalibration.P_left_canvas *(property)*
-
-Canvas-space projection matrix of the left rectified eye —
-a 3×4 ``[K_canvas | t]`` (intrinsics in canvas pixels, plus
-baseline-translation column for stereo / zeros for mono).
-
-``None`` until :meth:`compute_canvas_remap` runs. Read by
-focus-aware mono inference backends (UniDepth, Metric3D) so
-they can ingest the right intrinsics for the canvas the
-pipeline asks them to consume.
-
-#### OpenCVFisheyeCalibration.can_handle *(classmethod)*
+#### OpenCVFisheyeCalibration.from_json *(classmethod)*
 
 ```python
-can_handle(cls, d: dict) -> bool
+from_json(cls, text: str | bytes) -> depz_camera_sdk.Calibration
 ```
 
-True when any camera in the dict advertises this class's
-:attr:`POLYMORPHIC_NAME`. That's the sole identification signal —
-no ``kind`` tag, no structural sniffing.
+Read a calibration from the SDK's calibration JSON
+(``contracts/calibration/sdk_json.md``, schema ``sdk_json.schema.json``):
+``{"cameras": [...], <controls>}`` with one camera (mono) or two
+(stereo: left, then right), the lens model named by the first
+camera's ``polymorphic_name``. Called on :class:`Calibration` it
+picks the class of that lens model; on a lens model's class it reads
+that model only.
 
-#### OpenCVFisheyeCalibration.from_dict *(classmethod)*
+Raises :class:`~depz_camera_sdk.DepzError` ``calibration_malformed``
+for text that is not such a calibration.
+
+#### OpenCVFisheyeCalibration.to_json
 
 ```python
-from_dict(cls, d: dict) -> 'Calibration'
+to_json(self) -> str
 ```
 
-Build a ``Calibration`` from a cereal-shaped dict.
+This calibration as the SDK's calibration JSON (what
+:meth:`from_json` reads back): the controls, then ``cameras``.
 
-- Called on the abstract base (``Calibration.from_dict(d)``):
-  dispatches to the registered impl whose :meth:`can_handle`
-  returns True (first match wins).
-- Called on a concrete subclass: directly constructs an
-  instance via :meth:`_populate` + :meth:`_compute_rectification`.
-
-#### OpenCVFisheyeCalibration.load
+#### OpenCVFisheyeCalibration.rescaled
 
 ```python
-load(self, data: dict) -> None
+rescaled(self, width: int, height: int) -> depz_camera_sdk.Calibration
 ```
 
-Populate from a cereal-shaped dict and recompute rectification.
-Convenience wrapper for callers that already have a constructed
-instance (e.g. a subclass picked up from config) and want to
-mutate it in place rather than building a new one via
-:meth:`from_dict`.
+A new calibration for frames of ``width`` x ``height`` per eye,
+the same aspect ratio as :attr:`image_size`: fx, fy times
+s = width / image width, cx' = (cx + 0.5) * s - 0.5 (cy alike: pixel
+centres at whole coordinates); the distortion, the rotation and the
+translation do not change. This calibration is not changed.
 
-#### OpenCVFisheyeCalibration.to_dict
-
-```python
-to_dict(self) -> dict
-```
-
-Emit the standard cereal-shaped dict. Subclasses don't
-usually need to override — only :meth:`_distortion_params_dict`.
-
-Mono calibrations emit a single-camera entry with no ``role``
-key (`role=None`) and `camera_index=0`. Stereo emits the
-``role="left"`` / ``role="right"`` pair with indices 0 / 1.
-
-#### OpenCVFisheyeCalibration.apply_update
-
-```python
-apply_update(self, patch: dict) -> None
-```
-
-Apply an online-recalibrator patch in-place.
-
-Two forms supported:
-  • Full-state — patch contains a cereal-shaped ``cameras`` list
-    (anywhere via :meth:`_extract_cameras`). Re-populate
-    everything and recompute rectification.
-  • Partial — class-specific subset; dispatched to
-    :meth:`_apply_partial`.
-
-Either form is all-or-nothing: if the patch is malformed or
-the rectification cannot be computed from it, the calibration
-is restored to exactly what it was (canvas remap included) and
-the error propagates.
-
-Pipeline drains in-flight inference + resets stateful filters
-BEFORE calling this, so impls can rebuild eagerly without locks.
-
-#### OpenCVFisheyeCalibration.adapt_to_resolution
-
-```python
-adapt_to_resolution(self, eye_w: int, eye_h: int) -> None
-```
-
-Adjust intrinsics so they match the actual capture eye-size.
-
-Default policy: if the capture size is a uniform scale of the
-calibration size, rescale K/image_size by that factor; otherwise
-raise. ``D`` (distortion coefficients) is scale-invariant under
-uniform image rescale for both pinhole-radtan and Kannala–Brandt.
-
-Subclasses override only when they need different behaviour
-(e.g. an image-size-invariant calibration that no-ops here).
+Raises :class:`~depz_camera_sdk.DepzError` ``invalid_argument`` when
+the aspect ratio differs.
 
 #### OpenCVFisheyeCalibration.control_set
 
@@ -5142,7 +6822,7 @@ control_set(self, key: str, value: Any) -> Any
 
 Update one named runtime control and rebuild geometry. Same
 side-effect-on-control_set pattern as :class:`Filter` /
-:class:`DepthInferenceBase` — base impl coerces and stores, this
+:class:`~depz_camera_sdk_depth.DepthInferenceBase` — base impl coerces and stores, this
 override layers on the geometry rebuild.
 
 Side-effect dispatch: :meth:`_compute_rectification` for numeric
@@ -5152,55 +6832,6 @@ rebuilds the remap separately, since canvas size also varies).
 Subclasses override only when they need special semantics
 (sentinels, cross-control constraints) — call ``super().control_set``
 for the unaffected branches.
-
-#### OpenCVFisheyeCalibration.set_canvas_fit_mode
-
-```python
-set_canvas_fit_mode(self, mode: str) -> None
-```
-
-#### OpenCVFisheyeCalibration.canvas_remap
-
-```python
-canvas_remap(self, raw_l: numpy.ndarray, raw_r: Optional[numpy.ndarray]) -> tuple[numpy.ndarray, typing.Optional[numpy.ndarray]]
-```
-
-Rectify + scale-to-canvas in one cv2.remap pass per eye.
-
-┌──────────────────────────────────────────────────────────┐
-│ DANGER — ALIASED RETURN                                  │
-│ The returned arrays are views into internal pre-          │
-│ allocated buffers. They become INVALID on the next call  │
-│ to canvas_remap (the buffers are reused). Lifetime  │
-│ ends when:                                               │
-│   • the next canvas_remap call starts, OR           │
-│   • compute_canvas_remap reallocates buffers (resize), OR│
-│   • the Calibration instance is GC'd.                    │
-│ If you need to retain past any of those, use             │
-│ `canvas_remap_copy` instead, or `.copy()` the views │
-│ explicitly. Anything that holds the views across worker  │
-│ iterations is a silent corruption bug.                   │
-└──────────────────────────────────────────────────────────┘
-
-Pipeline's worker is the only caller that uses this safely —
-it consumes the views inside the same iteration (model
-preprocess copies into a fresh tensor; rect_l/rect_r get
-explicit `.copy()` before going into the inflight slot).
-
-#### OpenCVFisheyeCalibration.canvas_remap_copy
-
-```python
-canvas_remap_copy(self, raw_l: numpy.ndarray, raw_r: Optional[numpy.ndarray]) -> tuple[numpy.ndarray, typing.Optional[numpy.ndarray]]
-```
-
-Safe variant of `canvas_remap` — returns fresh
-copies that have no lifetime constraint.
-
-Use this when you don't fully understand or can't enforce
-the aliasing contract documented on `canvas_remap`.
-Costs one extra allocation pair per call (~3 MB at
-canvas 1280×720); negligible vs the cv2.remap itself for
-correctness-critical or low-fps consumers.
 
 #### OpenCVFisheyeCalibration.control_get
 
@@ -5224,7 +6855,7 @@ pane, recorder sidecar, etc.
 #### OpenCVFisheyeCalibration.controls
 
 ```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
 ```
 
 This host's control descriptors — the class-level
@@ -5232,33 +6863,337 @@ This host's control descriptors — the class-level
 allocation). The single public accessor shared by every
 ControlOwner: filters, inference, calibration, pipeline.
 
-### register_calibration
+### EUCMCalibration
 
 ```python
-register_calibration(cls: type) -> type
+class EUCMCalibration(*, horizontal_fov_rad: float | None = None, vertical_fov_rad: float | None = None, canvas_fit_mode: str | None = None) -> None
 ```
 
-Decorator: register a concrete ``Calibration`` subclass.
+EUCM, stereo (lon/lat-rectified) or mono (pinhole or lon/lat).
 
-The class must declare its own ``POLYMORPHIC_NAME`` (the cereal
-lens-model identifier such as ``"LENSMODEL_OPENCV8"``). The registry
-is keyed by that name — the same string that appears on
-``cameras[i].model.polymorphic_name`` in the wire format and the
-sole signal :meth:`Calibration.from_dict` uses to dispatch.
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
 
-Idempotent re-registration of the *same class object* is a no-op
-(supports notebook hot-reload where the module is re-imported and
-the decorator runs again on the same class). Registering a
-*different* class under an already-claimed name raises — that's
-almost always a collision the operator wants to know about.
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `canvas_fit_mode` |  | `fit-with-padding-middle` | `fit-with-padding-middle`, `fit-with-padding-upper-left`, `fill-with-cropping` | — |
+| `horizontal_fov_rad` |  | `3.141592653589793` | 0.0001…6.283185307179586 step 0.001 | rad |
+| `vertical_fov_rad` |  | `3.141592653589793` | 0.0001…6.283185307179586 step 0.001 | rad |
+| `mono_projection` |  | `pinhole` | `pinhole`, `latlon` | — |
 
-### registered_polymorphic_names
+#### EUCMCalibration.disparity_to_depth
 
 ```python
-registered_polymorphic_names() -> tuple[str, ...]
+disparity_to_depth(self, disparity_canvas_px: numpy.ndarray) -> numpy.ndarray
 ```
 
-List every registered cereal ``polymorphic_name``.
+Canvas disparity (pixels of longitude) → slant range in metres:
+``r_L = b · cos θ_R / sin Δθ`` with ``Δθ`` the disparity in radians
+and ``θ_R = θ_L − Δθ``. The distance from the left camera's centre,
+NOT z-forward depth (``r · cos φ · cos θ`` gives that).
+
+#### EUCMCalibration.depth_to_point_cloud
+
+```python
+depth_to_point_cloud(self, range_m: numpy.ndarray) -> numpy.ndarray
+```
+
+Slant range → points ``(H, W, 3)`` of the rectified frame of the
+canvas eye - the left camera's, or the right's for ``eye="right"``:
+both share the rectified basis (X along the baseline, Y down, Z
+forward) - along each pixel's ray. A mono calibration: the same
+on its ``"latlon"`` canvas; on its ``"pinhole"`` canvas the base
+class's z-forward pinhole back-projection.
+
+#### EUCMCalibration.baseline_m *(property)*
+
+#### EUCMCalibration.focal_native_px *(property)*
+
+#### EUCMCalibration.range_factor_m
+
+```python
+range_factor_m(self, rectify_alpha: Optional[float] = None) -> Optional[float]
+```
+
+``focal · baseline / frame width`` in metres — the one number that turns a stereo
+model's pixel limits into distances at any frame size (the focal length scales with the
+frame): ``depth = range_factor_m · frame_width / disparity``; with
+``inference.resolution_meta.working_range_m`` the nearest and farthest usable distance.
+
+The focal length is the RECTIFIED one, which depends on ``rectify_alpha``: given, the
+factor a pipeline rectifying with that value will have (``-1``: automatic); ``None``: as
+this calibration is set. This calibration is not changed. ``None`` for a mono
+calibration or one without a usable geometry.
+
+#### EUCMCalibration.lens_model *(property)*
+
+The lens model of this calibration (:class:`LensModel`). An OpenCV
+calibration whose k4, k5, k6 are exactly 0 in every eye is
+:attr:`LensModel.OPENCV5` (the storage codec's rule), any other
+:attr:`LensModel.OPENCV8`.
+
+#### EUCMCalibration.is_stereo *(property)*
+
+True when the calibration was built from two cameras (left +
+right, baseline + transform). False for a single-camera (mono)
+calibration — no right-eye intrinsics, no baseline. Mono
+pipelines route depth from the inference instead of computing
+it via :meth:`disparity_to_depth`.
+
+#### EUCMCalibration.from_json *(classmethod)*
+
+```python
+from_json(cls, text: str | bytes) -> depz_camera_sdk.Calibration
+```
+
+Read a calibration from the SDK's calibration JSON
+(``contracts/calibration/sdk_json.md``, schema ``sdk_json.schema.json``):
+``{"cameras": [...], <controls>}`` with one camera (mono) or two
+(stereo: left, then right), the lens model named by the first
+camera's ``polymorphic_name``. Called on :class:`Calibration` it
+picks the class of that lens model; on a lens model's class it reads
+that model only.
+
+Raises :class:`~depz_camera_sdk.DepzError` ``calibration_malformed``
+for text that is not such a calibration.
+
+#### EUCMCalibration.to_json
+
+```python
+to_json(self) -> str
+```
+
+This calibration as the SDK's calibration JSON (what
+:meth:`from_json` reads back): the controls, then ``cameras``.
+
+#### EUCMCalibration.rescaled
+
+```python
+rescaled(self, width: int, height: int) -> depz_camera_sdk.Calibration
+```
+
+A new calibration for frames of ``width`` x ``height`` per eye,
+the same aspect ratio as :attr:`image_size`: fx, fy times
+s = width / image width, cx' = (cx + 0.5) * s - 0.5 (cy alike: pixel
+centres at whole coordinates); the distortion, the rotation and the
+translation do not change. This calibration is not changed.
+
+Raises :class:`~depz_camera_sdk.DepzError` ``invalid_argument`` when
+the aspect ratio differs.
+
+#### EUCMCalibration.control_set
+
+```python
+control_set(self, key: str, value: Any) -> Any
+```
+
+Update one named runtime control and rebuild geometry. Same
+side-effect-on-control_set pattern as :class:`Filter` /
+:class:`~depz_camera_sdk_depth.DepthInferenceBase` — base impl coerces and stores, this
+override layers on the geometry rebuild.
+
+Side-effect dispatch: :meth:`_compute_rectification` for numeric
+controls, canvas-state invalidation for ``canvas_fit_mode`` (caller
+rebuilds the remap separately, since canvas size also varies).
+
+Subclasses override only when they need special semantics
+(sentinels, cross-control constraints) — call ``super().control_set``
+for the unaffected branches.
+
+#### EUCMCalibration.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### EUCMCalibration.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### EUCMCalibration.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
+
+### MrcalSplinedCalibration
+
+```python
+class MrcalSplinedCalibration(*, horizontal_fov_rad: float | None = None, vertical_fov_rad: float | None = None, canvas_fit_mode: str | None = None) -> None
+```
+
+mrcal splined stereographic stereo pair, lon/lat-rectified.
+
+**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
+
+| control | type | default | range / values | unit |
+|---|---|---|---|---|
+| `canvas_fit_mode` |  | `fit-with-padding-middle` | `fit-with-padding-middle`, `fit-with-padding-upper-left`, `fill-with-cropping` | — |
+| `horizontal_fov_rad` |  | `3.141592653589793` | 0.0001…6.283185307179586 step 0.001 | rad |
+| `vertical_fov_rad` |  | `3.141592653589793` | 0.0001…6.283185307179586 step 0.001 | rad |
+| `mono_projection` |  | `pinhole` | `pinhole`, `latlon` | — |
+
+#### MrcalSplinedCalibration.disparity_to_depth
+
+```python
+disparity_to_depth(self, disparity_canvas_px: numpy.ndarray) -> numpy.ndarray
+```
+
+Canvas disparity (pixels of longitude) → slant range in metres:
+``r_L = b · cos θ_R / sin Δθ`` with ``Δθ`` the disparity in radians
+and ``θ_R = θ_L − Δθ``. The distance from the left camera's centre,
+NOT z-forward depth (``r · cos φ · cos θ`` gives that).
+
+#### MrcalSplinedCalibration.depth_to_point_cloud
+
+```python
+depth_to_point_cloud(self, range_m: numpy.ndarray) -> numpy.ndarray
+```
+
+Slant range → points ``(H, W, 3)`` of the rectified frame of the
+canvas eye - the left camera's, or the right's for ``eye="right"``:
+both share the rectified basis (X along the baseline, Y down, Z
+forward) - along each pixel's ray. A mono calibration: the same
+on its ``"latlon"`` canvas; on its ``"pinhole"`` canvas the base
+class's z-forward pinhole back-projection.
+
+#### MrcalSplinedCalibration.baseline_m *(property)*
+
+#### MrcalSplinedCalibration.focal_native_px *(property)*
+
+#### MrcalSplinedCalibration.range_factor_m
+
+```python
+range_factor_m(self, rectify_alpha: Optional[float] = None) -> Optional[float]
+```
+
+``focal · baseline / frame width`` in metres — the one number that turns a stereo
+model's pixel limits into distances at any frame size (the focal length scales with the
+frame): ``depth = range_factor_m · frame_width / disparity``; with
+``inference.resolution_meta.working_range_m`` the nearest and farthest usable distance.
+
+The focal length is the RECTIFIED one, which depends on ``rectify_alpha``: given, the
+factor a pipeline rectifying with that value will have (``-1``: automatic); ``None``: as
+this calibration is set. This calibration is not changed. ``None`` for a mono
+calibration or one without a usable geometry.
+
+#### MrcalSplinedCalibration.lens_model *(property)*
+
+The lens model of this calibration (:class:`LensModel`). An OpenCV
+calibration whose k4, k5, k6 are exactly 0 in every eye is
+:attr:`LensModel.OPENCV5` (the storage codec's rule), any other
+:attr:`LensModel.OPENCV8`.
+
+#### MrcalSplinedCalibration.is_stereo *(property)*
+
+True when the calibration was built from two cameras (left +
+right, baseline + transform). False for a single-camera (mono)
+calibration — no right-eye intrinsics, no baseline. Mono
+pipelines route depth from the inference instead of computing
+it via :meth:`disparity_to_depth`.
+
+#### MrcalSplinedCalibration.from_json *(classmethod)*
+
+```python
+from_json(cls, text: str | bytes) -> depz_camera_sdk.Calibration
+```
+
+Read a calibration from the SDK's calibration JSON
+(``contracts/calibration/sdk_json.md``, schema ``sdk_json.schema.json``):
+``{"cameras": [...], <controls>}`` with one camera (mono) or two
+(stereo: left, then right), the lens model named by the first
+camera's ``polymorphic_name``. Called on :class:`Calibration` it
+picks the class of that lens model; on a lens model's class it reads
+that model only.
+
+Raises :class:`~depz_camera_sdk.DepzError` ``calibration_malformed``
+for text that is not such a calibration.
+
+#### MrcalSplinedCalibration.to_json
+
+```python
+to_json(self) -> str
+```
+
+This calibration as the SDK's calibration JSON (what
+:meth:`from_json` reads back): the controls, then ``cameras``.
+
+#### MrcalSplinedCalibration.rescaled
+
+```python
+rescaled(self, width: int, height: int) -> depz_camera_sdk.Calibration
+```
+
+A new calibration for frames of ``width`` x ``height`` per eye,
+the same aspect ratio as :attr:`image_size`: fx, fy times
+s = width / image width, cx' = (cx + 0.5) * s - 0.5 (cy alike: pixel
+centres at whole coordinates); the distortion, the rotation and the
+translation do not change. This calibration is not changed.
+
+Raises :class:`~depz_camera_sdk.DepzError` ``invalid_argument`` when
+the aspect ratio differs.
+
+#### MrcalSplinedCalibration.control_set
+
+```python
+control_set(self, key: str, value: Any) -> Any
+```
+
+Update one named runtime control and rebuild geometry. Same
+side-effect-on-control_set pattern as :class:`Filter` /
+:class:`~depz_camera_sdk_depth.DepthInferenceBase` — base impl coerces and stores, this
+override layers on the geometry rebuild.
+
+Side-effect dispatch: :meth:`_compute_rectification` for numeric
+controls, canvas-state invalidation for ``canvas_fit_mode`` (caller
+rebuilds the remap separately, since canvas size also varies).
+
+Subclasses override only when they need special semantics
+(sentinels, cross-control constraints) — call ``super().control_set``
+for the unaffected branches.
+
+#### MrcalSplinedCalibration.control_get
+
+```python
+control_get(self, name: str) -> Any
+```
+
+Return the current value of one control by name — reads its
+``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
+(the descriptor) but takes the name as a string.
+
+#### MrcalSplinedCalibration.controls_to_dict
+
+```python
+controls_to_dict(self) -> dict
+```
+
+Snapshot every current control value — for the UI live-state
+pane, recorder sidecar, etc.
+
+#### MrcalSplinedCalibration.controls
+
+```python
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
+```
+
+This host's control descriptors — the class-level
+:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
+allocation). The single public accessor shared by every
+ControlOwner: filters, inference, calibration, pipeline.
 
 ## Filters
 
@@ -5296,7 +7231,7 @@ Subclass contract:
 
 ``control_get``/``control_set``/``controls_to_dict`` and the default
 coerce-clamp-snap logic come from
-:class:`~depz_camera_sdk.._controls.ControlOwner`; subclasses override
+``depz_camera_sdk._controls.ControlOwner``; subclasses override
 ``control_set`` only for custom snapping (discrete sets,
 cross-parameter constraints).
 
@@ -5319,6 +7254,17 @@ reset(self) -> None
 Clear frame-to-frame state. Default no-op (most filters
 have nothing to reset). Stateful filters override.
 
+#### Filter.set_context
+
+```python
+set_context(self, context: depz_camera_sdk_depth.filters.FilterContext) -> None
+```
+
+Facts about the frames this filter is about to see — the
+pipeline calls it whenever the canvas geometry or the model
+changes. Default no-op; filters that need the geometry (e.g.
+the ``reliability`` filter) override.
+
 #### Filter.control_get
 
 ```python
@@ -5336,7 +7282,7 @@ control_set(self, name: str, value: Any) -> Any
 ```
 
 Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
 onto ``_control_<name>``. Returns the value actually stored.
 
 Subclasses override to add side effects (e.g. SGBM rebuilds
@@ -5355,13 +7301,30 @@ pane, recorder sidecar, etc.
 #### Filter.controls
 
 ```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
 ```
 
 This host's control descriptors — the class-level
 :data:`_CONTROL_SPECS` tuple (same object every call, no per-call
 allocation). The single public accessor shared by every
 ControlOwner: filters, inference, calibration, pipeline.
+
+### FilterContext
+
+```python
+class FilterContext(left_room_px: int = 0, disparity_floor_px: float = 0.0, disparity_ceiling_px: float | None = None) -> None
+```
+
+What a filter may need to know about the maps it is given.
+
+``left_room_px`` — columns of real scene the model saw to the left
+of the map's first column. A pixel in column ``x`` whose disparity is
+larger than ``x + left_room_px`` had its match outside the picture.
+
+``disparity_floor_px`` / ``disparity_ceiling_px`` — the range of
+disparities the model can output for these maps (the floor is the
+pipeline's ``disparity_offset_px``; the ceiling is ``None`` when the
+model declares none).
 
 ### DisparityFilter
 
@@ -5391,6 +7354,17 @@ reset(self) -> None
 Clear frame-to-frame state. Default no-op (most filters
 have nothing to reset). Stateful filters override.
 
+#### DisparityFilter.set_context
+
+```python
+set_context(self, context: depz_camera_sdk_depth.filters.FilterContext) -> None
+```
+
+Facts about the frames this filter is about to see — the
+pipeline calls it whenever the canvas geometry or the model
+changes. Default no-op; filters that need the geometry (e.g.
+the ``reliability`` filter) override.
+
 #### DisparityFilter.control_get
 
 ```python
@@ -5408,7 +7382,7 @@ control_set(self, name: str, value: Any) -> Any
 ```
 
 Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
 onto ``_control_<name>``. Returns the value actually stored.
 
 Subclasses override to add side effects (e.g. SGBM rebuilds
@@ -5427,7 +7401,7 @@ pane, recorder sidecar, etc.
 #### DisparityFilter.controls
 
 ```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
 ```
 
 This host's control descriptors — the class-level
@@ -5463,6 +7437,17 @@ reset(self) -> None
 Clear frame-to-frame state. Default no-op (most filters
 have nothing to reset). Stateful filters override.
 
+#### DepthFilter.set_context
+
+```python
+set_context(self, context: depz_camera_sdk_depth.filters.FilterContext) -> None
+```
+
+Facts about the frames this filter is about to see — the
+pipeline calls it whenever the canvas geometry or the model
+changes. Default no-op; filters that need the geometry (e.g.
+the ``reliability`` filter) override.
+
 #### DepthFilter.control_get
 
 ```python
@@ -5480,7 +7465,7 @@ control_set(self, name: str, value: Any) -> Any
 ```
 
 Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
 onto ``_control_<name>``. Returns the value actually stored.
 
 Subclasses override to add side effects (e.g. SGBM rebuilds
@@ -5499,7 +7484,7 @@ pane, recorder sidecar, etc.
 #### DepthFilter.controls
 
 ```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
 ```
 
 This host's control descriptors — the class-level
@@ -5540,6 +7525,17 @@ reset(self) -> None
 Clear frame-to-frame state. Default no-op (most filters
 have nothing to reset). Stateful filters override.
 
+#### PointCloudFilter.set_context
+
+```python
+set_context(self, context: depz_camera_sdk_depth.filters.FilterContext) -> None
+```
+
+Facts about the frames this filter is about to see — the
+pipeline calls it whenever the canvas geometry or the model
+changes. Default no-op; filters that need the geometry (e.g.
+the ``reliability`` filter) override.
+
 #### PointCloudFilter.control_get
 
 ```python
@@ -5557,7 +7553,7 @@ control_set(self, name: str, value: Any) -> Any
 ```
 
 Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
+``type``/``min``/``max``/``step``/``enum_values``, ``setattr``
 onto ``_control_<name>``. Returns the value actually stored.
 
 Subclasses override to add side effects (e.g. SGBM rebuilds
@@ -5576,599 +7572,202 @@ pane, recorder sidecar, etc.
 #### PointCloudFilter.controls
 
 ```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
+controls(self) -> tuple[depz_camera_sdk.Control, ...]
 ```
 
 This host's control descriptors — the class-level
 :data:`_CONTROL_SPECS` tuple (same object every call, no per-call
 allocation). The single public accessor shared by every
 ControlOwner: filters, inference, calibration, pipeline.
-
-### SpeckleFilter
-
-```python
-class SpeckleFilter() -> None
-```
-
-OpenCV's filterSpeckles — drops tiny disconnected components.
-
-`max_size` is the largest island (in pixels) that gets zeroed.
-`max_diff` is the connectivity threshold in disparity units.
-
-**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
-
-| control | type | default | range / values | unit |
-|---|---|---|---|---|
-| `enabled` | bool | `False` | — | — |
-| `max_size` | int | `50` | 1…2000 step 1 | px |
-| `max_diff` | float | `1.0` | 0.0…10.0 step 0.1 | disp |
-
-#### SpeckleFilter.apply
-
-```python
-apply(self, frame: numpy.ndarray) -> numpy.ndarray
-```
-
-#### SpeckleFilter.reset
-
-```python
-reset(self) -> None
-```
-
-Clear frame-to-frame state. Default no-op (most filters
-have nothing to reset). Stateful filters override.
-
-#### SpeckleFilter.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### SpeckleFilter.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### SpeckleFilter.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### SpeckleFilter.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### ZClipFilter
-
-```python
-class ZClipFilter() -> None
-```
-
-Zero out depth pixels outside ``[min, max]`` meters.
-
-Destructive — downstream filters and the point cloud see the
-clipped depth. For a non-destructive view-only equivalent, the
-web viewer's render config exposes ``min_depth`` / ``max_depth``
-that drive colormap normalization + cloud near/far culling at
-render time without touching the underlying data.
-
-**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
-
-| control | type | default | range / values | unit |
-|---|---|---|---|---|
-| `enabled` | bool | `False` | — | — |
-| `min` | float | `0.3` | 0.05…20.0 step 0.05 | m |
-| `max` | float | `5.0` | 0.1…20.0 step 0.1 | m |
-
-#### ZClipFilter.apply
-
-```python
-apply(self, frame: numpy.ndarray) -> numpy.ndarray
-```
-
-#### ZClipFilter.control_set
-
-```python
-control_set(self, name: str, value)
-```
-
-#### ZClipFilter.reset
-
-```python
-reset(self) -> None
-```
-
-Clear frame-to-frame state. Default no-op (most filters
-have nothing to reset). Stateful filters override.
-
-#### ZClipFilter.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### ZClipFilter.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### ZClipFilter.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### EdgeFilter
-
-```python
-class EdgeFilter() -> None
-```
-
-Zero out pixels at depth discontinuities (edge skirts / flyers).
-
-Keeps per-shape scratch buffers between calls so the per-frame
-work is allocation-free in steady state. Buffers re-allocate on
-canvas resize; :meth:`reset` clears them.
-
-**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
-
-| control | type | default | range / values | unit |
-|---|---|---|---|---|
-| `enabled` | bool | `False` | — | — |
-| `rel_thresh` | float | `0.05` | 0.001…2.0 step 0.005 | — |
-
-#### EdgeFilter.reset
-
-```python
-reset(self) -> None
-```
-
-#### EdgeFilter.apply
-
-```python
-apply(self, frame: numpy.ndarray) -> numpy.ndarray
-```
-
-#### EdgeFilter.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### EdgeFilter.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### EdgeFilter.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### EdgeFilter.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### TemporalEmaFilter
-
-```python
-class TemporalEmaFilter() -> None
-```
-
-Per-pixel EMA blending of depth with the previous frame.
-
-`alpha` weights the current frame: ``out = α·cur + (1-α)·prev``.
-α=1 is "off" (current passes through). Both pixels must be valid
-(>0) to blend; otherwise the current pixel passes through.
-
-**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
-
-| control | type | default | range / values | unit |
-|---|---|---|---|---|
-| `enabled` | bool | `False` | — | — |
-| `alpha` | float | `0.3` | 0.05…1.0 step 0.05 | — |
-
-#### TemporalEmaFilter.reset
-
-```python
-reset(self) -> None
-```
-
-#### TemporalEmaFilter.control_set
-
-```python
-control_set(self, name: str, value)
-```
-
-#### TemporalEmaFilter.apply
-
-```python
-apply(self, frame: numpy.ndarray) -> numpy.ndarray
-```
-
-#### TemporalEmaFilter.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### TemporalEmaFilter.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### TemporalEmaFilter.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### BoundingBoxFilter
-
-```python
-class BoundingBoxFilter() -> None
-```
-
-Drop points outside an axis-aligned 3D box (in the calibration's
-metric frame, typically meters in the camera-rig frame).
-
-Strict superset of :class:`ZClipFilter` (which only handles the Z
-axis on depth). Useful when the consumer cares about a specific
-region of space — robotics workspace, AR table, etc.
-
-Out-of-box points are zeroed (XYZ all set to 0); the organized
-h×w×3 shape stays intact so the wire protocol is unchanged.
-
-**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
-
-| control | type | default | range / values | unit |
-|---|---|---|---|---|
-| `enabled` | bool | `False` | — | — |
-| `x_min` | float | `-5.0` | -20.0…20.0 step 0.05 | m |
-| `x_max` | float | `5.0` | -20.0…20.0 step 0.05 | m |
-| `y_min` | float | `-5.0` | -20.0…20.0 step 0.05 | m |
-| `y_max` | float | `5.0` | -20.0…20.0 step 0.05 | m |
-| `z_min` | float | `0.1` | 0.05…20.0 step 0.05 | m |
-| `z_max` | float | `10.0` | 0.1…20.0 step 0.1 | m |
-
-#### BoundingBoxFilter.apply
-
-```python
-apply(self, frame: numpy.ndarray) -> numpy.ndarray
-```
-
-#### BoundingBoxFilter.control_set
-
-```python
-control_set(self, name: str, value)
-```
-
-#### BoundingBoxFilter.reset
-
-```python
-reset(self) -> None
-```
-
-Clear frame-to-frame state. Default no-op (most filters
-have nothing to reset). Stateful filters override.
-
-#### BoundingBoxFilter.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### BoundingBoxFilter.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### BoundingBoxFilter.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### StatisticalOutlierFilter
-
-```python
-class StatisticalOutlierFilter() -> None
-```
-
-Drop points whose local 3D neighborhood is much sparser than
-the cloud's average — the classic "flying pixel" remover.
-
-For the organized cloud, "k nearest neighbors" reduces to the 8
-grid neighbors at (±1, ±1). For each non-zero pixel, we compute
-the mean Euclidean distance to its valid (non-zero) grid
-neighbors, then drop pixels whose mean distance exceeds the
-global ``μ + std_ratio · σ`` of those means.
-
-Catches points that survived :class:`EdgeFilter` (which only
-looks at depth gradients in 2D) but are isolated in 3D — typical
-flyers at object boundaries after stereo inference noise.
-
-Controls:
-  - `std_ratio` — pixels with mean distance > μ + std_ratio·σ are
-    outliers. Default 1.0 (aggressive). Higher = more permissive.
-  - `min_neighbors` — pixels with fewer valid grid-neighbors are
-    treated as outliers regardless of distance (corners /
-    isolated patches).
-
-**Runtime controls** — read via the attribute, set via the owner's `set_*` API:
-
-| control | type | default | range / values | unit |
-|---|---|---|---|---|
-| `enabled` | bool | `False` | — | — |
-| `std_ratio` | float | `1.0` | 0.1…5.0 step 0.05 | — |
-| `min_neighbors` | int | `3` | 1…8 step 1 | — |
-
-#### StatisticalOutlierFilter.apply
-
-```python
-apply(self, frame: numpy.ndarray) -> numpy.ndarray
-```
-
-#### StatisticalOutlierFilter.reset
-
-```python
-reset(self) -> None
-```
-
-Clear frame-to-frame state. Default no-op (most filters
-have nothing to reset). Stateful filters override.
-
-#### StatisticalOutlierFilter.control_get
-
-```python
-control_get(self, name: str) -> Any
-```
-
-Return the current value of one control by name — reads its
-``_control_<name>`` backing attribute. Equivalent to ``host.<name>``
-(the descriptor) but takes the name as a string.
-
-#### StatisticalOutlierFilter.control_set
-
-```python
-control_set(self, name: str, value: Any) -> Any
-```
-
-Apply one control update: look up descriptor, coerce + clamp by
-``kind``/``value_type``/``min``/``max``/``step``, ``setattr``
-onto ``_control_<name>``. Returns the value actually stored.
-
-Subclasses override to add side effects (e.g. SGBM rebuilds
-its matcher when controls change) — call ``super().control_set(...)``
-for the coerce/store, then act on the new value.
-
-#### StatisticalOutlierFilter.controls_to_dict
-
-```python
-controls_to_dict(self) -> dict
-```
-
-Snapshot every current control value — for the UI live-state
-pane, recorder sidecar, etc.
-
-#### StatisticalOutlierFilter.controls
-
-```python
-controls(self) -> tuple[depz_camera_sdk._controls.Control, ...]
-```
-
-This host's control descriptors — the class-level
-:data:`_CONTROL_SPECS` tuple (same object every call, no per-call
-allocation). The single public accessor shared by every
-ControlOwner: filters, inference, calibration, pipeline.
-
-### default_filter_chain
-
-```python
-default_filter_chain() -> list[depz_camera_sdk.filters.base.Filter]
-```
-
-The pipeline's stock filter chain. Construction order matches
-application order — ``OPERATES_ON`` is the only thing the worker
-looks at when partitioning into the disparity / depth / point-cloud
-domains.
 
 ## Cameras
 
-### fetch_camera_info_json
+### scan_cameras
 
 ```python
-fetch_camera_info_json(camera_serial: str, timeout: float = 10.0) -> dict
+scan_cameras(web: Union[depzcal.io.WebClient, NoneType, bool] = True) -> list[depz_camera_sdk.CameraStatus]
 ```
 
-Query the device-info endpoint by serial. Returns the payload
-as a dict in SDK shape (``"base_calibration"`` already at the top
-level — server emits this directly).
+Every attached DEPZ camera with what it can be used for, in the
+order the system lists them: usable ones carry their resolved
+:class:`CameraInfo` (:attr:`CameraStatus.camera`), the others the
+error code and text of the reason (an old camera:
+:attr:`CameraState.NEEDS_UPDATE`). Reads every camera (its name, flash
+record, and the web when ``web`` is not ``False``/``None``): call it
+when the list is needed, it caches nothing. Never raises for one
+camera that cannot be used.
 
-Raises if the network call fails or the response is malformed
-JSON. Caller decides what to do on missing fields.
-
-### DepzCameraInfo
+### find_camera
 
 ```python
-class DepzCameraInfo(os_id: str, serial: str, sku: str, model_name: str, spec: depz_camera_sdk.cameras.camera_spec.CameraSpec, base_calibration: depz_camera_sdk.calibration.base.Calibration) -> None
+find_camera(serial: Optional[str] = None, web: Union[depzcal.io.WebClient, NoneType, bool] = True) -> depz_camera_sdk.CameraInfo
 ```
 
-One attached DEPZ camera, fully resolved.
+The attached camera with this serial (letter case ignored), freshly
+resolved — after a replug too: a camera is found by its serial, never
+by where the system put it. Without a serial: the first usable camera.
 
-A :class:`DepzCameraInfo` is the single source of truth for a
-camera's identity, capability, and calibration during a session.
-Construct via :meth:`from_dict` (or via :func:`list_connected_depz_cameras`
-/ :func:`get_connected_depz_camera_by_serial`); never mutate.
+Raises the reason when the camera is attached but cannot be used (a
+:class:`DepzError`: ``legacy_camera``, ``unrecognised_camera``,
+``invalid_serial``, ``no_calibration``, ``io_error`` with
+``details["reason"]`` ``"flash_read_failed"`` (and ``os_error``) when
+its flash could not be read and no other source gave the calibration,
+...; without a serial an old camera's reason first), and
+``camera_not_found`` when no such camera is attached. Where the system
+lists a camera late or refuses its flash for a moment (the backend's
+``find_settle_s``; Windows: 5 s, as for up to 3 s after another
+process closed it DirectShow lists none and its flash cannot be read;
+macOS: 5 s, IOUSBHost refusing the camera's USB device), a camera that is not found or whose
+flash could not be read is looked for again for that long, the pauses
+0.25, 0.5, 1, 1.25, 2 s; otherwise one look. A caller that rides
+out a replug calls it again.
 
-#### DepzCameraInfo.from_dict *(classmethod)*
+### CameraStatus
 
 ```python
-from_dict(cls, payload: dict, *, os_id: str) -> Optional[ForwardRef('DepzCameraInfo')]
+class CameraStatus(serial: str, name: str, state: depz_camera_sdk.cameras.CameraState, code: Optional[depz_camera_sdk.ErrorCode] = None, message: Optional[str] = None, camera: Optional[depz_camera_sdk.CameraInfo] = None) -> None
 ```
 
-Build from a SDK-shape camera-info JSON payload + the OS-side
-identifier (from :meth:`PlatformBackend.list_cameras`).
+One attached DEPZ camera and what it can be used for
+(:func:`scan_cameras`).
 
-The calibration block is read from ``payload["base_calibration"]``
-(the inner cereal shape — same one :meth:`Calibration.to_dict`
-emits). That is the shape the device-info endpoint returns
-(:func:`fetch_camera_info_json` passes it through unchanged) and
-the shape :meth:`to_dict` writes into recordings.
+### CameraInfo
+
+```python
+class CameraInfo(serial: str, camera_family: str, name: str, base_calibration: depz_camera_sdk.Calibration) -> None
+```
+
+One attached DEPZ camera, fully resolved: who it is, what it can
+capture, its controls and its calibration.
+
+The single source of truth for a camera's identity, capability and
+calibration during a session. Made by :func:`find_camera` /
+:func:`scan_cameras` (or, for the camera record a recording carries,
+by :meth:`from_dict`); never mutate.
+
+#### CameraInfo.camera_model *(property)*
+
+The catalog's camera model the serial names (variant, sku, lens
+class, mono, eye rotation, nominal baseline); ``None`` for a serial
+that names none (a record of a recording made by an unknown unit).
+
+#### CameraInfo.modes *(property)*
+
+The capture modes this camera offers (each eye the sensor's
+whole picture at one scale; exactly one ``is_default``). Pass one
+to :class:`CameraSource`; :meth:`mode` finds one by its slug.
+
+#### CameraInfo.controls *(property)*
+
+The camera's controls on this system (exposure, gain, ...: name,
+type, range or members, default; ``value`` is ``None`` here — an
+open source reads them, :meth:`Pipeline.list_camera_controls`).
+Windows reports some in other units than Linux and macOS
+(``exposure`` in log2 seconds) and lacks ``power_line_frequency``.
+
+#### CameraInfo.calibration_number *(property)*
+
+The number of the camera's calibration (1 for the factory one,
+then counting up with each new calibration written to it);
+``None`` for a camera record that came from a recording.
+
+#### CameraInfo.firmware *(property)*
+
+The firmware's number the camera's name carries (``F`` of
+``<serial>-<F>-<N>-<V>``); ``None`` for a camera record that came
+from a recording.
+
+#### CameraInfo.calibration_scheme *(property)*
+
+The scheme (format) of the stored calibration (``V``: 5, 8, 51,
+81, ...); ``None`` for a camera record that came from a recording.
+
+#### CameraInfo.calibration_crc *(property)*
+
+The camera's crc of its calibration (4 hexadecimal digits);
+``None`` when nothing gave it, and for a camera record that came
+from a recording.
+
+#### CameraInfo.calibration_source *(property)*
+
+Where the calibration was read from (:class:`CalibrationSource`:
+the camera's name, its flash, the web); ``None`` for a camera
+record that came from a recording.
+
+#### CameraInfo.mode
+
+```python
+mode(self, slug: str) -> depz_camera_sdk.CaptureMode
+```
+
+The offered capture mode of this slug (``CaptureMode.slug``,
+e.g. ``"640x360@30/MJPG/stereo"``). Raises :class:`DepzError`
+``mode_not_offered`` for a mode the firmware advertises that the
+SDK does not offer (a crop, an uneven squeeze) and ``not_found``
+for a slug this camera has no mode of.
+
+#### CameraInfo.from_dict *(classmethod)*
+
+```python
+from_dict(cls, payload: dict, *, os_id: str) -> Optional[ForwardRef('CameraInfo')]
+```
+
+Build from the camera record a recording carries (the shape
+:meth:`to_dict` writes) + an OS-side identifier.
 
 Returns ``None`` if any required piece is missing or unrecognized:
-``serial_number`` / ``sku`` not in payload, SKU not in the device
-registry, or calibration block can't deserialize.
+no ``serial``, a serial that names no model (not a valid
+DEPZ serial), the model not in the device registry, or a
+calibration block that can't deserialize.
 
-#### DepzCameraInfo.to_dict
+#### CameraInfo.to_dict
 
 ```python
 to_dict(self) -> dict
 ```
 
-Emit the SDK-shape camera-info dict — the canonical wire
-form a recorder embeds in MKV. Round-trips through
-:meth:`from_dict`.
+The camera record a recording carries (its ``camera.json``,
+contracts/recording/FORMAT.md, without the recalibration's
+``stored_correction``): the serial, the name, the firmware, the
+calibration's number, scheme, crc and source, and the decoded
+calibration. No model: the serial names it. Round-trips through
+:meth:`from_dict` (which keeps the identity and the calibration).
 
-Server-only fields the SDK doesn't model (``calibrated_at``,
-``parameters.s1..s4`` / ``tauX`` / ``tauY``, etc.) are NOT
-preserved — re-fetch from the device-info endpoint if you
-need them for diagnostics.
-
-### list_connected_depz_cameras
+### CalibrationSource
 
 ```python
-list_connected_depz_cameras() -> list[depz_camera_sdk.cameras.camera_info.DepzCameraInfo]
+class CalibrationSource(*values)
 ```
 
-Return every connected video device that the device-info endpoint
-recognizes as a registered DEPZ camera class.
+Where a camera's calibration was read from (:attr:`CameraInfo.calibration_source`;
+a ``str``, so it compares with its value).
 
-Iterates :meth:`PlatformBackend.list_cameras`, fetches
-device-info for each serial, and keeps only those entries where
-:meth:`DepzCameraInfo.from_dict` succeeds. Devices that fail are
-logged and dropped — use :func:`list_connected_depz_cameras_detailed`
-when the caller wants the failures as data (UI source lists).
-
-### get_first_connected_depz_camera
+### camera_family_controls
 
 ```python
-get_first_connected_depz_camera() -> depz_camera_sdk.cameras.camera_info.DepzCameraInfo
+camera_family_controls(camera_family: str) -> tuple[depz_camera_sdk.Control, ...]
 ```
 
-Return the first connected DEPZ camera the device-info endpoint
-recognizes. Convenience over ``list_connected_depz_cameras()[0]``
-for the single-camera quick-start case.
+The controls of a camera family on this host (names, ranges,
+defaults, automatic switches; ``value`` is ``None``) — what
+:attr:`CameraInfo.controls` has, without a camera attached. ``()``
+for an unknown family.
 
-Raises :class:`RuntimeError` when nothing is connected (or no
-connected device has a serial registered in the catalog) — clearer
-than the ``IndexError`` you'd get from indexing an empty list.
-
-### get_connected_depz_camera_by_serial
+### camera_family_modes
 
 ```python
-get_connected_depz_camera_by_serial(serial: str) -> Optional[depz_camera_sdk.cameras.camera_info.DepzCameraInfo]
+camera_family_modes(camera_family: str) -> tuple[depz_camera_sdk.CaptureMode, ...]
 ```
 
-Like :func:`list_connected_depz_cameras` but bounded to one serial — runs a
-single device-info fetch instead of N.
-
-Used when the caller already knows which camera they want
-(``DepthPipeline(source="<serial>")``). Returns ``None`` if no
-connected device has that serial, the serial isn't in the server
-catalog, or the SKU isn't a registered :class:`CameraSpec`.
+The capture modes the SDK offers for a camera family (width, height,
+fps, fourcc, the default one, mono or stereo) — what
+:attr:`CameraInfo.modes` has, without a camera attached. ``()`` for an
+unknown family.
 
 ### CaptureMode
 
 ```python
-class CaptureMode(width: int, height: int, fps: float, fourcc: str, stereo: bool, is_default: bool = False, is_supported: bool = True) -> None
+class CaptureMode(width: int, height: int, fps: float, fourcc: str, stereo: bool, is_default: bool = False, geometry: depz_camera_sdk.ModeGeometry | None = None) -> None
 ```
 
 One capture configuration for a camera (a row in
@@ -6188,10 +7787,13 @@ fps is float because V4L2 advertises fractional rates (7.5, 12.5,
 Per-spec, exactly one mode should have ``is_default=True``. UI uses
 this to preselect the dropdown entry on first load.
 
-``is_supported`` reflects whether the SDK pipeline can run on this
-geometry. The current rule: per-eye must be 16:9. Modes with other
-aspects (e.g. firmware-cropped variants) are listed for
-completeness but rendered greyed-out + unselectable in the UI.
+``geometry`` says which part of the sensor's picture an eye of the
+mode shows (:class:`ModeGeometry`). A camera offers only the modes
+whose eye is the WHOLE picture at ONE scale (:attr:`CameraSpec.modes`):
+the camera's calibration maps onto them by the plain rescaling rule.
+The firmware advertises more (cropped or unevenly squeezed pictures);
+those are listed in :attr:`CameraSpec.removed_modes` and refused
+(:class:`DepzError` (``mode_not_offered``)).
 
 #### CaptureMode.mono *(property)*
 
@@ -6231,333 +7833,64 @@ mode from `1280x720@10/MJPG/stereo` (SBS where each eye is
 :meth:`CameraSpec.get_mode` parses it back, so UI dropdown
 values double as round-trip keys without a separate id table.
 
-### CameraControl
+### ModeGeometry
 
 ```python
-class CameraControl(kind: str, value_type: str, default: Any = None, label: str = '', min: float | None = None, max: float | None = None, step: float | None = None, enum_values: tuple[tuple[int | float | str, str], ...] = (), unit: str = '', name: str = '', current_value: Optional[float] = None, auto_companion: Optional[str] = None, updatable_by_auto: bool = True, writable: bool = True) -> None
+class ModeGeometry(scale_x: float, scale_y: float, crop_x: float = 0.0, crop_y: float = 0.0, eye: str = '') -> None
 ```
 
-Camera-control descriptor — :class:`~depz_camera_sdk._controls.Control`
-extended with V4L2-cascade and runtime-snapshot fields.
+Which part of the sensor's picture one eye of a capture mode shows,
+and at what scale. The sensor's picture is the eye image the camera's
+calibration is for (:attr:`CameraSpec.sensor_eye`). With pixel centres
+at whole coordinates (``contracts/calibration-storage/FORMAT.md`` 2.4),
+the eye's pixel ``(x, y)`` shows the sensor's point::
 
-Used both as a spec literal (in :attr:`CameraSpec.controls`) and as
-a runtime snapshot (returned from
-:meth:`DepthPipeline.list_camera_controls`). The spec is the single
-source of truth for ``min`` / ``max`` / ``step`` / ``default`` /
-``label`` / ``unit`` / ``enum_values`` — there is no driver
-fallback. Runtime snapshots only override :attr:`current_value`.
+    X = crop_x + (x + 0.5) * scale_x - 0.5
+    Y = crop_y + (y + 0.5) * scale_y - 0.5
 
-Platform-specific control IDs (V4L2 CIDs, DirectShow keys, ...)
-are *not* on this dataclass — each platform backend keeps its own
-canonical-name → id map.
+A mode the camera offers has ``scale_x == scale_y`` and no crop: the
+calibration maps onto it with ``f' = f / s``, ``c' = (c + 0.5) / s - 0.5``.
+The crops and uneven squeezes the firmware also advertises were
+measured on the cameras (image registration against the native mode,
+2026-12-03, to about ±2 sensor pixels); they are kept as data for a
+later firmware change, not for use.
 
-#### CameraControl.to_dict
+#### ModeGeometry.kind
 
 ```python
-to_dict(self) -> dict
+kind(self, eye_w: int, eye_h: int, sensor_w: int, sensor_h: int) -> str
 ```
 
-### CameraSpec
+One of :data:`MODE_KINDS` for an eye of ``eye_w × eye_h`` on a
+sensor picture of ``sensor_w × sensor_h``: ``native`` (the whole
+picture, 1:1), ``scale`` (the whole picture at one scale),
+``anisotropic`` (the whole picture, squeezed more one way than the
+other), ``crop`` (a part of it at one scale), ``crop_anisotropic``.
+
+### CameraState
 
 ```python
-class CameraSpec(modes: tuple[depz_camera_sdk.cameras.camera_spec.CaptureMode, ...], controls: tuple[depz_camera_sdk.cameras.camera_spec.CameraControl, ...], windows_controls: tuple[depz_camera_sdk.cameras.camera_spec.CameraControl, ...] = (), skus: tuple[str, ...] = ()) -> None
+class CameraState(*values)
 ```
 
-Curated description of one camera firmware-class. Identified
-by its :attr:`skus` — the camera-info endpoint maps a unit's
-serial to a SKU, and :func:`spec_by_sku` walks that SKU back to
-the matching spec.
-
-#### CameraSpec.platform_controls *(property)*
-
-Camera controls for the *current* host OS. Windows reports
-different units/ranges for some controls than V4L2 — see
-:attr:`windows_controls`. Returns :attr:`controls` on Linux, and
-on Windows when no :attr:`windows_controls` table is set.
-
-This is the accessor every consumer should use; :attr:`controls`
-and :attr:`windows_controls` are the raw per-platform tables.
-
-#### CameraSpec.default_mode *(property)*
-
-The single :class:`CaptureMode` flagged ``is_default=True``
-— what the UI preselects on first load and what
-``CameraSource(cam)`` falls back to if no explicit mode is
-passed. Spec invariant: exactly one mode must be marked
-default; raises :class:`RuntimeError` otherwise so a malformed
-spec fails loudly at use site instead of silently picking the
-first match.
-
-#### CameraSpec.get_mode
-
-```python
-get_mode(self, slug: str) -> depz_camera_sdk.cameras.camera_spec.CaptureMode
-```
-
-Look up one :class:`CaptureMode` by its :attr:`CaptureMode.slug`.
-
-Slug format is ``"{eye_W}x{eye_H}@{fps}/{FOURCC}"``, with
-``/stereo`` appended for stereo modes (see
-:attr:`CaptureMode.slug`). Use this when round-tripping a mode
-through the wire (UI dropdown values, RPC params, the
-``CAPTURE_MODE`` tag of an MKV recording) — saves
-re-introspecting the spec by matching W/H/fps/fourcc/stereo.
-
-Raises :class:`KeyError` if no mode matches; the message lists
-every available slug for the spec so a typo is easy to spot.
-
-### DEPZ_VARIUS
-
-`CameraSpec` constant.
-
-Curated description of one camera firmware-class. Identified
-by its :attr:`skus` — the camera-info endpoint maps a unit's
-serial to a SKU, and :func:`spec_by_sku` walks that SKU back to
-the matching spec.
-
-### DEPZ_MINIMA
-
-`CameraSpec` constant.
-
-Curated description of one camera firmware-class. Identified
-by its :attr:`skus` — the camera-info endpoint maps a unit's
-serial to a SKU, and :func:`spec_by_sku` walks that SKU back to
-the matching spec.
-
-### DEPZ_CLARITY
-
-`CameraSpec` constant.
-
-Curated description of one camera firmware-class. Identified
-by its :attr:`skus` — the camera-info endpoint maps a unit's
-serial to a SKU, and :func:`spec_by_sku` walks that SKU back to
-the matching spec.
-
-### DEPZ_MONO
-
-`CameraSpec` constant.
-
-Curated description of one camera firmware-class. Identified
-by its :attr:`skus` — the camera-info endpoint maps a unit's
-serial to a SKU, and :func:`spec_by_sku` walks that SKU back to
-the matching spec.
-
-### DEPZ_MONO_MINI
-
-`CameraSpec` constant.
-
-Curated description of one camera firmware-class. Identified
-by its :attr:`skus` — the camera-info endpoint maps a unit's
-serial to a SKU, and :func:`spec_by_sku` walks that SKU back to
-the matching spec.
-
-### REGISTRY
-
-`tuple` constant.
-
-Built-in immutable sequence.
-
-If no argument is given, the constructor returns an empty tuple.
-If iterable is specified the tuple is initialized from iterable's items.
-
-If the argument is a tuple, the return value is the same object.
-
-### spec_by_sku
-
-```python
-spec_by_sku(sku: str, registry: tuple[depz_camera_sdk.cameras.camera_spec.CameraSpec, ...] = (CameraSpec(modes=(CaptureMode(width=1280, height=720, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=480, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=360, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=712, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=2560, height=720, fps=30, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=25, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=20, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=15, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=10, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=7.5, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=5, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=480, fps=30, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=25, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=20, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=15, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=10, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=7.5, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=5, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=360, fps=30, fourcc='MJPG', stereo=True, is_default=True, is_supported=True), CaptureMode(width=1280, height=360, fps=25, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=20, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=15, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=10, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=7.5, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=5, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=480, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=360, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=712, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=2560, height=720, fps=5, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=480, fps=15, fourcc='YUYV', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=10, fourcc='YUYV', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=7.5, fourcc='YUYV', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=5, fourcc='YUYV', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=360, fps=25, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=20, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=15, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=10, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=7.5, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=5, fourcc='YUYV', stereo=True, is_default=False, is_supported=True)), controls=(CameraControl(kind='enum', value_type='int', default=3, label='Auto exposure', min=0, max=3, step=1, enum_values=((1, 'Manual'), (3, 'Aperture Priority')), unit='', name='auto_exposure', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=312, label='Exposure', min=1, max=80000, step=1, enum_values=(), unit='100us', name='exposure', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=32, label='Gain', min=0, max=130, step=1, enum_values=(), unit='', name='gain', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Brightness', min=-64, max=64, step=1, enum_values=(), unit='', name='brightness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=34, label='Contrast', min=0, max=64, step=1, enum_values=(), unit='', name='contrast', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=62, label='Saturation', min=0, max=78, step=1, enum_values=(), unit='', name='saturation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Hue', min=-2000, max=2000, step=1, enum_values=(), unit='', name='hue', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=150, label='Gamma', min=100, max=300, step=1, enum_values=(), unit='', name='gamma', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4, label='Sharpness', min=1, max=7, step=1, enum_values=(), unit='', name='sharpness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='boolean', value_type='bool', default=1, label='Auto white balance', min=0, max=1, step=1, enum_values=(), unit='', name='white_balance_auto', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4600, label='White balance (K)', min=2800, max=6500, step=1, enum_values=(), unit='K', name='white_balance', current_value=None, auto_companion='white_balance_auto', updatable_by_auto=False, writable=True), CameraControl(kind='enum', value_type='int', default=1, label='Power-line frequency', min=0, max=2, step=1, enum_values=((0, 'Disabled'), (1, '50 Hz'), (2, '60 Hz')), unit='', name='power_line_frequency', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Backlight compensation', min=0, max=1, step=1, enum_values=(), unit='', name='backlight_compensation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True)), windows_controls=(CameraControl(kind='enum', value_type='int', default=3, label='Auto exposure', min=0, max=3, step=1, enum_values=((1, 'Manual'), (3, 'Aperture Priority')), unit='', name='auto_exposure', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=-5, label='Exposure', min=-13, max=3, step=1, enum_values=(), unit='log2(s)', name='exposure', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=32, label='Gain', min=0, max=130, step=1, enum_values=(), unit='', name='gain', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Brightness', min=-64, max=64, step=1, enum_values=(), unit='', name='brightness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=34, label='Contrast', min=0, max=64, step=1, enum_values=(), unit='', name='contrast', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=62, label='Saturation', min=0, max=78, step=1, enum_values=(), unit='', name='saturation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Hue', min=-2000, max=2000, step=1, enum_values=(), unit='', name='hue', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=150, label='Gamma', min=100, max=300, step=1, enum_values=(), unit='', name='gamma', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4, label='Sharpness', min=1, max=7, step=1, enum_values=(), unit='', name='sharpness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='boolean', value_type='bool', default=1, label='Auto white balance', min=0, max=1, step=1, enum_values=(), unit='', name='white_balance_auto', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4600, label='White balance (K)', min=2800, max=6500, step=1, enum_values=(), unit='K', name='white_balance', current_value=None, auto_companion='white_balance_auto', updatable_by_auto=False, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Backlight compensation', min=0, max=1, step=1, enum_values=(), unit='', name='backlight_compensation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True)), skus=('STEREO-CAMERA-VARIUS-ULTRA-SHORT-BASELINE-NARROW-LENSES-V21', 'STEREO-CAMERA-VARIUS-ULTRA-SHORT-BASELINE-REGULAR-LENSES-V21', 'STEREO-CAMERA-VARIUS-ULTRA-SHORT-BASELINE-WIDE-LENSES-V21', 'STEREO-CAMERA-VARIUS-ULTRA-SHORT-BASELINE-ULTRA-WIDE-LENSES-V21', 'STEREO-CAMERA-VARIUS-ULTRA-SHORT-BASELINE-FISHEYE-LENSES-V21', 'STEREO-CAMERA-VARIUS-ULTRA-SHORT-BASELINE-ULTRA-FISHEYE-LENSES-V21', 'STEREO-CAMERA-VARIUS-ULTRA-SHORT-BASELINE-PANOPTIC-LENSES-V21', 'STEREO-CAMERA-VARIUS-SHORT-BASELINE-NARROW-LENSES-V21', 'STEREO-CAMERA-VARIUS-SHORT-BASELINE-REGULAR-LENSES-V21', 'STEREO-CAMERA-VARIUS-SHORT-BASELINE-WIDE-LENSES-V21', 'STEREO-CAMERA-VARIUS-SHORT-BASELINE-ULTRA-WIDE-LENSES-V21', 'STEREO-CAMERA-VARIUS-SHORT-BASELINE-FISHEYE-LENSES-V21', 'STEREO-CAMERA-VARIUS-SHORT-BASELINE-ULTRA-FISHEYE-LENSES-V21', 'STEREO-CAMERA-VARIUS-SHORT-BASELINE-PANOPTIC-LENSES-V21', 'STEREO-CAMERA-VARIUS-REGULAR-BASELINE-NARROW-LENSES-V21', 'STEREO-CAMERA-VARIUS-REGULAR-BASELINE-REGULAR-LENSES-V21', 'STEREO-CAMERA-VARIUS-REGULAR-BASELINE-WIDE-LENSES-V21', 'STEREO-CAMERA-VARIUS-REGULAR-BASELINE-ULTRA-WIDE-LENSES-V21', 'STEREO-CAMERA-VARIUS-REGULAR-BASELINE-FISHEYE-LENSES-V21', 'STEREO-CAMERA-VARIUS-REGULAR-BASELINE-ULTRA-FISHEYE-LENSES-V21', 'STEREO-CAMERA-VARIUS-REGULAR-BASELINE-PANOPTIC-LENSES-V21', 'STEREO-CAMERA-VARIUS-LONG-BASELINE-NARROW-LENSES-V21', 'STEREO-CAMERA-VARIUS-LONG-BASELINE-REGULAR-LENSES-V21', 'STEREO-CAMERA-VARIUS-LONG-BASELINE-WIDE-LENSES-V21', 'STEREO-CAMERA-VARIUS-LONG-BASELINE-ULTRA-WIDE-LENSES-V21', 'STEREO-CAMERA-VARIUS-LONG-BASELINE-FISHEYE-LENSES-V21', 'STEREO-CAMERA-VARIUS-LONG-BASELINE-ULTRA-FISHEYE-LENSES-V21', 'STEREO-CAMERA-VARIUS-LONG-BASELINE-PANOPTIC-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-ULTRA-SHORT-BASELINE-NARROW-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-ULTRA-SHORT-BASELINE-REGULAR-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-ULTRA-SHORT-BASELINE-WIDE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-ULTRA-SHORT-BASELINE-ULTRA-WIDE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-ULTRA-SHORT-BASELINE-FISHEYE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-ULTRA-SHORT-BASELINE-ULTRA-FISHEYE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-ULTRA-SHORT-BASELINE-PANOPTIC-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-SHORT-BASELINE-NARROW-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-SHORT-BASELINE-REGULAR-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-SHORT-BASELINE-WIDE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-SHORT-BASELINE-ULTRA-WIDE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-SHORT-BASELINE-FISHEYE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-SHORT-BASELINE-ULTRA-FISHEYE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-SHORT-BASELINE-PANOPTIC-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-REGULAR-BASELINE-NARROW-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-REGULAR-BASELINE-REGULAR-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-REGULAR-BASELINE-WIDE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-REGULAR-BASELINE-ULTRA-WIDE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-REGULAR-BASELINE-FISHEYE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-REGULAR-BASELINE-ULTRA-FISHEYE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-REGULAR-BASELINE-PANOPTIC-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-LONG-BASELINE-NARROW-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-LONG-BASELINE-REGULAR-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-LONG-BASELINE-WIDE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-LONG-BASELINE-ULTRA-WIDE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-LONG-BASELINE-FISHEYE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-LONG-BASELINE-ULTRA-FISHEYE-LENSES-V21', 'STEREO-CAMERA-MODULE-VARIUS-LONG-BASELINE-PANOPTIC-LENSES-V21')), CameraSpec(modes=(CaptureMode(width=1280, height=720, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=480, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=360, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=712, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=2560, height=720, fps=30, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=25, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=20, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=15, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=10, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=7.5, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=5, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=480, fps=30, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=25, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=20, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=15, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=10, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=7.5, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=5, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=360, fps=30, fourcc='MJPG', stereo=True, is_default=True, is_supported=True), CaptureMode(width=1280, height=360, fps=25, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=20, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=15, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=10, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=7.5, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=5, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=480, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=360, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=712, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=2560, height=720, fps=5, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=480, fps=15, fourcc='YUYV', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=10, fourcc='YUYV', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=7.5, fourcc='YUYV', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=5, fourcc='YUYV', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=360, fps=25, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=20, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=15, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=10, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=7.5, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=5, fourcc='YUYV', stereo=True, is_default=False, is_supported=True)), controls=(CameraControl(kind='enum', value_type='int', default=3, label='Auto exposure', min=0, max=3, step=1, enum_values=((1, 'Manual'), (3, 'Aperture Priority')), unit='', name='auto_exposure', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=312, label='Exposure', min=1, max=80000, step=1, enum_values=(), unit='100us', name='exposure', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=32, label='Gain', min=0, max=130, step=1, enum_values=(), unit='', name='gain', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Brightness', min=-64, max=64, step=1, enum_values=(), unit='', name='brightness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=34, label='Contrast', min=0, max=64, step=1, enum_values=(), unit='', name='contrast', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=62, label='Saturation', min=0, max=78, step=1, enum_values=(), unit='', name='saturation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Hue', min=-2000, max=2000, step=1, enum_values=(), unit='', name='hue', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=150, label='Gamma', min=100, max=300, step=1, enum_values=(), unit='', name='gamma', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4, label='Sharpness', min=1, max=7, step=1, enum_values=(), unit='', name='sharpness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='boolean', value_type='bool', default=1, label='Auto white balance', min=0, max=1, step=1, enum_values=(), unit='', name='white_balance_auto', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4600, label='White balance (K)', min=2800, max=6500, step=1, enum_values=(), unit='K', name='white_balance', current_value=None, auto_companion='white_balance_auto', updatable_by_auto=False, writable=True), CameraControl(kind='enum', value_type='int', default=1, label='Power-line frequency', min=0, max=2, step=1, enum_values=((0, 'Disabled'), (1, '50 Hz'), (2, '60 Hz')), unit='', name='power_line_frequency', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Backlight compensation', min=0, max=1, step=1, enum_values=(), unit='', name='backlight_compensation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True)), windows_controls=(CameraControl(kind='enum', value_type='int', default=3, label='Auto exposure', min=0, max=3, step=1, enum_values=((1, 'Manual'), (3, 'Aperture Priority')), unit='', name='auto_exposure', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=-5, label='Exposure', min=-13, max=3, step=1, enum_values=(), unit='log2(s)', name='exposure', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=32, label='Gain', min=0, max=130, step=1, enum_values=(), unit='', name='gain', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Brightness', min=-64, max=64, step=1, enum_values=(), unit='', name='brightness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=34, label='Contrast', min=0, max=64, step=1, enum_values=(), unit='', name='contrast', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=62, label='Saturation', min=0, max=78, step=1, enum_values=(), unit='', name='saturation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Hue', min=-2000, max=2000, step=1, enum_values=(), unit='', name='hue', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=150, label='Gamma', min=100, max=300, step=1, enum_values=(), unit='', name='gamma', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4, label='Sharpness', min=1, max=7, step=1, enum_values=(), unit='', name='sharpness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='boolean', value_type='bool', default=1, label='Auto white balance', min=0, max=1, step=1, enum_values=(), unit='', name='white_balance_auto', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4600, label='White balance (K)', min=2800, max=6500, step=1, enum_values=(), unit='K', name='white_balance', current_value=None, auto_companion='white_balance_auto', updatable_by_auto=False, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Backlight compensation', min=0, max=1, step=1, enum_values=(), unit='', name='backlight_compensation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True)), skus=('STEREO-CAMERA-MINIMA-REGULAR-LENSES-V21', 'STEREO-CAMERA-MINIMA-WIDE-LENSES-V21', 'STEREO-CAMERA-MINIMA-ULTRA-WIDE-LENSES-V21', 'STEREO-CAMERA-MINIMA-FISHEYE-LENSES-V21', 'STEREO-CAMERA-MODULE-MINIMA-REGULAR-LENSES-NO-MOUNT-V21', 'STEREO-CAMERA-MODULE-MINIMA-REGULAR-LENSES-SIDE-MOUNTS-V21', 'STEREO-CAMERA-MODULE-MINIMA-WIDE-LENSES-NO-MOUNT-V21', 'STEREO-CAMERA-MODULE-MINIMA-WIDE-LENSES-SIDE-MOUNTS-V21', 'STEREO-CAMERA-MODULE-MINIMA-ULTRA-WIDE-LENSES-NO-MOUNT-V21', 'STEREO-CAMERA-MODULE-MINIMA-ULTRA-WIDE-LENSES-SIDE-MOUNTS-V21', 'STEREO-CAMERA-MODULE-MINIMA-FISHEYE-LENSES-NO-MOUNT-V21', 'STEREO-CAMERA-MODULE-MINIMA-FISHEYE-LENSES-SIDE-MOUNTS-V21')), CameraSpec(modes=(CaptureMode(width=2560, height=720, fps=30, fourcc='MJPG', stereo=True, is_default=True, is_supported=True), CaptureMode(width=2560, height=720, fps=25, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=20, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=15, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=10, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=7.5, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=5, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=3840, height=1080, fps=30, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=3840, height=1080, fps=25, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=3840, height=1080, fps=20, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=3840, height=1080, fps=15, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=3840, height=1080, fps=10, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=3840, height=1080, fps=7.5, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=3840, height=1080, fps=5, fourcc='MJPG', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1920, height=1080, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1920, height=1080, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1920, height=1080, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1920, height=1080, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1920, height=1080, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1920, height=1080, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1920, height=1080, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1600, height=600, fps=30, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1600, height=600, fps=25, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1600, height=600, fps=20, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1600, height=600, fps=15, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1600, height=600, fps=10, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1600, height=600, fps=7.5, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1600, height=600, fps=5, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=30, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=25, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=20, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=15, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=10, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=7.5, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=5, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=640, height=240, fps=30, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=640, height=240, fps=25, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=640, height=240, fps=20, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=640, height=240, fps=15, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=640, height=240, fps=10, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=640, height=240, fps=7.5, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=640, height=240, fps=5, fourcc='MJPG', stereo=True, is_default=False, is_supported=False), CaptureMode(width=800, height=600, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=600, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=600, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=600, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=600, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=600, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=600, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=240, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=240, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=240, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=240, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=240, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=240, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=240, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1920, height=1072, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1920, height=1072, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1920, height=1072, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1920, height=1072, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1920, height=1072, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1920, height=1072, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1920, height=1072, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=592, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=592, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=592, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=592, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=592, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=592, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=592, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=232, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=232, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=232, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=232, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=232, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=232, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=232, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=3840, height=1080, fps=2.5, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=5, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=2.5, fourcc='YUYV', stereo=True, is_default=False, is_supported=True), CaptureMode(width=1920, height=1080, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1920, height=1080, fps=2.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1600, height=600, fps=10, fourcc='YUYV', stereo=True, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=20, fourcc='YUYV', stereo=True, is_default=False, is_supported=False), CaptureMode(width=640, height=240, fps=30, fourcc='YUYV', stereo=True, is_default=False, is_supported=False), CaptureMode(width=800, height=600, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=240, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1920, height=1072, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=800, height=592, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=320, height=232, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False)), controls=(CameraControl(kind='enum', value_type='int', default=3, label='Auto exposure', min=0, max=3, step=1, enum_values=((1, 'Manual'), (3, 'Aperture Priority')), unit='', name='auto_exposure', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=312, label='Exposure', min=1, max=80000, step=1, enum_values=(), unit='100us', name='exposure', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=32, label='Gain', min=0, max=130, step=1, enum_values=(), unit='', name='gain', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Brightness', min=-64, max=64, step=1, enum_values=(), unit='', name='brightness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=34, label='Contrast', min=0, max=64, step=1, enum_values=(), unit='', name='contrast', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=62, label='Saturation', min=0, max=78, step=1, enum_values=(), unit='', name='saturation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Hue', min=-2000, max=2000, step=1, enum_values=(), unit='', name='hue', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=150, label='Gamma', min=100, max=300, step=1, enum_values=(), unit='', name='gamma', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4, label='Sharpness', min=1, max=7, step=1, enum_values=(), unit='', name='sharpness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='boolean', value_type='bool', default=1, label='Auto white balance', min=0, max=1, step=1, enum_values=(), unit='', name='white_balance_auto', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4600, label='White balance (K)', min=2800, max=6500, step=1, enum_values=(), unit='K', name='white_balance', current_value=None, auto_companion='white_balance_auto', updatable_by_auto=False, writable=True), CameraControl(kind='enum', value_type='int', default=1, label='Power-line frequency', min=0, max=2, step=1, enum_values=((0, 'Disabled'), (1, '50 Hz'), (2, '60 Hz')), unit='', name='power_line_frequency', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Backlight compensation', min=0, max=1, step=1, enum_values=(), unit='', name='backlight_compensation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True)), windows_controls=(CameraControl(kind='enum', value_type='int', default=3, label='Auto exposure', min=0, max=3, step=1, enum_values=((1, 'Manual'), (3, 'Aperture Priority')), unit='', name='auto_exposure', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=-5, label='Exposure', min=-13, max=3, step=1, enum_values=(), unit='log2(s)', name='exposure', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=32, label='Gain', min=0, max=130, step=1, enum_values=(), unit='', name='gain', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Brightness', min=-64, max=64, step=1, enum_values=(), unit='', name='brightness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=34, label='Contrast', min=0, max=64, step=1, enum_values=(), unit='', name='contrast', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=62, label='Saturation', min=0, max=78, step=1, enum_values=(), unit='', name='saturation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Hue', min=-2000, max=2000, step=1, enum_values=(), unit='', name='hue', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=150, label='Gamma', min=100, max=300, step=1, enum_values=(), unit='', name='gamma', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4, label='Sharpness', min=1, max=7, step=1, enum_values=(), unit='', name='sharpness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='boolean', value_type='bool', default=1, label='Auto white balance', min=0, max=1, step=1, enum_values=(), unit='', name='white_balance_auto', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4600, label='White balance (K)', min=2800, max=6500, step=1, enum_values=(), unit='K', name='white_balance', current_value=None, auto_companion='white_balance_auto', updatable_by_auto=False, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Backlight compensation', min=0, max=1, step=1, enum_values=(), unit='', name='backlight_compensation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True)), skus=('STEREO-CAMERA-CLARITY-REGULAR-LENSES-V21', 'STEREO-CAMERA-CLARITY-WIDE-LENSES-V21', 'STEREO-CAMERA-CLARITY-ULTRA-WIDE-LENSES-V21', 'STEREO-CAMERA-CLARITY-FISHEYE-LENSES-V21', 'STEREO-CAMERA-CLARITY-ULTRA-FISHEYE-LENSES-V21', 'STEREO-CAMERA-MODULE-CLARITY-REGULAR-LENSES-V21', 'STEREO-CAMERA-MODULE-CLARITY-WIDE-LENSES-V21', 'STEREO-CAMERA-MODULE-CLARITY-ULTRA-WIDE-LENSES-V21', 'STEREO-CAMERA-MODULE-CLARITY-FISHEYE-LENSES-V21', 'STEREO-CAMERA-MODULE-CLARITY-ULTRA-FISHEYE-LENSES-V21')), CameraSpec(modes=(CaptureMode(width=1280, height=720, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=480, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=360, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=712, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=2560, height=720, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=480, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=360, fps=30, fourcc='MJPG', stereo=False, is_default=True, is_supported=True), CaptureMode(width=1280, height=360, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=480, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=360, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=712, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=2560, height=720, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=480, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=360, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True)), controls=(CameraControl(kind='enum', value_type='int', default=3, label='Auto exposure', min=0, max=3, step=1, enum_values=((1, 'Manual'), (3, 'Aperture Priority')), unit='', name='auto_exposure', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=312, label='Exposure', min=1, max=80000, step=1, enum_values=(), unit='100us', name='exposure', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=32, label='Gain', min=0, max=130, step=1, enum_values=(), unit='', name='gain', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Brightness', min=-64, max=64, step=1, enum_values=(), unit='', name='brightness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=34, label='Contrast', min=0, max=64, step=1, enum_values=(), unit='', name='contrast', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=62, label='Saturation', min=0, max=78, step=1, enum_values=(), unit='', name='saturation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Hue', min=-2000, max=2000, step=1, enum_values=(), unit='', name='hue', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=150, label='Gamma', min=100, max=300, step=1, enum_values=(), unit='', name='gamma', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4, label='Sharpness', min=1, max=7, step=1, enum_values=(), unit='', name='sharpness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='boolean', value_type='bool', default=1, label='Auto white balance', min=0, max=1, step=1, enum_values=(), unit='', name='white_balance_auto', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4600, label='White balance (K)', min=2800, max=6500, step=1, enum_values=(), unit='K', name='white_balance', current_value=None, auto_companion='white_balance_auto', updatable_by_auto=False, writable=True), CameraControl(kind='enum', value_type='int', default=1, label='Power-line frequency', min=0, max=2, step=1, enum_values=((0, 'Disabled'), (1, '50 Hz'), (2, '60 Hz')), unit='', name='power_line_frequency', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Backlight compensation', min=0, max=1, step=1, enum_values=(), unit='', name='backlight_compensation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True)), windows_controls=(CameraControl(kind='enum', value_type='int', default=3, label='Auto exposure', min=0, max=3, step=1, enum_values=((1, 'Manual'), (3, 'Aperture Priority')), unit='', name='auto_exposure', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=-5, label='Exposure', min=-13, max=3, step=1, enum_values=(), unit='log2(s)', name='exposure', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=32, label='Gain', min=0, max=130, step=1, enum_values=(), unit='', name='gain', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Brightness', min=-64, max=64, step=1, enum_values=(), unit='', name='brightness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=34, label='Contrast', min=0, max=64, step=1, enum_values=(), unit='', name='contrast', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=62, label='Saturation', min=0, max=78, step=1, enum_values=(), unit='', name='saturation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Hue', min=-2000, max=2000, step=1, enum_values=(), unit='', name='hue', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=150, label='Gamma', min=100, max=300, step=1, enum_values=(), unit='', name='gamma', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4, label='Sharpness', min=1, max=7, step=1, enum_values=(), unit='', name='sharpness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='boolean', value_type='bool', default=1, label='Auto white balance', min=0, max=1, step=1, enum_values=(), unit='', name='white_balance_auto', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4600, label='White balance (K)', min=2800, max=6500, step=1, enum_values=(), unit='K', name='white_balance', current_value=None, auto_companion='white_balance_auto', updatable_by_auto=False, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Backlight compensation', min=0, max=1, step=1, enum_values=(), unit='', name='backlight_compensation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True)), skus=('CAMERA-MONO-REGULAR',)), CameraSpec(modes=(CaptureMode(width=1280, height=720, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=480, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=360, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=712, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=2560, height=720, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=2560, height=720, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=480, fps=30, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=360, fps=30, fourcc='MJPG', stereo=False, is_default=True, is_supported=True), CaptureMode(width=1280, height=360, fps=25, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=20, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=15, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=10, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=7.5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=5, fourcc='MJPG', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=720, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=480, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=480, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=360, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=640, height=360, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=712, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=712, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=472, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=30, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=640, height=352, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=2560, height=720, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=480, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=480, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=False), CaptureMode(width=1280, height=360, fps=25, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=20, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=15, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=10, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=7.5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True), CaptureMode(width=1280, height=360, fps=5, fourcc='YUYV', stereo=False, is_default=False, is_supported=True)), controls=(CameraControl(kind='enum', value_type='int', default=3, label='Auto exposure', min=0, max=3, step=1, enum_values=((1, 'Manual'), (3, 'Aperture Priority')), unit='', name='auto_exposure', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=312, label='Exposure', min=1, max=80000, step=1, enum_values=(), unit='100us', name='exposure', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=32, label='Gain', min=0, max=130, step=1, enum_values=(), unit='', name='gain', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Brightness', min=-64, max=64, step=1, enum_values=(), unit='', name='brightness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=34, label='Contrast', min=0, max=64, step=1, enum_values=(), unit='', name='contrast', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=62, label='Saturation', min=0, max=78, step=1, enum_values=(), unit='', name='saturation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Hue', min=-2000, max=2000, step=1, enum_values=(), unit='', name='hue', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=150, label='Gamma', min=100, max=300, step=1, enum_values=(), unit='', name='gamma', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4, label='Sharpness', min=1, max=7, step=1, enum_values=(), unit='', name='sharpness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='boolean', value_type='bool', default=1, label='Auto white balance', min=0, max=1, step=1, enum_values=(), unit='', name='white_balance_auto', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4600, label='White balance (K)', min=2800, max=6500, step=1, enum_values=(), unit='K', name='white_balance', current_value=None, auto_companion='white_balance_auto', updatable_by_auto=False, writable=True), CameraControl(kind='enum', value_type='int', default=1, label='Power-line frequency', min=0, max=2, step=1, enum_values=((0, 'Disabled'), (1, '50 Hz'), (2, '60 Hz')), unit='', name='power_line_frequency', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Backlight compensation', min=0, max=1, step=1, enum_values=(), unit='', name='backlight_compensation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True)), windows_controls=(CameraControl(kind='enum', value_type='int', default=3, label='Auto exposure', min=0, max=3, step=1, enum_values=((1, 'Manual'), (3, 'Aperture Priority')), unit='', name='auto_exposure', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=-5, label='Exposure', min=-13, max=3, step=1, enum_values=(), unit='log2(s)', name='exposure', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=32, label='Gain', min=0, max=130, step=1, enum_values=(), unit='', name='gain', current_value=None, auto_companion='auto_exposure', updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Brightness', min=-64, max=64, step=1, enum_values=(), unit='', name='brightness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=34, label='Contrast', min=0, max=64, step=1, enum_values=(), unit='', name='contrast', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=62, label='Saturation', min=0, max=78, step=1, enum_values=(), unit='', name='saturation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Hue', min=-2000, max=2000, step=1, enum_values=(), unit='', name='hue', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=150, label='Gamma', min=100, max=300, step=1, enum_values=(), unit='', name='gamma', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4, label='Sharpness', min=1, max=7, step=1, enum_values=(), unit='', name='sharpness', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='boolean', value_type='bool', default=1, label='Auto white balance', min=0, max=1, step=1, enum_values=(), unit='', name='white_balance_auto', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True), CameraControl(kind='number', value_type='int', default=4600, label='White balance (K)', min=2800, max=6500, step=1, enum_values=(), unit='K', name='white_balance', current_value=None, auto_companion='white_balance_auto', updatable_by_auto=False, writable=True), CameraControl(kind='number', value_type='int', default=0, label='Backlight compensation', min=0, max=1, step=1, enum_values=(), unit='', name='backlight_compensation', current_value=None, auto_companion=None, updatable_by_auto=True, writable=True)), skus=('CAMERA-MONO-MINI-REGULAR',)))) -> Optional[depz_camera_sdk.cameras.camera_spec.CameraSpec]
-```
-
-Return the spec whose :attr:`CameraSpec.skus` contains ``sku``.
-
-The single detection path: the server's camera-info endpoint
-returns a SKU for a given serial; this function maps that to the
-corresponding :class:`CameraSpec`. ``None`` if no spec claims
-that SKU.
-
-### list_connected_depz_cameras_detailed
-
-```python
-list_connected_depz_cameras_detailed() -> tuple[list[depz_camera_sdk.cameras.camera_info.DepzCameraInfo], list[dict]]
-```
-
-Like :func:`list_connected_depz_cameras`, but failures become DATA
-instead of silently shrinking the list.
-
-Returns ``(resolved, failed)`` where each ``failed`` entry is
-``{"serial", "os_id", "error"}`` for a physically-attached DEPZ
-device whose device-info fetch / SKU resolution / calibration parse
-failed. UI layers use this to show a degraded entry ("camera seen
-but info fetch failed") rather than pretending the camera isn't
-plugged in.
-
-## Platform
-
-### PlatformBackend
-
-```python
-class PlatformBackend()
-```
-
-Abstraction over OS-specific camera enumeration + streaming
-setup. Concrete backends declare :attr:`av_input_format` and
-:attr:`clock_domain` as ``ClassVar[str]``.
-
-#### PlatformBackend.list_cameras
-
-```python
-list_cameras(self) -> list[depz_camera_sdk.platform.base.VideoDeviceInfo]
-```
-
-Enumerate DEPZ cameras attached to the host. Implementations
-SHOULD filter to DEPZ-only by parsing each camera's USB
-iProduct via :func:`parse_depz_iproduct`.
-
-#### PlatformBackend.open_controls
-
-```python
-open_controls(self, os_id: str, serial: Optional[str] = None) -> depz_camera_sdk.platform.base.CameraControls
-```
-
-Open a control handle for the camera identifier returned by
-:meth:`list_cameras`.
-
-``serial`` is the camera's USB serial (the
-:attr:`VideoDeviceInfo.serial` parsed from iProduct). Backends
-whose ``os_id`` doesn't uniquely identify the USB device use it
-to bind to the exact unit when several DEPZ cameras are attached
-(macOS: the AVFoundation index can't be mapped to a USB device,
-so the serial is the only disambiguator). ``None`` falls back to
-the first matching DEPZ camera.
-
-#### PlatformBackend.av_open_args
-
-```python
-av_open_args(self, os_id: str, mode: 'CaptureMode') -> tuple[str, str, dict]
-```
-
-Build the ``(url, format, options)`` triple for :func:`av.open`
-to start a stream of ``mode`` from the camera ``os_id``.
-
-``mode`` exposes ``.width`` / ``.height`` / ``.fps`` / ``.fourcc``.
-``options`` is the complete, demuxer-specific options dict — the
-caller passes it to :func:`av.open` verbatim and adds nothing.
-Linux builds a v4l2 option set (``input_format`` key); Windows
-builds a dshow option set (``pixel_format`` / ``vcodec`` /
-``video_device_number``). Raises :class:`ValueError` for a fourcc
-the backend can't map.
-
-#### PlatformBackend.detect_fourcc
-
-```python
-detect_fourcc(self, mode_fourcc: str, codec_context: 'av.codec.context.CodecContext') -> str
-```
-
-Return the effective fourcc for frames coming from this device.
-
-The default implementation trusts ``mode_fourcc`` (from
-:class:`CaptureMode`).  Backends where the device may deliver a
-different pixel layout than requested (e.g.  AVFoundation delivers
-raw yuyv422 for MJPEG modes) override this to inspect
-``codec_context`` and return the actual wire format.
-
-``mode_fourcc`` is always uppercase (``"MJPG"``, ``"YUYV"``);
-the return value must also be uppercase and match one of the
-branches in :meth:`FrameSource.decode_to_bgr`.
-
-#### PlatformBackend.trim_payload
-
-```python
-trim_payload(self, payload: bytes, width: int, height: int) -> bytes
-```
-
-Trim raw frame payload to exactly ``width * height * 2`` bytes.
-
-AVFoundation appends a padding line to raw YUYV frames; other
-backends deliver frames whose payload already matches the
-expected size.  Override this in backends that need stripping.
-
-### CameraControls
-
-```python
-class CameraControls()
-```
-
-Per-camera handle for reading/writing camera controls (exposure,
-gain, brightness, ...). Distinct from the streaming source — uses a
-parallel handle (Linux: a second V4L2 fd; Windows: a second
-DirectShow filter; macOS: UVC control requests to the USB device).
-
-Range/default/availability come from the matched
-:class:`~depz_camera_sdk.cameras.camera_spec.CameraSpec` (single source of
-truth — one curated table per firmware class). The platform handle
-is a thin pipe for live get/set only.
-
-#### CameraControls.get
-
-```python
-get(self, name: str) -> Optional[float]
-```
-
-Return current value of a canonical-name control, or None if
-not available on this device.
-
-#### CameraControls.set
-
-```python
-set(self, name: str, value: float) -> bool
-```
-
-Apply value. Returns True on success, False if not writable.
-
-#### CameraControls.close
-
-```python
-close(self) -> None
-```
-
-### VideoDeviceInfo
-
-```python
-class VideoDeviceInfo(os_id: str, name: str, serial: Optional[str]) -> None
-```
-
-Discovery result for one DEPZ camera attached to the host.
-
-Returned by :meth:`PlatformBackend.list_cameras`. The
-``os_id`` is the opaque string the backend will
-accept again in :meth:`PlatformBackend.open_controls` and
-:meth:`PlatformBackend.os_id_to_av_url` — not
-portable across OSes (concrete shape lives in the per-backend
-docstring).
-
-### current_backend
-
-```python
-current_backend() -> depz_camera_sdk.platform.base.PlatformBackend
-```
-
-Return the singleton backend for the current OS.
-
-Lazily imports the concrete backend module so the wrong platform's
-module (with its OS-only deps) is never touched.
+What a program can do with an attached DEPZ camera
+(:attr:`CameraStatus.state`; a ``str``, so it compares with its value).
 
 ## Controls
 
 ### Control
 
 ```python
-class Control(kind: str, value_type: str, default: Any = None, label: str = '', min: float | None = None, max: float | None = None, step: float | None = None, enum_values: tuple[tuple[int | float | str, str], ...] = (), unit: str = '', name: str = '') -> None
+class Control(type: str, default: Any = None, label: str = '', min: float | None = None, max: float | None = None, step: float | None = None, enum_values: tuple[tuple[int | float | str, str], ...] = (), unit: str = '', name: str = '', value: Any = None, writable: bool = True, auto_companion: Optional[str] = None, updatable_by_auto: bool = True) -> None
 ```
 
-Self-description of one runtime control — pure data (fields +
-validation + :meth:`to_dict`).
+One control — pure data (fields + validation + :meth:`to_dict`).
 
-Declare controls on a host via the typed subclasses (:class:`IntControl`
-etc.), which add read-only descriptor behaviour. ``Control`` itself is
-the shared base, and the plain data shape that camera-control specs
-(:class:`~depz_camera_sdk.cameras.camera_spec.CameraControl`)
-subclass directly.
+The same record describes a parameter of a filter, a model, the
+calibration or the pipeline, and a control of the camera. Declared on
+a host through the typed subclasses (:class:`IntControl` etc.), which
+add read-only descriptor behaviour; a camera's controls are plain
+``Control`` rows (:attr:`CameraInfo.controls`).
 
 #### Control.to_dict
 
@@ -6565,14 +7898,16 @@ subclass directly.
 to_dict(self) -> dict
 ```
 
+Every field by name (``enum_values`` as ``[value, label]`` pairs).
+
 ### IntControl
 
 ```python
-class IntControl(kind: str, value_type: str = 'int', default: Any = None, label: str = '', min: float | None = None, max: float | None = None, step: float | None = None, enum_values: tuple[tuple[int | float | str, str], ...] = (), unit: str = '', name: str = '') -> None
+class IntControl(type: str = 'int', default: Any = None, label: str = '', min: float | None = None, max: float | None = None, step: float | None = None, enum_values: tuple[tuple[int | float | str, str], ...] = (), unit: str = '', name: str = '', value: Any = None, writable: bool = True, auto_companion: Optional[str] = None, updatable_by_auto: bool = True) -> None
 ```
 
-A control whose value is an ``int`` (``"number"`` slider or
-``"enum"`` dropdown of integer codes).
+A control whose value is an ``int``: ``type="int"`` (a number in
+``[min, max]``), or ``type="enum"`` with integer members.
 
 #### IntControl.to_dict
 
@@ -6580,13 +7915,16 @@ A control whose value is an ``int`` (``"number"`` slider or
 to_dict(self) -> dict
 ```
 
+Every field by name (``enum_values`` as ``[value, label]`` pairs).
+
 ### FloatControl
 
 ```python
-class FloatControl(kind: str, value_type: str = 'float', default: Any = None, label: str = '', min: float | None = None, max: float | None = None, step: float | None = None, enum_values: tuple[tuple[int | float | str, str], ...] = (), unit: str = '', name: str = '') -> None
+class FloatControl(type: str = 'float', default: Any = None, label: str = '', min: float | None = None, max: float | None = None, step: float | None = None, enum_values: tuple[tuple[int | float | str, str], ...] = (), unit: str = '', name: str = '', value: Any = None, writable: bool = True, auto_companion: Optional[str] = None, updatable_by_auto: bool = True) -> None
 ```
 
-A control whose value is a ``float`` (``"number"`` slider).
+A control whose value is a ``float`` (``type="float"``: a number in
+``[min, max]``).
 
 #### FloatControl.to_dict
 
@@ -6594,14 +7932,15 @@ A control whose value is a ``float`` (``"number"`` slider).
 to_dict(self) -> dict
 ```
 
+Every field by name (``enum_values`` as ``[value, label]`` pairs).
+
 ### BoolControl
 
 ```python
-class BoolControl(kind: str = 'boolean', value_type: str = 'bool', default: Any = None, label: str = '', min: float | None = None, max: float | None = None, step: float | None = None, enum_values: tuple[tuple[int | float | str, str], ...] = (), unit: str = '', name: str = '') -> None
+class BoolControl(type: str = 'bool', default: Any = None, label: str = '', min: float | None = None, max: float | None = None, step: float | None = None, enum_values: tuple[tuple[int | float | str, str], ...] = (), unit: str = '', name: str = '', value: Any = None, writable: bool = True, auto_companion: Optional[str] = None, updatable_by_auto: bool = True) -> None
 ```
 
-A control whose value is a ``bool`` (a checkbox). ``kind`` defaults
-to ``"boolean"``.
+A control whose value is a ``bool`` (``type="bool"``).
 
 #### BoolControl.to_dict
 
@@ -6609,20 +7948,24 @@ to ``"boolean"``.
 to_dict(self) -> dict
 ```
 
+Every field by name (``enum_values`` as ``[value, label]`` pairs).
+
 ### StrControl
 
 ```python
-class StrControl(kind: str = 'enum', value_type: str = 'str', default: Any = None, label: str = '', min: float | None = None, max: float | None = None, step: float | None = None, enum_values: tuple[tuple[int | float | str, str], ...] = (), unit: str = '', name: str = '') -> None
+class StrControl(type: str = 'enum', default: Any = None, label: str = '', min: float | None = None, max: float | None = None, step: float | None = None, enum_values: tuple[tuple[int | float | str, str], ...] = (), unit: str = '', name: str = '', value: Any = None, writable: bool = True, auto_companion: Optional[str] = None, updatable_by_auto: bool = True) -> None
 ```
 
-A control whose value is a ``str``. ``kind`` defaults to ``"enum"``
-(string controls are always dropdowns of a fixed value set).
+A control whose value is a ``str``: always one of a fixed set
+(``type="enum"`` with string members).
 
 #### StrControl.to_dict
 
 ```python
 to_dict(self) -> dict
 ```
+
+Every field by name (``enum_values`` as ``[value, label]`` pairs).
 
 ## Cache
 
@@ -6632,22 +7975,141 @@ to_dict(self) -> dict
 get_cache_dir() -> pathlib.Path
 ```
 
-Return the active SDK cache root (always an absolute path): the
-:func:`set_cache_dir` override if one is set, else
+Return the active SDK cache root (always an absolute path):
+:attr:`Settings.cache_dir` of :func:`current_settings`, else
 :func:`default_cache_dir`. The directory is not created here —
 whoever writes into it creates it.
 
-### set_cache_dir
+## Depz_Camera_Sdk
+
+### __version__
+
+`str` constant.
+
+### CameraModel
 
 ```python
-set_cache_dir(path: Union[str, pathlib.Path]) -> None
+class CameraModel(id: str, sku: str, former_skus: tuple, serial_prefix: str, camera_family: str, firmware_image: str, usb_pid: str, eye_rotation_deg: int, mono: bool, lens_class: str, baseline_m: float | None, name: str, short_name: str) -> None
 ```
 
-Override the cache root for the current process, e.g. to keep
-everything on a data volume. ``~`` and environment variables in
-``path`` are expanded, and a relative path is made absolute against
-the working directory at the time of the call — later ``chdir``\ s
-do not move the cache. Child processes do not inherit the override.
+One camera model of the DEPZ product catalog (a catalog variant): what a valid serial names.
+
+id               the catalog's variant id ("v_BC6C"; the site's `variant_id`)
+sku              the sku of today; former_skus the ones it had before (read-only aliases)
+serial_prefix    a serial is this prefix + exactly 8 of A-Z 0-9
+camera_family    "varius", "minima", "clarity", "odin", "odin_mini" (CAMERA_FAMILIES)
+firmware_image   what the flasher writes: the family's image, or "varius_v" for a Varius V
+usb_pid          the model's own USB product id, 4 lower-case hex digits, frozen for ever
+eye_rotation_deg the turn of each eye (+ = counter-clockwise: 0, 90, -90) that makes the pair
+                 horizontal - not 0 for a Varius V
+mono             True for a camera with one eye (an Odin)
+lens_class       the lens option (LENS_CLASSES)
+baseline_m       the catalog's nominal baseline in metres (None: mono, or none in the catalog)
+name             the catalog's Full Model Name ("Stereo Camera Varius Regular Baseline Regular
+                 Lenses Enclosed v2.1"): what a program calls the camera
+short_name       the name without its kind words and version ("Varius Regular Baseline Regular
+                 Lenses Enclosed"): where the place is small, the name on hover
+
+#### CameraModel.to_dict
+
+```python
+to_dict(self)
+```
+
+### camera_model_of_serial
+
+```python
+camera_model_of_serial(serial)
+```
+
+The CameraModel a valid serial names ("VRX6L1PSJ4" -> prefix "VR", family "varius";
+"GVX6L1PSJ4" -> family "varius", eye_rotation_deg 90, firmware_image "varius_v"); None for a
+serial that is not valid (the bare serial, not the serial word "VRX6L1PSJ4-1-4-9").
+
+## System
+
+### system_info
+
+```python
+system_info(*, list_cameras: bool = False) -> depz_camera_sdk.SystemInfo
+```
+
+The facts about this computer (:class:`SystemInfo`), read now; never raises (a fact
+that cannot be read is None / ""). ``list_cameras``: also list the attached DEPZ cameras
+(:attr:`SystemInfo.cameras`; none is opened).
+
+### SystemInfo
+
+```python
+class SystemInfo(os: str, os_release: str, machine: str, board: Optional[str], recalibration_profile: str, cameras: 'Optional[tuple[AttachedCamera, ...]]' = None) -> None
+```
+
+Facts about this computer (:func:`system_info`), read at the time of the call.
+
+### AttachedCamera
+
+```python
+class AttachedCamera(name: str, serial: str, device: str, accessible: Optional[bool]) -> None
+```
+
+A DEPZ camera the system lists (:func:`system_info` with ``list_cameras=True``), found
+without opening it: whether the SDK can use it is :func:`scan_cameras`'s answer.
+
+## _Settings
+
+### Settings
+
+```python
+class Settings(cache_dir: Optional[str] = None, calibration_web: str = 'https://depz.ai', correction_store: bool = True, recalibration: 'Optional[RecalibrationMode]' = None, recalibration_held_terms: frozenset = frozenset()) -> None
+```
+
+Everything the SDK would otherwise take from its environment.
+
+The SDK starts with :meth:`from_env` of the environment it was imported
+in; :func:`configure` replaces the settings for the process (a pipeline
+built earlier keeps what it started with). Each field names its
+``DEPZ_*`` variable (``contracts/settings.json``).
+
+#### Settings.from_env *(classmethod)*
+
+```python
+from_env(cls, environ: Optional[Mapping[str, str]] = None) -> 'Settings'
+```
+
+The settings ``environ`` (default: this process's environment
+now) gives; a variable that is not set leaves its field's default.
+A mode ``DEPZ_RECALIBRATION`` does not name raises ``DepzError`` ``invalid_argument``.
+
+#### Settings.recalibration_config
+
+```python
+recalibration_config(self, *, live: bool, mode: 'RecalibrationMode | str | None' = None) -> 'RecalibrationConfig'
+```
+
+The :class:`RecalibrationConfig` a pipeline starts with when it is
+given none: ``mode`` (default: :attr:`recalibration`; neither:
+continuous for a ``live`` camera, off for a recording) with the
+terms that are not :attr:`recalibration_held_terms`.
+
+### configure
+
+```python
+configure(settings: depz_camera_sdk.Settings) -> None
+```
+
+Replace the SDK's settings for this process. A relative
+:attr:`Settings.cache_dir` is made absolute now (a later ``chdir``
+does not move it). Child processes do not inherit them: give a child
+the record (it is picklable) and call ``configure`` there.
+
+### current_settings
+
+```python
+current_settings() -> depz_camera_sdk.Settings
+```
+
+The settings in force: the last :func:`configure`'s, else
+:meth:`Settings.from_env` of the environment the SDK was imported in.
 
 ## Logging_Setup
 
@@ -6660,8 +8122,8 @@ configure_logging(*, component: str, level: Union[str, int] = 'INFO', log_dir: U
 Configure root logging for this process. Idempotent — the first
 call wins; later calls return the active session dir unchanged.
 
-``component`` names this process's log file (``"server"``,
-``"pipeline-host"`` — pid-suffixed, ``"sdk"``). ``level`` sets the
+``component`` names this process's log file (pid-suffixed when it
+joins another process's ``session``; ``"sdk"`` for a standalone run). ``level`` sets the
 CONSOLE threshold; the file handler always records DEBUG. ``session``
 lets a child process join its parent's session directory (see
 :func:`get_child_log_config`).
@@ -6684,3 +8146,164 @@ Opt-in convenience for SDK-standalone users::
 
 Console + ``<log_root>/<session>/sdk.log``. Returns the session dir.
 Nothing is configured at import time — this call is the opt-in.
+
+## Errors
+
+### DepzError
+
+```python
+class DepzError(code: 'ErrorCode | str', message: str = '', details: Optional[dict] = None) -> None
+```
+
+The one exception of the SDK: ``code`` (an :class:`ErrorCode`), ``message``
+(short English, for logs) and ``details`` (a dict: what the code needs said -
+a serial, a path, a schema, an HTTP status...). Details are strict JSON: str
+keys, JSON values, finite numbers (a value that is not known is None); they
+are serialized by :func:`details_json`.
+
+### ErrorCode
+
+```python
+class ErrorCode(*values)
+```
+
+A stable error code: the string (``ErrorCode.CAMERA_BUSY == "camera_busy"``),
+its frozen integer ``number`` (the C value) and what it ``meaning``.
+
+## Timing
+
+### host_clock_ns
+
+```python
+host_clock_ns() -> int
+```
+
+Now on the host clock of :attr:`FrameTiming.clock_domain`
+(``"linux_monotonic"``, ``"windows_qpc"``, ``"macos_mach"``): compare a
+frame's times with this, never with ``time.monotonic_ns()`` on Windows.
+
+## Recalibration
+
+### Recalibration
+
+```python
+class Recalibration(pipeline, config: depz_camera_sdk.RecalibrationConfig)
+```
+
+Online recalibration of a stereo pipeline (``pipeline.recalibration``).
+
+Its settings are one :class:`RecalibrationConfig` (:attr:`config`,
+:meth:`configure`); :meth:`status` and :meth:`history` /
+:meth:`samples` say what it does; :meth:`trigger`,
+:meth:`reset_correction` and :meth:`set_reference_distance` act.
+
+#### Recalibration.config *(property)*
+
+The settings in force.
+
+#### Recalibration.configure
+
+```python
+configure(self, config: depz_camera_sdk.RecalibrationConfig) -> None
+```
+
+Put new settings in force; they take effect at the next
+measurement. Change one field with ``dataclasses.replace``::
+
+    r.configure(replace(r.config, mode=RecalibrationMode.MANUAL))
+
+Switching ``persist`` on stores the correction already in force too;
+leaving ``off`` starts a fresh acquisition phase.
+
+#### Recalibration.trigger
+
+```python
+trigger(self, *, wait: bool = False, timeout: float = 10.0) -> Optional[depz_camera_sdk.RecalibrationEvent]
+```
+
+Recalibrate now: measure a short burst of stereo pairs and apply
+any significant correction, whatever the mode. A term whose
+auto-correction is off (``auto_<term>``) keeps its value here too:
+switching ``auto_yaw`` off keeps a depth scale set from a known
+distance through every recalibration.
+
+``wait=False`` returns at once (watch :meth:`status`). ``wait=True``
+blocks up to ``timeout`` seconds and returns the applied
+:class:`RecalibrationEvent`, or ``None`` when no correction was
+needed or the scene gave too few matched points.
+
+#### Recalibration.reset_correction
+
+```python
+reset_correction(self, *, timeout: float = 10.0) -> depz_camera_sdk.RecalibrationEvent
+```
+
+Return to the factory calibration and forget the saved
+correction. In ``continuous`` mode the tracker then starts over and
+will correct again; switch to ``manual`` or ``off`` first to stay on
+the factory calibration.
+
+#### Recalibration.set_reference_distance
+
+```python
+set_reference_distance(self, true_m: float, measured_m: float, *, timeout: float = 10.0) -> depz_camera_sdk.RecalibrationEvent
+```
+
+Fix the depth scale from one known distance: a point the camera
+reports at ``measured_m`` metres really is ``true_m`` metres away.
+
+This sets the yaw between the eyes (toe-in), the part of the
+extrinsics that moves the depth scale and that row alignment barely
+shows. Measure near the image centre, on a far target (2–5 m): the
+same tape-measure error matters less there. To keep the tracker from
+changing the yaw afterwards, switch ``auto_yaw`` off (the viewer
+offers it).
+
+The correction it makes is stored at once. A patch of the tracker's
+own that is still being checked (``status().storage`` "verifying")
+is taken back first: only its yaw, which the distance was measured
+with, carries over; the other terms return to the verified ones.
+
+The target must be near the centre of the FULL frame: a yaw changes
+the disparity by yaw·f·(1 + x²) at horizontal position x (in focal
+lengths), so a target at the edge of a 64° lens is over-corrected by
+up to 39 %. With a region of interest off-centre, aim at the frame
+centre, not the region's.
+
+#### Recalibration.status
+
+```python
+status(self) -> depz_camera_sdk.RecalibrationStatus
+```
+
+Current state — cheap, callable from any thread.
+
+#### Recalibration.history
+
+```python
+history(self, since: float = 0.0) -> list
+```
+
+This run's calibration changes at or after wall-clock time
+``since``, oldest first (:class:`RecalibrationEvent`). A run is one
+pipeline: the history is kept in memory only (the last 200).
+
+#### Recalibration.samples
+
+```python
+samples(self, since: float = 0.0) -> list
+```
+
+This run's measurements at or after wall-clock time ``since``,
+oldest first (:class:`RecalibrationSample`; the last 1200, only
+those with an estimate).
+
+### MEASURE_EYE_WIDTH
+
+`int` constant.
+
+The width of one eye, in pixels, that recalibration measures on (the camera's frame, reduced
+at decoding to the nearest width not below it). A camera mode with narrower eyes recalibrates
+less precisely: half this width is about twice as coarse, a quarter does not work. Public as
+``depz_camera_sdk.recalibration.MEASURE_EYE_WIDTH``, for a program that warns about a capture
+mode before it starts one.

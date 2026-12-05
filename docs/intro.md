@@ -1,21 +1,32 @@
 # Python SDK
 
-`depz-camera-sdk` turns a stereo (side-by-side) or mono DEPZ camera — or a
+The DEPZ camera SDK turns a stereo (side-by-side) or mono DEPZ camera — or a
 previously-recorded MKV file — into a stream of frame-numbered packets carrying
 raw eyes, rectified eyes, disparity, metric depth, and a 3D point cloud.
 
-- **Cross-platform** — Windows 10+ x64, Windows 11 ARM64, Linux x86_64 and
-  ARM64 (aarch64, glibc 2.28+), and macOS 14+ on Apple Silicon, shipped as
-  pre-built wheels for Python 3.10 or newer. On ARM64 boards: NVIDIA Jetson (JetPack 6 and 7, GPU through
-  TensorRT) and Rockchip (RK3588, RK3576, RK3568, RK3566, RK3562, …, NPU
-  through RKNN2).
+It comes in three packages, each on the one before: `depz-camera-sdk-base`
+(`depz_camera_sdk`: cameras, recordings, calibration and recalibration, the
+pipeline), `depz-camera-sdk-inference` (`depz_camera_sdk_inference`: the model
+catalog and the inference engines) and `depz-camera-sdk-depth`
+(`depz_camera_sdk_depth`: the depth models and the pipeline's depth stage).
+Install `depz-camera-sdk`: it installs the three at one version.
+
+- **Cross-platform** — Windows 10+ x64, Linux x86_64 and ARM64 (aarch64,
+  glibc 2.28+; desktops: Ubuntu 24.04 or newer; boards: JetPack 6, ubuntu-rockchip 22.04,
+  Raspberry Pi OS Bookworm), and macOS 15 Sequoia or newer on Apple Silicon, shipped as
+  pre-built wheels for Python 3.10 or newer.
+  macOS on Apple Silicon and the NVIDIA Jetson are a preview, not fully verified in 0.3.0;
+  Windows ARM64 is not shipped in 0.3.0 (planned).
+  On ARM64 boards: Rockchip (RK3588, RK3576, RK3568, RK3566, RK3562, …, NPU through RKNN2);
+  NVIDIA Jetson: preview, not fully verified in 0.3.0 (the CPU; the TensorRT path through
+  JetPack is not verified yet).
 - **Neural & classical stereo** — Lite Any Stereo,
   C-Fast-FoundationStereo, LightStereo and CREStereo ONNX nets, OpenCV SGBM /
   StereoBM block matchers, plus monocular depth (Depth Anything V2,
   Metric3D V2).
 - **Your hardware, your backend** — OpenVINO and ONNX Runtime engines with CPU,
   CUDA, DirectML, CoreML, MIGraphX and QNN execution, TensorRT on NVIDIA
-  desktop GPUs and Jetson, and RKNN2 on Rockchip NPUs; the model catalog downloads and caches weights on
+  desktop GPUs (on a Jetson: preview, not fully verified in 0.3.0), and RKNN2 on Rockchip NPUs; the model catalog downloads and caches weights on
   first use.
 - **Record & replay** — capture the raw camera stream to MKV and re-run the
   exact same frames through any pipeline configuration later.
@@ -28,21 +39,20 @@ Debian / Ubuntu and Homebrew Pythons refuse a system-wide `pip install`:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate   # Windows: python -m venv .venv; .venv\Scripts\Activate.ps1
 pip install "depz-camera-sdk[openvino]"   # Windows / Linux x86_64 default (Intel & AMD CPU, Intel iGPU/NPU)
-pip install "depz-camera-sdk[cpu]"        # macOS (CoreML on Apple Silicon) and Linux ARM64
+pip install "depz-camera-sdk[cpu]"        # macOS (preview in 0.3.0; CoreML on Apple Silicon) and Linux ARM64
 pip install "depz-camera-sdk[cpu,rknn]"   # Rockchip boards — adds the NPU (RKNN2)
 ```
 
-On Windows ARM64 use a native ARM64 Python and `[cpu]`, or `[qnn]` for a
-Qualcomm NPU. PyPI has no OpenCV wheel for that platform, so pip needs one
-extra argument — see the [guide](guide.md#installation).
+Windows ARM64: not shipped in 0.3.0 (no wheels or installer; planned).
 
-On an NVIDIA Jetson, create the environment with
-`python3 -m venv --system-site-packages .venv` and install
-`"depz-camera-sdk[cpu]"`: TensorRT is part of JetPack and the SDK uses it
-directly. Both board families have their own section in the guide.
+NVIDIA Jetson: preview, not fully verified in 0.3.0. `"depz-camera-sdk[cpu]"`
+runs there on the CPU; for the SDK's TensorRT path (not verified yet) the
+environment is made with `python3 -m venv --system-site-packages .venv`, as
+TensorRT is part of JetPack. Both board families have their own section in
+the guide.
 
-A bare `pip install depz-camera-sdk` is "pure" — no inference engines at
-all, so it cannot run a neural model until you add an engine. Add an ONNX
+A bare `pip install depz-camera-sdk` is "pure" — no inference engines
+at all, so it runs only the classical matchers until you add an engine. Add an ONNX
 Runtime extra for a GPU: `cuda12-bundled` (NVIDIA, CUDA 12, self-contained),
 `cuda12` (NVIDIA, you provide the CUDA 12 runtime), `cuda13-bundled` /
 `cuda13` (the same on CUDA 13 — newer GPUs and drivers, Python 3.11+), `dml`
@@ -60,14 +70,14 @@ Check the install — this prints the engines the SDK can use (an empty list
 means no engine extra is installed):
 
 ```bash
-python -c "import depz_camera_sdk as d; print(d.available_engines())"
+python -c "import depz_camera_sdk_inference as d; print([e.slug for e in d.describe_engines() if e.unavailable_reason is None])"
 ```
 
 Just want the viewer app, no Python? One command installs it into a private
 environment ([more platforms & details](guide.md#installation)):
 
 ```sh
-# macOS 14+ (Apple Silicon)
+# macOS 15 Sequoia or newer, Apple Silicon (preview, not fully verified in 0.3.0)
 curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-macOS.sh | sh -s -- --add-to-path
 ```
 
@@ -76,47 +86,57 @@ curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/I
 Plug in a DEPZ camera and run:
 
 ```python
-from depz_camera_sdk import DepthPipeline
+from depz_camera_sdk import CameraSource, Pipeline, find_camera
+from depz_camera_sdk_depth import DepthStage
+from depz_camera_sdk_inference import build_inference
 
-for frame in DepthPipeline():
-    print(f"frame {frame.frame_number}, depth shape {frame.depth.shape}")
+source = CameraSource(find_camera())                          # the first usable camera
+model = build_inference("lite-any-stereo", "v2-s-640x384")    # downloads it the first time
+with Pipeline(source, [DepthStage(model)]) as pipeline:
+    for frame in pipeline:
+        print(f"frame {frame.frame_number}, depth shape {frame.depth.shape}")
 ```
 
-That's the whole hello-world: `DepthPipeline()` finds the first connected DEPZ
-camera, loads its default stereo model (Lite Any Stereo V2 S at 640×384)
-and starts yielding frames. The model is fixed; only the inference engine is
-picked automatically, from the engines you installed — so the default needs
-an engine extra such as `[openvino]` or `[cpu]`.
+That's the whole hello-world: find the first connected DEPZ camera, load the
+model you name — here Lite Any Stereo V2 S at 640×384, the catalog's
+recommended stereo model (`list_models()`: `default_for`; the SDK has no
+default model of its own) — and run it as the pipeline's depth stage. Only
+the inference engine is picked automatically, from the engines you installed —
+so a neural model needs an engine extra such as `[openvino]` or `[cpu]`. Building the pipeline does no
+I/O: the camera opens and the engine warms up in `start()` (`with` calls it).
 
 ## A fuller example
 
-Everything the one-liner guessed can be made explicit — pick the camera, the
-capture mode, the model and the inference engine yourself:
+Everything the hello-world left to defaults can be made explicit — pick the
+camera, the capture mode, the model, the inference engine and what each frame
+carries:
 
 ```python
-from depz_camera_sdk import (
-    DepthPipeline, CameraSource, list_connected_depz_cameras,
-)
-from depz_camera_sdk.inference import build_inference
+from depz_camera_sdk import CameraSource, Pipeline, PipelineConfig, Stream, find_camera
+from depz_camera_sdk_depth import DepthStage
+from depz_camera_sdk_inference import build_inference
 
-camera_info  = list_connected_depz_cameras()[0]
-capture_mode = camera_info.spec.get_mode("1280x720@30/MJPG/stereo")
+camera_info  = find_camera()            # the first usable camera; find_camera(serial)
+capture_mode = camera_info.mode("1280x720@30/MJPG/stereo")   # one of camera_info.modes
 camera_source = CameraSource(camera_info, capture_mode)
 
 inference = build_inference("lite-any-stereo", "v2-s-640x384",
-                            engine_slug="openvino-CPU")
+                            engine="openvino-CPU")
 
-pipeline = DepthPipeline(
-    source=camera_source,
-    inference=inference,
-    enable_raw=True,           # frame.left / frame.right
-    enable_rectified=True,     # frame.rectified_left / .rectified_right
-    enable_disparity=True,     # frame.disparity
-    enable_depth=True,         # frame.depth
-    enable_cloud=True,         # frame.point_cloud
-)
-for frame in pipeline:
-    ...
+config = PipelineConfig(streams={
+    Stream.RAW,               # frame.left / frame.right
+    Stream.RECTIFIED,         # frame.rectified_left / .rectified_right
+    Stream.DISPARITY,         # frame.disparity
+    Stream.DEPTH,             # frame.depth (the default: depth only)
+    Stream.CLOUD,             # frame.point_cloud
+})
+pipeline = Pipeline(camera_source, [DepthStage(inference)], config)
+pipeline.start()
+try:
+    while (frame := pipeline.get(timeout=5.0)) is not None:
+        ...
+finally:
+    pipeline.stop()
 ```
 
 ## Where to next

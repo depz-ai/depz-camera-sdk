@@ -1,0 +1,429 @@
+// SPDX-License-Identifier: Apache-2.0
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using Xunit;
+
+namespace Depz.Camera.Sdk.Tests
+{
+    /// <summary>The extension points through the C ABI's callbacks: an own source, stage,
+    /// engine and depth model (the native examples' cases, in C#), with the GC forced in
+    /// the middle of a run (the callbacks' delegates and the objects behind the user
+    /// pointers must stay alive) and exceptions mapped to codes.</summary>
+    public class ExtensionTests
+    {
+        public ExtensionTests() { DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = "" }); }
+
+        const int EyeW = 64, EyeH = 48, Shift = 4;
+
+        /// <summary>The native examples' synthetic stereo source: the right eye sees the scene
+        /// moved left by Shift pixels; frame i's pattern moves by 16 * i.</summary>
+        public sealed class Synthetic : CustomFrameSource
+        {
+            private readonly int _count;
+            private int _next;
+            public int Opens, Closes;
+            public Synthetic(int count) { _count = count; }
+
+            protected override SourceInfo OpenSource()
+            {
+                Opens++;
+                _next = 0;
+                return new SourceInfo("synthetic", "", 2 * EyeW, EyeH, 30.0, true);
+            }
+
+            public static byte Value(int x, int y, int frame) => (byte)((x * 4 + y + frame * 16) & 0xFF);
+
+            protected override SourceImage? GrabImage(TimeSpan? timeout)
+            {
+                if (_next >= _count) throw new DepzException(ErrorCode.EndOfStream, "the synthetic source has no more frames");
+                var px = new byte[EyeH * 2 * EyeW * 3];   // a new array each time: pinned while the library reads it
+                for (var y = 0; y < EyeH; y++)
+                    for (var x = 0; x < EyeW; x++)
+                    {
+                        var v = Value(x, y, _next);
+                        var xr = x - Shift;
+                        for (var c = 0; c < 3; c++)
+                        {
+                            px[(y * 2 * EyeW + x) * 3 + c] = v;
+                            if (xr >= 0) px[(y * 2 * EyeW + EyeW + xr) * 3 + c] = v;
+                        }
+                    }
+                GC.Collect();   // the pinned picture and this object survive a collection
+                return new SourceImage(px, 2 * EyeW, EyeH, _next++ * 33333L);
+            }
+
+            protected override void CloseSource() => Closes++;
+        }
+
+        [Fact]
+        public void An_own_source_is_a_source_like_any()
+        {
+            using var src = new Synthetic(3);
+            var info = src.Open();
+            Assert.Equal(("synthetic", 2 * EyeW, EyeH, true), (info.Name, info.Width, info.Height, info.IsLive));
+            var frames = new List<RawFrame>();
+            RawFrame? f;
+            while ((f = src.Grab(TimeSpan.FromSeconds(1))) != null) frames.Add(f);
+            Assert.True(src.AtEof);
+            Assert.Equal(new long[] { 0, 33333, 66666 }, frames.Select(x => x.PtsUs));
+            var img = frames[2].Image!;
+            Assert.Equal((2 * EyeW, EyeH, PixelFormat.Bgr8), (img.Width, img.Height, img.Format));
+            Assert.Equal(Synthetic.Value(10, 7, 2), img.Row(7)[10 * 3]);
+            Assert.Equal(Synthetic.Value(10, 7, 2), img.Row(7)[(EyeW + 10 - Shift) * 3 + 1]);
+            src.Close();
+            Assert.Equal((1, 1), (src.Opens, src.Closes));
+            foreach (var x in frames) x.Dispose();
+        }
+
+        /// <summary>The native example's pass-through stage, plus a disparity it computes: the
+        /// constant shift of the synthetic pair where the pattern allows.</summary>
+        sealed class ShiftStage : Stage
+        {
+            public int Frames, Prepares;
+            public StageGeometry? Geometry;
+            public double Gain = 1.0;
+            public override string Name => "shift";
+            public override Streams Streams => Streams.Rectified | Streams.Disparity;
+            public override void Prepare(StageGeometry geometry) { Prepares++; Geometry = geometry; }
+
+            public override void Process(StageFrame frame)
+            {
+                var left = frame.Image(ImageKind.Left)!;
+                frame.PutImage(ImageKind.RectifiedLeft, left.Bytes, left.Width, left.Height, PixelFormat.Bgr8, left.StrideBytes);
+                var disp = new float[left.Width * left.Height];
+                for (var i = 0; i < disp.Length; i++) disp[i] = (float)(Shift * Gain);
+                frame.PutImage(ImageKind.Disparity, disp, left.Width, left.Height);
+                Frames++;
+                GC.Collect();
+            }
+
+            public override IReadOnlyList<Control> Controls() => new[]
+            {
+                new Control { Name = "gain", Label = "Gain", Type = ControlType.Float, Min = 0, Max = 4, Step = double.NaN, Value = Gain, Default = 1.0 },
+            };
+
+            public override void ControlSet(string name, double value)
+            {
+                if (name != "gain") throw new DepzException(ErrorCode.NotFound, $"no control {name}");
+                Gain = value;
+            }
+
+            public override IReadOnlyDictionary<string, object?> Info() =>
+                new Dictionary<string, object?> { ["name"] = Name, ["frames"] = (long)Frames };
+        }
+
+        [Fact]
+        public void An_own_stage_reads_and_adds_to_every_frame()
+        {
+            var stage = new ShiftStage();
+            using var pipe = new Pipeline(new Synthetic(5), new Stage[] { stage },
+                new PipelineConfig { Streams = Streams.Raw | Streams.Rectified | Streams.Disparity, MaxOutputQueue = 1, OutputDropPolicy = DropPolicy.Block, NoFramesAfterS = null });
+            pipe.Start();
+            Assert.Equal(1, stage.Prepares);
+            Assert.Equal((EyeW, EyeH, false), (stage.Geometry!.CanvasWidth, stage.Geometry.CanvasHeight, stage.Geometry.IsRectified));
+            var n = 0;
+            foreach (var p in pipe.Frames())
+                using (p)
+                {
+                    var left = p.Left!;
+                    Assert.True(p.RectifiedLeft!.Bytes.SequenceEqual(left.Bytes));
+                    var d = p.Disparity!;
+                    Assert.Equal(PixelFormat.F32, d.Format);
+                    Assert.All(d.Row<float>(10).ToArray(), v => Assert.Equal((float)Shift, v));
+                    n++;
+                }
+            Assert.Equal(5, n);
+            Assert.Equal(5, stage.Frames);
+            var info = (Dictionary<string, object?>)Interop.Json.Parse(stage.InfoJson())!;
+            Assert.Equal(5L, info["frames"]);
+            pipe.Stop();
+        }
+
+        /// <summary>Photo mode (Python's request_photo / wait_photo): the stage runs only on the
+        /// requested frame, which is the photo; the others are previews without its streams.</summary>
+        [Fact]
+        public void Photo_mode_runs_the_stage_on_the_requested_frame_only()
+        {
+            var stage = new ShiftStage();
+            using var pipe = new Pipeline(new Synthetic(50), new Stage[] { stage },
+                new PipelineConfig { Streams = Streams.Rectified | Streams.Disparity, MaxOutputQueue = 1, OutputDropPolicy = DropPolicy.Block, NoFramesAfterS = null, PhotoMode = true });
+            pipe.Start();
+            for (var i = 0; i < 2; i++)
+                using (var p = pipe.Get(TimeSpan.FromSeconds(5))!)
+                {
+                    Assert.False(p.IsSnapshot);
+                    Assert.Null(p.Disparity);
+                }
+            Assert.Equal(0, stage.Frames);
+            pipe.RequestPhoto();
+            pipe.RequestPhoto();   // before the photo is taken: one photo
+            using (var photo = pipe.WaitPhoto(TimeSpan.FromSeconds(10)))
+            {
+                Assert.NotNull(photo);
+                Assert.True(photo!.IsSnapshot);
+                Assert.NotNull(photo.Disparity);
+            }
+            Assert.Equal(1, stage.Frames);
+            Assert.Null(pipe.WaitPhoto(TimeSpan.Zero));   // no time left: none
+            pipe.Stop();
+            Assert.Null(pipe.WaitPhoto());
+            Assert.Equal(1, stage.Frames);
+        }
+
+        [SkippableFact]
+        public void An_own_stages_controls_are_the_pipelines()
+        {
+            var stage = new ShiftStage();
+            using var pipe = new Pipeline(new Synthetic(1), new Stage[] { stage }, new PipelineConfig { Streams = Streams.Disparity });
+            pipe.Start();
+            var ctl = pipe.Controls(ControlScope.Stage, "shift");
+            Assert.Equal("gain", NativeGap.Need(() => ctl.List()).Single().Name);
+            ctl.Set("gain", 2.0);
+            Assert.Equal(2.0, stage.Gain);
+            Assert.Equal(ErrorCode.NotFound, Assert.Throws<DepzException>(() => ctl.Set("nope", 1.0)).Code);
+            pipe.Stop();
+        }
+
+        /// <summary>An own source with camera controls (Python: list_camera_controls and a
+        /// camera_controls handle): "gain" a float, "mode" an enum of two members.</summary>
+        sealed class WithControls : CustomFrameSource
+        {
+            public double Gain = 1.0;
+            public readonly List<(string, double)> Writes = new();
+            protected override SourceInfo OpenSource() => new SourceInfo("controls", "", 2 * EyeW, EyeH, 30.0, true);
+            protected override SourceImage? GrabImage(TimeSpan? timeout) => null;
+            protected override IReadOnlyList<Control> ListCameraControls() => new[]
+            {
+                new Control { Name = "gain", Type = ControlType.Float, Min = 0, Max = 8, Value = Gain, Default = 1 },
+                new Control
+                {
+                    Name = "mode", Type = ControlType.Enum, Value = 1,
+                    EnumValues = new[] { new EnumMember(0, null, "manual"), new EnumMember(1, null, "auto") },
+                },
+            };
+            protected override bool HasCameraControlHandle => true;
+            protected override double? CameraControlGet(string name) => name == "gain" ? Gain : (double?)null;
+            protected override bool CameraControlSet(string name, double value)
+            {
+                Writes.Add((name, value));
+                if (name != "gain") return false;
+                Gain = value;
+                return true;
+            }
+        }
+
+        [Fact]
+        public void An_own_sources_camera_controls_are_the_pipelines()
+        {
+            var src = new WithControls();
+            using var pipe = new Pipeline(src, Array.Empty<Stage>());
+            var cam = pipe.Controls(ControlScope.Camera);
+            var list = cam.List();
+            Assert.Equal(new[] { "gain", "mode" }, list.Select(c => c.Name));
+            Assert.Equal("auto", list[1].EnumValues[1].Label);
+            cam.Set("gain", 2.5);                       // as given: not rounded
+            Assert.Equal(2.5, src.Gain);
+            Assert.Equal(2.5, cam.Get("gain").Value);
+            Assert.Equal(ErrorCode.Unavailable, Assert.Throws<DepzException>(() => cam.Set("mode", 0)).Code);
+            Assert.Equal(ErrorCode.InvalidArgument, Assert.Throws<DepzException>(() => cam.Set("pan_absolute", 1)).Code);
+            Assert.DoesNotContain(src.Writes, w => w.Item1 == "pan_absolute");
+        }
+
+        // A stage runs when one of its streams is wanted (the reference's pull rule): these ask for one.
+        sealed class Throwing : Stage
+        {
+            public override string Name => "throwing";
+            public override Streams Streams => Streams.Disparity;
+            public override void Process(StageFrame frame) =>
+                throw new DepzException(ErrorCode.ModelNeedsStereo, "a stage says no", new Dictionary<string, object?> { ["where"] = "process" });
+        }
+
+        [Fact]
+        public void A_stage_that_throws_fails_the_pipeline_with_its_code()
+        {
+            using var pipe = new Pipeline(new Synthetic(3), new Stage[] { new Throwing() },
+                                          new PipelineConfig { Streams = Streams.Raw | Streams.Disparity });
+            pipe.Start();
+            DepzException? e = null;
+            try { while (pipe.Get(TimeSpan.FromSeconds(5)) is { } p) p.Dispose(); }
+            catch (DepzException ex) { e = ex; }
+            var err = e?.Code ?? pipe.LastError?.Code;
+            Assert.Equal(ErrorCode.ModelNeedsStereo, err);
+        }
+
+        /// <summary>Two frames, then the device goes away (camera_not_found).</summary>
+        sealed class GoneAfterTwo : CustomFrameSource
+        {
+            private int _next;
+            protected override SourceInfo OpenSource() => new SourceInfo("gone", "", 2 * EyeW, EyeH, 30.0, true);
+            protected override SourceImage? GrabImage(TimeSpan? timeout)
+            {
+                if (_next == 2) throw new DepzException(ErrorCode.CameraNotFound, "the device went away");
+                return new SourceImage(new byte[EyeH * 2 * EyeW * 3], 2 * EyeW, EyeH, ++_next * 1000L);
+            }
+            protected override void CloseSource() { }
+        }
+
+        [Fact]
+        public void A_sources_failure_before_anything_is_taken_still_gives_the_frames_made_before_it()
+        {
+            using var pipe = new Pipeline(new GoneAfterTwo(), Array.Empty<Stage>(), new PipelineConfig { Streams = Streams.Raw });
+            pipe.Start();
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (pipe.IsRunning && DateTime.UtcNow < deadline) Thread.Sleep(10);
+            Assert.False(pipe.IsRunning);  // the worker has ended on the failure
+            var pts = new List<long>();
+            for (var i = 0; i < 2; i++)
+            {
+                using var p = pipe.Get(TimeSpan.FromSeconds(1));
+                Assert.NotNull(p);
+                pts.Add(p!.PtsUs);
+            }
+            Assert.Equal(new long[] { 1000, 2000 }, pts);
+            var e = Assert.Throws<DepzException>(() => pipe.Get(TimeSpan.FromSeconds(1)));
+            Assert.Equal(ErrorCode.CameraNotFound, e.Code);
+        }
+
+        [Fact]
+        public void A_StageFrame_ends_with_its_call()
+        {
+            StageFrame? kept = null;
+            var stage = new Capture(f => kept = f);
+            using (var pipe = new Pipeline(new Synthetic(1), new Stage[] { stage },
+                                           new PipelineConfig { Streams = Streams.Raw | Streams.Disparity }))
+            {
+                pipe.Start();
+                using var p = pipe.Get(TimeSpan.FromSeconds(5));
+                Assert.NotNull(p);
+            }
+            Assert.NotNull(kept);
+            Assert.Throws<ObjectDisposedException>(() => kept!.Image(ImageKind.Left));
+        }
+
+        sealed class Capture : Stage
+        {
+            private readonly Action<StageFrame> _a;
+            public Capture(Action<StageFrame> a) { _a = a; }
+            public override string Name => "capture";
+            public override Streams Streams => Streams.Disparity;
+            public override void Process(StageFrame frame) => _a(frame);
+        }
+
+        /// <summary>An engine that runs any "model" as out = 2 * in.</summary>
+        sealed class Doubler : InferenceEngine
+        {
+            public static int Sessions, Closed;
+            public override string Slug => "csharp-doubler";
+            public override EngineSession Open(string modelPath, IReadOnlyDictionary<string, object?> options)
+            {
+                if (!File.Exists(modelPath)) throw new FileNotFoundException("no model", modelPath);
+                Interlocked.Increment(ref Sessions);
+                return new Session();
+            }
+
+            sealed class Session : EngineSession
+            {
+                public override IReadOnlyList<TensorSpec> Inputs => new[] { new TensorSpec(TensorType.F32, new long[] { 1, 4 }) };
+                public override IReadOnlyList<TensorSpec> Outputs => new[] { new TensorSpec(TensorType.F32, new long[] { 1, 4 }) };
+                public override void Run(IReadOnlyList<Tensor> inputs, IReadOnlyList<Tensor> outputs)
+                {
+                    var a = inputs[0].As<float>();
+                    var b = outputs[0].As<float>();
+                    for (var i = 0; i < a.Length; i++) b[i] = 2 * a[i];
+                }
+                public override void Dispose() => Interlocked.Increment(ref Closed);
+            }
+        }
+
+        [Fact]
+        public void An_own_engine_is_registered_opened_and_run_by_its_slug()
+        {
+            var model = Path.Combine(Repo.TempDir(), "model.bin");
+            File.WriteAllBytes(model, new byte[] { 1 });
+            InferenceEngine.Register(new Doubler());
+            try
+            {
+                Assert.Contains(DepzInference.DescribeEngines(), e => e.Slug == "csharp-doubler");
+                Assert.Equal(ErrorCode.InvalidArgument, Assert.Throws<DepzException>(() => InferenceEngine.Register(new Doubler())).Code);
+                using (var s = ModelSession.Open("csharp-doubler", model))
+                {
+                    var spec = s.Inputs.Single();
+                    Assert.Equal((TensorType.F32, 4L), (spec.Type, spec.Shape[1]));
+                    var input = new float[] { 1, 2, 3, 4.5f };
+                    var output = new float[4];
+                    using var ti = Tensor.FromArray(input, TensorType.F32, 1, 4);
+                    using var to = Tensor.FromArray(output, TensorType.F32, 1, 4);
+                    GC.Collect();
+                    s.Run(new[] { ti }, new[] { to });
+                    Assert.Equal(new float[] { 2, 4, 6, 9 }, output);
+                    var outSpec = s.Outputs.Single();
+                    Assert.Equal((TensorType.F32, 4L), (outSpec.Type, outSpec.Shape[1]));
+                    // Outputs the library allocates (the engine's declared shape: it has no run_outputs).
+                    Tensor kept;
+                    using (var outs = s.RunOutputs(new[] { ti }))
+                    {
+                        kept = outs.Tensors.Single();
+                        Assert.Equal(new long[] { 1, 4 }, kept.Shape);
+                        Assert.Equal(new float[] { 2, 4, 6, 9 }, kept.As<float>().ToArray());
+                    }
+                    Assert.Throws<ObjectDisposedException>(() => kept.As<float>().ToArray());
+                }
+                Assert.True(Doubler.Closed >= 1);
+                var e = Assert.Throws<DepzException>(() => ModelSession.Open("csharp-doubler", model + ".missing"));
+                Assert.Equal(ErrorCode.NotFound, e.Code);
+            }
+            finally { InferenceEngine.Unregister("csharp-doubler"); }
+            Assert.Equal(ErrorCode.NotFound, Assert.Throws<DepzException>(() => InferenceEngine.Unregister("csharp-doubler")).Code);
+        }
+
+        /// <summary>A model that "sees" the synthetic shift: disparity = Shift everywhere.</summary>
+        sealed class ConstantModel : DepthInferenceBase
+        {
+            public int Warmups, Infers;
+            public override string Slug => "csharp-constant";
+            public override void Warmup() => Warmups++;
+            public override void Infer(ImageView left, ImageView? right, Span<float> output, int outputStride)
+            {
+                Assert.NotNull(right);
+                for (var y = 0; y < left.Height; y++) output.Slice(y * outputStride, left.Width).Fill(Shift);
+                Infers++;
+            }
+        }
+
+        [Fact]
+        public void An_own_model_runs_under_the_depth_stage()
+        {
+            var model = new ConstantModel();
+            using var inf = model.Build();
+            Assert.Equal("csharp-constant", inf.Info.Model);
+            using var pipe = new Pipeline(new Synthetic(3), new Stage[] { new DepthStage(inf) },
+                new PipelineConfig { Streams = Streams.Disparity, MaxOutputQueue = 1, OutputDropPolicy = DropPolicy.Block, NoFramesAfterS = null });
+            pipe.Start();
+            var n = 0;
+            foreach (var p in pipe.Frames())
+                using (p)
+                {
+                    var d = p.Disparity!;
+                    Assert.Equal(Shift, d.Row<float>(d.Height / 2)[d.Width / 2]);
+                    n++;
+                }
+            Assert.Equal(3, n);
+            Assert.Equal(3, model.Infers);
+        }
+
+        [Fact]
+        public void An_own_model_is_warmed_up_once_before_the_first_frame()
+        {
+            var model = new ConstantModel();
+            using var inf = model.Build();
+            using var pipe = new Pipeline(new Synthetic(2), new Stage[] { new DepthStage(inf) },
+                new PipelineConfig { Streams = Streams.Disparity, MaxOutputQueue = 1, OutputDropPolicy = DropPolicy.Block, NoFramesAfterS = null });
+            pipe.Start();
+            foreach (var p in pipe.Frames()) p.Dispose();
+            Assert.Equal(1, model.Warmups);
+        }
+    }
+}

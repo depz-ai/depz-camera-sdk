@@ -1,8 +1,9 @@
 # depz-camera-sdk — guide
 
 A hand-written explanation of how the SDK is shaped and how to use it.
-For exact signatures, read the docstrings in `depz_camera_sdk/` —
-they are the source of truth.
+For exact signatures, read the docstrings in `depz_camera_sdk/`,
+`depz_camera_sdk_inference/` and `depz_camera_sdk_depth/` — they are the
+source of truth.
 
 ## Contents
 
@@ -18,20 +19,24 @@ they are the source of truth.
   - [NVIDIA Jetson (TensorRT)](#nvidia-jetson-tensorrt)
   - [Rockchip NPU (RKNN)](#rockchip-npu-rknn)
   - [Calibration](#calibration)
+  - [Recalibration](#recalibration)
   - [Recording](#recording)
   - [Camera controls (live only)](#camera-controls-live-only)
   - [Stream toggling](#stream-toggling)
+  - [Region of interest](#region-of-interest)
+  - [Depth quality: range and unreliable pixels](#depth-quality-range-and-unreliable-pixels)
   - [Filters](#filters)
   - [Seek (replay only)](#seek-replay-only)
   - [Pipeline-level controls](#pipeline-level-controls)
   - [Metrics](#metrics)
+  - [Errors](#errors)
 - [Extending the SDK](#extending-the-sdk)
   - [Running your own stereo / mono depth model](#running-your-own-stereo--mono-depth-model)
   - [Custom sources](#custom-sources)
   - [Adding a new filter](#adding-a-new-filter)
   - [Adding a new lens model](#adding-a-new-lens-model)
 - [Appendix](#appendix)
-  - [Source argument forms](#source-argument-forms)
+  - [The camera's name and calibration](#the-cameras-name-and-calibration)
   - [Calibration wire format](#calibration-wire-format)
 - [Common pitfalls](#common-pitfalls)
 - [Class reference](#class-reference)
@@ -40,20 +45,26 @@ they are the source of truth.
 
 ## What it is
 
-`depz-camera-sdk` turns a stereo (side-by-side) or mono
+The DEPZ camera SDK turns a stereo (side-by-side) or mono
 DEPZ camera — or a previously-recorded MKV file — into a stream of
 `FramePacket`s, frame-numbered bundles of raw eyes, rectified eyes,
-disparity, depth, and a 3D point cloud.
+disparity, depth, and a 3D point cloud. It is three packages:
+`depz_camera_sdk` (`depz-camera-sdk-base`: sources, calibration,
+the pipeline, recording, recalibration), `depz_camera_sdk_inference`
+(`depz-camera-sdk-inference`: the model catalog, `build_inference`, the
+engines) and `depz_camera_sdk_depth` (`depz-camera-sdk-depth`: the depth
+models, `DepthStage`, the region of interest, the filters).
 
 Four collaborators do the heavy lifting; you build them and hand them
-to a `DepthPipeline`:
+to a `Pipeline`:
 
-1. **`FrameSource`** — yields raw camera packets (MJPG / YUYV).
+1. **`FrameSource`** — yields raw camera packets (MJPG / YUYV; on macOS an MJPG mode's frames come decoded, as NV12).
    Two built-ins: `CameraSource` (live UVC) and `MkvSource` (replay).
 2. **`Calibration`** — rectifies the eye pair onto the inference
    canvas and projects disparity → depth → point cloud. Always comes
    from the source.
-3. **`DepthInferenceBase`** — the disparity-or-depth solver. One ABC,
+3. **`DepthInferenceBase`** (`depz_camera_sdk_depth`) — the
+   disparity-or-depth solver, run by the pipeline's `DepthStage`. One ABC,
    three intermediate bases (`NeuralStereoInferenceBase`,
    `NeuralMonoInferenceBase`, `ClassicStereoInferenceBase`), and a
    set of concrete inferences, each its own class:
@@ -65,16 +76,24 @@ to a `DepthPipeline`:
      (preprocess + postprocess + the `.onnx` weights + the runtime
      engine).
    - `DepthAnythingV2SmallInference`, `Metric3DV2VitSmallInference` —
-     neural monocular nets producing **depth** directly. Two runtime
-     controls (`depth_scale` / `depth_offset`) calibrate relative output
-     to a reference distance.
+     neural monocular nets producing **depth**. Metric3D gives metres
+     (scaled by the focal length); its two runtime controls
+     (`depth_scale` / `depth_offset`) apply `scale·depth + offset`.
+     Depth Anything V2 Small is the *relative* model: the network gives
+     inverse depth up to an unknown scale and shift, and the depth is
+     `1 / (depth_scale·raw + depth_offset)` (0 where that is not
+     positive, and 0 beyond `max_range`: the catalog's `max_range_m`,
+     20 m) — the output is relative, the right order but not metres,
+     until the two controls (in 1/m) are set from two reference
+     distances.
    - `SgbmInference` / `StereoBMInference` — classical cv2 block
      matchers. Eleven runtime controls each, mutable via
-     `pipeline.set_inference_control(name, value)`.
-   - `RectifyOnlyInference` — no-op for rectification-only pipelines.
-4. **`DepthPipeline`** — orchestrator. Single worker thread + a
-   thread-safe command queue for runtime mutations. Build it, call
-   `start()`, pull packets off `get()`.
+     `pipeline.controls("inference").set(name, value)`.
+4. **`Pipeline`** — orchestrator. Single worker thread + a
+   thread-safe command queue for runtime mutations. Build it from a
+   source and its stages (`[DepthStage(inference)]`), call `start()`,
+   pull packets off `get()`. With no stage it gives rectified frames
+   (plus recording and recalibration) and runs no model.
 
 You don't normally touch the inner stages — pick a source, pick an
 inference, hand both to a pipeline.
@@ -83,16 +102,24 @@ inference, hand both to a pipeline.
 
 ## Installation
 
-The SDK ships on PyPI as `depz-camera-sdk` for Windows 10+ x64, Windows 11
-ARM64, Linux x86_64 and ARM64 (aarch64) with glibc 2.28+, and macOS 14+ on
-Apple Silicon, for any Python ≥ 3.10 (stable-ABI wheels). A bare install is
+The SDK ships on PyPI as three packages — `depz-camera-sdk-base`,
+`depz-camera-sdk-inference` and `depz-camera-sdk-depth`, always of the same
+version, and `depz-camera-sdk`, which installs the three — for Windows 10+ x64, Linux x86_64
+and ARM64 (aarch64) with glibc 2.28+ (desktops: Ubuntu 24.04 or newer, supported and tested;
+22.04 may work, not tested; boards: JetPack 6, ubuntu-rockchip 22.04, Raspberry Pi OS
+Bookworm), and macOS 15 Sequoia or newer on Apple Silicon (macOS:
+preview, not fully verified in 0.3.0), for any Python ≥ 3.10
+(wheels for Python 3.10 and 3.11, and one stable-ABI wheel for 3.12 and newer). Install
+`depz-camera-sdk`; `depz-camera-sdk-base` alone is the SDK without
+models and engines. A bare install is
 "pure" — no inference engines at all;
-add extras for your hardware. `[openvino]` covers Intel CPU/iGPU/NPU and
+add extras for your hardware (passed on to the
+inference package). `[openvino]` covers Intel CPU/iGPU/NPU and
 AMD CPU (Windows/Linux x86_64 only). The ONNX Runtime extras are mutually
 exclusive — pick at most one:
 
 ```bash
-pip install "depz-camera-sdk"                     # pure: no engines
+pip install "depz-camera-sdk-base"                     # the base: capture, rectify, record; no models, no engines
 pip install "depz-camera-sdk[openvino]"           # the x86_64 default
 pip install "depz-camera-sdk[openvino,cuda12-bundled]" # + NVIDIA GPU, CUDA 12, self-contained (~1.5 GB)
 pip install "depz-camera-sdk[openvino,cuda12]"    # + NVIDIA GPU, you provide the CUDA 12 runtime
@@ -100,8 +127,7 @@ pip install "depz-camera-sdk[openvino,cuda13-bundled]" # + NVIDIA GPU, CUDA 13, 
 pip install "depz-camera-sdk[openvino,cuda13]"    # + NVIDIA GPU, you provide the CUDA 13 runtime
 pip install "depz-camera-sdk[openvino,dml]"       # + AMD GPU on Windows (any DX12 GPU)
 pip install "depz-camera-sdk[openvino,migraphx]"  # + AMD GPU on Linux (system ROCm + MIGraphX)
-pip install "depz-camera-sdk[cpu]"                # Linux ARM64 / macOS / Windows ARM64 baseline
-pip install "depz-camera-sdk[qnn]"                # Windows ARM64 with a Qualcomm NPU (instead of [cpu])
+pip install "depz-camera-sdk[cpu]"                # Linux ARM64 / macOS baseline
 pip install "depz-camera-sdk[cpu,rknn]"           # Rockchip boards: + the NPU (RKNN2 runtime)
 pip install "depz-camera-sdk[openvino,cuda12-bundled,tensorrt12]"  # + NVIDIA TensorRT: 3-4x faster (multi-GB download; Python 3.10-3.13)
 pip install "depz-camera-sdk[openvino,cuda13-bundled,tensorrt13]"  # the same on the CUDA 13 line (Python 3.11-3.13)
@@ -120,24 +146,18 @@ The SDK reads the line off the installed ONNX Runtime — there is nothing to
 configure. To switch lines, recreate the environment.
 
 Two ARM64 board families have their own accelerator and their own
-section below: [NVIDIA Jetson](#nvidia-jetson-tensorrt) (JetPack 6 and 7,
-GPU through TensorRT — `[cpu]` in an environment that can see JetPack's
-packages) and [Rockchip](#rockchip-npu-rknn) (NPU through RKNN2 —
+section below: [NVIDIA Jetson](#nvidia-jetson-tensorrt) (preview, not
+fully verified in 0.3.0: JetPack 6 and 7, GPU through TensorRT — `[cpu]` in
+an environment that can see JetPack's packages) and [Rockchip](#rockchip-npu-rknn) (NPU through RKNN2 —
 `[cpu,rknn]`).
 
 On macOS there is no CUDA/DirectML/OpenVINO: `[cpu]` installs the stock
 ONNX Runtime wheel, which on Apple Silicon includes the CoreML EP
 (GPU/ANE) — and everything else in this guide (live capture, recording,
-replay, all inferences) works the same as on Linux and Windows.
+replay, all inferences) is meant to work the same as on Linux and Windows
+(macOS: preview, not fully verified in 0.3.0).
 
-On Windows ARM64, PyPI has no OpenCV wheel, so the SDK depends on
-`opencv-python-headless` there and every GitHub release carries a
-`win_arm64` build of it. Tell pip where to find it (`X.Y.Z` = the version
-you install; use a native ARM64 Python):
-
-```powershell
-pip install "depz-camera-sdk[cpu]==X.Y.Z" --find-links https://github.com/depz-ai/depz-camera-sdk/releases/expanded_assets/vX.Y.Z
-```
+Windows ARM64: not shipped in 0.3.0 (no wheels or installer; planned).
 
 If you want the browser viewer rather than the raw SDK, either
 `pip install "depz-camera-viewer[cpu]"` (same extras) or use the no-Python
@@ -154,7 +174,7 @@ The pipeline is a single worker thread that drives one frame per
 iteration through five stages:
 
 ```
-                         DepthPipeline (worker thread)
+                     Pipeline (worker thread) with a DepthStage
    ┌───────────────────────────────────────────────────────────────────────┐
    │  (1) grab         (2) decode/rectify    (3) inference    (4) post-    │
    │     │                 │                     │                process  │
@@ -170,7 +190,7 @@ iteration through five stages:
                                      ▲
                             ┌────────┴────────┐
                             │ MkvRecorder     │   (optional, attached
-                            │ (writer thread) │    via RecordingController)
+                            │ (writer thread) │    via pipeline.recording)
                             └─────────────────┘
 ```
 
@@ -213,25 +233,32 @@ The worker thread is the **only** writer of pipeline state
 (calibration, filter config, stream-enable map, source position,
 pipeline controls). RPC / GUI threads mutate by enqueuing `_Command`
 objects; the worker drains them between iterations. Public methods
-like `set_calibration_control`, `set_filter_control`, `seek`, `pause`
-are safe to call from any thread without explicit locking.
+like `controls(scope).set(...)`, `stage("depth").set_region`, `replay.seek`, `replay.pause`
+are safe to call from any thread without explicit locking; `get()` has
+one consumer.
 
 Every setter returns once the worker has applied the change, and says
 so when it could not: if the worker does not pick the command up in
 time (2 s for cheap controls, 10 s for calibration rebuilds and seeks)
-the command is withdrawn and `TimeoutError` is raised — it will not be
+the command is withdrawn and `DepzError` (`timeout`) is raised — it will not be
 applied later behind your back. On a pipeline that is not running the
 setters apply directly, so you can configure filters, streams and
-calibration controls before `start()`; `seek` / `step_replay` need a
-running pipeline and raise `RuntimeError` otherwise.
+calibration controls before `start()`; `replay.seek` / `replay.step` need
+a running pipeline and raise `DepzError` (`invalid_state`) otherwise.
 
-`start()` either succeeds or leaves nothing behind (source closed,
-engine shut down). If the worker dies — a camera that stops delivering
-makes `grab()` raise — `is_running` turns False and `last_error` holds
-the reason; call `stop()` to release the device. A pipeline is
-single-shot: after `stop()` build a new one.
+The constructor does no I/O: the source and the inference are objects
+you built (`CameraSource(find_camera(serial), mode)` / `MkvSource(path)`,
+`build_inference(...)`), and `PipelineConfig` says how it runs. `start()`
+opens the source and warms the engine up; it either succeeds or leaves
+nothing behind (source closed, engine shut down). If the worker dies — a
+camera that stops delivering makes `grab()` raise — `is_running` turns
+False and `last_error` (an `ErrorInfo`: `code`, `message`, `detail`)
+holds the reason; call `stop()` to release the device. `stop()` is the
+thread boundary: once it returns no SDK thread touches the pipeline. A
+pipeline is single-shot: `start()` after `stop()` raises `DepzError`
+(`invalid_state`); build a new one.
 
-Camera-control writes (`set_camera_control`) bypass the command
+Camera-control writes (`controls("camera").set`) bypass the command
 queue intentionally — they hit a separate fd / ioctl, no race.
 Recording fanout runs on the source's pump thread.
 
@@ -240,45 +267,110 @@ Recording fanout runs on the source's pump thread.
 ## Hello-world (the shortest thing that runs)
 
 ```python
-from depz_camera_sdk import DepthPipeline
+from depz_camera_sdk import CameraSource, Pipeline, find_camera
+from depz_camera_sdk_depth import DepthStage
+from depz_camera_sdk_inference import build_inference
 
-for frame in DepthPipeline():
-    print(f"frame {frame.frame_number}, depth shape {frame.depth.shape}")
+source = CameraSource(find_camera())                          # the first usable camera
+model = build_inference("lite-any-stereo", "v2-s-640x384")    # downloads it the first time
+with Pipeline(source, [DepthStage(model)]) as pipeline:       # start() … stop()
+    for frame in pipeline:
+        print(f"frame {frame.frame_number}, depth shape {frame.depth.shape}")
 ```
 
-With no arguments the pipeline takes the first connected DEPZ camera
-and `DepthPipeline.DEFAULT_INFERENCE` — Lite Any Stereo V2 S at 640×384
-(MIT-licensed, runs on a CPU). The model is downloaded on first use;
-that happens inside the constructor, so build the inference yourself
-(next section) if you want to show progress or choose the engine.
+The model is always named: the SDK has no default model. Lite Any
+Stereo V2 S at 640×384 (MIT-licensed, runs on a CPU) is the catalog's
+recommended stereo model — `list_models()` marks it with
+`default_for == "stereo"` (and a monocular one, for a camera with one
+eye, with `"mono"`). `build_inference` downloads the model on first use
+and loads it (`progress=` shows it; `engine=` chooses the engine); the
+pipeline itself opens nothing until `start()`. Iterating a pipeline does
+not start it: `with` (or `start()`) does.
+
+The same with the recommendation read from the catalog:
+
+```python
+from depz_camera_sdk_inference import build_inference, list_models
+
+m = next(m for m in list_models() if m.default_for == "stereo")
+model = build_inference(m.slug, m.default_variant)
+```
 
 ### Five-minute, fully-explicit form
 
 ```python
-from depz_camera_sdk import (
-    DepthPipeline, CameraSource, list_connected_depz_cameras,
-)
-from depz_camera_sdk.inference import build_inference
+from depz_camera_sdk import CameraSource, Pipeline, PipelineConfig, Stream, find_camera
+from depz_camera_sdk_depth import DepthStage
+from depz_camera_sdk_inference import build_inference
 
-camera_info  = list_connected_depz_cameras()[0]
-capture_mode = camera_info.spec.get_mode("1280x720@30/MJPG/stereo")
+camera_info  = find_camera()            # the first usable camera; find_camera(serial)
+capture_mode = camera_info.mode("1280x720@30/MJPG/stereo")   # one of camera_info.modes
 camera_source = CameraSource(camera_info, capture_mode)
 
 inference = build_inference("lite-any-stereo", "v2-s-640x384",
-                            engine_slug="openvino-CPU")
+                            engine="openvino-CPU")
 
-pipeline = DepthPipeline(
-    source=camera_source,
-    inference=inference,
-    enable_raw=True,           # frame.left / frame.right
-    enable_rectified=True,     # frame.rectified_left / .rectified_right
-    enable_disparity=True,     # frame.disparity
-    enable_depth=True,         # frame.depth
-    enable_cloud=True,         # frame.point_cloud
-)
-for frame in pipeline:
-    ...
+config = PipelineConfig(streams={
+    Stream.RAW,               # frame.left / frame.right
+    Stream.RECTIFIED,         # frame.rectified_left / .rectified_right
+    Stream.DISPARITY,         # frame.disparity
+    Stream.DEPTH,             # frame.depth (the default: depth only)
+    Stream.CLOUD,             # frame.point_cloud
+})
+pipeline = Pipeline(camera_source, [DepthStage(inference)], config)
+pipeline.start()
+try:
+    while (frame := pipeline.get(timeout=5.0)) is not None:
+        ...
+finally:
+    pipeline.stop()
 ```
+
+`PipelineConfig` holds the pipeline's settings of a run: `streams`,
+`max_output_queue`, `pipeline_depth`, `output_drop_policy`
+(`"drop_oldest"` / `"block"`; not given: the source's — `"block"` for an
+`every_frame` replay, `"drop_oldest"` otherwise), `photo_mode`, `recalibration`
+(a `RecalibrationConfig`), `no_frames_after_s` and `canvas_size` (the
+canvas when no stage asks for one). The depth model's own
+settings — its region, `disparity_offset_px` and `mono_eye` — are the
+depth stage's (`DepthStage(inference, region=...,
+disparity_offset_px=..., mono_eye=...)`). `pipeline.info()`
+(`PipelineInfo`) says what runs: the source (`SourceInfo`), the stages
+(`info().stages`, each one's `Stage.info()`), the model and its engine
+and input size, the region, the streams, the filters and the canvas fit.
+
+#### Pipeline and stages
+
+The pipeline (source, calibration and rectification, recalibration,
+recording, the output queue) runs its stages on every frame, and the
+depth model is one stage, `DepthStage` (`pipeline.stage("depth")`: its
+`inference`, `set_region`, its controls in scope `"stage:depth"`).
+`Pipeline(source)` with no stage is the capture-only pipeline (raw and
+rectified frames, recalibration, recording); it rectifies onto
+`PipelineConfig.canvas_size`, `(height, width)`, or without one onto the
+eye's capture size:
+
+```python
+rectified = Pipeline(camera_source, config=PipelineConfig(
+    canvas_size=(384, 640), streams={Stream.RECTIFIED}))
+```
+
+A pipeline can also be built from a description, as data
+(`contracts/sdk/pipeline_description.schema.json`); `build_pipeline`
+builds the model too (and downloads it the first time):
+
+```python
+from depz_camera_sdk import build_pipeline
+pipeline = build_pipeline(camera_source, {"stages": [
+    {"kind": "depth", "model": "lite-any-stereo", "variant": "v2-s-640x384",
+     "engine": "openvino-CPU"}]}, config)
+```
+
+A stage runs only on the frames that want one of its streams (the depth
+stage: disparity, depth, cloud): with them all off the model does not
+run, while rectified frames, recalibration and recording go on. The
+stage interface (`Stage`, `CanvasRequest`, `StageGeometry`):
+`contracts/sdk/pipeline.md`.
 
 ### Classical (no GPU/NPU, no model file)
 
@@ -290,44 +382,71 @@ variant's `canvas_size`.
 ```python
 inference = build_inference("sgbm", "360x640")   # returns SgbmInference
 
-with DepthPipeline(source=src, inference=inference) as pipe:
-    pipe.set_inference_control("num_disparities", 128)
-    pipe.set_inference_control("block_size", 7)
+with Pipeline(src, [DepthStage(inference)]) as pipe:
+    model = pipe.controls("inference")
+    model.set("num_disparities", 128)
+    model.set("block_size", 7)
     # ... pull packets ...
 ```
 
 If you'd rather construct the classical inference directly (no
 catalog), the bare `SgbmInference(canvas_size=(360, 640))` /
-`StereoBMInference(canvas_size=(360, 640))` form still works.
+`StereoBMInference(canvas_size=(360, 640))` form (from
+`depz_camera_sdk_depth`) still works.
 
 ### Monocular depth (single-eye / stereo run on left eye)
 
 ```python
 inference = build_inference("depth-anything-v2-small", "518x518")   # returns DepthAnythingV2SmallInference
 
-with DepthPipeline(source=src, inference=inference) as pipe:
-    pipe.set_inference_control("depth_scale", 2.5)   # tune to meters
-    pipe.set_inference_control("depth_offset", 0.1)
+with Pipeline(src, [DepthStage(inference)]) as pipe:
+    # depth = 1 / (depth_scale·raw + depth_offset): the controls are in the
+    # inverse domain (1/m). Two references fix them: a surface at 0.5 m that
+    # reads raw 7.5 and one at 4 m that reads raw 0.5 give
+    # 7.5·s + o = 1/0.5 and 0.5·s + o = 1/4, so s = 0.25, o = 0.125.
+    pipe.controls("inference").set_many({"depth_scale": 0.25,
+                                         "depth_offset": 0.125})
 ```
+
+Depth Anything V2 Small is the relative model: its network output is
+inverse depth (larger = nearer) up to an unknown scale and shift, so with
+the default controls (1, 0) the depth `1 / raw` is relative — the right
+order, not metres — until two reference distances set the controls. The
+farthest pixels, where the network outputs 0, have no depth, and neither
+has a pixel beyond the `max_range` control (metres; its default is the
+catalog's `max_range_m` of the model, 20 m). The raw value of a pixel is
+`1 / depth` at the defaults. For metres without references use Metric3D V2.
 
 `build_inference` constructs the concrete inference class registered
 for the variant's slug — no need for the caller to pick stereo vs mono.
-The class itself carries `OUTPUTS_DEPTH` so the pipeline routes the
-output correctly.
+The class itself carries `OUTPUTS_DEPTH` so the depth stage routes the
+output correctly; on a stereo camera `DepthStage(inference, mono_eye="right")`
+picks the eye it sees.
 
 ### Recording, in two lines
 
 ```python
-pipe.start_recording("/tmp/session.mkv")
+pipe.recording.start("/tmp/session.mkv")
 # ... let it run ...
-result = pipe.stop_recording()
+result = pipe.recording.stop()
 print(f"{result.frames} frames, {result.bytes} bytes, {result.duration_s:.1f}s")
 ```
 
-The pipeline derives the embedded `camera_info.json` automatically
-from `source.camera_info` (live) or the input MKV's attachment (when
+The pipeline writes the embedded camera record (`camera.json`)
+from `source.camera_info` (live) or the input MKV's record (when
 re-recording from replay). No sidecar files — the calibration and its
-history and the camera-state snapshots all travel inside the MKV.
+changes, the recalibration's state, the camera's controls, every
+frame's timing and the counters of lost frames all travel inside the
+MKV (recording schema 6, `contracts/recording/FORMAT.md`).
+
+The SDK opens recordings of schema 6 only. One of schema 3 (it carried
+the product SKU, and its serial may not be valid) is not opened: a
+`DepzError` with code `recording_needs_migration`. The SDK does not
+migrate recordings: the DEPZ Camera Viewer does, once and in place, when
+you open such a file in it (or `python -m depz_camera_tools.migrate
+PATH...`: frames as they were; the serial becomes the recording SKU's
+serial prefix + the first 8 letters and digits of the old serial). Any
+other schema (1, 2, 4, 5) is refused with `recording_unsupported`.
 
 ## I want to…
 
@@ -342,6 +461,9 @@ history and the camera-state snapshots all travel inside the MKV.
 | Run my own stereo / mono depth model | [Running your own model](#running-your-own-stereo--mono-depth-model) |
 | Tune SGBM / filters / streams at runtime | [Filters](#filters), [Stream toggling](#stream-toggling), [Pipeline-level controls](#pipeline-level-controls) |
 | Drive camera exposure / gain / white balance | [Camera controls](#camera-controls-live-only) |
+| Keep depth right as the camera ages; check or fix the depth scale | [Recalibration](#recalibration), [recalibration.md](recalibration.md) |
+| Run faster on a weak device, or see far detail | [Region of interest](#region-of-interest) |
+| Measure objects closer than the model's limit, drop doubtful pixels | [Depth quality](#depth-quality-range-and-unreliable-pixels) |
 | See where time is going | [Metrics](#metrics) |
 | Plug in my own source / filter / lens model | [Extending the SDK](#extending-the-sdk) |
 | Look up an exact signature | [api.md](api.md) |
@@ -358,40 +480,51 @@ jump to what you need.
 #### `CameraSource` — live capture
 
 ```python
-from depz_camera_sdk import CameraSource, list_connected_depz_cameras
+from depz_camera_sdk import CameraSource, find_camera
 
-cam  = list_connected_depz_cameras()[0]
+cam  = find_camera()                                   # or find_camera("RRX6L1PSJ4")
 
-src  = CameraSource(cam)                                # spec's default mode (omit `mode=`)
-src  = CameraSource(cam, cam.spec.default_mode)         # same, explicit
-src  = CameraSource(cam, cam.spec.get_mode(             # pick a specific slug
+src  = CameraSource(cam)                                # the camera's default mode (omit `mode=`)
+src  = CameraSource(cam, cam.mode(                      # pick a specific slug of cam.modes
             "1280x720@30/MJPG/stereo"))                 # "{eye_w}x{eye_h}@{fps}/{FOURCC}[/stereo]"
+src  = CameraSource(cam, cam.mode("1280x720@30/MJPG/stereo"),
+                    output_eye=(320, 180))              # capture that mode, deliver eyes shrunk to 320x180
+src.stats()                                             # SourceStats: frames_captured, frames_lost, packets_without_time
+
+# What the camera is: cam.serial, cam.name, cam.camera_model (the catalog's
+# CameraModel), cam.modes, cam.controls, cam.base_calibration,
+# cam.calibration_number, cam.calibration_source (name / flash / web).
 ```
 
-`CameraSource` requires a resolved `DepzCameraInfo` — the SDK
+`CameraSource` requires a resolved `CameraInfo` — the SDK
 doesn't drive raw / unrecognized USB cameras. Capture modes,
 controls, and calibration must all be known up front, which is
-exactly what `DepzCameraInfo` carries. Resolve via
-`list_connected_depz_cameras()` /
-`get_connected_depz_camera_by_serial()`, or build one yourself with
-`DepzCameraInfo.from_dict(payload, os_id=...)` if you have a
-server-shape payload on hand.
+exactly what `CameraInfo` carries. Resolve via
+`find_camera(serial)` / `scan_cameras()` — the camera's identity is read
+from its USB name and USB serial number, its calibration from the
+name, the camera's flash record or, where neither gives it, from depz.ai (see
+[The camera's name and calibration](#the-cameras-name-and-calibration)) — or build
+one yourself with `CameraInfo.from_dict(payload, os_id=...)` when
+you want a calibration of your own. A camera with firmware older than
+that scheme raises `DepzError` (`legacy_camera`): it has to be updated in the DEPZ
+viewer first.
 
 Internally runs a **pump thread** that reads from V4L2 / DirectShow /
 AVFoundation at full rate and hands the latest frame to the pipeline
 (drop-to-latest — older frames inference didn't pick up are
 discarded). `grab()` blocks on a condition variable, so there's no
 wasteful polling; it returns `None` on a timeout and raises
-`RuntimeError` once the pump thread has died (device unplugged, stream
-ended), so a dead camera is an error rather than an endless silence.
+`DepzError` (`capture_stopped`) once the pump thread has died (device
+unplugged, stream ended), so a dead camera is an error rather than an
+endless silence.
 
 `CameraSource(cam, output_eye=(w, h))` delivers frames downscaled to
 that per-eye size while capturing at the mode's size;
 `src.capture_size` is the captured `(width, height)` — the size
 recordings are made at.
 
-The bound `DepzCameraInfo` lets `DepthPipeline.start_recording`
-derive the `camera_info.json` MKV attachment automatically.
+The bound `CameraInfo` lets `pipeline.recording.start`
+write the `camera.json` MKV attachment automatically.
 
 #### `MkvSource` — replay
 
@@ -405,29 +538,42 @@ src = MkvSource("/path/to/recording.mkv",
 src.open()
 src.frame_count                            # exact, from the frame index
 src.loop = True                            # can be switched while playing
-src.embedded_camera_info                   # the camera_info.json payload
+src.embedded_camera_info                   # the camera.json record
+src.recording_tracks()                     # every track, for analysis
 src.pause(); src.resume()
 src.seek_relative_us(5_000_000)            # 5 s into the file
 src.step_one_forward()                     # exact ±1 frame (paused only)
 ```
 
-The pipeline mirrors the same API — `pipeline.pause()` / `resume()` /
-`is_pausable` / `is_paused` / `step_replay("forward"|"backward")` —
-so application code rarely needs to touch the source directly.
+A pipeline on a recording has `pipeline.replay` (`None` for a live
+camera): `pause()` / `resume()` / `is_paused` / `seek(pts_us=… | frame=…)`
+/ `step(+1 | -1)` / `at_eof` — so application code rarely needs to touch
+the source directly.
 
 **End of file.** Without `loop=True` a replay is finite: `for frame in
 pipeline:` ends after the last recorded frame, and a blocking
-`pipeline.get()` returns `None`. `pipeline.at_eof` tells "finished"
-apart from "nothing yet" when you poll with a timeout. The pipeline
-itself keeps running at EOF, so you can seek back and continue:
+`pipeline.get()` returns `None`. `pipeline.replay.at_eof` tells
+"finished" apart from "nothing yet" when you poll with a timeout. The
+pipeline itself keeps running at EOF, so you can seek back and continue.
+
+**Every frame.** `replay_mode="every_frame"` delivers each recorded frame
+once, to a reader of any speed: the source hands a frame over only when the
+pipeline takes it, and the pipeline's output policy is then `"block"` by
+itself — a full output queue holds the pipeline back until you take a packet
+instead of dropping the oldest one. Name a policy in the config
+(`PipelineConfig(output_drop_policy="drop_oldest")`) and it is kept: the
+replay then runs on and a slow reader gets the newest packets only. A
+program that never takes the packets (it only records, or only waits for
+`at_eof`) must name `"drop_oldest"`: with `"block"` the replay waits for a
+reader once the output queue is full.
+
 
 ```python
-pipeline = DepthPipeline(source=MkvSource(path, replay_mode="every_frame"),
-                         inference=inference)
+pipeline = Pipeline(MkvSource(path, replay_mode="every_frame"), [DepthStage(inference)])
 with pipeline:
     while (frame := pipeline.get()) is not None:   # every frame, once
         ...
-    pipeline.seek(fraction=0.0)                    # rewind — frames flow again
+    pipeline.replay.seek(frame=0)                  # rewind — frames flow again
 ```
 
 `MkvSource` extracts calibration + camera-props snapshot embedded by
@@ -436,15 +582,15 @@ returns the live `Calibration` for the currently-active replay
 timestamp, so online-recal patches stored in the recording's
 `calibration_history.jsonl` attachment are honoured during playback.
 
-Every form the `DepthPipeline` ctor accepts (serial string, `.mkv`
-path, `.json` path, …) is listed in the appendix under
-[Source argument forms](#source-argument-forms). To plug in your own
+The `Pipeline` constructor takes a built source — see
+[The camera's name and calibration](#the-cameras-name-and-calibration). To plug in your own
 source class, see [Custom sources](#custom-sources).
 
 ### Models — the inference / variant catalog
 
-Neural inferences need an `.onnx` file on disk. The SDK ships a
-**catalog**: every concrete inference class is registered via
+Neural inferences need an `.onnx` file on disk. The inference package
+(`depz_camera_sdk_inference`) holds a **catalog**: every concrete
+inference class (the depth package's models among them) is registered via
 `@register_inference("slug")`; each class advertises one or more
 `InferenceVariant`s (size × dataset × resolution × iter-count). The
 catalog handles:
@@ -474,38 +620,68 @@ Models cache under `<cache>/models/<inference>/<variant>/<file>`, where
 
 It does not depend on the working directory. To keep everything
 somewhere else (a data volume, a read-only image), redirect it once at
-startup — before building any inference:
+startup — before building any inference — through the SDK's settings:
 
 ```python
-from depz_camera_sdk import get_cache_dir, set_cache_dir
+from dataclasses import replace
+from depz_camera_sdk import configure, current_settings, get_cache_dir
 
-set_cache_dir("/data/depz-cache")     # ~ and $VARS are expanded
+configure(replace(current_settings(), cache_dir="/data/depz-cache"))   # ~ is expanded
 print(get_cache_dir())                # always an absolute path
 ```
 
-Every component (model downloader, engine caches, the viewer's
-camera-info store) writes under that root. Next to each downloaded
+#### Settings
+
+Everything the SDK would take from its environment is one record,
+`Settings` (`contracts/settings.json`; C: `depz_config_t`): the cache root,
+the calibration web server (`calibration_web`, `""`: never ask the web),
+whether corrections are read and written in the camera
+(`correction_store`), the recalibration mode and held terms of a pipeline
+given no `RecalibrationConfig`, the log folder. What only the engines
+need — the TensorRT level, the RKNN runtime — is the inference package's
+own record, `InferenceSettings` (`configure_inference`,
+`current_inference_settings`). The SDK reads its `DEPZ_*` variables once, at import
+(`Settings.from_env()`), and never again: change a setting with
+`configure(settings)`, not by changing `os.environ`. A child process gets
+the settings it is given (the record is picklable) — call `configure` there.
+
+```python
+from depz_camera_sdk import Settings, configure
+
+configure(Settings(calibration_web="", correction_store=False))   # an offline test rig
+configure(Settings.from_env())          # the environment as it is now
+```
+
+Every component (model downloader, engine caches) writes under that
+root. Nothing about a camera is kept there: a camera carries its
+calibration, and the correction of it, itself. Next to each downloaded
 file sits `<file>.meta.json` (size, sha256, source slug) — the cache
 check uses it to notice a damaged file — and `<file>.lock`.
 
 #### Walking the catalog
 
 ```python
-from depz_camera_sdk.inference import available_inferences
+from depz_camera_sdk_inference import is_model_cached, list_models
 
-for cls in available_inferences():
-    domain = "depth" if cls.OUTPUTS_DEPTH else "disparity"
-    print(f"{cls.SLUG} — {cls.LABEL} ({domain})")
-    for v in cls.variants():
-        mark = "✓ cached" if v.is_cached else "  needs download"
+for m in list_models():
+    domain = "depth" if m.outputs_depth else "disparity"
+    print(f"{m.slug} — {m.label} ({domain})")
+    for v in m.variants:
+        mark = "✓ cached" if is_model_cached(m.slug, v.slug) else "  needs download"
         h, w = v.input_size
         print(f"   {v.slug:<32} {v.label:<32} {w}×{h}   {mark}")
 ```
 
-Each `InferenceVariant` carries `slug`, `label`, `input_size` (H, W),
-the `files_to_download`, and `configurations["selector_meta"]` — the
-facts the viewer's model picker shows (speed / accuracy tier, license,
-measured disparity range, …).
+`list_models()` returns `ModelInfo` records (frozen; the C form is
+`depz_model_info_t`): `slug`, `label`, `neural`, `mono` (a monocular
+model), `outputs_depth`, `licence` / `licence_url`, `default_for` /
+`default_variant` (the recommended model for two eyes / one eye) and
+`variants` — `ModelVariantInfo` with `slug`, `label`, `input_size`
+(H, W). A model's inference class (`depz_camera_sdk_inference.get_inference(slug)`,
+the extension surface) has more: each `InferenceVariant`'s
+`files_to_download` and `configurations["selector_meta"]` — the facts
+the viewer's model picker shows (speed / accuracy tier, measured
+disparity range, …).
 
 Typical printout (truncated — CREStereo Combined alone has 20 variants):
 
@@ -526,7 +702,6 @@ depth-anything-v2-small — Depth Anything V2 Small (depth)
 lightstereo — LightStereo (disparity)
    s-sceneflow-opt-256x512          S / SceneFlow / 256×512 (opt)      needs download
    s-sceneflow-opt-576x960          S / SceneFlow / 576×960 (opt)      needs download
-   s-sceneflow-origin-256x512       S / SceneFlow / 256×512 (origin)   needs download
 lite-any-stereo — Lite Any Stereo (disparity)
    v2-s-320x192                     V2 S / 320×192                     needs download
    v2-s-640x384                     V2 S / 640×384                   ✓ cached
@@ -537,9 +712,6 @@ lite-any-stereo-m — Lite Any Stereo M (disparity)
    ...
 metric3d-v2-vit-small — Metric3D V2 (ViT-Small) (depth)
    vit-small-504x504                ViT-Small / 504×504                needs download
-rectify-only — Rectify only (no inference) (disparity)
-   256x512                          256×512 (fast)                   ✓ cached  (no download)
-   ...
 sgbm — SGBM (classical, CPU) (disparity)
    256x512                          256×512 (fast)                   ✓ cached  (no download)
    360x640                          360×640 (balanced)               ✓ cached  (no download)
@@ -549,9 +721,9 @@ stereo-bm — StereoBM (classical, CPU, fastest) (disparity)
    ...
 ```
 
-Licenses differ per model — `selector_meta["license"]` says which.
-Lite Any Stereo (MIT) is the default; LightStereo's upstream is
-academic-use-only.
+Licences differ per model — `ModelInfo.licence` says which.
+Lite Any Stereo (MIT) is the recommended stereo model; LightStereo's
+upstream is academic-use-only.
 
 #### Building an inference from a catalog variant
 
@@ -559,24 +731,39 @@ The one-liner. `build_inference` walks the steps below internally —
 this is what the hello-world uses.
 
 ```python
-from depz_camera_sdk.inference import build_inference
+from depz_camera_sdk_inference import build_inference
 
-inference = build_inference(
-    "lite-any-stereo", "v2-s-640x384",
-    download_progress_cb=lambda done, total: print(f"\r{done}/{total}", end=""),
-)
+def progress(stage, done, total):
+    # "download" (bytes; total < 0 when unknown), "prepare" (the engine is
+    # created for the model), "build" (TensorRT builds a plan: minutes, once)
+    print(f"\r{stage} {done}/{total}", end="")
+    # return True to cancel: the call raises DepzError (code "aborted")
+
+inference = build_inference("lite-any-stereo", "v2-s-640x384", progress=progress)
 ```
 
-Downloads are silent unless you pass `download_progress_cb(done_bytes,
-total_bytes)`. For a ready-made console progress line use
-`download_progress_cb=stderr_progress()` (from `depz_camera_sdk`).
+A call is silent unless you pass `progress(stage, done, total)`; it is
+called on your thread, inside the call (there is no process-wide
+listener). For a ready-made console line use `progress=stderr_progress()`
+(from `depz_camera_sdk_inference`). `Pipeline.start(progress=...)` reports
+the engine's `"warmup"` the same way.
+
+To fetch a model's files without loading it (an installer, a "download"
+button) use `download_model` — the same checks as `build_inference`
+(a model the engine may not run is refused before any byte is fetched),
+the same `progress`, and the paths it fetched:
+
+```python
+from depz_camera_sdk_inference import download_model, stderr_progress
+
+files = download_model("lite-any-stereo", "v2-s-640x384", progress=stderr_progress())
+```
 
 If you want to do it by hand (testing one stage in isolation):
 
 ```python
-from depz_camera_sdk import recommend_engine
-from depz_camera_sdk.engines import make_engine
-from depz_camera_sdk.inference import get_inference
+from depz_camera_sdk_inference import get_inference
+from depz_camera_sdk_inference.engines import make_engine
 
 cls     = get_inference("lite-any-stereo")
 variant = cls.get_variant("v2-s-640x384")
@@ -588,20 +775,20 @@ variant = cls.get_variant("v2-s-640x384")
 files = variant.resolve_files()
 
 # 2. Build the engine around the entry-point file. This is where
-#    engine options go (cache_dir=..., nireq=..., see "Inference
+#    engine options go (cache_dir=..., num_threads=..., see "Inference
 #    engines" below). A network whose export has dynamic dimensions
 #    declares INPUT_SIZE on its class and needs
 #    input_shape=(1, 3, *cls.INPUT_SIZE) here — build_inference does
 #    that for you.
-engine = make_engine(recommend_engine(), str(files[0]))
+engine = make_engine("onnx-cpu", str(files[0]))   # any available slug of describe_engines()
 
 # 3. Construct the inference. ``inference_kwargs`` on the variant
 #    carry per-variant ctor args (empty for neural networks;
-#    canvas_size for SGBM/StereoBM/RectifyOnly).
+#    canvas_size for SGBM/StereoBM).
 inference = cls(engine=engine, **variant.inference_kwargs)
 ```
 
-Classical inferences (`sgbm`, `stereo-bm`, `rectify-only`) set
+Classical inferences (`sgbm`, `stereo-bm`) set
 `NEURAL = False`; `build_inference` then skips file resolution +
 engine building entirely and just calls `cls(**variant.inference_kwargs)`.
 You can construct them directly too: `SgbmInference(canvas_size=(360, 640))`.
@@ -613,12 +800,11 @@ fine-tune, hand-downloaded asset), skip the catalog and construct
 the concrete inference class directly with a built engine:
 
 ```python
-from depz_camera_sdk import recommend_engine
-from depz_camera_sdk.engines import make_engine
-from depz_camera_sdk.inference import (
+from depz_camera_sdk_depth import (
     LightStereoInference,
     DepthAnythingV2SmallInference,
 )
+from depz_camera_sdk_inference.engines import make_engine
 
 # Stereo (disparity).
 inf = LightStereoInference(
@@ -629,8 +815,7 @@ inf = LightStereoInference(
 # preprocess/postprocess + OUTPUTS_DEPTH; pick the one that matches
 # your .onnx export.
 inf = DepthAnythingV2SmallInference(
-    engine=make_engine(recommend_engine(),
-                       "/abs/path/to/some-model.onnx"),
+    engine=make_engine("onnx-cuda", "/abs/path/to/some-model.onnx"),
 )
 ```
 
@@ -641,16 +826,17 @@ the engine themselves.
 #### Pre-warming the cache (CI, offline machines, kiosks)
 
 ```python
-from depz_camera_sdk.inference import available_inferences
+from depz_camera_sdk_inference import download_model, list_models
 
-for cls in available_inferences():
-    for v in cls.variants():
-        if not v.files_to_download:
-            continue
-        v.resolve_files()           # downloads + verifies; ignore the paths
+for m in list_models():
+    if not m.neural:
+        continue
+    for v in m.variants:
+        download_model(m.slug, v.slug)   # downloads + verifies (for the engine
+                                         # build_inference would take here)
 ```
 
-Call `set_cache_dir(...)` first to fill a directory you then ship as a
+Set `Settings.cache_dir` (`configure`) first to fill a directory you then ship as a
 read-only image / squashfs / NFS share. (A read-only cache serves
 models fine; the engines' own compile caches are simply skipped when
 they cannot be written.)
@@ -664,40 +850,56 @@ strings** — `<backend>-<device>`:
 |---|---|---|
 | OpenVINO | `openvino-CPU`, `openvino-GPU`, `openvino-NPU` | Intel CPU / GPU / NPU, AMD CPU |
 | ONNX Runtime | `onnx-cuda`, `onnx-dml`, `onnx-migraphx`, `onnx-coreml`, `onnx-qnn`, `onnx-cpu` | NVIDIA / AMD / Apple / Qualcomm, any CPU |
-| TensorRT (used directly) | `tensorrt-fp16`, `tensorrt-fp32` | NVIDIA Jetson; NVIDIA desktop GPUs with the `[tensorrt12]` / `[tensorrt13]` extra |
+| TensorRT (used directly) | `tensorrt-fp16`, `tensorrt-fp32` | NVIDIA Jetson (preview, not fully verified in 0.3.0); NVIDIA desktop GPUs with the `[tensorrt12]` / `[tensorrt13]` extra |
 | RKNN2 | `rknn-npu` | Rockchip NPU |
 
 ```python
-from depz_camera_sdk import available_engines, recommend_engine
+import depz_camera_sdk_inference as dz
 
-for slug in available_engines():
-    print(slug)
-# openvino-GPU
-# openvino-CPU
-# onnx-cuda
-# onnx-cpu
+for e in dz.describe_engines():        # every engine, in the fixed order
+    print(e.slug, e.available, e.unavailable_reason or "")
+# tensorrt-fp16 False TensorRT is not installed
+# ...
+# onnx-cuda True
+# openvino-GPU True
+# openvino-CPU True
+# onnx-cpu True
 
-print(recommend_engine())   # → "openvino-GPU" on this host (best-first)
+[e.slug for e in dz.describe_engines() if e.unavailable_reason is None]   # the available slugs, same order
+s = dz.model_support("metric3d-v2-vit-small", "vit-small-504x504", "tensorrt-fp16")
+s.ok, s.code, s.precision              # (False, 'precision_not_verified', 'fp32')
 ```
 
-`available_engines()` is sorted best-first. `recommend_engine()`
-returns `available_engines()[0]` (or `None` if no backend loads).
+The SDK reports facts and makes no recommendation. `describe_engines()` lists
+every engine as an `EngineInfo` (`slug`, `kind`, `device`, `available`,
+`unavailable_reason`, `precisions`, `explicit_only`) in the fixed order of
+`contracts/models/engines.json` (`order`): TensorRT, CUDA, CoreML, the
+Intel GPU and NPU, DirectML, MIGraphX, QNN, the Rockchip NPU, the CPU.
+`model_support(family, variant, engine, input_size=None)` says whether
+an engine may run a model at a size (`ok`, or a `code` and a `reason`;
+the precision it is verified in; `verified`). `build_inference(...,
+engine=X)` runs exactly `X` or raises `DepzError` with code
+`model_not_offered` — or `unavailable` (naming the extra to install) when this host lacks `X`'s runtime; without an
+engine it takes the first engine of the order that the host has, that
+is not `explicit_only` and for which `model_support` is ok and verified.
+A preference of your own ("CUDA first for an instant start") is yours to
+apply: pass the engine you chose.
 
 You normally pass the slug straight into a neural inference
 constructor. To construct a raw engine object (rare — testing,
 custom pipelines), use the lower-level factory:
 
 ```python
-from depz_camera_sdk.engines import make_engine, parse_engine_slug
+from depz_camera_sdk_inference.engines import make_engine, parse_engine_slug
 engine = make_engine("openvino-CPU", "model.onnx",
-                     cache_dir=None, do_models_cache=True, nireq=2)
+                     cache_dir=None, do_models_cache=True, max_concurrent_runs=2)
 parse_engine_slug("openvino-CPU")   # → ("openvino", "CPU")
 ```
 
 **Engine options** are keyword arguments of `make_engine` (to use them
 with a catalog model, build the engine yourself as shown in "Building
-an inference from a catalog variant"). `make_engine` rejects an option
-the chosen engine kind does not have, naming it:
+an inference from a catalog variant"). `make_engine` refuses an option
+the chosen engine kind does not have (`DepzError` `invalid_argument`, naming it):
 
 - `cache_dir` (every kind) — override the SDK-wide cache root
   (`get_cache_dir()`) for this engine's on-disk cache:
@@ -712,15 +914,27 @@ the chosen engine kind does not have, naming it:
   model.
 - `do_models_cache` (OpenVINO) — set False to disable the compiled-
   model cache entirely (read-only filesystems / one-shot scripts).
-- `nireq` (OpenVINO) — async-queue depth.
-- `num_threads` (ONNX Runtime) — how many `session.run` calls may be in
-  flight at once (default 1).
+- `num_threads` (ONNX Runtime, OpenVINO, MNN) — the threads inside one
+  run. Default: the CPUs this process may use — a container's CPU quota
+  and the process's affinity, not the host's core count; the fast cores
+  of a big.LITTLE CPU — at most 16 (`engines.json` `default_threads`).
+  A GPU or NPU run ignores it (OpenVINO: the CPU device only).
+- `max_concurrent_runs` (ONNX Runtime, OpenVINO, RKNN) — how many runs
+  of the model are in flight at once: ONNX Runtime's dispatch threads
+  (default 1), OpenVINO's inference requests (default 2), RKNN's
+  contexts, one per NPU core (default: the processor's NPU cores). A
+  pipeline keeps one frame more than this in flight.
 - `builder_optimization_level` (TensorRT) — 0–5, how long a plan build
   searches for the fastest kernels (default 1, or
   `$DEPZ_TENSORRT_OPT_LEVEL`). Only used when a plan is built; a cached
   plan keeps the level it was built with.
 - `soc` (RKNN) — the processor the `.rknn` file was converted for
   (`"rk3576"`); read from the device tree when not given.
+
+TensorRT takes neither `num_threads` (a run is the GPU's) nor
+`max_concurrent_runs` (one run at a time); RKNN takes no `num_threads`;
+MNN no `max_concurrent_runs` (its CPU thread pool is the process's).
+`contracts/models/engines.json` lists every option per engine.
 
 OpenVINO uses `AsyncInferQueue`; ONNX Runtime uses a small thread
 pool plus `session.run()`. Either way, the pipeline never blocks on
@@ -730,7 +944,9 @@ on-disk cache.
 
 ### NVIDIA Jetson (TensorRT)
 
-Supported: **JetPack 6** (Ubuntu 22.04, Python 3.10, TensorRT 10.3) and
+**Preview, not fully verified in 0.3.0:** no Jetson has run this path yet;
+the installer gives a Jetson the generic Linux ARM64 install (the CPU). What
+follows is what the SDK does there. Targeted: **JetPack 6** (Ubuntu 22.04, Python 3.10, TensorRT 10.3) and
 **JetPack 7** (Ubuntu 24.04, Python 3.12, TensorRT 10.x) — the Orin
 family, and Thor on JetPack 7. The GPU is driven through TensorRT
 directly, in half precision (FP16); the engine slug is `tensorrt-fp16`.
@@ -745,7 +961,7 @@ sudo apt install python3-libnvinfer        # already there on a full JetPack ins
 python3 -m venv --system-site-packages .venv
 source .venv/bin/activate
 pip install "depz-camera-sdk[cpu]"
-python -c "import depz_camera_sdk as d; print(d.available_engines())"
+python -c "import depz_camera_sdk_inference as d; print([e.slug for e in d.describe_engines() if e.unavailable_reason is None])"
 # ['tensorrt-fp16', 'onnx-cpu']
 ```
 
@@ -793,8 +1009,9 @@ pip install "depz-camera-sdk[openvino,cuda13-bundled,tensorrt13]"   # CUDA 13 li
 - **GPU.** RTX 20-series / GTX 16-series or newer.
 - **Python.** TensorRT 10 has no Python 3.14 build; on 3.14 the extras
   install nothing (the SDK then runs NVIDIA models on `onnx-cuda`).
-- **Which model runs where** is decided per model family in
-  `depz_camera_sdk/engines/model_policy.py`, from measurements:
+- **Which model may run where** is decided per model family in
+  `contracts/models/compat.json`, from measurements (`model_support`
+  reads it):
 
   | Family | On an NVIDIA GPU with TensorRT |
   |---|---|
@@ -802,10 +1019,12 @@ pip install "depz-camera-sdk[openvino,cuda13-bundled,tensorrt13]"   # CUDA 13 li
   | Metric3D V2 | `tensorrt-fp32` (FP16 costs accuracy) |
   | Depth Anything V2, your own models | `onnx-cuda` |
 
-  `build_inference(family, variant)` with no `engine_slug` applies it;
-  so does the viewer. An explicit `engine_slug` is used as given.
-  `engine_for_model(family, variant, "onnx-cuda")` answers the question
-  directly; `DEPZ_DISABLE_TENSORRT=1` keeps everything on CUDA.
+  `build_inference(family, variant)` with no `engine` takes the first
+  engine of the fixed order that may run the model — TensorRT where
+  verified, CUDA otherwise; an explicit `engine` is used as given, never
+  swapped. The viewer's NVIDIA card applies the same table itself (its
+  "CUDA" setting, or `DEPZ_DISABLE_TENSORRT=1` for the viewer, keeps
+  every model on CUDA).
 - **First start of each model and size**: 40–120 s to build the plan
   (C-Fast-FoundationStereo up to a few minutes), then about a second.
 - If TensorRT fails for a model, the viewer runs that model on
@@ -822,7 +1041,7 @@ supported). The engine slug is `rknn-npu`.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install "depz-camera-sdk[cpu,rknn]"     # Python 3.10 – 3.12
-python -c "import depz_camera_sdk as d; print(d.available_engines())"
+python -c "import depz_camera_sdk_inference as d; print([e.slug for e in d.describe_engines() if e.unavailable_reason is None])"
 # ['rknn-npu', 'onnx-cpu']
 ```
 
@@ -833,59 +1052,76 @@ board vendors include both).
 An NPU does not run ONNX files. Each model is converted once into an
 `.rknn` file **for one processor family** — an RK3576 file does not load
 on an RK3588. Models are converted without quantization, so the NPU
-computes in FP16 and no calibration images are needed. The converter is
-Rockchip's `rknn-toolkit2`, which pins old numpy / torch and therefore
-lives in its own environment (on the board itself or on any x86_64
-Linux PC):
+computes in FP16 and no calibration images are needed. The conversion
+uses Rockchip's `rknn-toolkit2`; DEPZ's converter is not published with
+the SDK yet, so ask DEPZ for the converted files of your processor.
+
+The engine looks next to each model's `model.onnx` (in the SDK's model
+cache, see `Settings.cache_dir`) for `model.<platform>.fp16.rknn` and its
+small `.json` description (the input and output shapes):
 
 ```bash
-# 1. download the model with the SDK (any engine, e.g. on the board)
-python -c "from depz_camera_sdk import set_cache_dir; \
-from depz_camera_sdk.inference import get_inference; \
-set_cache_dir('~/.cache/depz'); \
+# where the model lives (download it with the SDK, any engine, e.g. on the board)
+python -c "from depz_camera_sdk import Settings, configure; \
+from depz_camera_sdk_inference import get_inference; \
+configure(Settings(cache_dir='~/.cache/depz')); \
 print(get_inference('lite-any-stereo').get_variant('v2-s-640x384').resolve_files())"
-
-# 2. convert it, in a separate environment
-uv venv --python 3.10 ~/rknn-convert
-uv pip install --python ~/rknn-convert/bin/python rknn-toolkit2==2.5.0 "setuptools<80"
-~/rknn-convert/bin/python tools/model_export/convert_rknn.py \
-    --models-dir ~/.cache/depz/models --platform rk3576
+# put model.rk3576.fp16.rknn and model.rk3576.fp16.rknn.json next to the model.onnx it prints
 ```
 
-The converter writes `model.<platform>.fp16.rknn` and a small `.json`
-description next to each `model.onnx` — exactly where the engine looks.
-`tools/model_export/convert_rknn.py` is a single file with no SDK
-imports; copy it anywhere. Starting a model that has not been converted
-fails with the command to run.
+Starting a model that has not been converted fails with an error that
+names the file it looked for.
 
 ### Calibration
 
-Two concrete classes ship today: `OpenCVBasicCalibration` (pinhole +
-8-coefficient radtan) and `OpenCVFisheyeCalibration` (Kannala–
-Brandt fisheye, lon/lat-rectified). Both register against the same
-wire format and share all common math; only their distortion
-coefficients and rectification kernel differ.
+A calibration is a `Calibration` of one of four lens models
+(`Calibration.lens_model`, the string enum `LensModel`): `opencv5` /
+`opencv8` (`OpenCVBasicCalibration`: pinhole + radial-tangential
+distortion), `kb4` (`OpenCVFisheyeCalibration`: Kannala–Brandt),
+`eucm` (`EUCMCalibration`) and `splined` (`MrcalSplinedCalibration`:
+mrcal's splined stereographic model); the wide ones are
+latitude-longitude rectified. All read and write the same JSON
+(`contracts/calibration/sdk_json.md`).
 
-You normally don't construct calibrations yourself — the source
-hands one to the pipeline. When you do need to parse a payload:
+You normally don't construct calibrations yourself — the camera
+(`CameraInfo.base_calibration`) or the recording hands one to the
+pipeline. To read or save one:
 
 ```python
 from depz_camera_sdk import Calibration
 
-calib = Calibration.from_dict(payload)            # device-info shape
-calib.control_set("rectify_alpha", 0.0)
-patch_dict = calib.to_dict()                      # round-trip
+calib = Calibration.from_json(text)       # the SDK's calibration JSON (str)
+calib.lens_model                          # "opencv5", "opencv8", "kb4", "eucm" or "splined"
+calib.is_stereo, calib.image_size, calib.baseline_m
+small = calib.rescaled(640, 360)          # a new calibration for 640 x 360 eyes
+text = calib.to_json()                    # what from_json reads back
 ```
 
-`Calibration.from_dict` dispatches on the cereal `polymorphic_name`
-field — no `kind` tag is consumed or emitted; identification is
-structural.
+`Calibration.from_json` picks the lens model by the first camera's
+`polymorphic_name`; text that is not such a calibration raises
+`DepzError` with the code `calibration_malformed`. The calibration's
+runtime controls (`rectify_alpha`, `canvas_fit_mode`, the field of
+view of a wide lens) are set through the pipeline:
+`pipeline.controls("calibration")`.
+
+What a camera model is (`CameraModel`: family, lens class, nominal
+baseline, mono) comes from its serial: `camera_model_of_serial(serial)`
+or `CameraInfo.camera_model`.
+
+Members of `Calibration` that the pipeline uses to rectify (the canvas
+remap, the in-place update, the dict forms of records) are internal:
+they are listed in `Calibration._INTERNAL`, left out of the API
+reference, and may change without notice.
 
 #### Rescaling
 
-The pipeline rescales calibration automatically when capture eye
-size differs by a uniform factor (e.g. 2× or 0.5× of the native
-calibration size). Non-uniform rescale is rejected — re-calibrate.
+`Calibration.rescaled(width, height)` gives the calibration for
+another eye size of the same aspect ratio (`f' = f·s`,
+`c' = (c + 0.5)·s − 0.5`; the distortion does not change); another
+aspect ratio raises `invalid_argument`. The pipeline rescales its
+calibration the same way when the capture eye size is a uniform scale
+of the calibration's (e.g. 2× or 0.5×). Non-uniform rescale is
+rejected — re-calibrate.
 
 #### Fisheye notes
 
@@ -901,28 +1137,72 @@ The full JSON wire format lives in the appendix under
 lens model is covered in
 [Extending the SDK](#adding-a-new-lens-model).
 
+### Recalibration
+
+The factory calibration goes stale as the camera's base and glue settle.
+For a live pinhole stereo camera the pipeline measures that from the
+frames, corrects it and stores the correction in the camera — on by
+default, nothing to set up:
+
+```python
+pipe = Pipeline(CameraSource(find_camera()),
+                [DepthStage(build_inference("lite-any-stereo", "v2-s-640x384"))])  # live camera: continuous, stored
+r = pipe.recalibration
+st = r.status()
+st.grade, st.misalignment_px                  # RecalibrationGrade.GOOD, 0.12 (pixels of the model input)
+
+from dataclasses import replace
+r.configure(replace(r.config, mode=RecalibrationMode.MANUAL))   # measure, correct only on a trigger
+r.trigger(wait=True)
+r.set_reference_distance(true_m=3.00, measured_m=3.21)   # fix the depth scale
+r.reset_correction()                          # back to factory
+```
+
+Only the extrinsics are corrected — how the right eye is turned and
+placed against the left; the intrinsics stay the factory ones. Pitch and
+roll are corrected within a second or two of the first frame; an eye that
+moved up or down and a large toe-in follow within about half a minute. A
+small toe-in barely shows in a stereo pair and needs the known distance.
+[recalibration.md](recalibration.md) has the whole story: what each term
+is, the status fields, the limits.
+
+A calibration or a correction of your own goes into a pipeline (running or
+not) with `pipe.set_calibration(calibration)` (a whole `Calibration`) or
+`pipe.apply_correction(Correction(pitch=..., roll=..., yaw=..., ty=...))`
+(the eyes turned against the source's calibration, absolute). Either is
+what recalibration corrects from afterwards; neither is stored in the
+camera.
+
 ### Recording
 
 Records the wire bytes verbatim — no re-encode. Output is a
-Matroska file with the calibration, pipeline config, and
-camera-props snapshot embedded as **MKV attachments** (no sidecar
-files):
+Matroska file (recording schema 6, `contracts/recording/FORMAT.md`)
+with the camera record and its calibration as the `camera.json`
+attachment and seven tracks (no sidecar files): `calibration` (the
+calibration in force and what changed it: the start, a recalibration
+correction with its event, the user), `recalibration` (its settings and
+state), `camera_controls`, `pipeline` (`mono_eye`), `frame_timing`
+(every frame's exposure times, ns), `stats` (frames lost by the camera
+apart from frames the writer dropped) and `recording` (pauses):
 
 ```python
-pipe.start_recording("/tmp/session.mkv")
+pipe.recording.start("/tmp/session.mkv")
 # ... let it run ...
-result = pipe.stop_recording()
+result = pipe.recording.stop()
 print(result.frames, result.bytes, result.duration_s, result.dropped)
 ```
 
-The `camera_info.json` attachment that goes into the MKV is sourced
+The `camera.json` attachment that goes into the MKV is sourced
 automatically:
 
 | Source kind | Where the payload comes from |
 | --- | --- |
-| `CameraSource` | `source.camera_info.to_dict()` — server-shape, identical to the device-info endpoint response. |
-| `MkvSource` (re-recording from replay) | The `camera_info.json` attachment of the input MKV, embedded verbatim. |
-| Custom source / mock | Reconstructed from `pipeline.active_calibration.to_dict()` plus identity off `pipeline.camera_info`. |
+| `CameraSource` | `source.camera_info.to_dict()` — the camera's serial, name, firmware, the calibration's number, scheme, crc and source, and the decoded base calibration. The stored correction is not in it: the correction in force travels in the recording's `calibration` packets, the first one at the start. |
+| `MkvSource` (re-recording from replay) | The `camera.json` of the input MKV. |
+| Custom source / mock | The source's calibration plus identity off `pipeline.info().source`; nothing known of firmware or storage (`null`). |
+
+The recorded serial names the model. Older recordings: see
+[Recording, in two lines](#recording-in-two-lines) for the migration.
 
 A live camera fans out **every** captured frame to the recorder via
 the source's pump thread (so you don't lose frames if inference
@@ -934,52 +1214,69 @@ The file is recorded at the size the camera **captures**
 (`source.capture_size`), also when the source delivers downscaled
 frames (`CameraSource(output_eye=...)`).
 
-If the recorder's writer fails (disk full, …) `recording_status.error`
-says so and `stop_recording()` still returns — its
+If the recorder's writer fails (disk full, …) `recording.status().error`
+says so and `recording.stop()` still returns — its
 `RecordingResult.error` carries the reason and the partial file is
-left at `result.path`.
+left at `result.path`. `recording.start(path, RecordingOptions(camera_controls={...}))`
+sets the camera-control values the file starts with (default: what the
+camera reports then).
 
-`pipe.capture_single_frame("/tmp/still.mkv")` saves just the next raw
+`pipe.recording.capture_still("/tmp/still.mkv")` saves just the next raw
 frame as a one-frame MKV — a still that keeps its calibration and can
 be replayed through the pipeline like any recording.
 
 YUYV captures are written as `rawvideo` (FOURCC tag `YUY2`). MJPG
-is remuxed as-is. Camera-state snapshots (one per second) and
-calibration updates are muxed live into two subtitle tracks
-(`camera_state`, `calibration`) alongside the video, so the file is
-written in a single pass — no re-mux, no external `ffmpeg`.
+is remuxed as-is (on macOS, where an MJPG mode's frames arrive decoded as
+NV12, each frame is encoded to JPEG). The tracks are muxed live alongside the video (the
+camera's controls at the start and after each change made through
+`controls("camera")`; the calibration on each change), so the file is
+written in a single pass — no re-mux, no external `ffmpeg`. A
+calibration entry holds the whole calibration in force from the first
+frame after the one the pipeline last grabbed when it changed; it is
+stamped one millisecond after that frame, and a replay uses the latest
+entry whose time is at or before a frame's.
 
 A recording can also be paused and resumed without closing the
-file: `pipe.pause_recording()` stops writing frames while keeping
-the output open, `pipe.resume_recording()` continues into the same
-MKV. Both are no-ops when nothing is being recorded.
+file: `pipe.recording.pause()` stops writing frames while keeping
+the output open, `pipe.recording.resume()` continues into the same
+MKV. Both are no-ops when nothing is being recorded. The `recording`
+track notes them; a replay skips the paused gap in its pacing.
 
 ### Camera controls (live only)
 
-Three call sites, all on the pipeline:
+The camera's controls are the pipeline's `camera` scope:
 
 ```python
-pipe.set_camera_control("exposure", 312)         # V4L2 100us units
-v = pipe.get_camera_control("exposure")          # → 312.0
+camera = pipe.controls("camera")
+camera.set("exposure", 312)                       # V4L2 100us units; returns the value read back
+v = camera.get("exposure")                        # → 312.0
 
-controls = pipe.list_camera_controls()            # → list[CameraControl]
-for c in controls:
-    print(c.name, c.label, c.kind, c.current_value, c.min, c.max,
+for c in camera.list():                           # → list[Control]
+    print(c.name, c.label, c.type, c.value, c.min, c.max,
           c.unit, c.auto_companion, c.updatable_by_auto)
+
+refused = camera.set_many({"auto_exposure": 1, "exposure": 312})   # the automatic switches first
+refused = camera.reset()                          # every control back to its default
 ```
 
-`list_camera_controls()` returns a snapshot of every control the
-underlying camera actually exposes. Each entry is a public
-`CameraControl` — internal V4L2 / Win32 IDs are stripped. Replay
-sources return `[]`.
+`camera.set` raises `DepzError` (`unavailable`) when the camera refuses
+a value or the source is a recording; `set_many` and `reset` return the
+names not applied (`[]`: all were). Without a camera attached,
+`camera_family_controls(camera_family)` gives a family's controls.
 
-**What's in each `CameraControl`:**
+`list()` returns a snapshot of every control the
+underlying camera actually exposes (`CameraInfo.controls` with the
+values read now). Each entry is a `Control` — the one control record
+of the SDK; internal V4L2 / Win32 IDs are stripped. A replay gives
+the values recorded at the current frame.
 
-- **Identity**: `name` (canonical id), `label` (UI string).
-- **Type**: `kind ∈ {"number", "enum", "boolean"}`, `enum_values`
-  (for enums), `unit` (`"100us"`, `"K"`, `"%"`, …).
-- **Live state**: `current_value`, `min`, `max`, `step`, `default`.
-  Driver-authoritative on Linux; spec literals as fallback.
+**What's in each `Control`:**
+
+- **Identity**: `name` (canonical id), `label` (a short English name).
+- **Type**: `type ∈ {"int", "float", "bool", "enum"}`, `enum_values`
+  (for enums), `unit` (`"100us"`, `"K"`, `"%"`, …). How a program
+  shows a control (slider, switch, list) follows from its type.
+- **State**: `value` (as read now), `min`, `max`, `step`, `default`.
 - **Gating**: `auto_companion` — name of the AUTO/MANUAL toggle that
   controls whether *this* ctrl is currently writable. `None` for
   ungated controls. `updatable_by_auto` — whether readback is
@@ -988,8 +1285,13 @@ sources return `[]`.
   (rare).
 
 The control fd is parallel to the streaming fd, so writes don't
-block the pipeline. `set_camera_control` bypasses the command
+block the pipeline. A camera write bypasses the command
 queue intentionally — different fd, different ioctl, no race.
+
+The other scopes work the same way — `controls("pipeline")`,
+`controls("stage:depth")`, `controls("inference")`, `controls("calibration")` and
+`controls("filter:<slug>")`: `list()` / `get` / `set` / `set_many` /
+`reset()`. Their changes go through the worker and apply between frames.
 
 ### Stream toggling
 
@@ -997,9 +1299,11 @@ By default the pipeline computes a depth-only output. To save CPU
 or expose more streams, flip them on/off at runtime:
 
 ```python
-pipe.set_stream_enabled("cloud",     True)    # back-projection on
-pipe.set_stream_enabled("disparity", True)    # expose raw disparity
-pipe.set_stream_enabled("raw",       False)   # skip eye .copy()
+from depz_camera_sdk import Stream
+
+pipe.set_stream_enabled(Stream.CLOUD,     True)    # back-projection on
+pipe.set_stream_enabled(Stream.DISPARITY, True)    # expose raw disparity
+pipe.set_stream_enabled(Stream.RAW,       False)   # skip eye .copy()
 ```
 
 Dependencies are enforced. `cloud` depends on `depth` which depends
@@ -1008,77 +1312,218 @@ Disabling `disparity` while `depth`/`cloud` are still on **fails**
 with a descriptive reason — caller must disable downstream first.
 
 ```python
-applied, reason = pipe.set_stream_enabled("disparity", False)
+applied, reason = pipe.set_stream_enabled(Stream.DISPARITY, False)
 if not applied:
     print("refused:", reason)        # "depended on by: depth"
 ```
 
+### Region of interest
+
+The model does not have to see the whole frame. Give the pipeline a
+region and it rectifies, infers and returns depth for that part only.
+Inference time of the catalog's networks is close to proportional to
+the number of input pixels, so a quarter of the frame costs about a
+quarter of the time.
+
+```python
+from depz_camera_sdk import InferenceRoi, Pipeline
+from depz_camera_sdk_depth import DepthStage, roi_canvas_size
+from depz_camera_sdk_inference import build_inference
+
+# The middle half of the frame, as detailed as a 1280-wide full frame.
+roi = InferenceRoi(x=0.25, y=0.25, w=0.5, h=0.5, frame_width=1280)
+size = roi_canvas_size(roi, eye_size=(1280, 720))        # → (384, 640)
+inference = build_inference("lite-any-stereo", "v2-s-1280x736",
+                            input_size=size)
+with Pipeline(src, [DepthStage(inference, region=roi)]) as pipe:
+    for packet in pipe:
+        packet.depth        # 360×640, the region only
+        packet.roi          # (0.25, 0.25, 0.5, 0.5)
+```
+
+- **`x, y, w, h`** are fractions of the rectified frame.
+  **`frame_width`** is the pixel density: the width the whole frame
+  would have at the scale the region is fed to the model — the same
+  number as the width of a full-frame model size. The region is a crop
+  of that full-frame image (identical pixels), not a resampled one, so
+  everything measured for a model size holds for a region at that
+  `frame_width`: working distance, accuracy, verified or not.
+- **Two uses.** Same `frame_width` as before, smaller region: the same
+  detail, faster. Higher `frame_width`, region small enough to keep the
+  input size: more depth detail on far objects for the same time.
+- **The model input** must hold the region. `roi_canvas_size` rounds the
+  region up to the sizes the networks accept (multiples of 32); pass it
+  as `input_size`. The variant still names the model and the density.
+  What is left over in the input is filled with the real scene around
+  the region — to its left first — and cut off after inference.
+- **Which sizes a model takes**: `input_size_support(family, engine)`
+  (`depz_camera_sdk_inference`).
+  `"any"` — Lite Any Stereo S / M and C-Fast-FoundationStereo on ONNX
+  Runtime, OpenVINO and TensorRT (one extra file with free input size
+  is downloaded on first use), and the classical matchers. `"listed"` —
+  only the catalog sizes (other networks; the Rockchip NPU, which runs
+  converted fixed-size files): shape the region with
+  `snap_roi(..., sizes=...)`. On TensorRT every new input size builds
+  its own plan (tens of seconds, cached afterwards).
+- **Moving a region** is cheap: `pipe.stage("depth").set_region(InferenceRoi(...))`
+  rebuilds the rectification maps, not the model. A region that does not
+  fit the current input raises `DepzError` (`invalid_argument`); `set_region(None)` goes
+  back to the whole frame. Changing the size means a new inference and
+  a new pipeline.
+- **Outputs.** Depth, disparity, the rectified images and the point
+  cloud cover the region only. The cloud stays in the camera's
+  coordinates, so clouds of different regions line up.
+- **The left edge.** A left-eye pixel with disparity `d` has its match
+  `d` columns further left in the right eye. In the first `d` columns
+  of a region that is outside the region, so near objects there are
+  guessed. `roi_canvas_size(..., left_margin_px=n)` adds `n` columns of
+  real scene on the left (it costs those pixels); the
+  [`reliability` filter](#filters) drops what is still unmatched.
+- **How small.** Measured on Middlebury 2014, the same pixels in a
+  640×384 window and in a smaller one, share of pixels off by more than
+  5 %:
+
+  | Window | Lite Any Stereo S | Lite Any Stereo M |
+  |---|---|---|
+  | 640×384 (reference) | 4.4 % | 2.6 % |
+  | 640×192 | 4.3 % | 3.4 % |
+  | 640×96 | 5.0 % | 3.9 % |
+  | 640×64 | 5.5 % | 5.2 % |
+  | 640×32 | 8.2 % | 8.0 % |
+  | 320×192 | 5.5 % | 4.5 % |
+  | 192×192 | 8.2 % | 6.6 % |
+
+  Keep a region at least 96 rows high and 320 columns wide
+  (`ROI_GOOD_HEIGHT_PX`, `ROI_GOOD_WIDTH_PX` in
+  `depz_camera_sdk_depth.region`); a wide strip loses little, a narrow
+  window loses its left side. In strips thinner than 96 rows M is no
+  better than S.
+
+A fisheye calibration does not support regions.
+
+### Depth quality: range and unreliable pixels
+
+A stereo network outputs disparities up to a fixed ceiling in pixels
+(`inference.max_disparity_px`: 188 for Lite Any Stereo, 320 for
+C-Fast-FoundationStereo). Anything nearer than the matching distance
+comes out wrong, and so does everything the right eye cannot see. Three
+tools deal with that; all are off by default.
+
+**Drop what could not have been measured — free.**
+
+```python
+pipe.controls("filter:reliability").set("enabled", True)
+```
+
+The filter zeroes pixels whose match lies outside the picture, and
+pixels within `range_margin` (8 px) of the ceiling. On Middlebury crops
+it removes a third to two thirds of all wrong pixels and well under
+0.1 % of the correct ones whose match was in view. It cannot find every
+too-near pixel: about half of them (Lite Any Stereo) come out as
+ordinary-looking depth.
+
+**Left-right check — a second inference per frame.**
+
+```python
+pipe.controls("inference").set("consistency_check", True)
+```
+
+The network runs again on the mirrored pair and every pixel the two
+passes disagree on by more than `consistency_tolerance` (1 px) is
+dropped. Measured: 77–95 % of the wrong pixels go, together with
+12–25 % of the correct ones — mostly what one eye cannot see. Wrong
+pixels among those kept: 27.6 % → 4.8 % (Lite Any Stereo S, full
+resolution crops), 10.3 % → 0.7 % (C-Fast-FoundationStereo).
+
+**Bring near objects into range — `disparity_offset_px`.**
+
+```python
+from depz_camera_sdk_inference.resolution_meta import (
+    disparity_offset_for_range, working_range_m)
+
+offset = disparity_offset_for_range(1280, range_factor_m, farthest_m=0.8)
+pipe.controls("stage:depth").set("disparity_offset_px", offset)
+working_range_m(1280, range_factor_m, max_disparity_px=188,
+                disparity_error_px=0.34, disparity_offset_px=offset)
+```
+
+The right eye's window is taken `offset` pixels to the left, so the
+network measures disparities `[offset, offset + ceiling]` instead of
+`[0, ceiling]`: the nearest measurable distance shrinks. Measured for
+Lite Any Stereo on full-resolution Middlebury crops: too-near pixels go
+from about 90 % wrong to 1–2 %; pixels that were in range lose at most
+about one point.
+
+> **Everything farther than the distance of `offset` is then outside
+> the range and comes out as wrong depth that looks real** — more than
+> 99 % of those pixels, and no single-pass check separates them (a
+> threshold on the output catches 8–20 %). Use an offset only for scenes
+> known to end before that distance: a table, a bin, a conveyor.
+
+`range_factor_m` is `focal_px · baseline_m / frame_width_px` of the
+camera. Verified for Lite Any Stereo only
+(`inference.DISPARITY_OFFSET_VERIFIED`); C-Fast-FoundationStereo loses
+accuracy with an offset and rarely needs one.
+
 ### Filters
 
-Six filters in the default chain. Each is its own self-describing
-class subclassing one of `DisparityFilter`, `DepthFilter`,
-`PointCloudFilter` (which pre-fill `OPERATES_ON`). The pipeline
-applies them in construction order, partitioning by `OPERATES_ON`:
+Seven standard filters run in the depth stage, each addressed by its
+slug only: its controls are `pipe.controls("filter:<slug>")` and
+`pipe.info().filters` lists them (the native library's `depz_filter_*`).
+The pipeline applies them in this order, by the domain each operates on:
 
-| Order | Filter | Slug | Domain | Stateful? |
-|---|---|---|---|---|
-| 1 | `SpeckleFilter`             | `speckle`       | disparity   | no |
-| — | *disparity → depth* (cal.)  | —               | —           | — |
-| 2 | `ZClipFilter`               | `zclip`         | depth       | no |
-| 3 | `EdgeFilter`                | `edge`          | depth       | scratch buffers |
-| 4 | `TemporalEmaFilter`         | `temporal_ema`  | depth       | prev frame |
-| — | *depth → cloud* (cal.)      | —               | —           | — |
-| 5 | `BoundingBoxFilter`         | `bbox`          | point_cloud | no |
-| 6 | `StatisticalOutlierFilter`  | `stat_outlier`  | point_cloud | no |
+| Order | Slug | Domain | Stateful? |
+|---|---|---|---|
+| 1 | `reliability`   | disparity   | no |
+| 2 | `speckle`       | disparity   | no |
+| — | *disparity → depth* (cal.) | — | — |
+| 3 | `zclip`         | depth       | no |
+| 4 | `edge`          | depth       | scratch buffers |
+| 5 | `temporal_ema`  | depth       | prev frame |
+| — | *depth → cloud* (cal.) | — | — |
+| 6 | `bbox`          | point_cloud | no |
+| 7 | `stat_outlier`  | point_cloud | no |
 
-Each filter declares its own canonical id via `Filter.SLUG`; RPC +
-UI use the slug for routing.
+RPC and UI route by the slug.
 
 **Mutating parameters:** address each filter by its slug.
 
 ```python
-pipe.set_filter_control("speckle",      "enabled", True)
-pipe.set_filter_control("speckle",      "max_size", 80)      # clamped
-pipe.set_filter_control("temporal_ema", "enabled", True)
-pipe.set_filter_control("temporal_ema", "alpha",   0.7)      # clamped
-pipe.set_filter_control("stat_outlier", "enabled", True)
-pipe.set_filter_control("stat_outlier", "std_ratio", 1.5)
+pipe.controls("filter:speckle").set_many({"enabled": True, "max_size": 80})   # clamped
+pipe.controls("filter:temporal_ema").set("enabled", True)
+pipe.controls("filter:temporal_ema").set("alpha", 0.7)                     # clamped
+pipe.controls("filter:stat_outlier").set_many({"enabled": True, "std_ratio": 1.5})
 ```
 
-Each call returns the value actually stored after coercion +
-clamping. Goes through the worker's command queue.
+`set` returns the value actually stored after coercion + clamping;
+`set_many` the names not applied. Goes through the worker's command queue.
 
 **Introspection** (drives the web viewer's UI panel without any
 hardcoded control list):
 
 ```python
-pipe.list_filters()
-# → [
-#   {"slug": "speckle", "label": "Speckle (disparity)",
-#    "operates_on": "disparity",
-#    "parameters": [
-#       {"name": "enabled", "kind": "boolean", "value_type": "bool",
-#        "default": False, ...},
-#       {"name": "max_size", "kind": "number", "value_type": "int",
-#        "default": 50, "min": 1, "max": 2000, "step": 1, ...},
-#    ],
-#    "state": {"enabled": True, "max_size": 80, "max_diff": 1.0}},
-#   ...
-# ]
+pipe.info().filters
+# → (FilterInfo(slug="speckle", label="Speckle (disparity)", operates_on="disparity"),
+#    ...)
+pipe.controls("filter:speckle").list()
+# → [Control(name="enabled", type="bool", default=False, value=True, ...),
+#    Control(name="max_size", type="int", default=50, min=1, max=2000, step=1,
+#            value=80, ...),
+#    ...]
 ```
 
-Each parameter descriptor carries a `kind` (UI widget hint —
-`number` / `enum` / `boolean`) and a `value_type` (the data type —
-`int` / `float` / `bool` / `str`); the two are independent.
+Each parameter descriptor carries a `type` — what its value is:
+`int` / `float` / `bool`, or `enum` (one of `enum_values`, numbers or
+strings). How a program shows it follows from the type.
 
 **Reset semantics.** Every filter's `reset()` is called by the
-pipeline on `seek()`, `set_calibration_control()` /
-`update_calibration()` (including
-`set_calibration_control("canvas_fit_mode", ...)`), and on a
+pipeline on `replay.seek()`, a `controls("calibration")` change
+(including `canvas_fit_mode`), `set_calibration()` /
+`apply_correction()`, and on a
 disable→enable flip. Stateless filters use the inherited no-op
 default.
 
-`ZClipFilter` vs the web viewer's render-side `min_depth` /
+`zclip` vs the web viewer's render-side `min_depth` /
 `max_depth`: zclip is **destructive** (zeroes pixels server-side,
 before depth → cloud projection); render-side min/max only changes
 colormap normalization and cloud render culling. Both useful,
@@ -1090,10 +1535,10 @@ Writing your own filter is covered in
 ### Seek (replay only)
 
 ```python
-pipe.seek(fraction=0.5)                # 50 % of duration
-pipe.seek(relative_us=10_000_000)      # 10 s in
-pipe.seek(monotonic_ns=t_capture_ns)   # absolute monotonic — for IMU sync
-pipe.seek(utc_ns=int(time.time()*1e9)) # absolute UTC
+pipe.replay.seek(pts_us=10_000_000)                          # 10 s in
+pipe.replay.seek(pts_us=pipe.source.duration_us // 2)          # half way
+pipe.replay.seek(frame=120)                                    # the 121st frame
+pipe.replay.step(+1)                                           # exactly one frame on (pause first)
 ```
 
 `seek()` is **synchronous**. Internally it drains all in-flight
@@ -1103,38 +1548,79 @@ clean state — no half-rendered frame from the old position will
 appear.
 
 Frame numbers reset to 0 after a seek; `pkt.pts_us` continues to
-reflect microseconds since stream start (source-local). To get
-absolute monotonic-clock time of a packet, use
-`pipeline.pts_to_monotonic_ns(pkt.pts_us)` — returns int
-nanoseconds, bit-exact, no float rounding.
+reflect microseconds since stream start (source-local) — when the driver
+handled the frame, not when it was exposed: `pts_us` is the recording's
+time scale. When a frame was exposed, on a host clock, is its `timing`
+(below).
+
+### Frame timing: when a frame was exposed
+
+To line frames up with other sensors (IMU, a second camera) use
+`pkt.timing` (also `RawFrame.timing`), a `FrameTiming`:
+
+```python
+t = pkt.timing
+t.exposure_start_ns, t.exposure_end_ns   # first row's start, last row's end (host clock, ns)
+t.exposure_ns, t.row_time_ns             # rolling shutter: row y ends at start + exposure + y*row_time
+t.timestamp_uncertainty_ns               # how far a row's readout time may be off
+t.exposure_uncertainty_ns                # how far exposure_ns may be off
+t.clock_domain                           # "linux_monotonic" | "windows_qpc" | "macos_mach"
+t.exposure_end_ns + t.utc_offset_ns      # ... in UTC
+depz_camera_sdk.host_clock_ns()          # now, on the same host clock
+```
+
+On Linux the camera's own clock is read beside the stream (the UVC
+metadata node, no root needed) and put on the host clock: tens of
+microseconds (measured: frame times on a line within 36 µs rms, the USB
+packet grid). On Windows and macOS frames are timed by their arrival,
+with milliseconds of uncertainty. Several constants are provisional until
+the LED calibration (`contracts/camera-timing/timing.json`): the reported
+uncertainty counts them. Compare with `host_clock_ns()`, never with
+`time.monotonic_ns()` on Windows (15.6 ms steps on Python ≤ 3.12). The
+exposure in force is followed from the exposure controls (written through
+`camera_controls`, read back every `exposure_poll_s`, in force 3 frames
+later). Under auto exposure an Odin's control does not read back the
+exposure: it comes from the camera's own frame records when it has them,
+else from a frame period longer than the sensor's own, but only one the
+camera clock measured. A frame timed by its arrival measures no period
+(the gaps between arrivals are the host's jitter), so there the exposure
+is unknown: `exposure_ns` is half the longest exposure that fits a frame,
+`exposure_uncertainty_ns` the same. A recording keeps every frame's timing (its `frame_timing` track,
+with the camera-clock record it was made from and the `TIMING_MODEL` tag
+naming the constants used, so the frames can be timed again later).
 
 ### Pipeline-level controls
 
-Mirroring the filter / inference / calibration descriptor pattern,
-`DepthPipeline` exposes a small set of pipeline-wide runtime controls.
+Mirroring the filter / inference / calibration scopes, the pipeline has
+a small set of pipeline-wide runtime controls, the `pipeline` scope (the
+ones of `PipelineConfig` set their starting values); the depth stage's
+are in scope `stage:depth`:
 
 ```python
-pipe.pipeline_info()
-# → {"controls": [<descriptor>, ...],
-#    "state":    {"photo_mode": False,
-#                 "output_drop_policy": "drop_oldest",
-#                 "replay_calibration_mode": "all"}}
+pc = pipe.controls("pipeline")
+{c.name: c.value for c in pc.list()}
+# → {"photo_mode": False, "output_drop_policy": "drop_oldest",
+#    "replay_calibration_mode": "all"}     (a live camera)
+{c.name: c.value for c in pipe.controls("stage:depth").list()}
+# → {"disparity_offset_px": 0, "mono_eye": "left"}
 
-pipe.set_pipeline_control("photo_mode", True)
-pipe.set_pipeline_control("output_drop_policy", "block")
+pc.set("photo_mode", True)
+pc.set("output_drop_policy", "block")
 ```
 
 Built-ins:
 
 - **`photo_mode`** (boolean) — bypass inference every frame; only
-  run it on `pipe.trigger_snapshot()`. The resulting packet has
-  `is_snapshot=True` and is what `pipe.get_snapshot()` returns.
+  run it on `pipe.request_photo()`. The resulting packet has
+  `is_snapshot=True` and is what `pipe.wait_photo(timeout)` returns.
   Useful for capture stations where the live preview shouldn't burn
   GPU.
 - **`output_drop_policy`** (enum: `drop_oldest` | `block`) — overflow
   behaviour of the output queue. `drop_oldest` for live UI
   (freshness > completeness), `block` for offline replay analysis
-  (lossless).
+  (lossless). It starts as the config's value; when the config names
+  none, as `block` on an `every_frame` replay and `drop_oldest` on a
+  live camera and a `realtime` replay.
 - **`replay_calibration_mode`** (enum: `all` | `exclude_controls` |
   `none`) — replay-only. Controls how recorded calibration patches
   apply during playback. `all` = honour every patch verbatim;
@@ -1142,11 +1628,22 @@ Built-ins:
   `rectify_alpha` / `canvas_fit_mode` / FoVs; `none` = ignore the
   history entirely.
 
+The depth stage's (`stage:depth`):
+
+- **`disparity_offset_px`** (integer, stereo only) — moves the range
+  of disparities the model can measure towards near objects; see
+  [Depth quality](#depth-quality-range-and-unreliable-pixels).
+- **`mono_eye`** (enum: `left` | `right`) — the eye a monocular model
+  sees on a stereo camera (`info().mono_eye_applies`).
+
+The region of interest is not a control either — it has its own
+`pipe.stage("depth").set_region()` ([Region of interest](#region-of-interest)).
+
 Stream-graph gates (`raw` / `rectified` / `disparity` / `depth` /
 `cloud`) are NOT on this list — their cascade semantics live in
-`set_stream_enabled()`. Construction-time arguments
-(`pipeline_depth`, `max_output_queue`) are also not here — they're
-allocation parameters, fixed at start.
+`set_stream_enabled()`. The `PipelineConfig` fields `pipeline_depth`
+and `max_output_queue` are also not here — they're allocation
+parameters, fixed at start.
 
 ### Metrics
 
@@ -1164,6 +1661,71 @@ print(f"in flight: {m.inference_in_flight}")
 any thread. Counters reset on `seek()`. Includes per-stage p50
 breakdowns (`decode_p50_us`, `rectify_p50_us`, `inference_p50_us`,
 `postprocess_p50_us`) so you can localise where time is going.
+
+### Errors
+
+Every failure is one exception, `DepzError`: `e.code` (an `ErrorCode`, also a string such as
+`"camera_busy"`; `e.code.number` is its frozen integer, the C status), `e.message` (a short
+English line for a log — not a text for people, and never parsed) and `e.details` (a dict of
+the facts: a serial, a mode, a package, the engines on offer). A program words the failure for
+its users by the code. No other exception type leaves a public call of the SDK or of
+depz-camera-tools: a wrong argument is `invalid_argument`, an unknown name (a stage, a control,
+a scope, a mode) `not_found`, a call that does not finish in time `timeout`; any other exception
+is a bug (`contracts/sdk/error_cases.json` lists calls with bad inputs and the code each gives).
+
+```python
+from depz_camera_sdk import DepzError, ErrorCode
+
+try:
+    src = CameraSource(serial)
+except DepzError as e:
+    log.warning("camera: %s: %s %s", e.code, e.message, e.details)
+    if e.code is ErrorCode.CAMERA_BUSY:
+        ...                     # ask the user to close the other camera program
+```
+
+What each code means and what a program usually does about it (the list is
+`contracts/errors.json`):
+
+| Code | What happened | What a program can do |
+| --- | --- | --- |
+| `aborted` | cancelled on request (a stop, a progress callback) | nothing: not a fault |
+| `download_failed` | a model download failed (`details.status`, size, hash) | retry when online |
+| `legacy_camera` | old firmware without its calibration | update the camera (the DEPZ viewer does) |
+| `invalid_serial` | not a valid DEPZ serial, or the wrong USB product id | contact DEPZ |
+| `unrecognised_camera` | a DEPZ name or USB serial of no known form | contact DEPZ |
+| `camera_not_found` | no DEPZ camera, or none with that serial | ask for the camera to be plugged in |
+| `camera_busy` | the camera did not open: another program holds it, or USB is stuck | close the other program; replug |
+| `camera_permission_denied` | the system refused access | Linux: the `video` group / udev rule; Windows: camera privacy setting; macOS: allow the program (the terminal, the app) in System Settings > Privacy & Security > Camera - the first open shows macOS's prompt and waits up to 30 s for an answer |
+| `no_calibration` | no readable calibration | replug; contact DEPZ if it stays |
+| `unsupported_scheme` / `unknown_camera_family` | newer than this SDK | update the SDK |
+| `usb_bandwidth` | not enough USB bandwidth for the mode | another port, fewer cameras, a smaller mode |
+| `no_frames` | an open stream delivers nothing (`Pipeline.last_error`) | check the cable; stop and start |
+| `capture_stopped` | the stream stopped (unplugged, failed) | plug in again and start |
+| `recording_needs_migration` | a recording of an older schema | `python -m depz_camera_tools.migrate` |
+| `recording_unsupported` | a schema that is neither read nor migrated | — |
+| `recalibration_deferred` | a correction could not be applied now | nothing: retried |
+| `model_needs_stereo` | a stereo model on a one-eyed source | choose a monocular model |
+| `model_not_offered` | the model (at this size) is not offered on the engine (`ModelSupport`) | another engine or size |
+| `mode_not_offered` | a capture mode the SDK does not offer (`details.offered`) | one of `details.offered` |
+| `calibration_malformed` / `calibration_web` | a calibration that does not follow its format / the calibration API | report it / retry online |
+| `flash_device` / `firmware_image` / `flash_aborted` / `unsupported_platform` | firmware writing (depz-camera-tools) | see `details` |
+| `unavailable` | not on this system: `details.package` not installed (`pip install "depz-camera-sdk[cpu]"`, `[openvino]`, `[cuda12-bundled]`, `[cuda13-bundled]`, `[dml]`, `[tensorrt12]`, `[tensorrt13]`; Jetson: JetPack's `python3-libnvinfer` in a venv made with `--system-site-packages`; Rockchip: `librknnrt.so` from the board's NPU support), `details.missing` CUDA libraries, an engine that fell back to the CPU | install what `details` names |
+| `invalid_argument` / `not_found` / `io_error` / `timeout` | a wrong argument, a missing file or key, the OS refused, too slow | fix the call / retry |
+| `invalid_state` | not allowed now (a pipeline started twice, a source read while a pipeline owns it) | fix the order of calls |
+| `busy` | another job holds what is needed (a flash, an update) | retry when it ends |
+| `not_implemented` | part of the interface, not carried out by this build yet (the native SDK while it is ported) | use a build that has it |
+| `unsupported_version` | the program and the SDK library disagree on the interface (built for a newer API, or a C struct whose `struct_size` is too small) | build and run with the same SDK version |
+| `end_of_stream` | a recording that does not loop has given its last frame (the C interface's code; in Python `grab()` / `get()` give `None` with `at_eof` set, iterating stops) | seek or step back, or open it again; with `loop` it never ends |
+| `engine_build_failed` | an engine could not build or compile the model for this GPU (a TensorRT plan; `details`: `gpu`, `sm`, `precision`, `cause`, and `suggestion` after an fp16 build) | use the engine in `details["suggestion"]` (`tensorrt-fp32`), else `onnx-cuda` |
+| `invalid_data` | a file or record the call reads is not in its format (an acceptance file, a `.cameramodel`, a JSON file of the wrong shape) | fix or replace the file |
+| `calibration_failed` | a calibration or correction could not be computed (too few usable board views, the cameras never see the board together, a correction larger than a camera can drift); nothing changed | capture more and more varied views, or check the reference distances |
+| `internal` | a bug | report it with the log |
+
+The SDK logs under `depz_camera_sdk.<module>` (`logging`; nothing is configured at import —
+`enable_default_logging()` or `configure_logging()` for a console and a session log file).
+Hot paths are throttled: a failure that repeats every frame is logged once, then summarised
+every 10 s.
 
 ---
 
@@ -1202,11 +1764,11 @@ the usual pre- and post-processing, driven by class attributes:
 So a network with a standard interface is a class with no methods:
 
 ```python
-from depz_camera_sdk import DepthPipeline, recommend_engine
-from depz_camera_sdk.engines import make_engine
-from depz_camera_sdk.inference import (
-    IMAGENET_BLOB_MEAN, IMAGENET_BLOB_SCALE, NeuralStereoInferenceBase,
+from depz_camera_sdk import Pipeline, PipelineConfig, Stream
+from depz_camera_sdk_depth import (
+    IMAGENET_BLOB_MEAN, IMAGENET_BLOB_SCALE, DepthStage, NeuralStereoInferenceBase,
 )
+from depz_camera_sdk_inference.engines import make_engine
 
 
 class MyStereoNet(NeuralStereoInferenceBase):
@@ -1215,15 +1777,14 @@ class MyStereoNet(NeuralStereoInferenceBase):
     BLOB_SCALE = IMAGENET_BLOB_SCALE
 
 
-inf = MyStereoNet(engine=make_engine(recommend_engine(),
-                                     "/abs/path/to/my-model.onnx"))
+inf = MyStereoNet(engine=make_engine("onnx-cpu", "/abs/path/to/my-model.onnx"))
 
-with DepthPipeline(source=src, inference=inf, enable_cloud=True) as pipe:
+with Pipeline(src, [DepthStage(inf)], PipelineConfig(streams={Stream.DEPTH, Stream.CLOUD})) as pipe:
     pkt = pipe.get(timeout=10.0)
     print(pkt.depth.shape, pkt.point_cloud.shape)
 ```
 
-The pipeline takes the instance as-is — rectification onto the
+The depth stage takes the instance as-is — rectification onto the
 model's input canvas, disparity → depth → point-cloud projection,
 filters, recording, and the web-viewer wiring all come for free.
 Override a method only where the network really differs:
@@ -1240,7 +1801,7 @@ Override a method only where the network really differs:
 
 Registering in the catalog is only needed if you also want the model
 listed / downloadable via `build_inference`: decorate the class with
-`@register_inference("slug")` (which sets `SLUG`) and declare its
+`@register_inference("slug")` (from `depz_camera_sdk_inference`) (which sets `SLUG`) and declare its
 variants in a `_variants()` classmethod — `onnx_variant(...)` builds
 the usual single-file entry. A direct instance like above skips that
 entirely.
@@ -1252,7 +1813,7 @@ network stream): inherit `FrameSource`, implement
 `open()` / `grab()` / `close()` plus the relevant capability
 properties. Defaults already cover most things — sane no-ops for
 `add_fanout`, `camera_controls`, `seek_relative_us`, etc. If your bytes
-are MJPG or YUYV, the default `decode_to_bgr` works. `grab()` returns
+are MJPG, YUYV or NV12, the default `decode_to_bgr` works. `grab()` returns
 `None` when there is nothing right now and raises when the source can
 never deliver again. A source with its own capture thread returns
 `True` from `add_fanout(cb)` and calls `cb` for every frame; otherwise
@@ -1261,11 +1822,12 @@ the pipeline feeds the recorder itself.
 ### Adding a new filter
 
 Subclass one of `DisparityFilter` /
-`DepthFilter` / `PointCloudFilter`, set `SLUG` + optional `LABEL`,
+`DepthFilter` / `PointCloudFilter` (`depz_camera_sdk_depth.filters`), set `SLUG` + optional `LABEL`,
 declare your controls as typed-control class attributes (`BoolControl` /
 `IntControl` / `FloatControl` / `StrControl` — the first one MUST be an
-`enabled` `BoolControl`), implement `apply()`, then append to
-`default_filter_chain()` (in `depz_camera_sdk/filters/__init__.py`).
+`enabled` `BoolControl`), implement `apply()`, then add it to the stock
+chain (`default_filter_chain()` in `depz_camera_sdk_depth/filters/_chain.py`,
+internal: the program reaches it by its slug, `"filter:<slug>"`).
 Read-only properties, default seeding, and the inherited `controls()`
 accessor all come from the control declarations — no boilerplate. The web UI
 surfaces the new panel automatically — no JS changes.
@@ -1274,7 +1836,7 @@ surfaces the new panel automatically — no JS changes.
 class MyFilter(DepthFilter):
     SLUG = "my_filter"
     enabled  = BoolControl(default=False, label="Enable")
-    strength = FloatControl("number", default=0.5,
+    strength = FloatControl(default=0.5,
                          min=0.0, max=1.0, step=0.05, label="Strength")
 
     def apply(self, frame):
@@ -1283,39 +1845,66 @@ class MyFilter(DepthFilter):
         ...                           # use self.strength
 ```
 
-### Adding a new lens model
+### Lens models are the SDK's own
 
-Subclass `Calibration`, set `POLYMORPHIC_NAME`, declare the lens
-model's runtime controls as typed-control class attributes, implement
-`_extract_distortion`, `_distortion_params_dict` and
-`_compute_rectification`, then decorate with `@register_calibration`. The base does the rest. Use
-`registered_polymorphic_names()` to introspect what's been wired up.
+The lens models (`LensModel`, `contracts/calibration/lens_models.json`)
+are not an extension point: a new one is a change of the SDK (a
+`Calibration` subclass in `depz_camera_sdk/calibration/` with its
+`_POLYMORPHIC_NAME`, `_LENS_MODEL`, controls and rectification, a value of
+`LensModel` and a row of the contract), made in the reference first and
+carried into the native SDK.
 
 ---
 
 ## Appendix
 
-### Source argument forms
+### The camera's name and calibration
 
-The pipeline ctor delegates every form below to one helper —
-`resolve_source_arg(source) -> FrameSource` (in
-`depz_camera_sdk.sources`). You can call it yourself when you want
-the same dispatch outside a pipeline (CLI tools, tests):
+The pipeline takes a built source, nothing else: `CameraSource(find_camera(serial))`
+(or `find_camera()` for the first usable camera; `CameraSource(cam, cam.mode(slug))`
+for another mode), `MkvSource(path)` for a recording, or a `FrameSource`
+of your own. A calibration of your own goes in with
+`pipeline.set_calibration(calibration)`.
 
-| Form | Meaning |
+A camera's identity is read from the camera itself: its USB name is
+`DEPZ <Model> <serial>-<F>-<N>-<V>-<crc>` (model, serial, firmware
+version, calibration number, record format number and a crc —
+`DEPZ Varius RRX6L1PSJ4-3-1-81-ec99`), and its USB serial number is that
+name's third word. The model is the one the serial's prefix names.
+
+Where the calibration is depends on its record format V:
+
+| V | Calibration | Where |
+| --- | --- | --- |
+| 0 | none | — |
+| 51, 81 | OpenCV-5 / OpenCV-8 as CBOR, the numbers exactly as given (the default) | the camera's flash record |
+| 5, 8 | OpenCV-5 / OpenCV-8 packed (24 bits a number) | a word in the name itself, after the crc |
+| 30 | mrcal splined model | the flash record; this SDK does not use it (`unsupported_scheme`) |
+
+Every calibration is also on depz.ai under the serial and the calibration
+number. It is taken from the first source that gives the camera's crc —
+the name's word, the flash record, the web; one that does not is not the
+camera's and is not used. On Linux the SDK reads the flash record (no
+network is needed). On Windows and macOS it has no access to the flash
+yet, so a calibration that is not in the name comes from the web: looking
+a camera up makes one request to depz.ai (`DEPZ_CALIBRATION_API` names
+another server; with `off` nothing is asked, and where neither the name
+nor the flash gives the calibration, `no_calibration` says so).
+
+A device the SDK does not open says why (a `DepzError`; its `code`):
+
+| Code | The device |
 | --- | --- |
-| `FrameSource` instance | Returned as-is. Use this when you want to construct `CameraSource(cam, mode=...)` with a non-default mode, or pass a custom subclass. |
-| `DepzCameraInfo` | Builds `CameraSource(cam, cam.spec.default_mode)`. Skip-the-string-roundtrip shortcut when you already have one from `list_connected_depz_cameras()`. |
-| Bare DEPZ serial string (`"RRX6L1PSJ4"`) | Looks up the live camera by serial, returns `CameraSource` at the spec's default mode. |
-| `*.mkv` path (any case; `/` or `\` separators) | Replay via `MkvSource`. |
-| `*.json` path | A server-shape camera-info file. The SDK reads its `serial_number`, finds the matching connected camera, and builds a `CameraSource` (calibration travels inside the JSON). |
-| `None` (the constructor default) | Auto-discover: `list_connected_depz_cameras()[0]` at the spec's default mode. Fine for a quick test, not what production code should rely on. |
+| `legacy_camera` | has old firmware (a name `DEPZ <Model> v<version> <serial>`): update it in the DEPZ viewer |
+| `unrecognised_camera` | has any other DEPZ name or USB serial number: no update helps |
+| `invalid_serial` | is a camera of the scheme whose serial is not a valid DEPZ serial, or whose USB product id is not the one of its serial's variant |
+| `no_calibration` | has no calibration (number 0), or none that gives its crc could be read; `details["tried"]` lists every source that was tried |
 
 ### Calibration wire format
 
-Single canonical shape — what the device-info endpoint returns,
-what `Calibration.to_dict()` emits, what gets embedded in MKV
-recordings:
+Single canonical shape — what `Calibration.to_json()` writes and `Calibration.from_json()`
+reads (`contracts/calibration/sdk_json.md`, schema `sdk_json.schema.json`), what gets embedded
+in MKV recordings (there inside a camera record, as below):
 
 ```json
 {
@@ -1354,10 +1943,10 @@ recordings:
 }
 ```
 
-Top-level is the device-info envelope (`serial_number`, `sku`,
-`model_name` siblings); `Calibration.from_dict` ignores everything
-outside `calibration` and dispatches purely on
-`cameras[i].model.polymorphic_name`.
+Top-level is the camera record (`serial_number`, `sku` — the model
+key, `model_name` siblings); the calibration itself is the object under
+`calibration` (`Calibration.from_json` takes that object, not the
+record), dispatched purely on `cameras[i].model.polymorphic_name`.
 
 `OpenCVFisheyeCalibration` uses the same shape with
 `polymorphic_name = "LENSMODEL_OPENCV_FISHEYE"`, four distortion
@@ -1371,11 +1960,6 @@ coefficients (`k1..k4`, no `p1`/`p2`/`k5`/`k6`), and SDK params
 
 ### Buffer aliasing
 
-`Calibration.canvas_remap()` returns aliased internal buffers
-— the next call overwrites them. The pipeline copies what it needs
-into the inflight slot. If you call this method directly, **`.copy()`
-the returns** when retaining references.
-
 `Calibration.disparity_to_depth()` and `depth_to_point_cloud()`
 intentionally **do** return fresh arrays — `FramePacket`s sit in the
 output queue and aliasing them would corrupt earlier frames.
@@ -1383,7 +1967,8 @@ output queue and aliasing them would corrupt earlier frames.
 ### Calibration scale mismatch
 
 If you record at 2560×720 SBS but calibration was at 1280×360 SBS,
-the pipeline auto-rescales (uniform 2× / 0.5× factor). Non-uniform
+the pipeline auto-rescales (uniform 2× / 0.5× factor; `Calibration.rescaled`
+does the same for your own use). Non-uniform
 mismatch (e.g. 1280×480 vs 1280×360) **fails** at `start()`.
 Re-calibrate at the target resolution.
 
@@ -1411,8 +1996,9 @@ pipeline goes back to idle until you resume.
 
 ## Class reference
 
-The full public API — every class, method, and field in
-`depz_camera_sdk.__all__` — lives in [`api.md`](api.md), generated from
+The full public API — every class, method, and field in the
+`__all__` of `depz_camera_sdk`, `depz_camera_sdk_inference` and
+`depz_camera_sdk_depth` — lives in [`api.md`](api.md), generated from
 the source docstrings (the single source of truth, so it never drifts
 from the code). Regenerate with `make docs`.
 

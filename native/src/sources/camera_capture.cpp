@@ -1,0 +1,527 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// A live camera's capture: see camera_capture.hpp. Python:
+// sources/camera_source.py (_pump_frames, _time_frame, _next_frame_no).
+#include "sources/camera_capture.hpp"
+
+#include <chrono>
+#include <cmath>
+#include <ctime>
+#include <iterator>
+#include <thread>
+
+#include <nlohmann/json.hpp>
+
+#include "common/abi.hpp"
+#include "timing/exposure_model.hpp"
+#include "timing/host_clock.hpp"
+#include "platform/camera_controls.hpp"
+#include "platform/avf_rules.hpp"
+#include "platform/capture_stream.hpp"
+#include "timing/exposure_model.hpp"
+#include "timing/host_clock.hpp"
+#include "timing/uvc_meta.hpp"
+
+namespace depz::sources {
+
+using depz::detail::DepzError;
+
+namespace {
+// Consecutive frames without their camera-clock record after which the metadata
+// stream is given up, once a record came; before the first one, a longer allowance.
+// (read only where there is a camera clock: Linux's UVC metadata)
+[[maybe_unused]] constexpr int64_t kClockMissesMax = 30;
+[[maybe_unused]] constexpr int64_t kClockMissesBeforeFirst = 300;
+constexpr int64_t kUtcRefreshNs = 5000000000;  // the host -> UTC offset is taken again this often
+
+}  // namespace
+
+int64_t host_clock_ns() { return depz::timing::host_clock_ns(); }
+
+int64_t utc_offset_ns() {
+  std::optional<std::pair<int64_t, int64_t>> best;
+  for (int i = 0; i < 3; i++) {
+    const int64_t a = host_clock_ns();
+    const int64_t u = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                          std::chrono::system_clock::now().time_since_epoch())
+                          .count();
+    const int64_t b = host_clock_ns();
+    if (!best || b - a < best->first) best = std::make_pair(b - a, u - (a + b) / 2);
+  }
+  return best->second;
+}
+
+std::string resolve_camera_os_id(const std::string &serial, const std::string &bound,
+                                 const std::function<std::vector<ListedCamera>()> &list) {
+  if (serial.empty()) return bound;
+  std::vector<ListedCamera> devices;
+  try {
+    devices = list();
+  } catch (const std::exception &) {
+    // (the reference logs a warning here; the native SDK has no log path yet: porting.md)
+    return bound;
+  }
+  auto lower = [](std::string t) {
+    for (char &ch : t)
+      if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    return t;
+  };
+  const std::string want = lower(serial);
+  for (const ListedCamera &d : devices)
+    if (lower(d.serial) == want) return d.os_id;
+  throw DepzError(DEPZ_E_CAMERA_NOT_FOUND, "camera " + serial + " is not attached",
+                  "{\"serial\": " + depz::detail::json_string(serial) + "}");
+}
+
+CameraCapture::CameraCapture(CaptureOptions o) : o_(std::move(o)), fanout_(o_.fanout) {}
+
+CameraCapture::~CameraCapture() { close(); }
+
+void CameraCapture::open() {
+  if (is_open()) throw DepzError(DEPZ_E_INVALID_STATE, "the capture is open");
+  platform::StreamRequest req;
+  req.os_id = o_.node;
+  req.fourcc = o_.fourcc;
+  req.width = o_.width;
+  req.height = o_.height;
+  req.fps = o_.fps;
+  req.serial = o_.serial;
+  req.mode_slug = o_.mode_slug;
+  // the camera's own frame records are read as they are BEFORE the stream starts: the first
+  // poll then reads only the stream's (closed with this function's records if the open fails)
+  std::unique_ptr<FrameRecords> records = open_records();
+  stream_ = o_.open_stream ? o_.open_stream(req) : platform::open_capture_stream(req);
+  capture_w_ = stream_->width();
+  capture_h_ = stream_->height();
+  // What the camera sends: the mode's fourcc, unless the system chose another
+  // format of the same size and rate (macOS); the timing model follows it.
+  fourcc_ = stream_->fourcc();
+  clock_domain_ = stream_->clock_domain();
+  host_clock_ts_ = clock_domain_ == "linux_monotonic";
+  // the frame timer of the family and mode (rows: the captured frame's)
+  const std::optional<int64_t> period =
+      o_.fps > 0 ? std::optional<int64_t>(static_cast<int64_t>(1e9 / o_.fps)) : std::nullopt;
+  // macOS's NV12 is the camera's MJPG decoded by the system: the timing model of what is on the wire
+  timer_ = std::make_unique<timing::FrameTimer>(o_.camera_family, platform::avf::wire_fourcc(fourcc_), capture_h_,
+                                                o_.stereo, period);
+  clock_misses_ = 0;
+  clock_matched_ = false;
+  frame_no_ = -1;
+  frame_no_pts_ns_.reset();
+  // the camera clock beside the stream (the pairing needs the frames' times on the host clock)
+  if (o_.camera_clock && timer_->model() && host_clock_ts_) {
+    try {
+      clock_ = platform::open_frame_clock(o_.node);
+    } catch (const DepzError &e) {
+      clock_.reset();  // busy or not a metadata node: frames are timed by their arrival
+      if (o_.log)
+        o_.log(DEPZ_LOG_WARNING, "camera clock unavailable for " + o_.node +
+                                     ": frames are timed by their arrival (" + e.what() + ")");
+    }
+  }
+  utc_offset_ns_ = o_.utc_offset_ns ? o_.utc_offset_ns() : utc_offset_ns();
+  utc_taken_ns_ = now_ns();
+  {
+    std::shared_ptr<platform::CameraControls> c;
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      c = controls_;
+    }
+    if (c) seed_controls(*c);  // the controls were given before the open
+  }
+  make_record_poller(std::move(records));
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    latest_.reset();
+    pump_error_.reset();
+    // pts_us goes on across a reopen: its origin stays (R10-15); the UTC of
+    // pts_us = 0 is taken again at this stream's first frame
+    if (!t0_monotonic_ns_) t0_monotonic_ns_ = o_.t0_monotonic_ns;
+    t0_utc_ns_.reset();
+    clock_open_ = clock_ != nullptr;
+    grabbed_ = dropped_ = without_time_ = 0;
+  }
+  sequence_ = o_.frames_read_before;  // the frames' sequence goes on across a reopen
+  next_poll_ns_ = now_ns() + o_.exposure_poll_ns;
+  stop_ = false;
+  pump_ = std::thread([this] { pump(); });
+}
+
+std::optional<std::string> CameraCapture::stopped_before_first_frame(int32_t timeout_ms) {
+  std::unique_lock<std::mutex> lock(mu_);
+  cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
+               [&] { return latest_.has_value() || pump_error_.has_value() || stop_.load(); });
+  if (!latest_ && grabbed_ == 0 && pump_error_) return pump_error_->second;
+  return std::nullopt;
+}
+
+namespace {
+// The settle pauses of both stacks (the reference's SETTLE_PAUSES): 5.0 s in all.
+constexpr int kSettlePausesMs[] = {250, 500, 1000, 1250, 2000};
+}  // namespace
+
+OpenRetry platform_open_retry() {
+  OpenRetry r;
+#if defined(_WIN32)
+  r.pauses_ms.assign(std::begin(kSettlePausesMs), std::end(kSettlePausesMs));
+#endif
+  return r;
+}
+
+bool settling_refusal(int code, const std::string &details_json) {
+  if (code == DEPZ_E_CAMERA_NOT_FOUND) return true;
+  if (code != DEPZ_E_IO_ERROR) return false;
+  const nlohmann::json d = nlohmann::json::parse(details_json, nullptr, false);
+  return d.is_object() && d.contains("reason") && d["reason"] == "flash_read_failed";
+}
+
+OpenRetry platform_find_retry() {
+  OpenRetry r;
+#if defined(_WIN32) || defined(__APPLE__)
+  r.pauses_ms.assign(std::begin(kSettlePausesMs), std::end(kSettlePausesMs));
+#endif
+  return r;
+}
+
+std::unique_ptr<CameraCapture> open_capture(const std::function<CaptureOptions()> &options, const OpenRetry &retry,
+                                            const std::function<void(depz_log_level, const std::string &)> &log,
+                                            const std::function<void(CameraCapture &)> &after_open) {
+  auto finish = [&](std::unique_ptr<CameraCapture> cap) {
+    if (after_open) {
+      try {
+        after_open(*cap);
+      } catch (...) {
+        cap->close();
+        throw;
+      }
+    }
+    cap->set_opening(false);  // the open returns: a stop from now on is the stream's end
+    return cap;
+  };
+  for (size_t attempt = 0;; attempt++) {
+    try {
+      auto cap = std::make_unique<CameraCapture>(options());
+      cap->set_opening(true);
+      cap->open();
+      if (retry.pauses_ms.empty()) return finish(std::move(cap));
+      const std::optional<std::string> stopped = cap->stopped_before_first_frame(retry.first_frame_ms);
+      if (!stopped) return finish(std::move(cap));
+      const std::string serial = cap->options().serial;
+      cap->close();
+      throw DepzError(DEPZ_E_CAMERA_NOT_FOUND,
+                      "camera " + serial + ": its stream stopped before its first frame (" + *stopped + ")",
+                      "{\"serial\": " + depz::detail::json_string(serial) +
+                          ", \"os_error\": " + depz::detail::json_string(*stopped) + "}");
+    } catch (const DepzError &e) {
+      if (e.code() != DEPZ_E_CAMERA_NOT_FOUND || attempt >= retry.pauses_ms.size()) throw;
+      const int ms = retry.pauses_ms[attempt];
+      // INFO, as the reference's "camera ... not found (...); looking again in ... s" (CameraSource.open's
+      // settle loop): a camera that settles after a close is looked for again; the failed try itself
+      // was already a warning (the pump's "stream stopped while it opened", the reference's "camera
+      // open attempt N/3 failed").
+      if (log)
+        log(DEPZ_LOG_INFO, std::string("camera open: ") + e.what() + "; tried again in " + std::to_string(ms) + " ms");
+      if (retry.pause) retry.pause(ms);
+      else std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    }
+  }
+}
+
+void CameraCapture::close() {
+  stop_ = true;
+  if (pump_.joinable()) pump_.join();
+  std::unique_ptr<FrameRecordPoller> poller;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    poller = std::move(poller_);
+    controls_.reset();  // the source closes the handle itself
+  }
+  poller.reset();  // its thread stopped, the records closed
+  close_clock();
+  if (stream_) stream_->close();
+  stream_.reset();
+  std::lock_guard<std::mutex> lock(mu_);
+  cv_.notify_all();
+}
+
+void CameraCapture::close_clock() {
+  clock_.reset();
+  std::lock_guard<std::mutex> lock(mu_);
+  clock_open_ = false;
+}
+
+bool CameraCapture::has_camera_clock() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return clock_open_;
+}
+
+std::optional<int64_t> CameraCapture::t0_monotonic_ns() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return t0_monotonic_ns_;
+}
+
+std::optional<int64_t> CameraCapture::t0_utc_ns() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return t0_utc_ns_;
+}
+
+std::array<int64_t, 3> CameraCapture::counts() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return {grabbed_, dropped_, without_time_};
+}
+
+int64_t CameraCapture::now_ns() const { return o_.host_clock_ns ? o_.host_clock_ns() : host_clock_ns(); }
+
+std::array<int64_t, 3> CameraCapture::recording_stats() const {
+  const int64_t lost = timer_ ? timer_->frames_lost() : 0;
+  std::lock_guard<std::mutex> lock(mu_);
+  return {o_.frames_read_before + grabbed_, lost, o_.without_time_before + without_time_};
+}
+
+void CameraCapture::set_fanout(std::function<void(const recording::RecFrame &)> fn) {
+  std::lock_guard<std::mutex> lock(mu_);
+  fanout_ = std::move(fn);
+}
+
+int64_t CameraCapture::next_frame_no(int64_t pts_ns) {
+  if (frame_no_ < 0) return 0;
+  int64_t steps = 1;
+  const std::optional<int64_t> period = timer_->clock_period_ns();
+  if (frame_no_pts_ns_ && period && *period > 0)
+    steps = std::max<int64_t>(1, std::llround(static_cast<double>(pts_ns - *frame_no_pts_ns_) /
+                                              static_cast<double>(*period)));
+  return frame_no_.load() + steps;
+}
+
+recording::RecFrame CameraCapture::frame_of(std::string payload, int64_t pts_ns, int64_t arrival_ns) {
+  if (arrival_ns - utc_taken_ns_ > kUtcRefreshNs) {
+    utc_offset_ns_ = o_.utc_offset_ns ? o_.utc_offset_ns() : utc_offset_ns();
+    utc_taken_ns_ = arrival_ns;
+  }
+  recording::RecFrame raw;
+  std::optional<int64_t> seq;
+  if (clock_) {
+    std::optional<platform::MetaBuffer> got;
+    try {
+      got = clock_->buffer_for(pts_ns / 1000);
+    } catch (const DepzError &) {
+      close_clock();  // timed by their arrival from now on
+    }
+    if (clock_ && !got) {
+      clock_misses_++;
+      if (clock_misses_ >= (clock_matched_ ? kClockMissesMax : kClockMissesBeforeFirst)) close_clock();
+    } else if (got) {
+      clock_misses_ = 0;
+      clock_matched_ = true;
+      const auto headers = timing::parse_meta_buffer(reinterpret_cast<const uint8_t *>(got->data.data()),
+                                                     got->data.size());
+      raw.device = timing::frame_time(headers, got->sequence, pts_ns, timer_->model()->clock_hz, got->overflow);
+      seq = got->sequence;
+    }
+  }
+  if (!seq) seq = next_frame_no(pts_ns);
+  frame_no_ = *seq;
+  frame_no_pts_ns_ = pts_ns;
+  poll_controls(arrival_ns, *seq);
+  if (poller_) {
+    poller_->note_frame(*seq, pts_ns);
+    if (!poller_->running() && !poller_->gave_up()) poller_->start();
+  }
+  raw.timing = timer_->frame(*seq, arrival_ns, raw.device ? &*raw.device : nullptr, utc_offset_ns_);
+  raw.record = timer_->last_frame_record();
+  raw.payload = std::move(payload);
+  return raw;
+}
+
+void CameraCapture::pump() {
+  try {
+    while (!stop_) {
+      std::optional<platform::StreamFrame> f = stream_->next(100);
+      if (!f) continue;
+      const int64_t arrival_ns = now_ns();
+      if (f->payload.empty()) continue;
+      if (!f->ts_ns) {
+        // Nothing to place the frame in time: skipped, counted (packets_without_time).
+        std::lock_guard<std::mutex> lock(mu_);
+        without_time_++;
+        continue;
+      }
+      const int64_t pts_ns = *f->ts_ns;
+      int64_t t0;
+      {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (!t0_monotonic_ns_) t0_monotonic_ns_ = pts_ns;
+        t0 = *t0_monotonic_ns_;
+      }
+      // (trimmed against the captured size: the wire payload is at capture size)
+      recording::RecFrame raw = frame_of(stream_->trim_payload(std::move(f->payload)), pts_ns, arrival_ns);
+      raw.pts_us = (pts_ns - t0) / 1000;
+      raw.sequence = ++sequence_;
+      std::lock_guard<std::mutex> lock(mu_);
+      // The UTC of pts_us = 0, anchored at this stream's first frame: the kernel's
+      // frame time is on the host clock on Linux, elsewhere the arrival; the frame's
+      // own pts_us taken off (not 0 after a reopen: R10-15).
+      if (!t0_utc_ns_ && utc_offset_ns_)
+        t0_utc_ns_ = (host_clock_ts_ ? pts_ns : arrival_ns) + *utc_offset_ns_ - raw.pts_us * 1000;
+      if (fanout_) fanout_(raw);
+      grabbed_++;
+      if (latest_) dropped_++;
+      latest_ = std::move(raw);
+      cv_.notify_all();
+    }
+  } catch (const DepzError &e) {
+    log_stop(e.what());
+    std::lock_guard<std::mutex> lock(mu_);
+    pump_error_ = std::make_pair(e.code(), std::string(e.what()));
+    cv_.notify_all();
+  } catch (const std::exception &e) {
+    log_stop(e.what());
+    std::lock_guard<std::mutex> lock(mu_);
+    pump_error_ = std::make_pair(static_cast<depz_status>(DEPZ_E_CAPTURE_STOPPED), std::string(e.what()));
+    cv_.notify_all();
+  }
+}
+
+void CameraCapture::log_stop(const char *what) {
+  if (!o_.log) return;
+  // during the open (set_opening): that try's failure, which open_capture tells (tried again
+  // while the camera settles, or raised): a warning, as the reference's failed open attempt
+  if (opening_.load()) o_.log(DEPZ_LOG_WARNING, std::string("camera stream stopped while it opened: ") + what);
+  else o_.log(DEPZ_LOG_ERROR, std::string("camera pump thread crashed: ") + what);
+}
+
+std::optional<recording::RecFrame> CameraCapture::grab(int32_t timeout_ms) {
+  std::unique_lock<std::mutex> lock(mu_);
+  auto ready = [&] { return latest_.has_value() || pump_error_.has_value() || stop_.load(); };
+  if (timeout_ms < 0) cv_.wait(lock, ready);
+  else cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms), ready);
+  if (latest_) {
+    std::optional<recording::RecFrame> f = std::move(latest_);
+    latest_.reset();
+    return f;
+  }
+  if (pump_error_) throw DepzError(pump_error_->first, pump_error_->second);
+  return std::nullopt;
+}
+
+GrabResult grab_status(CameraCapture &cap, int32_t timeout_ms) noexcept {
+  GrabResult r;
+  try {
+    r.frame = cap.grab(timeout_ms);
+    if (!r.frame) {
+      r.status = DEPZ_E_TIMEOUT;
+      r.message = "no frame within the time";
+    }
+  } catch (const DepzError &e) {
+    r.status = static_cast<depz_status>(e.code());
+    r.message = e.what();
+    r.details = e.details();
+  } catch (const std::exception &e) {
+    r.status = DEPZ_E_CAPTURE_STOPPED;
+    r.message = e.what();
+  }
+  return r;
+}
+
+void CameraCapture::note_control(std::string_view name, double value, int64_t at_ns, std::optional<double> filter) {
+  if (!timer_) return;
+  const int64_t frame = frame_no_.load() + 1;  // the camera reads out the frame after the last one we have
+  // an exposure snaps to the mains filter in force at its write: in a mode of the family's anti-banding
+  if (filter && name == "exposure" && timer_->anti_banding() != nullptr)
+    timer_->note_control("power_line_frequency", filter, frame);
+  timer_->note_control(name, value, frame, true, at_ns);
+}
+
+namespace {
+// The controls a source tells its frame timer of (frame_timer.py: TIMING_CONTROLS).
+constexpr const char *kTimingControls[] = {"auto_exposure", "exposure", "power_line_frequency"};
+
+// One control as it reads now; none when it cannot be read (the reference's get() of None,
+// or its exception: the control is skipped).
+std::optional<std::optional<double>> read_control(platform::CameraControls &c, const char *name) {
+  try {
+    const std::optional<int64_t> v = c.get(name);
+    return v ? std::optional<double>(static_cast<double>(*v)) : std::optional<double>();
+  } catch (const std::exception &) {
+    return std::nullopt;  // not readable
+  }
+}
+}  // namespace
+
+std::unique_ptr<FrameRecords> CameraCapture::open_records() {
+  if (!o_.open_frame_records) return nullptr;
+  // the mode's model (the reference: timing_model of the mode's fourcc and height)
+  std::string fourcc = o_.fourcc;
+  for (char &c : fourcc)
+    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+  const std::optional<timing::TimingModel> model =
+      timing::timing_model(o_.camera_family, fourcc, o_.height, o_.stereo);
+  if (!model || !model->frame_record) return nullptr;
+  try {
+    return o_.open_frame_records(o_.node);
+  } catch (const std::exception &e) {
+    if (o_.log)
+      o_.log(DEPZ_LOG_WARNING,
+             "frame records unavailable for " + o_.node + ": the exposure comes from the controls (" + e.what() + ")");
+    return nullptr;
+  }
+}
+
+void CameraCapture::make_record_poller(std::unique_ptr<FrameRecords> records) {
+  // (before the pump starts; under mu_ for frame_records_active's readers)
+  std::unique_ptr<FrameRecordPoller> previous;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    previous = std::move(poller_);
+  }
+  previous.reset();
+  // the pairing needs the frames' kernel times on the host clock
+  if (!records || !timer_ || !timer_->record_config() || !timer_->model() || !host_clock_ts_) return;
+  const timing::TimingModel model = *timer_->model();
+  timing::FrameTimer *timer = timer_.get();
+  auto on_record = [timer, model](int64_t frame, int64_t counter, const cameras::frame_info::FrameRecord &rec) {
+    const auto got = timing::record_exposure(model, rec.exposure_lines);
+    if (!got) return;  // no line time (frame_record says there is one)
+    timer->note_frame_record(frame, got->first, got->second,
+                             timing::CameraFrameRecord{frame, counter, rec.exposure_lines, rec.frame_length_lines});
+  };
+  auto poller = std::make_unique<FrameRecordPoller>(
+      std::move(records), *timer_->record_config(), std::move(on_record), [timer] { timer->clear_frame_records(); },
+      [timer] { return timer->auto_exposure(); }, [this] { return now_ns(); }, o_.log);
+  std::lock_guard<std::mutex> lock(mu_);
+  poller_ = std::move(poller);
+}
+
+bool CameraCapture::frame_records_active() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return poller_ && !poller_->gave_up();
+}
+
+void CameraCapture::set_controls(std::shared_ptr<platform::CameraControls> controls) {
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    controls_ = controls;
+  }
+  if (controls && timer_) seed_controls(*controls);  // given to an open capture (else: at its open)
+}
+
+void CameraCapture::seed_controls(platform::CameraControls &controls) {
+  // CameraSource._open_frame_timing: the timing controls as they read at open, from frame 0
+  for (const char *name : kTimingControls)
+    if (const auto v = read_control(controls, name)) timer_->note_control(name, *v, 0);
+}
+
+void CameraCapture::poll_controls(int64_t arrival_ns, int64_t seq) {
+  if (o_.exposure_poll_ns <= 0 || arrival_ns < next_poll_ns_) return;
+  std::shared_ptr<platform::CameraControls> c;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    c = controls_;
+  }
+  if (!c) return;
+  next_poll_ns_ = arrival_ns + o_.exposure_poll_ns;
+  for (const char *name : kTimingControls)
+    if (const auto v = read_control(*c, name)) timer_->note_control(name, *v, seq + 1);
+}
+
+}  // namespace depz::sources

@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The realtime replay's pump and a pause that lands while it makes a frame: the
+// reference's tests/test_mkv_source_edges.py::test_a_pause_while_the_pump_makes_a_frame_holds_that_frame,
+// on the native Replay. A pause() after the pump's pause check, while it turns the packet
+// into a frame, must not let that frame into the slot pause() emptied: it is held until
+// resume(), then it is the first frame out. The pause is made inside that window
+// deterministically, through the Replay's unit-test seam (set_test_frame_made), as the
+// reference's test wraps its pump's _packet_to_raw / _dispatch_frame.
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <doctest/doctest.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "recording/replay.hpp"
+
+namespace fs = std::filesystem;
+using namespace depz::recording;
+
+namespace {
+
+std::string recording(const char *name) {
+  const char *env = std::getenv("DEPZ_CONTRACTS_DIR");
+  REQUIRE(env != nullptr);
+  return (fs::path(env) / "recording" / name).string();
+}
+
+bool within(int ms, const std::function<bool()> &condition) {
+  const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+  while (!condition()) {
+    if (std::chrono::steady_clock::now() > end) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return true;
+}
+
+}  // namespace
+
+TEST_CASE("a pause while the pump makes a frame holds that frame: after resume it is the first out") {
+  ReplayOptions o;
+  o.realtime = true;
+  o.loop = false;
+  o.pace = false;
+  Replay r(recording("tiny_stereo.mkv"), o);
+  std::mutex m;
+  std::vector<int64_t> made, dispatched;
+  size_t at_pause = 0;
+  std::atomic<bool> paused_in_window{false};
+  r.set_test_frame_made([&](int64_t idx) {  // the pump thread, in the window
+    size_t n;
+    {
+      std::lock_guard<std::mutex> lock(m);
+      made.push_back(idx);
+      n = made.size();
+    }
+    if (n == 3) {
+      r.pause();  // after the pump's pause check, before the slot
+      {
+        std::lock_guard<std::mutex> lock(m);
+        at_pause = dispatched.size();
+      }
+      paused_in_window = true;
+    }
+  });
+  REQUIRE(r.set_fanout([&](const ReplayFrame &f) {  // what reaches the slot (the reference's _dispatch_frame)
+    std::lock_guard<std::mutex> lock(m);
+    dispatched.push_back(f.source_frame_idx);
+  }));
+  r.open();
+  REQUIRE(r.frame_count() > 3);
+  REQUIRE(within(5000, [&] { return paused_in_window.load(); }));
+  CHECK(r.is_paused());
+  CHECK_FALSE(r.grab(300).has_value());  // nothing after the pause
+  CHECK_FALSE(r.grab(300).has_value());
+  {
+    std::lock_guard<std::mutex> lock(m);
+    CHECK(dispatched.size() == at_pause);  // the frame was held, not dispatched
+  }
+  r.resume();
+  REQUIRE(within(5000, [&] {
+    std::lock_guard<std::mutex> lock(m);
+    return dispatched.size() > at_pause;
+  }));
+  {
+    std::lock_guard<std::mutex> lock(m);
+    CHECK(dispatched[at_pause] == made[2]);  // the held frame comes first
+  }
+  r.close();
+}
+
+TEST_CASE("the pump counts every frame and each one nobody took before the next came as dropped") {
+  // The reference's MkvSource.get_pump_stats() (its _dispatch_frame: a full slot is a drop):
+  // a realtime replay nobody reads, to its end - every frame read, all but the last dropped.
+  ReplayOptions o;
+  o.realtime = true;
+  o.loop = false;
+  o.pace = false;
+  Replay r(recording("tiny_stereo.mkv"), o);
+  r.open();
+  const auto n = static_cast<int64_t>(r.frame_count());
+  REQUIRE(n > 2);
+  REQUIRE(within(5000, [&] { return r.at_eof(); }));
+  const auto c = r.counts();
+  CHECK(c[0] == n);
+  CHECK(c[1] == n - 1);
+  r.close();
+}
+
+TEST_CASE("a slot drained before each next frame drops none") {
+  // The reference's test_mkv_pump_no_drops_when_consumer_keeps_up, without a clock: through
+  // the seam, the frame before each new one is taken out of the slot (the pump has put it
+  // there; the new one is made but not yet in it), so no frame finds the slot full.
+  ReplayOptions o;
+  o.realtime = true;
+  o.loop = false;
+  o.pace = false;
+  Replay r(recording("tiny_stereo.mkv"), o);
+  std::atomic<int64_t> taken{0}, made{0};
+  r.set_test_frame_made([&](int64_t) {
+    if (made++ > 0 && r.grab(0).has_value()) taken++;  // the previous frame, still in the slot
+  });
+  r.open();
+  const auto n = static_cast<int64_t>(r.frame_count());
+  REQUIRE(n > 2);
+  REQUIRE(within(5000, [&] { return r.at_eof(); }));
+  CHECK(taken.load() == n - 1);
+  const auto c = r.counts();
+  CHECK(c[0] == n);
+  CHECK(c[1] == 0);
+  r.close();
+}
+
+TEST_CASE("a paced replay woken late keeps the recorded gap to the next frame") {
+  // The reference's test_mkv_source_edges.py::test_a_paced_replay_woken_late_keeps_the_recorded_gap_to_the_next_frame:
+  // pacing is a ceiling, never a burst - a frame whose wait wakes late is the new anchor, so
+  // the next frame still comes its recorded gap after it (on the old anchor it was due at
+  // once, back to back with the late one, and drop-to-latest took the late one from a reader
+  // that keeps up). On a fake clock through the Replay's seam: a sleep advances it at once,
+  // the first one oversleeps 60 ms; no wall time involved.
+  ReplayOptions o;
+  o.realtime = true;
+  o.loop = false;
+  o.pace = true;
+  Replay r(recording("tiny_stereo.mkv"), o);
+  std::mutex m;
+  int64_t now = 1000000000000;
+  int64_t extra = 60000000;
+  r.set_test_clock(
+      [&] {
+        std::lock_guard<std::mutex> lock(m);
+        return now;
+      },
+      [&](int64_t ns) {
+        std::lock_guard<std::mutex> lock(m);
+        now += ns + extra;
+        extra = 0;
+      });
+  std::vector<std::pair<int64_t, int64_t>> out;  // (pts_us, the clock when it went out)
+  REQUIRE(r.set_fanout([&](const ReplayFrame &f) {
+    std::lock_guard<std::mutex> lock(m);
+    out.emplace_back(f.pts_us, now);
+  }));
+  r.open();
+  REQUIRE(within(30000, [&] { return r.at_eof(); }));
+  r.close();
+  std::lock_guard<std::mutex> lock(m);
+  std::vector<int64_t> pts;
+  for (const auto &e : out) pts.push_back(e.first);
+  CHECK(pts == std::vector<int64_t>{0, 33000, 67000, 100000, 600000, 667000});
+  REQUIRE(out.size() == 6);
+  std::vector<int64_t> gaps;
+  for (size_t i = 1; i < out.size(); i++) gaps.push_back(out[i].second - out[i - 1].second);
+  CHECK(gaps[0] >= 33000000 + 59000000);            // the first paced frame overslept 60 ms
+  CHECK(std::llabs(gaps[1] - 34000000) < 1000000);  // the next one its recorded 34 ms after it, not at once
+  // every gap of this recording is at least 33 ms (the one across its recorded pause skips
+  // the pause: 100000 -> 600000 plays 33 ms apart)
+  for (int64_t g : gaps) CHECK(g >= 32000000);
+}

@@ -1,0 +1,29 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- The engine plugins keep their folder. The native SDK loads its engine plugins from
+     depz-engines/ beside depz_inference (libdepz_inference.so.1, .dylib), and the bundled engine
+     components from subfolders of it, nowhere else. A portable build keeps the package's
+     runtimes/<rid>/native/depz-engines/ as it is; a build or publish for one runtime
+     (-r / RuntimeIdentifier) would copy every native asset flat beside the app, the plugins
+     too: these get depz-engines/<their path> as their destination instead (DestinationSubPath,
+     and DestinationSubDirectory, which the copies to the output and to publish use). -->
+<Project>
+  <Target Name="_DepzEnginesKeepTheirFolder" AfterTargets="ResolvePackageAssets" Condition="'$(RuntimeIdentifier)' != ''">
+    <ItemGroup>
+      <_DepzEngineAsset Include="@(NativeCopyLocalItems)"
+          Condition="'%(NativeCopyLocalItems.NuGetPackageId)' == 'Depz.Camera.Sdk' and $([System.String]::Copy('%(NativeCopyLocalItems.FullPath)').Replace('\', '/').Contains('/native/depz-engines/'))" />
+      <NativeCopyLocalItems Remove="@(_DepzEngineAsset)" />
+      <_DepzEngineAsset>
+        <_DepzPath>$([System.String]::Copy('%(FullPath)').Replace('\', '/'))</_DepzPath>
+      </_DepzEngineAsset>
+      <_DepzEngineAsset>
+        <DestinationSubPath>$([System.String]::Copy('%(_DepzPath)').Substring($([MSBuild]::Add($([System.String]::Copy('%(_DepzPath)').LastIndexOf('/native/depz-engines/')), 8))))</DestinationSubPath>
+      </_DepzEngineAsset>
+      <!-- the copy to the output and to publish names the file by DestinationSubDirectory -->
+      <_DepzEngineAsset>
+        <DestinationSubDirectory>$([System.IO.Path]::GetDirectoryName('%(DestinationSubPath)'))/</DestinationSubDirectory>
+      </_DepzEngineAsset>
+      <NativeCopyLocalItems Include="@(_DepzEngineAsset)" />
+      <_DepzEngineAsset Remove="@(_DepzEngineAsset)" />
+    </ItemGroup>
+  </Target>
+</Project>

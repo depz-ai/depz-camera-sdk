@@ -1,0 +1,1869 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Depz.Camera.Sdk</name>
+    </assembly>
+    <members>
+        <member name="T:Depz.Camera.Sdk.CameraState">
+            <summary>What an attached camera can be used for.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.CameraState.Usable">
+            <summary>The SDK opens it.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.CameraState.NeedsUpdate">
+            <summary>Old firmware: usable after an update.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.CameraState.Unusable">
+            <summary>No update helps; the code says why.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.CameraStatus">
+            <summary>One attached camera and what it can be used for (Python: CameraStatus).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraStatus.Serial">
+            <summary>"" for a unit that shows none.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraStatus.Name">
+            <summary>"DEPZ Varius"; "" when it names none.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraStatus.State">
+            <summary>Usable, needs an update, or unusable.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraStatus.Code">
+            <summary>null for a usable camera, else why not.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraStatus.Message">
+            <summary>The code's meaning; "" for a usable camera.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraStatus.Camera">
+            <summary>The resolved camera of a usable entry; null otherwise.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.CaptureMode">
+            <summary>One capture mode the SDK offers (Python: CaptureMode).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CaptureMode.#ctor(System.String,System.Int32,System.Int32,System.Int32,System.Int32,System.Double,System.String,System.Boolean,System.Boolean)">
+            <summary>One capture mode the SDK offers (Python: CaptureMode).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CaptureMode.Mono">
+            <summary>A mode of one eye.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.CameraInfo">
+            <summary>A resolved camera: identity, capture modes, calibration. Holds no device
+            open (Python: CameraInfo).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraInfo.Serial">
+            <summary>The camera's serial.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraInfo.Name">
+            <summary>"DEPZ Varius".</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraInfo.CameraFamily">
+            <summary>"varius", "minima", "clarity", "odin", "odin_mini".</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraInfo.EyeRotationDeg">
+            <summary>0, 90 or -90 (a Varius V).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraInfo.IsStereo">
+            <summary>Two eyes.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraInfo.Modes">
+            <summary>The capture modes the SDK offers.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraInfo.Mode">
+            <summary>The default capture mode.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraInfo.BaseCalibration">
+            <summary>The camera's base calibration (from its flash).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CameraInfo.Dispose">
+            <summary>Releases the native handle.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Calibration">
+            <summary>A calibration, read only: a value (Python: Calibration).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Calibration.IsStereo">
+            <summary>Two eyes.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Calibration.BaselineM">
+            <summary>The baseline, metres; NaN for a mono calibration.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Calibration.LensModel">
+            <summary>"opencv5", "opencv8", "kb4", "eucm", "splined".</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Calibration.ImageWidth">
+            <summary>The eye width the calibration is for.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Calibration.ImageHeight">
+            <summary>The eye height the calibration is for.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Calibration.ToJson">
+            <summary>The SDK calibration JSON (contracts/calibration/sdk_json.md).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Calibration.Dispose">
+            <summary>Releases the native handle.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ControlScope">
+            <summary>Who a control belongs to.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ControlScope.Pipeline">
+            <summary>The pipeline.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ControlScope.Inference">
+            <summary>The model.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ControlScope.Calibration">
+            <summary>The calibration.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ControlScope.Camera">
+            <summary>The camera.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ControlScope.Filter">
+            <summary>A filter, by its slug.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ControlScope.Recalibration">
+            <summary>Recalibration.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ControlScope.Stage">
+            <summary>A stage, by its name.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ControlType">
+            <summary>A control's value type.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ControlType.Int">
+            <summary>An integer.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ControlType.Float">
+            <summary>A number.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ControlType.Bool">
+            <summary>0 or 1.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ControlType.Enum">
+            <summary>One of its members.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.EnumMember">
+            <summary>One member of an enum control.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.EnumMember.#ctor(System.Double,System.String,System.String)">
+            <summary>One member of an enum control.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Control">
+            <summary>A control: data (Python: Control). A value is a number, or text for an enum
+            whose members are words (<see cref="P:Depz.Camera.Sdk.Control.IsText"/>).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.Name">
+            <summary>The identifier within its owner.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.Label">
+            <summary>A short noun (data).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.Unit">
+            <summary>"px", "m", "%"; "" unitless.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.Type">
+            <summary>The value type.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.IsText">
+            <summary>An enum of words: ValueText and DefaultText hold the values.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.Min">
+            <summary>The lower bound; NaN: none.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.Max">
+            <summary>The upper bound; NaN: none.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.Step">
+            <summary>The step; NaN: none.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.Value">
+            <summary>The value in force.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.ValueText">
+            <summary>The value in force of an enum of words.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.Default">
+            <summary>The default.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.DefaultText">
+            <summary>The default of an enum of words.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.EnumValues">
+            <summary>The members of an enum control.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Control.Writable">
+            <summary>It can be set.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ControlSet">
+            <summary>The controls of one scope of a pipeline (Python: ControlSet).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ControlSet.Scope">
+            <summary>The scope.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ControlSet.Owner">
+            <summary>The stage's name or the filter's slug; null for the other scopes.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ControlSet.List">
+            <summary>Every control of the scope.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ControlSet.Get(System.String)">
+            <summary>One control.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ControlSet.Set(System.String,System.Double)">
+            <summary>Sets a number (int, float, bool 0/1, a numeric enum); the value is coerced: Get gives the value in force.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ControlSet.Set(System.String,System.String)">
+            <summary>Sets an enum of words.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ControlSet.SetMany(System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})">
+            <summary>Sets several controls.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ControlSet.Reset">
+            <summary>Every control of the scope back to its default: the names not applied;
+            empty when all were (Python: reset() -> list[str]).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.DepzException">
+            <summary>The one exception of the SDK (Python: DepzError): a <see cref="T:Depz.Camera.Sdk.ErrorCode"/>,
+            a short English message for logs and details (a JSON object: what the code needs
+            said, a serial, a path...). There are no subclasses: switch on <see cref="P:Depz.Camera.Sdk.DepzException.Code"/>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzException.#ctor(Depz.Camera.Sdk.ErrorCode,System.String,System.Collections.Generic.IDictionary{System.String,System.Object})">
+            <summary>No message: the code's meaning (errors.json), as the reference.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepzException.Code">
+            <summary>The stable code.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepzException.Details">
+            <summary>Strict JSON values: string, long, double, bool, null, lists and
+            dictionaries of them.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepzException.DetailsJson">
+            <summary>The details as JSON object text (what the C ABI keeps).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzException.BoundaryCodeOf(System.Exception)">
+            <summary>The code a user callback's own exception (not a DepzException) is given where
+            it crosses into the library; internal, as the reference's boundary mappings are (its
+            public error_code() is gone: every public call raises only DepzException).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzException.ToString">
+            <inheritdoc/>
+        </member>
+        <member name="T:Depz.Camera.Sdk.TensorType">
+            <summary>The element type of a tensor.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.TensorType.F32">
+            <summary>float32.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.TensorType.F16">
+            <summary>float16.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.TensorType.U8">
+            <summary>uint8.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.TensorType.I32">
+            <summary>int32.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.TensorType.I64">
+            <summary>int64.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.TensorSpec">
+            <summary>A model input's type and shape (-1: a dimension of any size).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.TensorSpec.#ctor(Depz.Camera.Sdk.TensorType,System.Collections.Generic.IReadOnlyList{System.Int64})">
+            <summary>A model input's type and shape (-1: a dimension of any size).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Tensor">
+            <summary>A dense row-major tensor over memory it does not own: the library's (inside an
+            engine's Run: valid only during the call) or a pinned array (<see cref="M:Depz.Camera.Sdk.Tensor.FromArray``1(``0[],Depz.Camera.Sdk.TensorType,System.Int64[])"/>:
+            valid until disposed).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Tensor.FromArray``1(``0[],Depz.Camera.Sdk.TensorType,System.Int64[])">
+            <summary>A tensor over a managed array, pinned until Dispose.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Tensor.Type">
+            <summary>The element type.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Tensor.Shape">
+            <summary>The shape.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Tensor.Bytes">
+            <summary>The bytes (writable: an engine writes its outputs here).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Tensor.As``1">
+            <summary>The elements as T.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Tensor.Dispose">
+            <summary>Unpins the array.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.EngineSession">
+            <summary>A model file loaded on a program's engine (see <see cref="T:Depz.Camera.Sdk.InferenceEngine"/>).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EngineSession.Inputs">
+            <summary>The model's inputs, in declared order.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EngineSession.Outputs">
+            <summary>The model's outputs, in declared order (what Run writes; -1: a dimension
+            of any size). Empty: the engine lists none (<see cref="M:Depz.Camera.Sdk.ModelSession.RunOutputs(System.Collections.Generic.IReadOnlyList{Depz.Camera.Sdk.Tensor})"/>
+            then has nothing to allocate).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.EngineSession.Run(System.Collections.Generic.IReadOnlyList{Depz.Camera.Sdk.Tensor},System.Collections.Generic.IReadOnlyList{Depz.Camera.Sdk.Tensor})">
+            <summary>One run: reads the inputs and writes the outputs' bytes (buffers of the
+            library, of the sizes the model gives). Blocks.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EngineSession.ParallelRuns">
+            <summary>The runs worth making at once.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.EngineSession.Dispose">
+            <summary>Frees the session.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.InferenceEngine">
+            <summary>A program's own inference engine over the C ABI's engine callbacks (Python:
+            InferenceEngine). Registered, it is one more engine of DescribeEngines and of
+            <see cref="M:Depz.Camera.Sdk.ModelSession.Open(System.String,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})"/>, by its slug (the registry is the process's).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.InferenceEngine.Slug">
+            <summary>"my-npu": unique among the engines.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.InferenceEngine.Kind">
+            <summary>The runtime ("custom").</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.InferenceEngine.Precisions">
+            <summary>Comma-separated: "fp32,fp16".</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.InferenceEngine.IsAvailable">
+            <summary>Whether this host can run it now.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.InferenceEngine.Open(System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})">
+            <summary>Loads a model file with the engine's options (a JSON object, empty for none).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.InferenceEngine.Register(Depz.Camera.Sdk.InferenceEngine)">
+            <summary>Adds an engine to the process's registry. A slug that is taken: InvalidArgument.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.InferenceEngine.Unregister(System.String)">
+            <summary>Takes an engine out of the registry; its open sessions stay valid.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ModelSession">
+            <summary>A model file loaded on any registered engine, by its slug (the SDK's or a
+            program's): what a program's own model runs.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ModelSession.Open(System.String,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})">
+            <summary>Loads a model file on an engine with its options (null: none).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ModelSession.Inputs">
+            <summary>The model's inputs.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ModelSession.Outputs">
+            <summary>The model's outputs (what Run takes, in this order): -1 a dimension the run
+            gives; an empty shape: an output whose shape only a run gives (mnn). Empty: the engine
+            lists none.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ModelSession.ParallelRuns">
+            <summary>The runs worth making at once.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ModelSession.Run(System.Collections.Generic.IReadOnlyList{Depz.Camera.Sdk.Tensor},System.Collections.Generic.IReadOnlyList{Depz.Camera.Sdk.Tensor})">
+            <summary>One run. Blocks.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ModelSession.RunOutputs(System.Collections.Generic.IReadOnlyList{Depz.Camera.Sdk.Tensor})">
+            <summary>One run whose outputs the library allocates, of the shapes the run gives (an
+            output whose dimension only the run knows). An empty output, or one not of the model's
+            declared shape: DepzException Internal (details "shape", "declared"); the session goes on.
+            Blocks.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ModelSession.Dispose">
+            <summary>Frees the session.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.EngineOutputs">
+            <summary>The outputs of one <see cref="M:Depz.Camera.Sdk.ModelSession.RunOutputs(System.Collections.Generic.IReadOnlyList{Depz.Camera.Sdk.Tensor})"/>, in the library's memory:
+            each <see cref="T:Depz.Camera.Sdk.Tensor"/> is valid until this is disposed.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EngineOutputs.Tensors">
+            <summary>The outputs, in the session's order.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.EngineOutputs.Dispose">
+            <summary>Frees the outputs; their tensors end.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.DepthInferenceBase">
+            <summary>A program's own depth model (Python: DepthInferenceBase): Build() makes it an
+            <see cref="T:Depz.Camera.Sdk.Inference"/> like one of the catalog, which a DepthStage runs.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepthInferenceBase.Slug">
+            <summary>The model's name.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepthInferenceBase.Variant">
+            <summary>The variant.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepthInferenceBase.Engine">
+            <summary>The engine it runs on, for information.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepthInferenceBase.Label">
+            <summary>Its display name; null: the default rule ("&lt;slug&gt; on &lt;engine&gt;", else the
+            slug). Python: InferenceBase.label.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepthInferenceBase.InputSize">
+            <summary>The input size; null: any size.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepthInferenceBase.Mono">
+            <summary>A monocular model: Infer gets right = null.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepthInferenceBase.OutputsDepth">
+            <summary>Infer writes depth in metres, not disparity.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepthInferenceBase.MaxDisparityPx">
+            <summary>The model's disparity ceiling in input pixels (Python MAX_DISPARITY_PX); null:
+            none or not known. A slug of the catalog takes the catalog's.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepthInferenceBase.Warmup">
+            <summary>Once before the first frame.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepthInferenceBase.SetIntrinsics(System.Double,System.Double,System.Double,System.Double)">
+            <summary>The canvas intrinsics, when they change.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepthInferenceBase.Infer(Depz.Camera.Sdk.ImageView,Depz.Camera.Sdk.ImageView,System.Span{System.Single},System.Int32)">
+            <summary>Runs the model on a canvas pair (views valid only during the call) into
+            output (F32, left's size, rows outputStride floats apart).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepthInferenceBase.Build">
+            <summary>The model as an Inference.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ErrorCode">
+            <summary>A stable error code (contracts/errors.json): its frozen value is the C
+            status; <see cref="M:Depz.Camera.Sdk.ErrorCodeExtensions.Value(Depz.Camera.Sdk.ErrorCode)"/> is its name ("camera_busy").</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.Aborted">
+            <summary>an operation was cancelled on request (an inference aborted by stop); not a fault</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.DownloadFailed">
+            <summary>a model download failed (network, HTTP status, truncated file, a slug the registry does not resolve, a file or archive whose size or SHA-256 is not the declared one)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.LegacyCamera">
+            <summary>the camera has old firmware without its calibration (the legacy-v1 firmware); it is used once its firmware is updated</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.InvalidSerial">
+            <summary>the camera's serial is not a valid DEPZ serial (a catalog prefix + 8 characters), or its USB product id is not the one of the serial's variant</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.UnrecognisedCamera">
+            <summary>the camera's name or USB serial number is not of the form a DEPZ camera has, and it is not old firmware either</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.CameraNotFound">
+            <summary>no DEPZ camera is attached, or none with the requested serial</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.CameraBusy">
+            <summary>the camera did not open after retries: another program holds it, or its USB connection is in a wedged state</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.CameraPermissionDenied">
+            <summary>the system refused this program access to the camera (Linux: no permission on its video device; Windows: camera access is off in the privacy settings)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.NoCalibration">
+            <summary>the camera has no calibration (number 0), or none of its sources gave one that can be read</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.UnsupportedScheme">
+            <summary>the camera carries a calibration of a scheme this SDK cannot use</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.UnknownCameraFamily">
+            <summary>the camera names a camera family this SDK does not know</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.UsbBandwidth">
+            <summary>not enough USB bandwidth for this mode: too many cameras on this USB hub/controller, or the mode needs more than the port gives (not another program holding the camera)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.NoFrames">
+            <summary>a live source delivers no frames although its stream is open (reported while the pipeline runs; nothing is restarted)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.CaptureStopped">
+            <summary>the camera's stream stopped while capturing (the device went away or failed)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.RecordingNeedsMigration">
+            <summary>the recording is of schema 3: it is opened once it is migrated to schema 6</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.RecalibrationDeferred">
+            <summary>the pipeline cannot take a calibration correction now; retried later</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.ModelNeedsStereo">
+            <summary>a stereo depth model was asked for a source with one eye (a mono camera, a single-eye recording)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.RecordingUnsupported">
+            <summary>the file is a recording of a schema that is neither opened nor migrated (1, 2, 4, 5, or newer than the SDK), or no DEPZ recording (no schema tag)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.ModelNotOffered">
+            <summary>the model, or the model at this input size, is not offered on the engine (contracts/models/compat.json: never, a TensorRT precision it is not verified for, below the engine's minimum input or at its maximum, a size not built for the Rockchip NPU or measured there outside the tolerance); nothing was downloaded</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.ModeNotOffered">
+            <summary>a capture mode the camera's firmware advertises but the SDK does not offer: its picture is a crop of the sensor's or squeezed unevenly, so the calibration does not map onto it (asked for, or a recording made in one)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.CalibrationMalformed">
+            <summary>a calibration string, record or correction does not follow the format</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.CalibrationWeb">
+            <summary>the calibration web API did not answer as its contract says</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.FlashDevice">
+            <summary>the camera to flash is missing, is not a camera the flasher knows, or does not answer as expected</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.FirmwareImage">
+            <summary>the firmware image could not be built or fails a structural check (the camera was not written)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.FlashAborted">
+            <summary>a firmware flash, update or restore stopped; the exception's camera_state says what the camera runs now (unchanged, isp: recovery mode, flashed, partial, unknown)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.Unavailable">
+            <summary>the system does not offer what was asked (no controls, no serial, no engine)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.UnsupportedPlatform">
+            <summary>writing a camera's firmware or calibration is not available on this operating system yet (Windows: until that path is verified on hardware); nothing was written</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.InvalidArgument">
+            <summary>an argument has the wrong type or value, or names a choice that is not one of the allowed ones</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.NotFound">
+            <summary>a file, camera, model, stage, control or other named thing does not exist</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.IoError">
+            <summary>the operating system refused an operation or a file could not be read or written</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.Timeout">
+            <summary>an operation did not finish in time</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.Internal">
+            <summary>anything else: a bug, or a failure without a more precise code</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.InvalidState">
+            <summary>the object is not in a state that allows the call: a pipeline started twice or used after stop, a source read while a pipeline owns it, an operation on something closed</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.Busy">
+            <summary>another job runs that holds what the call needs (a flash, an update, a calibration, an extension unit another program uses); try again when it ends</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.NotImplemented">
+            <summary>the call is part of the interface but this build of the SDK does not carry it out yet (the native SDK while it is ported); not a fault of the arguments or of the system</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.UnsupportedVersion">
+            <summary>the program and the SDK library do not agree on the interface: the program was built for a newer API version than the library has, or passed a struct whose struct_size is too small to read (the native C interface)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.EndOfStream">
+            <summary>a finite source (a recording that does not loop) has delivered its last frame: none follows until it is repositioned (a seek, a step) or opened again; not a fault. The reference says it without raising: grab() and the pipeline's get() give None with at_eof set, iterating the pipeline stops; the C interface returns this code there</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.EngineBuildFailed">
+            <summary>an inference engine could not build or compile the model for this device (a TensorRT plan that this GPU, precision and TensorRT version cannot build). It is not a fault of the model file or of the arguments. details: model, precision, gpu, sm, cause (the engine's first error line), and suggestion when another engine is expected to work (tensorrt-fp32 after a failed fp16 build)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.InvalidData">
+            <summary>a file or record the call reads does not follow its format (a JSON file of the wrong shape, a lens-model file, settings read from a file); not an argument of the call and not a calibration string (calibration_malformed)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.CalibrationFailed">
+            <summary>a calibration or a correction could not be computed from what was given: too few usable board views, the cameras never see the board together, the solver found no start, a correction larger than a camera can drift; nothing was changed</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ErrorCodeExtensions">
+            <summary>The name and the meaning of an <see cref="T:Depz.Camera.Sdk.ErrorCode"/>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ErrorCodeExtensions.Value(Depz.Camera.Sdk.ErrorCode)">
+            <summary>The code's name as in errors.json ("camera_busy").</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ErrorCodeExtensions.Meaning(Depz.Camera.Sdk.ErrorCode)">
+            <summary>What the code means (errors.json).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ErrorCodeExtensions.TryParse(System.String,Depz.Camera.Sdk.ErrorCode@)">
+            <summary>The code of a name ("camera_busy"); false for an unknown one.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.PixelFormat">
+            <summary>The pixels of an image.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.PixelFormat.Bgr8">
+            <summary>3 x uint8, blue green red.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.PixelFormat.F32">
+            <summary>1 x float32.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.PixelFormat.XyzF32">
+            <summary>3 x float32 (a point cloud: X right, Y down, Z forward, metres).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ImageKind">
+            <summary>The images a frame can carry.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ImageKind.Raw">
+            <summary>A grabbed frame decoded (side by side for stereo).</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ImageKind.Left">
+            <summary>Raw left eye, BGR8.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ImageKind.Right">
+            <summary>Raw right eye, BGR8.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ImageKind.RectifiedLeft">
+            <summary>Rectified on the model's canvas, BGR8.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ImageKind.RectifiedRight">
+            <summary>Rectified on the model's canvas, BGR8.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ImageKind.Disparity">
+            <summary>Canvas pixels, F32; valid above 0.1 px.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ImageKind.Depth">
+            <summary>Metres, F32; 0 = no depth.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ImageKind.PointCloud">
+            <summary>Metres, XYZ_F32.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.FrameRef">
+            <summary>One reference of a native frame, shared by the images handed out of it.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.FrameRef.Retain">
+            <summary>One more native reference, owned by the caller.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ImageView">
+            <summary>An image of a frame, zero copy: its bytes are the native frame's. Valid while
+            the frame it came from is not disposed (an access after that throws
+            ObjectDisposedException); <see cref="P:Depz.Camera.Sdk.ImageView.Memory"/> holds a reference of its own and stays
+            valid for as long as it is reachable. Read only: the library's frame is shared.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ImageView.Width">
+            <summary>Width, pixels.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ImageView.Height">
+            <summary>Height, pixels.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ImageView.StrideBytes">
+            <summary>Bytes from one row to the next.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ImageView.Format">
+            <summary>The pixel format.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ImageView.BytesPerPixel">
+            <summary>Bytes of one pixel.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ImageView.Channels">
+            <summary>Values per pixel (3 for BGR8 and XYZ, 1 for F32).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ImageView.Bytes">
+            <summary>All the image's bytes, rows StrideBytes apart.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ImageView.Row(System.Int32)">
+            <summary>Row y's bytes.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ImageView.Row``1(System.Int32)">
+            <summary>Row y as values of T (float for F32 and XYZ, byte for BGR8).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ImageView.Pixels``1">
+            <summary>The whole image as values of T; only for rows without padding.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ImageView.Memory">
+            <summary>The bytes as Memory, with a native reference of its own: valid while the
+            Memory (or a Span of it) is in use, even after the frame is disposed.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ImageView.ToArray">
+            <summary>A copy of the pixels, rows packed (Width * BytesPerPixel apart).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.FrameTiming">
+            <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.FrameTiming.#ctor(System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.String,System.String,System.Nullable{System.Int64},System.Int32)">
+            <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.FrameTiming.RowExposureNs(System.Int32)">
+            <summary>Row y's exposure: from ExposureStartNs + y * RowTimeNs for ExposureNs.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.RawFrame">
+            <summary>A raw frame from a source: the camera's bytes and when it was taken (Python:
+            RawFrame). Dispose it when done (its bytes are the native frame's).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RawFrame.PtsUs">
+            <summary>Source-local time of the capture library, µs.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RawFrame.Sequence">
+            <summary>The grab counter (1 for the first grab).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RawFrame.SourceFrameIdx">
+            <summary>Index in a recording; null live.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RawFrame.Timing">
+            <summary>When its rows were exposed; null without timing.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RawFrame.Payload">
+            <summary>The bytes as the camera sent them (MJPEG or YUYV); empty for a source that
+            has none (a program's own source: see <see cref="P:Depz.Camera.Sdk.RawFrame.Image"/>).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RawFrame.Image">
+            <summary>The decoded frame (side by side for stereo); null when the frame has none.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.RawFrame.Dispose">
+            <summary>Releases the frame's native reference.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Eye">
+            <summary>Which eye a frame's depth is in.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Eye.Left">
+            <summary>The left eye.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Eye.Right">
+            <summary>The right eye.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.FramePacket">
+            <summary>One frame out of the pipeline: its number, times and images, null for a
+            stream it does not carry (Python: FramePacket). The images are zero-copy views of
+            the native frame: valid until this packet is disposed.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.FrameNumber">
+            <summary>The pipeline's counter.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.PtsUs">
+            <summary>Source-local time, µs.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.SourceFrameIdx">
+            <summary>Index in a recording; null live.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Timing">
+            <summary>When its rows were exposed.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.FramePacket.Image(Depz.Camera.Sdk.ImageKind)">
+            <summary>An image of this frame by kind; null when it does not carry it.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Left">
+            <summary>The raw left eye, BGR8.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Right">
+            <summary>The raw right eye, BGR8.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.RectifiedLeft">
+            <summary>The rectified left eye on the canvas, BGR8.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.RectifiedRight">
+            <summary>The rectified right eye on the canvas, BGR8.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Disparity">
+            <summary>Disparity, canvas pixels, F32.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Depth">
+            <summary>Depth, metres, F32; 0 = none.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.PointCloud">
+            <summary>Point cloud, metres, XYZ F32.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Roi">
+            <summary>The region the model ran on (fractions of the rectified frame); null: the whole frame.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.RightShiftPx">
+            <summary>The pipeline's disparity offset.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.IsSnapshot">
+            <summary>A photo-mode snapshot.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Eye">
+            <summary>The eye depth and the point cloud are in.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.FramePacket.Dispose">
+            <summary>Releases the frame's native reference (the images' Spans end with it).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.InferenceRoi">
+            <summary>A region of the rectified frame, fractions (Python: InferenceRoi).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.InferenceRoi.#ctor(System.Double,System.Double,System.Double,System.Double)">
+            <summary>A region of the rectified frame, fractions (Python: InferenceRoi).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.InferenceRoi.FrameWidth">
+            <summary>The whole-frame width at the model's scale, px (0: not known).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.InferenceRoi.PixelRect(System.Int32,System.Int32)">
+            <summary>The region in pixels of a frame of this size: (x, y, w, h).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.InferenceSettings">
+            <summary>The inference library's settings (Python: InferenceSettings).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.InferenceSettings.TensorrtOptLevel">
+            <summary>TensorRT's builder optimisation level, 0..5.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.InferenceSettings.ModelIndex">
+            <summary>A mirror of the model files (https://, file://); null: the depz.ai resolver.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.InferenceSettings.FromEnv">
+            <summary>The defaults overwritten by the DEPZ_* variables that are set.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ModelInfo">
+            <summary>One model family of the catalog (Python: ModelInfo).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ModelInfo.#ctor(System.String,System.String,System.Boolean,System.Boolean,System.Boolean,System.Double,System.Boolean,System.Boolean,System.Collections.Generic.IReadOnlyList{Depz.Camera.Sdk.ModelVariantInfo})">
+            <summary>One model family of the catalog (Python: ModelInfo).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ModelVariantInfo">
+            <summary>One variant of a model (Python: ModelVariantInfo).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ModelVariantInfo.#ctor(System.String,System.String,System.Int32,System.Int32,System.Double)">
+            <summary>One variant of a model (Python: ModelVariantInfo).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.EngineInfo">
+            <summary>One engine the SDK knows and whether this host runs it (Python: EngineInfo).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.EngineInfo.#ctor(System.String,System.String,System.String,System.Boolean,System.String,System.Boolean,System.String,System.Boolean,System.Int32,System.String,System.String,System.Boolean,System.Boolean)">
+            <summary>One engine the SDK knows and whether this host runs it (Python: EngineInfo).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ModelSupport">
+            <summary>Whether an engine may run a model at a size (Python: ModelSupport).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ModelSupport.#ctor(System.Boolean,System.String,System.String,System.Boolean,System.String)">
+            <summary>Whether an engine may run a model at a size (Python: ModelSupport).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.InferenceInfo">
+            <summary>What an inference runs. MaxDisparityPx: the model's disparity ceiling in input
+            pixels (the catalog's, else the own model's; null: none or not known), which the depth
+            stage's reliability filter drops the edge of (Python: max_disparity_px).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.InferenceInfo.#ctor(System.String,System.String,System.String,System.Int32,System.Int32,System.Boolean,System.Boolean,System.Int32,System.Nullable{System.Double})">
+            <summary>What an inference runs. MaxDisparityPx: the model's disparity ceiling in input
+            pixels (the catalog's, else the own model's; null: none or not known), which the depth
+            stage's reliability filter drops the edge of (Python: max_disparity_px).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.InferenceInfo.Label">
+            <summary>Its display name (Python: InferenceBase.label).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.EngineCpus">
+            <summary>The CPU cores an engine runs on (mnn; DEPZ_CPUS_*).</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.EngineCpus.Default">
+            <summary>The engine's default.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.EngineCpus.Big">
+            <summary>The fast cores of a big.LITTLE CPU.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.EngineCpus.Little">
+            <summary>The slow cores of a big.LITTLE CPU.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.EngineCpus.All">
+            <summary>Every core.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.EngineOptions">
+            <summary>Options of the engine that runs a model (Python: build_inference's
+            engine_options; the names an engine takes: <see cref="P:Depz.Camera.Sdk.EngineInfo.Options"/>). null: the
+            engine's default. An option the engine does not take, or a wrong value:
+            DepzException(invalid_argument) naming it, before anything is downloaded.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EngineOptions.NumThreads">
+            <summary>The threads inside one run (onnx, openvino, mnn), at least 1; null: the CPUs
+            this process may use.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EngineOptions.MaxConcurrentRuns">
+            <summary>The runs in flight at once (onnx, openvino, rknn), at least 1; null: the engine's default.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EngineOptions.Cpus">
+            <summary>The cores (mnn): big, little or all.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EngineOptions.CpuList">
+            <summary>The cores (mnn) as core numbers, at most 64; instead of <see cref="P:Depz.Camera.Sdk.EngineOptions.Cpus"/>.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EngineOptions.Extras">
+            <summary>The engine's own options by name, each value as JSON text ("true", "3"):
+            openvino do_models_cache, tensorrt builder_optimization_level. Never num_threads,
+            max_concurrent_runs or cpus (the properties above).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.DepzInference">
+            <summary>The models, the engines and the cache (Python: the module depz_camera_sdk_inference).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.Configure(Depz.Camera.Sdk.InferenceSettings)">
+            <summary>Puts the inference settings of the current context (Python: configure_inference).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.ListModels">
+            <summary>The catalog's models (contracts/models.json).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.DescribeEngines">
+            <summary>Every engine and whether this host runs it, a snapshot.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.ModelSupport(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
+            <summary>Whether an engine may run a model at a size; size null: the variant's own.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.IsModelCached(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
+            <summary>Whether the files a build would use are in the cache (engine null: the default
+            rule's). For offline preparation (Python: is_model_cached); not needed before
+            <see cref="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)"/>, which fetches what it lacks.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.DownloadModel(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback)">
+            <summary>Downloads (and checks) a model's files for an engine and size. Blocks. For
+            offline preparation - an installer, a cache filled ahead of time (Python:
+            download_model); not needed before <see cref="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)"/>, which fetches what it
+            lacks on first use.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)">
+            <summary>Loads a model on an engine (Python: build_inference). engine null: the first
+            engine of the host the rule allows; options null: the engine's defaults. The model's
+            files are downloaded on first use (progress: the "download" stage) when the cache
+            lacks them.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.AddEngineSearchPath(System.String)">
+            <summary>Adds a directory the engines' runtimes are searched in (process-wide).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Inference">
+            <summary>A model loaded on an engine (Python: an InferenceBase); give it to a
+            <see cref="T:Depz.Camera.Sdk.DepthStage"/>, or run it on a canvas pair yourself.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Inference.Info">
+            <summary>What it runs.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Inference.Infer(System.ReadOnlySpan{System.Byte},System.ReadOnlySpan{System.Byte},System.Int32,System.Int32,System.Span{System.Single})">
+            <summary>Runs the model once on a canvas pair (BGR8, the model's input size; right null
+            for a mono model) into output (F32, left's size, packed rows): disparity in canvas
+            pixels, or depth in metres for a model that outputs depth.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Inference.Dispose">
+            <summary>Releases this reference (a depth stage keeps its own).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.NativeEngineOptions">
+            <summary>EngineOptions as depz_engine_options_t, in unmanaged memory for the call (the
+            struct, its items and their strings); freed by Dispose.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Interop.Utf8.Bytes(System.String)">
+            <summary>A NUL-terminated UTF-8 copy of s (null for null).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Interop.Utf8.Read(System.Byte*,System.Int32)">
+            <summary>A fixed char array of a struct (NUL-terminated within cap).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Interop.Utf8.Write(System.String,System.Byte*,System.Int32,System.String)">
+            <summary>Writes s whole into a fixed char array of cap bytes (with the NUL); a
+            longer s is <see cref="F:Depz.Camera.Sdk.ErrorCode.InvalidData"/> naming the field, never cut (the
+            C ABI's rule: a cut serial or name would name something else).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Interop.Utf8.WriteBuffer(System.String,System.Byte*,System.UIntPtr,System.UIntPtr*)">
+            <summary>The buffer rule of the C ABI (buf, cap, needed): a callback writes text.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Interop.Status.Check(System.Int32)">
+            <summary>Throws the DepzException of a failed call (its code, message and details
+            as depz_last_error gives them on this thread).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Interop.Status.Text(Depz.Camera.Sdk.Interop.TextCall)">
+            <summary>A text result by the buffer rule: asks for the size, then reads.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Interop.Status.FromException(System.Exception)">
+            <summary>How a callback reports an exception to the library: depz_error_set with
+            the exception's code, message and details; the status it returns.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Interop.UserPtr">
+            <summary>The user pointer of a callback: a GCHandle of the managed object. The
+            object stays reachable until the library calls the release callback.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Interop.HandleUse">
+            <summary>A SafeHandle's pointer for the duration of a using block (AddRef / Release).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Interop.Json.ParseDetails(System.String)">
+            <summary>Details as the binding keeps them: a JSON object; anything else is
+            kept under "details" (as the reference's _from_native).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.LogLevel">
+            <summary>The level of a log record (DEPZ_LOG_*, the values of Python's logging). Any
+            other value is passed through as it is.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.LogLevel.Debug">
+            <summary>Detail for a developer.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.LogLevel.Info">
+            <summary>What happens.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.LogLevel.Warning">
+            <summary>Something went wrong and was handled.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.LogLevel.Error">
+            <summary>Something failed.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.LogSink">
+            <summary>One context's log handler, as the library sees it: depz_config_t.log is a static
+            trampoline and log_user this sink's id, never a pointer into managed memory. The
+            library may log on its own threads as long as the native context lives (what uses it
+            keeps it), also after the managed handle is gone: a record whose sink is gone is
+            dropped, never a call through a freed handle.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.NativeMethods">
+            <summary>The C ABI one to one (contracts/sdk/c_api.md).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_context_handle">
+            <summary>An owned reference of a <c>depz_context</c>; released by <c>depz_context_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_context_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_camera_handle">
+            <summary>An owned reference of a <c>depz_camera</c>; released by <c>depz_camera_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_camera_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_camera_list_handle">
+            <summary>An owned reference of a <c>depz_camera_list</c>; released by <c>depz_camera_list_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_camera_list_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_attached_list_handle">
+            <summary>An owned reference of a <c>depz_attached_list</c>; released by <c>depz_attached_list_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_attached_list_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_calibration_handle">
+            <summary>An owned reference of a <c>depz_calibration</c>; released by <c>depz_calibration_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_calibration_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_frame_handle">
+            <summary>An owned reference of a <c>depz_frame</c>; released by <c>depz_frame_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_frame_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_source_handle">
+            <summary>An owned reference of a <c>depz_source</c>; released by <c>depz_source_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_source_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_pipeline_handle">
+            <summary>An owned reference of a <c>depz_pipeline</c>; released by <c>depz_pipeline_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_pipeline_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_stage_handle">
+            <summary>An owned reference of a <c>depz_stage</c>; released by <c>depz_stage_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_stage_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_recal_history_handle">
+            <summary>An owned reference of a <c>depz_recal_history</c>; released by <c>depz_recal_history_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_recal_history_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_recal_samples_handle">
+            <summary>An owned reference of a <c>depz_recal_samples</c>; released by <c>depz_recal_samples_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_recal_samples_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_engine_list_handle">
+            <summary>An owned reference of a <c>depz_engine_list</c>; released by <c>depz_engine_list_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_engine_list_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_inference_handle">
+            <summary>An owned reference of a <c>depz_inference</c>; released by <c>depz_inference_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_inference_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_engine_session_handle">
+            <summary>An owned reference of a <c>depz_engine_session</c>; released by <c>depz_engine_session_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_engine_session_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_engine_outputs_handle">
+            <summary>An owned reference of a <c>depz_engine_outputs</c>; released by <c>depz_engine_outputs_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_engine_outputs_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_filter_handle">
+            <summary>An owned reference of a <c>depz_filter</c>; released by <c>depz_filter_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_filter_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Streams">
+            <summary>A stream of FramePacket the pipeline can hand out (DEPZ_STREAM_* bits).</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Streams.None">
+            <summary>No stream.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Streams.Raw">
+            <summary>The raw eyes.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Streams.Rectified">
+            <summary>The rectified eyes.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Streams.Disparity">
+            <summary>Disparity.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Streams.Depth">
+            <summary>Depth.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Streams.Cloud">
+            <summary>The point cloud.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.DropPolicy">
+            <summary>What a full output queue does.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.DropPolicy.DropOldest">
+            <summary>Drops its oldest frame.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.DropPolicy.Block">
+            <summary>The pipeline waits for the consumer.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ProgressCallback">
+            <summary>Progress of a blocking call: return false to cancel it (ErrorCode.Aborted).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.PipelineConfig">
+            <summary>How a Pipeline runs (Python: PipelineConfig).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PipelineConfig.Streams">
+            <summary>The streams handed out, taken as given; null: depth for a pipeline with
+            stages, the rectified eyes without (the C ABI's 0).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PipelineConfig.MaxOutputQueue">
+            <summary>The output queue's length.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PipelineConfig.PipelineDepth">
+            <summary>Frames in flight; null: the SDK's rule.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PipelineConfig.OutputDropPolicy">
+            <summary>What a full output queue does; null: the source's (Block for an every-frame
+            replay, so a slow consumer loses no frame; DropOldest otherwise).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PipelineConfig.PhotoMode">
+            <summary>Photo mode.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PipelineConfig.Recalibration">
+            <summary>null: the settings' rule (Settings.RecalibrationConfigFor).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PipelineConfig.Roi">
+            <summary>The region the depth stage runs on; null: the whole frame.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PipelineConfig.DisparityOffsetPx">
+            <summary>The disparity offset, px.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PipelineConfig.MonoEye">
+            <summary>The eye a mono model sees; null: left (a recording: the eye it recorded).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PipelineConfig.NoFramesAfterS">
+            <summary>Report no_frames after this many seconds; null: never.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PipelineConfig.CanvasSize">
+            <summary>The canvas when no stage asks for one; null: the eye's capture size.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.PipelineInfo">
+            <summary>What the pipeline runs (Python: PipelineInfo).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.PipelineInfo.#ctor(System.Boolean,System.String,System.String,System.String,System.Int32,System.Int32,Depz.Camera.Sdk.Streams,Depz.Camera.Sdk.InferenceRoi)">
+            <summary>What the pipeline runs (Python: PipelineInfo).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PipelineInfo.ModelLabel">
+            <summary>The model's display name ("SGBM (360x640)", "lite-any-stereo on onnx-cpu"); ""
+            without a model (Python: PipelineInfo.model_label).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.PipelineMetrics">
+            <summary>The live performance counters, a snapshot (Python: PipelineMetrics).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.PipelineMetrics.#ctor(System.Double,System.Double,System.Int64,System.Int64,System.Double,System.Double,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64)">
+            <summary>The live performance counters, a snapshot (Python: PipelineMetrics).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ErrorInfo">
+            <summary>What went wrong in a running pipeline (Python: ErrorInfo).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ErrorInfo.#ctor(Depz.Camera.Sdk.ErrorCode,System.String)">
+            <summary>What went wrong in a running pipeline (Python: ErrorInfo).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Pipeline">
+            <summary>The SDK's pipeline: source, decode, rectify, stages, FramePacket (Python:
+            Pipeline). Construction does no I/O; Start opens the source (once per instance);
+            Get gives the next frame; Stop is idempotent; Dispose stops and releases it.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.#ctor(Depz.Camera.Sdk.FrameSource,System.Collections.Generic.IEnumerable{Depz.Camera.Sdk.Stage},Depz.Camera.Sdk.PipelineConfig)">
+            <summary>A pipeline on a source with its stages, run in this order on every frame.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Pipeline.Source">
+            <summary>The source.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Pipeline.Stages">
+            <summary>The stages, in order.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.Stage(System.String)">
+            <summary>The stage of this name; null: none.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Pipeline.Recording">
+            <summary>Recording of the source.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Pipeline.Replay">
+            <summary>A replay's position.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Pipeline.Recalibration">
+            <summary>Online recalibration.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.Start(Depz.Camera.Sdk.ProgressCallback)">
+            <summary>Opens the source and prepares the stages (the depth stage warms its engine
+            up). Blocks. Once per pipeline.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.Stop">
+            <summary>Stops it: closes the source, stops the SDK's threads. Frames still held stay valid.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.ResetCameraSource(System.Nullable{System.TimeSpan})">
+            <summary>Closes the live source and opens it again in place (a wedged camera); the
+            worker runs on. false, nothing done: before Start, after Stop, a replay. A reopen that
+            fails is tried once more after 0.5 s, then thrown. timeout (null: no limit): past it
+            DepzException(Timeout), the reopen going on. Python: reset_camera_source().</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.Get(System.Nullable{System.TimeSpan})">
+            <summary>The next frame, waiting up to timeout (null: until one comes, the pipeline
+            stops or a replay ends). null: nothing in time, or the end (Replay.AtEof). After a
+            failure ended the run (IsRunning false) the frames made before it still come, then the
+            failure is thrown (depz_pipeline_get).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.RequestPhoto">
+            <summary>Photo mode (PipelineConfig.PhotoMode, the pipeline control "photo_mode"):
+            run the stages on the next frame. The packet that carries their result has
+            IsSnapshot set (WaitPhoto waits for it). Outside photo mode the stages run on every
+            frame and this does nothing. Repeated requests before the photo is taken ask for one
+            photo. Returns at once. Python: request_photo().</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.WaitPhoto(System.Nullable{System.TimeSpan})">
+            <summary>The packet of the photo RequestPhoto asked for: the next one with
+            IsSnapshot, the preview packets before it dropped. null when the timeout passes
+            (null: no limit), the pipeline stops or a replay ends. Outside photo mode no packet
+            is a photo: use Get. Python: wait_photo(timeout).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.Frames">
+            <summary>Every frame until the pipeline stops or a replay ends. Each packet is the
+            caller's to dispose.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Pipeline.IsRunning">
+            <summary>Started, not stopped, and its worker runs.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Pipeline.Info">
+            <summary>What it runs.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Pipeline.SourceInfo">
+            <summary>The source as the pipeline sees it.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.Metrics">
+            <summary>The live performance counters.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Pipeline.LastError">
+            <summary>The last problem of the running pipeline; null: none.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.SetStreamEnabled(Depz.Camera.Sdk.Streams,System.Boolean,System.Boolean)">
+            <summary>Turns a stream on or off while it runs; off is refused while a stream on
+            depends on it unless cascade.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Pipeline.ActiveCalibration">
+            <summary>The calibration in force now (with its correction): a snapshot.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.Controls(Depz.Camera.Sdk.ControlScope,System.String)">
+            <summary>The controls of a scope (a stage's: its name; a filter's: its slug).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.SetRoi(Depz.Camera.Sdk.InferenceRoi)">
+            <summary>Sets the depth stage's region while it runs; null: the whole frame.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.DisparityToDepth(Depz.Camera.Sdk.ImageView,System.Span{System.Single})">
+            <summary>Depth (metres, 0 where none) from a disparity image of this pipeline's canvas.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Pipeline.Dispose">
+            <summary>Stops it and releases the native pipeline.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Progress">
+            <summary>Runs a blocking call with a progress callback (a GCHandle of the delegate for
+            the call's duration; the native function pointer is a static one).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.RecordingOptions">
+            <summary>Options of a recording (Python: RecordingOptions).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecordingOptions.CameraControls">
+            <summary>{name: value} the file starts with; null: as the camera reports them.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.RecordingResult">
+            <summary>A finished recording (Python: RecordingResult).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.RecordingResult.#ctor(System.String,System.Int64,System.Int64,System.Double,System.Int64,System.Int32,System.Int32,System.String,System.String)">
+            <summary>A finished recording (Python: RecordingResult).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.RecordingStatus">
+            <summary>A recording under way (Python: RecordingStatus).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.RecordingStatus.#ctor(System.Boolean,System.String,System.Int64,System.Int64,System.Int64,System.Double,System.Boolean,System.Int32,System.Int32,System.String,System.String)">
+            <summary>A recording under way (Python: RecordingStatus).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Recording">
+            <summary>Records the pipeline's source to an MKV file (Python: pipeline.recording).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Recording.Start(System.String,Depz.Camera.Sdk.RecordingOptions)">
+            <summary>Starts recording on a running pipeline.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Recording.Stop">
+            <summary>Finishes the file.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Recording.Pause">
+            <summary>Stops writing frames, keeping the file open.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Recording.Resume">
+            <summary>Writes frames again.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Recording.Status">
+            <summary>The recording under way; null when idle.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Recording.CaptureStill(System.String,System.Nullable{System.TimeSpan})">
+            <summary>A recording of one frame: the next the source delivers.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Replay">
+            <summary>A replay's position (Python: pipeline.replay).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Replay.AtEof">
+            <summary>True once a recording that does not loop has given its last frame.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.RecalibrationMode">
+            <summary>What recalibration does while the pipeline runs.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationMode.Off">
+            <summary>Does not measure or correct.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationMode.Manual">
+            <summary>Measures; corrects only on Recalibration.Trigger().</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationMode.Continuous">
+            <summary>Measures and corrects by itself.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.RecalibrationProfile">
+            <summary>How much work recalibration does.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationProfile.Normal">
+            <summary>The richer matcher, a measurement every 2 s in steady state.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationProfile.Light">
+            <summary>A fifth of the matching cost, a measurement every 10 s.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.RecalibrationState">
+            <summary>Recalibration's state (contracts/recalibration/status.json).</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationState.Unavailable">
+            <summary>Not available.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationState.Off">
+            <summary>Off.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationState.Starting">
+            <summary>No measurement yet.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationState.NoTexture">
+            <summary>Too few matched points.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationState.Aligned">
+            <summary>Aligned.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationState.Adjusting">
+            <summary>A correction is pending and will be applied.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationState.Drift">
+            <summary>A correction is pending and waits for a trigger.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationState.Misaligned">
+            <summary>Poor, nothing pending: see Reason.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.RecalibrationGrade">
+            <summary>The alignment's grade.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationGrade.Unknown">
+            <summary>Not measured.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationGrade.Good">
+            <summary>Good.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationGrade.Fair">
+            <summary>Fair.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationGrade.Poor">
+            <summary>Poor.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.RecalibrationConfig">
+            <summary>Settings of recalibration (Python: RecalibrationConfig).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationConfig.Mode">
+            <summary>The mode.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationConfig.Profile">
+            <summary>The profile.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationConfig.Persist">
+            <summary>The correction is written to the camera.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationConfig.WebCopy">
+            <summary>With Persist: a copy of the correction on the web.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationConfig.HeldTerms">
+            <summary>The terms recalibration may not change (Python: the auto_* fields off).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Correction">
+            <summary>A calibration correction, term by term, radians (Python: Correction).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Correction.#ctor(System.Double,System.Double,System.Double,System.Double)">
+            <summary>A calibration correction, term by term, radians (Python: Correction).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Correction.IsFinite">
+            <summary>All terms finite.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Correction.AsArray">
+            <summary>[pitch, roll, yaw, ty].</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.RecalibrationStatus">
+            <summary>Recalibration's state, a snapshot (Python: RecalibrationStatus).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Available">
+            <summary>false for a mono camera or a lens model without support.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Code">
+            <summary>status.json "unavailable" code; "" when available.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Mode">
+            <summary>The mode in force.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Profile">
+            <summary>The profile in force.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.State">
+            <summary>The state.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Grade">
+            <summary>The grade.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.MisalignmentPx">
+            <summary>NaN until measured.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.UncertaintyPx">
+            <summary>NaN until measured.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Points">
+            <summary>Matched points.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Coverage">
+            <summary>0..1.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.VerticalPx">
+            <summary>The correction in force, model pixels.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.RollDeg">
+            <summary>The correction in force, degrees.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.OffsetPx">
+            <summary>The correction in force, model pixels.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Correction">
+            <summary>The correction in force, term by term.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.ScaleVerified">
+            <summary>The depth scale was checked.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Reason">
+            <summary>status.json "reason" code.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.UnverifiedTerms">
+            <summary>Terms the matches could not vouch for.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Storage">
+            <summary>status.json "storage" value.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Measurements">
+            <summary>Measurements made.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.CorrectionsApplied">
+            <summary>Corrections applied.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Busy">
+            <summary>A triggered recalibration runs.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.MeasureMs">
+            <summary>The last measurement's time, ms.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.IntervalS">
+            <summary>The time between measurements, s.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.RecalibrationEventKind">
+            <summary>What a recalibration event was.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationEventKind.Auto">
+            <summary>Continuous mode.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationEventKind.Manual">
+            <summary>A trigger.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationEventKind.Restore">
+            <summary>The stored correction, applied at start.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationEventKind.Reference">
+            <summary>A known distance.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationEventKind.Reset">
+            <summary>Back to the base calibration.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationEventKind.Rollback">
+            <summary>A correction that did not hold up, taken back.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.RecalibrationEvent">
+            <summary>One change recalibration made (Python: RecalibrationEvent).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.RecalibrationEvent.#ctor(System.Double,Depz.Camera.Sdk.RecalibrationEventKind,System.Double,System.Double,System.Double,System.Double,System.Double,Depz.Camera.Sdk.Correction)">
+            <summary>One change recalibration made (Python: RecalibrationEvent).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Recalibration">
+            <summary>Online recalibration of a pipeline (Python: pipeline.recalibration).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Recalibration.Status">
+            <summary>The state now.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Recalibration.Configure(Depz.Camera.Sdk.RecalibrationConfig)">
+            <summary>Changes the settings while the pipeline runs.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Recalibration.Trigger(System.Nullable{System.TimeSpan})">
+            <summary>Recalibrates now; waits up to wait (null or zero: returns at once). True when a correction was applied.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Recalibration.ResetCorrection(System.Nullable{System.TimeSpan})">
+            <summary>Back to the camera's base calibration; forgets the stored correction.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Recalibration.SetReferenceDistance(System.Double,System.Double,System.Nullable{System.TimeSpan})">
+            <summary>Sets the depth scale from one known distance.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Recalibration.History(System.Double)">
+            <summary>This run's changes at or after sinceS (wall clock, seconds since the epoch).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.CorrectionTerms">
+            <summary>A term of a calibration correction (DEPZ_TERM_* bits).</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.CorrectionTerms.None">
+            <summary>No term.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.CorrectionTerms.Pitch">
+            <summary>The right eye's pitch.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.CorrectionTerms.Roll">
+            <summary>The right eye's roll.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.CorrectionTerms.Yaw">
+            <summary>The right eye's yaw.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.CorrectionTerms.Ty">
+            <summary>The right eye's move up or down.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Settings">
+            <summary>Everything the SDK would otherwise take from its environment
+            (contracts/settings.json). Python: Settings. A source or pipeline made now uses the
+            settings in force now (<see cref="M:Depz.Camera.Sdk.DepzSdk.Configure(Depz.Camera.Sdk.Settings)"/>); one made earlier keeps its own.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Settings.DefaultCalibrationWeb">
+            <summary>The calibration web API's default server.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Settings.CacheDir">
+            <summary>Root folder of the models and the engines' caches; null: the platform's cache folder.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Settings.CalibrationWeb">
+            <summary>Server of the calibration web API; "": never ask the web.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Settings.CorrectionStore">
+            <summary>Read and write the calibration correction in the camera.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Settings.Recalibration">
+            <summary>The recalibration mode of a pipeline given no RecalibrationConfig; null:
+            continuous for a live camera, off for a recording.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Settings.RecalibrationHeldTerms">
+            <summary>The terms auto-recalibration of such a pipeline may not change.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Settings.Log">
+            <summary>The SDK's log records (level, logger, message), at or above
+            <see cref="P:Depz.Camera.Sdk.Settings.LogLevel"/>; null: the SDK is silent. Called from any thread of the SDK,
+            also while a context is released: it must be thread-safe and must not call into the
+            SDK; an exception it throws is dropped. logger is the reference's module path
+            (contracts/sdk/log_events.json), message one English line for logs.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Settings.LogLevel">
+            <summary>The least level handed to <see cref="P:Depz.Camera.Sdk.Settings.Log"/>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Settings.FromEnv">
+            <summary>The defaults overwritten by the DEPZ_* variables that are set (read by the
+            library's depz_config_from_env, the contract's rules).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Settings.RecalibrationConfigFor(System.Boolean)">
+            <summary>The recalibration of a pipeline given no RecalibrationConfig.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.DepzSdk">
+            <summary>The SDK's process-wide entry points (Python: the module depz_camera_sdk).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepzSdk.Version">
+            <summary>The native library's version: its PEP 440 release version ("0.3.0", "0.3.0rc1"; c_api.md).</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.DepzSdk.ApiVersion">
+            <summary>The C ABI version this binding was generated for.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzSdk.HostClockNs">
+            <summary>The host clock frame times are on, ns.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzSdk.Configure(Depz.Camera.Sdk.Settings)">
+            <summary>Puts the settings in force for what is made from now on.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepzSdk.CurrentSettings">
+            <summary>The settings in force.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzSdk.ScanCameras">
+            <summary>Every attached DEPZ camera, usable or not, with why not.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzSdk.FindCamera(System.String)">
+            <summary>The attached camera with this serial (letter case ignored); null: the first
+            usable one. None: DepzException(camera_not_found).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzSdk.Context">
+            <summary>The native context of the settings in force (one per Settings record).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.SourceInfo">
+            <summary>Geometry and identity of a source (Python: SourceInfo).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.SourceInfo.#ctor(System.String,System.String,System.Int32,System.Int32,System.Double,System.Boolean,System.String)">
+            <summary>Geometry and identity of a source (Python: SourceInfo).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.SourceInfo.IsStereo">
+            <summary>Two eyes side by side.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.FrameSource">
+            <summary>A source of frames (Python: FrameSource): a recording (<see cref="T:Depz.Camera.Sdk.MkvSource"/>),
+            a live camera (<see cref="T:Depz.Camera.Sdk.CameraSource"/>), or a program's own
+            (<see cref="T:Depz.Camera.Sdk.CustomFrameSource"/>). Open, Grab, Close; or give it to a Pipeline.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FrameSource.Native">
+            <summary>The native source, made on first use (construction does no I/O).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FrameSource.AtEof">
+            <summary>True once a finite source has given its last frame.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FrameSource.IsLive">
+            <summary>A live camera (not a recording or a program's own source).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.FrameSource.Open">
+            <summary>Opens the source.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FrameSource.Info">
+            <summary>What the source delivers (after Open).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FrameSource.IsMono">
+            <summary>One eye only.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.FrameSource.Grab(System.Nullable{System.TimeSpan})">
+            <summary>The next frame, waiting up to timeout (null: no limit). null: nothing in time,
+            or the end of a finite source (then <see cref="P:Depz.Camera.Sdk.FrameSource.AtEof"/>).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.FrameSource.Close">
+            <summary>Closes it (idempotent); it may be opened again.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.FrameSource.Dispose">
+            <summary>Closes it and releases the native source.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ReplayMode">
+            <summary>How a recording is replayed.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ReplayMode.Realtime">
+            <summary>As the camera delivered: late frames are dropped.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ReplayMode.EveryFrame">
+            <summary>Every frame, none dropped.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.MkvSource">
+            <summary>A recording (contracts/recording/FORMAT.md, schema 6) as a source (Python: MkvSource).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.MkvSource.#ctor(System.String,Depz.Camera.Sdk.ReplayMode,System.Boolean,System.Boolean)">
+            <summary>A recording at path; nothing is read until Open.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.MkvSource.Path">
+            <summary>The file.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.MkvSource.ReplayMode">
+            <summary>Realtime or every frame.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.MkvSource.Loop">
+            <summary>Starts again at the end.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.MkvSource.PacePlayback">
+            <summary>Never faster than recorded.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.MkvSource.IsLive">
+            <inheritdoc/>
+        </member>
+        <member name="P:Depz.Camera.Sdk.MkvSource.EmbeddedCameraInfo">
+            <summary>The recording's camera record (camera.json); null without one.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.MkvSource.RecordingTracks">
+            <summary>Every track as read at Open: {title: [(pts_us, packet), ...]}; empty before Open.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.CameraSource">
+            <summary>A live camera (Python: CameraSource). Opens nothing until Open or a pipeline starts.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CameraSource.#ctor(Depz.Camera.Sdk.CameraInfo,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},System.Collections.Generic.IReadOnlyDictionary{System.String,System.Double})">
+            <summary>A camera's source in a mode (null: its default) at an eye size (null: the camera's rule).
+            initialControls: {name: value} written at every Open right after the control handle opens,
+            in the order given; one that fails is logged and skipped (Python: initial_controls).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraSource.InitialControls">
+            <summary>The controls written at every Open (null: none).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraSource.CameraControls">
+            <summary>The camera's control handle while the source is open (Python: camera_controls);
+            null while it is not open or the system gave none.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CameraSource.ListCameraControls">
+            <summary>Every camera control with its value read from the device now; empty while the
+            source is not open or gave no control handle (Python: list_camera_controls).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraSource.CameraInfo">
+            <summary>The camera.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraSource.ModeSlug">
+            <summary>The capture mode's slug; null: the camera's default.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraSource.EyeSize">
+            <summary>The eye size delivered; null: the camera's rule.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CameraSource.IsLive">
+            <inheritdoc/>
+        </member>
+        <member name="T:Depz.Camera.Sdk.CameraControls">
+            <summary>A live camera's control handle (Python: CameraSource.camera_controls, get / set).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CameraControls.Get(System.String)">
+            <summary>The control's value read from the device; null when it could not be read.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CameraControls.Set(System.String,System.Double)">
+            <summary>Writes the value (as a whole number); false when the camera refused it or the
+            handle is gone. A storage control is read-only: DepzException InvalidArgument.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.SourceImage">
+            <summary>One picture a program's own source gives: BGR8 (both eyes side by side for a
+            stereo source) and its time. The pixels are read in place (pinned) until the next grab.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.SourceImage.#ctor(System.ReadOnlyMemory{System.Byte},System.Int32,System.Int32,System.Int64,System.Int32)">
+            <summary>BGR8 pixels; rows StrideBytes apart (0: Width * 3).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.SourceImage.Bgr">
+            <summary>The pixels.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.SourceImage.Width">
+            <summary>Width, pixels.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.SourceImage.Height">
+            <summary>Height, pixels.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.SourceImage.StrideBytes">
+            <summary>Bytes from one row to the next.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.SourceImage.PtsUs">
+            <summary>Source-local time, µs.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.CustomFrameSource">
+            <summary>A program's own frame source over the C ABI's custom source (Python: a
+            FrameSource subclass). Override OpenSource and GrabImage (CloseSource if needed).
+            The library calls them on the thread that grabs (the pipeline's, under a pipeline),
+            one at a time. An exception becomes the call's failure: a DepzException with its
+            code, any other with a code by its type (timeout, not_found, io_error, ...).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CustomFrameSource.OpenSource">
+            <summary>Opens it and describes it.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CustomFrameSource.GrabImage(System.Nullable{System.TimeSpan})">
+            <summary>The next picture within timeout (-1 ms: no limit); null: nothing in time.
+            The end of a finite source: throw DepzException(ErrorCode.EndOfStream).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CustomFrameSource.CloseSource">
+            <summary>Closes it; it may be opened again.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CustomFrameSource.ListCameraControls">
+            <summary>Its camera controls with their values now (Python:
+            FrameSource.list_camera_controls): the pipeline's controls of scope Camera on it.
+            Empty: none.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CustomFrameSource.HasCameraControlHandle">
+            <summary>A control handle (Python: FrameSource.camera_controls not None): true, and
+            CameraControlGet / CameraControlSet are the camera's. Asked once, when the
+            library's source is made. False: a write is unavailable ("a program's frames"), a
+            read gives the list's value.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CustomFrameSource.CameraControlGet(System.String)">
+            <summary>The handle's read of one control; null: not readable.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CustomFrameSource.CameraControlSet(System.String,System.Double)">
+            <summary>The handle's write of the value as given (not rounded); false: the camera
+            refused it (unavailable). A storage control is refused before this is called.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CustomFrameSource.IsLive">
+            <inheritdoc/>
+        </member>
+        <member name="T:Depz.Camera.Sdk.StageGeometry">
+            <summary>What the pipeline tells its stages before the first frame and after each
+            change (Python: StageGeometry).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.StageGeometry.#ctor(System.Int32,System.Int32,System.Double,System.Double,System.Double,System.Double,System.Double,System.Int32,System.Boolean,System.Boolean)">
+            <summary>What the pipeline tells its stages before the first frame and after each
+            change (Python: StageGeometry).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.StageGeometry.HasIntrinsics">
+            <summary>The canvas intrinsics are known.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.StageFrame">
+            <summary>The frame a stage gets in Process (Python: StageFrame): it reads the frame's
+            images and adds its own. Valid only inside the Process call.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.StageFrame.Image(Depz.Camera.Sdk.ImageKind)">
+            <summary>An image of the frame by kind; null when it does not carry it. The view is
+            valid only inside Process.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.StageFrame.FrameNumber">
+            <summary>The frame's number, times and eye.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.StageFrame.PutImage(Depz.Camera.Sdk.ImageKind,System.ReadOnlySpan{System.Byte},System.Int32,System.Int32,Depz.Camera.Sdk.PixelFormat,System.Int32)">
+            <summary>Puts an image into the frame (copied); one of this kind is replaced.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.StageFrame.PutImage(Depz.Camera.Sdk.ImageKind,System.ReadOnlySpan{System.Single},System.Int32,System.Int32)">
+            <summary>Puts a float image (F32) into the frame (copied).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Stage">
+            <summary>A stage of a pipeline (Python: Stage): a program's own stage over the C ABI's
+            stage callbacks, or the SDK's depth stage (<see cref="T:Depz.Camera.Sdk.DepthStage"/>). The pipeline
+            calls a stage on its own thread, one call at a time; an exception fails the frame
+            with its code (a DepzException's own; any other exception's by its type: timeout, not_found, io_error, ...).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Stage.Name">
+            <summary>Unique within a pipeline: "my_filter".</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Stage.Streams">
+            <summary>The streams this stage adds.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Stage.Prepare(Depz.Camera.Sdk.StageGeometry)">
+            <summary>Before the first frame and after each change of geometry.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Stage.Process(Depz.Camera.Sdk.StageFrame)">
+            <summary>Every frame, in the order of the pipeline's stages: reads the frame and adds to it.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Stage.Controls">
+            <summary>Its controls (scope Stage with its name).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Stage.ControlSet(System.String,System.Double)">
+            <summary>Sets one of its controls (a number).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Stage.ControlSet(System.String,System.String)">
+            <summary>Sets one of its controls (an enum of words).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Stage.Info">
+            <summary>What it is, a JSON object; default {"name": Name}.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Stage.InfoJson">
+            <summary>The stage's info() as the library reports it.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Stage.Dispose">
+            <summary>Releases this object's reference of the native stage (a pipeline keeps its own).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.DepthStage">
+            <summary>The SDK's depth stage, named "depth": runs a model on every frame's canvas
+            pair and adds disparity (or depth), depth and the point cloud (Python: DepthStage).
+            Its region, disparity offset and mono eye are the pipeline config's.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepthStage.#ctor(Depz.Camera.Sdk.Inference)">
+            <summary>A depth stage on a loaded model (it takes a reference of it).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepthStage.Inference">
+            <summary>The model it runs.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepthStage.Name">
+            <inheritdoc/>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepthStage.Streams">
+            <inheritdoc/>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepthStage.Process(Depz.Camera.Sdk.StageFrame)">
+            <summary>Runs natively: never called.</summary>
+        </member>
+        <member name="T:AOT.MonoPInvokeCallbackAttribute">
+            <summary>Marks a static method that native code calls through a function pointer.
+            IL2CPP (Unity) recognises it by its name, <c>AOT.MonoPInvokeCallbackAttribute</c>,
+            and generates the reverse P/Invoke stub for it ahead of time.</summary>
+        </member>
+    </members>
+</doc>

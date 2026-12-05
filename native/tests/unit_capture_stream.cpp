@@ -1,0 +1,796 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The capture's pump over the system-independent stream interface
+// (src/platform/capture_stream, src/sources/camera_capture) with a stand-in
+// stream: every system's rules that the reference's CameraSource applies above
+// its backend - the detected format followed, packets without a time skipped
+// and counted, the payload trimmed, pts_us from the first frame, the UTC of
+// pts_us = 0 from the frame time only on the host clock (linux_monotonic),
+// else from the arrival, and a stream that stops ends in capture_stopped.
+// No device is opened; runs on every system.
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <doctest/doctest.h>
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "common/abi.hpp"
+#include "platform/camera_controls.hpp"
+#include "platform/capture_stream.hpp"
+#include "sources/camera_capture.hpp"
+#include "sources/frame_records.hpp"
+#include "timing/exposure_model.hpp"
+
+using depz::detail::DepzError;
+using depz::platform::StreamFrame;
+
+namespace {
+
+struct Script {
+  std::mutex mu;
+  std::deque<StreamFrame> frames;
+  bool stop_after = false;  // capture_stopped once the frames are out
+  bool closed = false;
+  depz::platform::StreamRequest asked;
+  int32_t height = 2;  // the stream's (a timing model's mode: 720)
+};
+
+class FakeStream final : public depz::platform::CaptureStream {
+ public:
+  FakeStream(Script &s, std::string fourcc, const char *domain, bool trims)
+      : s_(s), fourcc_(std::move(fourcc)), domain_(domain), trims_(trims) {}
+  std::optional<StreamFrame> next(int32_t) override {
+    std::lock_guard<std::mutex> lock(s_.mu);
+    if (s_.frames.empty()) {
+      if (s_.stop_after) throw DepzError(DEPZ_E_CAPTURE_STOPPED, "the camera's stream stopped (fake)");
+      return std::nullopt;
+    }
+    StreamFrame f = std::move(s_.frames.front());
+    s_.frames.pop_front();
+    return f;
+  }
+  void close() override {
+    std::lock_guard<std::mutex> lock(s_.mu);
+    s_.closed = true;
+  }
+  int32_t width() const noexcept override { return 4; }
+  int32_t height() const noexcept override { return s_.height; }
+  std::string fourcc() const override { return fourcc_; }
+  const char *clock_domain() const noexcept override { return domain_; }
+  std::string trim_payload(std::string p) const override {
+    return trims_ ? depz::platform::trim_to_yuyv_size(std::move(p), 4, 2) : p;
+  }
+
+ private:
+  Script &s_;
+  std::string fourcc_;
+  const char *domain_;
+  bool trims_;
+};
+
+StreamFrame frame(std::string payload, std::optional<int64_t> ts_ns) {
+  StreamFrame f;
+  f.payload = std::move(payload);
+  f.ts_ns = ts_ns;
+  return f;
+}
+
+depz::sources::CaptureOptions stand_in_options(Script &s, const std::string &sends, const char *domain, bool trims) {
+  depz::sources::CaptureOptions o;
+  o.node = "0:none";
+  o.serial = "RRX6L1PSJ4";
+  o.fourcc = "MJPG";
+  o.width = 4;
+  o.height = 2;
+  o.fps = 30;
+  o.open_stream = [&s, sends, domain, trims](const depz::platform::StreamRequest &r) {
+    s.asked = r;
+    return std::make_unique<FakeStream>(s, sends, domain, trims);
+  };
+  return o;
+}
+
+// The same, then changed by `more` (the stream stays the stand-in's).
+depz::sources::CaptureOptions stand_in_options(Script &s, const std::string &sends, const char *domain, bool trims,
+                                               const std::function<void(depz::sources::CaptureOptions &)> &more) {
+  depz::sources::CaptureOptions o = stand_in_options(s, sends, domain, trims);
+  more(o);
+  return o;
+}
+
+depz::sources::CaptureOptions with_log(depz::sources::CaptureOptions o,
+                                       std::function<void(depz_log_level, const std::string &)> log) {
+  o.log = std::move(log);
+  return o;
+}
+
+}  // namespace
+
+TEST_CASE("AVFoundation's trim: cut to width * height * 2 when longer, whatever the format") {
+  CHECK(depz::platform::trim_to_yuyv_size(std::string(20, 'x'), 4, 2).size() == 16);
+  CHECK(depz::platform::trim_to_yuyv_size(std::string(16, 'x'), 4, 2).size() == 16);
+  CHECK(depz::platform::trim_to_yuyv_size(std::string(5, 'x'), 4, 2).size() == 5);
+}
+
+TEST_CASE("macOS: the detected format is followed, frames without a time skipped and counted, payload trimmed") {
+  Script s;
+  s.frames.push_back(frame(std::string(20, 'a'), std::nullopt));  // no time: skipped, counted
+  s.frames.push_back(frame(std::string(20, 'b'), INT64_C(5000000000)));
+  s.frames.push_back(frame(std::string(), INT64_C(5010000000)));  // empty: skipped, not counted
+  s.frames.push_back(frame(std::string(16, 'c'), INT64_C(5033333000)));
+  depz::sources::CameraCapture cap(stand_in_options(s, "YUYV", "macos_avfoundation", true));
+  std::mutex gmu;
+  std::vector<depz::recording::RecFrame> got;  // the fan-out sees every frame (grab drops to the latest)
+  cap.set_fanout([&](const depz::recording::RecFrame &f) {
+    std::lock_guard<std::mutex> lock(gmu);
+    got.push_back(f);
+  });
+  const int64_t before = depz::sources::host_clock_ns() + depz::sources::utc_offset_ns();
+  cap.open();
+  CHECK(s.asked.os_id == "0:none");
+  CHECK(s.asked.fourcc == "MJPG");
+  CHECK(s.asked.serial == "RRX6L1PSJ4");
+  CHECK(cap.fourcc() == "YUYV");  // the camera sent YUYV for an MJPG mode
+  CHECK(cap.clock_domain() == "macos_avfoundation");
+  CHECK_FALSE(cap.has_camera_clock());
+  for (int i = 0; i < 100; i++) {
+    (void)cap.grab(20);
+    std::lock_guard<std::mutex> lock(gmu);
+    if (got.size() >= 2) break;
+  }
+  const int64_t after = depz::sources::host_clock_ns() + depz::sources::utc_offset_ns();
+  cap.close();
+  CHECK(s.closed);
+  REQUIRE(got.size() == 2);
+  CHECK(got[0].payload == std::string(16, 'b'));  // trimmed from 20
+  CHECK(got[0].pts_us == 0);
+  CHECK(got[1].payload == std::string(16, 'c'));
+  CHECK(got[1].pts_us == 33333);
+  CHECK(got[1].sequence == got[0].sequence + 1);
+  CHECK(cap.counts()[2] == 1);
+  // The UTC of pts_us = 0: the arrival, not the capture library's time (5 s here).
+  REQUIRE(cap.t0_utc_ns().has_value());
+  CHECK(*cap.t0_utc_ns() >= before - INT64_C(50000000));
+  CHECK(*cap.t0_utc_ns() <= after + INT64_C(50000000));
+  REQUIRE(cap.t0_monotonic_ns().has_value());
+  CHECK(*cap.t0_monotonic_ns() == INT64_C(5000000000));
+}
+
+TEST_CASE("the host clock's stream: the UTC of pts_us = 0 from the frame time") {
+  Script s;
+  s.frames.push_back(frame(std::string(16, 'a'), INT64_C(7000000000)));
+  depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false));
+  cap.open();
+  auto f = cap.grab(1000);
+  REQUIRE(f.has_value());
+  CHECK(f->pts_us == 0);
+  CHECK(cap.fourcc() == "MJPG");
+  REQUIRE(cap.t0_utc_ns().has_value());
+  const int64_t off = depz::sources::utc_offset_ns();
+  CHECK(std::llabs(*cap.t0_utc_ns() - (INT64_C(7000000000) + off)) < INT64_C(50000000));
+  cap.close();
+}
+
+TEST_CASE("a stream that stops: grab raises capture_stopped") {
+  Script s;
+  s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000)));
+  s.stop_after = true;
+  depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "macos_avfoundation", true));
+  cap.open();
+  bool stopped = false;
+  for (int i = 0; i < 50 && !stopped; i++) {
+    try {
+      (void)cap.grab(20);
+    } catch (const DepzError &e) {
+      CHECK(e.code() == DEPZ_E_CAPTURE_STOPPED);
+      stopped = true;
+    }
+  }
+  CHECK(stopped);
+  cap.close();
+}
+
+TEST_CASE("a stream that stops mid-grab: grab_status gives capture_stopped, never an exception") {
+  // (the C API's camera source reads frames through it on the pipeline's worker thread: a
+  // DepzError out of that thread ended the process)
+  Script s;
+  s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000)));
+  s.stop_after = true;
+  depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "macos_avfoundation", true));
+  cap.open();
+  bool stopped = false, framed = false;
+  for (int i = 0; i < 50 && !stopped; i++) {
+    depz::sources::GrabResult r;
+    CHECK_NOTHROW(r = depz::sources::grab_status(cap, 20));
+    if (r.status == DEPZ_OK) {
+      CHECK(r.frame.has_value());
+      framed = true;
+    } else if (r.status == DEPZ_E_CAPTURE_STOPPED) {
+      CHECK(r.message.find("stream stopped") != std::string::npos);
+      CHECK_FALSE(r.frame.has_value());
+      stopped = true;
+    } else {
+      CHECK(r.status == DEPZ_E_TIMEOUT);
+    }
+  }
+  CHECK(framed);
+  CHECK(stopped);
+  cap.close();
+}
+
+// ---- the open tried again while the camera settles (Windows: OpenRetry) ------------------
+
+namespace {
+
+// tries[i]: the i-th open's stream; a try without frames stops before its first frame.
+struct Tries {
+  std::deque<Script> tries;
+  size_t opened = 0;
+  std::vector<int> paused;
+  depz::sources::OpenRetry retry() {
+    depz::sources::OpenRetry r;
+    r.pauses_ms = {250, 500, 1000, 1250, 2000};  // Windows' table (platform_open_retry)
+    r.pause = [this](int ms) { paused.push_back(ms); };
+    r.first_frame_ms = 2000;
+    return r;
+  }
+  depz::sources::CaptureOptions next() {
+    Script &s = tries.at(opened++);
+    return stand_in_options(s, "MJPG", "windows_dshow", false);
+  }
+  Script &add(bool frames) {
+    Script &s = tries.emplace_back();
+    if (frames) s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000)));
+    else s.stop_after = true;
+    return s;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("open under retry: a stream that stops before its first frame is opened again, then runs") {
+  Tries t;
+  t.add(false);
+  t.add(false);
+  t.add(true);
+  std::vector<std::pair<depz_log_level, std::string>> logged;
+  auto cap = depz::sources::open_capture([&] { return t.next(); }, t.retry(),
+                                         [&](depz_log_level level, const std::string &m) { logged.emplace_back(level, m); });
+  REQUIRE(cap);
+  CHECK(t.opened == 3);
+  CHECK(t.paused == std::vector<int>{250, 500});
+  // each try given up: INFO, as the reference's "not found ...; looking again" (its warning is the
+  // failed try's own: the pump's "stream stopped while it opened")
+  REQUIRE(logged.size() == 2);
+  for (const auto &[level, m] : logged) {
+    CHECK(level == DEPZ_LOG_INFO);
+    CHECK(m.find("tried again in") != std::string::npos);
+  }
+  CHECK(t.tries[0].closed);  // each given-up try's stream closed
+  CHECK(t.tries[1].closed);
+  CHECK_FALSE(t.tries[2].closed);
+  const auto f = cap->grab(1000);  // the first frame, waited for in the open, is kept for grab
+  REQUIRE(f.has_value());
+  cap->close();
+}
+
+TEST_CASE("open under retry: a stream that always stops is camera_not_found after 5.0 s of pauses") {
+  Tries t;
+  for (int i = 0; i < 6; i++) t.add(false);
+  try {
+    (void)depz::sources::open_capture([&] { return t.next(); }, t.retry());
+    FAIL("no failure");
+  } catch (const DepzError &e) {
+    CHECK(e.code() == DEPZ_E_CAMERA_NOT_FOUND);
+    CHECK(std::string(e.what()).find("stopped before its first frame") != std::string::npos);
+    CHECK(e.details().find("\"os_error\"") != std::string::npos);
+  }
+  CHECK(t.opened == 6);
+  CHECK(t.paused == std::vector<int>{250, 500, 1000, 1250, 2000});
+}
+
+TEST_CASE("open under retry: a camera not found for a moment is looked for again; other failures at once") {
+  {
+    Tries t;
+    t.add(true);
+    int asked = 0;
+    auto cap = depz::sources::open_capture(
+        [&] {
+          if (asked++ < 2) throw DepzError(DEPZ_E_CAMERA_NOT_FOUND, "camera RRX6L1PSJ4 is not attached");
+          return t.next();
+        },
+        t.retry());
+    CHECK(asked == 3);
+    CHECK(t.paused == std::vector<int>{250, 500});
+    cap->close();
+  }
+  {
+    Tries t;
+    int asked = 0;
+    CHECK_THROWS_AS(depz::sources::open_capture(
+                        [&]() -> depz::sources::CaptureOptions {
+                          asked++;
+                          throw DepzError(DEPZ_E_CAMERA_BUSY, "busy");
+                        },
+                        t.retry()),
+                    DepzError);
+    CHECK(asked == 1);
+    CHECK(t.paused.empty());
+  }
+}
+
+TEST_CASE("open without retry (Linux, macOS): one try, the first frame not waited for") {
+  Tries t;
+  t.add(false);
+  depz::sources::OpenRetry none;
+  auto cap = depz::sources::open_capture([&] { return t.next(); }, none);
+  CHECK(t.opened == 1);
+  cap->close();
+  const std::vector<int> table{250, 500, 1000, 1250, 2000};
+  (void)table;
+#if defined(_WIN32) || defined(__APPLE__)
+  CHECK(depz::sources::platform_find_retry().pauses_ms == table);
+#else
+  CHECK(depz::sources::platform_find_retry().pauses_ms.empty());
+#endif
+#if !defined(_WIN32)
+  CHECK(depz::sources::platform_open_retry().pauses_ms.empty());
+#else
+  CHECK(depz::sources::platform_open_retry().pauses_ms == std::vector<int>{250, 500, 1000, 1250, 2000});
+#endif
+}
+
+TEST_CASE("settle: tried again while settling, at most after each pause; the settling refusals") {
+  using depz::sources::settling_refusal;
+  CHECK(settling_refusal(DEPZ_E_CAMERA_NOT_FOUND, "{}"));
+  CHECK(settling_refusal(DEPZ_E_IO_ERROR, R"({"reason": "flash_read_failed", "os_error": "x"})"));
+  CHECK_FALSE(settling_refusal(DEPZ_E_IO_ERROR, R"({"reason": "other"})"));
+  CHECK_FALSE(settling_refusal(DEPZ_E_IO_ERROR, "not json"));
+  CHECK_FALSE(settling_refusal(DEPZ_E_NO_CALIBRATION, "{}"));
+  CHECK_FALSE(settling_refusal(DEPZ_E_CAMERA_PERMISSION_DENIED, "{}"));
+  Tries t;
+  int n = 0;
+  CHECK(depz::sources::settle<int>(t.retry(), [&] { return ++n; }, [](int r) { return r < 3; }) == 3);
+  CHECK(t.paused == std::vector<int>{250, 500});
+  Tries u;
+  n = 0;
+  CHECK(depz::sources::settle<int>(u.retry(), [&] { return ++n; }, [](int) { return true; }) == 6);
+  CHECK(u.paused == std::vector<int>{250, 500, 1000, 1250, 2000});
+}
+
+// ---- the controls opened beside the stream (CameraSource.open: open_controls) -----------
+//
+// after_open stands for sources.cpp's controls open: its camera_not_found closes the
+// just-opened stream and is the try's failure (tried again while the camera settles, a
+// camera that left the USB bus at its stream start; else raised at once); any other
+// failure is raised at once, the stream closed. controls_or_none: what the open keeps.
+
+TEST_CASE("controls open under retry: camera_not_found while the camera re-enumerates is tried again with the stream") {
+  Tries t;
+  t.add(true);
+  t.add(true);
+  int asked = 0;
+  auto cap = depz::sources::open_capture([&] { return t.next(); }, t.retry(), {},
+                                         [&](depz::sources::CameraCapture &) {
+                                           if (asked++ == 0)
+                                             throw DepzError(DEPZ_E_CAMERA_NOT_FOUND, "camera RRX6L1PSJ4: no controls");
+                                         });
+  REQUIRE(cap);
+  CHECK(asked == 2);
+  CHECK(t.opened == 2);
+  CHECK(t.paused == std::vector<int>{250});
+  CHECK(t.tries[0].closed);  // the stream whose controls were not found, closed
+  CHECK_FALSE(t.tries[1].closed);
+  cap->close();
+}
+
+TEST_CASE("controls open under retry: camera_not_found to the end fails the open after 5.0 s, every stream closed") {
+  Tries t;
+  for (int i = 0; i < 6; i++) t.add(true);
+  try {
+    (void)depz::sources::open_capture([&] { return t.next(); }, t.retry(), {}, [](depz::sources::CameraCapture &) {
+      throw DepzError(DEPZ_E_CAMERA_NOT_FOUND, "camera RRX6L1PSJ4: no controls");
+    });
+    FAIL("no failure");
+  } catch (const DepzError &e) {
+    CHECK(e.code() == DEPZ_E_CAMERA_NOT_FOUND);
+  }
+  CHECK(t.opened == 6);
+  CHECK(t.paused == std::vector<int>{250, 500, 1000, 1250, 2000});
+  for (auto &s : t.tries) CHECK(s.closed);
+}
+
+TEST_CASE("controls open: another failure is raised at once, the stream closed (with and without retry)") {
+  for (const bool retry : {true, false}) {
+    Tries t;
+    t.add(true);
+    t.add(true);
+    const depz::sources::OpenRetry r = retry ? t.retry() : depz::sources::OpenRetry{};
+    CHECK_THROWS_AS(depz::sources::open_capture([&] { return t.next(); }, r, {},
+                                                [](depz::sources::CameraCapture &) {
+                                                  throw DepzError(DEPZ_E_IO_ERROR, "controls: transfer failed");
+                                                }),
+                    DepzError);
+    CHECK(t.opened == 1);
+    CHECK(t.paused.empty());
+    CHECK(t.tries[0].closed);
+  }
+}
+
+TEST_CASE("controls open without retry (Linux, macOS): camera_not_found fails the open at once, the stream closed") {
+  Tries t;
+  t.add(true);
+  t.add(true);
+  try {
+    (void)depz::sources::open_capture([&] { return t.next(); }, depz::sources::OpenRetry{}, {},
+                                      [](depz::sources::CameraCapture &) {
+                                        throw DepzError(DEPZ_E_CAMERA_NOT_FOUND, "camera RRX6L1PSJ4: other unit");
+                                      });
+    FAIL("no failure");
+  } catch (const DepzError &e) {
+    CHECK(e.code() == DEPZ_E_CAMERA_NOT_FOUND);
+  }
+  CHECK(t.opened == 1);
+  CHECK(t.tries[0].closed);
+}
+
+TEST_CASE("controls_or_none: camera_not_found raised, any other DepzError gives none") {
+  using depz::sources::controls_or_none;
+  auto ok = controls_or_none([]() -> std::shared_ptr<int> { return std::make_shared<int>(7); });
+  REQUIRE(ok);
+  CHECK(*ok == 7);
+  for (const depz_status code : {DEPZ_E_IO_ERROR, DEPZ_E_CAMERA_BUSY, DEPZ_E_CAMERA_PERMISSION_DENIED}) {
+    std::string told;
+    auto none = controls_or_none([code]() -> std::shared_ptr<int> { throw DepzError(code, "no controls"); },
+                                 [&told](const std::string &why) { told = why; });
+    CHECK_FALSE(none);
+    CHECK(told == "no controls");  // warned of (the reference's camera-controls open failed)
+  }
+  try {
+    (void)controls_or_none(
+        []() -> std::shared_ptr<int> { throw DepzError(DEPZ_E_CAMERA_NOT_FOUND, "camera RRX6L1PSJ4 is away"); });
+    FAIL("no failure");
+  } catch (const DepzError &e) {
+    CHECK(e.code() == DEPZ_E_CAMERA_NOT_FOUND);
+  }
+}
+
+namespace {
+
+// Every frame the fan-out sees, until n came.
+struct Fanned {
+  std::mutex mu;
+  std::vector<depz::recording::RecFrame> got;
+  void operator()(const depz::recording::RecFrame &f) {
+    std::lock_guard<std::mutex> lock(mu);
+    got.push_back(f);
+  }
+  size_t wait(size_t n) {
+    for (int i = 0; i < 500; i++) {
+      {
+        std::lock_guard<std::mutex> lock(mu);
+        if (got.size() >= n) return got.size();
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    std::lock_guard<std::mutex> lock(mu);
+    return got.size();
+  }
+};
+
+// A control handle that is a table, counting the reads (the stand-in camera's).
+class TableControls final : public depz::platform::CameraControls {
+ public:
+  std::map<std::string, int64_t> values;
+  std::map<std::string, int> reads;
+  std::mutex mu;
+  std::optional<int64_t> get(const std::string &name) override {
+    std::lock_guard<std::mutex> lock(mu);
+    reads[name]++;
+    auto it = values.find(name);
+    return it == values.end() ? std::nullopt : std::optional<int64_t>(it->second);
+  }
+  bool set(const std::string &, int64_t) override { return false; }
+  void close() override {}
+  int read(const std::string &name) {
+    std::lock_guard<std::mutex> lock(mu);
+    return reads[name];
+  }
+};
+
+}  // namespace
+
+// ---- the level of a stream's stop: during the open a warning (the open tells it), after an error ----
+
+namespace {
+
+struct Logged {
+  std::mutex mu;
+  std::vector<std::pair<depz_log_level, std::string>> lines;
+  std::function<void(depz_log_level, const std::string &)> fn() {
+    return [this](depz_log_level l, const std::string &m) {
+      std::lock_guard<std::mutex> lock(mu);
+      lines.emplace_back(l, m);
+    };
+  }
+  int count(depz_log_level level, const char *text) {
+    std::lock_guard<std::mutex> lock(mu);
+    int n = 0;
+    for (const auto &[l, m] : lines)
+      if (l == level && m.find(text) != std::string::npos) n++;
+    return n;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("a reopen goes on: the frames' sequence, the stats, the fan-out from the stream's first frame") {
+  // CameraSource keeps its fan-out, _sequence and _packets_without_time across a reopen; the
+  // native source gives a new capture the earlier one's counts and its fan-out (open_camera).
+  Script s;
+  s.frames.push_back(frame(std::string(16, 'a'), std::nullopt));  // no time: counted
+  s.frames.push_back(frame(std::string(16, 'b'), INT64_C(1000000000)));
+  s.frames.push_back(frame(std::string(16, 'c'), INT64_C(1033000000)));
+  Fanned first;
+  auto fan_first = [&](depz::sources::CaptureOptions &o) { o.fanout = std::ref(first); };
+  depz::sources::CameraCapture a(stand_in_options(s, "MJPG", "linux_monotonic", false, fan_first));
+  a.open();
+  REQUIRE(first.wait(2) == 2);
+  a.close();
+  const auto before = a.recording_stats();
+  CHECK(before[0] == 2);
+  CHECK(before[2] == 1);
+
+  s.frames.push_back(frame(std::string(16, 'd'), INT64_C(3000000000)));
+  Fanned second;
+  auto carried = [&](depz::sources::CaptureOptions &o) {
+    o.t0_monotonic_ns = a.t0_monotonic_ns();
+    o.frames_read_before = before[0];
+    o.without_time_before = before[2];
+    o.fanout = std::ref(second);
+  };
+  depz::sources::CameraCapture b(stand_in_options(s, "MJPG", "linux_monotonic", false, carried));
+  b.open();
+  REQUIRE(second.wait(1) == 1);  // the first frame of the new stream reached the fan-out
+  b.close();
+  CHECK(second.got[0].sequence == 3);  // the sequence goes on
+  CHECK(second.got[0].pts_us == 2000000);  // from the first stream's origin
+  const auto after = b.recording_stats();
+  CHECK(after[0] == 3);
+  CHECK(after[2] == 1);
+}
+
+TEST_CASE("the timing controls: read when the controls come, read back every exposure_poll_ns of arrival") {
+  Script s;  // its frames come after the open's reads are checked: the pump would poll at the 4th
+  auto controls = std::make_shared<TableControls>();
+  controls->values = {{"auto_exposure", 1}, {"exposure", 100}, {"power_line_frequency", 1}};
+  // the arrival is the frame's own time (a fixed host clock): polls at 0 + 1 s
+  auto now = std::make_shared<std::atomic<int64_t>>(INT64_C(1000000000));
+  Fanned fanned;
+  auto timed = [&](depz::sources::CaptureOptions &o) {
+    o.camera_family = "varius";
+    o.host_clock_ns = [now] { return now->load(); };
+    o.fanout = [&fanned, now](const depz::recording::RecFrame &f) {
+      now->fetch_add(400000000);
+      fanned(f);
+    };
+  };
+  depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false, timed));
+  cap.set_controls(controls);  // given before the open: read at it
+  CHECK(controls->read("exposure") == 0);
+  cap.open();
+  CHECK(controls->read("auto_exposure") == 1);  // at open
+  CHECK(controls->read("exposure") == 1);
+  CHECK(controls->read("power_line_frequency") == 1);
+  {
+    std::lock_guard<std::mutex> lock(s.mu);
+    for (int k = 0; k < 4; k++) s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000000000) + k * 400000000));
+  }
+  REQUIRE(fanned.wait(4) == 4);
+  cap.close();
+  // arrivals 1.0, 1.4, 1.8, 2.2 s; the poll is due at 2.0 s: once, at the fourth frame
+  CHECK(controls->read("exposure") == 2);
+  CHECK(controls->read("gain") == 0);  // only the timing controls
+}
+
+TEST_CASE("the exposure of the frames: from the controls read at open and read back (the reference's frame timer)") {
+  // a Varius 640x360@30 stereo MJPG under auto exposure (aperture priority, as a dim scene leaves
+  // it): the control's value is not its exposure (readback_under_auto false), the period rule
+  // times it; then another program sets a manual exposure, which the first read-back finds and
+  // the frames take latency_frames after it. Without the controls read (rc1) the auto exposure
+  // was unknown: exposure = uncertainty = half the period.
+  Script s;
+  s.height = 360;
+  constexpr int kFrames = 12;
+  constexpr int64_t kPeriod = 33333333;
+  for (int k = 0; k < kFrames; k++) s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000000000) + k * kPeriod));
+  // The exposure control as the system's handle gives it: the UVC value (V4L2, UVC on macOS), or on
+  // Windows DirectShow's log2 seconds, which the frame timer takes back to the UVC value (the
+  // reference's FrameTimer._note_control on win32): 2^-7 s = 78.125 UVC units of 100 us; 2^-4 s at open.
+  const bool dshow = depz::timing::this_platform() == depz::timing::Platform::win32;
+  const int64_t at_open = dshow ? -4 : 9984, set_later = dshow ? -7 : 500;
+  const double set_later_uvc = dshow ? 78.125 : 500.0;
+  auto controls = std::make_shared<TableControls>();
+  controls->values = {{"auto_exposure", 3}, {"exposure", at_open}, {"power_line_frequency", 1}};
+  auto now = std::make_shared<std::atomic<int64_t>>(INT64_C(1000000000));
+  Fanned fanned;
+  std::atomic<int> seen{0};
+  auto timed = [&](depz::sources::CaptureOptions &o) {
+    o.camera_family = "varius";
+    o.height = 360;
+    o.stereo = true;
+    o.exposure_poll_ns = 50000000;  // CameraSource(exposure_poll_s=0.05)
+    o.host_clock_ns = [now] { return now->load(); };
+    o.fanout = [&, now](const depz::recording::RecFrame &f) {
+      now->fetch_add(kPeriod);
+      if (++seen == 3) {  // after frame 2: the camera changes, no write of the SDK
+        std::lock_guard<std::mutex> lock(controls->mu);
+        controls->values["auto_exposure"] = 1;
+        controls->values["exposure"] = set_later;
+      }
+      fanned(f);
+    };
+  };
+  depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false, timed));
+  cap.set_controls(controls);
+  cap.open();
+  REQUIRE(fanned.wait(kFrames) == kFrames);
+  cap.close();
+
+  using namespace depz::timing;
+  const std::optional<TimingModel> model = timing_model("varius", "MJPG", 360, true, kPeriod);
+  REQUIRE(model);
+  const Platform pf = this_platform();
+  const auto rule_unc = period_rule_uncertainty(&*model, pf, true, kPeriod);
+  const auto in_auto = exposure_estimate(&*model, true, std::nullopt, kPeriod, kPeriod, std::nullopt, rule_unc,
+                                         auto_longest_exposure(&*model, 1));
+  const auto unknown = exposure_estimate(&*model, std::nullopt, std::nullopt, kPeriod, kPeriod);
+  const auto manual = exposure_estimate(&*model, false, set_later_uvc, kPeriod, kPeriod, std::nullopt, rule_unc);
+  CHECK(in_auto != unknown);
+  // value x unit_ns: a read-back is not snapped (no filter at its write); shorter than the period
+  CHECK(manual.first == std::llround(set_later_uvc * 2592));
+  CHECK(manual.first + manual.second < kPeriod);
+  // frame k arrives at open + k periods; read back at arrivals >= the last read + 50 ms: frame 2
+  // (before the change, made once frame 2 is out), then frame 4: in force from frame 4 + 1 + latency
+  const int64_t from = 4 + 1 + mode_latency_frames(&*model, pf, true, kPeriod);
+  REQUIRE(from < kFrames);
+  std::lock_guard<std::mutex> lock(fanned.mu);
+  for (size_t i = 0; i < fanned.got.size(); i++) {
+    const depz::recording::RecFrame &f = fanned.got[i];
+    REQUIRE(f.timing);
+    const int64_t n = static_cast<int64_t>(i);  // the stream's frame number (every frame is fanned out)
+    const auto want = n < from ? in_auto : manual;
+    INFO("frame " << n);
+    CHECK(f.timing->exposure_ns == want.first);
+    CHECK(f.timing->exposure_uncertainty_ns == want.second);
+  }
+}
+
+TEST_CASE("frame records: a ring that cannot be read gives up after max_failures polls, the thread ends") {
+  struct Ring final : depz::sources::FrameRecords {
+    depz::cameras::frame_info::FrameRingReader r{
+        [](int32_t) -> int32_t { throw std::runtime_error("[Errno 5] Input/output error"); }, {},
+        [] { return int64_t{0}; }};
+    depz::cameras::frame_info::FrameRingReader &reader() override { return r; }
+  };
+  depz::timing::FrameRecordConfig cfg;
+  cfg.poll_ns = cfg.manual_poll_ns = 1000000;  // 1 ms
+  cfg.interrupt_before_frame_ns = 1000000;
+  cfg.interrupt_after_frame_ns = 1000000;
+  int handed = 0;
+  depz::sources::FrameRecordPoller p(
+      std::make_unique<Ring>(), cfg, [&](int64_t, int64_t, const depz::cameras::frame_info::FrameRecord &) { handed++; },
+      {}, [] { return std::optional<bool>(false); }, [] { return int64_t{0}; }, {}, false, 5);
+  CHECK(p.poll_once() == 0);
+  CHECK(p.failures == 1);
+  p.start();
+  for (int i = 0; i < 1000 && !p.gave_up(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  CHECK(p.gave_up());
+  for (int i = 0; i < 1000 && p.running(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  CHECK_FALSE(p.running());
+  CHECK(handed == 0);
+  CHECK(p.interval_ns() == 1000000);
+}
+
+TEST_CASE("frame_records_active: an Odin's stream with its records on the host clock, until it closes") {
+  struct Ring final : depz::sources::FrameRecords {
+    depz::cameras::frame_info::FrameRingReader r{
+        [](int32_t) -> int32_t { throw std::runtime_error("[Errno 5] Input/output error"); }, {},
+        [] { return int64_t{0}; }};
+    depz::cameras::frame_info::FrameRingReader &reader() override { return r; }
+  };
+  int opened = 0;
+  auto odin = [&](const std::string &family, bool records) {
+    return [&opened, family, records](depz::sources::CaptureOptions &o) {
+      o.camera_family = family;
+      o.height = 720;
+      if (records)
+        o.open_frame_records = [&opened](const std::string &) -> std::unique_ptr<depz::sources::FrameRecords> {
+          opened++;
+          return std::make_unique<Ring>();
+        };
+    };
+  };
+  Script s;
+  s.height = 720;
+  {
+    depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false, odin("odin", true)));
+    CHECK_FALSE(cap.frame_records_active());
+    cap.open();
+    CHECK(opened == 1);
+    CHECK(cap.frame_records_active());  // the poller made (started at the first frame)
+    cap.close();
+    CHECK_FALSE(cap.frame_records_active());
+  }
+  {  // the pairing needs the frames' times on the host clock
+    depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "windows_qpc", false, odin("odin", true)));
+    cap.open();
+    CHECK_FALSE(cap.frame_records_active());
+    cap.close();
+  }
+  {  // a family without records: never opened
+    depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false, odin("varius", true)));
+    cap.open();
+    CHECK(opened == 2);  // (the Odin on windows_qpc above opened them: the clock is known after)
+    CHECK_FALSE(cap.frame_records_active());
+    cap.close();
+  }
+  {  // no records opener (another system)
+    depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false, odin("odin", false)));
+    cap.open();
+    CHECK_FALSE(cap.frame_records_active());
+    cap.close();
+  }
+}
+
+TEST_CASE("a stream that stops while it opens (a sample, then the camera re-enumerates): a warning, tried again") {
+  Tries t;
+  Script &first = t.tries.emplace_back();
+  first.frames.push_back(frame(std::string(16, 'a'), std::nullopt));  // a sample the camera hands over first
+  first.stop_after = true;
+  t.add(true);
+  Logged log;
+  auto cap = depz::sources::open_capture(
+      [&] { return with_log(stand_in_options(t.tries.at(t.opened++), "MJPG", "windows_dshow", false), log.fn()); },
+      t.retry());
+  REQUIRE(cap);
+  CHECK(t.opened == 2);
+  CHECK(log.count(DEPZ_LOG_WARNING, "camera stream stopped while it opened") == 1);
+  CHECK(log.count(DEPZ_LOG_ERROR, "pump thread crashed") == 0);
+  cap->close();
+}
+
+TEST_CASE("a stream that stops after its open returned: an error") {
+  for (const bool retry : {true, false}) {
+    CAPTURE(retry);
+    Tries t;
+    Script &s = t.add(true);
+    Logged log;
+    auto cap = depz::sources::open_capture(
+        [&] { return with_log(stand_in_options(t.tries.at(t.opened++), "MJPG", "windows_dshow", false), log.fn()); },
+        retry ? t.retry() : depz::sources::OpenRetry{});
+    REQUIRE(cap);
+    {
+      std::lock_guard<std::mutex> lock(s.mu);
+      s.stop_after = true;  // the camera goes away once the open has returned
+    }
+    bool stopped = false;
+    for (int i = 0; i < 100 && !stopped; i++) stopped = depz::sources::grab_status(*cap, 20).status == DEPZ_E_CAPTURE_STOPPED;
+    CHECK(stopped);
+    cap->close();
+    CHECK(log.count(DEPZ_LOG_ERROR, "camera pump thread crashed") == 1);
+    CHECK(log.count(DEPZ_LOG_WARNING, "stopped while it opened") == 0);
+  }
+}

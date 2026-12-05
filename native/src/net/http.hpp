@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The native SDK's one HTTP stack: the engine fetcher's and the model downloads
+// (fetch) and the calibration web API's requests (request). A small interface over
+//   - file:// (our own: the tests and local mirrors; no network),
+//   - https:// and http:// through the system's libcurl, loaded at run time
+//     by its soname (libcurl.so.4; /usr/lib/libcurl.4.dylib on macOS). Nothing
+//     is linked: no TLS library is carried, the system's CA store, proxies
+//     (HTTPS_PROXY, https_proxy, NO_PROXY: libcurl's own) and security updates
+//     apply (contracts/sdk/porting.md, "HTTP").
+//   - Windows: WinHTTP, the system's: its certificate store (validation is
+//     never turned off), its automatic proxy (the system's settings, WPAD),
+//     TLS 1.2 or newer, redirects to https:// only (porting.md, "N-win:
+//     HTTPS on Windows").
+// Internal.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace depz::net {
+
+struct FetchRequest {
+  std::string url;
+  uint64_t offset = 0;  // resume: the bytes already there (a Range request)
+  // Each chunk, in order; false stops the transfer (aborted).
+  std::function<bool(const void *data, size_t n)> sink;
+  // Bytes done and total (total 0: unknown); false stops (aborted).
+  std::function<bool(uint64_t done, uint64_t total)> progress;
+};
+
+// Fetches req.url from req.offset to its end into req.sink. Throws
+// depz::engines::EngineError: download_failed (HTTP status, network, a
+// certificate the system does not trust), unavailable (no libcurl: the message
+// names the package and the offline path; never on Windows), aborted,
+// invalid_argument (an unknown scheme), not_found (a file:// that is not there).
+void fetch(const FetchRequest &req);
+
+// One request with an answer of any status (the calibration web API's client:
+// src/calibration/web_client in the closed part; Python: depzcal.io.HttpWebClient over
+// urllib). https:// and http:// only, on the same stack as fetch(): the system's libcurl,
+// WinHTTP on Windows; the environment's proxy as there.
+struct Request {
+  std::string method = "GET";  // GET, PUT, POST, ...
+  std::string url;
+  // Sent as they are, in order ("Accept", "User-Agent", "Content-Type", ...).
+  std::vector<std::pair<std::string, std::string>> headers;
+  bool has_body = false;
+  std::string body;
+  // The whole exchange, seconds (urllib's timeout bounds each socket operation; the
+  // answers are small, so the whole exchange is bounded here).
+  double timeout_s = 10;
+};
+struct Response {
+  int status = 0;
+  std::string body;
+};
+// Not answered: a name that does not resolve, a refused connection, a certificate the
+// system does not trust, the timeout, no libcurl (Linux / macOS). what(): why; timed_out: the
+// request's time (Request::timeout_s, the whole request) ran out, on libcurl and on WinHTTP alike.
+struct RequestFailed : std::runtime_error {
+  explicit RequestFailed(const std::string &why, bool timeout = false)
+      : std::runtime_error(why), timed_out(timeout) {}
+  bool timed_out;
+};
+// The answer, whatever its status (400 and up included: its body is the server's error
+// document). A GET follows redirects (to https:// only, at most kMaxRedirects); any
+// other method gets the redirect's own status back (as urllib answers a 307 / 308).
+// Throws RequestFailed; std::invalid_argument for a URL that is not http(s)://.
+Response request(const Request &req);
+
+// Tests: the libcurl soname to load ("" = the default). A soname that does
+// not exist makes https:// unavailable, as on a host without libcurl.
+void set_libcurl_soname_for_tests(const std::string &soname);
+
+// The libcurl this process would use: its version ("8.5.0"), or "" with why
+// (Windows: none, WinHTTP is used).
+std::string libcurl_version(std::string *why_not = nullptr);
+
+// The minimum libcurl: 7.32.0 (CURLOPT_XFERINFOFUNCTION, 2013). Every board
+// image checked has 7.81 or newer.
+constexpr unsigned kLibcurlMinVersionNum = 0x072000;
+
+// What the WinHTTP client decides from what it is told (plain code: tested on
+// every system; the libcurl client gets the same from libcurl).
+namespace winhttp {
+
+// The name and meaning of a WinHTTP error code (winhttp.h, 12001-12188):
+// "ERROR_WINHTTP_TIMEOUT: the server did not answer in time"; for another code
+// "Windows error <code>".
+std::string error_text(uint32_t code);
+
+// A response's status for a fetch from `offset`: the bytes (200; 206 when
+// resuming), a redirect to follow (301, 302, 303, 307, 308), an HTTP error
+// (400 and up, and anything else), a server that ignored the Range (200 when
+// resuming: its bytes would start again at 0).
+enum class Answer { bytes, redirect, http_error, no_resume };
+Answer answer_of(int status, uint64_t offset);
+
+// The total size: from Content-Range ("bytes 4-9/10" -> 10), else offset +
+// Content-Length; 0 when neither tells.
+uint64_t total_of(const std::string &content_range, const std::string &content_length, uint64_t offset);
+
+// A redirect's target, absolute or relative to `from` (an https:// URL);
+// "" when the target is not https:// (refused, as the libcurl client's
+// CURLOPT_REDIR_PROTOCOLS).
+std::string redirect_target(const std::string &from, const std::string &location);
+
+// The most redirects followed.
+constexpr int kMaxRedirects = 10;
+
+// The proxy the environment names for a URL, as libcurl reads it (on Linux and
+// macOS the same variables apply): https:// -> https_proxy / HTTPS_PROXY, http:// ->
+// http_proxy / HTTP_PROXY; none when the host is in no_proxy / NO_PROXY ("*", or
+// a comma-separated list of names, each matching the host and its subdomains).
+// "host:port" without a scheme ("http://h:3128/" -> "h:3128"); "" for no proxy
+// (then the system's settings apply). The values are passed in: plain code,
+// tested on every system.
+std::string env_proxy(bool https, const std::string &host, const std::string &https_proxy,
+                      const std::string &http_proxy, const std::string &no_proxy);
+
+}  // namespace winhttp
+
+}  // namespace depz::net
