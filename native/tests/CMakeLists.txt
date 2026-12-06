@@ -319,6 +319,26 @@ if(DEPZ_WITH_PRIVATE AND EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv
 endif()
 add_test(NAME unit.pipeline_program_async_stage COMMAND unit_pipeline_program_async_stage)
 set_tests_properties(unit.pipeline_program_async_stage PROPERTIES LABELS unit TIMEOUT 120)
+# A program that ends with a depth stage it never released: its model's runs end before the
+# engine's runtime is torn down (on an RK3588's NPU a run left in librknnrt at exit hung the
+# NPU, then SIGSEGV). Public API only; the stage on the reference's replay clip, a catalog
+# model (downloaded on first use: label network). Skipped (77) where the engine does not run
+# (rknn-npu: a Rockchip board with its NPU and the rknn pack; onnx-cpu: the cpu pack).
+# POSIX (posix_spawn).
+set(_depz_exit_clip "${PROJECT_SOURCE_DIR}/../depz-camera-sdk-pure-python/tests/fixtures/sample_stereo.mkv")
+if(NOT WIN32 AND DEPZ_WITH_PRIVATE AND EXISTS "${_depz_exit_clip}")
+  add_executable(abi_exit_unreleased_stage abi_exit_unreleased_stage.c)
+  target_link_libraries(abi_exit_unreleased_stage PRIVATE depz_depth depz_warnings)
+  foreach(_run "rknn-npu;v2-s-320x192;60" "onnx-cpu;v2-s-640x384;20")
+    list(GET _run 0 _engine)
+    list(GET _run 1 _variant)
+    list(GET _run 2 _frames)
+    add_test(NAME abi.exit-unreleased-stage.${_engine}
+      COMMAND abi_exit_unreleased_stage "${_depz_exit_clip}" ${_engine} lite-any-stereo ${_variant} ${_frames})
+    set_tests_properties(abi.exit-unreleased-stage.${_engine} PROPERTIES LABELS "abi;network" TIMEOUT 300
+      SKIP_RETURN_CODE 77)
+  endforeach()
+endif()
 # An exception of the SDK thrown in one image is caught by its type in another
 # (src/common/visibility.hpp): a library built like the modules (hidden visibility, the
 # version script on GNU ld) and a program, both with hidden visibility (on Windows both in
@@ -407,7 +427,7 @@ endif()
 # tests/run_parity.py (make test-native).
 set(DEPZ_PARITY_FAMILIES errors calibration-storage lens-models camera-protocol camera-models camera-listing camera-family-modes camera-family-controls camera-resolve camera-lock-keys settings cache-dir metrics
   calibration-sdk-json calibration-api rectification camera-timing frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 region error-cases conformance
-  pipeline-description controls classical-depth model-support model-catalog engine-slugs engine-info runtime-version engines-onnx-cpu engines-openvino engines-onnx-cuda engines-rknn-npu
+  pipeline-description controls classical-depth model-support model-catalog engine-slugs engine-info runtime-version engine-placement engines-onnx-cpu engines-openvino engines-onnx-cuda engines-rknn-npu
   engines-mnn engines-tensorrt engines-dynamic-output filters filters-ceiling postprocess stage-failure photo pipeline-config canvas pipeline-corrections neural-depth neural-depth-onnx-cpu inference-controls pipeline-info golden region-runtime data c-api not-ported)
 string(REPLACE ";" "," _depz_parity_list "${DEPZ_PARITY_FAMILIES}")
 add_test(NAME parity.unit COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --expect-families ${_depz_parity_list}

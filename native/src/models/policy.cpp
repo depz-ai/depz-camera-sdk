@@ -40,7 +40,7 @@ std::optional<Size> size_or_variant(const ModelBase &base, const std::string &fa
 
 using Refusal = std::optional<std::pair<std::string, std::string>>;  // (code, reason)
 
-// TENSORRT_PRECISION: family (or "family/variant") -> the verified precision, nullopt
+// TENSORRT_PRECISION: family (or "family/variant") -> the lowest precision verified on some GPU, nullopt
 // when not offered; the entries of engine "tensorrt" exactly, not "*", the last one wins.
 std::map<std::string, std::optional<std::string>> tensorrt_table(const ModelBase &base) {
   std::map<std::string, std::optional<std::string>> t;
@@ -119,17 +119,34 @@ bool has_tensorrt_entry(const std::map<std::string, std::optional<std::string>> 
   return t.count(family) || (variant != nullptr && t.count(family + "/" + *variant));
 }
 
+// model_policy._table_precision: TENSORRT_PRECISION of the variant, else of the family.
+std::optional<std::string> table_precision(const std::map<std::string, std::optional<std::string>> &t,
+                                           const std::string &family, const std::string *variant) {
+  if (variant != nullptr)
+    if (auto it = t.find(family + "/" + *variant); it != t.end()) return it->second;
+  if (auto it = t.find(family); it != t.end()) return it->second;
+  return std::nullopt;
+}
+
+// model_policy._below: `asked` is a lower precision than `verified`.
+bool below(const std::string &asked, const std::optional<std::string> &verified) {
+  if (!verified) return false;
+  const int v = precision_index(*verified), a = precision_index(asked);
+  return v >= 0 && a >= 0 && a < v;
+}
+
+// A precision verified on other GPU archs only is not refused (model_support: not verified).
 Refusal tensorrt_refusal(const ModelBase &base, const std::string &family, const std::string *variant,
                          const std::string &engine) {
-  if (!has_tensorrt_entry(tensorrt_table(base), family, variant)) return std::nullopt;
-  const std::optional<std::string> verified = tensorrt_precision(base, family, variant);
+  const auto table = tensorrt_table(base);
+  if (!has_tensorrt_entry(table, family, variant)) return std::nullopt;
+  const std::optional<std::string> verified = table_precision(table, family, variant);
   if (!verified) {
     auto why = refusal(base, family, engine, variant);
     return std::make_pair(std::string("not_offered"), why ? *why : std::string("Not verified on TensorRT."));
   }
   const std::string asked = lower(tail_of(engine));
-  const int v = precision_index(*verified), a = precision_index(asked);
-  if (v >= 0 && a >= 0 && a < v)
+  if (below(asked, verified))
     return std::make_pair(std::string("precision_not_verified"), "Verified on TensorRT in " + upper(*verified) +
                                                                      " only: " + upper(asked) +
                                                                      " computes this model less accurately.");
@@ -172,6 +189,13 @@ std::optional<Size> parse_size(const std::string &wxh) {
 }
 
 std::string size_text(const Size &s) { return std::to_string(s.w) + "x" + std::to_string(s.h); }
+
+std::optional<std::string> precision_on_gpu(const CompatEntry &e, const std::string &gpu_arch) {
+  if (e.verified_on.empty() ||
+      std::find(e.verified_on.begin(), e.verified_on.end(), gpu_arch) != e.verified_on.end())
+    return e.precision;
+  return e.precision_elsewhere;
+}
 
 bool engine_matches(const std::string &pattern, const std::string &engine_slug) {
   if (pattern == engine_slug) return true;
@@ -234,12 +258,12 @@ std::optional<std::string> refusal(const ModelBase &base, const std::string &fam
 }
 
 std::optional<std::string> tensorrt_precision(const ModelBase &base, const std::string &family,
-                                              const std::string *variant) {
-  const auto t = tensorrt_table(base);
-  if (variant != nullptr)
-    if (auto it = t.find(family + "/" + *variant); it != t.end()) return it->second;
-  if (auto it = t.find(family); it != t.end()) return it->second;
-  return std::nullopt;
+                                              const std::string *variant, const std::string &gpu_arch) {
+  const std::optional<std::string> verified = table_precision(tensorrt_table(base), family, variant);
+  if (!verified) return std::nullopt;
+  const CompatEntry *e = compat_entry(base.compat(), family, "tensorrt", variant);
+  if (e == nullptr || e->precision != verified) return verified;
+  return precision_on_gpu(*e, gpu_arch);
 }
 
 std::string mnn_precision(const ModelBase &base, const std::string &family, const std::string *variant,
@@ -259,7 +283,7 @@ std::string mnn_precision(const ModelBase &base, const std::string &family, cons
 
 Support model_support(const ModelBase &base, const std::string &family, const std::string *variant,
                       const std::string &engine_in, std::optional<Size> input_size,
-                      const std::optional<std::string> &platform) {
+                      const std::optional<std::string> &platform, const std::string &gpu_arch) {
   Support s;
   std::string engine = engine_in;
   if (!engine.empty()) {
@@ -277,7 +301,7 @@ Support model_support(const ModelBase &base, const std::string &family, const st
   }
   const std::string kind = engine_kind(engine);
   if (kind == "tensorrt") {
-    s.precision = tensorrt_precision(base, family, variant);
+    s.precision = tensorrt_precision(base, family, variant, gpu_arch);
   } else {
     const CompatEntry *e = engine.empty() ? nullptr : compat_entry(base.compat(), family, engine, variant);
     if (e != nullptr && e->status == "offered" && has_text(e->precision)) s.precision = e->precision;
@@ -292,6 +316,8 @@ Support model_support(const ModelBase &base, const std::string &family, const st
     const CompatEntry *v = compat_entry(base.compat(), family, engine, variant);
     s.verified = v != nullptr && v->verified;
   }
+  // a precision verified on other GPU archs only (compat.json verified_on)
+  if (kind == "tensorrt" && !refused && below(lower(tail_of(engine)), s.precision)) s.verified = false;
   // model_base.min_input: the floor of the entry that decides the model on the engine
   if (!family.empty() && !engine.empty())
     if (const CompatEntry *e = compat_entry(base.compat(), family, engine, variant); e != nullptr && has_text(e->min_input))
@@ -344,13 +370,13 @@ std::vector<HostEngine> describe_order(const std::vector<std::string> &order,
 const InstallRoute *install_route(const ModelBase &base, const std::vector<InstallRoute> &routes,
                                   const std::vector<std::string> &explicit_only, const std::string &family,
                                   const std::string &variant, std::optional<Size> input_size,
-                                  const std::optional<std::string> &platform) {
+                                  const std::optional<std::string> &platform, const std::string &gpu_arch) {
   const InstallRoute *best = nullptr;
   for (const auto &r : routes) {
     if (best != nullptr && (r.cost > best->cost || (r.cost == best->cost && r.name >= best->name))) continue;
     for (const auto &e : r.engines) {
       if (std::find(explicit_only.begin(), explicit_only.end(), e) != explicit_only.end()) continue;
-      const Support s = model_support(base, family, &variant, e, input_size, platform);
+      const Support s = model_support(base, family, &variant, e, input_size, platform, gpu_arch);
       if (s.ok && s.verified) {
         best = &r;
         break;
@@ -363,7 +389,8 @@ const InstallRoute *install_route(const ModelBase &base, const std::vector<Insta
 Choice default_engine(const ModelBase &base, const std::vector<HostEngine> &engines,
                       const std::vector<std::string> &explicit_only, const std::string &family,
                       const std::string &variant, std::optional<Size> input_size,
-                      const std::optional<std::string> &platform, const std::vector<InstallRoute> &routes) {
+                      const std::optional<std::string> &platform, const std::string &gpu_arch,
+                      const std::vector<InstallRoute> &routes) {
   Choice c;
   std::vector<std::string> candidates;
   for (const auto &e : engines) {
@@ -374,7 +401,8 @@ Choice default_engine(const ModelBase &base, const std::vector<HostEngine> &engi
   if (candidates.empty()) {
     c.code = "unavailable";
     c.message = "no inference engine is installed for the neural model '" + family + "'";
-    if (const InstallRoute *r = install_route(base, routes, explicit_only, family, variant, input_size, platform)) {
+    if (const InstallRoute *r =
+            install_route(base, routes, explicit_only, family, variant, input_size, platform, gpu_arch)) {
       c.install = r->command;
       c.message += "; install one: " + r->command;
     }
@@ -382,7 +410,7 @@ Choice default_engine(const ModelBase &base, const std::vector<HostEngine> &engi
   }
   std::string refused;
   for (const auto &slug : candidates) {
-    const Support s = model_support(base, family, &variant, slug, input_size, platform);
+    const Support s = model_support(base, family, &variant, slug, input_size, platform, gpu_arch);
     if (s.ok && s.verified) {
       c.engine = slug;
       return c;

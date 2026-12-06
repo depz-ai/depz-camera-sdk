@@ -50,6 +50,19 @@ std::optional<std::vector<std::string>> host_gpu_generations() {
   return std::vector<std::string>(out.begin(), out.end());
 }
 
+std::string host_gpu_arch() {
+  const auto init = reinterpret_cast<CUresult (*)(unsigned)>(driver_symbol("cuInit"));
+  const auto get = reinterpret_cast<CUresult (*)(CUdevice *, int)>(driver_symbol("cuDeviceGet"));
+  const auto attr = reinterpret_cast<CUresult (*)(int *, int, CUdevice)>(driver_symbol("cuDeviceGetAttribute"));
+  if (!init || !get || !attr || init(0) != 0) return "";
+  CUdevice d = 0;
+  int major = 0, minor = 0;
+  if (get(&d, 0) != 0 || attr(&major, kComputeCapabilityMajor, d) != 0 ||
+      attr(&minor, kComputeCapabilityMinor, d) != 0 || major <= 0)
+    return "";
+  return "sm_" + std::to_string(major) + std::to_string(minor);
+}
+
 std::vector<std::string> gpu_generations_to_keep(const std::vector<std::string> &row_keys,
                                                  const std::optional<std::vector<std::string>> &host) {
   if (!host || host->empty()) return row_keys;

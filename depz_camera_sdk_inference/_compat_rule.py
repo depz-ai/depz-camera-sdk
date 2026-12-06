@@ -6,7 +6,7 @@ this file by its path: it imports nothing else of the SDK).
 No imports, no I/O: the entries are passed in.
 """
 
-__all__ = ["engine_matches", "compat_entry"]
+__all__ = ["engine_matches", "compat_entry", "precision_on_gpu"]
 
 
 def engine_matches(pattern: str, engine_slug: str) -> bool:
@@ -46,3 +46,16 @@ def compat_entry(entries, family, engine_slug, variant=None):
         if r > rank:
             best, rank = e, r
     return best
+
+
+def precision_on_gpu(entry, gpu_arch):
+    """The precision ``entry`` (an ``offered`` one) is verified in on a GPU
+    of ``gpu_arch`` (``"sm_86"``; ``""``: not known): its ``precision``
+    where it has no ``verified_on`` or one of its records names the arch,
+    else its ``precision_elsewhere``. None for no entry."""
+    if entry is None:
+        return None
+    on = entry.get("verified_on")
+    if not on or any(r["arch"] == gpu_arch for r in on):
+        return entry.get("precision")
+    return entry["precision_elsewhere"]

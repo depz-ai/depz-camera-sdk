@@ -17,7 +17,10 @@
 #include <string>
 #include <vector>
 
+#include <depz/depz.h>
+
 #include "common/abi.hpp"
+#include "common/cache_root.hpp"
 #include "common/u8path.hpp"
 #include "engines/archive.hpp"
 #include "engines/fetcher.hpp"
@@ -199,6 +202,38 @@ TEST_CASE("the environment as UTF-8: the shared engines directory in the folder"
   CHECK(dir == u8::str(t.path / "depz" / "engines"));
   fs::create_directories(u8::path(dir));
   CHECK(fs::is_directory(t.path / "depz" / "engines"));
+}
+
+#if defined(_WIN32)
+TEST_CASE("the environment on Windows: set and empty is a value, no variable or an error is none") {
+  REQUIRE(SetEnvironmentVariableW(L"DEPZ_UNIT_U8PATH_EMPTY", L""));
+  const char *v = u8::getenv("DEPZ_UNIT_U8PATH_EMPTY");
+  REQUIRE(v != nullptr);
+  CHECK(std::string(v).empty());
+  REQUIRE(SetEnvironmentVariableW(L"DEPZ_UNIT_U8PATH_EMPTY", nullptr));
+  CHECK(u8::getenv("DEPZ_UNIT_U8PATH_EMPTY") == nullptr);
+  // GetEnvironmentVariableW's 0: empty only without an error
+  CHECK(u8::env_zero_is_empty(ERROR_SUCCESS));
+  CHECK_FALSE(u8::env_zero_is_empty(ERROR_ENVVAR_NOT_FOUND));
+  CHECK_FALSE(u8::env_zero_is_empty(ERROR_NOT_ENOUGH_MEMORY));
+  CHECK_FALSE(u8::env_zero_is_empty(ERROR_INVALID_PARAMETER));
+}
+#endif
+
+TEST_CASE("the current folder outside the code page: a context is made, the cache root resolved") {
+  // A terminal opens in the user's profile folder (C:/Users/<name>); a name outside the
+  // ANSI code page made depz_context_create fail (path::string() of the current folder).
+  TempDir t;
+  std::error_code ec;
+  const fs::path before = fs::current_path(ec);
+  fs::current_path(t.path);
+  const std::string root = depz::cache::cache_root_now(nullptr);
+  depz_context *ctx = nullptr;
+  const depz_status st = depz_context_create(nullptr, &ctx);
+  fs::current_path(before, ec);
+  CHECK(st == DEPZ_OK);
+  if (ctx != nullptr) depz_context_release(ctx);
+  CHECK(u8::is_utf8(root));
 }
 
 TEST_CASE("bytes that are not UTF-8 name no file") {

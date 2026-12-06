@@ -19,28 +19,30 @@ json opt(const OptText &t) { return t ? json(*t) : json(nullptr); }
 }  // namespace
 
 std::optional<Refusal> resolve_device(const DeviceFacts &d, const ReadCalibration &read_calibration, Resolved &out) {
-  const NameVerdict v = is_legacy_camera(d.vid, d.pid, d.label, d.usb_serial);
-  if (v.legacy) {
-    const std::string serial = v.serial.value_or("").empty() ? d.serial : *v.serial;
+  const CameraIdentity v = camera_identity(d.vid, d.pid, std::nullopt, d.label, d.usb_serial);
+  if (v.kind == "legacy") {
+    const std::string serial = v.serial.value_or("");
     return Refusal{DEPZ_E_LEGACY_CAMERA, "camera " + serial + " has old firmware", json{{"serial", serial}}.dump(),
                    serial};
   }
-  if (v.reason == "not-of-the-scheme") {
-    const std::string serial = !d.serial.empty() ? d.serial : v.serial.value_or("");
+  if (v.kind == "unrecognised") {
+    const std::string serial = v.serial.value_or("");
     return Refusal{DEPZ_E_UNRECOGNISED_CAMERA,
                    "device " + depz::py::str_repr(v.name) + " is not of a DEPZ camera's name or USB serial form",
                    json{{"serial", serial}, {"name", v.name}, {"usb_serial", opt(d.usb_serial)}}.dump(), serial};
   }
-  if (const auto wrong = invalid_camera(d.vid, d.pid, d.label, d.usb_serial)) {
-    const std::string text = wrong->reason == "wrong-product-id"
-                                 ? "camera " + wrong->serial + ": USB product id " + wrong->pid.value_or("None") +
-                                       ", its serial's variant has " + wrong->expected_pid.value_or("None")
-                                 : "camera serial " + depz::py::str_repr(wrong->serial) + " is not a valid DEPZ serial";
+  if (v.reason == "invalid-serial" || v.reason == "wrong-product-id") {
+    const std::string serial = v.serial.value_or("");
+    const bool wrong_pid = v.reason == "wrong-product-id";
+    const OptText pid = wrong_pid ? v.pid : std::nullopt;
+    const std::string text = wrong_pid ? "camera " + serial + ": USB product id " + pid.value_or("None") +
+                                             ", its serial's variant has " + v.expected_pid.value_or("None")
+                                       : "camera serial " + depz::py::str_repr(serial) + " is not a valid DEPZ serial";
     return Refusal{DEPZ_E_INVALID_SERIAL, text,
-                   json{{"serial", wrong->serial}, {"reason", wrong->reason}, {"pid", opt(wrong->pid)},
-                        {"expected_pid", opt(wrong->expected_pid)}}
+                   json{{"serial", serial}, {"reason", v.reason}, {"pid", opt(pid)},
+                        {"expected_pid", opt(v.expected_pid)}}
                        .dump(),
-                   wrong->serial};
+                   serial};
   }
   const std::optional<int> fmt = record_format(d.label, d.usb_serial);
   if (fmt && !is_usable_scheme(*fmt))

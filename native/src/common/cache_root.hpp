@@ -253,7 +253,8 @@ inline std::string cache_root_now(const char *cache_dir) {
     return v ? std::optional<std::string>(v) : std::nullopt;
   };
   std::error_code ec;
-  in.cwd = std::filesystem::current_path(ec).string();
+  // never path::string(): MSVC throws for a folder outside the ANSI code page
+  in.cwd = u8::str(std::filesystem::current_path(ec));
   if (cache_dir != nullptr) in.cache_dir = cache_dir;
 #if !defined(_WIN32)
   if (const passwd *pw = getpwuid(getuid()); pw != nullptr && pw->pw_dir != nullptr) in.posix_home_fallback = pw->pw_dir;

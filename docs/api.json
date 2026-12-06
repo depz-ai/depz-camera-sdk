@@ -5511,7 +5511,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.3.3",
+          "value": "0.3.4",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -7043,13 +7043,13 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 214
+            "line": 235
           },
           "exported_as": [
             "depz_camera_sdk_inference.model_support",
             "depz_camera_sdk_inference.engines.model_support"
           ],
-          "doc": "Whether ``engine`` may run ``family`` / ``variant`` (at\n``input_size`` ``(H, W)``, else the variant's own size), from\n``contracts/models/compat.json`` and the size data. Not ok: a\n``never`` entry (C-Fast-FoundationStereo on the Rockchip NPU and the\nIntel NPU, Depth Anything on TensorRT, Metric3D on the Intel NPU), a\nTensorRT precision below the verified one (Metric3D on\n``tensorrt-fp16``), a size below the engine's ``min_input`` (the Intel\nNPU on small Lite Any Stereo inputs) or at one of its ``refused_from``\nsizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960\npx), or — on the Rockchip NPU — a size DEPZ did not build for this\nboard, or whose file was measured on such a board outside the\ntolerance (``contracts/models/artifacts.json``). OpenVINO device suffixes\n(``NPU.0``) are ignored; the slug is taken in any case (``openvino-npu``\nis ``openvino-NPU``), and one that is not an engine of the SDK is not\nok (``unknown_engine``). Says nothing about whether this host has the\nengine (:func:`~depz_camera_sdk_inference.describe_engines`). Pure — no download.\n\n``build_inference(..., engine=engine)`` raises\n``DepzError`` (``model_not_offered``) with :attr:`ModelSupport.reason` exactly\nwhen this is not ok. A ``family`` that is not a ``str`` is ``DepzError``\n``invalid_argument`` (details: ``family``, its repr)."
+          "doc": "Whether ``engine`` may run ``family`` / ``variant`` (at\n``input_size`` ``(H, W)``, else the variant's own size), from\n``contracts/models/compat.json`` and the size data. Not ok: a\n``never`` entry (C-Fast-FoundationStereo on the Rockchip NPU and the\nIntel NPU, Depth Anything on TensorRT, Metric3D on the Intel NPU), a\nTensorRT precision below the lowest verified one (Metric3D on\n``tensorrt-fp16``), a size below the engine's ``min_input`` (the Intel\nNPU on small Lite Any Stereo inputs) or at one of its ``refused_from``\nsizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960\npx), or — on the Rockchip NPU — a size DEPZ did not build for this\nboard, or whose file was measured on such a board outside the\ntolerance (``contracts/models/artifacts.json``). OpenVINO device suffixes\n(``NPU.0``) are ignored; the slug is taken in any case (``openvino-npu``\nis ``openvino-NPU``), and one that is not an engine of the SDK is not\nok (``unknown_engine``). Says nothing about whether this host has the\nengine (:func:`~depz_camera_sdk_inference.describe_engines`). Pure — no download.\nOn TensorRT, :attr:`ModelSupport.precision` is the one verified on this\nhost's GPU arch, and a lower precision verified on other archs only\n(``tensorrt-fp16`` of C-Fast-FoundationStereo or LightStereo off an\nsm_120 GPU) is ok but not verified.\n\n``build_inference(..., engine=engine)`` raises\n``DepzError`` (``model_not_offered``) with :attr:`ModelSupport.reason` exactly\nwhen this is not ok. A ``family`` that is not a ``str`` is ``DepzError``\n``invalid_argument`` (details: ``family``, its repr)."
         },
         {
           "name": "ModelSupport",
@@ -7422,7 +7422,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 373
+            "line": 401
           },
           "exported_as": [
             "depz_camera_sdk_inference.default_model"
@@ -7448,7 +7448,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/caches.py",
-            "line": 95
+            "line": 96
           },
           "exported_as": [
             "depz_camera_sdk_inference.engine_cache_status",
@@ -7554,7 +7554,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/caches.py",
-            "line": 145
+            "line": 146
           },
           "exported_as": [
             "depz_camera_sdk_inference.clear_engine_caches",
@@ -7913,12 +7913,12 @@
           "module": "depz_camera_sdk_inference.engines",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 396
+            "line": 424
           },
           "exported_as": [
             "depz_camera_sdk_inference.engines.tensorrt_precision"
           ],
-          "doc": "The precision ``inference_slug`` is verified for on TensorRT\n(``\"fp16\"`` / ``\"fp32\"``), or None: not verified, stay on CUDA.\nFamilies missing from the table (a user's own model) are None."
+          "doc": "The precision ``inference_slug`` is verified for on TensorRT on\nthis host's GPU (``\"fp16\"`` / ``\"fp32\"``), or None: not verified, stay\non CUDA. A precision ``compat.json`` verified on other GPU archs only\n(``verified_on``: C-Fast-FoundationStereo and LightStereo in FP16 on\nan RTX 5070 Ti, sm_120) gives way to the entry's\n``precision_elsewhere`` (FP32) on any other GPU or none. Families\nmissing from the table (a user's own model) are None."
         }
       ]
     },
@@ -7929,7 +7929,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.3.3",
+          "value": "0.3.4",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -12296,7 +12296,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 649
+            "line": 629
           },
           "exported_as": [
             "depz_camera_sdk.scan_cameras",
@@ -12325,7 +12325,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 667
+            "line": 647
           },
           "exported_as": [
             "depz_camera_sdk.find_camera",
@@ -12376,7 +12376,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 589
+            "line": 575
           },
           "exported_as": [
             "depz_camera_sdk.CameraStatus",
@@ -12929,7 +12929,7 @@
           "module": "depz_camera_sdk.cameras",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 571
+            "line": 557
           },
           "exported_as": [
             "depz_camera_sdk.cameras.CameraState"
@@ -13949,7 +13949,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.3.3",
+          "value": "0.3.4",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]
@@ -14561,7 +14561,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/errors.py",
-            "line": 117
+            "line": 120
           },
           "exported_as": [
             "depz_camera_sdk.DepzError"
@@ -14751,6 +14751,14 @@
             {
               "name": "CALIBRATION_FAILED",
               "value": "calibration_failed"
+            },
+            {
+              "name": "ENGINE_WRONG_DEVICE",
+              "value": "engine_wrong_device"
+            },
+            {
+              "name": "ENGINE_DEVICE_LOST",
+              "value": "engine_device_lost"
             }
           ],
           "members": []

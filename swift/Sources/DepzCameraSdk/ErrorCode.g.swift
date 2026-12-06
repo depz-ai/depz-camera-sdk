@@ -84,6 +84,10 @@ public enum ErrorCode: Int32, Sendable, CaseIterable, CustomStringConvertible {
     case invalidData = 39
     /// a calibration or a correction could not be computed from what was given: too few usable board views, the cameras never see the board together, the solver found no start, a correction larger than a camera can drift; nothing was changed
     case calibrationFailed = 40
+    /// an inference engine would run the model, or a part of it, on another device than its own: ONNX Runtime nodes assigned to the CPU under a GPU provider, a provider that did not take the model, OpenVINO compiled for another device, a DirectML software adapter, MNN another backend, an RKNN layer on the CPU (contracts/models/engines.json placement). Nothing runs. details: engine, device, actual (what the runtime reported), and for ONNX Runtime cpu_nodes and cpu_ops
+    case engineWrongDevice = 41
+    /// the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the runtime's first line)
+    case engineDeviceLost = 42
 
     /// The code's name as in errors.json ("camera_busy").
     public var name: String {
@@ -128,6 +132,8 @@ public enum ErrorCode: Int32, Sendable, CaseIterable, CustomStringConvertible {
         case .engineBuildFailed: return "engine_build_failed"
         case .invalidData: return "invalid_data"
         case .calibrationFailed: return "calibration_failed"
+        case .engineWrongDevice: return "engine_wrong_device"
+        case .engineDeviceLost: return "engine_device_lost"
         }
     }
 
@@ -174,6 +180,8 @@ public enum ErrorCode: Int32, Sendable, CaseIterable, CustomStringConvertible {
         case .engineBuildFailed: return "an inference engine could not build or compile the model for this device (a TensorRT plan that this GPU, precision and TensorRT version cannot build). It is not a fault of the model file or of the arguments. details: model, precision, gpu, sm, cause (the engine's first error line), and suggestion when another engine is expected to work (tensorrt-fp32 after a failed fp16 build)"
         case .invalidData: return "a file or record the call reads does not follow its format (a JSON file of the wrong shape, a lens-model file, settings read from a file); not an argument of the call and not a calibration string (calibration_malformed)"
         case .calibrationFailed: return "a calibration or a correction could not be computed from what was given: too few usable board views, the cameras never see the board together, the solver found no start, a correction larger than a camera can drift; nothing was changed"
+        case .engineWrongDevice: return "an inference engine would run the model, or a part of it, on another device than its own: ONNX Runtime nodes assigned to the CPU under a GPU provider, a provider that did not take the model, OpenVINO compiled for another device, a DirectML software adapter, MNN another backend, an RKNN layer on the CPU (contracts/models/engines.json placement). Nothing runs. details: engine, device, actual (what the runtime reported), and for ONNX Runtime cpu_nodes and cpu_ops"
+        case .engineDeviceLost: return "the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the runtime's first line)"
         }
     }
 

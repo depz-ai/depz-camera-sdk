@@ -11,7 +11,8 @@ Three engine kinds keep what they compile under the SDK's cache folder
                layers, the builder optimization level).
 ``onnx-opt/``  ONNX Runtime's optimized graphs: ``<name>-<ep>-ort<version>-
                <size>-<mtime>.onnx`` (``<name>``: the model's stem and a
-               digest of its content), a model with external weights also
+               digest of its content; ``<ep>`` is ``<ep>@<W>x<H>`` when the
+               free input dimensions are pinned), a model with external weights also
                ``<entry>.onnx.data``.
 ``openvino/``  OpenVINO's compiled-model cache (names are OpenVINO's hashes).
 ``mnn/``       a program's own ONNX files converted to MNN on the device.

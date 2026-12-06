@@ -3,12 +3,14 @@
 
 `Depz.Camera.Sdk` is the C# binding of the DEPZ stereo camera SDK. It runs over the
 native SDK's C ABI (`libdepz`, `libdepz_inference`, `libdepz_depth`). The package
-carries those libraries for each platform, so no other install is needed.
+carries those libraries for each platform. Cameras and the classical matcher (`sgbm`) need
+nothing else; a neural model also needs an engine pack, see [Engine packs](#engine-packs).
 
 | | |
 |---|---|
 | Frameworks | `netstandard2.1` (Unity 2021.2+, Mono) and `net8.0` |
 | Platforms | linux-x64, linux-arm64, win-x64, osx-arm64 (macOS 15 Sequoia or newer, Apple Silicon; macOS: preview, not fully verified in 0.3.0); win-arm64: planned, not in 0.3.0 (`installer/platforms.json` disables Windows ARM64, so the package carries no win-arm64 libraries) |
+| Windows runtime | the native library needs the Microsoft Visual C++ runtime 14.40 or newer. A process that loads an older copy first (for example a JDK that bundles msvcp140 14.36, such as Oracle JDK 22) fails to load `depz.dll` (LoadLibrary error 1114, ERROR_DLL_INIT_FAILED) or ends the process while loading it. With a JDK, use one that bundles 14.40 or newer (Temurin 25 does): a JDK's own runtime is loaded before the system's, so installing the redistributable does not help there; otherwise install the current VC++ Redistributable (x64). |
 | Licence | the package: the DEPZ Camera Software License Agreement (`licenses/EULA`), as the native libraries under `runtimes/` carry closed parts; `licenses/` also holds the native SDK's LICENSE, NOTICE and `third_party/`. The C# sources themselves are Apache-2.0 (the public mirror) |
 
 ## Use
@@ -50,6 +52,40 @@ in the SDK's repository maps each C# name to its Python name, or says why it has
   - While the library holds the object, the binding keeps it alive with a `GCHandle`.
     The library releases it with the release callback.
   - A `SourceImage`'s pixels stay pinned until the next grab.
+
+## Engine packs
+
+A neural model (such as `DepzInference.BuildInference("lite-any-stereo", "v2-s-640x384")`) runs
+on an engine whose runtime is installed once per machine. The package carries no installer for
+these packs yet (planned: a C# call), so today install them with the `depz` command of the
+native SDK archive of the same version, `depz-sdk-native-<version>-<platform>` (`.zip` on
+Windows, `.tar.gz` elsewhere), from the GitHub release of `depz-ai/depz-camera-sdk`.
+
+On Windows (PowerShell, in the unpacked archive):
+
+<!-- doc-check: skip — PowerShell commands of the native archive's depz.exe (download engine packs): not run by the check -->
+```powershell
+.\bin\depz.exe engines install cpu                                # ONNX Runtime on the CPU
+.\bin\depz.exe engines install dml                                # DirectML (any GPU)
+.\bin\depz.exe engines install openvino                           # Intel
+.\bin\depz.exe engines install cuda12-bundled --accept-license nvidia   # NVIDIA (a large download)
+```
+
+On Linux and macOS:
+
+```sh
+bin/depz engines install cpu                                      # ONNX Runtime on the CPU
+bin/depz engines install openvino                                 # Intel
+bin/depz engines install cuda12-bundled --accept-license nvidia   # Linux, NVIDIA (a large download)
+```
+
+The packs go to the shared engines folder, where the library finds them:
+
+- Windows: `%LOCALAPPDATA%\depz\engines`
+- Linux: `$XDG_DATA_HOME/depz/engines` when that is set, else `~/.local/share/depz/engines`
+- macOS: `~/Library/Application Support/depz/engines`
+
+Without its pack, creating a model on that engine fails with a `DepzException`.
 
 ## Logs
 

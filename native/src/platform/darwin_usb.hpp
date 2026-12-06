@@ -27,8 +27,8 @@ namespace depz::platform {
 
 class DarwinUsb {
  public:
-  // The serial a USB product string parses to as a DEPZ camera's (the name
-  // rule's parse_depz_iproduct), none for another device. Given by the caller:
+  // The serial of a USB product string as a DEPZ camera's (the name rule's
+  // camera_identity), none for another device. Given by the caller:
   // the name rule lives in the cameras module.
   using SerialOf = std::function<std::optional<std::string>(const std::string &product)>;
 

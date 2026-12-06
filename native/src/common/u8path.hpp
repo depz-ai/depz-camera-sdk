@@ -102,6 +102,13 @@ inline std::FILE *fopen(const std::string &utf8, const char *mode) {
 // (SetEnvironmentVariableW: Rust's std::env::set_var, .NET, the JVM); the answer is
 // an interned copy, valid for the process's lifetime (one copy per distinct value).
 // POSIX: the environment's own string, as std::getenv.
+#if defined(_WIN32)
+// GetEnvironmentVariableW's 0 (the last error cleared before the call): a variable set and
+// empty only when no error came with it; not set (ERROR_ENVVAR_NOT_FOUND) or any other
+// error: no value (nullptr), never an empty one.
+inline bool env_zero_is_empty(DWORD last_error) { return last_error == ERROR_SUCCESS; }
+#endif
+
 inline const char *getenv(const char *name) {
 #if defined(_WIN32)
   std::wstring wname;
@@ -114,7 +121,7 @@ inline const char *getenv(const char *name) {
     SetLastError(ERROR_SUCCESS);
     const DWORD got = GetEnvironmentVariableW(wname.c_str(), w.data(), static_cast<DWORD>(w.size()));
     if (got == 0) {
-      if (GetLastError() == ERROR_ENVVAR_NOT_FOUND) return nullptr;
+      if (!env_zero_is_empty(GetLastError())) return nullptr;
       w.clear();  // set and empty
       break;
     }

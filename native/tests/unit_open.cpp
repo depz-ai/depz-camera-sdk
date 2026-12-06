@@ -26,6 +26,7 @@
 #include "inference/classical_stereo.hpp"
 #include "parity/finite_compare.hpp"
 #include "parity/parity.hpp"
+#include "platform/linux_enum.hpp"
 #include "timing/exposure_model.hpp"
 
 using json = nlohmann::json;
@@ -291,13 +292,15 @@ TEST_CASE("the board rule (system.board_entry, board_recalibration_profile)") {
   }
 }
 
-TEST_CASE("the DEPZ name rule (read_name, is_legacy_camera, invalid_camera, parse_depz_iproduct)") {
+TEST_CASE("the DEPZ name rule (read_name, camera_identity) and the Linux label") {
   const json &cases = fx()["name_rule"]["cases"];
-  REQUIRE(cases.size() > 40);
+  REQUIRE(cases.size() > 100);
   for (const json &c : cases) {
-    const std::string name = c["name"].get<std::string>();
-    CAPTURE(name);
     const auto vid = opt_text(c["vid"]), pid = opt_text(c["pid"]), usb = opt_text(c["usb_serial"]);
+    const auto interface_string = opt_text(c["interface"]), product_string = opt_text(c["product"]);
+    const std::string name = product_string.value_or("");
+    CAPTURE(name);
+    CAPTURE(interface_string.value_or("(none)"));
     const cameras::NameReading r = cameras::read_name(name, usb);
     const json &rn = c["read_name"];
     CHECK(r.status == rn["status"].get<std::string>());
@@ -311,40 +314,42 @@ TEST_CASE("the DEPZ name rule (read_name, is_legacy_camera, invalid_camera, pars
     CHECK(of(r.format) == rn["format"]);
     CHECK(of(r.crc) == rn["crc"]);
     CHECK(of(r.word) == rn["word"]);
-    const cameras::NameVerdict v = cameras::is_legacy_camera(vid, pid, name, usb);
-    const json &want = c["verdict"];
-    CHECK(v.legacy == want["legacy"].get<bool>());
+    const cameras::CameraIdentity v = cameras::camera_identity(vid, pid, interface_string, product_string, usb);
+    const json &want = c["identity"];
+    CHECK(v.kind == want["kind"].get<std::string>());
     CHECK(v.reason == want["reason"].get<std::string>());
-    CHECK(of(v.serial) == want["serial"]);
-    CHECK(of(v.model) == want["model"]);
     CHECK(v.name == want["name"].get<std::string>());
+    CHECK(of(v.serial) == want["serial"]);
+    CHECK(of(v.display_name) == want["display_name"]);
+    CHECK(of(v.family_word) == want["family_word"]);
+    CHECK(of(v.camera_family) == want["camera_family"]);
+    CHECK(of(v.usb_serial) == want["usb_serial"]);
     CHECK(of(v.vid) == want["vid"]);
     CHECK(of(v.pid) == want["pid"]);
-    const auto wrong = cameras::invalid_camera(vid, pid, name, usb);
-    if (c["invalid"].is_null()) {
-      CHECK(!wrong);
-    } else {
-      REQUIRE(wrong);
-      CHECK(wrong->serial == c["invalid"]["serial"].get<std::string>());
-      CHECK(wrong->reason == c["invalid"]["reason"].get<std::string>());
-      CHECK(of(wrong->pid) == c["invalid"]["pid"]);
-      CHECK(of(wrong->expected_pid) == c["invalid"]["expected_pid"]);
-    }
-    const auto parsed = cameras::parse_depz_iproduct(name, usb, vid, pid);
-    CHECK((parsed ? json::array({parsed->first, parsed->second}) : json(nullptr)) == c["parsed"]);
-    CHECK(of(cameras::record_format(name, usb)) == c["record_format"]);
+    CHECK(of(v.expected_pid) == want["expected_pid"]);
+    platform::UsbVideoDevice d;
+    d.interface = interface_string;
+    d.product = product_string;
+    d.usb_serial = usb;
+    d.vid = vid;
+    d.pid = pid;
+    const std::string label = c["label"].get<std::string>();
+    CHECK(d.label() == (label.empty() ? std::nullopt : std::optional<std::string>(label)));
+    CHECK(of(cameras::record_format(label, usb)) == c["record_format"]);
   }
 }
 
-// The USB serial number arrives as an owned optional string; parse_depz_iproduct once
-// stripped a view of value_or()'s temporary, which dangled (ASan heap-use-after-free).
-// A serial longer than the small-string buffer puts the text on the heap, where ASan sees it.
-TEST_CASE("parse_depz_iproduct keeps the USB serial number's text alive (regression)") {
+// The USB serial number arrives as an owned optional string; the rule once stripped a
+// view of value_or()'s temporary, which dangled (ASan heap-use-after-free). A serial
+// longer than the small-string buffer puts the text on the heap, where ASan sees it.
+TEST_CASE("camera_identity keeps the USB serial number's text alive (regression)") {
   const std::optional<std::string> usb = std::string("  RN8P7C9IN2-01-002-003-abcd-and-more-text  ");
   const std::optional<std::string> vid = std::string("1bcf"), pid = std::nullopt;
-  const auto a = cameras::parse_depz_iproduct("DEPZ Varius RN8P7C9IN2-01-002-003", usb, vid, pid);
-  const auto b = cameras::parse_depz_iproduct("DEPZ Varius RN8P7C9IN2-01-002-003", usb, vid, pid);
-  CHECK(a == b);
+  const std::optional<std::string> name = std::string("DEPZ Varius RN8P7C9IN2-01-002-003");
+  const auto a = cameras::camera_identity(vid, pid, std::nullopt, name, usb);
+  const auto b = cameras::camera_identity(vid, pid, std::nullopt, name, usb);
+  CHECK(a.serial == b.serial);
+  CHECK(a.kind == b.kind);
 }
 
 TEST_CASE("the camera specifications: one default mode per family, offered modes native or scaled") {

@@ -289,7 +289,9 @@ typedef struct {
  * rules of the family; a size then comes only from in_w, in_h). On the Rockchip NPU
  * (rknn-npu) and on mnn the answer depends on this board's processor
  * (/proc/device-tree/compatible): the files DEPZ built for it, the precision measured
- * on it. */
+ * on it. On TensorRT it depends on GPU 0's compute capability (compat.json verified_on):
+ * precision is the one verified on its arch, and a lower one measured on other archs
+ * only is ok but not verified. */
 DEPZ_INFERENCE_API depz_status depz_model_support(depz_context *ctx, const char *slug, const char *variant,
                                                   const char *engine, int32_t in_w, int32_t in_h,
                                                   depz_model_support_t *out);

@@ -736,9 +736,13 @@ def _default_engine_for(inference_slug: str, variant_slug: str,
     return _default_engine(cls, variant.slug, size, skip)
 
 
-# Why a default engine gives way to the next: it cannot run here now.
-_SKIPPABLE = frozenset({ErrorCode.UNAVAILABLE, ErrorCode.MODEL_NOT_OFFERED,
-                        ErrorCode.DOWNLOAD_FAILED, ErrorCode.NOT_FOUND})
+# Why a default engine gives way to the next: it cannot run here now (its runtime does not
+# start, its file cannot be had). Only the default rule skips: an engine asked for by name is
+# the one that runs or the error. An engine that would run the model on another device
+# (engine_wrong_device) never gives way: running the model on the next engine after that refusal
+# would be the fallback the placement rule forbids (coordinator, 2026-12-05, owner's rule).
+_SKIPPABLE = frozenset({ErrorCode.UNAVAILABLE,
+                        ErrorCode.MODEL_NOT_OFFERED, ErrorCode.DOWNLOAD_FAILED, ErrorCode.NOT_FOUND})
 
 
 def first_usable(choose, attempt):

@@ -85,6 +85,8 @@ In the development repository: `make native` and `make test-native`.
 
 ## Run
 
+Windows: the native library needs the Microsoft Visual C++ runtime 14.40 or newer. A process that loads an older copy first (for example a JDK that bundles msvcp140 14.36, such as Oracle JDK 22) fails to load `depz.dll` (LoadLibrary error 1114, ERROR_DLL_INIT_FAILED) or ends the process while loading it. With a JDK, use one that bundles 14.40 or newer (Temurin 25 does): a JDK's own runtime is loaded before the system's, so installing the redistributable does not help there; otherwise install the current VC++ Redistributable (x64).
+
 The examples are built into `build/examples/` and run by ctest:
 
 ```bash

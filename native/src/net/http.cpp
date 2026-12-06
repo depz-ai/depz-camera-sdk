@@ -359,16 +359,36 @@ std::string header(HINTERNET r, DWORD which) {
   return narrow(buf.data(), size / sizeof(wchar_t));
 }
 
-// The process's WinHTTP session: the system's automatic proxy, TLS 1.2 or newer.
-HINTERNET session() {
-  static std::once_flag once;
-  static HINTERNET s = nullptr;
-  std::call_once(once, [] {
-    s = WinHttpOpen(L"depz-engines/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
-                    WINHTTP_NO_PROXY_BYPASS, 0);
-    if (s == nullptr)  // before Windows 8.1: the system's default proxy settings
-      s = WinHttpOpen(L"depz-engines/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+// The proxy the environment names for this host (libcurl's variables), else "".
+std::string env_proxy_for(bool secure, const std::wstring &host) {
+  auto env = [](const char *a, const char *b) {
+    const char *v = u8::getenv(a);
+    if (v == nullptr || *v == 0) v = u8::getenv(b);
+    return std::string(v ? v : "");
+  };
+  return winhttp::env_proxy(secure, narrow(host.c_str(), host.size()), env("https_proxy", "HTTPS_PROXY"),
+                            env("http_proxy", "HTTP_PROXY"), env("no_proxy", "NO_PROXY"));
+}
+
+// The process's WinHTTP sessions, TLS 1.2 or newer. named == false: the system's automatic proxy.
+// named == true: no proxy of the session's own, for requests that name the environment's proxy
+// (WINHTTP_OPTION_PROXY on a request of an automatic-proxy session fails with 12011,
+// ERROR_WINHTTP_OPTION_NOT_SETTABLE: every request would fail whenever HTTPS_PROXY is set).
+HINTERNET session(bool named) {
+  static std::once_flag once[2];
+  static HINTERNET sessions[2] = {nullptr, nullptr};
+  std::call_once(once[named ? 1 : 0], [named] {
+    HINTERNET &s = sessions[named ? 1 : 0];
+    if (named) {
+      s = WinHttpOpen(L"depz-engines/1", WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME,
                       WINHTTP_NO_PROXY_BYPASS, 0);
+    } else {
+      s = WinHttpOpen(L"depz-engines/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+                      WINHTTP_NO_PROXY_BYPASS, 0);
+      if (s == nullptr)  // before Windows 8.1: the system's default proxy settings
+        s = WinHttpOpen(L"depz-engines/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+                        WINHTTP_NO_PROXY_BYPASS, 0);
+    }
     if (s == nullptr) return;
     DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
     if (!WinHttpSetOption(s, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols)) {
@@ -378,12 +398,10 @@ HINTERNET session() {
     // name, connect, send: 30 s (the libcurl client's connect timeout); no byte for 60 s: give up
     WinHttpSetTimeouts(s, 30000, 30000, 30000, 60000);
   });
-  return s;
+  return sessions[named ? 1 : 0];
 }
 
 void fetch_winhttp(const FetchRequest &req) {
-  HINTERNET s = session();
-  if (s == nullptr) failed(req, req.url, GetLastError());
   std::string url = req.url;
   for (int hop = 0;; hop++) {
     const std::wstring wurl = wide(url);
@@ -397,20 +415,15 @@ void fetch_winhttp(const FetchRequest &req) {
     std::wstring path(parts.lpszUrlPath, parts.dwUrlPathLength);
     path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
     if (path.empty()) path = L"/";
+    // a proxy the environment names (libcurl's variables) before the system's settings
+    const std::string proxy = env_proxy_for(secure, host);
+    HINTERNET s = session(!proxy.empty());
+    if (s == nullptr) failed(req, url, GetLastError());
     Internet connection(WinHttpConnect(s, host.c_str(), parts.nPort, 0));
     if (!connection.h) failed(req, url, GetLastError());
     Internet r(WinHttpOpenRequest(connection.h, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
                                   WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0));
     if (!r.h) failed(req, url, GetLastError());
-    // a proxy the environment names (libcurl's variables) before the system's settings
-    auto env = [](const char *a, const char *b) {
-      const char *v = u8::getenv(a);
-      if (v == nullptr || *v == 0) v = u8::getenv(b);
-      return std::string(v ? v : "");
-    };
-    const std::string proxy =
-        winhttp::env_proxy(secure, narrow(host.c_str(), host.size()), env("https_proxy", "HTTPS_PROXY"),
-                           env("http_proxy", "HTTP_PROXY"), env("no_proxy", "NO_PROXY"));
     if (!proxy.empty()) {
       std::wstring wproxy = wide(proxy);
       WINHTTP_PROXY_INFO info{WINHTTP_ACCESS_TYPE_NAMED_PROXY, wproxy.data(), nullptr};
@@ -534,16 +547,8 @@ class Deadline {
   std::thread t_;
 };
 
-// The proxy the environment names for this host, on the request (fetch_winhttp's rule).
-void env_proxy_on(HINTERNET r, bool secure, const std::wstring &host) {
-  auto env = [](const char *a, const char *b) {
-    const char *v = u8::getenv(a);
-    if (v == nullptr || *v == 0) v = u8::getenv(b);
-    return std::string(v ? v : "");
-  };
-  const std::string proxy =
-      winhttp::env_proxy(secure, narrow(host.c_str(), host.size()), env("https_proxy", "HTTPS_PROXY"),
-                         env("http_proxy", "HTTP_PROXY"), env("no_proxy", "NO_PROXY"));
+// The environment's proxy on the request (fetch_winhttp's rule); its session is session(true).
+void env_proxy_on(HINTERNET r, const std::string &proxy) {
   if (proxy.empty()) return;
   std::wstring wproxy = wide(proxy);
   WINHTTP_PROXY_INFO info{WINHTTP_ACCESS_TYPE_NAMED_PROXY, wproxy.data(), nullptr};
@@ -551,8 +556,6 @@ void env_proxy_on(HINTERNET r, bool secure, const std::wstring &host) {
 }
 
 Response request_winhttp(const Request &req) {
-  HINTERNET s = session();
-  if (s == nullptr) not_answered(GetLastError());
   const int ms = std::max(1, static_cast<int>(req.timeout_s * 1000.0));
   const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
   std::string url = req.url;
@@ -568,6 +571,9 @@ Response request_winhttp(const Request &req) {
     std::wstring path(parts.lpszUrlPath, parts.dwUrlPathLength);
     path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
     if (path.empty()) path = L"/";
+    const std::string proxy = env_proxy_for(secure, host);
+    HINTERNET s = session(!proxy.empty());
+    if (s == nullptr) not_answered(GetLastError());
     Internet connection(WinHttpConnect(s, host.c_str(), parts.nPort, 0));
     if (!connection.h) not_answered(GetLastError());
     const std::wstring method = wide(req.method);
@@ -576,7 +582,7 @@ Response request_winhttp(const Request &req) {
     if (!r.h) not_answered(GetLastError());
     const HINTERNET h = r.h;
     WinHttpSetTimeouts(h, ms, ms, ms, ms);  // the steps WinHTTP does time out; the whole: the Deadline
-    env_proxy_on(h, secure, host);
+    env_proxy_on(h, proxy);
     DWORD no_redirects = WINHTTP_DISABLE_REDIRECTS;  // followed here, for a GET, to https:// only
     WinHttpSetOption(h, WINHTTP_OPTION_DISABLE_FEATURE, &no_redirects, sizeof no_redirects);
     for (const auto &[name, value] : req.headers) {

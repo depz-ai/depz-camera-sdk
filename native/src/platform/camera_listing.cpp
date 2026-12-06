@@ -38,12 +38,15 @@ bool is_ascii(std::string_view s) {
 }
 
 // The word of a camera's name that is its USB serial number, in lower case:
-// "<serial>-<F>-<N>-<V>-<crc>" of a name of the scheme, else the last word
-// (old firmware: the bare serial). Python: platform.base._serial_number_word.
+// "<serial>-<F>-<N>-<V>-<crc>" of a name of the scheme, the serial of an old
+// camera (camera_identity), else the last word. Python:
+// platform.base._serial_number_word.
 std::string serial_number_word(const std::string &name) {
   const cam::NameReading today = cam::read_name(name);
   if (today.status == "ok" && today.serial_word && today.crc)
     return cam::lower_text(*today.serial_word + "-" + *today.crc);
+  const cam::CameraIdentity ident = cam::camera_identity(std::nullopt, std::nullopt, std::nullopt, name);
+  if (ident.kind == "legacy" && ident.serial) return cam::lower_text(*ident.serial);
   const std::string_view s = cam::strip_text(name);
   const size_t space = s.rfind(' ');
   return cam::lower_text(space == std::string_view::npos ? s : s.substr(space + 1));
@@ -57,14 +60,18 @@ std::string bare_serial(const std::optional<std::string> &word) {
 
 bool starts_with(const std::string &s, const std::string &prefix) { return s.compare(0, prefix.size(), prefix) == 0; }
 
-std::optional<ListedCamera> identify(const std::string &label, const std::optional<std::string> &usb_serial,
+// The listed camera of a USB device's strings (platform.base.listed_device),
+// none when it is no DEPZ camera (camera_identity kind "unknown").
+std::optional<ListedCamera> identify(const std::optional<std::string> &interface_string,
+                                     const std::optional<std::string> &product_string,
+                                     const std::optional<std::string> &usb_serial,
                                      const std::optional<std::string> &vid, const std::optional<std::string> &pid) {
-  const auto parsed = cam::parse_depz_iproduct(label, usb_serial, vid, pid);
-  if (!parsed) return std::nullopt;
+  const cam::CameraIdentity ident = cam::camera_identity(vid, pid, interface_string, product_string, usb_serial);
+  if (ident.kind == "unknown") return std::nullopt;
   ListedCamera c;
-  c.name = parsed->first;
-  c.serial = parsed->second;
-  c.label = label;
+  c.name = ident.display_name.value_or("");
+  c.serial = ident.serial.value_or("");
+  c.label = ident.name;
   c.usb_serial = usb_serial;
   c.vid = vid;
   c.pid = pid;
@@ -75,7 +82,7 @@ std::optional<ListedCamera> identify(const std::string &label, const std::option
 std::optional<ListedCamera> identify_named(const std::string &reported, const std::vector<UsbDescriptor> &usb) {
   UsbDescriptor d = match_usb_device(reported, usb).value_or(UsbDescriptor{reported, {}, {}, {}, {}});
   const std::string label = d.name && !d.name->empty() ? *d.name : reported;
-  auto c = identify(label, d.usb_serial, d.vid, d.pid);
+  auto c = identify(std::nullopt, label, d.usb_serial, d.vid, d.pid);
   if (c) c->usb_port = d.usb_port;  // the write lock's key, as the reference's VideoDeviceInfo.usb_port
   return c;
 }
@@ -114,9 +121,8 @@ std::vector<ListedCamera> list_linux(const LinuxFacts &facts) {
   std::vector<ListedCamera> out;
   for (size_t i = 0; i < facts.devices.size(); i++) {
     const UsbVideoDevice &d = facts.devices[i];
-    const std::optional<std::string> label = d.label();
-    if (!label || label->empty()) continue;
-    auto c = identify(*label, d.usb_serial, d.vid, d.pid);
+    if (!d.label()) continue;
+    auto c = identify(d.interface, d.product, d.usb_serial, d.vid, d.pid);
     if (!c) continue;
     c->os_id = d.os_id;
     c->device = d.os_id;

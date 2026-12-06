@@ -2804,7 +2804,7 @@ Whether ``engine`` may run ``family`` / ``variant`` (at
 ``contracts/models/compat.json`` and the size data. Not ok: a
 ``never`` entry (C-Fast-FoundationStereo on the Rockchip NPU and the
 Intel NPU, Depth Anything on TensorRT, Metric3D on the Intel NPU), a
-TensorRT precision below the verified one (Metric3D on
+TensorRT precision below the lowest verified one (Metric3D on
 ``tensorrt-fp16``), a size below the engine's ``min_input`` (the Intel
 NPU on small Lite Any Stereo inputs) or at one of its ``refused_from``
 sizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960
@@ -2815,6 +2815,10 @@ tolerance (``contracts/models/artifacts.json``). OpenVINO device suffixes
 is ``openvino-NPU``), and one that is not an engine of the SDK is not
 ok (``unknown_engine``). Says nothing about whether this host has the
 engine (:func:`~depz_camera_sdk_inference.describe_engines`). Pure — no download.
+On TensorRT, :attr:`ModelSupport.precision` is the one verified on this
+host's GPU arch, and a lower precision verified on other archs only
+(``tensorrt-fp16`` of C-Fast-FoundationStereo or LightStereo off an
+sm_120 GPU) is ok but not verified.
 
 ``build_inference(..., engine=engine)`` raises
 ``DepzError`` (``model_not_offered``) with :attr:`ModelSupport.reason` exactly
@@ -3166,9 +3170,13 @@ depz_camera_sdk.DepzError: engine slug must look like '<kind>' or '<kind>-<devic
 tensorrt_precision(inference_slug: str, variant_slug: Optional[str] = None) -> Optional[str]
 ```
 
-The precision ``inference_slug`` is verified for on TensorRT
-(``"fp16"`` / ``"fp32"``), or None: not verified, stay on CUDA.
-Families missing from the table (a user's own model) are None.
+The precision ``inference_slug`` is verified for on TensorRT on
+this host's GPU (``"fp16"`` / ``"fp32"``), or None: not verified, stay
+on CUDA. A precision ``compat.json`` verified on other GPU archs only
+(``verified_on``: C-Fast-FoundationStereo and LightStereo in FP16 on
+an RTX 5070 Ti, sm_120) gives way to the entry's
+``precision_elsewhere`` (FP32) on any other GPU or none. Families
+missing from the table (a user's own model) are None.
 
 ## Depth
 

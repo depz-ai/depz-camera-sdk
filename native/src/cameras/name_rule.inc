@@ -4,9 +4,9 @@
 // again. Included by name_rule.cpp.
 inline constexpr const char *kNamePrefix = "DEPZ";
 inline constexpr const char *kDepzVid = "1bcf";
-inline constexpr const char *kIspPid = "0b12";
+inline constexpr const char *kIspPids[] = {"0b12", "0b1d"};
 inline constexpr const char *kNameFamilyWords[] = {"Varius", "Minima", "Clarity", "Odin", "Odin Mini"};
-inline constexpr const char *kOldNameFamilies[] = {"VARIUS", "MINIMA", "CLARITY", "MONO"};
+inline constexpr LegacyFamilyWord kLegacyFamilyWords[] = {{"VARIUS", "varius"}, {"MINIMA", "minima"}, {"CLARITY", "clarity"}, {"MONO", nullptr}};
 inline constexpr size_t kNameShown = 31;
 inline constexpr size_t kSerialMax = 32;
 inline constexpr int kUsableSchemes[] = {0, 5, 8, 4, 51, 81, 2, 21, 41, 30};

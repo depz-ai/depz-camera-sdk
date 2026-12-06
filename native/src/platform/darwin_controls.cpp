@@ -57,8 +57,8 @@ std::unique_ptr<CameraControls> open_darwin_controls(const std::string &os_id, c
   return uvc_controls_or_degraded(
       [&]() -> std::unique_ptr<UvcTransfer> {
         auto usb = std::make_shared<DarwinUsb>(wanted, [](const std::string &product) {
-          const auto parsed = depz::cameras::parse_depz_iproduct(product);
-          return parsed ? std::optional<std::string>(parsed->second) : std::nullopt;
+          const auto ident = depz::cameras::camera_identity(std::nullopt, std::nullopt, std::nullopt, product);
+          return ident.kind == "unknown" ? std::nullopt : std::optional<std::string>(ident.serial.value_or(""));
         });
         return std::make_unique<UsbRequestTransfer>(
             [usb](uint8_t bm, uint8_t br, uint16_t wv, uint16_t wi, std::string &data, uint16_t size) {

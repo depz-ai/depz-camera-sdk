@@ -236,12 +236,9 @@ DEPZ_API depz_status depz_scan_cameras_with_options(depz_context *ctx, const dep
       Ref<depz_camera> camera;
       if (const auto r = resolve_settled(ctx, d, web, camera)) {
         if (r->code == DEPZ_E_LEGACY_CAMERA) {
-          // the old name's model words, "DEPZ" first (firmware that left it to the manufacturer string)
-          std::string model = cam::is_legacy_camera(d.vid, d.pid, d.label, d.usb_serial).model.value_or("");
-          if (!model.empty() && model.rfind(std::string(cam::name_prefix()) + " ", 0) != 0)
-            model = std::string(cam::name_prefix()) + " " + model;
+          // the old name without its serial, "DEPZ" first (camera_identity's display_name)
           e.serial = r->serial;
-          e.name = model;
+          e.name = cam::camera_identity(d.vid, d.pid, std::nullopt, d.label, d.usb_serial).display_name.value_or("");
           e.status.state = DEPZ_CAMERA_NEEDS_UPDATE;
         } else if (r->code == DEPZ_E_CAMERA_BUSY && is_being_written(r->details)) {
           e.serial = r->serial;

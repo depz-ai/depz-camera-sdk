@@ -241,6 +241,9 @@ const std::vector<Family> &families() {
       // EngineInfo.runtime_version's form against the reference's runtime_version_form (open: the
       // loader; checked by unit_engines.cpp, which reads these vectors)
       {"runtime-version", "vectors", "N5", {{"engines/runtime_version_vectors.json", {"cases"}}}, {}},
+      // the placement guarantee's rules against the reference's engines.placement (closed:
+      // engines/placement.hpp; checked by the private tree's placement_tests.cpp)
+      {"engine-placement", "vectors", "N5", {{"engines/placement/vectors.json", {"cases"}}}, {}},
       // the engines, engine level: the onnx plugin against the reference's OnnxEngine (closed: the plugin)
       {"engines-onnx-cpu",
        "vectors",
@@ -303,14 +306,14 @@ const std::vector<Family> &families() {
         {"engines/dynamic_output/*.f32", {}},
         {"engines/dynamic_output/model.onnx", {}}},
        {}},
-      // depz_model_support, the engine rule without an engine (the 3192 cases of the reference's
-      // engine choice), the sizes an engine runs and the files a request downloads; the engine
+      // depz_model_support (TensorRT also per GPU arch), the engine rule without an engine (the
+      // reference's engine choice on its simulated hosts), the sizes an engine runs and the files a request downloads; the engine
       // caches and the default model per board (N8c) (closed: the model base)
       {"model-support",
        "vectors",
        "N5",
        {{"model-support/vectors.json",
-         {"choice", "support", "input_size_support", "regions", "files", "file_table", "reasons"}},
+         {"choice", "support", "support_gpu", "input_size_support", "regions", "files", "file_table", "reasons"}},
         {"model-support/cache_vectors.json", {"status", "clear", "default_model"}}},
        {}},
       // the onnx plugin's CUDA provider against the reference's OnnxEngine on CUDA (closed; N5b)

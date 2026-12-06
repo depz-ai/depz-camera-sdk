@@ -45,7 +45,16 @@ struct CompatEntry {
   std::vector<SizeLimit> refused_from;
   std::map<std::string, DevicePrecision> precision_by_device;
   bool verified = true;  // compat.json "verified": false - limits without verifying the family
+  // compat.json verified_on: the GPU archs ("sm_120") `precision` is verified on (empty: every
+  // arch), and precision_elsewhere: the verified precision on any other arch
+  std::vector<std::string> verified_on;
+  std::optional<std::string> precision_elsewhere;
 };
+
+// _compat_rule.precision_on_gpu: the precision `e` is verified in on a GPU of `gpu_arch`
+// ("sm_86"; "": not known) - its precision where verified_on is empty or names the arch,
+// else its precision_elsewhere.
+std::optional<std::string> precision_on_gpu(const CompatEntry &e, const std::string &gpu_arch);
 
 // _compat_rule.engine_matches: "tensorrt" matches "tensorrt-fp16", "openvino-NPU"
 // matches "openvino-NPU.0", "rknn" matches "rknn-npu".
@@ -108,9 +117,10 @@ bool engine_known(const ModelBase &base, const std::string &canonical_slug);
 // model_base.refusal: why the family must never run on the engine (a "never" entry).
 std::optional<std::string> refusal(const ModelBase &base, const std::string &family, const std::string &engine,
                                    const std::string *variant);
-// model_policy.tensorrt_precision.
+// model_policy.tensorrt_precision on a GPU of `gpu_arch` ("sm_86"; "": none known, as
+// model_base.gpu_arch).
 std::optional<std::string> tensorrt_precision(const ModelBase &base, const std::string &family,
-                                              const std::string *variant);
+                                              const std::string *variant, const std::string &gpu_arch);
 // factory._mnn_precision on the board's processor `device`.
 std::string mnn_precision(const ModelBase &base, const std::string &family, const std::string *variant,
                           const std::optional<std::string> &device, std::optional<Size> input_size);
@@ -124,10 +134,11 @@ struct Support {
   std::optional<Size> min_input;  // the deciding compat entry's min_input (ModelSupport.min_input)
 };
 // model_policy.model_support(family, variant, engine, input_size) on a board whose
-// processor (rknn_platform) is `platform` (nullopt: not a supported Rockchip board).
+// processor (rknn_platform) is `platform` (nullopt: not a supported Rockchip board), with a
+// GPU 0 of `gpu_arch` (model_base.gpu_arch: "sm_86"; "": none the driver answers for).
 Support model_support(const ModelBase &base, const std::string &family, const std::string *variant,
                       const std::string &engine, std::optional<Size> input_size,
-                      const std::optional<std::string> &platform);
+                      const std::optional<std::string> &platform, const std::string &gpu_arch);
 
 // An engine of the host for the rule: describe_engines' slug, whether available.
 struct HostEngine {
@@ -155,7 +166,7 @@ struct InstallRoute {
 const InstallRoute *install_route(const ModelBase &base, const std::vector<InstallRoute> &routes,
                                   const std::vector<std::string> &explicit_only, const std::string &family,
                                   const std::string &variant, std::optional<Size> input_size,
-                                  const std::optional<std::string> &platform);
+                                  const std::optional<std::string> &platform, const std::string &gpu_arch);
 
 // factory._default_engine: the first engine available, not explicit_only, for which
 // model_support is ok and verified. Failure: code "unavailable" (no engine) or
@@ -170,7 +181,7 @@ struct Choice {
 Choice default_engine(const ModelBase &base, const std::vector<HostEngine> &engines,
                       const std::vector<std::string> &explicit_only, const std::string &family,
                       const std::string &variant, std::optional<Size> input_size,
-                      const std::optional<std::string> &platform,
+                      const std::optional<std::string> &platform, const std::string &gpu_arch,
                       const std::vector<InstallRoute> &routes = {});
 
 }  // namespace depz::models

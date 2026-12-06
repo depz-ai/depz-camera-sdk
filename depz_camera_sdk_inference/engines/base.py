@@ -458,13 +458,47 @@ class PooledEngine(InferenceEngine):
             if self._aborted and not (isinstance(e, DepzError) and e.code is ErrorCode.ABORTED):
                 future.set_error(DepzError(ErrorCode.ABORTED, str(e)))
             elif isinstance(e, Exception):
-                future.set_error(_engine_error(e, self._ENGINE_NAME))
+                try:
+                    err = self._run_error(e)
+                except Exception as inner:      # the future finishes whatever goes wrong here
+                    err = DepzError(ErrorCode.INTERNAL, f"{self._ENGINE_NAME}: a run failed ({e}) and "
+                                    f"its error could not be built: {inner}",
+                                    {"engine": self.slug or self._ENGINE_NAME})
+                    err.__cause__ = e
+                future.set_error(err)
             else:
                 future.set_error(e)
         finally:
             self._untrack(future)
 
+    def _run_error(self, e: Exception) -> DepzError:
+        """A run's exception as the caller's error. One whose words say that the device under
+        the engine failed (engines.json placement.device_lost) is ``engine_device_lost``, and
+        the engine stays lost: every later run fails the same, nothing is re-created here (the
+        program makes a new engine when it chooses to)."""
+        from . import placement
+        lost = getattr(self, "_device_lost", None)
+        if lost is not None:
+            return DepzError(lost.code, lost.message, dict(lost.details))
+        engine = self.slug or self._ENGINE_NAME
+        if not (isinstance(e, DepzError) and e.code is ErrorCode.ENGINE_DEVICE_LOST) and \
+                placement.device_lost(engine, str(e)):
+            err = placement.device_lost_error(engine, str(e), getattr(self, "model_path", None))
+            err.__cause__ = e
+            self._device_lost = err
+            import logging
+            logging.getLogger(f"depz_camera_sdk_inference.engines.{self._ENGINE_NAME}").error(
+                "%s: the device failed during a run; the engine is lost: %s", engine, err.details["cause"])
+            return DepzError(err.code, err.message, dict(err.details))
+        return _engine_error(e, self._ENGINE_NAME)
+
     def submit(self, *blobs: np.ndarray) -> InferenceFuture:
+        lost = getattr(self, "_device_lost", None)
+        if lost is not None:
+            # A lost engine runs nothing more: the same error at once.
+            future = EventFuture()
+            future.set_error(DepzError(lost.code, lost.message, dict(lost.details)))
+            return future
         expected = len(self.input_shapes)
         if len(blobs) != expected:
             names = self._input_names()

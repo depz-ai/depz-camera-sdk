@@ -214,8 +214,8 @@ TEST_CASE("status names are those of errors.json") {
   CHECK(std::string(depz_status_name(DEPZ_E_CAMERA_NOT_FOUND)) == "camera_not_found");
   CHECK(std::string(depz_status_name(DEPZ_E_NOT_IMPLEMENTED)) == "not_implemented");
   CHECK(std::string(depz_status_name(DEPZ_E_UNSUPPORTED_VERSION)) == "unsupported_version");
-  for (depz_status s = 1; s <= DEPZ_E_CALIBRATION_FAILED; s++) CHECK(std::string(depz_status_name(s)) != "unknown");
-  CHECK(std::string(depz_status_name(DEPZ_E_CALIBRATION_FAILED + 1)) == "unknown");
+  for (depz_status s = 1; s <= DEPZ_E_ENGINE_DEVICE_LOST; s++) CHECK(std::string(depz_status_name(s)) != "unknown");
+  CHECK(std::string(depz_status_name(DEPZ_E_ENGINE_DEVICE_LOST + 1)) == "unknown");
   CHECK(std::string(depz_status_name(-1)) == "unknown");
 }
 

@@ -22,6 +22,12 @@ C-Fast-FoundationStereo on the Intel GPU), and an engine that cannot
 compute a model within tolerance at all, or not at a size, does not offer
 it (Metric3D and C-FFS on the Intel NPU, C-FFS on TensorRT FP16 at 960 px
 and wider, Rockchip files measured outside the tolerance on a board).
+Half precision on TensorRT also depends on the GPU generation: a TensorRT
+precision is verified only on the GPU archs it was measured on
+(``compat.json`` ``verified_on``, compared with this host's GPU 0:
+:func:`~depz_camera_sdk_inference.model_base.gpu_arch`); elsewhere the
+family's verified precision is the entry's ``precision_elsewhere`` (FP32),
+so the rule without an engine takes ``tensorrt-fp32`` there.
 
 Which engine to use is the caller's choice. ``build_inference`` without
 an engine takes the first engine of the contract's fixed order
@@ -53,8 +59,9 @@ from .. import model_base as _mb
 from ._records import ModelSupport, RegionLimits  # noqa: F401  (the records: _records.py)
 
 
-# Inference family → the TensorRT precision it is verified for, or None
-# when it must stay on ``onnx-cuda`` (compat.json, engine "tensorrt").
+# Inference family → the lowest TensorRT precision it is verified for on
+# some GPU, or None when it must stay on ``onnx-cuda`` (compat.json, engine
+# "tensorrt"); on this host's GPU: :func:`tensorrt_precision`.
 TENSORRT_PRECISION: "dict[str, Optional[str]]" = {
     e["family"]: (e.get("precision") if e.get("status") == "offered" else None)
     for e in _mb._db.COMPAT["entries"]
@@ -152,21 +159,35 @@ def _has_tensorrt_entry(family: str, variant: "Optional[str]") -> bool:
     return family in TENSORRT_PRECISION or f"{family}/{variant}" in TENSORRT_PRECISION
 
 
+def _table_precision(family: str, variant: "Optional[str]") -> Optional[str]:
+    """:data:`TENSORRT_PRECISION` of the variant, else of the family."""
+    if variant is not None and f"{family}/{variant}" in TENSORRT_PRECISION:
+        return TENSORRT_PRECISION[f"{family}/{variant}"]
+    return TENSORRT_PRECISION.get(family)
+
+
+def _below(asked: str, verified: "Optional[str]") -> bool:
+    """``asked`` is a lower precision than ``verified``."""
+    return (verified in _PRECISION_ORDER and asked in _PRECISION_ORDER
+            and _PRECISION_ORDER.index(asked) < _PRECISION_ORDER.index(verified))
+
+
 def _tensorrt_refusal(family: str, variant: "Optional[str]",
                       engine_slug: str) -> _Refusal:
     """TensorRT used directly must not run this model: a ``never`` entry
-    (it cannot read the file), or a precision below the one the model is
-    verified for (Metric3D: FP32 only). A family without an entry (a
-    user's own model) is not refused (it is not verified either)."""
+    (it cannot read the file), or a precision below the lowest one the
+    model is verified for on any GPU (Metric3D: FP32 only). A precision
+    verified on other GPU archs only is not refused, just not verified here
+    (:func:`model_support`). A family without an entry (a user's own model)
+    is not refused (it is not verified either)."""
     if not _has_tensorrt_entry(family, variant):
         return None
-    verified = tensorrt_precision(family, variant)
+    verified = _table_precision(family, variant)
     if verified is None:
         return "not_offered", (_mb.refusal(family, engine_slug, variant)
                                or "Not verified on TensorRT.")
     asked = engine_slug.partition("-")[2].lower()
-    if (verified in _PRECISION_ORDER and asked in _PRECISION_ORDER
-            and _PRECISION_ORDER.index(asked) < _PRECISION_ORDER.index(verified)):
+    if _below(asked, verified):
         return "precision_not_verified", (
             f"Verified on TensorRT in {verified.upper()} only: "
             f"{asked.upper()} computes this model less accurately.")
@@ -218,7 +239,7 @@ def model_support(family: str, variant: "Optional[str]", engine: str,
     ``contracts/models/compat.json`` and the size data. Not ok: a
     ``never`` entry (C-Fast-FoundationStereo on the Rockchip NPU and the
     Intel NPU, Depth Anything on TensorRT, Metric3D on the Intel NPU), a
-    TensorRT precision below the verified one (Metric3D on
+    TensorRT precision below the lowest verified one (Metric3D on
     ``tensorrt-fp16``), a size below the engine's ``min_input`` (the Intel
     NPU on small Lite Any Stereo inputs) or at one of its ``refused_from``
     sizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960
@@ -229,6 +250,10 @@ def model_support(family: str, variant: "Optional[str]", engine: str,
     is ``openvino-NPU``), and one that is not an engine of the SDK is not
     ok (``unknown_engine``). Says nothing about whether this host has the
     engine (:func:`~depz_camera_sdk_inference.describe_engines`). Pure — no download.
+    On TensorRT, :attr:`ModelSupport.precision` is the one verified on this
+    host's GPU arch, and a lower precision verified on other archs only
+    (``tensorrt-fp16`` of C-Fast-FoundationStereo or LightStereo off an
+    sm_120 GPU) is ok but not verified.
 
     ``build_inference(..., engine=engine)`` raises
     ``DepzError`` (``model_not_offered``) with :attr:`ModelSupport.reason` exactly
@@ -267,6 +292,9 @@ def model_support(family: str, variant: "Optional[str]", engine: str,
         e = _mb.compat_entry(family, engine, variant)
         # an entry that limits without verifying ('verified': false) leaves the family unverified
         verified = e is not None and e.get("verified", True) is not False
+    if kind == "tensorrt" and refused is None and _below(engine.partition("-")[2].lower(), precision):
+        # a precision verified on other GPU archs only (compat.json verified_on)
+        verified = False
     code, reason = refused if refused else (None, None)
     full = _variant_size(family, variant)
     region_kind, region_sizes = (_region_input_sizes(family, variant, engine, full, precision)
@@ -395,11 +423,17 @@ def default_model(engine_slug: "Optional[str]") -> "Optional[tuple[str, str]]":
 
 def tensorrt_precision(inference_slug: str,
                        variant_slug: "Optional[str]" = None) -> Optional[str]:
-    """The precision ``inference_slug`` is verified for on TensorRT
-    (``"fp16"`` / ``"fp32"``), or None: not verified, stay on CUDA.
-    Families missing from the table (a user's own model) are None."""
-    if variant_slug is not None:
-        key = f"{inference_slug}/{variant_slug}"
-        if key in TENSORRT_PRECISION:
-            return TENSORRT_PRECISION[key]
-    return TENSORRT_PRECISION.get(inference_slug)
+    """The precision ``inference_slug`` is verified for on TensorRT on
+    this host's GPU (``"fp16"`` / ``"fp32"``), or None: not verified, stay
+    on CUDA. A precision ``compat.json`` verified on other GPU archs only
+    (``verified_on``: C-Fast-FoundationStereo and LightStereo in FP16 on
+    an RTX 5070 Ti, sm_120) gives way to the entry's
+    ``precision_elsewhere`` (FP32) on any other GPU or none. Families
+    missing from the table (a user's own model) are None."""
+    verified = _table_precision(inference_slug, variant_slug)
+    if verified is None:
+        return None
+    e = _mb.compat_entry(inference_slug, "tensorrt", variant_slug)
+    if e is None or e.get("precision") != verified:
+        return verified
+    return _mb.precision_on_gpu(e)

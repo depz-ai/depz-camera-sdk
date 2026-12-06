@@ -88,6 +88,9 @@ class ErrorCode(str, enum.Enum):
     # appended 2026-12-04 (one error model: no built-in exception leaves a public call)
     INVALID_DATA = ('invalid_data', 39, 'a file or record the call reads does not follow its format (a JSON file of the wrong shape, a lens-model file, settings read from a file); not an argument of the call and not a calibration string (calibration_malformed)')
     CALIBRATION_FAILED = ('calibration_failed', 40, 'a calibration or a correction could not be computed from what was given: too few usable board views, the cameras never see the board together, the solver found no start, a correction larger than a camera can drift; nothing was changed')
+    # appended 2026-12-05 (engine placement: the model runs on the device asked for, or fails)
+    ENGINE_WRONG_DEVICE = ('engine_wrong_device', 41, 'an inference engine would run the model, or a part of it, on another device than its own: ONNX Runtime nodes assigned to the CPU under a GPU provider, a provider that did not take the model, OpenVINO compiled for another device, a DirectML software adapter, MNN another backend, an RKNN layer on the CPU (contracts/models/engines.json placement). Nothing runs. details: engine, device, actual (what the runtime reported), and for ONNX Runtime cpu_nodes and cpu_ops')
+    ENGINE_DEVICE_LOST = ('engine_device_lost', 42, 'the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the runtime\'s first line)')
 
 
 # code -> what it means, in the order (and numbering) of contracts/errors.json.

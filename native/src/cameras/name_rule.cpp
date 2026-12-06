@@ -17,6 +17,11 @@ struct DenseRange {
   uint32_t first, last;
 };
 
+// An old name's first word (upper case) and the camera family it names (none: no family of today).
+struct LegacyFamilyWord {
+  const char *word, *family;
+};
+
 #include "cameras/name_rule.inc"
 
 // ---- text as Python sees it: code points ------------------------------------------
@@ -223,20 +228,26 @@ bool is_name_family_word(std::string_view model) {
   return false;
 }
 
-// words[0].upper() in OLD_NAME_FAMILIES. Python's upper() also turns the dotless
-// i and the long s into ASCII letters; no other character becomes one of the
-// families' letters.
-bool is_old_family_word(std::string_view word) {
+// LEGACY_FAMILY_WORDS's entry of words[0].upper(), or none. Python's upper() also
+// turns the dotless i and the long s into ASCII letters; no other character becomes
+// one of the words' letters.
+const LegacyFamilyWord *legacy_family_word(std::string_view word) {
   std::string up;
   for (uint32_t c : code_points(word)) {
     if (c == 0x0131) c = 'I';
     else if (c == 0x017F) c = 'S';
     if (c >= 'a' && c <= 'z') c = c - 'a' + 'A';
-    if (c >= 0x80) return false;
+    if (c >= 0x80) return nullptr;
     up += static_cast<char>(c);
   }
-  for (const char *w : kOldNameFamilies)
-    if (up == w) return true;
+  for (const LegacyFamilyWord &w : kLegacyFamilyWords)
+    if (up == w.word) return &w;
+  return nullptr;
+}
+
+bool is_isp_pid(std::string_view pid) {
+  for (const char *p : kIspPids)
+    if (pid == p) return true;
   return false;
 }
 
@@ -251,7 +262,7 @@ std::optional<std::vector<std::string_view>> depz_words(std::string_view text) {
   for (std::string_view w : words)
     if (w.empty()) return std::nullopt;
   if (words[0] == kNamePrefix) words.erase(words.begin());
-  else if (!is_old_family_word(words[0])) return std::nullopt;
+  else if (legacy_family_word(words[0]) == nullptr) return std::nullopt;
   if (words.size() < 2) return std::nullopt;
   return words;
 }
@@ -264,7 +275,7 @@ bool is_legacy_serial(std::string_view w) {
   return true;
 }
 
-// platform.base._SERIAL_START "[A-Za-z0-9]{4,32}(?=-|$)", matched at the start.
+// depzcal._identity._SERIAL_START_RE "[A-Za-z0-9]{4,32}(?=-|$)", matched at the start.
 OptText serial_start(std::string_view text) {
   size_t run = 0;
   while (run < text.size() && is_alnum(text[run])) run++;
@@ -364,86 +375,98 @@ NameReading read_name(std::string_view text_in, const OptText &usb_serial) {
   return out;
 }
 
-// depzcal.codec.is_legacy_camera
-NameVerdict is_legacy_camera(const OptText &vid, const OptText &pid, std::string_view name,
-                             const OptText &usb_serial) {
-  std::string_view text = rstrip_junk(name);
-  OptText vid_n = usb_id(vid), pid_n = usb_id(pid);
-  const Tail t = split_tail(text);
-  text = t.name;
-  if (!vid_n) vid_n = t.vid;
-  if (!pid_n) pid_n = t.pid;
-  NameVerdict out;
-  out.name = std::string(text);
-  out.vid = vid_n;
-  out.pid = pid_n;
-  if (vid_n && *vid_n != kDepzVid) return out.reason = "other-vendor", out;
-  if (pid_n && *pid_n == kIspPid) return out.reason = "recovery-mode", out;
-  const NameReading today = read_name(text);
-  if (today.status == "ok" || today.status == "cut") {
-    out.model = today.family_word;
-    out.serial = today.serial_base;
-    const std::string_view usb = usb_serial ? strip_junk(*usb_serial) : std::string_view();
-    if (!usb.empty() && !split_usb_serial_number(usb).second) return out.reason = "not-of-the-scheme", out;
-    return out.reason = "name", out;
-  }
-  const auto words = depz_words(text);
-  if (!words) return out.reason = "not-a-depz-name", out;
-  for (std::string_view w : *words)
-    for (uint32_t c : code_points(w))
-      if (c < 0x21 || c > 0x7E) return out.reason = "not-of-the-scheme", out;
-  if (!is_legacy_serial(words->back())) return out.reason = "not-of-the-scheme", out;
-  const std::vector<std::string_view> all = split_spaces(text);
-  out.legacy = true;
-  out.reason = "legacy";
-  out.serial = std::string(words->back());
-  out.model = join_spaces(all, 0, all.size() - 1);
-  return out;
+namespace {
+
+// depzcal._identity._is_depz_name
+bool is_depz_name(const OptText &s) {
+  if (!s) return false;
+  const std::string_view text = rstrip_junk(*s);
+  if (text.empty()) return false;
+  const std::string status = read_name(text).status;
+  return status == "ok" || status == "cut" || depz_words(text).has_value();
 }
 
-// depzcal.codec.invalid_camera
-std::optional<InvalidCamera> invalid_camera(const OptText &vid, const OptText &pid, std::string_view name,
-                                            const OptText &usb_serial) {
-  const NameVerdict v = is_legacy_camera(vid, pid, name, usb_serial);
-  if (v.reason != "name") return std::nullopt;
-  const std::string serial = v.serial.value_or("");
-  const CameraModel *m = camera_model_of_serial(serial);
-  if (m == nullptr) return InvalidCamera{serial, "invalid-serial", std::nullopt, std::nullopt};
-  if (v.pid && *v.pid != m->usb_pid) return InvalidCamera{serial, "wrong-product-id", v.pid, m->usb_pid};
+// depzcal._identity._name_string
+std::string name_string(const OptText &interface_string, const OptText &product_string) {
+  if (is_depz_name(interface_string)) return *interface_string;
+  if (is_depz_name(product_string)) return *product_string;
+  if (interface_string && !interface_string->empty()) return *interface_string;
+  return product_string.value_or(std::string());
+}
+
+// depzcal._identity._shown_serial
+OptText shown_serial(std::string_view usb, std::string_view name) {
+  const SerialWord u = split_serial_word(usb);
+  if (u.number) return u.serial;
+  std::vector<std::string_view> words;
+  for (std::string_view w : split_spaces(name))
+    if (!w.empty() && is_ascii(w)) words.push_back(w);
+  for (std::string_view t : {usb, words.size() > 1 ? words.back() : std::string_view()})
+    if (OptText m = serial_start(t)) return m;
   return std::nullopt;
 }
 
-// depz_camera_sdk.platform.base.parse_depz_iproduct
-std::optional<std::pair<std::string, std::string>> parse_depz_iproduct(std::string_view iproduct,
-                                                                       const OptText &usb_serial,
-                                                                       const OptText &vid, const OptText &pid) {
-  if (iproduct.empty()) return std::nullopt;
-  const NameVerdict v = is_legacy_camera(vid, pid, iproduct, usb_serial);
-  if (v.reason == "legacy") {
-    const std::string model = v.model.value_or("");
-    return std::make_pair(model.empty() ? std::string(kNamePrefix) : model, v.serial.value_or(""));
-  }
-  if (v.reason != "name" && v.reason != "not-of-the-scheme") return std::nullopt;
-  std::string serial = v.serial.value_or("");
-  // Own the text: a view of value_or()'s temporary would dangle (ASan: heap-use-after-free).
-  const std::string usb_text = usb_serial.value_or("");
-  const std::string_view usb = py_strip(usb_text);
-  const SerialWord u = split_serial_word(usb);
-  if (u.number && ascii_lower(serial) != ascii_lower(u.serial)) serial = u.serial;
-  if (serial.empty() && v.reason == "not-of-the-scheme") {
-    std::vector<std::string_view> words;
-    for (std::string_view w : split_spaces(v.name))
-      if (!w.empty() && is_ascii(w)) words.push_back(w);
-    for (std::string_view t : {usb, words.size() > 1 ? words.back() : std::string_view()}) {
-      if (const OptText m = serial_start(t)) {
-        serial = *m;
-        break;
-      }
+}  // namespace
+
+// depzcal.codec.camera_identity
+CameraIdentity camera_identity(const OptText &vid, const OptText &pid, const OptText &interface_string,
+                               const OptText &product_string, const OptText &usb_serial) {
+  const std::string chosen = name_string(interface_string, product_string);
+  const Tail t = split_tail(rstrip_junk(chosen));
+  const std::string text(t.name);
+  OptText vid_n = usb_id(vid), pid_n = usb_id(pid);
+  if (!vid_n) vid_n = t.vid;
+  if (!pid_n) pid_n = t.pid;
+  const std::string usb = usb_serial ? std::string(strip_junk(*usb_serial)) : std::string();
+  CameraIdentity out;
+  out.name = text;
+  out.usb_serial = usb.empty() ? std::nullopt : OptText(usb);
+  out.vid = vid_n;
+  out.pid = pid_n;
+  const auto is = [&out](const char *kind, const char *reason) -> CameraIdentity & {
+    out.kind = kind;
+    out.reason = reason;
+    return out;
+  };
+  if (vid_n && *vid_n != kDepzVid) return is("unknown", "other-vendor");
+  if (pid_n && is_isp_pid(*pid_n)) return is("unknown", "recovery-mode");
+  const NameReading today = read_name(text);
+  if (today.status == "ok" || today.status == "cut") {
+    const std::string word = today.family_word.value_or("");
+    out.display_name = std::string(kNamePrefix) + " " + word;
+    out.family_word = word;
+    std::string serial = today.serial_base.value_or("");
+    const SerialWord u = split_serial_word(usb);
+    if (u.number && ascii_lower(serial) != ascii_lower(u.serial)) serial = u.serial;  // a remembered name
+    out.serial = serial;
+    if (!usb.empty() && !split_usb_serial_number(usb).second) return is("unrecognised", "not-of-the-scheme");
+    const CameraModel *m = camera_model_of_serial(serial);
+    if (m == nullptr) return is("current", "invalid-serial");
+    out.camera_family = m->camera_family;
+    if (pid_n && *pid_n != m->usb_pid) {
+      out.expected_pid = m->usb_pid;
+      return is("current", "wrong-product-id");
     }
+    return is("current", "name");
   }
-  const std::string model = v.model.value_or("");
-  std::string readable = model.empty() ? std::string(kNamePrefix) : std::string(kNamePrefix) + " " + model;
-  return std::make_pair(std::move(readable), serial);
+  const auto words = depz_words(text);
+  if (!words) return is("unknown", "not-a-depz-name");
+  bool printable = true;
+  for (std::string_view w : *words)
+    for (uint32_t c : code_points(w))
+      if (c < 0x21 || c > 0x7E) printable = false;
+  if (!printable || !is_legacy_serial(words->back())) {
+    out.serial = shown_serial(usb, text);
+    out.display_name = kNamePrefix;
+    return is("unrecognised", "not-of-the-scheme");
+  }
+  const std::vector<std::string_view> all = split_spaces(text);
+  const std::string model = join_spaces(all, 0, all.size() - 1);
+  out.serial = std::string(words->back());
+  out.display_name = all[0] == kNamePrefix ? model : std::string(kNamePrefix) + " " + model;
+  out.family_word = std::string(words->front());
+  if (const LegacyFamilyWord *w = legacy_family_word(words->front()); w && w->family) out.camera_family = w->family;
+  return is("legacy", "legacy");
 }
 
 // depz_camera_sdk.cameras.camera_info._record_format
