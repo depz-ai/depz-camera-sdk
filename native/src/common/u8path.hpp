@@ -96,8 +96,11 @@ inline std::FILE *fopen(const std::string &utf8, const char *mode) {
 #endif
 }
 
-// std::getenv as UTF-8; nullptr when the variable is not set. Windows: the answer is
-// an interned copy, valid for the process's lifetime (one copy per distinct value);
+// std::getenv as UTF-8; nullptr when the variable is not set. Windows: the process's
+// environment block (GetEnvironmentVariableW), not the C runtime's copy (_wgetenv),
+// which misses what the host program sets after start through the OS
+// (SetEnvironmentVariableW: Rust's std::env::set_var, .NET, the JVM); the answer is
+// an interned copy, valid for the process's lifetime (one copy per distinct value).
 // POSIX: the environment's own string, as std::getenv.
 inline const char *getenv(const char *name) {
 #if defined(_WIN32)
@@ -106,11 +109,24 @@ inline const char *getenv(const char *name) {
   if (nn <= 0) return nullptr;
   wname.resize(static_cast<size_t>(nn));
   MultiByteToWideChar(CP_UTF8, 0, name, -1, wname.data(), nn);
-  const wchar_t *w = ::_wgetenv(wname.c_str());
-  if (w == nullptr) return nullptr;
-  const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+  std::wstring w(64, L'\0');
+  for (;;) {
+    SetLastError(ERROR_SUCCESS);
+    const DWORD got = GetEnvironmentVariableW(wname.c_str(), w.data(), static_cast<DWORD>(w.size()));
+    if (got == 0) {
+      if (GetLastError() == ERROR_ENVVAR_NOT_FOUND) return nullptr;
+      w.clear();  // set and empty
+      break;
+    }
+    if (got < w.size()) {
+      w.resize(got);
+      break;
+    }
+    w.assign(got, L'\0');  // too small: got is the size it needs, with the terminator
+  }
+  const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
   std::string v(static_cast<size_t>(n > 0 ? n - 1 : 0), '\0');
-  if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, v.data(), n, nullptr, nullptr);
+  if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, v.data(), n, nullptr, nullptr);
   static std::mutex mu;
   static std::set<std::string> held;  // node-based and never erased: a value's c_str() stays put
   const std::lock_guard<std::mutex> lock(mu);

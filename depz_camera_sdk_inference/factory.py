@@ -104,24 +104,34 @@ def _mb_engine_kind(engine_slug):
     return engine_kind(engine_slug)
 
 
+def _board_id() -> "Optional[str]":
+    """The ``contracts/boards.json`` id of this single-board computer
+    (``rpi5``), or None (the base's one board rule, :func:`depz_camera_sdk.system.board_entry`)."""
+    from depz_camera_sdk import system
+    board = system.board_entry()
+    return board["id"] if board else None
+
+
 def _mnn_precision(family: str, variant: "Optional[str]" = None,
                    device: "Optional[str]" = None,
                    input_size: "Optional[tuple[int, int]]" = None) -> str:
     """The precision MNN runs ``family`` in on this device at ``input_size``
     ``(H, W)`` (default: the variant's own): the compat.json entry's
     ``precision_by_device`` for the device (a board id of devices.json - a
-    Rockchip board by its processor, ``rk3588``) when it lists the size,
+    Rockchip board by its processor, ``rk3588``, any other board by its
+    boards.json id, ``rpi5``; default: this computer's) when it lists the size,
     else the entry's ``precision``, else FP32. FP16 (MNN's
     ``precision=low``: half-precision arithmetic of an ARMv8.2 CPU such as
-    the Cortex-A76) only where it was measured within tolerance for the
-    family and size on that device."""
+    the Cortex-A76) where it was measured within tolerance for the family
+    and size on that device, or by the owner's decision with the measured
+    distance in the entry's evidence (``rpi5`` S 320x192, 2026-12-05)."""
     from . import model_base
     e = model_base.compat_entry(family, "mnn", variant) or {}
     base = e.get("precision") or "fp32"
     if e.get("status") != "offered":
         return "fp32"
     if device is None:
-        device = model_base.rknn_platform()
+        device = model_base.rknn_platform() or _board_id()
     rule = (e.get("precision_by_device") or {}).get(device)
     if not rule:
         return base
@@ -800,7 +810,8 @@ def _build(plan: _Plan, extra: dict) -> "InferenceBase":
         # The precision is data (compat.json, model_support): OpenVINO's
         # CPU in FP32 (its ARM default FP16 is out of tolerance), the
         # Intel GPU in FP32 for the models half precision breaks, MNN
-        # FP16 only where measured within tolerance.
+        # FP16 where measured within tolerance, or by the owner's decision with the
+        # measured distance in compat.json's evidence (rpi5 S 320x192, 2026-12-05).
         from .engines import model_support
         precision = model_support(cls.SLUG, variant.slug, plan.engine,
                                   plan.pin_shape).precision

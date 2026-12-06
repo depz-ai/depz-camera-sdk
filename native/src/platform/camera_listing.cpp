@@ -13,6 +13,7 @@
 
 #include "cameras/name_rule.hpp"
 #include "common/abi.hpp"
+#include "common/u8path.hpp"
 #if defined(_WIN32)
 #include "platform/windows_enum.hpp"
 #elif defined(__APPLE__)
@@ -178,7 +179,7 @@ const char *to_c(const ListedCamera &c, depz_attached_camera_t &out) {
 }
 
 bool devices_blocked() {
-  const char *v = std::getenv("DEPZ_TEST_NO_DEVICES");
+  const char *v = depz::u8::getenv("DEPZ_TEST_NO_DEVICES");
   return v != nullptr && *v != '\0' && std::string_view(v) != "0";
 }
 
@@ -195,7 +196,7 @@ std::vector<ListedCamera> list_attached() {
   // also while DEPZ_TEST_NO_DEVICES blocks the real ones (it is none)
   if (std::optional<StandInCamera> stand_in = stand_in_camera()) return {std::move(stand_in->listed)};
   // DEPZ_TEST_SYSFS_ROOT: a test's own sysfs tree (a stand-in camera); unset: /sys
-  const char *root = std::getenv("DEPZ_TEST_SYSFS_ROOT");
+  const char *root = depz::u8::getenv("DEPZ_TEST_SYSFS_ROOT");
   const bool stand_in = root != nullptr && *root != '\0';
 #if defined(__linux__)
   if (devices_blocked() && !stand_in) return {};  // a test run: no real camera is listed

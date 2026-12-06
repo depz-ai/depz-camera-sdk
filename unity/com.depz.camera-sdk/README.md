@@ -19,28 +19,28 @@ NuGet package's `netstandard2.1` build, byte for byte, with the same native libr
 choose **Add package from git URL...**, and enter:
 
 ```
-https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.3.1
+https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.3.3
 ```
 
 or add it to `Packages/manifest.json`:
 
 ```json
-"com.depz.camera-sdk": "https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.3.1"
+"com.depz.camera-sdk": "https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.3.3"
 ```
 
-The URL is pinned to the release tag (`#v0.3.1`); never point it at a branch. The public
+The URL is pinned to the release tag (`#v0.3.3`); never point it at a branch. The public
 repository carries the package as released, native libraries included: the same files as the
 release's tarball. Only final releases are in that repository. A release candidate such as
 `0.3.0rc2` has no `#v0.3.0rc2` there: install its tarball instead.
 
 **From the GitHub Release (a tarball).** Every release, candidates included, attaches
-`com.depz.camera-sdk-<version>.tgz` (`v0.3.1`: `com.depz.camera-sdk-0.3.1.tgz`). In Unity, open
+`com.depz.camera-sdk-<version>.tgz` (`v0.3.3`: `com.depz.camera-sdk-0.3.3.tgz`). In Unity, open
 **Window > Package Manager**, click **+**, choose **Add package from tarball...**, and pick the
 file. To keep the file with the project, put it under `Packages/` and reference it in
 `Packages/manifest.json`:
 
 ```json
-"com.depz.camera-sdk": "file:com.depz.camera-sdk-0.3.1.tgz"
+"com.depz.camera-sdk": "file:com.depz.camera-sdk-0.3.3.tgz"
 ```
 
 OpenUPM and the Asset Store come later.

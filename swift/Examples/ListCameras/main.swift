@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Lists the attached DEPZ cameras, what each can be used for, and the usable ones' capture
 // modes; with --open, also opens the first usable camera and prints the depth of a few frames
-// (SGBM). Reads only: it writes nothing to a camera. Built by tools/run_tests.sh, not run there
-// (the test hosts have no camera).
-//   swift run ListCameras [--open]
+// (SGBM). Reads only: it writes nothing to a camera. tools/run_tests.sh runs it (without --open)
+// only on a Mac with no camera at all.
+//   swift run ListCameras [--open]     (also from a package that depends on this one)
 import DepzCameraSdk
 import Foundation
 

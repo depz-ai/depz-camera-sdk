@@ -55,8 +55,13 @@ a new file.
 - `Examples/ReplayDepth`: a recording through the depth pipeline, each frame's median depth.
   `swift run ReplayDepth <recording.mkv> [model] [variant] [engine]`. Tested by
   `tools/run_tests.sh` (SGBM, and LightStereo on `onnx-cpu`).
-- `Examples/ListCameras`: the attached cameras and their capture modes. It reads only. It is
-  built by the tests but not run, because the test hosts have no camera.
+- `Examples/ListCameras`: the attached cameras and their capture modes. It reads only. The tests
+  run it only on a Mac with no camera at all (it then lists none), so a test never scans a
+  developer's camera.
+
+Both are products of the public package, so a package that depends on it runs them too:
+`swift run ReplayDepth <recording.mkv>`, `swift run ListCameras`. On macOS
+`tools/run_tests.sh` checks this with a separate package that depends on the public layout.
 
 ## Build and test
 

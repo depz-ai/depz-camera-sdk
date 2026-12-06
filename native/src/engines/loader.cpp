@@ -360,12 +360,29 @@ std::string sdk_plugin_dir() {
 #endif
 }
 
+namespace {
+bool is_android(const std::string &platform) { return platform.rfind("android-", 0) == 0; }
+std::string parent_dir(const std::string &dir) { return dir.empty() ? "" : u8::str(u8::path(dir).parent_path()); }
+}  // namespace
+
+std::vector<std::string> default_plugin_dirs(const std::string &platform, const std::string &plugin_dir) {
+  std::vector<std::string> dirs{plugin_dir};
+  if (is_android(platform) && !parent_dir(plugin_dir).empty()) dirs.push_back(parent_dir(plugin_dir));
+  return dirs;
+}
+
+std::vector<std::string> default_app_lib_dirs(const std::string &platform, const std::string &plugin_dir) {
+  if (!is_android(platform) || parent_dir(plugin_dir).empty()) return {};
+  return {parent_dir(plugin_dir)};
+}
+
 Loader::Loader(LoaderConfig cfg) : cfg_(std::move(cfg)), m_(cfg_.manifest ? *cfg_.manifest : Manifest::builtin()) {
-  if (cfg_.sdk_plugin_dirs.empty()) cfg_.sdk_plugin_dirs.push_back(sdk_plugin_dir());
+  platform_ = cfg_.platform.empty() ? host_platform() : cfg_.platform;
+  if (cfg_.sdk_plugin_dirs.empty()) cfg_.sdk_plugin_dirs = default_plugin_dirs(platform_, sdk_plugin_dir());
+  if (!cfg_.app_lib_dirs_set) cfg_.app_lib_dirs = default_app_lib_dirs(platform_, sdk_plugin_dir());
   if (!cfg_.privileged) cfg_.privileged = process_is_privileged;
   if (!cfg_.getenv) cfg_.getenv = [](const char *n) -> const char * { return u8::getenv(n); };
   if (!cfg_.shared_dir_set) cfg_.shared_dir = shared_engines_dir();
-  platform_ = cfg_.platform.empty() ? host_platform() : cfg_.platform;
 }
 
 Loader &Loader::process() {
@@ -389,6 +406,8 @@ std::vector<std::string> Loader::search_dirs() const {
     if (const char *env = cfg_.getenv("DEPZ_ENGINE_PATH"); env && *env)
       for (const auto &d : split_list(env, kPathSep)) dirs.push_back(u8::str(fs::absolute(u8::path(d)).lexically_normal()));
   }
+  for (const auto &d : cfg_.app_lib_dirs)
+    if (!d.empty()) dirs.push_back(d);
   if (!cfg_.shared_dir.empty()) dirs.push_back(cfg_.shared_dir);
   return dirs;
 }
@@ -636,6 +655,15 @@ Loader::Plugin &Loader::plugin_locked(const std::string &kind) {
   if (refused.empty()) {
     p.reason = "the " + kind + " engine plugin is not part of this SDK build";
     p.details = {{"plugin", file}, {"searched", dirs}};
+    // Android: an APK that keeps its native libraries inside itself (uncompressed, the default
+    // since Android 6) has no folder of them to search: the libraries are paths in the APK.
+    for (const auto &d : dirs)
+      if (d.find(".apk!/") != std::string::npos) {
+        p.details["hint"] =
+            "the app keeps its native libraries inside the APK; the engines need them installed as files: "
+            "packaging.jniLibs.useLegacyPackaging = true in the app's build.gradle";
+        break;
+      }
   } else {
     p.reason = "the " + kind + " engine plugin does not match this SDK";
     p.details = {{"plugin", file}, {"refused_plugins", refused}};

@@ -58,8 +58,14 @@ std::string resolve_ort_flavour(const std::vector<OrtCandidate> &installed, cons
 
 struct LoaderConfig {
   const Manifest *manifest = nullptr;  // nullptr: the SDK's own
-  // The SDK's own plugin folder(s), searched first; empty: <libdir of libdepz_inference>/depz-engines.
+  // The SDK's own plugin folder(s), searched first; empty: default_plugin_dirs(the platform,
+  // sdk_plugin_dir()).
   std::vector<std::string> sdk_plugin_dirs;
+  // An app's native library folder(s), searched for a component after the added paths and
+  // DEPZ_ENGINE_PATH, before the shared directory (an Android app bundles its runtime: engines.json
+  // delivery "app"); unset: default_app_lib_dirs(the platform, sdk_plugin_dir()).
+  std::vector<std::string> app_lib_dirs;
+  bool app_lib_dirs_set = false;
   // Plugin folders a caller adds explicitly (the tests); our own valid plugin wins over them.
   std::vector<std::string> extra_plugin_dirs;
   // Whether the process is privileged (setuid, AT_SECURE): DEPZ_ENGINE_PATH is then ignored.
@@ -123,7 +129,7 @@ class Loader {
 
   void add_search_path(const std::string &dir);
   // The folders searched for components, in order (paths added, DEPZ_ENGINE_PATH
-  // unless privileged, the shared engines directory).
+  // unless privileged, the app's library folder on Android, the shared engines directory).
   std::vector<std::string> search_dirs() const;
 
   // The engines the packs serve, in the manifest's order (order_arm on ARM).
@@ -204,6 +210,14 @@ bool process_is_privileged();
 
 // The SDK's own plugin folder: <folder of libdepz_inference>/depz-engines.
 std::string sdk_plugin_dir();
+
+// The plugin folders of a platform, ours first: plugin_dir; on Android (platform "android-*")
+// also its parent, the folder of libdepz_inference, because an APK installs every native library
+// into one flat folder (lib<name>.so only, no subfolders).
+std::vector<std::string> default_plugin_dirs(const std::string &platform, const std::string &plugin_dir);
+// The app's library folders searched for a component: on Android the parent of plugin_dir (the
+// APK's native library folder, where an app bundles its runtime); elsewhere none.
+std::vector<std::string> default_app_lib_dirs(const std::string &platform, const std::string &plugin_dir);
 
 // The version a runtime's file names (its ELF version definition or the manifest's
 // marker), read without loading it; "" when it names none.

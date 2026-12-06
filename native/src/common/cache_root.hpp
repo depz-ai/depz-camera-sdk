@@ -28,6 +28,8 @@
 #include <string_view>
 #include <vector>
 
+#include "common/u8path.hpp"
+
 #if !defined(_WIN32)
 #include <pwd.h>
 #include <unistd.h>
@@ -247,7 +249,7 @@ inline std::string cache_root_now(const char *cache_dir) {
   in.platform = "linux";
 #endif
   in.env = [](const char *name) -> std::optional<std::string> {
-    const char *v = std::getenv(name);
+    const char *v = u8::getenv(name);  // UTF-8 and the process's environment on Windows too
     return v ? std::optional<std::string>(v) : std::nullopt;
   };
   std::error_code ec;

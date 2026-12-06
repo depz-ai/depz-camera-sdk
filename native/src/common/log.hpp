@@ -27,6 +27,7 @@ namespace depz::detail {
 namespace loggers {
 inline constexpr const char *camera_source = "depz_camera_sdk.sources.camera_source";
 inline constexpr const char *camera_info = "depz_camera_sdk.cameras.camera_info";  // the scan (scan_cameras, find_camera)
+inline constexpr const char *flash_read = "depz_camera_sdk.cameras._flash_read";  // DEBUG: a page read again
 inline constexpr const char *mkv_source = "depz_camera_sdk.sources.mkv_source";
 inline constexpr const char *pipeline = "depz_camera_sdk.pipeline.pipeline";
 inline constexpr const char *recalibration = "depz_camera_sdk.recalibration.controller";

@@ -5511,7 +5511,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.3.1",
+          "value": "0.3.3",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -5670,7 +5670,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 600
+            "line": 610
           },
           "exported_as": [
             "depz_camera_sdk_inference.build_inference"
@@ -5714,7 +5714,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 574
+            "line": 584
           },
           "exported_as": [
             "depz_camera_sdk_inference.download_model"
@@ -5752,7 +5752,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 366
+            "line": 376
           },
           "exported_as": [
             "depz_camera_sdk_inference.is_model_cached"
@@ -5779,7 +5779,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 196
+            "line": 206
           },
           "exported_as": [
             "depz_camera_sdk_inference.input_size_support"
@@ -7929,7 +7929,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.3.1",
+          "value": "0.3.3",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -13949,7 +13949,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.3.1",
+          "value": "0.3.3",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]

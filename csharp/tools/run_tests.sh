@@ -9,6 +9,10 @@
 # the cpu engine pack before the tests.
 # DEPZ_DOTNET_DIR: where the .NET SDK is (default ~/.cache/depz-dotnet, installed by
 # dotnet-install.sh when it has no 8.0 SDK).
+# The conformance runner (ConformanceTests) appends the scenario IDs it asserted to
+# $DEPZ_VECTOR_SEEN (default build/csharp/conformance-seen-csharp.txt; emptied first, a given one too); the
+# coverage gate (tools/conformance/check_coverage.py, consumer csharp) reads them after the
+# tests. DEPZ_CONFORMANCE_GATE=0 leaves the gate out (a filtered run that skips the runner).
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -72,8 +76,16 @@ for e in ListCameras DepthToDisk CustomStage; do
 done
 export DEPZ_EXAMPLES_DIR="$examples"
 
+export DEPZ_VECTOR_SEEN="${DEPZ_VECTOR_SEEN:-$out/conformance-seen-csharp.txt}"
+: > "$DEPZ_VECTOR_SEEN"    # emptied always (a given file too): stale IDs would hide a missing scenario
+
 dotnet test "$here/tests/Depz.Camera.Sdk.Tests/Depz.Camera.Sdk.Tests.csproj" -c Release -p:DepzNativeDir="$native" \
   --logger "console;verbosity=normal" "$@"
+
+# the conformance suite's coverage gate of the consumer csharp: every scenario asserted or excepted
+if [ "${DEPZ_CONFORMANCE_GATE:-1}" != 0 ]; then
+  python3 -I "$repo/tools/conformance/check_coverage.py" --partial "csharp=$DEPZ_VECTOR_SEEN"
+fi
 
 # the package: tools/pack_nupkg.py on an archive in the native release layout (make_dist: lib/,
 # share/doc/depz/) made of the libraries tested above, then its own check of the nupkg (every

@@ -266,6 +266,8 @@ std::string host_platform() {
   return "android-arm64";
 #elif defined(__ANDROID__) && defined(__arm__)
   return "android-armv7";
+#elif defined(__ANDROID__) && defined(__x86_64__)
+  return "android-x86_64";  // the emulator's ABI (and Chromebooks')
 #elif defined(__x86_64__)
   return "linux-x86_64";
 #elif defined(__aarch64__)

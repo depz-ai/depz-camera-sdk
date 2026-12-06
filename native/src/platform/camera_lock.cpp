@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "platform/camera_lock.hpp"
 
+#include "common/u8path.hpp"
+
 #include <cctype>
 #include <cerrno>
 #include <chrono>
@@ -14,7 +16,6 @@
 #include <sddl.h>
 #pragma comment(lib, "advapi32.lib")  // ConvertStringSecurityDescriptorToSecurityDescriptorW
 
-#include "common/u8path.hpp"
 #else
 #include <fcntl.h>
 #include <sys/file.h>
@@ -43,17 +44,8 @@ std::string safe(const std::string &text) {
 }
 
 std::string env(const char *name) {
-#if defined(_WIN32)
-  char *v = nullptr;
-  size_t n = 0;
-  if (_dupenv_s(&v, &n, name) != 0 || v == nullptr) return {};
-  std::string out(v);
-  free(v);
-  return out;
-#else
-  const char *v = std::getenv(name);
+  const char *v = depz::u8::getenv(name);
   return v ? std::string(v) : std::string();
-#endif
 }
 
 }  // namespace

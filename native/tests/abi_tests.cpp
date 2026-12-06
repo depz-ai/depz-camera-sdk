@@ -34,6 +34,13 @@
 
 
 #if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 // The MSVC runtime has no setenv / unsetenv: _putenv_s (an empty value removes the variable).
 static int setenv(const char *name, const char *value, int) { return _putenv_s(name, value); }
 static int unsetenv(const char *name) { return _putenv_s(name, ""); }
@@ -341,6 +348,35 @@ TEST_CASE("config from the environment: the reference's Settings.from_env") {
   unsetenv("DEPZ_RECALIBRATION_TERMS");
   CHECK(depz_config_from_env(nullptr) == DEPZ_E_INVALID_ARGUMENT);
 }
+
+#if defined(_WIN32)
+TEST_CASE("config from the environment on Windows: what the host sets through the OS (SetEnvironmentVariableW)") {
+  // Rust's std::env::set_var, .NET and the JVM set the process's environment block, not the C
+  // runtime's copy (_wgetenv's): the SDK reads the block, so it sees them, and in UTF-8.
+  REQUIRE(SetEnvironmentVariableW(L"DEPZ_RECALIBRATION", L" Manual "));
+  depz_config_t cfg;
+  depz_config_init(&cfg);
+  CHECK(depz_config_from_env(&cfg) == DEPZ_OK);
+  CHECK(cfg.recalibration == DEPZ_RECAL_MANUAL);
+  // removed through the OS (after the C runtime had it from _putenv_s): gone for the SDK too
+  setenv("DEPZ_CORRECTION_STORE", "off", 1);
+  REQUIRE(SetEnvironmentVariableW(L"DEPZ_CORRECTION_STORE", nullptr));
+  REQUIRE(SetEnvironmentVariableW(L"DEPZ_RECALIBRATION", nullptr));
+  depz_config_init(&cfg);
+  CHECK(depz_config_from_env(&cfg) == DEPZ_OK);
+  CHECK(cfg.correction_store == DEPZ_SWITCH_DEFAULT);
+  CHECK(cfg.recalibration == DEPZ_RECAL_AUTO);
+  // a value beyond the ANSI code page arrives as UTF-8; one longer than a first guess of a buffer
+  const std::wstring long_tail(300, L'x');
+  REQUIRE(SetEnvironmentVariableW(L"DEPZ_MODEL_INDEX", (L"file:///srv/Z\u00fcrich/\u65e5\u672c/" + long_tail).c_str()));
+  depz_inference_config_t inf;
+  depz_inference_config_init(&inf);
+  CHECK(depz_inference_config_from_env(&inf) == DEPZ_OK);
+  REQUIRE(inf.model_index != nullptr);
+  CHECK(std::string(inf.model_index) == "file:///srv/Z\xc3\xbcrich/\xe6\x97\xa5\xe6\x9c\xac/" + std::string(300, 'x'));
+  REQUIRE(SetEnvironmentVariableW(L"DEPZ_MODEL_INDEX", nullptr));
+}
+#endif
 
 // depz_inference_config_t: three 32-bit fields, then a pointer at its own alignment.
 static_assert(offsetof(depz_inference_config_t, struct_size) == 0);

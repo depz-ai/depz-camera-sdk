@@ -339,7 +339,18 @@ TEST_CASE("the SDK's manifest: the cpu pack, pinned for every platform it offers
   REQUIRE(ort != nullptr);
   CHECK(ort->version == "1.26.0");
   CHECK(ort->min_version == "1.19.0");
-  CHECK(ort->platforms.size() == 5);
+  CHECK(ort->platforms.size() == 7);
+  // Android: the app bundles onnxruntime-android's library (a dependency of the SDK's AAR)
+  for (const auto &[platform, abi] : {std::pair<const char *, const char *>{"android-arm64", "arm64-v8a"}, {"android-x86_64", "x86_64"}}) {
+    const ComponentFile *a = ort->for_platform(platform);
+    REQUIRE(a != nullptr);
+    CHECK(a->url == "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.26.0/onnxruntime-android-1.26.0.aar");
+    CHECK(a->sha256 == "09c0780ae8d734ef2774bdf498b624729a855e6f9a8e488a0e7398a4e7396032");
+    CHECK(a->library == "libonnxruntime.so");
+    CHECK(a->strip == std::string("jni/") + abi + "/");
+    CHECK(a->untested);
+    CHECK_FALSE(a->bundled());
+  }
   const ComponentFile *linux64 = ort->for_platform("linux-x86_64");
   REQUIRE(linux64 != nullptr);
   CHECK(linux64->sha256 == "9b6dd70599005bd1bf29779f04a91978b92b5e719c11a20068a8f8e535f725b6");
@@ -1153,6 +1164,78 @@ TEST_CASE("search order: added paths, DEPZ_ENGINE_PATH, the shared directory; DE
   privileged = true;
   CHECK(l.search_dirs() == std::vector<std::string>{"/added/first", "/added/second", "/shared/engines"});
   CHECK(process_is_privileged() == false);  // this test process is not
+}
+
+TEST_CASE("Android: an APK's flat library folder holds the plugins and the app's runtime; other platforms unchanged") {
+  // engines.json rows_about: the plugins from <libdir>/depz-engines/, then <libdir> itself; the
+  // app's runtime (delivery "app") in <libdir> after the added paths and DEPZ_ENGINE_PATH.
+  const std::string libdir = "/data/app/ai.depz.sample/lib/x86_64";
+  const std::string plugdir = libdir + "/depz-engines";
+  CHECK(default_plugin_dirs("android-x86_64", plugdir) == std::vector<std::string>{plugdir, libdir});
+  CHECK(default_plugin_dirs("android-arm64", plugdir) == std::vector<std::string>{plugdir, libdir});
+  CHECK(default_app_lib_dirs("android-arm64", plugdir) == std::vector<std::string>{libdir});
+  for (const char *p : {"linux-x86_64", "linux-aarch64", "macos-arm64", "windows-amd64", "ios-arm64"}) {
+    CHECK(default_plugin_dirs(p, plugdir) == std::vector<std::string>{plugdir});
+    CHECK(default_app_lib_dirs(p, plugdir).empty());
+  }
+  CHECK(default_app_lib_dirs("android-arm64", "").empty());
+
+  // The search order on Android: added paths, DEPZ_ENGINE_PATH, the app's folder, the shared one.
+  {
+    LoaderConfig c = loader_config(Manifest::builtin(), {});
+    c.platform = "android-x86_64";
+    c.getenv = [](const char *n) -> const char * { return std::string(n) == "DEPZ_ENGINE_PATH" ? "/env/one" : nullptr; };
+    c.app_lib_dirs = {libdir};
+    c.app_lib_dirs_set = true;
+    c.shared_dir = "/shared/engines";
+    Loader l(c);
+    l.add_search_path("/added/first");
+    CHECK(l.search_dirs() == std::vector<std::string>{"/added/first", "/env/one", libdir, "/shared/engines"});
+  }
+
+  // A real flat folder: the onnx plugin and the runtime side by side, as an APK installs them.
+  TempDir flat, w;
+  for (const auto &e : fs::directory_iterator(plugins("good"))) fs::copy_file(e.path(), flat.path / e.path().filename());
+  fs::copy_file(runtime_lib("1.2.3"), flat.path / "libonnxruntime.so.1.2.3");
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  json mj = json::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  json &rows = mj["components"]["ort-test"]["platforms"];
+  rows["android-x86_64"] = rows[host_platform()];
+  rows["android-x86_64"]["delivery"] = "app";
+  const Manifest m = Manifest::parse(mj.dump());
+  const std::string plug = (flat.path / "depz-engines").string();
+  CHECK(in_child([&] {
+          LoaderConfig c = loader_config(m, default_plugin_dirs("android-x86_64", plug));
+          c.platform = "android-x86_64";
+          c.app_lib_dirs = default_app_lib_dirs("android-x86_64", plug);
+          c.app_lib_dirs_set = true;
+          Loader l(c);
+          const EngineState s = l.describe("onnx-cpu");
+          if (!s.installed || s.runtime_version != "1.2.3") {
+            std::fprintf(stderr, "android describe: installed %d, runtime %s, reason %s\n", s.installed, s.runtime_version.c_str(),
+                         s.reason.c_str());
+            return 2;
+          }
+          const EngineState p = l.probe("onnx-cpu");
+          if (p.usable != 1) {
+            std::fprintf(stderr, "android probe: %s\n", p.reason.c_str());
+            return 3;
+          }
+          if (mapped(flat.str() + "/libonnxruntime.so.1.2.3").size() != 1) return 4;
+          return 0;
+        }) == 0);
+  // The same folder on a desktop platform: the plugin beside the libraries is not ours.
+  CHECK(in_child([&] {
+          json mh = json::parse(mj.dump());
+          mh["components"]["ort-test"]["platforms"].erase("android-x86_64");
+          const Manifest mhost = Manifest::parse(mh.dump());
+          Loader l(loader_config(mhost, default_plugin_dirs(host_platform(), plug)));
+          l.add_search_path(flat.str());  // the runtime found there; the plugin still not ours
+          const EngineState s = l.describe("onnx-cpu");
+          if (s.reason == "the onnx engine plugin is not part of this SDK build") return 0;
+          std::fprintf(stderr, "desktop describe: installed %d, reason %s\n", s.installed, s.reason.c_str());
+          return 2;
+        }) == 0);
 }
 
 TEST_CASE("a component is found in the first directory that has it; the pinned version first") {
