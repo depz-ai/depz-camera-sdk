@@ -11,6 +11,7 @@
 #include <miniz.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -162,6 +163,7 @@ FetcherConfig fetcher(const Manifest &m, const std::string &dir, const std::stri
   c.engines_dir = dir;
   c.index_mirror = mirror;
   c.ref_id = ref;
+  c.retry_delays_ms = {};  // one try per install, unless a test asks for more
   return c;
 }
 
@@ -1508,6 +1510,34 @@ TEST_CASE("a pip folder's ONNX Runtime of another version: taken within the rang
   }
 }
 
+TEST_CASE("an engine that needs a newer runtime (engine_runtime_min): not available below it, the reference's reason") {
+  // F-mac-07: Python 3.10's onnxruntime 1.23.2 runs part of a model on the CPU under CoreML;
+  // onnx-coreml is described not available there (onnx-cpu of the same runtime is).
+  TempDir w, older, newer;
+  const Wheel wa = make_wheel(w.path, "1.2.3");
+  json j = json::parse(manifest_json({{"cpu", "ort-a", "1.2.3", 0, {"onnx-cpu", "onnx-coreml"}, &wa}}));
+  j["engine_runtime_min"] = {{"onnx-coreml", {{"kind", "onnx"}, {"version", "1.3.0"}, {"reason", "runs only part of a model on CoreML"}}}};
+  const Manifest m = Manifest::parse(j.dump());
+  CHECK(m.runtime_min.at("onnx-coreml").version == "1.3.0");
+  fs::copy_file(runtime_lib("1.2.3"), older.path / "libonnxruntime.so.1.2.3");
+  {
+    Loader l(loader_config(m, {plugins("good")}));
+    l.add_search_path(older.str());
+    const EngineState c = l.describe("onnx-coreml");
+    CHECK(c.installed);
+    CHECK(c.reason == "ONNX Runtime 1.2.3 runs only part of a model on CoreML");
+    CHECK(c.details.at("needs") == "1.3.0");
+    CHECK(c.details.at("found_version") == "1.2.3");
+    CHECK(l.describe("onnx-cpu").reason.empty());
+  }
+  fs::copy_file(runtime_lib("1.3.0"), newer.path / "libonnxruntime.so.1.3.0");
+  {
+    Loader l(loader_config(m, {plugins("good")}));
+    l.add_search_path(newer.str());
+    CHECK(l.describe("onnx-coreml").reason.empty());
+  }
+}
+
 TEST_CASE("a pip folder's library whose bytes give no version: the version of the wheel whose RECORD has it") {
   // A Mach-O dylib or a DLL has no ELF version: the dist-info that lists the file with its hash
   // says the version (onnxruntime-1.2.5.dist-info), not the pinned one assumed from its name.
@@ -2299,6 +2329,171 @@ TEST_CASE("fetcher over http: a transfer cut short leaves its .part; the next in
   CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
   CHECK(std::string(e.what()) == "the downloaded file is not the pinned one");
   CHECK(fs::is_empty(dir2.path / "_downloads"));
+}
+
+TEST_CASE("fetcher over http: a transfer cut short is tried again from where it stopped, within the install") {
+  std::string why;
+  if (depz::net::libcurl_version(&why).empty()) {
+    MESSAGE("skipped: no libcurl here (" << why << ")");
+    return;
+  }
+  TempDir w, dir;
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  depz::testing::HttpTestServer server;
+  depz::testing::Route r{read_file(wheel.path)};
+  r.cut_after = 50000;
+  r.cut_times = 2;  // two cut answers, then a whole one
+  server.set("/w/" + wheel.name, r);
+  FetcherConfig cfg = fetcher(m, dir.str(), server.url("/w/"));
+  cfg.retry_delays_ms = {0, 0, 0};
+  Fetcher f(cfg);
+  f.install({"cpu"});
+  CHECK(f.stats().download_retries == 2);
+  CHECK(f.stats().bytes_downloaded == wheel.size);  // every byte once: each try resumed
+  CHECK(f.verify() == 1);
+  const auto reqs = server.requests();
+  REQUIRE(reqs.size() == 3);
+  CHECK(reqs[0].second.empty());
+  CHECK(reqs[1].second.rfind("bytes=", 0) == 0);
+  CHECK(reqs[2].second.rfind("bytes=", 0) == 0);
+  CHECK(reqs[1].second != reqs[2].second);
+}
+
+TEST_CASE("fetcher over http: when every try fails, download_failed says so and the .part waits for the next install") {
+  std::string why;
+  if (depz::net::libcurl_version(&why).empty()) {
+    MESSAGE("skipped: no libcurl here (" << why << ")");
+    return;
+  }
+  TempDir w, dir;
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  depz::testing::HttpTestServer server;
+  depz::testing::Route r{read_file(wheel.path)};
+  r.cut_after = 20000;
+  r.cut_times = 100;
+  server.set("/w/" + wheel.name, r);
+  FetcherConfig cfg = fetcher(m, dir.str(), server.url("/w/"));
+  cfg.retry_delays_ms = {0, 0};
+  Fetcher f(cfg);
+  const EngineError e = expect_error([&] { f.install({"cpu"}); });
+  CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(e.details()["tries"] == 3);
+  CHECK(e.details()["size"] == wheel.size);
+  const uint64_t have = e.details()["have"].get<uint64_t>();
+  CHECK(have > 0);
+  CHECK(have < wheel.size);
+  CHECK(std::string(e.what()).find("failed 3 times") != std::string::npos);
+  CHECK(server.requests().size() == 3);
+  const fs::path part = dir.path / "_downloads" / (wheel.sha + ".part");
+  REQUIRE(fs::exists(part));
+  CHECK(fs::file_size(part) == have);
+  // the server recovers: the next install resumes from what the tries kept
+  server.set("/w/" + wheel.name, depz::testing::Route{read_file(wheel.path)});
+  Fetcher next(fetcher(m, dir.str(), server.url("/w/")));
+  next.install({"cpu"});
+  CHECK(next.stats().resumed_from == have);
+  CHECK(next.verify() == 1);
+}
+
+TEST_CASE("fetcher over http: a refused request is not tried again, a server error is") {
+  std::string why;
+  if (depz::net::libcurl_version(&why).empty()) {
+    MESSAGE("skipped: no libcurl here (" << why << ")");
+    return;
+  }
+  TempDir w, dir, dir2;
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  depz::testing::HttpTestServer server;
+  depz::testing::Route gone{"no"};
+  gone.status = 404;
+  server.set("/w/" + wheel.name, gone);
+  FetcherConfig cfg = fetcher(m, dir.str(), server.url("/w/"));
+  cfg.retry_delays_ms = {0, 0};
+  Fetcher f(cfg);
+  CHECK(expect_error([&] { f.install({"cpu"}); }).code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(server.requests().size() == 1);
+  CHECK(f.stats().download_retries == 0);
+  depz::testing::Route busy{"busy"};
+  busy.status = 503;
+  server.set("/w/" + wheel.name, busy);
+  FetcherConfig cfg2 = fetcher(m, dir2.str(), server.url("/w/"));
+  cfg2.retry_delays_ms = {0, 0};
+  Fetcher g(cfg2);
+  const EngineError e = expect_error([&] { g.install({"cpu"}); });
+  CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(e.details()["tries"] == 3);
+  CHECK(server.requests().size() == 1 + 3);
+}
+
+TEST_CASE("fetcher over http: a cancel during the wait before the next try stops at once; the .part stays") {
+  std::string why;
+  if (depz::net::libcurl_version(&why).empty()) {
+    MESSAGE("skipped: no libcurl here (" << why << ")");
+    return;
+  }
+  TempDir w, dir;
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  depz::testing::HttpTestServer server;
+  depz::testing::Route busy{"busy"};
+  busy.status = 503;
+  server.set("/w/" + wheel.name, busy);
+  FetcherConfig cfg = fetcher(m, dir.str(), server.url("/w/"));
+  cfg.retry_delays_ms = {30000};  // a long wait: only a cancel ends it early
+  const auto t0 = std::chrono::steady_clock::now();
+  int asked_in_wait = 0;
+  cfg.progress = [&](const char *, uint64_t, uint64_t) {
+    // the first try is over (one request, 503) when the server has seen it: from then on, stop
+    if (server.requests().empty()) return true;
+    ++asked_in_wait;
+    return std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(300);
+  };
+  Fetcher f(cfg);
+  const EngineError e = expect_error([&] { f.install({"cpu"}); });
+  const auto took = std::chrono::steady_clock::now() - t0;
+  CHECK(e.code() == DEPZ_E_ABORTED);
+  CHECK(took < std::chrono::seconds(5));
+  CHECK(asked_in_wait >= 2);  // asked in slices, not once at the end
+  CHECK(server.requests().size() == 1);
+  CHECK(fs::exists(dir.path / "_downloads" / (wheel.sha + ".part")));
+  CHECK(f.stats().download_retries == 0);
+}
+
+TEST_CASE("fetcher: DEPZ_ENGINE_INDEX is the mirror when the options name none; the options' own wins") {
+  TempDir w, dir, dir2, empty;
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  const char *before = std::getenv("DEPZ_ENGINE_INDEX");
+  const std::string saved = before ? before : "";
+  setenv("DEPZ_ENGINE_INDEX", w.str().c_str(), 1);  // a folder serving the pinned files by name
+  {
+    Fetcher f(fetcher(m, dir.str(), ""));
+    f.install({"cpu"});
+    CHECK(f.verify() == 1);
+  }
+  {
+    // an index_mirror of the options is used, not the variable: an empty folder fails
+    Fetcher g(fetcher(m, dir2.str(), empty.str()));
+    CHECK(expect_error([&] { g.install({"cpu"}); }).code() != DEPZ_OK);
+  }
+  if (before) setenv("DEPZ_ENGINE_INDEX", saved.c_str(), 1); else unsetenv("DEPZ_ENGINE_INDEX");
+}
+
+TEST_CASE("download_retryable: the network and the server's state, never the request, the Range or a file://") {
+  CHECK(download_retryable("https://x/y", json{{"http_status", 0}}, "the download failed"));
+  CHECK(download_retryable("https://x/y", json{{"http_status", 206}}, "the download failed"));  // a cut transfer
+  CHECK(download_retryable("http://x/y", json{{"http_status", 503}}, "the download failed"));
+  CHECK(download_retryable("https://x/y", json{{"http_status", 429}}, "the download failed"));
+  CHECK(download_retryable("https://x/y", json{{"http_status", 408}}, "the download failed"));
+  CHECK(download_retryable("https://x/y", json::object(), "the download failed"));
+  CHECK_FALSE(download_retryable("https://x/y", json{{"http_status", 404}}, "the download failed"));
+  CHECK_FALSE(download_retryable("https://x/y", json{{"http_status", 403}}, "the download failed"));
+  CHECK_FALSE(download_retryable("https://x/y", json{{"http_status", 200}}, "the server does not resume downloads"));
+  CHECK_FALSE(download_retryable("file:///x/y", json{{"http_status", 0}}, "the download failed"));
+  CHECK(kDownloadRetryDelaysMs.size() == 5);  // 6 tries per download by default
 }
 
 TEST_CASE("fetcher: a wrong file is refused and never resumed") {

@@ -97,9 +97,12 @@ struct CaptureOptions {
 // How an open is tried again (Windows; the reference's open_stream retry). A camera that
 // was just closed can stop its next stream right after it opened and then leave the USB
 // bus for about 2 s (a real Varius on Windows 11: every other open; FFmpeg shows it as
-// EIO, Media Foundation as a stream that stops before its first frame): such an open,
-// and a camera not found, are tried again after each of pauses_ms. Empty pauses_ms:
-// one try, the first frame not waited for (Linux, macOS).
+// EIO, Media Foundation as a stream that stops before its first frame; the camera is
+// surprise-removed from the bus, with any Media Foundation client): such an open, an open
+// whose stream gives no frame within first_frame_ms (it can open on the camera while it
+// re-enumerates and then stay silent for ever: F-win-09), and a camera not found, are
+// tried again after each of pauses_ms. Empty pauses_ms: one try, the first frame not
+// waited for (Linux, macOS).
 struct OpenRetry {
   std::vector<int> pauses_ms;
   std::function<void(int ms)> pause;  // empty: the thread sleeps
@@ -181,9 +184,14 @@ class CameraCapture {
 
   // Opens the stream and starts the pump. Throws DepzError (see CaptureStream).
   void open();
-  // After open: waits up to timeout_ms for the first frame (kept for grab). The pump's
-  // failure before any frame: its message; else none (a frame, or none within the time).
-  std::optional<std::string> stopped_before_first_frame(int32_t timeout_ms);
+  // After open: waits up to timeout_ms for the first frame (kept for grab). Why the stream
+  // gave none: the pump's failure before any frame (its message), or no frame within the
+  // time (silent); none when a frame came.
+  struct NoFirstFrame {
+    bool silent = false;  // neither a frame nor a failure within the time
+    std::string reason;
+  };
+  std::optional<NoFirstFrame> no_first_frame(int32_t timeout_ms);
   void close();
   bool is_open() const noexcept { return pump_.joinable(); }
   // While open_capture still owns this capture's open (its first frame awaited, the

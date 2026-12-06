@@ -112,6 +112,8 @@ struct CountingSource {
   std::atomic<bool> grab_fails{false};  // set while the pipeline runs: a device gone
   int released = 0, opened = 0, closed = 0;
   std::atomic<int> n{3};  // frames to give; a test may raise it while the pipeline runs
+  int32_t stereo = 1;      // 0: one eye of 16 x 4 (a mono camera)
+  bool numbered = true;    // every frame's pixels its number; false: the test's own pixels
   unsigned char pixels[4][16][3]{};
 
   depz_source *make(depz_context *ctx) {
@@ -124,7 +126,7 @@ struct CountingSource {
       s->frames = 0;
       info->width = 16;
       info->height = 4;
-      info->is_stereo = 1;
+      info->is_stereo = s->stereo;
       std::strcpy(info->name, "counting");
       return static_cast<depz_status>(DEPZ_OK);
     };
@@ -135,7 +137,7 @@ struct CountingSource {
         return static_cast<depz_status>(DEPZ_E_INTERNAL);
       }
       if (s->frames >= s->n) return static_cast<depz_status>(DEPZ_E_TIMEOUT);
-      std::memset(s->pixels, s->frames.load(), sizeof s->pixels);
+      if (s->numbered) std::memset(s->pixels, s->frames.load(), sizeof s->pixels);
       img->data = s->pixels;
       img->width = 16;
       img->height = 4;
@@ -653,6 +655,44 @@ TEST_CASE("frames: images belong to the frame, which outlives its source") {
   CHECK(depz_frame_image(again, DEPZ_IMAGE_RAW, &raw) == DEPZ_OK);  // one reference left
   depz_frame_release(again);
   depz_frame_release(nullptr);  // release accepts NULL
+}
+
+// B8: a mono source's raw stream is its whole picture as the left eye and no right, as the
+// reference's packet (pipeline.py: left_raw = bgr, right_raw = None; FramePacket.left).
+TEST_CASE("frames: a mono source's raw stream is the whole picture as the left eye, no right") {
+  Context c;
+  CountingSource cs;
+  cs.stereo = 0;
+  cs.numbered = false;
+  for (int y = 0; y < 4; y++)  // a picture whose columns differ: the left must be all of it
+    for (int x = 0; x < 16; x++) cs.pixels[y][x][0] = static_cast<unsigned char>(x * 10 + y);
+  depz_source *src = cs.make(c.ctx);
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.streams = DEPZ_STREAM_RAW;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(src, nullptr, 0, &cfg, &p) == DEPZ_OK);
+  depz_source_release(src);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  depz_frame *f = nullptr;
+  REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);
+  depz_image_t left{}, right{};
+  left.struct_size = right.struct_size = sizeof(depz_image_t);
+  REQUIRE(depz_frame_image(f, DEPZ_IMAGE_LEFT, &left) == DEPZ_OK);
+  CHECK(left.width == 16);
+  CHECK(left.height == 4);
+  CHECK(left.format == DEPZ_PIX_BGR8);
+  const auto *px = static_cast<const unsigned char *>(left.data);
+  bool same = true;
+  for (int y = 0; y < 4; y++)
+    for (int x = 0; x < 16; x++)
+      same = same && px[static_cast<size_t>(y) * static_cast<size_t>(left.stride_bytes) + static_cast<size_t>(x) * 3] ==
+                         static_cast<unsigned char>(x * 10 + y);
+  CHECK(same);
+  CHECK(depz_frame_image(f, DEPZ_IMAGE_RIGHT, &right) == DEPZ_E_UNAVAILABLE);
+  depz_frame_release(f);
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
 }
 
 TEST_CASE("pipeline: stages in order, one run, the source is busy under it, release in any order") {

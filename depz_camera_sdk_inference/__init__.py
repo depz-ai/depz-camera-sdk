@@ -27,7 +27,7 @@ on it, or when the engines are described.
 """
 
 # The package's version (scripts/set_version.py writes it with the pyprojects').
-__version__ = "0.3.4"
+__version__ = "0.3.5"
 
 from ._settings import InferenceSettings, configure_inference, current_inference_settings
 from .base import InferenceBase

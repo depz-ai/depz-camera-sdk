@@ -547,6 +547,16 @@ depz_status depz_source::grab_frame(int32_t timeout_ms, bool seal, depz_frame **
     if ((s = f->put(DEPZ_IMAGE_LEFT, eye)) != DEPZ_OK) return s;
     eye.data = keep.data() + static_cast<size_t>(eye.width) * 3;
     if ((s = f->put(DEPZ_IMAGE_RIGHT, eye)) != DEPZ_OK) return s;
+  } else {  // one eye: the whole picture is the left, no right (pipeline.py: left_raw = bgr)
+    depz_image_t eye{};
+    eye.struct_size = sizeof eye;
+    eye.format = raw.format;
+    eye.width = raw.width;
+    eye.height = raw.height;
+    eye.stride_bytes = raw.stride_bytes;
+    std::vector<unsigned char> keep = raw.data;  // put() may move the images
+    eye.data = keep.data();
+    if ((s = f->put(DEPZ_IMAGE_LEFT, eye)) != DEPZ_OK) return s;
   }
   f->info.sequence = ++grabs;  // 1 for the first grab, as the reference's RawFrame.sequence
   if (kind == Kind::custom) f->source_sequence = f->info.sequence;

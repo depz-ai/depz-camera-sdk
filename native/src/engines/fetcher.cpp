@@ -2,6 +2,7 @@
 #include "engines/fetcher.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -10,6 +11,7 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <thread>
 
 #include "engines/archive.hpp"
 #include "engines/errors.hpp"
@@ -36,6 +38,16 @@ using nlohmann::json;
 #endif
 
 namespace depz::engines {
+
+bool download_retryable(const std::string &url, const nlohmann::json &details, const std::string &message) {
+  if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) return false;
+  if (message == "the server does not resume downloads") return false;
+  const int status = details.is_object() && details.contains("http_status") && details["http_status"].is_number_integer()
+                         ? details["http_status"].get<int>()
+                         : 0;
+  // below 400: the answer was fine and the transfer broke (a cut, a stall); 4xx: the request
+  return status < 400 || status == 408 || status == 429 || status >= 500;
+}
 
 std::vector<std::string> split_list(const std::string &s, char sep) {
   std::vector<std::string> out;
@@ -286,17 +298,17 @@ std::string Fetcher::download(const ComponentFile &f, const std::string &downloa
     have = 0;
   }
   stats_.resumed_from = have;
-  if (have < f.size) {
-    // The hash of what is already there, then of what arrives.
+  const std::string url = url_of(f);
+  // One try: from what the .part holds to the end (or to a failure: the .part keeps what came).
+  auto one_try = [&] {
     std::FILE *out = u8::fopen(u8::str(part), have ? "ab" : "wb");
     if (!out) throw EngineError(DEPZ_E_IO_ERROR, "a download cannot be written", {{"path", u8::str(part)}});
     net::FetchRequest req;
-    req.url = url_of(f);
+    req.url = url;
     req.offset = have;
-    uint64_t received = 0;
     req.sink = [&](const void *d, size_t n) {
       if (std::fwrite(d, 1, n, out) != n) return false;
-      received += n;
+      have += n;
       stats_.bytes_downloaded += n;
       return true;
     };
@@ -306,10 +318,42 @@ std::string Fetcher::download(const ComponentFile &f, const std::string &downloa
     try {
       net::fetch(req);
     } catch (...) {
-      std::fclose(out);  // the part stays: the next install resumes it
+      std::fclose(out);  // the part stays: the next try (or install) resumes it
       throw;
     }
     if (std::fclose(out) != 0) throw EngineError(DEPZ_E_IO_ERROR, "a download cannot be written", {{"path", u8::str(part)}});
+  };
+  for (size_t attempt = 0; have < f.size; ++attempt) {
+    try {
+      one_try();
+      break;
+    } catch (const EngineError &e) {
+      if (e.code() != DEPZ_E_DOWNLOAD_FAILED || !download_retryable(url, e.details(), e.what())) throw;
+      if (attempt >= cfg_.retry_delays_ms.size()) {
+        nlohmann::json d = e.details().is_object() ? e.details() : nlohmann::json::object();
+        d["tries"] = attempt + 1;
+        d["have"] = have;
+        d["size"] = f.size;
+        d["resume"] = "the next install continues from the bytes already downloaded";
+        throw EngineError(DEPZ_E_DOWNLOAD_FAILED,
+                          "the download failed " + std::to_string(attempt + 1) + " times; " + std::to_string(have) +
+                              " of " + std::to_string(f.size) + " bytes are kept for the next install",
+                          d);
+      }
+      if (fs::exists(part)) have = fs::file_size(part);
+      // The wait before the next try, in slices: progress is asked between them, so a cancel is
+      // seen during the wait (aborted; the .part stays for the next install), as the reference's
+      // packs._wait.
+      const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(cfg_.retry_delays_ms[attempt]);
+      for (auto now = std::chrono::steady_clock::now(); now < end; now = std::chrono::steady_clock::now()) {
+        std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(kRetryWaitSlice, end - now));
+        if (cfg_.progress && !cfg_.progress("download", have, f.size))
+          throw EngineError(DEPZ_E_ABORTED, "the download was stopped",
+                            {{"url", url}, {"have", have}, {"size", f.size},
+                             {"resume", "the next install continues from the bytes already downloaded"}});
+      }
+      ++stats_.download_retries;
+    }
   }
   uint64_t size = 0;
   const std::string sha = sha256_file(u8::str(part), &size);

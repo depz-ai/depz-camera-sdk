@@ -27,6 +27,26 @@ One archive per platform on the GitHub Release,
 Windows ARM64: nothing ships for it in 0.3.0 (planned). The archive works wherever it is
 unpacked: each library finds the others beside it.
 
+macOS: the archive is not notarized. Downloaded with a browser, it carries the quarantine
+attribute, `tar` passes it on to every file, and then `bin/depz` and every program linking
+the libraries hang at start. The simplest: remove the attribute from the downloaded archive
+before unpacking it:
+
+```bash
+xattr -d com.apple.quarantine depz-sdk-native-<version>-macos-arm64.tar.gz
+```
+
+Already unpacked: remove it from the folder before running anything from it:
+
+```bash
+xattr -dr com.apple.quarantine depz-sdk-native-<version>-macos-arm64
+```
+
+macOS remembers a file it has already refused: after a hang, make a fresh copy,
+`cp -R <folder> <new-folder>` of the folder you removed the attribute from (or unpack again AND
+run the `xattr` command on the new folder before the first run), and use the new copy. An
+archive fetched with `curl` (or `gh release download`) is not quarantined.
+
 ## What is in the archive
 
 | Path | What |

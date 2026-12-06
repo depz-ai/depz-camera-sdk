@@ -271,7 +271,8 @@ def _probe_engines_now() -> list[str]:
     try:
         from .onnx_engine import list_available_eps
         for ep in list_available_eps():
-            out.append(f"onnx-{ep}")
+            if _below_runtime_min(f"onnx-{ep}") is None:  # engine_runtime_min: not on this runtime
+                out.append(f"onnx-{ep}")
     except Exception:
         # onnxruntime absent or broken — the onnx-* family vanishes from
         # the engine dropdown; say why.
@@ -357,6 +358,29 @@ _RUNTIME_NAME = {"onnx": "ONNX Runtime", "mnn": "MNN", "openvino": "OpenVINO",
                  "tensorrt": "TensorRT"}
 
 
+def _below_runtime_min(slug: str) -> "Optional[str]":
+    """Why `slug` cannot run on the installed runtime (``engines.json`` ``engine_runtime_min``:
+    an engine that needs a newer one than its kind's minimum), or None. An unknown version is
+    not refused here."""
+    need = _db.ENGINES["engine_runtime_min"].get(slug.split(".", 1)[0])
+    if need is None:
+        return None
+    _, version, _ = _runtime_facts_full(need["kind"])
+    if version is None or _version_tuple(version) >= _version_tuple(need["version"]):
+        return None
+    return f"{_RUNTIME_NAME.get(need['kind'], need['kind'])} {version} {need['reason']}"
+
+
+def _offered_by_ort(slug: str) -> bool:
+    """Whether this host's ONNX Runtime has the provider of an onnx engine (False when it cannot
+    be asked: the probe says why)."""
+    try:
+        from .onnx_engine import list_available_eps
+        return slug.split("-", 1)[1] in list_available_eps()
+    except Exception:
+        return False
+
+
 def _unavailable_reason(kind: str, slug: str, installed: bool, ort=None) -> str:
     """``ort``: :func:`ort_distributions`' answer when the caller has it (once per call of
     :func:`describe_engines`), else asked here."""
@@ -366,6 +390,9 @@ def _unavailable_reason(kind: str, slug: str, installed: bool, ort=None) -> str:
     name = _RUNTIME_NAME.get(kind, kind)
     if not installed:
         return f"{name} is not installed"
+    if kind == "onnx":
+        if (below := _below_runtime_min(slug)) and _offered_by_ort(slug):
+            return below    # offered, but this runtime is too old for it (engine_runtime_min)
     reason = f"{name} is installed but does not offer {slug} on this host"
     if kind == "onnx":
         owner, replaced = ort if ort is not None else ort_distributions()

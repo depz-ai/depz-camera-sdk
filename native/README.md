@@ -85,7 +85,7 @@ In the development repository: `make native` and `make test-native`.
 
 ## Run
 
-Windows: the native library needs the Microsoft Visual C++ runtime 14.40 or newer. A process that loads an older copy first (for example a JDK that bundles msvcp140 14.36, such as Oracle JDK 22) fails to load `depz.dll` (LoadLibrary error 1114, ERROR_DLL_INIT_FAILED) or ends the process while loading it. With a JDK, use one that bundles 14.40 or newer (Temurin 25 does): a JDK's own runtime is loaded before the system's, so installing the redistributable does not help there; otherwise install the current VC++ Redistributable (x64).
+Windows: the engines' runtimes (ONNX Runtime) need the Microsoft Visual C++ runtime 14.40 or newer in the process. The SDK itself also loads with an older one in versions after 0.3.4 (up to 0.3.4 `depz.dll` failed to load there: LoadLibrary error 1114, ERROR_DLL_INIT_FAILED, or the process ended while loading it). A process that loads an older copy first (a JDK that bundles msvcp140 14.36, such as Oracle JDK 22) gets `unavailable` from those engines ("LoadLibraryExW failed: 1114"). With a JDK, use one that bundles 14.40 or newer (Temurin 25 does): a JDK's own runtime is loaded before the system's, so installing the redistributable does not help there; otherwise install the current VC++ Redistributable (x64).
 
 The examples are built into `build/examples/` and run by ctest:
 

@@ -147,6 +147,12 @@ struct Manifest {
   // engines.json native_unpacked: an engine of the SDK no pack serves, left out on purpose,
   // -> the reason a client gives (described unavailable with it; naming it is unavailable).
   std::map<std::string, std::string> unpacked;
+  // engines.json engine_runtime_min: an engine that needs a newer runtime than its kind's
+  // minimum (onnx-coreml: ONNX Runtime 1.24) -> that version and the reason.
+  struct RuntimeMin {
+    std::string version, reason;
+  };
+  std::map<std::string, RuntimeMin> runtime_min;
 
   const Pack *pack(const std::string &name) const;
   const Component *component(const std::string &name) const;

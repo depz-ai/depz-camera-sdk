@@ -451,6 +451,12 @@ if("${CMAKE_CXX_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}" MATCHES "-fsanitize=")
   set_tests_properties(parity.calibration-api PROPERTIES TIMEOUT 210)
   set_tests_properties(parity.rectification PROPERTIES TIMEOUT 150)
 endif()
+# The GPU engine families build their TensorRT engines and CUDA sessions on the host's one GPU:
+# engines-tensorrt takes 38-90 s alone on an RTX 3090 and 53-59 s on an RTX 4000 Ada (2026-12-06),
+# and passed 120 s every time on a 16-core pod whose CPUs other jobs kept busy, beside
+# engines-onnx-cuda (ctest -j). Only they get more time; where the packs are not given
+# (DEPZ_TEST_CUDA_WHEELS / DEPZ_TEST_TRT_WHEELS) they skip in seconds as before.
+set_tests_properties(parity.engines-tensorrt parity.engines-onnx-cuda PROPERTIES TIMEOUT 300)
 # golden's neural cases: they download the catalog's model and the cpu pack's pinned ONNX Runtime
 # (label network: ctest -LE network leaves it out where there is none)
 add_test(NAME parity.golden-network COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --family golden -tc=families)
@@ -532,6 +538,12 @@ add_executable(unit_engines_dll_path unit_dll_path.cpp)
 target_link_libraries(unit_engines_dll_path PRIVATE depz_internal depz_doctest depz_warnings)
 add_test(NAME unit.engines_dll_path COMMAND unit_engines_dll_path)
 set_tests_properties(unit.engines_dll_path PROPERTIES LABELS unit TIMEOUT 60)
+
+# The loader's Windows error text when the Visual C++ runtime is missing or old: every system.
+add_executable(unit_engines_vc_runtime unit_vc_runtime.cpp)
+target_link_libraries(unit_engines_vc_runtime PRIVATE depz_internal depz_doctest depz_warnings)
+add_test(NAME unit.engines_vc_runtime COMMAND unit_engines_vc_runtime)
+set_tests_properties(unit.engines_vc_runtime PROPERTIES LABELS unit TIMEOUT 60)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_executable(unit_engines unit_engines.cpp)

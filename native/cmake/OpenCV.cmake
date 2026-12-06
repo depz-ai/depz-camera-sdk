@@ -86,6 +86,11 @@ set(_depz_opencv_options
   -DBUILD_opencv_java_bindings_generator=OFF -DBUILD_opencv_js_bindings_generator=OFF
   -DBUILD_opencv_objc_bindings_generator=OFF -DOPENCV_GENERATE_PKGCONFIG=OFF -DCV_TRACE=OFF
   -DOPENCV_ENABLE_NONFREE=OFF -DBUILD_WITH_STATIC_CRT=OFF -DINSTALL_CREATE_DISTRIB=OFF)
+# MSVC: OpenCV is linked into depz.dll, so its std::mutex objects follow the SDK's rule
+# (CMakeLists.txt: _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR, a host's older msvcp140). Part of the key.
+if(MSVC)
+  list(APPEND _depz_opencv_options -DOPENCV_EXTRA_CXX_FLAGS=/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
+endif()
 # Android (the NDK's toolchain): none of OpenCV's Android projects, samples (their CMake needs the
 # SDK's Gradle helpers) or Android camera / media modules; the libraries are the same.
 if(ANDROID)

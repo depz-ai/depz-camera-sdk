@@ -303,6 +303,51 @@ TEST_CASE("open under retry: a stream that always stops is camera_not_found afte
   CHECK(t.paused == std::vector<int>{250, 500, 1000, 1250, 2000});
 }
 
+TEST_CASE("open under retry: a stream that opens silent (no frame, no failure) is opened again, then runs (F-win-09)") {
+  // A real Varius on Windows: the first open stops (the camera leaves the bus), the next one
+  // opens on the camera while it re-enumerates and its stream stays silent for ever; taken as
+  // open, the pipeline got no frame at all (no_frames "although its stream is open").
+  Tries t;
+  t.add(false);
+  t.add(false);
+  t.tries.emplace_back();  // silent: no frame, no failure
+  t.add(true);
+  auto retry = t.retry();
+  retry.first_frame_ms = 200;
+  std::vector<std::string> logged;
+  auto cap = depz::sources::open_capture([&] { return t.next(); }, retry,
+                                         [&](depz_log_level, const std::string &m) { logged.push_back(m); });
+  REQUIRE(cap);
+  CHECK(t.opened == 4);
+  CHECK(t.paused == std::vector<int>{250, 500, 1000});
+  CHECK(t.tries[2].closed);  // the silent try's stream closed
+  CHECK_FALSE(t.tries[3].closed);
+  REQUIRE(logged.size() == 3);
+  CHECK(logged[2].find("no first frame (no frame within 200 ms)") != std::string::npos);
+  const auto f = cap->grab(1000);
+  REQUIRE(f.has_value());
+  cap->close();
+}
+
+TEST_CASE("open under retry: a stream silent to the last try is no_frames, every stream closed") {
+  Tries t;
+  for (int i = 0; i < 6; i++) t.tries.emplace_back();
+  auto retry = t.retry();
+  retry.first_frame_ms = 50;
+  try {
+    (void)depz::sources::open_capture([&] { return t.next(); }, retry);
+    FAIL("no failure");
+  } catch (const DepzError &e) {
+    CHECK(e.code() == DEPZ_E_NO_FRAMES);
+    CHECK(std::string(e.what()).find("gave no frame (no frame within 50 ms), also after 5 more tries") !=
+          std::string::npos);
+    CHECK(e.details().find("\"serial\"") != std::string::npos);
+  }
+  CHECK(t.opened == 6);
+  CHECK(t.paused == std::vector<int>{250, 500, 1000, 1250, 2000});
+  for (const auto &s : t.tries) CHECK(s.closed);
+}
+
 TEST_CASE("open under retry: a camera not found for a moment is looked for again; other failures at once") {
   {
     Tries t;

@@ -13,6 +13,7 @@
 //   .lock                                       held (flock) by every change
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -27,6 +28,17 @@ namespace depz::engines {
 
 // The name of a component's record in its folder.
 inline constexpr const char *kComponentRecord = ".depz-component.json";
+
+// The waits between the tries of one download: 6 tries in about a minute.
+inline const std::vector<int> kDownloadRetryDelaysMs = {2000, 4000, 8000, 16000, 30000};
+// The retry wait's slice: progress (a cancel) is asked this often while waiting.
+inline constexpr std::chrono::milliseconds kRetryWaitSlice{100};
+
+// Whether a failed try of an http(s) download is worth another (a resume): the network or the
+// server's state (no status, a transfer cut after a good status, 408, 429, 5xx), not the file
+// or the request (other 4xx, a server that
+// ignores the Range, a file:// mirror).
+bool download_retryable(const std::string &url, const nlohmann::json &details, const std::string &message);
 
 struct FetcherConfig {
   std::string engines_dir;   // "" : the shared engines directory
@@ -50,12 +62,18 @@ struct FetcherConfig {
   std::vector<std::string> bundled_dirs;
   // (stage, done, total) -> false stops (aborted).
   std::function<bool(const char *, uint64_t, uint64_t)> progress;
+  // An http(s) download that fails on the way (no answer in time, a connection cut or
+  // refused, a 5xx, 408 or 429) is tried again from where it stopped (a Range request),
+  // after each of these waits in turn; then it fails with download_failed (its .part stays:
+  // the next install resumes it). Tests: shorter waits.
+  std::vector<int> retry_delays_ms = kDownloadRetryDelaysMs;
 };
 
 // What a fetcher did (the tests count it).
 struct FetchStats {
   uint64_t bytes_downloaded = 0;  // bytes received from the URLs (a resume receives only the rest)
   uint64_t resumed_from = 0;      // the bytes of the last .part that was resumed
+  size_t download_retries = 0;    // the tries of a download after its first (each a resume)
   size_t components_installed = 0, components_present = 0;
   size_t downloads_removed = 0;  // completed downloads prune deleted
 };

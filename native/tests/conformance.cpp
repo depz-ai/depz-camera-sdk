@@ -549,14 +549,9 @@ void golden_run(const std::string &name) {
     auto put = [&](const std::string &key, depz_image_kind kind) {
       if (image_of(kind, im)) got[prefix + key] = copy_image(im);
     };
-    if (stages.count("raw")) {
-      depz_image_t probe{};
-      if (!image_of(DEPZ_IMAGE_LEFT, probe) && !image_of(DEPZ_IMAGE_RIGHT, probe)) {
-        put("raw_left", DEPZ_IMAGE_RAW);  // a mono source: its one eye
-      } else {
-        put("raw_left", DEPZ_IMAGE_LEFT);
-        put("raw_right", DEPZ_IMAGE_RIGHT);
-      }
+    if (stages.count("raw")) {  // a mono source: its whole picture is the left, no right
+      put("raw_left", DEPZ_IMAGE_LEFT);
+      put("raw_right", DEPZ_IMAGE_RIGHT);
     }
     if (stages.count("rectified")) {
       put("rectified_left", DEPZ_IMAGE_RECTIFIED_LEFT);
@@ -603,8 +598,7 @@ void golden_run(const std::string &name) {
       }
       const depz_frame_info_t fi = f.info();
       if (!left.count(fi.source_frame_index)) continue;
-      if (last == DEPZ_IMAGE_LEFT ? !(f.has_image(DEPZ_IMAGE_LEFT) || f.has_image(DEPZ_IMAGE_RAW)) : !f.has_image(last))
-        continue;
+      if (!f.has_image(last)) continue;
       left.erase(fi.source_frame_index);
       take(fi.source_frame_index, fi.pts_us, [&](depz_image_kind kind, depz_image_t &im) {
         if (!f.has_image(kind)) return false;
@@ -660,8 +654,7 @@ void golden_run(const std::string &name) {
       return depz_frame_image(f, kind, &im) == DEPZ_OK;
     };
     depz_image_t probe{};
-    const bool has_last = last == DEPZ_IMAGE_LEFT ? (image_of(DEPZ_IMAGE_LEFT, probe) || image_of(DEPZ_IMAGE_RAW, probe))
-                                                  : image_of(last, probe);
+    const bool has_last = image_of(last, probe);
     if (left.count(fi.source_frame_index) && has_last) {
       left.erase(fi.source_frame_index);
       take(fi.source_frame_index, fi.pts_us, image_of);

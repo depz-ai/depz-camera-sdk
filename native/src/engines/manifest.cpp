@@ -129,6 +129,9 @@ Manifest Manifest::parse(const std::string &json) {
     m.order_arm = strings(j, "order_arm");
     m.explicit_only = strings(j, "explicit_only");
     m.hidden = strings(j, "hidden");
+    if (j.contains("engine_runtime_min"))
+      for (const auto &[engine, need] : j.at("engine_runtime_min").items())
+        m.runtime_min[engine] = {need.at("version").get<std::string>(), need.at("reason").get<std::string>()};
     if (j.contains("native_unpacked"))
       for (const auto &[engine, why] : j.at("native_unpacked").items()) m.unpacked[engine] = why.get<std::string>();
     if (j.contains("engine_classes"))

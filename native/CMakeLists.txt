@@ -51,6 +51,17 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT CMAKE_CXX_COMPILER_FRONTEND
   add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-ffp-contract=off>")
 endif()
 
+# MSVC: std::mutex built by the runtime (_Mtx_init_in_situ), not constexpr. MSVC 17.10's STL made
+# its constructor constexpr, which needs the runtime 14.40 or newer; a host process that loads an
+# older msvcp140 first (Oracle JDK 22 ships 14.36 in its bin/) then fails every lock - in a static
+# initialiser that is LoadLibrary's error 1114, ERROR_DLL_INIT_FAILED. Microsoft's documented
+# workaround. Directory scope, here before any target: every DLL of this tree inherits it - the
+# three libraries, the engine plugins (cmake/Engines.cmake), the closed part (add_subdirectory),
+# the tests and examples; the static OpenCV gets it too (cmake/OpenCV.cmake).
+if(MSVC)
+  add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
+endif()
+
 # x86-64: the libraries run on any x86-64 CPU (no AVX, AVX2, FMA outside the vendor
 # libraries' own run-time dispatch), or a release would stop with SIGILL on an older CPU.
 # A compiler whose default target is above the baseline gets -march=x86-64 -mtune=generic;

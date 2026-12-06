@@ -157,12 +157,13 @@ void CameraCapture::open() {
   pump_ = std::thread([this] { pump(); });
 }
 
-std::optional<std::string> CameraCapture::stopped_before_first_frame(int32_t timeout_ms) {
+std::optional<CameraCapture::NoFirstFrame> CameraCapture::no_first_frame(int32_t timeout_ms) {
   std::unique_lock<std::mutex> lock(mu_);
   cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
                [&] { return latest_.has_value() || pump_error_.has_value() || stop_.load(); });
-  if (!latest_ && grabbed_ == 0 && pump_error_) return pump_error_->second;
-  return std::nullopt;
+  if (latest_ || grabbed_ > 0) return std::nullopt;
+  if (pump_error_) return NoFirstFrame{false, pump_error_->second};
+  return NoFirstFrame{true, "no frame within " + std::to_string(timeout_ms) + " ms"};
 }
 
 namespace {
@@ -215,14 +216,24 @@ std::unique_ptr<CameraCapture> open_capture(const std::function<CaptureOptions()
       cap->set_opening(true);
       cap->open();
       if (retry.pauses_ms.empty()) return finish(std::move(cap));
-      const std::optional<std::string> stopped = cap->stopped_before_first_frame(retry.first_frame_ms);
-      if (!stopped) return finish(std::move(cap));
+      const std::optional<CameraCapture::NoFirstFrame> none = cap->no_first_frame(retry.first_frame_ms);
+      if (!none) return finish(std::move(cap));
       const std::string serial = cap->options().serial;
       cap->close();
+      const std::string details = "{\"serial\": " + depz::detail::json_string(serial) +
+                                  ", \"os_error\": " + depz::detail::json_string(none->reason) + "}";
+      // A silent stream is tried again as a stopped one; after the last try it is no_frames
+      // (the camera is there, its stream gives nothing), not camera_not_found.
+      if (none->silent && attempt >= retry.pauses_ms.size())
+        throw DepzError(DEPZ_E_NO_FRAMES,
+                        "camera " + serial + ": its stream opened but gave no frame (" + none->reason +
+                            "), also after " + std::to_string(attempt) + " more tries",
+                        details);
       throw DepzError(DEPZ_E_CAMERA_NOT_FOUND,
-                      "camera " + serial + ": its stream stopped before its first frame (" + *stopped + ")",
-                      "{\"serial\": " + depz::detail::json_string(serial) +
-                          ", \"os_error\": " + depz::detail::json_string(*stopped) + "}");
+                      "camera " + serial +
+                          (none->silent ? ": its stream gave no first frame (" : ": its stream stopped before its first frame (") +
+                          none->reason + ")",
+                      details);
     } catch (const DepzError &e) {
       if (e.code() != DEPZ_E_CAMERA_NOT_FOUND || attempt >= retry.pauses_ms.size()) throw;
       const int ms = retry.pauses_ms[attempt];

@@ -17,6 +17,7 @@
 #include "engines/plugin_abi.h"
 #include "engines/dll_path.hpp"
 #include "engines/sha256.hpp"
+#include "engines/vc_runtime.hpp"
 #include "common/u8path.hpp"
 
 #if defined(_WIN32)
@@ -134,7 +135,10 @@ void *open_library(const std::string &path, std::string *error) {
   std::wstring w(static_cast<size_t>(nw > 0 ? nw : 0), L'\0');
   if (nw > 0) MultiByteToWideChar(CP_UTF8, 0, path.data(), static_cast<int>(path.size()), w.data(), nw);
   HMODULE h = LoadLibraryExW(w.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-  if (!h && error) *error = "LoadLibraryExW failed: " + std::to_string(GetLastError());
+  if (!h && error) {
+    const DWORD code = GetLastError();  // before anything else can reset it
+    *error = windows_load_error(code, code == 126 || code == 1114 ? vc_runtime_now() : VcRuntime{});
+  }
   return reinterpret_cast<void *>(h);
 #else
   void *h = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
@@ -964,6 +968,15 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
   s.installed = comp != nullptr;
   if (!s.installed) {
     s.reason = "the pack names no runtime of its engine kind";
+    return s;
+  }
+  // An engine that needs a newer runtime than the one found (engines.json engine_runtime_min:
+  // onnx-coreml below ONNX Runtime 1.24 runs part of a model on the CPU), the reference's words.
+  if (const auto need = m_.runtime_min.find(engine_base_slug(slug));
+      need != m_.runtime_min.end() && !loc.version.empty() && compare_versions(loc.version, need->second.version) < 0) {
+    s.reason = std::string(comp->kind == "onnx" ? "ONNX Runtime " : comp->kind + " ") + loc.version + " " + need->second.reason;
+    s.details["found_version"] = loc.version;
+    s.details["needs"] = need->second.version;
     return s;
   }
   // The plugin's own look at the host, from files only (no runtime, no device).
