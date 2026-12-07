@@ -73,6 +73,7 @@ Result run_errors(const fs::path &contracts);
 Result run_settings(const fs::path &contracts);
 Result run_camera_resolve(const fs::path &contracts);
 Result run_camera_lock_keys(const fs::path &contracts);
+Result run_usbfs_family(const fs::path &contracts);
 
 const std::vector<Family> &families() {
   static const std::vector<Family> all = {
@@ -136,9 +137,11 @@ const std::vector<Family> &families() {
       {"rectification",
        "vectors",
        "N2",
-       {{"rectification/rectification_vectors.json",
-         {"latlon_stereo", "latlon_mono", "pinhole_stereo", "pinhole_mono"}}},
+       {{"rectification/rectification_vectors.json", {"pinhole_stereo", "pinhole_mono"}}},
        {}},
+      // the view window of the wide-angle calibrations (closed: parity_view.cpp; the C ABI's
+      // c_abi section: tests/abi_view.cpp)
+      {"view", "vectors", "N2", {{"view/view_vectors.json", {"cases", "c_abi"}}, {"view/view.json", {}}}, {}},
       {"camera-timing",
        "vectors",
        "N2",
@@ -148,6 +151,16 @@ const std::vector<Family> &families() {
         {"camera-timing/captures.json", {}},
         {"camera-timing/timing.json", {}}},
        depz::parity::run_camera_timing},
+      // the usbfs backend (Linux usbfs, Android usb_fd): the descriptors, probe/commit, payload
+      // reassembly, errors and control requests here (platform/uvc_usb); its flash_read by the closed
+      // part's runner (the page read; skipped in a build of the open tree alone)
+      {"usbfs",
+       "vectors",
+       "P4",
+       {{"usbfs/vectors.json",
+         {"camera", "strings", "alt_choice", "alt_settings", "negotiation", "reassembly", "errors", "flash_read",
+          "controls", "auto_exposure"}}},
+       run_usbfs_family},
       {"frame-info",
        "vectors",
        "N2",
@@ -157,7 +170,7 @@ const std::vector<Family> &families() {
        "vectors",
        "N3",
        {{"recording/vectors.json",
-         {"layout", "files", "refused", "json_rule", "correction_rule", "pipeline_defaults", "turned_replay"}},
+         {"layout", "files", "refused", "json_rule", "correction_rule", "pipeline_defaults", "turned_replay", "rerecorded"}},
         {"recording/*.mkv", {}}},
        depz::parity::run_recording},
       // a live camera recorded by the pipeline, one file per case (closed: the camera's base record;
@@ -195,7 +208,7 @@ const std::vector<Family> &families() {
       {"region",
        "vectors",
        "N6",
-       {{"region/region_cases.json", {"groups", "whole_frame", "lens"}}, {"region/region_status.json", {}}},
+       {{"region/region_cases.json", {"groups", "whole_frame"}}, {"region/region_status.json", {}}},
        {}},
       // the depth region changed while the pipeline runs (depz_pipeline_set_roi / _clear_roi against
       // DepthStage.set_region on a replay; closed: parity_region_runtime.cpp)
@@ -252,13 +265,22 @@ const std::vector<Family> &families() {
         {"engines/onnx_cpu/*.f32", {}},
         {"engines/onnx_cpu/model.onnx", {}}},
        {}},
+      // the onnx plugin's CoreML provider on a model CoreML runs whole, against the reference's
+      // onnx-cpu output (closed: the plugin; onnx-cpu everywhere, onnx-coreml on a Mac)
+      {"engines-onnx-coreml",
+       "vectors",
+       "N5",
+       {{"engines/onnx_coreml/vectors.json", {"outputs"}},
+        {"engines/onnx_coreml/*.f32", {}},
+        {"engines/onnx_coreml/model.onnx", {}}},
+       {}},
       // the neural depth models' pre- and postprocessing, bit for bit (closed: the models' maths; N6b)
       {"stage-failure", "vectors", "N6", {{"sdk/stage_failure_vectors.json", {"cases"}}},
        depz::parity::run_stage_failure},
       // the pipeline's photo mode (request_photo, wait_photo, the control photo_mode) on a replay
       {"photo", "vectors", "N7", {{"sdk/photo_vectors.json", {"cases"}}}, depz::parity::run_photo},
       // what the reference's InferenceRoi / PipelineConfig refuse, depz_pipeline_create refuses alike
-      {"pipeline-config", "vectors", "N7", {{"sdk/pipeline_config_vectors.json", {"roi", "no_frames_after_s", "config", "depth_stage"}}},
+      {"pipeline-config", "vectors", "N7", {{"sdk/pipeline_config_vectors.json", {"roi", "no_frames_after_s", "engine_stall_after_s", "config", "depth_stage"}}},
        depz::parity::run_pipeline_config},
       // the pipeline's canvas and the delivered images' intrinsics (pipeline.md rule 2) on a replay
       {"canvas", "vectors", "N6", {{"sdk/canvas_vectors.json", {"cases"}}}, depz::parity::run_canvas},
@@ -274,6 +296,9 @@ const std::vector<Family> &families() {
       // combination gives and the filters' domain order, on an analytic canvas
       {"postprocess", "vectors", "N6", {{"filters/postprocess.json", {"geometry", "chain", "cases"}}},
        depz::parity::run_postprocess},
+      // a monocular model's depth-scale fit (depth/scale_fit.hpp: depz_depth_stage_fit_scale's) against the
+      // reference's scale_fit (open)
+      {"scale-fit", "vectors", "N6", {{"neural-depth/scale_fit_vectors.json", {"cases"}}}, depz::parity::run_scale_fit},
       {"neural-depth",
        "vectors",
        "N6",
@@ -313,7 +338,7 @@ const std::vector<Family> &families() {
        "vectors",
        "N5",
        {{"model-support/vectors.json",
-         {"choice", "support", "support_gpu", "input_size_support", "regions", "files", "file_table", "reasons"}},
+         {"choice", "support", "support_gpu", "support_host_runtime", "input_size_support", "regions", "files", "file_table", "reasons"}},
         {"model-support/cache_vectors.json", {"status", "clear", "default_model"}}},
        {}},
       // the onnx plugin's CUDA provider against the reference's OnnxEngine on CUDA (closed; N5b)
@@ -361,6 +386,11 @@ const std::vector<Family> &families() {
       // start): the client Python binding's test_pipeline_info and the C# PipelineInfoTests check
       // it through depz_pipeline_info (pending_why)
       {"pipeline-info", "vectors", "N5", {{"sdk/pipeline_info_vectors.json", {"cases"}}}, {}},
+      // "Reset correction" of the reference (Recalibration.reset_correction): per mode, persist and
+      // web_copy what the camera's controls and the web copy hold after it and after restarts, and a
+      // recording's refusal. The live cases need a camera's correction store, which a test build
+      // stages through the closed part's seams: checked by ctests, not this harness (pending_why)
+      {"recalibration-reset", "vectors", "N4", {{"recalibration/reset_vectors.json", {"live"}}}, {}},
       {"data",
        "data",
        "N1-N5",
@@ -375,6 +405,11 @@ const std::vector<Family> &families() {
         {"sdk/public_surface.json", {}},
         // the client SDK's coverage map (tools/client_coverage.py): a planning table, no vectors
         {"sdk/client_coverage.json", {}},
+        // the language parity matrix (tools/language_parity.py) and its name map: a planning table, no vectors
+        {"sdk/language_parity.json", {}},
+        {"sdk/language_parity_names.json", {}},
+        // real-camera runs per language (tools/live_scenario/record.py): a record of runs, no vectors
+        {"sdk/live_results.json", {}},
         // the reference's signatures and the client Python SDK's allowed differences (the binding's test)
         {"sdk/public_signatures.json", {}},
         {"sdk/client_surface_exceptions.json", {}},
@@ -497,11 +532,26 @@ Result run_settings(const fs::path &contracts) {
     else unsetenv(k.c_str());
 #endif
   };
+  // The base fields the C API does not have ("c": false; none today): left out of
+  // the comparison; a vector that sets their variable is the reference's alone.
+  std::vector<std::string> python_only_fields, python_only_variables;
+  for (const auto &f : doc.at("settings"))
+    if (f.contains("c") && !f.at("c").get<bool>()) {
+      python_only_fields.push_back(f.at("field"));
+      if (!f.at("variable").is_null()) python_only_variables.push_back(f.at("variable"));
+    }
   std::map<std::string, std::string> saved;
   for (const std::string &k : variables)
     if (const char *v = std::getenv(k.c_str())) saved[k] = v;
   for (const auto &vec : doc.at("from_env")) {
     const std::string what = vec.at("what");
+    bool python_only = false;
+    for (const std::string &k : python_only_variables) python_only = python_only || vec.at("environ").contains(k);
+    if (python_only) {
+      r.skipped++;
+      r.skipped_why = "a setting the C API does not have ('c': false)";
+      continue;
+    }
 #if defined(_WIN32)
     // Windows has no empty environment variable: _putenv_s(k, "") removes it, as Python's
     // os.environ[k] = "" does there. A vector of an empty value cannot be set up.
@@ -532,6 +582,7 @@ Result run_settings(const fs::path &contracts) {
       // DEPZ_RKNN_RUNTIME for the process (N5b; c_api.md section 7).
       json want = vec.at("settings");
       want.erase("rknn_runtime");
+      for (const std::string &f : python_only_fields) want.erase(f);
       // the C forms of the reference's fields (c_api.md section 7)
       const std::string web = cfg.calibration_web ? cfg.calibration_web : "https://depz.ai";
       const bool store = cfg.correction_store != DEPZ_SWITCH_OFF;
@@ -547,7 +598,8 @@ Result run_settings(const fs::path &contracts) {
                         {"calibration_web", web},
                         {"correction_store", store},
                         {"recalibration", mode ? json(mode) : json(nullptr)},
-                        {"recalibration_held_terms", held}};
+                        {"recalibration_held_terms", held},
+                        {"linux_backend", cfg.linux_backend == DEPZ_LINUX_BACKEND_USBFS ? "usbfs" : "v4l2"}};
       if (got != want) why = "got " + got.dump() + ", the reference " + want.dump();
     }
     if (why.empty()) {
@@ -632,8 +684,26 @@ Result run_camera_resolve(const fs::path &contracts) {
   return r;
 }
 
+// usbfs: the UVC layer here (parity/usbfs.cpp), the flash read by the closed part's runner.
+Result run_usbfs_family(const fs::path &contracts) {
+  Result r = depz::parity::run_usbfs(contracts);
+  const auto closed = closed_runners().find("usbfs");
+  if (closed == closed_runners().end()) {
+    r.skipped += 1;
+    r.notes.push_back("flash_read: closed part not in this build: skipped (the page read)");
+    return r;
+  }
+  const Result c = closed->second(contracts);
+  r.passed += c.passed;
+  r.failed += c.failed;
+  r.skipped += c.skipped;
+  r.failures.insert(r.failures.end(), c.failures.begin(), c.failures.end());
+  r.notes.insert(r.notes.end(), c.notes.begin(), c.notes.end());
+  return r;
+}
+
 // camera-lock-keys: the key of a camera's write lock (platform/camera_lock.hpp; the
-// reference's depzcal._camlock.port_key) for every port / serial of the vectors.
+// reference's depz_camera_metadata_codec._camlock.port_key) for every port / serial of the vectors.
 Result run_camera_lock_keys(const fs::path &contracts) {
   const json doc = depz::parity::load(contracts / "sdk" / "camera_lock_keys.json");
   Result r;
@@ -660,6 +730,9 @@ std::string pending_why(const std::string &name) {
   if (name == "pipeline-info")
     return "checked through depz_pipeline_info by the client's test_pipeline_info.py and the C# PipelineInfoTests";
   if (name == "conformance") return "run by the reference's and the bindings' runners, not the C harness";
+  if (name == "recalibration-reset")
+    return "checked by the ctests abi.recalibration-hooks (the live cases, through the closed part's store "
+           "seams) and abi.recording (a recording's refusal)";
   if (name == "error-cases")
     return "checked through the client binding by test_client_surface.py (tools/sdk_error_cases.py) and the "
            "conformance suite's errors.json";
@@ -675,7 +748,7 @@ bool closed_family(const std::string &name) {
   static const std::vector<std::string> names = {"calibration-storage", "camera-protocol", "camera-resolve", "calibration-sdk-json",
                                                  "rectification", "region", "recalibration", "recording-live",
                                                  "engines-onnx-cpu", "engines-openvino",
-                                                 "engines-onnx-cuda",
+                                                 "engines-onnx-cuda", "engines-onnx-coreml",
                                                  "engines-rknn-npu", "engines-tensorrt",
                                                  "engines-mnn", "engines-dynamic-output", "model-support", "engine-info",
                                                  "neural-depth", "neural-depth-onnx-cpu",

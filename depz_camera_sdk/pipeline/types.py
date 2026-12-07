@@ -26,6 +26,7 @@ from ..errors import DepzError, ErrorCode, _choice
 
 if TYPE_CHECKING:
     from ..calibration.base import CanvasLayout
+    from ..calibration.view import ViewGeometry
     from ..sources.types import FrameTiming
 
 
@@ -36,9 +37,9 @@ class Intrinsics:
     disparity, depth and point cloud on the same grid), in their pixels: a
     point ``(X, Y, Z)`` of :attr:`FramePacket.point_cloud` is at column
     ``fx * X / Z + cx``, row ``fy * Y / Z + cy``. The padding and the region
-    of the canvas are already taken into account. All NaN for a
-    latitude-longitude canvas (a wide-angle lens), which has no projection
-    matrix. In C the four fields are flattened into ``depz_frame_info_t``
+    of the canvas are already taken into account. All NaN for a wide-angle
+    camera's view window (fisheye, EUCM, splined; :attr:`FramePacket.view`
+    maps its pixels). In C the four fields are flattened into ``depz_frame_info_t``
     (``intrinsics_fx`` ...) and ``depz_pipeline_info_t``
     (``canvas_intrinsics_fx`` ...)."""
 
@@ -107,15 +108,18 @@ class FramePacket:
 
     depth: Optional[np.ndarray] = None
     """Metric depth, h1×w1 float32 meters; 0 where there is none (an
-    invalid disparity). On a pinhole canvas the z-forward depth; on a
-    latitude-longitude canvas (fisheye, EUCM, splined) the slant range
-    from the eye's centre. Default-on (the typical
+    invalid disparity, a pixel outside the view window's mask). On a pinhole
+    canvas the z-forward depth; on a wide-angle camera's view window
+    (fisheye, EUCM, splined) what its ``depth_kind`` says: z along the
+    window's axis on a plane, the range from the eye's centre on the other
+    projections (:attr:`view`). Default-on (the typical
     'I want stereo output' field)."""
 
     point_cloud: Optional[np.ndarray] = None
     """Back-projected XYZ, h1×w1×3 float32 meters, in the rectified frame
-    of the canvas eye (X right, Y down, Z forward); (0, 0, 0) where the
-    depth is 0. Heaviest stage — gated by `enable_cloud`."""
+    of the canvas eye (X right, Y down, Z forward) — on a wide-angle camera
+    whatever its view window (moving the window does not move the scene);
+    (0, 0, 0) where the depth is 0. Heaviest stage — gated by `enable_cloud`."""
 
     roi: "Optional[tuple[float, float, float, float]]" = None
     """The part of the rectified frame the maps of this packet cover, as
@@ -150,6 +154,17 @@ class FramePacket:
     of the canvas the frame was rectified onto, which can change while the
     pipeline runs (a new calibration, a region); ``None`` for a source
     without a calibration."""
+
+    view: "Optional[ViewGeometry]" = None
+    """The view window of a wide-angle camera (fisheye, EUCM, splined;
+    :class:`~depz_camera_sdk.ViewGeometry`): the part of the lens's field the
+    images and maps of this packet cover, its projection, and the mapping
+    of their pixels to rays of the camera frame (``pixel_to_ray``,
+    ``ray_to_pixel``, ``disparity_to_range``) and :attr:`depth`'s kind
+    (``depth_kind``: ``"z"`` along the window's axis on a plane, ``"range"``
+    from the eye's centre otherwise). ``None`` on a pinhole calibration
+    (which has :attr:`intrinsics` and the region of interest) or without
+    a calibration. The window is the pipeline's ``view`` scope."""
 
     @property
     def rectified_eye(self) -> Optional[np.ndarray]:
@@ -343,8 +358,8 @@ class _Coded(str, enum.Enum):
 class RecalibrationMode(_Coded):
     """What recalibration does while the pipeline runs."""
 
-    OFF = ("off", "does not measure, correct or restore: the factory calibration "
-                  "(the stored correction is restored when the mode leaves off)")
+    OFF = ("off", "keeps the stored correction in force but does not change or store it; "
+                  "only watches (status misalignment, every few seconds)")
     MANUAL = ("manual", "measures; corrects only on Recalibration.trigger()")
     CONTINUOUS = ("continuous", "measures and corrects by itself")
 
@@ -485,9 +500,9 @@ class RecalibrationConfig:
 
     mode: RecalibrationMode = RecalibrationMode.CONTINUOUS
     """``continuous`` (measure and correct), ``manual`` (measure; correct
-    only on :meth:`Recalibration.trigger`) or ``off`` (the factory
-    calibration: the correction the camera stores is not put in force until
-    the mode leaves ``off`` or a trigger or a known distance is asked for)."""
+    only on :meth:`Recalibration.trigger`) or ``off`` (the correction
+    the camera stores stays in force but is not changed or stored; it only
+    watches: the status's misalignment, every few seconds)."""
 
     profile: RecalibrationProfile = field(default_factory=lambda: _board_profile())
     """``normal``, or ``light`` — a fifth of the matching cost and a
@@ -782,6 +797,14 @@ class Stream(str, enum.Enum):
         return self.value
 
 
+#: An engine's run that has not finished for this long (seconds), or for
+#: ENGINE_STALL_LATENCY_FACTOR times the measured time of a run if longer, is a hung engine
+#: (engine_stalled; contracts/sdk/pipeline.md stage rule 9): PipelineConfig.engine_stall_after_s's
+#: default and an engine's own deadline (OpenVINO's wait_for). Slow devices (a Raspberry Pi, a
+#: weak NPU, a CPU) take seconds per frame: the floor stays well above that.
+ENGINE_STALL_AFTER_S = 30.0
+ENGINE_STALL_LATENCY_FACTOR = 20
+
 OUTPUT_DROP_POLICIES = ("drop_oldest", "block")
 """Values of :attr:`PipelineConfig.output_drop_policy` (and of the
 ``pipeline`` control of that name)."""
@@ -844,14 +867,31 @@ class PipelineConfig:
 
     no_frames_after_s: Optional[float] = 10.0
     """A live source that delivers no frame for this long is reported in
-    :attr:`Pipeline.last_error` (code ``no_frames``; nothing is
-    restarted). ``None``: never reported."""
+    :attr:`Pipeline.last_error` (code ``no_frames``). A camera is then
+    reopened in place once; still no frame this long after that (or the
+    reopen not finished in this time: a camera that sends nothing can block
+    its open), the pipeline gives up on it: a blocking :meth:`Pipeline.get` (no timeout)
+    and iteration raise ``DepzError`` ``no_frames``. Frames again clear it.
+    ``None``: never reported, never reopened."""
 
     canvas_size: "Optional[tuple[int, int]]" = None
     """``(height, width)`` of the canvas the pipeline rectifies onto when no
     stage asks for one (a pipeline without stages: its ``rectified`` stream,
     and the pixels online recalibration reports in); the description's
     ``canvas``. ``None``: the eye's capture size. A stage's request wins."""
+
+    engine_stall_after_s: Optional[float] = ENGINE_STALL_AFTER_S
+    """An engine run that has not finished for this long, or for 20 times the
+    measured time of the runs if that is longer (``ENGINE_STALL_LATENCY_FACTOR``;
+    before a run has finished, of the warmup's), stops the pipeline: it cancels
+    the run once without waiting for it and ends its worker with
+    :attr:`Pipeline.last_error` ``engine_stalled`` (details ``stage``,
+    ``engine``, ``seconds``, ``limit_s``); :attr:`Pipeline.is_running` turns
+    False. A GPU driver hang, a device that stopped answering: the picture would
+    otherwise freeze with nothing said. Nothing else is tried: stop the pipeline
+    and start a new one (it builds a new engine). Slow devices (a Raspberry Pi,
+    a CPU) take seconds per frame: keep it well above a frame's time. ``None``:
+    never."""
 
     def __post_init__(self) -> None:
         if self.streams is not None:
@@ -881,6 +921,9 @@ class PipelineConfig:
             raise DepzError(ErrorCode.INVALID_ARGUMENT, "recalibration must be a RecalibrationConfig or None")
         if self.no_frames_after_s is not None and not self.no_frames_after_s > 0:
             raise DepzError(ErrorCode.INVALID_ARGUMENT, "no_frames_after_s must be a positive number of seconds or None")
+        if self.engine_stall_after_s is not None and not self.engine_stall_after_s > 0:
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                            "engine_stall_after_s must be a positive number of seconds or None")
         if self.canvas_size is not None:
             size = self.canvas_size
             if (isinstance(size, (str, bytes)) or not hasattr(size, "__len__") or len(size) != 2
@@ -941,7 +984,10 @@ class PipelineInfo:
     ``calibration`` control of that name)."""
     mono_eye_applies: bool
     """A monocular model runs on a stereo camera: the control ``mono_eye``
-    of the scope ``"stage:depth"`` chooses the eye it sees."""
+    of the scope ``"stage:depth"`` chooses the eye it sees. False on a source
+    of one eye (a mono camera, a single-eye mode or recording): there is no
+    eye to choose and ``mono_eye`` is ignored (kept, so a preference recorded
+    on a stereo camera does not break the replay of a one-eye source)."""
     canvas_layout: "Optional[CanvasLayout]" = None
     """Where the rectified eye sits in the model's input (scale, padding,
     the part of the frame it shows: :class:`CanvasLayout`); ``None`` until
@@ -953,6 +999,14 @@ class PipelineInfo:
     stages: "tuple[dict, ...]" = ()
     """Each stage's :meth:`Stage.info` (a JSON object: ``name``, ``kind``,
     ``streams``, ``parallel_runs``, …), in their order."""
+    depth_scale_kind: str = "metric"
+    """What the depth of this run is: ``"metric"`` - metres (a stereo model;
+    a metric monocular model, Metric3D, given the canvas's focal length;
+    also without a depth stage) -, ``"relative"`` - right order but no
+    metres (Depth Anything at its defaults; Metric3D on a canvas without a
+    focal length, said once by a warning, ``reason`` ``no_intrinsics``) -
+    or ``"user_scaled"``: a monocular model's ``depth_scale`` /
+    ``depth_offset`` were set (``DepthStage.fit_depth_scale``, or by hand)."""
 
 
 @dataclass(frozen=True)

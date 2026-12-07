@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <mutex>
@@ -78,6 +79,7 @@ struct Stage {
     int64_t frame = -1;
     bool done = false;
     int ended = 0;  // complete + cancel calls: must end at exactly 1
+    Clock::time_point submitted_at = Clock::now();
   };
   std::mutex mu;
   bool held = false;
@@ -86,6 +88,10 @@ struct Stage {
   size_t struct_size = sizeof(depz_stage_vtable_t);
   int64_t fail_submit = -1, fail_wait = -1, fail_complete = -1;  // the frame whose call fails
   int64_t done_at_once = -1;                                     // the frame submit finishes itself
+  // run_ms >= 0: a run is done that long after its submit (slow_frame's: slow_ms; -1 never)
+  int run_ms = -1, slow_ms = -1;
+  int64_t slow_frame = -1;
+  depz_status complete_status = DEPZ_E_INTERNAL;  // what fail_complete's complete gives
   std::vector<RunState *> runs;
   std::vector<int64_t> submitted, completed, cancelled, processed;
   int open = 0, max_open = 0;
@@ -147,7 +153,7 @@ struct Stage {
           *run = nullptr;
           return s->put_depth(f);
         }
-        auto *r = new RunState{n, !s->held, 0};
+        auto *r = new RunState{n, !s->held && s->run_ms < 0, 0};  // run_ms: done by the clock
         s->runs.push_back(r);
         s->open++;
         s->max_open = std::max(s->max_open, s->open);
@@ -168,6 +174,9 @@ struct Stage {
               return static_cast<depz_status>(DEPZ_E_INTERNAL);
             }
             if (r->done) return static_cast<depz_status>(DEPZ_OK);
+            const int ms = r->frame == s->slow_frame ? s->slow_ms : s->run_ms;
+            if (s->run_ms >= 0 && ms >= 0 && Clock::now() - r->submitted_at >= std::chrono::milliseconds(ms))
+              return static_cast<depz_status>(DEPZ_OK);
           }
           if (Clock::now() >= until) return static_cast<depz_status>(DEPZ_E_TIMEOUT);
           std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -183,8 +192,8 @@ struct Stage {
         s->open--;
         s->completed.push_back(r->frame);
         if (r->frame == s->fail_complete) {
-          depz_error_set(DEPZ_E_INTERNAL, "complete failed", "{}");
-          return static_cast<depz_status>(DEPZ_E_INTERNAL);
+          depz_error_set(s->complete_status, "complete failed", "{}");
+          return s->complete_status;
         }
         return s->put_depth(f);
       };
@@ -219,7 +228,7 @@ struct Pipe {
   depz_source *src = nullptr;
   depz_stage *stage = nullptr;
   depz_pipeline *p = nullptr;
-  Pipe(Source &source, Stage &st, int32_t depth) {
+  Pipe(Source &source, Stage &st, int32_t depth, double engine_stall_after_s = 30.0) {
     REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
     src = source.make(ctx);
     stage = st.make();
@@ -229,6 +238,7 @@ struct Pipe {
     c.output_drop_policy = DEPZ_DROP_BLOCK;
     c.max_output_queue = 256;
     c.pipeline_depth = depth;
+    c.engine_stall_after_s = engine_stall_after_s;
     c.recalibration = nullptr;
     REQUIRE(depz_pipeline_create(src, &stage, 1, &c, &p) == DEPZ_OK);
     REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
@@ -562,3 +572,117 @@ TEST_CASE("program async stage: a seek with frames in flight cancels their runs 
   CHECK(st.released_stage);
 }
 #endif
+
+// pipeline.md stage rule 9 (F-x86-15): a run that never finishes ends the worker with
+// engine_stalled instead of a pipeline that runs on with nothing coming.
+TEST_CASE("program async stage: a run that never finishes ends the pipeline with engine_stalled") {
+  Source source;
+  Stage st;
+  st.run_ms = 5;
+  st.slow_frame = 3;
+  st.slow_ms = -1;  // frame 3's run never finishes
+  {
+    Pipe pipe(source, st, 1, 0.5);
+    const auto t0 = Clock::now();
+    depz_frame *f = nullptr;
+    depz_status got = DEPZ_OK;
+    while (got == DEPZ_OK) {  // the frames before it, then the stall
+      got = depz_pipeline_get(pipe.p, -1, &f);
+      if (got == DEPZ_OK) depz_frame_release(f);
+    }
+    const double took = std::chrono::duration<double>(Clock::now() - t0).count();
+    CHECK(got == DEPZ_E_ENGINE_STALLED);
+    CHECK(took >= 0.5);
+    CHECK(took < 5.0);
+    depz_error_t e{};
+    e.struct_size = sizeof e;
+    REQUIRE(depz_pipeline_last_error(pipe.p, &e) == DEPZ_OK);
+    CHECK(e.code == DEPZ_E_ENGINE_STALLED);
+    CHECK(std::string(e.message).find("has not finished a run in") != std::string::npos);
+    CHECK(std::string(e.message).find("the held engine") != std::string::npos);  // no engine: the stage's name
+    depz_pipeline_info_t info{};
+    info.struct_size = sizeof info;
+    REQUIRE(depz_pipeline_info(pipe.p, &info) == DEPZ_OK);
+    CHECK(info.is_running == 0);
+    const auto s0 = Clock::now();
+    CHECK(depz_pipeline_stop(pipe.p) == DEPZ_OK);  // not waiting for the run that never ends
+    CHECK(std::chrono::duration<double>(Clock::now() - s0).count() < 3.0);
+    std::lock_guard<std::mutex> lock(st.mu);
+    CHECK(std::find(st.cancelled.begin(), st.cancelled.end(), 3) != st.cancelled.end());
+  }
+  st.check_every_run_ended_once();
+}
+
+TEST_CASE("program async stage: a slow engine is given 20 times its measured run") {
+  // runs of 100 ms, then one of 1.2 s: within 20 x 100 ms, so no stall although it is more
+  // than twice engine_stall_after_s (0.5 s)
+  Source source;
+  source.n = 16;
+  Stage st;
+  st.run_ms = 100;
+  st.slow_frame = 8;
+  st.slow_ms = 1200;
+  {
+    Pipe pipe(source, st, 1, 0.5);
+    CHECK(pipe.take(16, 20000).size() == 16);
+    depz_error_t e{};
+    e.struct_size = sizeof e;
+    REQUIRE(depz_pipeline_last_error(pipe.p, &e) == DEPZ_OK);
+    CHECK(e.code == DEPZ_OK);
+  }
+  st.check_every_run_ended_once();
+}
+
+TEST_CASE("program async stage: engine_stall_after_s < 0 never stalls; 0 and NaN are refused") {
+  Source source;
+  Stage st;
+  st.held = true;
+  {
+    Pipe pipe(source, st, 2, -1.0);
+    REQUIRE(wait_for([&] { return open_of(st) == 2; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(800));
+    depz_pipeline_info_t info{};
+    info.struct_size = sizeof info;
+    REQUIRE(depz_pipeline_info(pipe.p, &info) == DEPZ_OK);
+    CHECK(info.is_running == 1);
+  }
+  st.check_every_run_ended_once();
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+  for (const double bad : {0.0, -0.0, std::nan("")}) {
+    Source s2;
+    depz_source *src = s2.make(ctx);
+    depz_pipeline_config_t c;
+    depz_pipeline_config_init(&c);
+    CHECK(c.engine_stall_after_s == 30.0);
+    c.engine_stall_after_s = bad;
+    depz_pipeline *p = nullptr;
+    CHECK(depz_pipeline_create(src, nullptr, 0, &c, &p) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(p == nullptr);
+    depz_source_release(src);
+  }
+  depz_context_release(ctx);
+}
+
+TEST_CASE("program async stage: a stage that gives up on its own run (engine_stalled) ends the worker") {
+  Source source;
+  Stage st;
+  st.run_ms = 2;
+  st.fail_complete = 4;
+  st.complete_status = DEPZ_E_ENGINE_STALLED;
+  {
+    Pipe pipe(source, st, 1);
+    depz_frame *f = nullptr;
+    depz_status got = DEPZ_OK;
+    while (got == DEPZ_OK) {
+      got = depz_pipeline_get(pipe.p, 10000, &f);
+      if (got == DEPZ_OK) depz_frame_release(f);
+    }
+    CHECK(got == DEPZ_E_ENGINE_STALLED);
+    depz_pipeline_info_t info{};
+    info.struct_size = sizeof info;
+    REQUIRE(depz_pipeline_info(pipe.p, &info) == DEPZ_OK);
+    CHECK(info.is_running == 0);
+  }
+  st.check_every_run_ended_once();
+}

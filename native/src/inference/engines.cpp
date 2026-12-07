@@ -10,6 +10,7 @@
 #include <map>
 
 #include "common/abi.hpp"
+#include "common/thread_name.hpp"
 #include "engines/errors.hpp"
 #include "engines/loader.hpp"
 #include "inference/objects.hpp"
@@ -271,12 +272,18 @@ DEPZ_INFERENCE_API depz_status depz_engine_open_with_options(const char *engine,
       return fail(DEPZ_E_INVALID_ARGUMENT, "options_json is not a JSON object");
     std::shared_ptr<DepzEngine> e = find_program_engine(engine);
     if (!e && depz::engines::Loader::process().is_sdk_engine(engine)) e = depz::engines::Loader::process().engine(engine);
-    if (!e) return fail(DEPZ_E_NOT_FOUND, "no engine of this slug", "{\"engine\": " + depz::detail::json_string(engine) + "}");
+    // an unknown slug is the caller's argument (the reference's make_engine: invalid_argument;
+    // contracts/sdk/error_cases.json make_engine_unknown)
+    if (!e)
+      return fail(DEPZ_E_INVALID_ARGUMENT, "no engine of this slug", "{\"engine\": " + depz::detail::json_string(engine) + "}");
     if (e->vt.is_available && !e->vt.is_available(e->vt.user))
       return fail(DEPZ_E_UNAVAILABLE, "the engine is not available on this host",
                   "{\"engine\": " + depz::detail::json_string(engine) + "}");
     void *session = nullptr;
     depz_status s;
+    // the engine's runtime may start its thread pools here (ONNX Runtime's intra-op, MNN's, a GPU
+    // driver's): under the process's name, never one of the library's (common/thread_name.hpp)
+    const depz::threads::Neutral neutral;
     if (e->vt.open_with_options) {
       s = depz::detail::call_extension("engine.open_with_options", [&] {
         return e->vt.open_with_options(e->vt.user, model_path, options.c_str(), &session);
@@ -397,6 +404,7 @@ DEPZ_INFERENCE_API depz_status depz_engine_session_run_outputs(depz_engine_sessi
     if (vt.run_outputs) {
       const size_t n = vt.output_count ? vt.output_count(s->session) : 0;
       OutputSink sink{o.get(), n};
+      const depz::threads::Neutral neutral;  // a pool started or grown at a run (TBB's, a slot's session)
       const depz_status st = depz::detail::call_extension(
           "engine.run_outputs", [&] { return vt.run_outputs(s->session, inputs, n_inputs, alloc_output, &sink); });
       if (st != DEPZ_OK) return st;
@@ -406,6 +414,7 @@ DEPZ_INFERENCE_API depz_status depz_engine_session_run_outputs(depz_engine_sessi
                         std::to_string(n) + ", \"given\": " + std::to_string(o->tensors.size()) + "}");
     } else {
       if (depz_status st = static_outputs(*s, *o)) return st;
+      const depz::threads::Neutral neutral;
       const depz_status st = depz::detail::call_extension("engine.run", [&] {
         return vt.run(s->session, inputs, n_inputs, o->tensors.data(), o->tensors.size());
       });
@@ -445,6 +454,7 @@ DEPZ_INFERENCE_API depz_status depz_engine_session_run(depz_engine_session *s, c
     if (s == nullptr) return depz::detail::null_argument("s");
     if (n_inputs > 0 && inputs == nullptr) return depz::detail::null_argument("inputs");
     if (n_outputs > 0 && outputs == nullptr) return depz::detail::null_argument("outputs");
+    const depz::threads::Neutral neutral;
     return depz::detail::call_extension("engine.run", [&] {
       return s->engine->vt.run(s->session, inputs, n_inputs, outputs, n_outputs);
     });
@@ -492,6 +502,7 @@ DEPZ_INFERENCE_API depz_status depz_engine_session_run_bound(depz_engine_session
     auto &b = *s->slots[static_cast<size_t>(slot)];
     std::lock_guard<std::mutex> lock(b.mutex);  // one run per slot at a time; slots run concurrently
     if (!b.bound) return fail(DEPZ_E_INVALID_STATE, "the slot has no buffers bound (depz_engine_session_bind)");
+    const depz::threads::Neutral neutral;
     return depz::detail::call_extension("engine.run_bound", [&] {
       if (s->engine->vt.run_bound) return s->engine->vt.run_bound(s->session, slot);
       return s->engine->vt.run(s->session, b.inputs.data(), b.inputs.size(), b.outputs.data(), b.outputs.size());

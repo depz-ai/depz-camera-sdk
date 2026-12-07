@@ -248,9 +248,11 @@ _PROBE_LOCK = threading.Lock()
 
 def _probe_engines() -> list[str]:
     """Every loadable backend × device/EP on this host, unfiltered and
-    unsorted: probed once per process (the runtimes are imported and the
-    devices enumerated the first time; installing a runtime or a driver
-    takes a new process), then the same answer. Non-Intel OV GPUs are
+    unsorted: probed once, then the same answer (the runtimes are imported
+    and the devices enumerated the first time). :func:`install_engines`
+    forgets it (``packs._reprobe``): a runtime the reference loads from the
+    engines folder (RKNN2) serves without a restart; a new Python package
+    (a pip extra) or driver still takes a new process. Non-Intel OV GPUs are
     already excluded at the probe level — see :func:`_ov_device_list` for
     why they can never work; that's capability, not policy, so no scope
     returns them."""
@@ -267,12 +269,15 @@ def _probe_engines_now() -> list[str]:
     for dev, _full in _ov_device_list():
         out.append(f"openvino-{dev}")
 
-    # ONNX Runtime EPs
+    # ONNX Runtime EPs (an NVIDIA one only where the driver and the CUDA line's libraries are:
+    # onnxruntime-gpu offers its providers on a host without them, F-win-17)
     try:
         from .onnx_engine import list_available_eps
         for ep in list_available_eps():
-            if _below_runtime_min(f"onnx-{ep}") is None:  # engine_runtime_min: not on this runtime
-                out.append(f"onnx-{ep}")
+            slug = f"onnx-{ep}"
+            # engine_runtime_min: not on this runtime; NVIDIA's: no driver / libraries here
+            if _below_runtime_min(slug) is None and _nvidia_refusal(slug) is None:
+                out.append(slug)
     except Exception:
         # onnxruntime absent or broken — the onnx-* family vanishes from
         # the engine dropdown; say why.
@@ -358,6 +363,51 @@ _RUNTIME_NAME = {"onnx": "ONNX Runtime", "mnn": "MNN", "openvino": "OpenVINO",
                  "tensorrt": "TensorRT"}
 
 
+_NVIDIA_ONNX = ("onnx-cuda", "onnx-tensorrt")
+
+
+def _nvidia_refusal(slug: str) -> "Optional[str]":
+    """Why an ONNX Runtime engine on NVIDIA's CUDA cannot run here though the provider is in
+    the build: no NVIDIA driver, or (onnx-cuda) the CUDA line's runtime libraries missing (a
+    lean cudaNN install without the system's cuBLAS / cuDNN), or a driver older than the
+    line. Found from files: listing loads no NVIDIA library (cuda_libs.installed_cuda_refusal;
+    the native loader's describe, its words). The engine, when it is made, asks the driver
+    (cuda_libs.cuda_refusal). None otherwise."""
+    if slug not in _NVIDIA_ONNX:
+        return None
+    from ..cuda_libs import installed_cuda_refusal
+    return installed_cuda_refusal(check_libs=slug == "onnx-cuda")
+
+
+def _cuda_not_offered_here() -> "Optional[str]":
+    """Why no ONNX Runtime engine on NVIDIA's CUDA exists on this platform: no engine pack
+    serves onnx-cuda here (``engines.json`` install routes: linux-x86_64, windows-amd64). The
+    native loader's words for a CUDA pack without a file for the platform. None where the packs
+    exist. A platform with an ``engine_platform_unoffered`` row of the engine says that row's
+    reason first (:func:`_unavailable_reason`); both are the build lacking the engine, no
+    refusal of this host (:func:`build_lacks_engine`)."""
+    from .. import model_base as _mb
+    from .model_policy import host_platform
+    plat = host_platform()
+    if any("onnx-cuda" in r["engines"] and plat in r["size"]
+           for r in _mb._db.ENGINES.get("install_routes", {}).values()):
+        return None
+    return f"CUDA engines are not offered on {plat}"
+
+
+def build_lacks_engine(slug: str, reason: str) -> bool:
+    """Whether ``reason`` (an installed engine's unavailable reason) says the runtime's build
+    for this platform lacks the engine rather than that this host refuses it: the contract's
+    ``engine_platform_unoffered`` reason, CUDA engines not offered on this platform, or the
+    runtime not offering it. The default pick lists only the others as engines this host
+    refuses (factory; the native loader describes the first two not installed)."""
+    if reason == _platform_unoffered_reason(slug):
+        return True
+    if slug.split(".", 1)[0].lower() in _NVIDIA_ONNX and reason == _cuda_not_offered_here():
+        return True
+    return "is installed but does not offer" in reason
+
+
 def _below_runtime_min(slug: str) -> "Optional[str]":
     """Why `slug` cannot run on the installed runtime (``engines.json`` ``engine_runtime_min``:
     an engine that needs a newer one than its kind's minimum), or None. An unknown version is
@@ -381,18 +431,63 @@ def _offered_by_ort(slug: str) -> bool:
         return False
 
 
+def _platform_unoffered_reason(slug: str, platform_name: "Optional[str]" = None) -> Optional[str]:
+    """``engines.json`` ``engine_platform_unoffered``: the reason an engine is not offered on this
+    host's platform (``platform_name``, else :func:`~.model_policy.host_platform`), or ``None``
+    (``onnx-cuda`` on ``linux-aarch64``: the CUDA extras and packs are for x86-64 only). Only for
+    an engine that is not available anyway: a working one is never refused by it."""
+    row = _db.ENGINES.get("engine_platform_unoffered", {}).get(slug.split(".", 1)[0].lower())
+    if row is None:
+        return None
+    if platform_name is None:
+        from .model_policy import host_platform
+        platform_name = host_platform()
+    return row["reason"] if platform_name in row["platforms"] else None
+
+
+def _refuse_if_unoffered(slug: str) -> None:
+    """``DepzError`` ``unavailable`` with the contract's reason (:func:`_platform_unoffered_reason`,
+    details ``engine_platform_unoffered``) when the engine is not offered on this platform and not
+    detected here; one that runs passes (make_engine, build_inference with the engine named: the
+    native SDK's loader refuses it so before anything is loaded)."""
+    why = _platform_unoffered_reason(slug)
+    if why is None or slug.lower() in {s.lower() for s in list_engines("detected")}:
+        return
+    raise DepzError(ErrorCode.UNAVAILABLE, why,
+                    {"engine": slug, "reason": why, "engine_platform_unoffered": True})
+
+
 def _unavailable_reason(kind: str, slug: str, installed: bool, ort=None) -> str:
     """``ort``: :func:`ort_distributions`' answer when the caller has it (once per call of
-    :func:`describe_engines`), else asked here."""
+    :func:`describe_engines`), else asked here. An engine not offered on this platform
+    (:func:`_platform_unoffered_reason`) says that instead of what its runtime lacks."""
+    unoffered = _platform_unoffered_reason(slug)
+    if unoffered is not None:
+        return unoffered
     if kind == "rknn":
+        from .rknn_engine import damaged_reason, damaged_runtime
+        damaged = damaged_runtime()
+        if damaged:
+            return damaged_reason(damaged)
         return ("no Rockchip NPU runtime (librknnrt.so) on this host, or not a "
                 "supported Rockchip board")
     name = _RUNTIME_NAME.get(kind, kind)
     if not installed:
         return f"{name} is not installed"
+    if kind == "tensorrt" and installed:
+        from ..cuda_libs import installed_tensorrt_refusal
+        from .tensorrt_engine import _trt_cuda_line
+        if why := installed_tensorrt_refusal(_trt_cuda_line()):
+            return why  # the native loader's words, from files: no driver, or one older than the line
     if kind == "onnx":
-        if (below := _below_runtime_min(slug)) and _offered_by_ort(slug):
+        offered = _offered_by_ort(slug)
+        if offered and (below := _below_runtime_min(slug)):
             return below    # offered, but this runtime is too old for it (engine_runtime_min)
+        if slug in _NVIDIA_ONNX:
+            if offered and (why := _nvidia_refusal(slug)):
+                return why
+            if not offered and (why := _cuda_not_offered_here()):
+                return why
     reason = f"{name} is installed but does not offer {slug} on this host"
     if kind == "onnx":
         owner, replaced = ort if ort is not None else ort_distributions()
@@ -592,10 +687,6 @@ def describe_engines() -> "list[EngineInfo]":
     is available, not ``explicit_only`` and may run the model:
     :func:`~depz_camera_sdk_inference.model_support`). The C API's
     ``depz_describe_engines``."""
-    detected = list_engines("detected")
-    explicit = _explicit_only()
-    out: list[EngineInfo] = []
-    seen: set[str] = set()
     runtimes: dict = {}         # kind -> runtime_facts, once per call
     ort: list = []              # ort_distributions(), once per call
 
@@ -614,25 +705,43 @@ def describe_engines() -> "list[EngineInfo]":
             unavailable_reason=None if available else _unavailable_reason(
                 kind, slug, installed, ort=ort_once() if kind == "onnx" and installed else None),
             precisions=_precisions(kind, tail),
-            explicit_only=slug.split(".")[0] in explicit,
+            explicit_only=_is_explicit_only(slug),
             options=tuple(_engine_options_schema(slug)),
             installed=installed or available, usable=available,
             runtime_version=version, untested=untested, hidden=_is_hidden(slug),
             engine_class=classify_engine(slug))
 
+    return [info(slug, available) for slug, available in _listed_engines()]
+
+
+def _listed_engines() -> "list[tuple[str, bool]]":
+    """:func:`describe_engines`' entries as ``(slug, available)``, in its order, without their
+    facts (runtime versions, reasons): from the per-process probe and the contract alone, no
+    installed package looked at. What the default rule and the engine-name check need: they ask
+    it once per call (``list_inferences`` asks per model variant), where describing every
+    engine read every runtime's package metadata each time."""
+    detected = list_engines("detected")
+    out: "list[tuple[str, bool]]" = []
+    seen: set[str] = set()
     for slug in _order():
         here = [s for s in detected if _priority_rank(s) == _priority_rank(slug)
                 and s not in seen]
         for s in here:
-            out.append(info(s, True))
+            out.append((s, True))
             seen.add(s)
         if not here:
-            out.append(info(slug, False))
+            out.append((slug, False))
     for s in detected:
         if s not in seen:
-            out.append(info(s, True))
+            out.append((s, True))
             seen.add(s)
     return out
+
+
+def _is_explicit_only(slug: str) -> bool:
+    """Whether the default rule never picks ``slug`` (:func:`_explicit_only`, a numbered
+    OpenVINO device by its name)."""
+    return slug.split(".")[0] in _explicit_only()
 
 
 def _check_option_value(engine_slug, name: str, value, spec: dict) -> None:
@@ -703,6 +812,7 @@ def make_engine(slug: str, model_path: str, **kwargs) -> InferenceEngine:
     ``invalid_argument`` naming it and listing the ones that apply.
     """
     kind, tail = parse_engine_slug(slug)
+    _refuse_if_unoffered(slug)
     from depz_camera_sdk.progress import stage
     with stage("prepare"):
         engine, tail = _construct(kind, tail, slug, model_path, kwargs)

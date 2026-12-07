@@ -25,8 +25,16 @@ typedef struct {
                                   * "splined" (contracts/calibration/lens_models.json) */
   /* Appended (struct_size): */
   double focal_native_px;        /* the rectified focal length at the image size, px (a
-                                    latitude-longitude model: pixels per radian) */
+                                    wide-angle model: the lens's own pixels per radian on
+                                    the left eye's axis) */
   double focal_canvas_px;        /* the canvas's (depz_calibration_with_canvas); NaN without one */
+  /* Appended (struct_size): focal_native_px * baseline_m / image_width, metres: the number
+   * that turns a stereo model's disparity limits into distances at any frame size
+   * (depth = range_factor_m * frame width / disparity). NaN for a mono calibration or one
+   * without a usable geometry (not above 0). The factor of a pipeline rectifying with
+   * another rectify_alpha: this field of depz_calibration_with_control_number(cal,
+   * "rectify_alpha", alpha). Python: Calibration.range_factor_m() (None for NaN). */
+  double range_factor_m;
 } depz_calibration_info_t;
 DEPZ_API depz_status depz_calibration_info(const depz_calibration *cal, depz_calibration_info_t *out);
 

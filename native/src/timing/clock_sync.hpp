@@ -47,7 +47,7 @@ class ClockSync {
     int64_t y;  // host ns since the origin
   };
   void restart(int64_t ticks, int64_t host_ns);
-  int64_t unwrap(int64_t ticks, int64_t near, int64_t elapsed_ns) const;
+  int64_t unwrap(int64_t ticks, int64_t near_ticks, int64_t elapsed_ns) const;
   double x_of(int64_t full_ticks) const;
   void take(int64_t full, int64_t host_ns);
   void fit();

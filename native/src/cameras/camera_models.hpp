@@ -6,7 +6,7 @@
 // baseline - generated into camera_models.inc by scripts/export_contracts.py
 // from the reference's catalog (contracts/camera_models.json). A valid serial
 // is a catalog prefix + exactly 8 characters A-Z 0-9; the SDK refuses a camera
-// without one (invalid_serial). Python: depzcal.codec.CameraModel,
+// without one (invalid_serial). Python: depz_camera_metadata_codec.codec.CameraModel,
 // camera_model_of_serial / _of_pid / _of_sku, is_valid_serial, CATALOG_COMMIT.
 //
 // Internal C++ (not the C ABI).

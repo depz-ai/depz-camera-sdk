@@ -494,7 +494,7 @@ Vec2 fisheye_project(const Vec3 &X, const Mat3 &K, const std::array<double, 4> &
   return {xd3_0 * at(K, 0, 0) + at(K, 0, 2), xd3_1 * at(K, 1, 1) + at(K, 1, 2)};
 }
 
-// ---- Kannala-Brandt over the whole sphere (depzcal/lensmath/kb4.py) ----------------------------------
+// ---- Kannala-Brandt over the whole sphere (depz_camera_metadata_codec/lensmath/kb4.py) ----------------------------------
 
 double kb4_theta_d(double theta, const K4 &k) {
   const double t2 = theta * theta;
@@ -801,7 +801,7 @@ std::optional<Vec3> splined_unproject(const Vec2 &q, const double *intr, const S
 
 // ---- the canvas -------------------------------------------------------------------------
 
-LatLonBasis latlon_basis(const Mat3 &R, const Vec3 &T) {
+RectifiedBasis rectified_basis(const Mat3 &R, const Vec3 &T) {
   const Mat3 Rt = transpose(R);
   Vec3 centre = matvec(Rt, T);
   for (double &v : centre) v = -v;
@@ -817,17 +817,11 @@ LatLonBasis latlon_basis(const Mat3 &R, const Vec3 &T) {
     throw Error(DEPZ_E_INVALID_ARGUMENT, "the baseline lies along the optical axis - no side-by-side stereo pair");
   for (double &v : e3) v /= n;
   const Vec3 e2 = {e3[1] * e1[2] - e3[2] * e1[1], e3[2] * e1[0] - e3[0] * e1[2], e3[0] * e1[1] - e3[1] * e1[0]};
-  LatLonBasis b;
+  RectifiedBasis b;
   b.R_rect_left = {e1[0], e1[1], e1[2], e2[0], e2[1], e2[2], e3[0], e3[1], e3[2]};
   b.R_rect_right = matmul(b.R_rect_left, Rt);
   b.baseline_m = baseline;
   return b;
-}
-
-Vec3 latlon_ray(int32_t u, int32_t v, int32_t w, int32_t h, double hfov, double vfov) {
-  const double th = (static_cast<double>(u) / w - 0.5) * hfov;
-  const double ph = (0.5 - static_cast<double>(v) / h) * vfov;
-  return {std::sin(th), -std::sin(ph) * std::cos(th), std::cos(ph) * std::cos(th)};
 }
 
 void to_fixed(const std::vector<Vec2> &pts, const std::vector<uint8_t> &covered, int32_t w, int32_t h,

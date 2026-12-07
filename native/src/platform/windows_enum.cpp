@@ -152,7 +152,7 @@ std::optional<std::string> devprop_string(uint32_t prop_type, const std::u16stri
 
 std::optional<UsbDeviceFacts> usb_device_facts(const std::string &instance_id, const std::optional<std::string> &description) {
   const auto m = parse_usb_instance_id(instance_id);
-  if (!m || m->vid != "1bcf") return std::nullopt;  // depzcal.codec.DEPZ_VID
+  if (!m || m->vid != "1bcf") return std::nullopt;  // depz_camera_metadata_codec.codec.DEPZ_VID
   UsbDeviceFacts f;
   f.name = description;
   if (m->tail.find('&') == std::string::npos) f.usb_serial = m->tail;
@@ -356,7 +356,7 @@ std::optional<std::u16string> devnode_property(DEVINST inst, const DEVPROPKEY &k
   return u16(buf.data(), size / 2);
 }
 
-// The USB device's port (windows_port: the reference's depzcal._camlock.windows_port); none
+// The USB device's port (windows_port: the reference's depz_camera_metadata_codec._camlock.windows_port); none
 // when its node cannot be found.
 std::optional<std::string> usb_port_of(const std::string &device_id) {
   const std::u16string id16 = utf16_of(device_id);

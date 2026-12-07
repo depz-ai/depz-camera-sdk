@@ -159,7 +159,8 @@ def model_info(cls: Type[InferenceBase]) -> ModelInfo:
     """The :class:`ModelInfo` of a registered inference class: the catalog's
     facts (``contracts/models.json``) for a family it lists; a program's own
     model's, from its class (``MAX_DISPARITY_PX``,
-    ``DISPARITY_OFFSET_VERIFIED``, a control ``consistency_check``)."""
+    ``DISPARITY_OFFSET_VERIFIED``, a control ``consistency_check``,
+    ``DEPTH_OUTPUT``)."""
     from .catalog import family
     from .model_base import family_default
     variants = cls.variants()
@@ -170,11 +171,13 @@ def model_info(cls: Type[InferenceBase]) -> ModelInfo:
         max_disparity = entry["max_disparity_px"]
         offset_verified = entry["disparity_offset_verified"]
         consistency = entry["consistency_check"]
+        depth_output = entry["depth_output"]
     else:
         max_disparity = getattr(cls, "MAX_DISPARITY_PX", None)
         offset_verified = getattr(cls, "DISPARITY_OFFSET_VERIFIED", False)
         consistency = any(getattr(c, "name", None) == "consistency_check"
                           for c in getattr(cls, "_CONTROL_SPECS", ()))
+        depth_output = getattr(cls, "DEPTH_OUTPUT", "metric")
     return ModelInfo(
         slug=cls.SLUG, label=cls.LABEL, neural=bool(cls.NEURAL),
         mono=bool(cls.MONO),
@@ -193,7 +196,8 @@ def model_info(cls: Type[InferenceBase]) -> ModelInfo:
             for v in variants),
         max_disparity_px=_float_or_none(max_disparity),
         disparity_offset_verified=bool(offset_verified),
-        consistency_check=bool(consistency))
+        consistency_check=bool(consistency),
+        depth_output=str(depth_output))
 
 
 def list_models() -> "list[ModelInfo]":

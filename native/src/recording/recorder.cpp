@@ -15,6 +15,7 @@
 #include "recording/replay.hpp"
 #include "sources/decode.hpp"
 #include "timing/timing_data.hpp"
+#include "common/thread_name.hpp"
 
 namespace depz::recording {
 
@@ -278,6 +279,7 @@ RecordingStatus Recorder::status() const {
 // ---- the writer thread -------------------------------------------------------------
 
 void Recorder::loop() {
+  const depz::threads::Named thread_name(depz::threads::kRecorder);
   try {
     loop_inner();
   } catch (const std::exception &e) {

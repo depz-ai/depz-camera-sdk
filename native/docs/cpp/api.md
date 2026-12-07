@@ -9,10 +9,10 @@ the doc-comments in the header, not this file.
 ## Contents
 
 - **Errors**: [`ErrorCode`](#errorcode), [`code_name`](#code_name), [`DepzError`](#depzerror)
-- **The records: the C structs under the reference's names**: [`CaptureMode`](#capturemode), [`SourceInfo`](#sourceinfo), [`FrameTiming`](#frametiming), [`PipelineInfo`](#pipelineinfo), [`PipelineMetrics`](#pipelinemetrics), [`Control`](#control), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`EngineInfo`](#engineinfo), [`ModelVariantInfo`](#modelvariantinfo), [`PipelineConfig`](#pipelineconfig), [`ReplayOptions`](#replayoptions), [`pipeline_config`](#pipeline_config), [`replay_options`](#replay_options), [`recalibration_config`](#recalibration_config)
-- **Base: depz/depz.h**: [`version`](#version), [`host_clock_ns`](#host_clock_ns), [`Context`](#context), [`Calibration`](#calibration), [`CameraInfo`](#camerainfo), [`CameraStatus`](#camerastatus), [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`Frame`](#frame), [`board_info`](#board_info), [`Source`](#source), [`StageHandle`](#stagehandle), [`Recording`](#recording), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial), [`camera_model_of_pid`](#camera_model_of_pid), [`camera_model_of_sku`](#camera_model_of_sku), [`ControlSet`](#controlset), [`Recalibration`](#recalibration), [`Pipeline`](#pipeline)
-- **Inference: depz/inference.h**: [`Inference`](#inference), [`EngineOutputs`](#engineoutputs), [`EngineSession`](#enginesession), [`ModelInfo`](#modelinfo), [`list_models`](#list_models), [`is_model_cached`](#is_model_cached), [`download_model`](#download_model), [`describe_engines`](#describe_engines), [`ModelSupport`](#modelsupport), [`model_support`](#model_support), [`InputSizes`](#inputsizes), [`model_input_sizes`](#model_input_sizes), [`model_files`](#model_files), [`ModelDefault`](#modeldefault), [`model_default`](#model_default), [`EngineSlug`](#engineslug), [`parse_engine_slug`](#parse_engine_slug)
-- **Depth: depz/depth.h**: [`make_depth_stage`](#make_depth_stage)
+- **The records: the C structs under the reference's names**: [`CaptureMode`](#capturemode), [`SourceInfo`](#sourceinfo), [`FrameTiming`](#frametiming), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`PipelineMetrics`](#pipelinemetrics), [`Control`](#control), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`EngineInfo`](#engineinfo), [`ModelVariantInfo`](#modelvariantinfo), [`PipelineConfig`](#pipelineconfig), [`ReplayOptions`](#replayoptions), [`AttachedCamera`](#attachedcamera), [`SourceStats`](#sourcestats), [`RecalibrationSample`](#recalibrationsample), [`InferenceRoi`](#inferenceroi), [`pipeline_config`](#pipeline_config), [`replay_options`](#replay_options), [`recalibration_config`](#recalibration_config), [`Settings`](#settings), [`settings`](#settings-1), [`config_from_env`](#config_from_env)
+- **Base: depz/depz.h**: [`version`](#version), [`host_clock_ns`](#host_clock_ns), [`Context`](#context), [`Calibration`](#calibration), [`CameraInfo`](#camerainfo), [`CameraStatus`](#camerastatus), [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`list_cameras`](#list_cameras), [`camera_family_controls`](#camera_family_controls), [`camera_family_control_enum_values`](#camera_family_control_enum_values), [`camera_family_modes`](#camera_family_modes), [`camera_family_mode`](#camera_family_mode), [`UvcFrameTime`](#uvcframetime), [`CameraFrameRecord`](#cameraframerecord), [`Frame`](#frame), [`decode_bgr`](#decode_bgr), [`GrayImage`](#grayimage), [`board_info`](#board_info), [`Source`](#source), [`StageHandle`](#stagehandle), [`Recording`](#recording), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial), [`camera_model_of_pid`](#camera_model_of_pid), [`camera_model_of_sku`](#camera_model_of_sku), [`ControlValue`](#controlvalue), [`ControlSet`](#controlset), [`Recalibration`](#recalibration), [`Pipeline`](#pipeline)
+- **Inference: depz/inference.h**: [`RunningEngineInfo`](#runningengineinfo), [`EngineOptions`](#engineoptions), [`InferenceSettings`](#inferencesettings), [`engine_options`](#engine_options), [`inference_settings`](#inference_settings), [`configure_inference`](#configure_inference), [`Inference`](#inference), [`EngineOutputs`](#engineoutputs), [`EngineSession`](#enginesession), [`ModelInfo`](#modelinfo), [`list_models`](#list_models), [`is_model_cached`](#is_model_cached), [`download_model`](#download_model), [`describe_engines`](#describe_engines), [`add_engine_search_path`](#add_engine_search_path), [`probe_engine`](#probe_engine), [`EngineCacheStatus`](#enginecachestatus), [`engine_cache_status`](#engine_cache_status), [`clear_engine_caches`](#clear_engine_caches), [`ModelSupport`](#modelsupport), [`model_support`](#model_support), [`InputSizes`](#inputsizes), [`model_input_sizes`](#model_input_sizes), [`model_files`](#model_files), [`ModelDefault`](#modeldefault), [`model_default`](#model_default), [`EngineSlug`](#engineslug), [`parse_engine_slug`](#parse_engine_slug)
+- **Depth: depz/depth.h**: [`ScalePoint`](#scalepoint), [`DepthScale`](#depthscale), [`DepthStage`](#depthstage), [`make_depth_stage`](#make_depth_stage), [`RegionQuery`](#regionquery), [`RegionPlan`](#regionplan), [`region_query`](#region_query), [`plan_region`](#plan_region), [`FilterContext`](#filtercontext), [`Filter`](#filter), [`filter_slugs`](#filter_slugs)
 - **Extensions**: [`FrameSource`](#framesource), [`make_source`](#make_source), [`mkv_source`](#mkv_source), [`StageGeometry`](#stagegeometry), [`Stage`](#stage), [`make_stage`](#make_stage), [`EngineModel`](#enginemodel), [`Engine`](#engine), [`register_engine`](#register_engine), [`unregister_engine`](#unregister_engine), [`Model`](#model), [`make_inference`](#make_inference)
 
 ## Conventions
@@ -78,7 +78,8 @@ enum class ErrorCode : depz_status {
   INVALID_DATA = DEPZ_E_INVALID_DATA,
   CALIBRATION_FAILED = DEPZ_E_CALIBRATION_FAILED,
   ENGINE_WRONG_DEVICE = DEPZ_E_ENGINE_WRONG_DEVICE,
-  ENGINE_DEVICE_LOST = DEPZ_E_ENGINE_DEVICE_LOST
+  ENGINE_DEVICE_LOST = DEPZ_E_ENGINE_DEVICE_LOST,
+  ENGINE_STALLED = DEPZ_E_ENGINE_STALLED
   /* END errors.json */
 };
 ```
@@ -166,6 +167,12 @@ using FrameTiming = depz_frame_timing_t;
 using PipelineInfo = depz_pipeline_info_t;
 ```
 
+### FilterInfo
+
+```cpp
+using FilterInfo = depz_pipeline_filter_t;
+```
+
 ### PipelineMetrics
 
 ```cpp
@@ -232,6 +239,30 @@ using PipelineConfig = depz_pipeline_config_t;
 using ReplayOptions = depz_replay_options_t;
 ```
 
+### AttachedCamera
+
+```cpp
+using AttachedCamera = depz_attached_camera_t;
+```
+
+### SourceStats
+
+```cpp
+using SourceStats = depz_source_stats_t;
+```
+
+### RecalibrationSample
+
+```cpp
+using RecalibrationSample = depz_recal_sample_t;
+```
+
+### InferenceRoi
+
+```cpp
+using InferenceRoi = depz_roi_t;
+```
+
 ### pipeline_config
 
 ```cpp
@@ -255,6 +286,34 @@ inline RecalibrationConfig recalibration_config();
 ```
 
 See [`pipeline_config`](#pipeline_config).
+
+### Settings
+
+```cpp
+using Settings = depz_config_t;
+```
+
+The settings of a context (depz_config_t: cache_dir, calibration_web, correction_store,
+recalibration, recalibration_held_terms, linux_backend, the log), for Context::create.
+Python: Settings.
+
+### settings
+
+```cpp
+inline Settings settings();
+```
+
+Settings with every default (depz_config_init).
+
+### config_from_env
+
+```cpp
+inline Settings config_from_env();
+```
+
+The defaults with the DEPZ\_\* variables that are set over them (depz_config_init, then
+depz_config_from_env; contracts/settings.json), for Context::create. Its strings point into
+the environment: valid until the context is created. Python: Settings.from_env().
 
 ## Base: depz/depz.h
 
@@ -281,7 +340,7 @@ class Context : public detail::Handle<depz_context, depz_context_release> {
 #### Context.create
 
 ```cpp
-static Context create(const depz_config_t *cfg = nullptr);
+static Context create(const Settings *cfg = nullptr);
 ```
 
 cfg nullptr: the defaults (depz_config_init).
@@ -342,6 +401,38 @@ int32_t image_width() const;
 int32_t image_height() const;
 ```
 
+#### Calibration.focal_native_px
+
+```cpp
+double focal_native_px() const;
+```
+
+The rectified focal length at the image size, px (a wide-angle model: the lens's pixels
+per radian on its axis). Python: focal_native_px.
+
+#### Calibration.focal_canvas_px
+
+```cpp
+double focal_canvas_px() const;
+```
+
+The canvas's focal length (with_canvas), px; NaN without a canvas.
+
+#### Calibration.range_factor_m
+
+```cpp
+double range_factor_m() const;
+```
+
+focal_native_px \* baseline_m / image width, m (depth = range_factor_m \* frame width /
+disparity); NaN for a mono calibration or no usable geometry. With rectify_alpha: the
+factor of a pipeline rectifying with it (-1: automatic); this calibration is not changed.
+Python: range_factor_m(rectify_alpha=None) (None for NaN).
+
+```cpp
+double range_factor_m(double rectify_alpha) const;
+```
+
 #### Calibration.to_json
 
 ```cpp
@@ -396,7 +487,7 @@ depz_canvas_layout_t canvas_layout() const;
 bool canvas_projection(depz_eye eye, double out[12]) const;
 ```
 
-The eye's canvas projection (3 x 4, row major); false for a latitude-longitude canvas.
+The eye's canvas projection (3 x 4, row major); false for a view window.
 
 #### Calibration.canvas_map
 
@@ -533,20 +624,106 @@ bool usable() const noexcept;
 ### scan_cameras
 
 ```cpp
-inline std::vector<CameraStatus> scan_cameras(const Context &ctx);
+inline std::vector<CameraStatus> scan_cameras(const Context &ctx, bool web = true);
 ```
 
 Every attached DEPZ camera, in the order the system lists them; each one resolved (with
-the closed part: its flash read). Python: scan_cameras().
+the closed part: its flash read). web false: no network for this call, each calibration
+from the camera alone (depz_scan_cameras_with_options). Python: scan_cameras(web=...).
 
 ### find_camera
 
 ```cpp
-inline CameraInfo find_camera(const Context &ctx, const std::string &serial = "");
+inline CameraInfo find_camera(const Context &ctx, const std::string &serial = "", bool web = true);
 ```
 
 The attached camera with this serial (letter case ignored), freshly resolved; "" the
-first usable one. None: DepzError(CAMERA_NOT_FOUND). Python: find_camera().
+first usable one. None: DepzError(CAMERA_NOT_FOUND). web false: as scan_cameras's
+(depz_find_camera_with_options). Python: find_camera(serial, web=...).
+
+### list_cameras
+
+```cpp
+inline std::vector<AttachedCamera> list_cameras(const Context &ctx);
+```
+
+The attached DEPZ cameras as the system lists them, none opened or read (no flash, no
+web): name, serial, device, os_id, accessible (1, 0; -1: the system does not tell).
+Whether the SDK can use one is scan_cameras's answer. Python: system_info(list_cameras=
+True).cameras (AttachedCamera).
+
+### camera_family_controls
+
+```cpp
+inline std::vector<Control> camera_family_controls(const std::string &camera_family);
+```
+
+A camera family's controls on this system, without a camera ("varius", "minima",
+"clarity", "odin", "odin_mini"; another family has none): names, ranges, defaults
+(has_value 0). Python: camera_family_controls().
+
+### camera_family_control_enum_values
+
+```cpp
+inline std::vector<depz_enum_member_t> camera_family_control_enum_values(const std::string &camera_family, const std::string &name);
+```
+
+The members of one enum control of a camera family (Python: the Control's enum_values);
+a control the family has not: the C call's DepzError.
+
+### camera_family_modes
+
+```cpp
+inline std::vector<CaptureMode> camera_family_modes(const std::string &camera_family);
+```
+
+A camera family's offered capture modes, without a camera; another family has none.
+Python: camera_family_modes().
+
+### camera_family_mode
+
+```cpp
+inline CaptureMode camera_family_mode(const std::string &camera_family, const std::string &slug);
+```
+
+A camera family's mode by its slug: an offered one; one the firmware advertises that the
+SDK does not offer: DepzError(MODE_NOT_OFFERED) (the reference's message and details); a
+slug or a family there is none of: DepzError(NOT_FOUND). Python: CameraSpec.get_mode.
+
+### UvcFrameTime
+
+```cpp
+struct UvcFrameTime {
+  int64_t sequence = 0;  /* the driver's buffer sequence (counts frames, gaps = lost) */
+  int64_t buffer_ns = 0;  /* the driver's buffer timestamp (host clock) */
+  int64_t headers = 0;  /* payload headers recorded for the frame */
+  bool complete = false;  /* false: the metadata buffer overflowed (the EOF is missing) */
+  std::optional<int64_t> pts;  /* the PTS the frame's data carries */
+  std::optional<int64_t> first_data_stc;  /* STC of the first header carrying pts after another PTS */
+  std::optional<int64_t> eof_stc;  /* STC of the header with the EOF flag */
+  std::optional<int64_t> sync_stc;  /* STC of the least late header (the clock sync's sample) */
+  std::optional<int64_t> sync_host_ns;  /* host time of that header */
+};
+```
+
+What the UVC payload headers of one frame say about its time: raw camera clock values
+(ticks, u32) and host times (ns); a value the frame does not carry (-1 in the C record):
+std::nullopt. Python: timing.uvc_meta.UvcFrameTime (RawFrame.device_time).
+
+### CameraFrameRecord
+
+```cpp
+struct CameraFrameRecord {
+  int64_t frame = 0;  /* the stream's frame it belongs to (the driver's sequence) */
+  int64_t counter = 0;  /* the camera's frame counter (unwrapped) */
+  int64_t exposure_lines = 0;
+  int64_t frame_length_lines = 0;  /* VTS */
+};
+```
+
+What a camera recorded itself about one frame of its sensor (contracts/frame-info: a DEPZ
+Odin with the firmware feature frame-info): the exposure and the frame length in sensor
+lines. Python: CameraFrameRecord (RawFrame.frame_record).
 
 ### Frame
 
@@ -590,6 +767,26 @@ depz_frame_info_t info() const;
 FrameTiming timing() const;
 ```
 
+#### Frame.device_time
+
+```cpp
+std::optional<UvcFrameTime> device_time() const;
+```
+
+A grabbed (or fanned-out) frame's raw camera-clock record its timing was made from (the
+frame's UVC payload headers summed up: Linux, a live camera with its metadata node, or a
+recording of one); std::nullopt when the system gave none. Python: RawFrame.device_time.
+
+#### Frame.frame_record
+
+```cpp
+std::optional<CameraFrameRecord> frame_record() const;
+```
+
+A grabbed (or fanned-out) frame's record by the camera its exposure was taken from (a live
+DEPZ Odin with frame records, or its recording); std::nullopt when the exposure came from
+the controls. Python: RawFrame.frame_record.
+
 #### Frame.has_image
 
 ```cpp
@@ -611,6 +808,39 @@ void put_image(depz_image_kind kind, const depz_image_t &img);
 ```
 
 Only inside a stage's process (depz_frame_put_image).
+
+#### Frame.payload
+
+```cpp
+void payload(const void *&data, size_t &size) const;
+```
+
+A grabbed (or fanned-out) frame's bytes as the camera sent them (MJPEG or YUYV, by the
+mode's fourcc); valid while this frame (or a copy) lives. A frame without them (a
+pipeline's, a decoded one): DepzError(UNAVAILABLE). Python: RawFrame.payload.
+
+### decode_bgr
+
+```cpp
+inline Frame decode_bgr(const void *data, size_t size, const std::string &fourcc, int32_t width, int32_t height, int32_t eye_rotation_deg = 0, bool is_stereo = false);
+```
+
+A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own source:
+"YUYV" (width x height its size), else MJPEG (its own size); each eye then turned by
+eye_rotation_deg (0, 90, -90; is_stereo: both eyes side by side, each turned). The frame
+holds the picture as its DEPZ_IMAGE_RAW (BGR8), nothing else. Bytes that do not decode (a
+dropped frame; Python None): an empty Frame. Python: FrameSource.decode_to_bgr's default.
+
+### GrayImage
+
+```cpp
+struct GrayImage {
+  int32_t width = 0, height = 0;
+  std::vector<uint8_t> pixels;
+};
+```
+
+A grayscale picture (rows packed: width bytes each). Python: decode_to_gray's array.
 
 ### board_info
 
@@ -649,6 +879,15 @@ void close();
 ```cpp
 SourceInfo info() const;
 ```
+
+#### Source.frame_records_active
+
+```cpp
+bool frame_records_active() const;
+```
+
+Whether a live DEPZ Odin's own frame records give its frames' exposure (Python:
+CameraSource.frame_records_active); false for any other source.
 
 #### Source.recording_tracks_json
 
@@ -788,6 +1027,80 @@ void set_base_calibration(const Calibration &cal, bool has_correction_store);
 A live camera's base calibration in place of the camera's own (an empty Calibration:
 the camera's own again); has_correction_store only with the camera's own calibration.
 
+#### Source.stats
+
+```cpp
+SourceStats stats() const;
+```
+
+The source's counters now (all zero for a recording, a program's own source, a camera
+never opened). Python: FrameSource.stats().
+
+#### Source.get_pump_stats
+
+```cpp
+std::pair<int64_t, int64_t> get_pump_stats();
+```
+
+(frames grabbed, frames dropped) by the source's own capture thread since the last call;
+both reset on read. A source without one: (1, 0) per call. Python: get_pump_stats().
+
+#### Source.t0_monotonic_ns
+
+```cpp
+std::optional<int64_t> t0_monotonic_ns() const;
+```
+
+The anchors of pts_us = 0: on SourceInfo's clock_domain, and UTC (Unix epoch); none:
+not known (yet). Python: FrameSource.t0_monotonic_ns, t0_utc_ns.
+
+#### Source.t0_utc_ns
+
+```cpp
+std::optional<int64_t> t0_utc_ns() const;
+```
+
+#### Source.add_fanout
+
+```cpp
+bool add_fanout(depz_source_fanout_fn fn, void *user);
+```
+
+fn(user, frame) for every frame the source reads, on its capture thread, at the full
+rate, before drop-to-latest (the frame borrowed for the call: Frame::borrow to keep it;
+payload, info and timing work on it). It must be cheap. True when the source will really
+call it (it has a pump: a camera, a realtime recording); registered either way. Python:
+FrameSource.add_fanout.
+
+#### Source.remove_fanout
+
+```cpp
+void remove_fanout(depz_source_fanout_fn fn, void *user);
+```
+
+One registration of (fn, user) away; when it returns fn is not running for it and will
+not be called again. Python: FrameSource.remove_fanout.
+
+#### Source.decode_to_bgr
+
+```cpp
+Frame decode_to_bgr(const void *data, size_t size) const;
+```
+
+A frame's bytes as this source gave them (Frame::payload) decoded with the source's own
+geometry (fourcc, capture size, eye rotation; a camera's scaled to its output eye size):
+a frame holding only DEPZ_IMAGE_RAW, BGR8. Bytes that do not decode, a program's own
+source: an empty Frame (Python None). Python: FrameSource.decode_to_bgr.
+
+#### Source.decode_to_gray
+
+```cpp
+std::optional<GrayImage> decode_to_gray(const void *data, size_t size, int32_t reduce = 1) const;
+```
+
+Grayscale of the whole frame at the capture size divided by reduce (1, 2, 4 or 8), then
+turned; none when the bytes do not decode (Python None). Python: FrameSource.decode_to_gray.
+
 ### StageHandle
 
 ```cpp
@@ -889,6 +1202,75 @@ inline bool camera_model_of_pid(const char *pid, CameraModel &out);
 inline bool camera_model_of_sku(const char *sku, CameraModel &out);
 ```
 
+### ControlValue
+
+```cpp
+class ControlValue {
+  // (no public data members)
+};
+```
+
+One value of ControlSet::set_many: a number, a bool or an enum's word.
+
+#### ControlValue.ControlValue
+
+```cpp
+ControlValue(double v);
+```
+
+A number; NaN and the infinities are no JSON: DepzError(INVALID_ARGUMENT).
+
+```cpp
+ControlValue(float v);
+```
+
+```cpp
+ControlValue(int v);
+```
+
+An integer: every standard type its own overload (int64_t is long or long long; a smaller
+type is promoted to int), so no call is ambiguous.
+
+```cpp
+ControlValue(long v);
+```
+
+```cpp
+ControlValue(long long v);
+```
+
+```cpp
+ControlValue(unsigned v);
+```
+
+```cpp
+ControlValue(unsigned long v);
+```
+
+```cpp
+ControlValue(unsigned long long v);
+```
+
+```cpp
+ControlValue(bool v);
+```
+
+```cpp
+ControlValue(const char *v);
+```
+
+```cpp
+ControlValue(const std::string &v);
+```
+
+#### ControlValue.json
+
+```cpp
+const std::string &json() const noexcept;
+```
+
+The value as JSON.
+
 ### ControlSet
 
 ```cpp
@@ -949,6 +1331,18 @@ An enum of words ("continuous").
 ```cpp
 void set(const std::string &name, const char *value);
 ```
+
+#### ControlSet.set_many
+
+```cpp
+std::vector<std::string> set_many(const std::vector<std::pair<std::string, ControlValue>> &values);
+```
+
+Several controls in one step (Python: set_many; depz_controls_set_many_json), in the order
+given: a number, a bool or an enum's word each. The model's, the view's and a filter's are
+applied in one step of a running pipeline (no frame shows some of them only); the camera's in
+the camera's order, automatic switches first. The names not applied (unknown, refused, a bad
+value); empty when all were. One call: an action, not a getter.
 
 #### ControlSet.reset
 
@@ -1012,7 +1406,9 @@ Recalibrates now; wait_ms 0: returns at once. True when a correction was applied
 void reset_correction(int32_t wait_ms = 0);
 ```
 
-Back to the camera's base calibration; forgets the stored correction.
+Reset correction: back to the camera's base calibration, in force at once, and "no correction"
+stored in the camera (and its web copy when that is on) in every mode, whatever persist says; the
+mode stays. A recording: DEPZ_E_UNAVAILABLE, details {"source": "recording"}.
 
 #### Recalibration.set_reference_distance
 
@@ -1029,6 +1425,15 @@ std::vector<RecalibrationEvent> history(double since_s = 0.0) const;
 ```
 
 This run's changes at or after since_s (wall clock, seconds since the epoch).
+
+#### Recalibration.samples
+
+```cpp
+std::vector<RecalibrationSample> samples(double since_s = 0.0) const;
+```
+
+This run's measurements at or after since_s (wall clock), oldest first (the last 1200).
+Python: Recalibration.samples(since).
 
 ### Pipeline
 
@@ -1059,7 +1464,9 @@ Frame next(int32_t timeout_ms);
 ```
 
 The next frame; nothing within timeout_ms: DepzError(ErrorCode::TIMEOUT); the end of a
-finite source: DepzError(ErrorCode::END_OF_STREAM).
+finite source: DepzError(ErrorCode::END_OF_STREAM); a live source the pipeline has given
+up on (no frames, also after it reopened it) with timeout_ms -1:
+DepzError(ErrorCode::NO_FRAMES).
 
 #### Pipeline.request_photo
 
@@ -1097,6 +1504,14 @@ The live source closed and opened again in place; false: nothing done (not runni
 ```cpp
 PipelineInfo info();
 ```
+
+#### Pipeline.filters
+
+```cpp
+std::vector<FilterInfo> filters();
+```
+
+The depth stage's filter chain, in its order (Python: PipelineInfo.filters).
 
 #### Pipeline.metrics
 
@@ -1216,7 +1631,74 @@ void replay_step(int32_t direction);
 depz_replay_status_t replay_status();
 ```
 
+#### Pipeline.set_region
+
+```cpp
+void set_region(const InferenceRoi &roi);
+```
+
+The depth stage's region (fractions of the rectified frame, frame_width the whole
+frame's width at the model's scale), applied by a running pipeline between frames; a
+stopped one keeps it for start. A region that is not one of the frame or does not fit the
+model input: DepzError(INVALID_ARGUMENT), the region in force stays. std::nullopt: the
+whole frame again. Python: DepthStage.set_region(roi or None).
+
+```cpp
+void set_region(std::nullopt_t);
+```
+
 ## Inference: depz/inference.h
+
+### RunningEngineInfo
+
+```cpp
+using RunningEngineInfo = depz_running_engine_info_t;
+```
+
+What a model's engine really runs as (precision, TensorRT layers and level, runs in
+flight). Python: RunningEngineInfo.
+
+### EngineOptions
+
+```cpp
+using EngineOptions = depz_engine_options_t;
+```
+
+The engine options of a model (cpus, num_threads, max_concurrent_runs and the engine's own
+items: depz_engine_options_t). Python: build_inference(..., engine_options={...}).
+
+### InferenceSettings
+
+```cpp
+using InferenceSettings = depz_inference_config_t;
+```
+
+The inference settings of a context (depz_inference_config_t). Python: InferenceSettings.
+
+### engine_options
+
+```cpp
+inline EngineOptions engine_options();
+```
+
+EngineOptions with every default (zero-filled, struct_size set).
+
+### inference_settings
+
+```cpp
+inline InferenceSettings inference_settings();
+```
+
+InferenceSettings with every default (depz_inference_config_init).
+
+### configure_inference
+
+```cpp
+inline void configure_inference(const Context &ctx, const InferenceSettings *cfg = nullptr);
+```
+
+Puts a context's inference settings (copied; nullptr: the defaults); the models created
+from then on use them. Python: configure_inference().
 
 ### Inference
 
@@ -1232,11 +1714,27 @@ class Inference : public detail::Handle<depz_inference, depz_inference_release> 
 static Inference create(const Context &ctx, const char *slug, const char *variant, const char *engine = nullptr, int32_t in_w = 0, int32_t in_h = 0, depz_progress_fn progress = nullptr, void *user = nullptr);
 ```
 
+```cpp
+static Inference create(const Context &ctx, const char *slug, const char *variant, const char *engine, int32_t in_w, int32_t in_h, const EngineOptions &options, depz_progress_fn progress = nullptr, void *user = nullptr);
+```
+
+The same with the engine's options (engine_options(); a wrong one: DepzError
+INVALID_ARGUMENT naming it, before anything is loaded).
+
 #### Inference.info
 
 ```cpp
 depz_inference_info_t info() const;
 ```
+
+#### Inference.engine_info
+
+```cpp
+std::optional<RunningEngineInfo> engine_info() const;
+```
+
+What its engine runs as; none for a model without an engine (a classical matcher, an
+own model that reports none). Python: InferenceBase.engine_info().
 
 #### Inference.infer
 
@@ -1303,6 +1801,45 @@ class EngineSession : public detail::Handle<depz_engine_session, depz_engine_ses
 static EngineSession open(const char *engine, const char *model_path);
 ```
 
+```cpp
+static EngineSession open(const char *engine, const char *model_path, const char *options_json);
+```
+
+The same with the engine's options, a JSON object ({"num_threads": 2}; nullptr: none).
+
+#### EngineSession.engine_info
+
+```cpp
+RunningEngineInfo engine_info() const;
+```
+
+What the session runs as. Python: InferenceEngine.engine_info().
+
+#### EngineSession.parallel_runs
+
+```cpp
+int32_t parallel_runs() const;
+```
+
+The runs worth making at once (the engine's slots), at least 1.
+
+#### EngineSession.bind
+
+```cpp
+void bind(int32_t slot, const std::vector<depz_tensor_t> &inputs, std::vector<depz_tensor_t> &outputs);
+```
+
+Binds the caller's tensors to a slot (0 .. parallel_runs() - 1) once; their data stays
+the caller's and must outlive the binding (a later bind replaces it).
+
+#### EngineSession.run_bound
+
+```cpp
+void run_bound(int32_t slot);
+```
+
+Runs a bound slot: no allocation in the library; thread-safe across slots.
+
 #### EngineSession.inputs
 
 ```cpp
@@ -1341,6 +1878,11 @@ struct ModelInfo {
   double max_disparity_px = 0;  /* 0: no fixed ceiling, or not known */
   bool disparity_offset_verified = false;
   bool consistency_check = false;
+  std::string licence;  /* the weights' licence: "MIT", "non-commercial"; "": none (Python: None) */
+  std::string licence_url;  /* where the licence is written; "": none (Python: None) */
+  std::string default_for;  /* "stereo" / "mono": the recommended model for a source with two eyes / one eye; "": not a recommended one (Python: None) */
+  std::string default_variant;  /* with default_for: the recommended variant; "": none */
+  std::string depth_output = "metric";  /* what its depth is: "metric" (metres; a stereo model, Metric3D) or "relative_inverse" (an affine function of the inverse depth: Depth Anything); "": a kind this header does not know */
   std::vector<ModelVariantInfo> variants;
 };
 ```
@@ -1384,6 +1926,48 @@ inline std::vector<EngineInfo> describe_engines(const Context &ctx);
 
 Every engine the SDK knows, in the manifest's order, and whether this host runs it: a
 snapshot. Python: describe_engines().
+
+### add_engine_search_path
+
+```cpp
+inline void add_engine_search_path(const std::string &dir);
+```
+
+One more directory where the SDK's engines look for their runtimes (searched first, in the
+order added; the process's).
+
+### probe_engine
+
+```cpp
+inline EngineInfo probe_engine(const char *slug);
+```
+
+Whether an engine runs here: loads its runtime and checks the device and driver (cached per
+process); usable 0 or 1. describe_engines only looks at files.
+
+### EngineCacheStatus
+
+```cpp
+using EngineCacheStatus = depz_engine_cache_status_t;
+```
+
+What the engine caches hold for one model variant (TensorRT plans, their bytes, the newest
+one's optimization level; -1: no plan). An unknown family or variant: DepzError(NOT_FOUND).
+Python: engine_cache_status().
+
+### engine_cache_status
+
+```cpp
+inline EngineCacheStatus engine_cache_status(const Context &ctx, const char *family, const char *variant);
+```
+
+See [`EngineCacheStatus`](#enginecachestatus).
+
+### clear_engine_caches
+
+```cpp
+inline std::vector<std::string> clear_engine_caches(const Context &ctx, const char *kinds = nullptr, const char *family = nullptr, const char *variant = nullptr);
+```
 
 ### ModelSupport
 
@@ -1437,12 +2021,15 @@ using ModelDefault = depz_model_default_t;
 ```
 
 The model to run on an engine when nobody chooses one, on this host (a recommendation; the
-SDK never applies it): has_default 0 when there is none. Python: default_model().
+SDK never applies it): has_default 0 when there is none. mono true: the model for a depth
+source of one eye (a mono camera, or a monocular model on one eye of a stereo camera),
+whatever the engine: the catalog's default_for "mono" (depz_model_default_mono). Python:
+default_model(engine_slug, mono=).
 
 ### model_default
 
 ```cpp
-inline ModelDefault model_default(const Context &ctx, const char *engine);
+inline ModelDefault model_default(const Context &ctx, const char *engine, bool mono = false);
 ```
 
 See [`ModelDefault`](#modeldefault).
@@ -1468,11 +2055,217 @@ See [`EngineSlug`](#engineslug).
 
 ## Depth: depz/depth.h
 
+### ScalePoint
+
+```cpp
+struct ScalePoint {
+  double x = 0, y = 0, distance_m = 0;
+};
+```
+
+A point of known distance for DepthStage::fit_depth_scale: x, y pixels of the last result's
+depth map (the canvas's valid region; a point is in the pixel floor(x + 0.5),
+floor(y + 0.5)), distance_m the true distance there, metres (> 0). Python: one
+(x, y, distance_m) of fit_depth_scale's points. (The C depz_scale_point_t with its
+struct_size set by the wrapper.)
+
+### DepthScale
+
+```cpp
+using DepthScale = depz_depth_scale_t;
+```
+
+A monocular model's depth_scale and depth_offset (its controls of the scope inference) as a
+fit or a reset set them. Python: fit_depth_scale's {"depth_scale": s, "depth_offset": o}.
+
+### DepthStage
+
+```cpp
+class DepthStage : public StageHandle {
+  // (no public data members)
+};
+```
+
+The SDK's depth stage on an inference (a StageHandle for Pipeline::create). Python:
+DepthStage. What its depth is now (Python: DepthStage.depth_scale_kind): the pipeline's
+Pipeline::info().depth_scale_kind, DEPZ_DEPTH_SCALE_METRIC / \_RELATIVE / \_USER_SCALED.
+A handle that is not a depth stage (made from another stage): every call
+DepzError(INVALID_ARGUMENT).
+
+#### DepthStage.DepthStage
+
+```cpp
+explicit DepthStage(depz_stage *s) noexcept;
+```
+
+#### DepthStage.fit_depth_scale
+
+```cpp
+DepthScale fit_depth_scale(const std::vector<ScalePoint> &points);
+```
+
+Makes a monocular model's depth metres from known distances on the stage's last result
+(Python: fit_depth_scale): a relative model (ModelInfo::depth_output "relative_inverse")
+gets depth_scale and depth_offset by least squares in inverse depth (2 points or more at
+different depths), a metric one a trim of depth_scale (1 point or more; the offset back
+to 0). Applied between frames like any control of the scope inference;
+PipelineInfo::depth_scale_kind becomes DEPZ_DEPTH_SCALE_USER_SCALED. Returns the values
+set. Refused, nothing changed: DepzError(INVALID_ARGUMENT) with details' reason
+stereo_model, too_few_points, invalid_point, point_outside, no_depth_at_point or
+fit_out_of_range; INVALID_STATE before the stage's first result; UNAVAILABLE for a model
+without the two controls (a program's own model).
+
+#### DepthStage.reset_depth_scale
+
+```cpp
+DepthScale reset_depth_scale();
+```
+
+depth_scale / depth_offset back to their defaults (depth_scale_kind back to metric /
+relative); returns them. A stereo model: DepzError(INVALID_ARGUMENT), reason stereo_model.
+Python: reset_depth_scale.
+
 ### make_depth_stage
 
 ```cpp
-inline StageHandle make_depth_stage(const Inference &inf);
+inline DepthStage make_depth_stage(const Inference &inf);
 ```
+
+### RegionQuery
+
+```cpp
+using RegionQuery = depz_region_query_t;
+```
+
+What plan_region plans (model, variant, engine, the eye's size, the rectangle, the full
+frame's input, the lens model) and its plan (status, the region, the model input). Start
+from region_query(). Python: plan_region's arguments, RegionPlan.
+
+### RegionPlan
+
+```cpp
+using RegionPlan = depz_region_plan_t;
+```
+
+See [`RegionQuery`](#regionquery).
+
+### region_query
+
+```cpp
+inline RegionQuery region_query();
+```
+
+See [`RegionQuery`](#regionquery).
+
+### plan_region
+
+```cpp
+inline RegionPlan plan_region(const Context &ctx, const RegionQuery &q);
+```
+
+The model input and the region that run a model on a rectangle of the frame, or on the
+whole frame. Pure: no download, no pipeline. A refusal is a status (DEPZ_REGION\_\*), never
+an error; an unknown model or variant: DepzError(NOT_FOUND); a bad size or rectangle:
+DepzError(INVALID_ARGUMENT). Python: plan_region().
+
+### FilterContext
+
+```cpp
+using FilterContext = depz_filter_context_t;
+```
+
+What a filter's maps are: the columns the model saw left of the map's first column, the
+range of disparities it can give (ceiling NaN: none). Python: FilterContext.
+
+### Filter
+
+```cpp
+class Filter : public detail::Handle<depz_filter, depz_filter_release> {
+  // (no public data members)
+};
+```
+
+One of the standard depth filters, standalone ("reliability", "speckle", "zclip", "edge",
+"temporal_ema", "bbox", "stat_outlier"; filter_slugs()), its controls at their defaults
+(enabled false). Works on the map of its domain, in place. One thread at a time. The
+filters of a pipeline's depth stage are other objects: Pipeline::controls(DEPZ_SCOPE_FILTER,
+slug). Python: Filter.
+
+#### Filter.create
+
+```cpp
+static Filter create(const Context &ctx, const std::string &slug);
+```
+
+Another slug: DepzError(NOT_FOUND).
+
+#### Filter.info
+
+```cpp
+std::string info() const;
+```
+
+{"slug", "label", "operates_on", "controls": [...]} as JSON. Python: the filter's SLUG,
+LABEL, OPERATES_ON (FilterInfo) and its controls.
+
+#### Filter.domain
+
+```cpp
+depz_filter_domain domain() const;
+```
+
+DEPZ_FILTER_DISPARITY, \_DEPTH or \_POINT_CLOUD: the map apply takes.
+
+#### Filter.set_context
+
+```cpp
+void set_context(const FilterContext &context);
+```
+
+#### Filter.apply
+
+```cpp
+void apply(float *data, int32_t width, int32_t height, int64_t stride_bytes);
+```
+
+height rows of width values (the point cloud: width points of 3 floats), stride_bytes
+apart, in place; a disabled filter leaves them.
+
+#### Filter.reset
+
+```cpp
+void reset();
+```
+
+Forgets what it keeps between frames.
+
+#### Filter.controls
+
+```cpp
+std::vector<Control> controls() const;
+```
+
+#### Filter.control_get
+
+```cpp
+Control control_get(const std::string &name) const;
+```
+
+#### Filter.control_set
+
+```cpp
+void control_set(const std::string &name, double value);
+```
+
+Coerced as a depth stage's filter's (clamped, snapped): control_get gives the value stored.
+
+### filter_slugs
+
+```cpp
+inline std::vector<std::string> filter_slugs();
+```
+
+The slugs of the standard filter chain, in its order.
 
 ## Extensions
 

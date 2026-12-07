@@ -45,7 +45,7 @@ using Refusal = std::optional<std::pair<std::string, std::string>>;  // (code, r
 std::map<std::string, std::optional<std::string>> tensorrt_table(const ModelBase &base) {
   std::map<std::string, std::optional<std::string>> t;
   for (const auto &e : base.compat()) {
-    if (e.engine != "tensorrt" || e.family == "*") continue;
+    if (e.engine != "tensorrt" || e.family == "*" || !runtime_applies(e, "")) continue;
     t[e.family] = e.status == "offered" ? e.precision : std::nullopt;
   }
   return t;
@@ -88,6 +88,19 @@ Refusal rknn_refusal(const ModelBase &base, const std::string &family, const std
   if (auto why = refusal(base, family, "rknn-npu", variant)) return std::make_pair(std::string("not_offered"), *why);
   const std::optional<Size> size = size_or_variant(base, family, variant, input_size);
   if (!size) return std::nullopt;
+  const auto cpu = base.rknn_cpu_ops(family, platform, *size);
+  if (!cpu.empty()) {
+    int64_t n = 0;
+    std::string ops;
+    for (const auto &[op, k] : cpu) {
+      n += k;
+      ops += (ops.empty() ? "" : ", ") + op + " " + std::to_string(k);
+    }
+    return std::make_pair(std::string("cpu_layers"),
+                          size_text(*size) + " is not offered on the Rockchip NPU (" + platform.value_or("None") +
+                              "): its file runs " + std::to_string(n) + " layer(s) on the board's CPU (" + ops +
+                              "), not the NPU. Use another engine.");
+  }
   const std::vector<Size> sizes = base.prebuilt_sizes(family, platform);
   if (std::find(sizes.begin(), sizes.end(), *size) != sizes.end()) return std::nullopt;
   const std::optional<BoardMeasure> m = base.board_accuracy(family, platform, *size);
@@ -203,6 +216,51 @@ bool engine_matches(const std::string &pattern, const std::string &engine_slug) 
   return head == pattern || engine_slug.rfind(pattern + "-", 0) == 0;
 }
 
+namespace {
+
+// _compat_rule._version_numbers: the leading numbers of a version ("1.26.0.dev1" -> 1, 26, 0).
+std::vector<long> version_numbers(const std::string &text) {
+  std::vector<long> out;
+  size_t i = 0;
+  while (i < text.size()) {
+    size_t j = i;
+    while (j < text.size() && std::isdigit(static_cast<unsigned char>(text[j])) != 0) j++;
+    if (j == i) break;
+    out.push_back(std::strtol(text.substr(i, j - i).c_str(), nullptr, 10));
+    if (j >= text.size() || text[j] != '.') break;
+    i = j + 1;
+  }
+  return out;
+}
+
+}  // namespace
+
+bool runtime_applies(const CompatEntry &e, const std::string &runtime_version) {
+  if (!has_text(e.runtime_below)) return true;
+  std::vector<long> v = version_numbers(runtime_version);
+  if (v.empty()) return false;
+  std::vector<long> limit = version_numbers(*e.runtime_below);
+  const size_t n = std::max(v.size(), limit.size());
+  v.resize(n, 0);
+  limit.resize(n, 0);
+  return v < limit;
+}
+
+RuntimeView::RuntimeView(const ModelBase &base, const RuntimeVersions &runtimes) : base_(base) {
+  for (const auto &e : base.compat()) {
+    if (has_text(e.runtime_below)) {
+      const auto it = runtimes.find(e.engine);  // a whole slug (export_contracts refuses a pattern)
+      if (!runtime_applies(e, it == runtimes.end() ? std::string() : it->second)) continue;
+      // it applies to this host's runtime: from here on an entry like any other (compat_entry
+      // skips one that still carries runtime_below: a runtime nobody asked is unknown)
+      entries_.push_back(e);
+      entries_.back().runtime_below.reset();
+      continue;
+    }
+    entries_.push_back(e);
+  }
+}
+
 const CompatEntry *compat_entry(const std::vector<CompatEntry> &entries, const std::string &family,
                                 const std::string &engine_slug, const std::string *variant) {
   if (engine_slug.empty()) return nullptr;
@@ -211,6 +269,7 @@ const CompatEntry *compat_entry(const std::vector<CompatEntry> &entries, const s
   for (const auto &e : entries) {
     if (!engine_matches(e.engine, engine_slug)) continue;
     if (e.status == "never" && e.precision) continue;
+    if (!runtime_applies(e, "")) continue;  // runtime_below, no runtime known (RuntimeView knows it)
     int r;
     if (variant != nullptr && e.family == family + "/" + *variant) r = 2;
     else if (e.family == family) r = 1;
@@ -399,8 +458,24 @@ Choice default_engine(const ModelBase &base, const std::vector<HostEngine> &engi
       candidates.push_back(e.slug);
   }
   if (candidates.empty()) {
+    // The engines installed here that this host refuses (no NVIDIA driver, a driver older than
+    // the CUDA line, a device node it cannot open): their reasons (F-cloud-06; the reference's
+    // factory._default_engine).
+    std::string why;
+    for (const auto &e : engines) {
+      const std::string head = e.slug.substr(0, e.slug.find('.'));
+      // "<runtime> is installed but does not offer <engine> on this host": the build lacks it,
+      // no host refusal (the reference's words; it lists no such engine either)
+      if (e.installed && !e.available && !e.hidden && !e.reason.empty() &&
+          e.reason.find("is installed but does not offer") == std::string::npos &&
+          std::find(explicit_only.begin(), explicit_only.end(), head) == explicit_only.end()) {
+        c.refused.emplace_back(e.slug, e.reason);
+        why += (why.empty() ? "" : "; ") + e.slug + ": " + e.reason;
+      }
+    }
     c.code = "unavailable";
-    c.message = "no inference engine is installed for the neural model '" + family + "'";
+    c.message = why.empty() ? "no inference engine is installed for the neural model '" + family + "'"
+                            : "no installed inference engine runs here for the neural model '" + family + "' (" + why + ")";
     if (const InstallRoute *r =
             install_route(base, routes, explicit_only, family, variant, input_size, platform, gpu_arch)) {
       c.install = r->command;

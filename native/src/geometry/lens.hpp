@@ -4,8 +4,8 @@
 // for the reference SDK, without OpenCV: each routine follows OpenCV 4.x's own
 // arithmetic (the order of its operations, its float32 intermediates) so that
 // the fixed-point maps come out the same (contracts/rectification). Python:
-// depzcal.lensmath.{eucm, splined} and the cv2 calls of
-// calibration/{base, opencv_basic, opencv_fisheye, latlon}.py.
+// depz_camera_metadata_codec.lensmath.{eucm, splined} and the cv2 calls of
+// calibration/{base, opencv_basic, opencv_fisheye, wide_angle}.py.
 //
 // Pixel centres are at whole coordinates (OpenCV's convention) everywhere.
 #pragma once
@@ -71,7 +71,7 @@ std::vector<Vec2> init_undistort_rectify_map(const Mat3 &K, const Dist8 &D, cons
 // ---- Kannala-Brandt (cv2.fisheye.projectPoints, k1..k4) ----------------------------
 Vec2 fisheye_project(const Vec3 &p, const Mat3 &K, const std::array<double, 4> &k);
 
-// ---- Kannala-Brandt over the whole sphere (depzcal/lensmath/kb4.py, R9-12) ---------
+// ---- Kannala-Brandt over the whole sphere (depz_camera_metadata_codec/lensmath/kb4.py, R9-12) ---------
 // theta = atan2(r, z): up to 180 degrees from the axis, where OpenCV's atan(r / z) ends at 90.
 using K4 = std::array<double, 4>;
 double kb4_theta_d(double theta, const K4 &k);
@@ -126,14 +126,14 @@ std::optional<Vec3> splined_unproject(const Vec2 &q, const double *intrinsics, c
                                       int iterations = 40, double tolerance = 1e-14);
 
 // ---- the canvas -------------------------------------------------------------------
-// The rectified basis of a stereo pair on a latitude-longitude canvas
-// (contracts/rectification/README.md section 2).
-struct LatLonBasis {
+// The rectified basis of a wide-angle stereo pair (contracts/view/README.md section 1;
+// Python: calibration/wide_angle.py rectified_basis): X along the baseline, Z the mean
+// optical axis made perpendicular to it, Y = Z x X.
+struct RectifiedBasis {
   Mat3 R_rect_left, R_rect_right;
   double baseline_m;
 };
-LatLonBasis latlon_basis(const Mat3 &R, const Vec3 &T);
-Vec3 latlon_ray(int32_t u, int32_t v, int32_t w, int32_t h, double hfov, double vfov);
+RectifiedBasis rectified_basis(const Mat3 &R, const Vec3 &T);
 
 // cv2.convertMaps of float maps to CV_16SC2 + CV_16UC1: the source points
 // rounded to float32 first (as the reference's maps are), then to 1/32 px;

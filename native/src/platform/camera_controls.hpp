@@ -16,6 +16,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -48,6 +49,9 @@ inline constexpr int64_t kPanTiltUnit = 3600;
 const ControlRow *control_row(std::string_view name) noexcept;
 
 // Python: platform.base.CameraControls. Safe to call from several threads.
+// Told once when a control handle opens degraded: why (the open's last failure).
+using ControlsDegraded = std::function<void(const std::string &why)>;
+
 class CameraControls {
  public:
   virtual ~CameraControls() = default;
@@ -68,6 +72,9 @@ class CameraControls {
 // open_media_source's codes (Windows), camera_not_found for a serial not on USB
 // (macOS; any other failure there is a degraded handle), unavailable on a
 // system without one yet.
-std::unique_ptr<CameraControls> open_camera_controls(const std::string &os_id, const std::string &serial = "");
+// degraded (macOS): told, with why, when the handle opened is a degraded one
+// (frames flow, every get none and every set refused; darwin_controls.hpp).
+std::unique_ptr<CameraControls> open_camera_controls(const std::string &os_id, const std::string &serial = "",
+                                                     const ControlsDegraded &degraded = {});
 
 }  // namespace depz::platform

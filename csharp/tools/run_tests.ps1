@@ -84,4 +84,45 @@ foreach ($e in 'ListCameras', 'DepthToDisk', 'CustomStage') {
   Run dotnet build "$here\examples\$e\$e.csproj" -c Release "-p:DepzNativeDir=$native" -o "$examples\$e"
 }
 $env:DEPZ_EXAMPLES_DIR = $examples
-Run dotnet test "$here\tests\Depz.Camera.Sdk.Tests\Depz.Camera.Sdk.Tests.csproj" -c Release "-p:DepzNativeDir=$native" --logger "console;verbosity=normal" @args
+# Every xunit run below is watched by the test platform's blame collector: a test host that
+# crashes (an abort, a fault in native code) leaves a full dump and the names of the tests that
+# were running, a test that hangs past DEPZ_TEST_HANG_TIMEOUT (default 10m) the same, then is
+# ended. The files go to a fresh folder under TEMP (a gate's own folder), kept only when the run
+# failed: the failure's message names the folder and its files. DEPZ_TEST_DUMP_TYPE: full (the
+# default) or mini.
+$blameRoot = Join-Path ([IO.Path]::GetTempPath()) ('depz-csharp-blame-' + [Guid]::NewGuid().ToString('N').Substring(0, 12))
+New-Item -ItemType Directory -Force $blameRoot | Out-Null
+function RunTest([string]$name) {
+  $dir = Join-Path $blameRoot $name
+  $hang = if ($env:DEPZ_TEST_HANG_TIMEOUT) { $env:DEPZ_TEST_HANG_TIMEOUT } else { '10m' }
+  $dumpType = if ($env:DEPZ_TEST_DUMP_TYPE) { $env:DEPZ_TEST_DUMP_TYPE } else { 'full' }
+  & dotnet test @args --blame-crash --blame-crash-dump-type $dumpType --blame-hang-timeout $hang --blame-hang-dump-type $dumpType --results-directory $dir
+  $rc = $LASTEXITCODE
+  if ($rc -ne 0) {
+    Write-Host "run_tests: dotnet test ($name) failed with $rc; the blame files are kept in ${dir}:"
+    Get-ChildItem -Recurse -File $dir -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.FullName)" }
+    throw "dotnet test ($name) exited with $rc"
+  }
+  Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+}
+
+# the main run leaves out the stand-in camera's class (it needs its own process: below)
+$filter = if ($args.Count -eq 0) { @('--filter', 'Category!=StandIn') } else { @() }
+RunTest main "$here\tests\Depz.Camera.Sdk.Tests\Depz.Camera.Sdk.Tests.csproj" -c Release "-p:DepzNativeDir=$native" --logger "console;verbosity=normal" @filter @args
+# the stand-in camera's class (StandInCameraTests), in a process started with
+# DEPZ_TEST_STAND_IN_CAMERA (TESTS ONLY, the native src/platform/stand_in_camera.hpp)
+if ($args.Count -eq 0) {
+  $standIn = Join-Path $out 'stand_in.json'
+  $mkv = (Join-Path $repo 'contracts\recording\tiny_stereo.mkv') -replace '\\', '/'
+  Set-Content -Encoding ascii $standIn ('{"recording": "' + $mkv + '", "controls": true}')
+  $saved = @($env:DEPZ_TEST_STAND_IN_CAMERA, $env:DEPZ_TEST_NO_DEVICES, $env:DEPZ_VECTOR_SEEN)
+  $env:DEPZ_TEST_STAND_IN_CAMERA = $standIn; $env:DEPZ_TEST_NO_DEVICES = '1'; $env:DEPZ_VECTOR_SEEN = Join-Path $out 'stand-in-seen.txt'
+  try {
+    RunTest stand-in "$here\tests\Depz.Camera.Sdk.Tests\Depz.Camera.Sdk.Tests.csproj" -c Release "-p:DepzNativeDir=$native" --no-build --logger "console;verbosity=normal" --filter "Category=StandIn"
+  } finally {
+    $env:DEPZ_TEST_STAND_IN_CAMERA, $env:DEPZ_TEST_NO_DEVICES, $env:DEPZ_VECTOR_SEEN = $saved
+  }
+}
+
+# the blame folder, when every run passed (empty)
+if (-not (Get-ChildItem $blameRoot -Force -ErrorAction SilentlyContinue)) { Remove-Item $blameRoot -Force -ErrorAction SilentlyContinue }

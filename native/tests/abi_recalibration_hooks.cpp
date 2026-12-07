@@ -7,14 +7,21 @@
 // stages with its fakes and monkeypatches (a camera's storage controls, _apply, _KEEP_RETRY_S,
 // _measure, _apply_recalibration_patch) is staged here through the closed part's test seams
 // (native-private/tests/recal_test_hooks.hpp), which a test build alone has: this program
-// links libdepz's code itself. Everything else is depz_* calls. No web: the store has no web
-// client (nothing here reaches a site).
+// links libdepz's code itself. Everything else is depz_* calls. The web, where a test asks for
+// it (Rig(with_web)), is a fake (the reference's WEB): nothing here reaches a site.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "abi_recalibration_scene.hpp"
 
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <future>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <vector>
 
 #include "calibration/codec.hpp"
 #include "calibration/internal.hpp"
@@ -62,16 +69,40 @@ struct Flash final : recal::ControlHandle {
   }
 };
 
-// A camera with its flash, and the seams in force for the test (none after it).
+// The calibration site's corrections of the camera (the reference's FakeWeb.corrections): the
+// newest one is the web copy.
+struct Web final : cal::WebClient {
+  std::mutex mu;
+  std::vector<Value> corrections;
+  Value get_calibration(const std::string &, int64_t) override { return Value(); }
+  Value get_correction(const std::string &, int64_t) override {
+    std::lock_guard<std::mutex> lock(mu);
+    return corrections.empty() ? Value() : corrections.back();
+  }
+  int post_correction(const std::string &, int64_t, const Value &body) override {
+    std::lock_guard<std::mutex> lock(mu);
+    corrections.push_back(body);
+    return 201;
+  }
+  std::optional<double> newest_pitch() {
+    std::lock_guard<std::mutex> lock(mu);
+    if (corrections.empty()) return std::nullopt;
+    return cal::get(corrections.back(), "pitch").num();
+  }
+};
+
+// A camera with its flash, and the seams in force for the test (none after it). with_web: the
+// store has a web copy on a fake site (otherwise none).
 struct Rig {
   std::shared_ptr<Flash> flash = std::make_shared<Flash>();
+  std::shared_ptr<Web> web = std::make_shared<Web>();
   std::shared_ptr<recal::testing::Hooks> hooks = std::make_shared<recal::testing::Hooks>();
   std::atomic<int> saves{0};
   std::mutex mu;
   std::vector<double> periods;
-  Rig() {
-    hooks->store = [f = flash] {
-      return std::make_unique<recal::CorrectionStore>(fake_base(), [f] { return f; }, nullptr);
+  explicit Rig(bool with_web = false) {
+    hooks->store = [f = flash, w = with_web ? web : nullptr] {
+      return std::make_unique<recal::CorrectionStore>(fake_base(), [f] { return f; }, w);
     };
     hooks->before_save = [this](const std::array<double, 4> &) { saves++; };
     hooks->on_keep_period = [this](double s) {
@@ -86,6 +117,24 @@ struct Rig {
   void preload(double pitch = STORED_PITCH) {
     recal::CorrectionStore s(fake_base(), [f = flash] { return f; }, nullptr);
     REQUIRE(s.save({pitch, 0.0, 0.0, 0.0}) == "camera");
+  }
+  // Only the web holds pitch for the camera (its controls hold nothing: _preload_web).
+  void preload_web(double pitch = STORED_PITCH) {
+    Value four = Value::object();
+    for (const char *k : {"pitch", "roll", "yaw", "ty"}) four.set(k, Value::real(0.0));
+    four.set("pitch", Value::real(pitch));
+    std::lock_guard<std::mutex> lock(web->mu);
+    web->corrections.push_back(cal::web_correction_body(four));
+  }
+  // What the camera's controls hold as a valid correction, zero included (none: nothing valid).
+  std::optional<recal::StoredCorrection> held() {
+    recal::CorrectionStore s(fake_base(), [f = flash] { return f; }, nullptr);
+    return s.load(false);
+  }
+  // The camera lost its controls' contents (the all-zero state after a flash): the web answers.
+  void wipe() {
+    std::lock_guard<std::mutex> lock(flash->mu);
+    for (auto &kv : flash->values) kv.second = 0;
   }
   // What the camera holds (_stored): none when nothing valid.
   std::optional<recal::StoredCorrection> stored() {
@@ -220,38 +269,119 @@ TEST_CASE("a web sync that breaks at start still restores the stored correction"
   CHECK(storage(r.p) == "camera");
 }
 
-// test_a_restore_deferred_by_a_busy_pipeline_is_tried_again: mode "off" at start, the stored
-// correction waits; switched on while the pipeline cannot take a patch, it is put in force
-// at a later round, not lost.
+// test_a_restore_deferred_by_a_busy_pipeline_is_tried_again: the web copy arrives while the
+// pipeline cannot take a patch (a photo being taken): it is put in force at a later round, not
+// lost. Mode "off" restores it too (it keeps the stored correction in force) but does not write
+// it into the camera: "off" stores nothing.
 TEST_CASE("a restore deferred by a busy pipeline is tried again") {
+  Context c;
+  Rig rig(true);
+  rig.preload_web();
+  rig.hooks->defer_patches = 1;
+  Running r(pipeline(c.ctx, DEPZ_RECAL_OFF));
+  CHECK(reached([&] { return status(r.p).correction_pitch != 0.0; }, 60000));
+  CHECK(rig.hooks->defer_patches == 0);  // the first one was deferred
+  CHECK(status(r.p).correction_pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
+  const auto h = history(r.p);
+  REQUIRE(!h.empty());
+  CHECK(h.back().kind == DEPZ_RECAL_EVENT_RESTORE);
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  CHECK(!rig.stored());
+  CHECK(rig.saves == 0);
+}
+
+// test_a_trigger_that_cannot_start_from_the_stored_correction_is_refused: a trigger first
+// brings the stored correction (here the web copy) into force; the pipeline cannot take it:
+// BUSY (measured from the factory calibration, it would store a correction without the stored
+// one over it).
+TEST_CASE("a trigger that cannot start from the stored correction is refused") {
+  Context c;
+  Rig rig(true);
+  rig.preload_web();
+  rig.hooks->defer_patches = 1000000;
+  Running r(pipeline(c.ctx, DEPZ_RECAL_MANUAL));
+  int32_t applied = 7;
+  CHECK(depz_recal_trigger(r.p, 60000, &applied) == DEPZ_E_BUSY);
+  CHECK(status(r.p).correction_pitch == 0.0);
+  CHECK(!rig.stored());
+  REQUIRE(rig.web->newest_pitch());
+  CHECK(*rig.web->newest_pitch() == doctest::Approx(STORED_PITCH).epsilon(0.03));
+  rig.hooks->defer_patches = 0;
+}
+
+// F-m2-hang-01: a stop while the recalibration's thread is about to put a correction in force
+// on the worker. The stop holds the pipeline's lock while it joins that thread; the thread's
+// worker command used to wait for the same lock (a deadlock: depz_pipeline_stop never
+// returned). Here the web copy's restore is held in apply_patch (patch_delay_ms) until the stop
+// has the lock; the stop must return, and the correction is still put in force (on the stopped
+// pipeline, as before the worker command). The restore found the worker running and waits
+// (worker_command_delay_ms) until the stop holds the lock and the worker has ended.
+TEST_CASE("a stop while recalibration puts a correction in force returns") {
+  Context c;
+  Rig rig(true);
+  rig.preload_web();
+  rig.hooks->worker_command_delay_ms = 1500;
+  depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_MANUAL);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));  // the restore is held in apply_patch
+  auto stopped = std::async(std::launch::async, [p] { return depz_pipeline_stop(p); });
+  if (stopped.wait_for(std::chrono::seconds(60)) != std::future_status::ready) {
+    // deadlocked: no way to unwind the threads; end the process so that the run fails, not hangs
+    std::fprintf(stderr, "a stop while recalibration puts a correction in force: depz_pipeline_stop did not return in 60 s\n");
+    std::fflush(stderr);
+    std::_Exit(3);
+  }
+  CHECK(stopped.get() == DEPZ_OK);
+  rig.hooks->worker_command_delay_ms = 0;
+  CHECK(status(p).correction_pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
+  depz_pipeline_release(p);
+}
+
+// ---- mode "off": the stored correction stays in force; nothing is changed or stored -----------
+
+// test_off_keeps_the_saved_correction_in_force: "off" means "do not change the correction",
+// not "drop it": the camera's correction is in force from the start, is not changed or stored
+// again while the eyes are watched, and is where a later mode starts from.
+TEST_CASE("off keeps the saved correction in force") {
   Context c;
   Rig rig;
   rig.preload();
   Running r(pipeline(c.ctx, DEPZ_RECAL_OFF));
-  CHECK(status(r.p).correction_pitch == 0.0);
-  rig.hooks->defer_patches = 1;
+  CHECK(status(r.p).correction_pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));  // from the start
+  CHECK(right_rotation(active_calibration(r.p)) != right_rotation(calib_dict()));
+  CHECK(reached([&] { return status(r.p).measurements >= 1; }, 60000));
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  const depz_recal_status_t st = status(r.p);
+  CHECK(st.state == DEPZ_RECAL_STATE_OFF);
+  CHECK(st.corrections_applied == 0);
+  CHECK(st.misalignment_px > 1.5);  // the eyes are ROWS_OFF rows apart: watched, not corrected
+  CHECK(st.correction_pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
+  CHECK(rig.saves == 0);  // nothing stored
   set_mode(r.p, DEPZ_RECAL_MANUAL);
-  CHECK(reached([&] { return status(r.p).correction_pitch != 0.0; }, 60000));
-  CHECK(rig.hooks->defer_patches == 0);  // the first one was deferred
   CHECK(status(r.p).correction_pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
   REQUIRE(rig.stored());
   CHECK(rig.stored()->pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
 }
 
-// test_a_trigger_that_cannot_start_from_the_stored_correction_is_refused: mode "off", a
-// trigger first brings the stored correction into force; the pipeline cannot take it: BUSY.
-TEST_CASE("a trigger that cannot start from the stored correction is refused") {
+// test_off_puts_the_web_copy_in_force_but_not_into_the_camera: the camera lost its correction;
+// the web still has it. "off" restores it for the run but writes nothing into the camera;
+// leaving "off" writes it (the next start needs no network).
+TEST_CASE("off puts the web copy in force but not into the camera") {
   Context c;
-  Rig rig;
-  rig.preload();
+  Rig rig(true);
+  rig.preload_web();
   Running r(pipeline(c.ctx, DEPZ_RECAL_OFF));
-  rig.hooks->defer_patches = 1000000;
-  int32_t applied = 7;
-  CHECK(depz_recal_trigger(r.p, 60000, &applied) == DEPZ_E_BUSY);
-  CHECK(status(r.p).correction_pitch == 0.0);
+  CHECK(reached([&] { return !history(r.p).empty(); }, 60000));
+  CHECK(history(r.p).front().kind == DEPZ_RECAL_EVENT_RESTORE);
+  CHECK(status(r.p).correction_pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  CHECK(!rig.stored());
+  CHECK(rig.saves == 0);
+  set_mode(r.p, DEPZ_RECAL_MANUAL);
+  CHECK(reached([&] { return rig.stored().has_value(); }, 60000));
   REQUIRE(rig.stored());
   CHECK(rig.stored()->pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
-  rig.hooks->defer_patches = 0;
+  CHECK(status(r.p).correction_pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
 }
 
 // ---- the thread ----------------------------------------------------------------------------
@@ -266,6 +396,29 @@ TEST_CASE("a measurement that crashes does not end recalibration") {
   CHECK(reached([&] { return rig.hooks->throw_measurements == 0; }, 60000));
   const int64_t n = status(r.p).measurements;
   CHECK(reached([&] { return status(r.p).measurements >= n + 2; }, 60000));
+}
+
+// test_a_trigger_on_a_slow_host_is_not_taken_for_one_without_frames (F-swift-02): the
+// trigger's deadline is a wait for the next measured pair, not for all of them. Each
+// measurement takes 1.6 s more and the deadline is 3 s: the three pairs a trigger with nothing
+// to fix needs take 4.8 s and more, which ended it with TIMEOUT "recalibration got no frames to
+// measure" when the deadline ran from the trigger; now each pair moves it forward.
+TEST_CASE("a trigger on a slow host is not taken for one without frames") {
+  Context c;
+  Rig rig;
+  rig.hooks->trigger_timeout_s = 3.0;
+  Running r(pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0));
+  REQUIRE(reached([&] { return status(r.p).measurements >= 1; }, 60000));
+  rig.hooks->measure_delay_ms = 1600;
+  const auto t0 = std::chrono::steady_clock::now();
+  int32_t applied = 7;
+  CHECK(depz_recal_trigger(r.p, 120000, &applied) == DEPZ_OK);
+  const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  CHECK(applied == 0);  // nothing to correct
+  CHECK(took > 3.0);    // it outlasted the deadline counted from the start
+  rig.hooks->measure_delay_ms = 0;
+  CHECK(status(r.p).corrections_applied == 0);
+  CHECK(reached([&] { return !status(r.p).busy; }, 30000));
 }
 
 // test_a_reset_that_cannot_be_applied_changes_nothing: BUSY, the correction in force and the
@@ -292,6 +445,224 @@ TEST_CASE("a reset that cannot be applied changes nothing") {
   CHECK(h.back().kind == DEPZ_RECAL_EVENT_RESET);
 }
 
+// test_reset_in_every_mode_stores_zero_and_the_old_correction_never_comes_back: Reset correction
+// puts the factory calibration in force and stores "no correction" in the camera and its web copy
+// in every mode; the mode stays; a restart - also of a camera that lost its controls' contents,
+// which then asks the web - finds zero, never the old correction.
+TEST_CASE("reset correction in every mode stores zero in the camera and the web copy; the old one never comes back") {
+  for (const depz_recal_mode mode : {DEPZ_RECAL_OFF, DEPZ_RECAL_MANUAL, DEPZ_RECAL_CONTINUOUS}) {
+    CAPTURE(static_cast<int>(mode));
+    Context c;
+    Rig rig(true);
+    rig.preload();
+    rig.preload_web();
+    {
+      Running r(pipeline(c.ctx, mode));
+      CHECK(status(r.p).correction_pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));  // restored
+      REQUIRE(depz_recal_reset(r.p, 5000) == DEPZ_OK);
+      const auto h = history(r.p);
+      REQUIRE(!h.empty());
+      CHECK(h.back().kind == DEPZ_RECAL_EVENT_RESET);
+      CHECK(status(r.p).mode == mode);  // the mode stays
+      if (mode != DEPZ_RECAL_CONTINUOUS) {
+        CHECK(status(r.p).correction_pitch == 0.0);
+        CHECK(right_rotation(active_calibration(r.p)) == right_rotation(calib_dict()));
+      }
+      const auto held = rig.held();  // the camera: a valid "no correction"
+      REQUIRE(held);
+      CHECK((held->pitch == 0.0 && held->roll == 0.0 && held->yaw == 0.0 && held->ty == 0.0));
+      CHECK(reached([&] { return rig.web->newest_pitch() == std::optional<double>(0.0); }, 30000));
+      if (mode == DEPZ_RECAL_CONTINUOUS)  // starts over from the factory calibration and corrects again
+        CHECK(reached([&] {
+          const auto after = history(r.p);
+          return after.size() > h.size() && after.back().kind == DEPZ_RECAL_EVENT_AUTO;
+        }, 120000));
+    }
+    if (mode == DEPZ_RECAL_CONTINUOUS) continue;
+    for (const bool lost_controls : {false, true}) {
+      CAPTURE(lost_controls);
+      if (lost_controls) rig.wipe();
+      Running r(pipeline(c.ctx, mode));
+      std::this_thread::sleep_for(std::chrono::milliseconds(1000));  // the web read is the thread's
+      CHECK(status(r.p).correction_pitch == 0.0);
+      CHECK(right_rotation(active_calibration(r.p)) == right_rotation(calib_dict()));
+      for (const auto &e : history(r.p)) CHECK(e.kind != DEPZ_RECAL_EVENT_RESTORE);
+    }
+  }
+}
+
+// test_reset_stores_zero_also_with_persist_off: an explicit reset is stored whatever persist
+// says, or the camera's old correction would come back once persist is on again.
+TEST_CASE("reset correction stores zero also with persist off") {
+  Context c;
+  Rig rig;
+  rig.preload();
+  {
+    Running r(pipeline(c.ctx, DEPZ_RECAL_OFF));
+    set_persist(r.p, false);
+    REQUIRE(depz_recal_reset(r.p, 5000) == DEPZ_OK);
+    const auto held = rig.held();
+    REQUIRE(held);
+    CHECK(held->pitch == 0.0);
+    CHECK(storage(r.p) == "none");  // what persist off shows
+  }
+  Running r(pipeline(c.ctx, DEPZ_RECAL_MANUAL));
+  CHECK(status(r.p).correction_pitch == 0.0);
+}
+
+// ---- the reference's vectors: contracts/recalibration/reset_vectors.json ------------------------
+
+namespace {
+
+// The vectors' camera: the scene's fake live camera, its eyes aligned and untextured (the
+// reference's FakeStereoSource: continuous mode finds nothing to correct in a case's time),
+// recalibration in `mode` with persist and web_copy as given.
+depz_pipeline *vector_pipeline(depz_context *ctx, depz_recal_mode mode, bool persist, bool web_copy) {
+  Camera *cam = nullptr;
+  depz_source *s = camera_source(ctx, 0, &cam);
+  std::fill(cam->pixels.begin(), cam->pixels.end(), uint8_t{128});
+  depz_recal_config_t rc;
+  depz_recal_config_init(&rc);
+  rc.mode = mode;
+  rc.persist = persist ? DEPZ_SWITCH_ON : DEPZ_SWITCH_OFF;
+  rc.web_copy = web_copy ? DEPZ_SWITCH_ON : DEPZ_SWITCH_OFF;
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.recalibration = &rc;
+  cfg.canvas_width = EYE_W;
+  cfg.canvas_height = EYE_H;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, nullptr, 0, &cfg, &p) == DEPZ_OK);
+  depz_source_release(s);
+  return p;
+}
+
+depz_recal_mode mode_of(const std::string &name) {
+  if (name == "off") return DEPZ_RECAL_OFF;
+  if (name == "manual") return DEPZ_RECAL_MANUAL;
+  REQUIRE(name == "continuous");
+  return DEPZ_RECAL_CONTINUOUS;
+}
+
+std::string kind_name(depz_recal_event_kind k) {
+  switch (k) {
+    case DEPZ_RECAL_EVENT_AUTO: return "auto";
+    case DEPZ_RECAL_EVENT_MANUAL: return "manual";
+    case DEPZ_RECAL_EVENT_RESTORE: return "restore";
+    case DEPZ_RECAL_EVENT_REFERENCE: return "reference";
+    case DEPZ_RECAL_EVENT_RESET: return "reset";
+    case DEPZ_RECAL_EVENT_ROLLBACK: return "rollback";
+  }
+  return "unknown";
+}
+
+// [pitch, roll, yaw, ty] against the vector's, within tol (0: exact).
+template <class T>
+void check_four(const T &got, const json &want, double tol) {
+  REQUIRE(want.size() == 4);
+  const std::array<double, 4> g{got.correction_pitch, got.correction_roll, got.correction_yaw, got.correction_ty};
+  for (size_t i = 0; i < 4; ++i) {
+    CAPTURE(i);
+    if (tol == 0.0) CHECK(g[i] == want[i].get<double>());
+    else CHECK(std::abs(g[i] - want[i].get<double>()) <= tol);
+  }
+}
+
+size_t web_count(Web &w) {
+  std::lock_guard<std::mutex> lock(w.mu);
+  return w.corrections.size();
+}
+
+// The web copy's newest [pitch, roll, yaw, ty] (none: the web holds nothing).
+std::optional<std::array<double, 4>> web_newest(Web &w) {
+  std::lock_guard<std::mutex> lock(w.mu);
+  if (w.corrections.empty()) return std::nullopt;
+  std::array<double, 4> out{};
+  const char *terms[4] = {"pitch", "roll", "yaw", "ty"};
+  for (size_t i = 0; i < 4; ++i) out[i] = cal::get(w.corrections.back(), terms[i]).num();
+  return out;
+}
+
+bool same_four(const std::optional<std::array<double, 4>> &got, const json &want, double tol) {
+  if (!got) return false;
+  for (size_t i = 0; i < 4; ++i)
+    if (std::abs((*got)[i] - want[i].get<double>()) > tol) return false;
+  return true;
+}
+
+}  // namespace
+
+// What the reference's Recalibration.reset_correction() does (make_reset_vectors.py), case by case:
+// a camera and web copy that hold "stored"; per mode / persist / web_copy the correction in force
+// at start, after the reset (its event, the correction, the mode stays, the camera's four storage
+// controls exactly, the web copy's newest or nothing sent), after a restart, and after one more with
+// the camera's controls wiped (the web is asked): never the old correction, no restore. Each case a
+// new process as far as the web copy goes (the generator clears _WEB_COPY per case).
+TEST_CASE("reset correction does what the reference's vectors say (reset_vectors.json)") {
+  const char *dir = std::getenv("DEPZ_CONTRACTS_DIR");
+  REQUIRE(dir != nullptr);
+  std::ifstream f(std::string(dir) + "/recalibration/reset_vectors.json");
+  REQUIRE(f.good());
+  const json v = json::parse(f);
+  const double tol = v["tolerance"]["restored_correction_abs"].get<double>();
+  const json &stored = v["stored"];
+  REQUIRE(stored.size() == 4);
+  REQUIRE(stored[1].get<double>() == 0.0);  // the rig stores a pitch alone
+  REQUIRE(stored[2].get<double>() == 0.0);
+  REQUIRE(stored[3].get<double>() == 0.0);
+  REQUIRE(v["base"]["serial"].get<std::string>() == "VRX6L1PSJ4");  // the rig's fake_base
+  REQUIRE(v["base"]["number"].get<int64_t>() == 1);
+  REQUIRE(v["live"].size() == 12);  // 3 modes x persist x web_copy
+  for (const json &k : v["live"]) {
+    const std::string name = k["case"].get<std::string>();
+    CAPTURE(name);
+    const depz_recal_mode mode = mode_of(k["mode"].get<std::string>());
+    const bool persist = k["persist"].get<bool>(), web_copy = k["web_copy"].get<bool>();
+    Context c;
+    recal::testing::forget_web_copies();
+    Rig rig(true);
+    rig.preload(stored[0].get<double>());
+    rig.preload_web(stored[0].get<double>());
+    const size_t sent_before = web_count(*rig.web);
+    {
+      Running r(vector_pipeline(c.ctx, mode, persist, web_copy));
+      check_four(status(r.p), k["start"]["correction"], tol);
+      REQUIRE(depz_recal_reset(r.p, 5000) == DEPZ_OK);
+      const json &reset = k["reset"];
+      const auto h = history(r.p);
+      REQUIRE(!h.empty());
+      CHECK(kind_name(h.back().kind) == reset["event"]["kind"].get<std::string>());
+      check_four(h.back(), reset["event"]["correction"], 0.0);
+      check_four(status(r.p), reset["correction"], 0.0);
+      CHECK(status(r.p).mode == mode_of(reset["mode"].get<std::string>()));
+      for (const auto &[control, want] : reset["controls"].items()) {
+        CAPTURE(control);
+        CHECK(rig.flash->get(control) == std::optional<int64_t>(want.get<int64_t>()));
+      }
+      const json &web = reset["web"];
+      if (web["sent"].get<bool>()) {
+        CHECK(reached([&] { return web_count(*rig.web) > sent_before && same_four(web_newest(*rig.web), web["newest"], 1e-12); },
+                      30000));
+      } else {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        CHECK(web_count(*rig.web) == sent_before);
+        CHECK(same_four(web_newest(*rig.web), web["newest"], 1e-12));
+      }
+    }
+    for (const json &restart : k["restarts"]) {
+      const bool wiped = restart["controls_wiped"].get<bool>();
+      CAPTURE(wiped);
+      if (wiped) rig.wipe();
+      Running r(vector_pipeline(c.ctx, mode, persist, web_copy));
+      std::this_thread::sleep_for(std::chrono::milliseconds(1000));  // the web read is the thread's
+      check_four(status(r.p), restart["correction"], tol);
+      bool restored = false;
+      for (const auto &e : history(r.p)) restored = restored || e.kind == DEPZ_RECAL_EVENT_RESTORE;
+      CHECK(restored == restart["restored"].get<bool>());
+    }
+  }
+}
+
 // test_a_change_the_caller_was_told_timed_out_never_lands: a slow pipeline takes the patch
 // longer than the caller waits; the caller hears TIMEOUT (or BUSY) and the known distance is
 // then neither applied nor stored.
@@ -307,4 +678,79 @@ TEST_CASE("a change the caller was told timed out never lands") {
   rig.hooks->patch_delay_ms = 0;
   CHECK(status(r.p).correction_yaw == 0.0);
   CHECK((!rig.stored() || rig.stored()->yaw == 0.0));
+  // RecalibrationStatus.error: why that correction was not put in force, until one is
+  // (the request was taken within the caller's 200 ms: its patch ran and timed out)
+  REQUIRE(reached([&] { return status(r.p).error[0] != '\0'; }, 10000));
+  CHECK(std::string(status(r.p).error) == "DepzError: the pipeline did not take the patch in time");
+  REQUIRE(depz_recal_reset(r.p, 5000) == DEPZ_OK);
+  CHECK(std::string(status(r.p).error).empty());
+}
+
+// ---- a correction and the canvas: in force together ------------------------------------------
+
+// The reference puts recalibration's correction in force in a worker command that rebuilds the
+// canvas on it (_handle_apply_recalibration: _patch_calibration), so that the calibration and its
+// layout change together. On a paused replay no frame follows: the layout must be there at once
+// (depz_pipeline_info, depz_pipeline_calibration), not at a next frame that never comes.
+TEST_CASE("a correction on a paused replay: the active calibration and its layout change together") {
+  const char *dir = std::getenv("DEPZ_CONTRACTS_DIR");
+  REQUIRE(dir != nullptr);
+  Context c;
+  depz_replay_options_t o;
+  depz_replay_options_init(&o);
+  o.replay_mode = DEPZ_REPLAY_EVERY_FRAME;
+  o.pace_playback = DEPZ_SWITCH_OFF;
+  depz_source *s = nullptr;
+  REQUIRE(depz_source_create_recording(c.ctx, (std::string(dir) + "/recording/tiny_stereo.mkv").c_str(), &o, &s) ==
+          DEPZ_OK);
+  depz_recal_config_t rc;
+  depz_recal_config_init(&rc);
+  rc.mode = DEPZ_RECAL_MANUAL;
+  rc.persist = DEPZ_SWITCH_OFF;
+  rc.web_copy = DEPZ_SWITCH_OFF;
+  depz_pipeline_config_t pc;
+  depz_pipeline_config_init(&pc);
+  pc.recalibration = &rc;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, nullptr, 0, &pc, &p) == DEPZ_OK);
+  depz_source_release(s);
+  Running r(p);
+  depz_frame *fr = nullptr;
+  REQUIRE(depz_pipeline_get(p, 5000, &fr) == DEPZ_OK);
+  depz_frame_release(fr);
+  REQUIRE(depz_replay_pause(p) == DEPZ_OK);
+  auto active = [p](depz_pipeline_info_t &i) {
+    i = depz_pipeline_info_t{};
+    i.struct_size = sizeof i;
+    i.has_canvas_layout = -1;
+    REQUIRE(depz_pipeline_info(p, &i) == DEPZ_OK);
+    depz_calibration *cal = nullptr;
+    REQUIRE(depz_pipeline_calibration(p, &cal) == DEPZ_OK);
+    const std::shared_ptr<const depz::geometry::Calibration> held = cal->cal;
+    depz_canvas_layout_t l{};
+    l.struct_size = sizeof l;
+    CHECK(depz_calibration_canvas_layout(cal, &l) == DEPZ_OK);
+    depz_calibration_release(cal);
+    CHECK(i.canvas_layout_eye_w == l.eye_w);
+    CHECK(i.canvas_layout_canvas_width == l.canvas_width);
+    return held;
+  };
+  depz_pipeline_info_t i{};
+  const auto before = active(i);
+  REQUIRE(i.has_canvas_layout == 1);
+  REQUIRE(recal::testing::apply_now(p, 0.002, 0, 0, 0) == DEPZ_OK);
+  // at once: the corrected calibration is the active one, with the canvas built on it
+  const auto after = active(i);
+  CHECK(i.has_canvas_layout == 1);
+  CHECK(after != before);
+  CHECK(status(p).correction_pitch == doctest::Approx(0.002).epsilon(1e-6));
+  std::shared_ptr<const depz::geometry::Calibration> in_force;
+  {
+    std::lock_guard<std::mutex> lock(p->calmu);
+    in_force = p->in_force;
+  }
+  std::lock_guard<std::mutex> lock(p->mmu);
+  CHECK(p->canvas_cal == after);
+  CHECK(in_force != nullptr);
+  CHECK(p->canvas_from == in_force);
 }

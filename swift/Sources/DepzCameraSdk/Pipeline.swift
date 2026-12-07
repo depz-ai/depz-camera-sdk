@@ -23,12 +23,29 @@ public struct Streams: OptionSet, Sendable, Hashable {
     public static let cloud = Streams(rawValue: UInt32(DEPZ_STREAM_CLOUD))
 }
 
-/// What a full output queue does.
-public enum DropPolicy: Sendable, Equatable, Hashable {
+/// What a full output queue does (``PipelineConfig/outputDropPolicy``; nil there: the source's).
+/// Its raw value is the C ABI's depz_drop_policy, so any value can be given, as in every other
+/// language: one the SDK does not know is refused when the pipeline is made (`invalid_argument`).
+public struct DropPolicy: RawRepresentable, Sendable, Equatable, Hashable, CustomStringConvertible {
+    /// depz_drop_policy.
+    public let rawValue: Int32
+
+    /// A policy by its C value.
+    public init(rawValue: Int32) { self.rawValue = rawValue }
+
     /// Drops its oldest frame.
-    case oldest
+    public static let oldest = DropPolicy(rawValue: Int32(DEPZ_DROP_OLDEST))
     /// The pipeline waits for the consumer.
-    case block
+    public static let block = DropPolicy(rawValue: Int32(DEPZ_DROP_BLOCK))
+
+    /// "oldest", "block", or "policy N" for another value.
+    public var description: String {
+        switch self {
+        case .oldest: return "oldest"
+        case .block: return "block"
+        default: return "policy \(rawValue)"
+        }
+    }
 }
 
 /// Recalibration settings of a pipeline (Python: RecalibrationConfig).
@@ -41,9 +58,13 @@ public struct RecalibrationConfig: Sendable, Equatable {
     public var webCopy: Bool
     /// DEPZ_TERM_* bits auto-recalibration may not change.
     public var heldTerms: UInt32
+    /// nil: this computer's (``boardInfo()``: light on a Raspberry Pi 4, else normal).
+    public var profile: RecalibrationProfile?
 
     /// The defaults: the settings' mode, the correction kept in the camera with a web copy.
-    public init(mode: RecalibrationMode? = nil, persist: Bool = true, webCopy: Bool = true, heldTerms: UInt32 = 0) {
+    public init(mode: RecalibrationMode? = nil, persist: Bool = true, webCopy: Bool = true, heldTerms: UInt32 = 0,
+                profile: RecalibrationProfile? = nil) {
+        self.profile = profile
         self.mode = mode
         self.persist = persist
         self.webCopy = webCopy
@@ -73,15 +94,26 @@ public struct PipelineConfig: Sendable, Equatable {
     public var disparityOffsetPx: Int32
     /// Report no_frames after this many seconds; nil: never.
     public var noFramesAfterS: Double?
+    /// An engine run unfinished for this many seconds, or 20 times the measured run if longer, ends
+    /// the pipeline with engineStalled (a GPU driver hang); nil: never (0 or NaN: invalidArgument).
+    public var engineStallAfterS: Double?
     /// The canvas when no stage asks for one (width, height); nil: the eye's capture size.
     public var canvasSize: (width: Int32, height: Int32)?
     /// The eye a mono model sees; nil: left (a recording: the eye it recorded).
     public var monoEye: Eye?
 
+    /// The C config's default engineStallAfterS (30 s; the reference's ENGINE_STALL_AFTER_S).
+    public static var defaultEngineStallAfterS: Double {
+        var c = depz_pipeline_config_t()
+        depz_pipeline_config_init(&c)
+        return c.engine_stall_after_s
+    }
+
     /// A configuration; every field has the C ABI's default.
     public init(streams: Streams? = nil, maxOutputQueue: Int32 = 4, pipelineDepth: Int32? = nil, outputDropPolicy: DropPolicy? = nil,
                 photoMode: Bool = false, recalibration: RecalibrationConfig? = nil, roi: InferenceRoi? = nil,
                 disparityOffsetPx: Int32 = 0, noFramesAfterS: Double? = 10.0,
+                engineStallAfterS: Double? = PipelineConfig.defaultEngineStallAfterS,
                 canvasSize: (width: Int32, height: Int32)? = nil, monoEye: Eye? = nil) {
         self.streams = streams
         self.maxOutputQueue = maxOutputQueue
@@ -92,6 +124,7 @@ public struct PipelineConfig: Sendable, Equatable {
         self.roi = roi
         self.disparityOffsetPx = disparityOffsetPx
         self.noFramesAfterS = noFramesAfterS
+        self.engineStallAfterS = engineStallAfterS
         self.canvasSize = canvasSize
         self.monoEye = monoEye
     }
@@ -100,6 +133,7 @@ public struct PipelineConfig: Sendable, Equatable {
         a.streams == b.streams && a.maxOutputQueue == b.maxOutputQueue && a.pipelineDepth == b.pipelineDepth && a.outputDropPolicy == b.outputDropPolicy
             && a.photoMode == b.photoMode && a.recalibration == b.recalibration && a.roi == b.roi
             && a.disparityOffsetPx == b.disparityOffsetPx && a.noFramesAfterS == b.noFramesAfterS
+            && a.engineStallAfterS == b.engineStallAfterS
             && a.canvasSize?.width == b.canvasSize?.width && a.canvasSize?.height == b.canvasSize?.height
             && a.monoEye == b.monoEye
     }
@@ -111,6 +145,45 @@ public struct ErrorInfo: Sendable, Equatable {
     public let code: ErrorCode
     /// A short English line for logs.
     public let message: String
+    /// More about it (Python: ErrorInfo.detail); nil: none. The C ABI's depz_error_t carries no
+    /// detail, so a running pipeline's errors have none.
+    public let detail: String?
+
+    public init(code: ErrorCode, message: String, detail: String? = nil) {
+        self.code = code
+        self.message = message
+        self.detail = detail
+    }
+}
+
+/// What a filter of the depth stage's chain works on (Python: FilterInfo.operates_on). Its raw
+/// value is the C ABI's word, so a word this binding does not name is kept as it is.
+public struct FilterDomain: RawRepresentable, Sendable, Equatable, Hashable, CustomStringConvertible {
+    /// "disparity", "depth" or "point_cloud".
+    public let rawValue: String
+    /// A domain by its word.
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    /// Disparity, before depth.
+    public static let disparity = FilterDomain(rawValue: "disparity")
+    /// Depth, after it.
+    public static let depth = FilterDomain(rawValue: "depth")
+    /// The point cloud.
+    public static let pointCloud = FilterDomain(rawValue: "point_cloud")
+
+    /// The word.
+    public var description: String { rawValue }
+}
+
+/// One filter of a pipeline's depth stage's chain (Python: FilterInfo); its controls are the
+/// pipeline's scope "filter:<slug>".
+public struct FilterInfo: Sendable, Equatable, Hashable {
+    /// Its id: "reliability", "speckle", ...
+    public let slug: String
+    /// A short English name (the slug when it has none).
+    public let label: String
+    /// What it works on.
+    public let operatesOn: FilterDomain
 }
 
 /// What a pipeline runs (Python: PipelineInfo).
@@ -129,6 +202,91 @@ public struct PipelineInfo: Sendable, Equatable {
     public let inputHeight: Int32
     /// The streams in force.
     public let streams: Streams
+    /// The depth stage runs a monocular model on a source with two eyes, so ``PipelineConfig/monoEye``
+    /// chooses the eye it sees; false otherwise (a stereo model, or a source of one eye, where
+    /// monoEye is ignored) (Python: PipelineInfo.mono_eye_applies).
+    public let monoEyeApplies: Bool
+    /// What the depth it delivers is now (Python: PipelineInfo.depth_scale_kind).
+    public let depthScaleKind: DepthScaleKind
+    /// The model's display name ("SGBM (360x640)", "lite-any-stereo on onnx-cpu"); "" without a
+    /// model (Python: PipelineInfo.model_label).
+    public let modelLabel: String
+    /// The region of the depth stage in force; nil: the whole frame (Python: PipelineInfo.roi).
+    public let roi: InferenceRoi?
+    /// The intrinsics of the images it delivers now; nil until the first frame, or for a source
+    /// without a calibration (Python: PipelineInfo.canvas_intrinsics).
+    public let canvasIntrinsics: Intrinsics?
+    /// The depth model's disparity ceiling, in its input's pixels; nil: none (a model without a
+    /// fixed ceiling: a monocular one, a classical matcher; or no depth stage) (Python:
+    /// PipelineInfo.max_disparity_px).
+    public let maxDisparityPx: Double?
+    /// The depth model was verified with a disparity offset; false without a depth stage
+    /// (Python: PipelineInfo.disparity_offset_verified).
+    public let disparityOffsetVerified: Bool
+    /// How the rectified frame is fitted into the canvas: the calibration in force's control
+    /// canvas_fit_mode ("fit-with-padding-middle", ...); "" while the source has no calibration
+    /// (Python: PipelineInfo.canvas_fit_mode).
+    public let canvasFitMode: String
+    /// The filters of the depth stage's chain, in its order; none without a depth stage (Python:
+    /// PipelineInfo.filters).
+    public let filters: [FilterInfo]
+    /// Where the rectified eye sits in the canvas; nil until the pipeline has placed its first
+    /// frame (Python: PipelineInfo.canvas_layout).
+    public let canvasLayout: CanvasLayout?
+}
+
+/// The live performance counters of a pipeline, a snapshot (Python: PipelineMetrics): rates
+/// smoothed over a window, totals since start, and p50 / p95 timings, microseconds.
+public struct PipelineMetrics: Sendable, Equatable {
+    /// Frames grabbed per second.
+    public let cameraFps: Double
+    /// Frames through the stages per second.
+    public let inferenceFps: Double
+    /// Frames the source lost since start.
+    public let cameraDrops: Int64
+    /// Frames the output queue dropped since start.
+    public let outputDrops: Int64
+    /// Source losses per second now.
+    public let cameraDropsPerS: Double
+    /// Output drops per second now.
+    public let outputDropsPerS: Double
+    /// Decoding a frame, p50.
+    public let decodeP50Us: Int64
+    /// Rectifying a frame, p50.
+    public let rectifyP50Us: Int64
+    /// The model's run, p50.
+    public let inferenceP50Us: Int64
+    /// The model's run, p95.
+    public let inferenceP95Us: Int64
+    /// What follows the model (filters, depth, point cloud), p50.
+    public let postprocessP50Us: Int64
+    /// One turn of the pipeline's worker, p50.
+    public let workerLoopP50Us: Int64
+    /// One turn of the pipeline's worker, p95.
+    public let workerLoopP95Us: Int64
+    /// Engine runs under way.
+    public let inferenceInFlight: Int64
+}
+
+/// What the depth a pipeline delivers is now (Python: PipelineInfo.depth_scale_kind).
+public enum DepthScaleKind: Sendable, Equatable, Hashable {
+    /// Metres: a stereo model, a metric monocular model with the canvas's focal length, or no
+    /// depth stage.
+    case metric
+    /// The right order, no metres: Depth Anything at its defaults, Metric3D on a canvas without
+    /// a focal length.
+    case relative
+    /// A monocular model whose depth_scale / depth_offset are not their defaults
+    /// (``DepthStage/fitDepthScale(_:)``, or set).
+    case userScaled
+
+    init(native k: depz_depth_scale_kind) {
+        switch Int(k) {
+        case Int(DEPZ_DEPTH_SCALE_RELATIVE): self = .relative
+        case Int(DEPZ_DEPTH_SCALE_USER_SCALED): self = .userScaled
+        default: self = .metric
+        }
+    }
 }
 
 /// A source and its stages (Python: Pipeline). Frames are pulled with ``get(timeout:)``. One
@@ -149,31 +307,17 @@ public final class Pipeline {
         c.streams = config.streams?.rawValue ?? 0
         c.max_output_queue = config.maxOutputQueue
         c.pipeline_depth = config.pipelineDepth ?? 0
-        switch config.outputDropPolicy {
-        case nil: c.output_drop_policy = depz_drop_policy(DEPZ_DROP_SOURCE_DEFAULT)
-        case .oldest?: c.output_drop_policy = depz_drop_policy(DEPZ_DROP_OLDEST)
-        case .block?: c.output_drop_policy = depz_drop_policy(DEPZ_DROP_BLOCK)
-        }
+        c.output_drop_policy = depz_drop_policy(config.outputDropPolicy?.rawValue ?? Int32(DEPZ_DROP_SOURCE_DEFAULT))
         c.photo_mode = nativeSwitch(config.photoMode)
         c.disparity_offset_px = config.disparityOffsetPx
         c.no_frames_after_s = config.noFramesAfterS ?? -1.0
-        switch config.monoEye {
-        case nil: c.mono_eye = depz_eye(DEPZ_EYE_DEFAULT)
-        case .left?: c.mono_eye = depz_eye(DEPZ_EYE_LEFT)
-        case .right?: c.mono_eye = depz_eye(DEPZ_EYE_RIGHT)
-        }
+        c.engine_stall_after_s = config.engineStallAfterS ?? -1.0
+        c.mono_eye = depz_eye(config.monoEye?.rawValue ?? Int32(DEPZ_EYE_DEFAULT))
         if let s = config.canvasSize {
             c.canvas_width = s.width
             c.canvas_height = s.height
         }
-        var recal = depz_recal_config_t()
-        depz_recal_config_init(&recal)
-        if let r = config.recalibration {
-            recal.mode = RecalibrationMode.native(r.mode)
-            recal.persist = nativeSwitch(r.persist)
-            recal.web_copy = nativeSwitch(r.webCopy)
-            recal.held_terms = r.heldTerms
-        }
+        var recal = (config.recalibration ?? RecalibrationConfig()).native()
         var roi = depz_roi_t()
         roi.struct_size = UInt32(MemoryLayout<depz_roi_t>.size)
         if let r = config.roi {
@@ -214,7 +358,9 @@ public final class Pipeline {
     }
 
     /// The next frame, waiting up to timeout (nil: no limit). nil: nothing in time, not running,
-    /// or a finite source at its end with every frame taken (``atEOF``).
+    /// or a finite source at its end with every frame taken (``atEOF``). A live camera that
+    /// delivers no frames is reopened once; still none after that (`noFramesAfterS`), a get with
+    /// no limit throws `noFrames` instead of waiting for ever.
     public func get(timeout: Duration? = nil) throws(DepzError) -> FramePacket? {
         if !started || stopped { return nil }
         var f: OpaquePointer?
@@ -233,6 +379,17 @@ public final class Pipeline {
 
     /// Closes the source and stops the SDK's threads of this pipeline. Frames still held stay
     /// valid.
+    /// Closes and reopens a live camera source while the pipeline runs (a wedged camera; Python:
+    /// reset_camera_source), waiting up to timeout (nil: no limit; then `timeout`, the reopen
+    /// going on). True: the source was opened again; false: nothing to do (before start, after
+    /// stop, a replay). A reopen that fails twice: its failure (`camera_not_found`, ...).
+    @discardableResult
+    public func resetCameraSource(timeout: Duration? = nil) throws(DepzError) -> Bool {
+        var reopened: Int32 = 0
+        try check(depz_pipeline_reset_camera_source(raw, timeoutMs(timeout), &reopened))
+        return reopened != 0
+    }
+
     public func stop() throws(DepzError) {
         if stopped { return }
         stopped = true
@@ -255,8 +412,129 @@ public final class Pipeline {
         try check(depz_pipeline_info(raw, &i))
         return PipelineInfo(isRunning: i.is_running != 0, model: fixedString(i.model), variant: fixedString(i.variant),
                             engine: fixedString(i.engine), inputWidth: i.input_width, inputHeight: i.input_height,
-                            streams: Streams(rawValue: i.streams))
+                            streams: Streams(rawValue: i.streams), monoEyeApplies: i.mono_eye_applies != 0,
+                            depthScaleKind: DepthScaleKind(native: i.depth_scale_kind),
+                            modelLabel: fixedString(i.model_label),
+                            roi: i.has_roi != 0 ? InferenceRoi(unchecked: i.roi_x, i.roi_y, i.roi_w, i.roi_h,
+                                                               i.roi_frame_width) : nil,
+                            canvasIntrinsics: i.has_canvas_intrinsics == 0 ? nil
+                                : Intrinsics(fx: i.canvas_intrinsics_fx, fy: i.canvas_intrinsics_fy,
+                                             cx: i.canvas_intrinsics_cx, cy: i.canvas_intrinsics_cy),
+                            maxDisparityPx: i.max_disparity_px > 0 ? i.max_disparity_px : nil,
+                            disparityOffsetVerified: i.disparity_offset_verified != 0,
+                            canvasFitMode: fixedString(i.canvas_fit_mode), filters: try filters(i.filter_count),
+                            canvasLayout: i.has_canvas_layout == 0 ? nil : CanvasLayout(
+                                scale: i.canvas_layout_scale, validW: i.canvas_layout_valid_w,
+                                validH: i.canvas_layout_valid_h, padX: i.canvas_layout_pad_x,
+                                padY: i.canvas_layout_pad_y, eyeW: i.canvas_layout_eye_w,
+                                eyeH: i.canvas_layout_eye_h, frameX: i.canvas_layout_frame_x,
+                                frameY: i.canvas_layout_frame_y, frameW: i.canvas_layout_frame_w,
+                                frameH: i.canvas_layout_frame_h, rightShiftPx: i.canvas_layout_right_shift_px,
+                                eye: Eye(rawValue: Int32(i.canvas_layout_eye)),
+                                canvasWidth: i.canvas_layout_canvas_width, canvasHeight: i.canvas_layout_canvas_height,
+                                isView: i.canvas_layout_is_view != 0,
+                                isBorderReplicate: i.canvas_layout_is_border_replicate != 0))
     }
+
+    /// The chain's filters 0..<count (depz_pipeline_filter_at), as of the call.
+    private func filters(_ count: Int32) throws(DepzError) -> [FilterInfo] {
+        var out: [FilterInfo] = []
+        for k in 0..<max(count, 0) {
+            var f = depz_pipeline_filter_t()
+            f.struct_size = UInt32(MemoryLayout<depz_pipeline_filter_t>.size)
+            try check(depz_pipeline_filter_at(raw, k, &f))
+            out.append(FilterInfo(slug: fixedString(f.slug), label: fixedString(f.label),
+                                  operatesOn: FilterDomain(rawValue: fixedString(f.operates_on))))
+        }
+        return out
+    }
+
+    /// The live performance counters, a snapshot (Python: Pipeline.metrics).
+    public func metrics() throws(DepzError) -> PipelineMetrics {
+        var m = depz_pipeline_metrics_t()
+        m.struct_size = UInt32(MemoryLayout<depz_pipeline_metrics_t>.size)
+        try check(depz_pipeline_metrics(raw, &m))
+        return PipelineMetrics(cameraFps: m.camera_fps, inferenceFps: m.inference_fps, cameraDrops: m.camera_drops,
+                               outputDrops: m.output_drops, cameraDropsPerS: m.camera_drops_per_s,
+                               outputDropsPerS: m.output_drops_per_s, decodeP50Us: m.decode_p50_us,
+                               rectifyP50Us: m.rectify_p50_us, inferenceP50Us: m.inference_p50_us,
+                               inferenceP95Us: m.inference_p95_us, postprocessP50Us: m.postprocess_p50_us,
+                               workerLoopP50Us: m.worker_loop_p50_us, workerLoopP95Us: m.worker_loop_p95_us,
+                               inferenceInFlight: m.inference_in_flight)
+    }
+
+    /// Photo mode (``PipelineConfig/photoMode``, the pipeline control photo_mode): the stages run
+    /// on the next frame, the photo (its ``FramePacket/isSnapshot`` set). Requests before the
+    /// photo is taken ask for one photo; before start the first frame is the photo; outside photo
+    /// mode nothing (Python: Pipeline.request_photo). Returns at once.
+    public func requestPhoto() throws(DepzError) { try check(depz_pipeline_request_photo(raw)) }
+
+    /// The photo ``requestPhoto()`` asked for: the next frame with isSnapshot, the frames before it
+    /// dropped. nil when timeout passes (nil: no limit), at the end, or when the pipeline does not
+    /// run (Python: Pipeline.wait_photo). Outside photo mode no frame is a photo: use ``get(timeout:)``.
+    public func waitPhoto(timeout: Duration? = nil) throws(DepzError) -> FramePacket? {
+        if !started || stopped { return nil }
+        var f: OpaquePointer?
+        let st = depz_pipeline_wait_photo(raw, timeoutMs(timeout), &f)
+        switch st {
+        case ErrorCode.endOfStream.rawValue:
+            atEOF = true
+            return nil
+        case ErrorCode.timeout.rawValue, ErrorCode.invalidState.rawValue:
+            return nil
+        default:
+            try check(st)
+            return try FramePacket(owning: f)
+        }
+    }
+
+    /// The streams in force from now on, while it runs or before (C: depz_pipeline_set_streams).
+    /// Turning a stream off is refused (`invalid_argument`) while a stream on depends on it,
+    /// unless cascade (those go off with it).
+    public func setStreams(_ streams: Streams, cascade: Bool = false) throws(DepzError) {
+        try check(depz_pipeline_set_streams(raw, streams.rawValue, cascade ? 1 : 0))
+    }
+
+    /// One stream on or off (Python: Pipeline.set_stream_enabled): on also turns on what it needs
+    /// (depth needs disparity); off is refused while a stream that needs it is on, unless cascade.
+    /// Returns (true, "") when the change was made, (false, the reason) when it was refused;
+    /// ``info()`` has the streams in force. stream not exactly one stream (none, or several):
+    /// `invalid_argument` "unknown stream".
+    @discardableResult
+    public func setStreamEnabled(_ stream: Streams, _ enabled: Bool,
+                                 cascade: Bool = false) throws(DepzError) -> (applied: Bool, reason: String) {
+        let one: [Streams] = [.raw, .rectified, .disparity, .depth, .cloud]
+        guard one.contains(stream) else {
+            throw DepzError(.invalidArgument, "unknown stream", details: ["stream": .int(Int64(stream.rawValue))])
+        }
+        let now = try info().streams
+        let want = enabled ? now.union(stream) : now.subtracting(stream)
+        do throws(DepzError) {
+            try setStreams(want, cascade: cascade)
+            return (true, "")
+        } catch {
+            if error.code == .invalidArgument { return (false, error.message) }
+            throw error
+        }
+    }
+
+    /// The depth stage's region from now on (Python: DepthStage.set_region; C:
+    /// depz_pipeline_set_roi): a running pipeline applies it between two frames, one not running
+    /// keeps it for start. A region that is not one of the frame or whose pixels do not fit the
+    /// model input: `invalid_argument`, and the region in force stays.
+    public func setRoi(_ roi: InferenceRoi) throws(DepzError) {
+        var r = depz_roi_t()
+        r.struct_size = UInt32(MemoryLayout<depz_roi_t>.size)
+        r.x = roi.x
+        r.y = roi.y
+        r.w = roi.w
+        r.h = roi.h
+        r.frame_width = roi.frameWidth
+        try check(depz_pipeline_set_roi(raw, &r))
+    }
+
+    /// The whole frame again (Python: DepthStage.set_region(None); C: depz_pipeline_clear_roi).
+    public func clearRoi() throws(DepzError) { try check(depz_pipeline_clear_roi(raw)) }
 
     /// What its source delivers (Python: Pipeline.source_info).
     public func sourceInfo() throws(DepzError) -> SourceInfo {
@@ -327,8 +605,11 @@ public struct RecordingResult: Sendable, Equatable {
     }
 }
 
-/// A recording under way (Python: RecordingStatus).
+/// A recording from its start until stop (Python: RecordingStatus); also after its writer failed
+/// (``isRecording`` false, ``error`` set).
 public struct RecordingStatus: Sendable, Equatable {
+    /// True between ``Recording/start(_:options:)`` and ``Recording/stop()`` while the writer runs.
+    public let isRecording: Bool
     /// The file being written.
     public let path: String
     /// Frames written so far.
@@ -351,18 +632,29 @@ public struct RecordingStatus: Sendable, Equatable {
     public let error: String?
 }
 
+/// Options of ``Recording/start(_:options:)`` (Python: RecordingOptions).
+public struct RecordingOptions: Sendable, Equatable {
+    /// The camera controls the recording starts with (its first camera_controls packet,
+    /// {name: value}); nil: the values the camera reports at that moment.
+    public var cameraControls: [String: JSONValue]?
+
+    public init(cameraControls: [String: JSONValue]? = nil) {
+        self.cameraControls = cameraControls
+    }
+}
+
 /// Recording the pipeline's source, the camera's own bytes, to an MKV file (Python:
 /// pipeline.recording). One recording per pipeline at a time.
 public struct Recording {
     let pipeline: Pipeline
 
-    /// Starts recording on the running pipeline; cameraControls: the controls the file starts
-    /// with (nil: as the camera reports them).
-    public func start(_ path: String, cameraControls: [String: JSONValue]? = nil) throws(DepzError) {
+    /// Starts recording on the running pipeline (one recording at a time); options nil: the
+    /// defaults.
+    public func start(_ path: String, options: RecordingOptions? = nil) throws(DepzError) {
         var o = depz_recording_options_t()
         depz_recording_options_init(&o)
         let strings = CStrings()
-        if let c = cameraControls { o.camera_controls_json = try strings.add(JSONValue.object(c).description, "camera_controls") }
+        if let c = options?.cameraControls { o.camera_controls_json = try strings.add(JSONValue.object(c).description, "camera_controls") }
         try withExtendedLifetime(strings) { () throws(DepzError) in
             try withCString(path, "path") { (p) throws(DepzError) in try check(depz_recording_start(pipeline.raw, p, &o)) }
         }
@@ -389,7 +681,7 @@ public struct Recording {
         try check(depz_recording_status(pipeline.raw, &s))
         let path = fixedString(s.path)
         if path.isEmpty { return nil }
-        return RecordingStatus(path: path, framesWritten: s.frames_written, bytesWritten: s.bytes_written,
+        return RecordingStatus(isRecording: s.is_recording != 0, path: path, framesWritten: s.frames_written, bytesWritten: s.bytes_written,
                                dropped: s.dropped, durationS: s.duration_s, isPaused: s.is_paused != 0, width: s.width,
                                height: s.height, captureMode: fixedString(s.capture_mode),
                                error: s.has_error != 0 ? fixedString(s.error) : nil)

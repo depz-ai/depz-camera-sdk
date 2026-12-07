@@ -2,7 +2,7 @@
 //
 // The camera-models family (contracts/camera_models.json, usb_pids.json): the
 // catalog's camera models, their lookups by serial, product id and sku, and the
-// serial rule (cameras/camera_models.hpp; Python: depzcal.codec).
+// serial rule (cameras/camera_models.hpp; Python: depz_camera_metadata_codec.codec).
 #include <string>
 
 #include "cameras/camera_models.hpp"

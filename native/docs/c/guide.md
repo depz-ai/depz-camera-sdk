@@ -13,10 +13,12 @@ A build needs a C99 or C++17 compiler (gcc, clang, MSVC 2022) and CMake 3.16 or 
   commands below in the "Developer PowerShell for VS 2022": a plain PowerShell has no `cmake`
   on its PATH.
 
-To run, Windows needs the Microsoft Visual C++ 2015-2022 runtime
-(<https://aka.ms/vs/17/release/vc_redist.x64.exe>): the SDK does not carry it, and without it
-`depz.exe` and every program on the SDK exit at once (status `0xC0000135`: `vcruntime140.dll`,
-`msvcp140.dll` not found). A machine with Visual Studio has it.
+On Windows the archive carries the Microsoft Visual C++ runtime DLLs the SDK needs (`msvcp140.dll`,
+`vcruntime140.dll`, ...) in `bin\` beside `depz.dll`: a program finds them with the SDK's own DLLs,
+when `bin\` is on its `PATH` or when every DLL of `bin\` is copied beside its `.exe`. Without them
+(only `depz.dll` copied) the program needs the Microsoft Visual C++ 2015-2022 Redistributable, 14.40
+or newer (<https://aka.ms/vs/17/release/vc_redist.x64.exe>), or it exits at once (status
+`0xC0000135`: `vcruntime140.dll`, `msvcp140.dll` not found).
 
 CMake (`/opt/depz-sdk` is where the archive was unpacked):
 
@@ -38,8 +40,11 @@ export PKG_CONFIG_PATH=/opt/depz-sdk/lib/pkgconfig
 cc -std=c99 app.c $(pkg-config --cflags --libs depz-depth) -Wl,-rpath,/opt/depz-sdk/lib -o app
 ```
 
-pkg-config prints its paths unquoted: unpack the SDK where its path has no space. CMake has
-no such limit.
+pkg-config prints its paths unquoted, and older versions (0.29: Ubuntu 22.04, JetPack 6) also
+escape every non-ASCII byte: unpack the SDK where its path has no space and only ASCII letters,
+or reach it through a link of such a name. CMake has no such limit, and neither has the
+examples' Makefile (`make -C <sdk>/share/depz/examples`): it takes the SDK's folders from its
+own place, not from pkg-config.
 
 On Windows put `bin\` on `PATH`, or copy the DLLs **and the `depz-engines` folder** beside
 your program (the example project does: `$<TARGET_FILE:depz::...>` and
@@ -81,6 +86,7 @@ depz engines install cpu              # ONNX Runtime for the CPU
 depz engines install openvino         # Intel CPU / GPU / NPU
 depz engines install tensorrt12 --accept-license nvidia
 depz engines verify
+depz --version                        # the SDK's version (also: depz version)
 ```
 
 On a Jetson TensorRT comes with JetPack (JetPack 6: TensorRT 10.3): `tensorrt-fp16` and
@@ -91,6 +97,13 @@ On a Jetson TensorRT comes with JetPack (JetPack 6: TensorRT 10.3): `tensorrt-fp
 apply (`HTTPS_PROXY` / `NO_PROXY`). An interrupted download resumes; every file is checked
 against its pinned sha256.
 
+Before it uses an installed runtime the SDK checks each of its files against the SHA-256 the
+install recorded: a file cut short (a full disk, an interrupted copy) or replaced is reported as
+"runtime damaged" (the engine is unavailable, with the command that installs it again) and never
+loaded. A file is hashed once per size and modification time (kept in `.depz-verified.json`
+beside it), so the check does not see a replacement that keeps both, nor bytes that change on
+disk without a write (bit rot): `depz engines verify` hashes every file again.
+
 The SDK never downloads a runtime by itself: an engine whose pack is missing is listed as
 unavailable, with the command that installs it (`depz_describe_engines`). For a machine
 without network, make the pack on a connected one and carry it over:
@@ -98,6 +111,37 @@ without network, make the pack on a connected one and carry it over:
 ```bash
 depz engines pack cpu --platform linux-aarch64 -o engines.tar   # on the connected machine
 depz engines install --from engines.tar                         # on the target
+```
+
+### Where an engine runs
+
+An engine runs on the device it names or not at all (no fallback to another device). The proof
+is in the log: after each compile the OpenVINO engine logs, at debug level on the logger
+`depz_camera_sdk_inference.engines.openvino`, the devices OpenVINO compiled the model for:
+
+```
+OpenVINO compiled model.onnx for GPU: EXECUTION_DEVICES GPU.0
+```
+
+The SDK is silent unless the context has a log handler; debug records need its `log_level` too:
+
+```c
+static void on_log(void *user, depz_log_level level, const char *logger, const char *msg) {
+  (void)user;
+  fprintf(stderr, "%d %s: %s\n", (int)level, logger, msg);
+}
+
+int main(void) {
+  depz_config_t cfg;
+  depz_config_init(&cfg);
+  cfg.log = on_log;
+  cfg.log_level = DEPZ_LOG_DEBUG;  /* default DEPZ_LOG_WARNING */
+  depz_context *ctx = NULL;
+  if (depz_context_create(&cfg, &ctx) != DEPZ_OK) return 1;
+  /* ... a depth stage on "openvino-GPU": its compile is logged here ... */
+  depz_context_release(ctx);
+  return 0;
+}
 ```
 
 ## Which model on which device

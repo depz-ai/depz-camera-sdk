@@ -1,19 +1,51 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# The depth_to_disk examples' test: run PROGRAM on RECORDING into an empty OUT, then
+# The depth_to_disk examples' test: run PROGRAM on RECORDING into OUT, which does not exist yet, then
 # check what is on disk - at least one PFM file, each with a valid header and exactly
 # width * height float32 values after it, and some finite non-zero value in one.
-#   cmake -DPROGRAM=<exe> -DOUT=<dir> -DRECORDING=<mkv> [-DFRAMES=5] -P check_depth_to_disk.cmake
+#   cmake -DPROGRAM=<exe> -DOUT=<dir> -DRECORDING=<mkv> [-DFRAMES=5] [-DENGINE=<engine>]
+#         [-DMONO_CATALOG=<catalog.json>] -P check_depth_to_disk.cmake
+# No model is given: the program chooses by the recording's eyes. ENGINE: the engine argument
+# (MODEL and VARIANT ""). MONO_CATALOG: the program must have taken the catalog's mono default
+# (its "model <family> <variant>" line; a recording of one eye).
 if(NOT FRAMES)
   set(FRAMES 5)
 endif()
+# OUT does not exist: the program makes it (only its parent is there).
 file(REMOVE_RECURSE "${OUT}")
-file(MAKE_DIRECTORY "${OUT}")
-execute_process(COMMAND "${PROGRAM}" "${OUT}" "${RECORDING}" ${FRAMES}
-  RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+get_filename_component(out_parent "${OUT}" DIRECTORY)
+file(MAKE_DIRECTORY "${out_parent}")
+if(DEFINED ENGINE)
+  execute_process(COMMAND "${PROGRAM}" "${OUT}" "${RECORDING}" ${FRAMES} "" "" "${ENGINE}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+else()
+  execute_process(COMMAND "${PROGRAM}" "${OUT}" "${RECORDING}" ${FRAMES}
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+endif()
 message("${out}${err}")
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "${PROGRAM}: exit ${rc}")
+endif()
+if(MONO_CATALOG)
+  file(READ "${MONO_CATALOG}" catalog)
+  string(JSON n_families LENGTH "${catalog}" families)
+  math(EXPR last "${n_families} - 1")
+  set(want "")
+  foreach(i RANGE ${last})
+    string(JSON default_for ERROR_VARIABLE no_default GET "${catalog}" families ${i} default_for)
+    if(NOT no_default AND default_for STREQUAL "mono")
+      string(JSON family GET "${catalog}" families ${i} family)
+      string(JSON variant GET "${catalog}" families ${i} default_variant)
+      set(want "model ${family} ${variant} on ")
+    endif()
+  endforeach()
+  if(want STREQUAL "")
+    message(FATAL_ERROR "${MONO_CATALOG}: no family with default_for mono")
+  endif()
+  string(FIND "${out}" "${want}" at)
+  if(at EQUAL -1)
+    message(FATAL_ERROR "the program did not take the catalog's mono model (${want}...)")
+  endif()
 endif()
 file(GLOB pfms "${OUT}/*.pfm")
 list(LENGTH pfms n)

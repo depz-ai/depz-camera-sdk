@@ -122,8 +122,9 @@ def _max_input_refusal(family: str, variant: "Optional[str]", engine_slug: str,
 def _rknn_refusal(family: str, variant: "Optional[str]",
                   input_size: "Optional[tuple[int, int]]") -> _Refusal:
     """The Rockchip NPU must not run this: a family not offered there, a
-    size DEPZ did not build for this board's processor, or one whose file
-    was measured on such a board outside the tolerance
+    size whose file runs layers on the board's CPU (``artifacts.json``
+    ``cpu_ops``), a size DEPZ did not build for this board's processor, or
+    one whose file was measured on such a board outside the tolerance
     (``artifacts.json`` ``accuracy_device``)."""
     why = _mb.refusal(family, "rknn-npu", variant)
     if why:
@@ -132,6 +133,12 @@ def _rknn_refusal(family: str, variant: "Optional[str]",
     if size is None:
         return None
     platform = _mb.rknn_platform()
+    cpu = _mb.rknn_cpu_ops(family, platform, size)
+    if cpu:
+        return "cpu_layers", (
+            f"{size[1]}x{size[0]} is not offered on the Rockchip NPU ({platform}): its file runs "
+            f"{sum(cpu.values())} layer(s) on the board's CPU "
+            f"({', '.join(f'{op} {n}' for op, n in cpu.items())}), not the NPU. Use another engine.")
     sizes = _mb.prebuilt_sizes(family, platform)
     if tuple(size) in sizes:
         return None
@@ -355,6 +362,8 @@ def host_platform() -> str:
         return {"x86_64": "windows-amd64", "aarch64": "windows-arm64"}.get(arch, "unknown")
     if sys.platform == "darwin":
         return {"x86_64": "macos-x86_64", "aarch64": "macos-arm64"}.get(arch, "unknown")
+    if sys.platform == "android":
+        return {"x86_64": "android-x86_64", "aarch64": "android-arm64", "armv7l": "android-armv7"}.get(arch, "unknown")
     if sys.platform.startswith("linux") and arch in ("x86_64", "aarch64", "armv7l"):
         return f"linux-{arch}"
     return "unknown"
@@ -393,12 +402,38 @@ PIP_PACKAGE = "depz-camera-sdk"
 
 
 def install_command(pack: str) -> str:
-    """The reference's way to install an engine pack: its pip extra."""
-    extra = _mb._db.ENGINES["install_routes"][pack]["extra"]
-    return f"pip install '{PIP_PACKAGE}[{extra}]'"
+    """The reference's way to install an engine pack: ``install_engines([pack])`` when the
+    reference loads the pack's runtime from the engines folder (``engines.json``
+    ``python_runtimes``: a ``library``, RKNN2), else its pip extra (a Python package)."""
+    route = _mb._db.ENGINES["install_routes"][pack]
+    from .._engine_packs import PACKS
+    plugin = PACKS.get(pack, {}).get("plugin")
+    if "library" in _mb._db.ENGINES.get("python_runtimes", {}).get(plugin, {}):
+        return f"install_engines([{pack!r}])"
+    return f"pip install '{PIP_PACKAGE}[{route['extra']}]'"
 
 
-def default_model(engine_slug: "Optional[str]") -> "Optional[tuple[str, str]]":
+def engine_install_hint(engine_slug: str, platform: "Optional[str]" = None) -> "Optional[str]":
+    """How to install the runtime of one engine (an engine's "not installed" error,
+    ``details["install"]``): the :func:`install_command` of the cheapest pack (``engines.json``
+    install routes: the bytes its components download on ``platform``, then the name) that
+    exists for ``platform`` (default: :func:`host_platform`) and has the engine
+    (``openvino-GPU.1`` is ``openvino-GPU``; case ignored). None: no pack has it there. The
+    native SDK names the same pack its own way (``depz engines install <pack>``)."""
+    platform = platform or host_platform()
+    base = engine_slug.split(".", 1)[0].lower()
+    best = None
+    for name, route in _mb._db.ENGINES.get("install_routes", {}).items():
+        size = route["size"].get(platform)
+        if size is None or base not in (e.lower() for e in route["engines"]):
+            continue
+        if best is None or (size, name) < best:
+            best = (size, name)
+    return None if best is None else install_command(best[1])
+
+
+def default_model(engine_slug: "Optional[str]" = None, *,
+                  mono: bool = False) -> "Optional[tuple[str, str]]":
     """The model ``(family, variant)`` to run on ``engine_slug`` when
     nobody chooses one, or None when the engine has no default of its own
     (the caller's applies: the catalog's recommended model,
@@ -406,7 +441,9 @@ def default_model(engine_slug: "Optional[str]") -> "Optional[tuple[str, str]]":
     the viewer's preset order). On the Rockchip NPU it is the board's
     ``default`` of ``contracts/models/prebuilt_sizes.json``: a whole frame
     at the PC size - Lite Any Stereo M on the strong NPUs (RK3588 / RK3576),
-    S on the weak ones - never a strip or a region. On a CPU board of
+    S on the weak ones - never a strip or a region; None when that file runs
+    layers on the board's CPU (``artifacts.json`` ``cpu_ops``: not offered,
+    RK3568 / RK3566). On a CPU board of
     ``devices.json`` ``boards`` (Raspberry Pi 4) it is the board's
     ``default`` on the engines it names: a whole frame at the size the
     board runs at a usable frame rate.
@@ -415,9 +452,22 @@ def default_model(engine_slug: "Optional[str]") -> "Optional[tuple[str, str]]":
     never applies it. A pipeline, :func:`~depz_camera_sdk_inference.build_inference`
     and :class:`~depz_camera_sdk_depth.DepthStage` always take the model
     the program names (there is no default model); a program (the viewer)
-    decides whether to use this one."""
+    decides whether to use this one.
+
+    ``mono=True``: the model for a depth source of one eye (a mono camera,
+    or a monocular model on one eye of a stereo camera) - the catalog's
+    ``default_for`` ``"mono"`` family and its ``default_variant``
+    (``contracts/models/catalog.json``: Metric3D), whatever the engine: the
+    engines' and boards' own defaults are stereo models. None when the
+    catalog names none."""
+    if mono:
+        return _mb.catalog_default("mono")
     if _mb.engine_kind(engine_slug) == "rknn":
-        return _mb.device_default(_mb.rknn_platform())
+        platform = _mb.rknn_platform()
+        d = _mb.device_default(platform)
+        size = None if d is None else _variant_size(d[0], d[1])
+        # a default whose file runs layers on the board's CPU is not offered: no default here
+        return None if size is not None and _mb.rknn_cpu_ops(d[0], platform, size) else d
     return _mb.board_default(engine_slug)
 
 

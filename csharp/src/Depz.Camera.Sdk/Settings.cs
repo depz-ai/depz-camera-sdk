@@ -23,6 +23,17 @@ namespace Depz.Camera.Sdk
         Ty = NativeMethods.DEPZ_TERM_TY,
     }
 
+    /// <summary>How the SDK reaches cameras on Linux (Python: Settings.linux_backend, a string of
+    /// LINUX_BACKENDS; DEPZ_LINUX_BACKEND); other systems ignore it.</summary>
+    public enum LinuxBackend
+    {
+        /// <summary>"v4l2": the uvcvideo driver's video nodes.</summary>
+        V4l2 = NativeMethods.DEPZ_LINUX_BACKEND_V4L2,
+        /// <summary>"usbfs": the USB device itself (/dev/bus/usb) with the SDK's own UVC code; read
+        /// only: nothing is written into a camera, no stored correction.</summary>
+        Usbfs = NativeMethods.DEPZ_LINUX_BACKEND_USBFS,
+    }
+
     /// <summary>Everything the SDK would otherwise take from its environment
     /// (contracts/settings.json). Python: Settings. A source or pipeline made now uses the
     /// settings in force now (<see cref="DepzSdk.Configure"/>); one made earlier keeps its own.</summary>
@@ -46,6 +57,9 @@ namespace Depz.Camera.Sdk
 
         /// <summary>The terms auto-recalibration of such a pipeline may not change.</summary>
         public CorrectionTerms RecalibrationHeldTerms { get; init; } = CorrectionTerms.None;
+
+        /// <summary>How cameras are reached on Linux (DEPZ_LINUX_BACKEND); other systems ignore it.</summary>
+        public LinuxBackend LinuxBackend { get; init; } = LinuxBackend.V4l2;
 
         /// <summary>The SDK's log records (level, logger, message), at or above
         /// <see cref="LogLevel"/>; null: the SDK is silent. Called from any thread of the SDK,
@@ -71,6 +85,7 @@ namespace Depz.Camera.Sdk
                 CorrectionStore = cfg.correction_store != NativeMethods.DEPZ_SWITCH_OFF,
                 Recalibration = RecalibrationConfig.ModeOf(cfg.recalibration),
                 RecalibrationHeldTerms = (CorrectionTerms)cfg.recalibration_held_terms,
+                LinuxBackend = cfg.linux_backend == NativeMethods.DEPZ_LINUX_BACKEND_USBFS ? LinuxBackend.Usbfs : LinuxBackend.V4l2,
                 LogLevel = (LogLevel)cfg.log_level,
             };
         }
@@ -102,16 +117,55 @@ namespace Depz.Camera.Sdk
         /// <summary>The host clock frame times are on, ns.</summary>
         public static long HostClockNs() => NativeMethods.depz_host_clock_ns();
 
-        /// <summary>The single-board computer this is ("rpi4", "rk3588", "jetson", ... as
-        /// contracts/boards.json names it); "" on any other computer. Python: system_info().board.</summary>
-        public static unsafe string Board
+        /// <summary>The name of the host clock frame times are on (Python: timing.HOST_CLOCK_DOMAIN;
+        /// FrameTiming.ClockDomain): contracts/camera-timing/timing.json host_clock for this platform,
+        /// "linux_monotonic", "windows_qpc" or "macos_mach".</summary>
+        public static string HostClockDomain =>
+            System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows) ? "windows_qpc"
+            : System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX) ? "macos_mach"
+            : "linux_monotonic";
+
+        /// <summary>Facts about this computer, read at the time of the call (Python: system_info).
+        /// listCameras: also the DEPZ cameras the system lists (<see cref="ListCameras"/>; nothing is
+        /// opened); false (the default): <see cref="SystemInfo.Cameras"/> null.</summary>
+        public static unsafe SystemInfo GetSystemInfo(bool listCameras = false)
         {
-            get
+            depz_board_info_t b;
+            b.struct_size = (uint)sizeof(depz_board_info_t);
+            Status.Check(NativeMethods.depz_board_info(&b));
+            var board = Utf8.Read(b.board, 24);
+            IReadOnlyList<AttachedCamera>? cameras = null;
+            if (listCameras)
             {
-                depz_board_info_t b;
-                b.struct_size = (uint)sizeof(depz_board_info_t);
-                Status.Check(NativeMethods.depz_board_info(&b));
-                return Utf8.Read(b.board, 24);
+                try { cameras = ListCameras(); }
+                catch (DepzException) { cameras = null; }   // the list cannot be read: None, as the reference
+            }
+            return new SystemInfo(OsName(), Environment.OSVersion.Version.ToString(), MachineName(),
+                board.Length > 0 ? board : null,
+                b.recalibration_profile == NativeMethods.DEPZ_PROFILE_LIGHT ? RecalibrationProfile.Light : RecalibrationProfile.Normal,
+                cameras);
+        }
+
+        private static string OsName()
+        {
+            if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows)) return "windows";
+            if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX)) return "macos";
+            if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Linux)) return "linux";
+            return System.Runtime.InteropServices.RuntimeInformation.OSDescription.Split(' ')[0].ToLowerInvariant();
+        }
+
+        // Python's platform.machine(): the system's own word ("x86_64" / "aarch64" on Linux,
+        // "AMD64" / "ARM64" on Windows, "x86_64" / "arm64" on macOS)
+        private static string MachineName()
+        {
+            var a = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture;
+            var x64 = a == System.Runtime.InteropServices.Architecture.X64;
+            var arm64 = a == System.Runtime.InteropServices.Architecture.Arm64;
+            switch (OsName())
+            {
+                case "windows": return x64 ? "AMD64" : arm64 ? "ARM64" : a.ToString().ToUpperInvariant();
+                case "macos": return x64 ? "x86_64" : arm64 ? "arm64" : a.ToString().ToLowerInvariant();
+                default: return x64 ? "x86_64" : arm64 ? "aarch64" : a.ToString().ToLowerInvariant();
             }
         }
 
@@ -128,21 +182,136 @@ namespace Depz.Camera.Sdk
             get { lock (Lock) return _current; }
         }
 
-        /// <summary>Every attached DEPZ camera, usable or not, with why not.</summary>
-        public static IReadOnlyList<CameraStatus> ScanCameras()
+        /// <summary>The SDK's cache root in force, an absolute path (models under models/, the
+        /// engines' caches): the settings' cache folder, else the platform's per-user cache. Not
+        /// created here: whoever writes into it creates it. Python: get_cache_dir().</summary>
+        public static unsafe string GetCacheDir()
         {
-            Status.Check(NativeMethods.depz_scan_cameras(Context(), out var list));
+            var ctx = Context();
+            return Status.Text((buf, cap, needed) => NativeMethods.depz_context_cache_dir(ctx, buf, cap, needed));
+        }
+
+        /// <summary>Every attached DEPZ camera, usable or not, with why not. web: true (the
+        /// default): each calibration also from the web when the settings allow it
+        /// (<see cref="Settings.CalibrationWeb"/>); false: no network at all for this call, the
+        /// calibration from the camera alone. Python: scan_cameras(web=...).</summary>
+        public static unsafe IReadOnlyList<CameraStatus> ScanCameras(bool web = true)
+        {
+            var o = ScanOptions(web);
+            Status.Check(NativeMethods.depz_scan_cameras_with_options(Context(), &o, out var list));
             using (list) return CameraStatus.ListOf(list);
         }
 
+        /// <summary>The attached DEPZ cameras as the system lists them, found WITHOUT opening or
+        /// reading any (no flash, no web): enumeration and USB descriptors alone; whether the SDK
+        /// can use one is <see cref="ScanCameras"/>'s answer. A system the library cannot list yet
+        /// gives an empty list. Python: system_info(list_cameras=True).cameras.</summary>
+        public static unsafe IReadOnlyList<AttachedCamera> ListCameras()
+        {
+            Status.Check(NativeMethods.depz_list_cameras(Context(), out var list));
+            using (list)
+            {
+                nuint n;
+                Status.Check(NativeMethods.depz_attached_list_count(list, &n));
+                var r = new List<AttachedCamera>((int)n);
+                for (nuint i = 0; i < n; i++)
+                {
+                    depz_attached_camera_t a;
+                    a.struct_size = (uint)sizeof(depz_attached_camera_t);
+                    Status.Check(NativeMethods.depz_attached_list_at(list, i, &a));
+                    r.Add(new AttachedCamera(Utf8.Read(a.name, 384), Utf8.Read(a.serial, 64), Utf8.Read(a.device, 384),
+                        a.accessible < 0 ? null : a.accessible != 0));
+                }
+                return r;
+            }
+        }
+
         /// <summary>The attached camera with this serial (letter case ignored); null: the first
-        /// usable one. None: DepzException(camera_not_found).</summary>
-        public static unsafe CameraInfo FindCamera(string? serial = null)
+        /// usable one. None: DepzException(camera_not_found). web: as <see cref="ScanCameras"/>.
+        /// Python: find_camera(serial, web=...).</summary>
+        public static unsafe CameraInfo FindCamera(string? serial = null, bool web = true)
         {
             var s = Utf8.Bytes(serial);
+            var o = ScanOptions(web);
             depz_camera_handle cam;
-            fixed (byte* ps = s) Status.Check(NativeMethods.depz_find_camera(Context(), ps, out cam));
+            fixed (byte* ps = s) Status.Check(NativeMethods.depz_find_camera_with_options(Context(), ps, &o, out cam));
             return new CameraInfo(cam);
+        }
+
+        private static unsafe depz_scan_options_t ScanOptions(bool web)
+        {
+            depz_scan_options_t o;
+            NativeMethods.depz_scan_options_init(&o);
+            o.web = web ? 1 : 0;
+            return o;
+        }
+
+        /// <summary>The capture modes a camera family offers, without a camera attached: what
+        /// <see cref="CameraInfo.Modes"/> has for a camera of that family ("varius", "minima",
+        /// "clarity", "odin", "odin_mini"); empty for an unknown family. Python: camera_family_modes.</summary>
+        public static unsafe IReadOnlyList<CaptureMode> CameraFamilyModes(string cameraFamily)
+        {
+            var f = Utf8.Bytes(cameraFamily ?? throw new ArgumentNullException(nameof(cameraFamily)));
+            fixed (byte* pf = f)
+            {
+                nuint n;
+                Status.Check(NativeMethods.depz_camera_family_modes_count(pf, &n));
+                var list = new List<CaptureMode>((int)n);
+                for (nuint i = 0; i < n; i++)
+                {
+                    depz_mode_t m;
+                    m.struct_size = (uint)sizeof(depz_mode_t);
+                    Status.Check(NativeMethods.depz_camera_family_mode_at(pf, i, &m));
+                    list.Add(CaptureMode.Of(m));
+                }
+                return list;
+            }
+        }
+
+        /// <summary>A camera family's capture mode by its slug ("640x360@30/MJPG/stereo"). A mode the
+        /// firmware advertises that the SDK does not offer (a crop, or squeezed unevenly):
+        /// DepzException(ModeNotOffered); a slug the family has no mode of, or a family there is none
+        /// of: DepzException(NotFound). Python: spec_by_camera_family(family).get_mode(slug).</summary>
+        public static unsafe CaptureMode CameraFamilyMode(string cameraFamily, string slug)
+        {
+            var f = Utf8.Bytes(cameraFamily ?? throw new ArgumentNullException(nameof(cameraFamily)));
+            var sl = Utf8.Bytes(slug ?? throw new ArgumentNullException(nameof(slug)));
+            depz_mode_t m;
+            m.struct_size = (uint)sizeof(depz_mode_t);
+            fixed (byte* pf = f)
+            fixed (byte* ps = sl)
+                Status.Check(NativeMethods.depz_camera_family_mode(pf, ps, &m));
+            return CaptureMode.Of(m);
+        }
+
+        /// <summary>The controls of a camera family on this host (names, ranges, defaults, automatic
+        /// switches; <see cref="Control.HasValue"/> false): what a camera of that family has, without
+        /// one attached; empty for an unknown family. Python: camera_family_controls.</summary>
+        public static unsafe IReadOnlyList<Control> CameraFamilyControls(string cameraFamily)
+        {
+            var f = Utf8.Bytes(cameraFamily ?? throw new ArgumentNullException(nameof(cameraFamily)));
+            fixed (byte* pf = f)
+            {
+                nuint n;
+                Status.Check(NativeMethods.depz_camera_family_controls_count(pf, &n));
+                var list = new List<Control>((int)n);
+                for (nuint i = 0; i < n; i++)
+                {
+                    depz_control_t c;
+                    c.struct_size = (uint)sizeof(depz_control_t);
+                    Status.Check(NativeMethods.depz_camera_family_control_at(pf, i, &c));
+                    var members = new List<EnumMember>(Math.Max(c.enum_count, 0));
+                    for (var k = 0; k < c.enum_count; k++)
+                    {
+                        depz_enum_member_t e;
+                        e.struct_size = (uint)sizeof(depz_enum_member_t);
+                        Status.Check(NativeMethods.depz_camera_family_control_enum_member(pf, c.name, (nuint)k, &e));
+                        members.Add(new EnumMember(e.value, c.is_text != 0 ? Utf8.Read(e.value_text, 48) : null, Utf8.Read(e.label, 64)));
+                    }
+                    list.Add(Control.Of(c, members));
+                }
+                return list;
+            }
         }
 
         /// <summary>The native context of the settings in force (one per Settings record).</summary>
@@ -174,6 +343,7 @@ namespace Depz.Camera.Sdk
                         ? NativeMethods.DEPZ_RECAL_AUTO
                         : RecalibrationConfig.NativeMode(s.Recalibration.Value);
                     cfg.recalibration_held_terms = (uint)s.RecalibrationHeldTerms;
+                    cfg.linux_backend = (int)s.LinuxBackend;
                     try { Status.Check(NativeMethods.depz_context_create(&cfg, out ctx)); }
                     catch { sink?.Dispose(); throw; }
                 }
@@ -191,6 +361,8 @@ namespace Depz.Camera.Sdk
             try { return FromEnv(); }
             catch (DllNotFoundException) { return new Settings(); }
             catch (EntryPointNotFoundException) { return new Settings(); }
+            catch (DepzException e) when (e.Code == ErrorCode.Unavailable && e.Details.TryGetValue("reason", out var r)
+                                           && r as string == "native_load_failed") { return new Settings(); }   // NativeLoader.LoadFailure: the next call says it
         }
     }
 }

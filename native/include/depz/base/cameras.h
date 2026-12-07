@@ -102,6 +102,23 @@ DEPZ_API void depz_attached_list_release(depz_attached_list *l);
 DEPZ_API depz_status depz_find_camera(depz_context *ctx, const char *serial, depz_camera **out);
 DEPZ_API depz_status depz_find_camera_with_options(depz_context *ctx, const char *serial,
                                                    const depz_scan_options_t *options, depz_camera **out);
+
+/* The camera behind a usbfs descriptor the program opened (Android: the fd of a
+ * UsbDeviceConnection, UsbDeviceConnection.getFileDescriptor(); Linux:
+ * open("/dev/bus/usb/BBB/DDD", O_RDWR)), freshly resolved as depz_find_camera
+ * resolves one. The library works on a duplicate of usb_fd (F_DUPFD_CLOEXEC):
+ * the caller may close its own at once. The camera's sources and controls reach
+ * it through that duplicate, with the SDK's own UVC code (no uvcvideo, no V4L2),
+ * for as long as the camera or anything opened on it lives. READ ONLY: nothing
+ * is written into the camera (no stored correction: its sources keep none).
+ * usb_fd < 0, not an open descriptor, or not a usbfs node:
+ * DEPZ_E_INVALID_ARGUMENT (details: usb_fd); a USB device that is not a DEPZ
+ * camera: DEPZ_E_UNRECOGNISED_CAMERA; another system than Linux / Android:
+ * DEPZ_E_UNSUPPORTED_PLATFORM. options: as depz_find_camera_with_options (NULL:
+ * the defaults). Python: find_camera(usb_fd=...). */
+DEPZ_API depz_status depz_camera_from_usb_fd(depz_context *ctx, int32_t usb_fd, const depz_scan_options_t *options,
+                                             depz_camera **out);
+
 DEPZ_API void depz_camera_release(depz_camera *c);
 
 /* Where a camera's calibration was read from. Python: CalibrationSource (its value:

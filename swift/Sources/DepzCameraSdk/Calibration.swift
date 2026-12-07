@@ -80,17 +80,22 @@ public final class Calibration: @unchecked Sendable, CustomStringConvertible {
     /// "opencv5", "opencv8", "kb4", "eucm", "splined" (contracts/calibration/lens_models.json).
     public var lensModel: String { fixedString(info.lens_model) }
 
-    /// The rectified focal length at the image size, px (latitude-longitude: px per radian).
+    /// The rectified focal length at the image size, px (a wide-angle model: the lens's px per radian on its axis).
     public var focalNativePx: Double { info.focal_native_px }
 
     /// The canvas's focal length; NaN without a canvas.
     public var focalCanvasPx: Double { info.focal_canvas_px }
 
-    /// focal x baseline / image width (Python: range_factor_m); nil unless stereo and above 0.
-    public var rangeFactorM: Double? {
-        guard isStereo else { return nil }
-        let r = focalNativePx * baselineM / Double(info.image_width)
-        return r > 0 ? r : nil
+    /// focal x baseline / image width, metres (Python: range_factor_m()): the number that turns a
+    /// stereo model's disparity limits into distances at any frame size (depth = rangeFactorM x
+    /// frame width / disparity), with the rectified focal length as this calibration is set; nil
+    /// for a mono calibration or one without a usable geometry.
+    public var rangeFactorM: Double? { info.range_factor_m.isNaN ? nil : info.range_factor_m }
+
+    /// The factor a pipeline rectifying with rectifyAlpha will have (-1: automatic; Python:
+    /// range_factor_m(rectify_alpha)); this calibration is not changed. nil as ``rangeFactorM``.
+    public func rangeFactorM(rectifyAlpha: Double) throws(DepzError) -> Double? {
+        try settingControl("rectify_alpha", to: rectifyAlpha).rangeFactorM
     }
 
     /// A short text for logs (what `print` shows).

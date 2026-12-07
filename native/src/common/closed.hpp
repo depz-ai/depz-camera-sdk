@@ -52,8 +52,8 @@ struct RecalSession {
   // recalibration is unavailable (a mono camera). Any thread.
   virtual std::optional<std::pair<std::string, std::string>> recording_record() const = 0;
   // After every build of the canvas (the reference's _publish_model_geometry): the focal
-  // length of the depth model's input, pixels (the canvas projection's fx; a
-  // latitude-longitude canvas: its pixels per radian). Recalibration reports in its pixels.
+  // length of the depth model's input, pixels (the canvas projection's fx; not called on a
+  // wide-angle calibration's view window). Recalibration reports in its pixels.
   virtual void set_model_geometry(double focal_px) = 0;
   // Recalibration is on (available, its mode not off): it owns the stereo geometry, so a
   // replay's calibration packet is adopted without its cameras block (the reference's

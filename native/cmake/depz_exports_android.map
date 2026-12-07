@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Android's version script of a library (depz_exports.map there): its C functions (depz_*) and
+   the typeinfo of the exception types that cross images (DEPZ_EXCEPTION_VISIBLE,
+   src/common/visibility.hpp). Android's libc++ compares typeinfos by address: a typeinfo
+   kept local gave each library one of its own, and a catch in another library missed the
+   type (a sgbm control's NOT_FOUND came out of set_many as `internal` on the API 31
+   emulator, tools/android/emulator_matrix.sh). Exported, and libdepz in the loader's global
+   group (-z global, CMakeLists.txt), the loader binds every library to libdepz's. Only those
+   types: every other class is hidden and cannot be exported. */
+{
+  global:
+    depz_*;
+    _ZTIN4depz*;
+    _ZTSN4depz*;
+  local:
+    *;
+};

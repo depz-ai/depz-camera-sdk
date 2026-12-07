@@ -171,7 +171,11 @@ target_include_directories(depz_internal INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/s
 target_link_libraries(depz_internal INTERFACE depz_headers depz_json)
 target_compile_definitions(depz_internal INTERFACE
   DEPZ_VERSION_STRING="${DEPZ_VERSION}"
-  DEPZ_WITH_PRIVATE=$<BOOL:${DEPZ_WITH_PRIVATE}>)
+  DEPZ_WITH_PRIVATE=$<BOOL:${DEPZ_WITH_PRIVATE}>
+  # the base's test seams (base/objects.hpp: depz_pipeline::after_adoption): in a build of the
+  # tests only; a release build (DEPZ_BUILD_TESTS off: make_dist.py, the wheels) has none. On
+  # the interface: the library and the tests that read objects.hpp see one layout.
+  DEPZ_BASE_TEST_SEAMS=$<BOOL:${DEPZ_BUILD_TESTS}>)
 
 # The engines: the plugin loader, the fetcher, the HTTP stack (cmake/Engines.cmake);
 # before the closed part, whose engine plugins it builds (depz_add_engine_plugin).
@@ -200,6 +204,7 @@ add_library(depz_timing STATIC
   src/geometry/depth.cpp
   src/geometry/hooks.cpp
   src/geometry/lens.cpp
+  src/geometry/view.cpp
   src/timing/clock_sync.cpp
   src/timing/exposure_model.cpp
   src/timing/frame_timer.cpp
@@ -247,7 +252,7 @@ add_library(depz_capture STATIC
 # tests __linux__, which the NDK defines); an app without access to /dev/video* lists no camera.
 if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$")
   target_sources(depz_capture PRIVATE src/platform/linux_controls.cpp src/platform/linux_enum.cpp
-                 src/platform/linux_v4l2.cpp)
+                 src/platform/linux_v4l2.cpp src/platform/uvc_usb.cpp src/platform/usbfs.cpp)
 elseif(APPLE)
   # macOS capture: AVFoundation (Objective-C++ with ARC), as FFmpeg's avfoundation demuxer.
   enable_language(OBJCXX)
@@ -316,12 +321,22 @@ set(DEPZ_BASE_SOURCES
     src/base/pipeline_recording.cpp
     src/base/recalibration.cpp
     src/base/sources.cpp
-    src/base/stages.cpp)
+    src/base/stages.cpp
+    src/base/thread_pools.cpp
+    src/base/view.cpp)
 depz_add_module(depz
   BUILDING DEPZ_BUILDING_DEPZ
   PRIVATE_PART depz_private_base
   INTERNAL depz_capture depz_timing depz_classical depz_controls
   SOURCES ${DEPZ_BASE_SOURCES})
+# Android: libdepz in the loader's global group (DF_1_GLOBAL). Each library is its own local
+# group there, searched itself first, so libdepz_inference and libdepz_depth (which hold
+# depz_controls too) bound the exported typeinfos to their own copies and a NOT_FOUND they
+# threw missed libdepz's catch (cmake/depz_exports_android.map); a global library is searched
+# before every local group: one typeinfo for every image.
+if(ANDROID)
+  target_link_options(depz PRIVATE "LINKER:-z,global")
+endif()
 
 depz_add_module(depz_inference
   BUILDING DEPZ_BUILDING_INFERENCE

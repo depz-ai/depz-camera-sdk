@@ -48,7 +48,7 @@ first (a `pip install -U` over 0.2.x removes files of the new packages).
 |---|---|
 | [Releases](https://github.com/depz-ai/depz-camera-sdk/releases) | Wheels for Linux, Windows and macOS, the end-user installers, the release manifest |
 | `depz_camera_sdk/`, `depz_camera_sdk_inference/`, `depz_camera_sdk_depth/` | Read-only mirror of the Python SDK's open source: the extension surface you subclass and read (controls, filters, engine and model interfaces and registries, data types, the package API) |
-| `depzcal/` | The open part of the metadata codec (`depz-camera-metadata-codec`): the lens projections (`lensmath/`: Kannala-Brandt, EUCM, mrcal's splined model) and the camera catalog |
+| `depz_camera_metadata_codec/` | The open part of the metadata codec (`depz-camera-metadata-codec`): the lens projections (`lensmath/`: Kannala-Brandt, EUCM, mrcal's splined model) and the camera catalog |
 | `examples/` | Python examples: `depth_frames.py` (find a camera, run a depth model, read frames with their timing, the recalibration status) |
 | `native/` | The open part of the native SDK (C++20 inside, a C ABI outside); its own `README.md` says what is ported |
 | `unity/` | The Unity package `com.depz.camera-sdk` as released, native libraries included (final releases): add `https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v<version>` in Unity's Package Manager. A release candidate's package is the `.tgz` on its release |

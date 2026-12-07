@@ -67,8 +67,8 @@ class SystemInfo:
 
 def read_device_tree(path: str) -> str:
     """A device-tree text (``/proc/device-tree/model`` / ``compatible``); ``""`` off Linux or
-    when it cannot be read."""
-    if not sys.platform.startswith("linux"):
+    when it cannot be read (Android included: the same kernel)."""
+    if sys.platform not in ("linux", "android"):
         return ""
     try:
         return Path(path).read_bytes().decode("utf-8", "replace")
@@ -94,7 +94,7 @@ def board_entry(model: Optional[str] = None,
         compatible = read_device_tree(DT_COMPATIBLE)
     model_text = model.replace("\0", " ").lower()
     compat_text = compatible.lower()
-    on_linux = sys.platform.startswith("linux")
+    on_linux = sys.platform in ("linux", "android")
     for board in _boards.BOARDS["boards"]:
         m = board.get("match", {})
         if ((this_host and on_linux and any(Path(f).exists() for f in m.get("files", ())))
@@ -126,7 +126,7 @@ def _attached_cameras() -> "tuple[AttachedCamera, ...]":
     out = []
     for d in backend.list_cameras():
         accessible = None
-        if sys.platform.startswith("linux") and d.os_id.startswith("/dev/"):
+        if sys.platform in ("linux", "android") and d.os_id.startswith("/dev/"):
             accessible = os.access(d.os_id, os.R_OK | os.W_OK)
         out.append(AttachedCamera(name=d.name or "", serial=d.serial or "",
                                   device=backend.os_id_label(d.os_id), accessible=accessible))

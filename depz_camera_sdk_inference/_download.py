@@ -6,11 +6,14 @@ safely: streamed with a socket timeout, counted against what the server
 promised, and serialized across processes that want the same file.
 """
 
+import errno
 import hashlib
 import os
+import socket
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Callable, Optional
@@ -26,6 +29,45 @@ HTTP_USER_AGENT = "depz-camera-sdk"
 DEFAULT_TIMEOUT_S = 30.0
 
 _CHUNK_BYTES = 1 << 20
+
+
+# The message of a download that reached no server (the native SDK's net::kNoConnection):
+# "no connection to depz.ai (proxy 127.0.0.1:9)". A request that fetches a model says so
+# (factory: the model's name, what to do).
+NO_CONNECTION = "no connection to "
+
+# Why a connection was not made: the name did not resolve (socket.gaierror), the host or
+# the proxy refused or did not answer, the network is down. An HTTP answer, a TLS failure, a
+# transfer cut after it began are not (the native SDK: libcurl 5, 6, 7 and 28 before an
+# answer; WinHTTP 12007, 12029).
+_UNREACHABLE_ERRNOS = {getattr(errno, n) for n in ("ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN")
+                       if hasattr(errno, n)}
+
+
+def no_connection(exc: BaseException) -> bool:
+    """Whether ``exc`` (what ``urlopen`` raised) says no connection was made."""
+    if isinstance(exc, urllib.error.HTTPError) or not isinstance(exc, urllib.error.URLError):
+        return False
+    reason = exc.reason
+    # the OS's own errors exactly: a subclass means something else (the tests' site guard
+    # refuses a connection with its own reason, which stays the message)
+    return (type(reason) in (socket.gaierror, ConnectionRefusedError, ConnectionAbortedError, TimeoutError)
+            or (type(reason) is OSError and reason.errno in _UNREACHABLE_ERRNOS))
+
+
+def no_connection_message(url: str) -> str:
+    """``"no connection to <host>"``, with `` (proxy <host:port>)`` when the environment
+    names a proxy for ``url`` (urllib's: ``getproxies``, ``proxy_bypass``); a proxy's user
+    and password are left out."""
+    parts = urllib.parse.urlsplit(url)
+    host = (parts.hostname or "").lower()
+    text = NO_CONNECTION + host
+    proxy = urllib.request.getproxies().get(parts.scheme)
+    if proxy and not urllib.request.proxy_bypass(host):
+        where = urllib.parse.urlsplit(proxy if "://" in proxy else "//" + proxy).netloc.rpartition("@")[2]
+        if where:
+            text += f" (proxy {where})"
+    return text
 
 
 def download_error(message: str, *, status: Optional[int] = None) -> DepzError:
@@ -81,6 +123,8 @@ def http_download(url: str, dest: Path, *,
         # DNS / refused / TLS (URLError), socket timeout or reset
         # (OSError), body cut short mid-chunk (http.client.IncompleteRead),
         # disk full while writing.
+        if no_connection(e):
+            raise download_error(no_connection_message(url)) from e
         raise download_error(f"{type(e).__name__}: {e} for {url}") from e
     if callback_error is not None:
         raise callback_error

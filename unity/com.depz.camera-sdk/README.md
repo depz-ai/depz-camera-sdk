@@ -19,28 +19,28 @@ NuGet package's `netstandard2.1` build, byte for byte, with the same native libr
 choose **Add package from git URL...**, and enter:
 
 ```
-https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.3.5
+https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.4.0
 ```
 
 or add it to `Packages/manifest.json`:
 
 ```json
-"com.depz.camera-sdk": "https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.3.5"
+"com.depz.camera-sdk": "https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.4.0"
 ```
 
-The URL is pinned to the release tag (`#v0.3.5`); never point it at a branch. The public
+The URL is pinned to the release tag (`#v0.4.0`); never point it at a branch. The public
 repository carries the package as released, native libraries included: the same files as the
 release's tarball. Only final releases are in that repository. A release candidate such as
 `0.3.0rc2` has no `#v0.3.0rc2` there: install its tarball instead.
 
 **From the GitHub Release (a tarball).** Every release, candidates included, attaches
-`com.depz.camera-sdk-<version>.tgz` (`v0.3.5`: `com.depz.camera-sdk-0.3.5.tgz`). In Unity, open
+`com.depz.camera-sdk-<version>.tgz` (`v0.4.0`: `com.depz.camera-sdk-0.4.0.tgz`). In Unity, open
 **Window > Package Manager**, click **+**, choose **Add package from tarball...**, and pick the
 file. To keep the file with the project, put it under `Packages/` and reference it in
 `Packages/manifest.json`:
 
 ```json
-"com.depz.camera-sdk": "file:com.depz.camera-sdk-0.3.5.tgz"
+"com.depz.camera-sdk": "file:com.depz.camera-sdk-0.4.0.tgz"
 ```
 
 OpenUPM and the Asset Store come later.
@@ -76,12 +76,27 @@ sample shows one way to do this without allocating per frame: three preallocated
 lock-free exchange that keeps only the newest frame, and `Texture2D.LoadRawTextureData` plus
 `Apply` in `Update`.
 
+**A camera that delivers nothing.** If an open camera sends no frame for
+`PipelineConfig.NoFramesAfterS` (10 s), the pipeline reports it (`LastError`, `NoFrames`) and
+reopens the camera once. If frames do not come back, `Get()` with no timeout (and `Frames()`)
+throws `DepzException` with `ErrorCode.NoFrames` instead of blocking for ever; `Get(timeout)`
+still returns null. Stop the pipeline and start a new one, or ask the user to replug the camera.
+
 ## Sample: Live depth
 
 Import it from the Package Manager (**com.depz.camera-sdk > Samples > Live depth**) and open
 `LiveDepth.unity`. It lists the attached cameras and shows the first usable camera's depth,
 in grey from near (white) to far (black). It uses the classical `sgbm` model, so nothing is
 downloaded; the SDK turns the model's disparity into depth with the camera's calibration.
+
+**Mono model + eye.** Tick `MonoModel` (or start the player with `-depzMono left|right`) to run
+the catalog's model for one eye (`DepzInference.DefaultModel(mono: true)`: Metric3D on
+`onnx-cpu`, downloaded on first use) on the eye `MonoEye` instead of `sgbm`; a mono camera (an
+Odin) or a one-eye recording always gets it. The status line shows what the depth is (`PipelineInfo.DepthScaleKind`:
+`metric`, `relative` or `user_scaled`). To set the scale, click points of known distance on the
+picture (`ScaleDistanceMetres` each), then **Fit scale** (`DepthStage.FitDepthScale`: one point
+for a metric model, two or more at different depths for a relative one); **Reset scale** gives
+the model's defaults back (`DepthStage.ResetDepthScale`).
 
 To play a recording instead, set `DepzLiveDepth.RecordingPath`, or start the player with
 `-depzRecording <file.mkv>`. `MaxFrames` (or `-depzFrames <n>`) stops after `n` frames. In

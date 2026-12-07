@@ -8,18 +8,21 @@ comments in the sources, not this file.
 
 ## Contents
 
-- **Pipeline (run, record, replay)**: [`Streams`](#streams), [`DropPolicy`](#droppolicy), [`ProgressCallback`](#progresscallback), [`PipelineConfig`](#pipelineconfig), [`PipelineInfo`](#pipelineinfo), [`PipelineMetrics`](#pipelinemetrics), [`ErrorInfo`](#errorinfo), [`Pipeline`](#pipeline), [`RecordingOptions`](#recordingoptions), [`RecordingResult`](#recordingresult), [`RecordingStatus`](#recordingstatus), [`Recording`](#recording), [`Replay`](#replay)
-- **Stages**: [`StageGeometry`](#stagegeometry), [`StageFrame`](#stageframe), [`Stage`](#stage), [`DepthStage`](#depthstage)
-- **Sources**: [`SourceInfo`](#sourceinfo), [`FrameSource`](#framesource), [`ReplayMode`](#replaymode), [`MkvSource`](#mkvsource), [`CameraSource`](#camerasource), [`CameraControls`](#cameracontrols), [`SourceImage`](#sourceimage), [`CustomFrameSource`](#customframesource)
-- **Inference (models)**: [`InferenceSettings`](#inferencesettings), [`ModelInfo`](#modelinfo), [`ModelVariantInfo`](#modelvariantinfo), [`EngineInfo`](#engineinfo), [`ModelSupport`](#modelsupport), [`InferenceInfo`](#inferenceinfo), [`EngineCpus`](#enginecpus), [`EngineOptions`](#engineoptions), [`DepzInference`](#depzinference), [`Inference`](#inference)
+- **Pipeline (run, record, replay)**: [`Streams`](#streams), [`DropPolicy`](#droppolicy), [`ProgressCallback`](#progresscallback), [`PipelineConfig`](#pipelineconfig), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`PipelineMetrics`](#pipelinemetrics), [`ErrorInfo`](#errorinfo), [`Pipeline`](#pipeline), [`RecordingOptions`](#recordingoptions), [`RecordingResult`](#recordingresult), [`RecordingStatus`](#recordingstatus), [`Recording`](#recording), [`Replay`](#replay)
+- **Stages**: [`StageGeometry`](#stagegeometry), [`CanvasRequest`](#canvasrequest), [`StageFrame`](#stageframe), [`Stage`](#stage), [`DepthStage`](#depthstage)
+- **Sources**: [`SourceInfo`](#sourceinfo), [`SourceStats`](#sourcestats), [`FrameSource`](#framesource), [`GrayImage`](#grayimage), [`ReplayMode`](#replaymode), [`MkvSource`](#mkvsource), [`CameraSource`](#camerasource), [`CameraControls`](#cameracontrols), [`SourceImage`](#sourceimage), [`CustomFrameSource`](#customframesource)
+- **Inference (models)**: [`InferenceSettings`](#inferencesettings), [`ModelInfo`](#modelinfo), [`ModelVariantInfo`](#modelvariantinfo), [`EngineInfo`](#engineinfo), [`RegionLimits`](#regionlimits), [`ModelSupport`](#modelsupport), [`InferenceInfo`](#inferenceinfo), [`RunningEngineInfo`](#runningengineinfo), [`EngineCacheStatus`](#enginecachestatus), [`EnginePack`](#enginepack), [`EnginePackComponent`](#enginepackcomponent), [`EnginePacks`](#enginepacks), [`EngineCpus`](#enginecpus), [`EngineOptions`](#engineoptions), [`EngineInstallOptions`](#engineinstalloptions), [`RegionStatus`](#regionstatus), [`RegionPlan`](#regionplan), [`DepzInference`](#depzinference), [`Inference`](#inference)
 - **Engines**: [`TensorType`](#tensortype), [`TensorSpec`](#tensorspec), [`Tensor`](#tensor), [`EngineSession`](#enginesession), [`InferenceEngine`](#inferenceengine), [`ModelSession`](#modelsession), [`EngineOutputs`](#engineoutputs), [`DepthInferenceBase`](#depthinferencebase)
-- **Frames**: [`PixelFormat`](#pixelformat), [`ImageKind`](#imagekind), [`ImageView`](#imageview), [`FrameTiming`](#frametiming), [`RawFrame`](#rawframe), [`Eye`](#eye), [`FramePacket`](#framepacket), [`InferenceRoi`](#inferenceroi)
-- **Cameras**: [`CameraState`](#camerastate), [`CameraStatus`](#camerastatus), [`CaptureMode`](#capturemode), [`CameraInfo`](#camerainfo), [`Calibration`](#calibration)
+- **Frames**: [`PixelFormat`](#pixelformat), [`ImageKind`](#imagekind), [`ImageView`](#imageview), [`FrameTiming`](#frametiming), [`UvcFrameTime`](#uvcframetime), [`CameraFrameRecord`](#cameraframerecord), [`RawFrame`](#rawframe), [`Eye`](#eye), [`Intrinsics`](#intrinsics), [`FramePacket`](#framepacket), [`InferenceRoi`](#inferenceroi)
+- **Cameras**: [`CameraState`](#camerastate), [`AttachedCamera`](#attachedcamera), [`SystemInfo`](#systeminfo), [`CameraStatus`](#camerastatus), [`ModeGeometry`](#modegeometry), [`CaptureMode`](#capturemode), [`LensModel`](#lensmodel), [`LensModelExtensions`](#lensmodelextensions), [`CalibrationSource`](#calibrationsource), [`CameraInfo`](#camerainfo), [`Calibration`](#calibration), [`CameraModel`](#cameramodel)
 - **Controls**: [`ControlScope`](#controlscope), [`ControlType`](#controltype), [`EnumMember`](#enummember), [`Control`](#control), [`ControlSet`](#controlset)
-- **Online recalibration**: [`RecalibrationMode`](#recalibrationmode), [`RecalibrationProfile`](#recalibrationprofile), [`RecalibrationState`](#recalibrationstate), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationConfig`](#recalibrationconfig), [`Correction`](#correction), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEventKind`](#recalibrationeventkind), [`RecalibrationEvent`](#recalibrationevent), [`Recalibration`](#recalibration)
-- **Settings and entry points (DepzSdk)**: [`CorrectionTerms`](#correctionterms), [`Settings`](#settings), [`DepzSdk`](#depzsdk)
+- **Online recalibration**: [`RecalibrationMode`](#recalibrationmode), [`RecalibrationProfile`](#recalibrationprofile), [`RecalibrationState`](#recalibrationstate), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationReason`](#recalibrationreason), [`RecalibrationUnavailable`](#recalibrationunavailable), [`RecalibrationCodeExtensions`](#recalibrationcodeextensions), [`RecalibrationConfig`](#recalibrationconfig), [`Correction`](#correction), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEventKind`](#recalibrationeventkind), [`RecalibrationEvent`](#recalibrationevent), [`RecalibrationSample`](#recalibrationsample), [`Recalibration`](#recalibration)
+- **Settings and entry points (DepzSdk)**: [`CorrectionTerms`](#correctionterms), [`LinuxBackend`](#linuxbackend), [`Settings`](#settings), [`DepzSdk`](#depzsdk)
 - **Logging**: [`LogLevel`](#loglevel)
 - **Errors**: [`DepzException`](#depzexception), [`ErrorCode`](#errorcode), [`ErrorCodeExtensions`](#errorcodeextensions)
+- **Canvas**: [`CanvasLayout`](#canvaslayout), [`CanvasMap`](#canvasmap), [`Calibration`](#calibration-1)
+- **Filters**: [`FilterContext`](#filtercontext), [`Filter`](#filter)
+- **View**: [`ViewRequest`](#viewrequest), [`ViewWindow`](#viewwindow), [`ViewGeometry`](#viewgeometry), [`FramePacket`](#framepacket-1), [`Calibration`](#calibration-2)
 
 ## Pipeline (run, record, replay)
 
@@ -157,6 +160,14 @@ public double? NoFramesAfterS { get; init; } = 10.0
 
 Report no_frames after this many seconds; null: never.
 
+#### PipelineConfig.EngineStallAfterS *(property)*
+
+```csharp
+public double? EngineStallAfterS { get; init; } = DefaultEngineStallAfterS()
+```
+
+An engine run unfinished for this many seconds, or 20 times the measured run if longer, ends the pipeline with EngineStalled (a GPU driver hang); null: never (0 or NaN: InvalidArgument). Default: the C config's, 30 s.
+
 #### PipelineConfig.CanvasSize *(property)*
 
 ```csharp
@@ -181,6 +192,92 @@ public string ModelLabel { get; init; } = ""
 
 The model's display name ("SGBM (360x640)", "lite-any-stereo on onnx-cpu"); "" without a model (Python: PipelineInfo.model_label).
 
+#### PipelineInfo.MonoEyeApplies *(property)*
+
+```csharp
+public bool MonoEyeApplies { get; init; }
+```
+
+A monocular model runs on a stereo source: `PipelineConfig.MonoEye` chooses the eye it sees. False on a source of one eye (a mono camera, a single-eye mode or recording): there is no eye to choose and MonoEye is ignored (kept, so a preference recorded on a stereo camera does not break the replay of a one-eye source). Python: PipelineInfo.mono_eye_applies.
+
+#### PipelineInfo.DepthScaleKind *(property)*
+
+```csharp
+public string DepthScaleKind { get; init; } = "metric"
+```
+
+What the depth of this run is: "metric" (metres: a stereo model, a metric monocular model given the canvas's focal length, or no depth stage), "relative" (the right order but no metres: Depth Anything at its defaults, Metric3D on a canvas without a focal length) or "user_scaled" (a monocular model's depth_scale / depth_offset are not their defaults: `DepthStage.FitDepthScale`, or set). Python: PipelineInfo.depth_scale_kind.
+
+#### PipelineInfo.InputSize *(property)*
+
+```csharp
+public (int Height, int Width) InputSize { get; }
+```
+
+The model's input, (Height, Width) pixels; without a model, the canvas (Python: PipelineInfo.input_size, in its order).
+
+#### PipelineInfo.CanvasIntrinsics *(property)*
+
+```csharp
+public Intrinsics? CanvasIntrinsics { get; init; }
+```
+
+The pinhole intrinsics of the images the pipeline delivers now (as FramePacket.Intrinsics); null until it has placed its first frame, or for a source without a calibration (Python: PipelineInfo.canvas_intrinsics).
+
+#### PipelineInfo.CanvasFitMode *(property)*
+
+```csharp
+public string CanvasFitMode { get; init; } = ""
+```
+
+How the rectified frame is fitted into the model's input: the calibration in force's control canvas_fit_mode ("fit-with-padding-middle", ...); "" for a source without a calibration yet (Python: PipelineInfo.canvas_fit_mode).
+
+#### PipelineInfo.MaxDisparityPx *(property)*
+
+```csharp
+public double? MaxDisparityPx { get; init; }
+```
+
+The depth model's disparity ceiling, in its input's pixels; null for a model without a fixed one (a monocular model, a classical matcher) or without a depth stage (Python: PipelineInfo.max_disparity_px).
+
+#### PipelineInfo.DisparityOffsetVerified *(property)*
+
+```csharp
+public bool DisparityOffsetVerified { get; init; }
+```
+
+The depth model was verified with a disparity offset; false without a depth stage (Python: PipelineInfo.disparity_offset_verified).
+
+#### PipelineInfo.Filters *(property)*
+
+```csharp
+public IReadOnlyList<FilterInfo> Filters { get; init; } = Array.Empty<FilterInfo>()
+```
+
+The filters of the depth stage's chain, in its order; empty without a depth stage (Python: PipelineInfo.filters). Their controls are the scope Filter with the slug.
+
+#### PipelineInfo.CanvasLayout *(property)*
+
+```csharp
+public CanvasLayout? CanvasLayout { get; init; }
+```
+
+Where the rectified eye sits in the canvas (as `Calibration.CanvasLayout` of the active calibration); null until the pipeline has placed its first frame (Python: PipelineInfo.canvas_layout).
+
+### FilterInfo
+
+```csharp
+public sealed record FilterInfo(string Slug, string Label, string OperatesOn)
+```
+
+One filter of a pipeline's depth stage's chain (Python: FilterInfo).
+
+Parameters:
+
+- `Slug`: Its id: "reliability", "speckle", ...; its controls are the scope Filter with this owner.
+- `Label`: A short English name (the slug when it has none).
+- `OperatesOn`: "disparity" (before depth), "depth" (after) or "point_cloud".
+
 ### PipelineMetrics
 
 ```csharp
@@ -196,6 +293,14 @@ public sealed record ErrorInfo(ErrorCode Code, string Message)
 ```
 
 What went wrong in a running pipeline (Python: ErrorInfo).
+
+#### ErrorInfo.Detail *(property)*
+
+```csharp
+public string? Detail { get; init; }
+```
+
+When the run ended on what a program's own callback threw (its source's grab, a stage's Process, ...): that exception's text and stack (Exception.ToString()); null otherwise (Python: detail, the traceback).
 
 ### Pipeline
 
@@ -291,7 +396,7 @@ Closes the live source and opens it again in place (a wedged camera); the worker
 public FramePacket? Get(TimeSpan? timeout = null)
 ```
 
-The next frame, waiting up to timeout (null: until one comes, the pipeline stops or a replay ends). null: nothing in time, or the end (Replay.AtEof). After a failure ended the run (IsRunning false) the frames made before it still come, then the failure is thrown (depz_pipeline_get).
+The next frame, waiting up to timeout (null: until one comes, the pipeline stops or a replay ends). null: nothing in time, or the end (Replay.AtEof). After a failure ended the run (IsRunning false) the frames made before it still come, then the failure is thrown (depz_pipeline_get). A live camera that delivers no frames is reopened once; still none after that (PipelineConfig.NoFramesAfterS), a Get with no timeout (and Frames()) throws DepzException(NoFrames) instead of waiting for ever.
 
 #### Pipeline.RequestPhoto
 
@@ -360,10 +465,10 @@ The last problem of the running pipeline; null: none.
 #### Pipeline.SetStreamEnabled
 
 ```csharp
-public void SetStreamEnabled(Streams stream, bool enabled, bool cascade = false)
+public (bool Applied, string Reason) SetStreamEnabled(Streams stream, bool enabled, bool cascade = false)
 ```
 
-Turns a stream on or off while it runs; off is refused while a stream on depends on it unless cascade.
+Switches one stream on or off while it runs (Python: set_stream_enabled). On also switches on what it needs (depth needs disparity, the point cloud both). Off is refused while a stream that needs this one is on, unless `cascade` (then those go off with it). Returns (Applied, Reason): (true, "") when the change was made, (false, "depended on by: depth, cloud") when it was refused, nothing changed; Info.Streams has the set in force. A set of more than one stream, or none: DepzException invalid_argument. Not atomic across threads: it reads the set in force, then sets the new one (Python's is one command to the pipeline's worker).
 
 #### Pipeline.ActiveCalibration *(property)*
 
@@ -372,6 +477,22 @@ public Calibration ActiveCalibration { get; }
 ```
 
 The calibration in force now (with its correction): a snapshot.
+
+#### Pipeline.SetCalibration
+
+```csharp
+public void SetCalibration(Calibration calibration)
+```
+
+Puts a whole calibration in force (Python: set_calibration): from then on it is what recalibration corrects, starting from no correction; a pipeline not running takes it at once. A running one: DepzException timeout / invalid_state as the reference's.
+
+#### Pipeline.ApplyCorrection
+
+```csharp
+public void ApplyCorrection(Correction correction)
+```
+
+Corrects the source's calibration by a correction (Python: apply_correction): absolute against the source's calibration, so applying it twice changes nothing; extrinsics only. A term that is not a finite number: DepzException invalid_argument, nothing changed; a source without a stereo calibration: unavailable.
 
 #### Pipeline.Controls
 
@@ -509,6 +630,46 @@ public bool AtEof { get; }
 
 True once a recording that does not loop has given its last frame.
 
+#### Replay.IsPaused *(property)*
+
+```csharp
+public unsafe bool IsPaused { get; }
+```
+
+The replay is paused (also when it paused itself at its end). Python: is_paused.
+
+#### Replay.Pause
+
+```csharp
+public void Pause()
+```
+
+No new frames until `Resume` (a seek or a step still shows the frame it lands on). Python: pause.
+
+#### Replay.Resume
+
+```csharp
+public void Resume()
+```
+
+Plays on from where it is. Python: resume.
+
+#### Replay.Seek
+
+```csharp
+public void Seek(long? ptsUs = null, long? frame = null)
+```
+
+Goes to a time (ptsUs, microseconds from the first frame: FramePacket.PtsUs) or to a frame by its index (frame, 0-based); exactly one (else DepzException(InvalidArgument)). On the running pipeline's worker between two frames: the frames in the output queue are dropped, stateful stages start over, and `AtEof` is false again (a seek of the source alone, `MkvSource.SeekRelativeUs`, leaves the end the pipeline saw). Not running: DepzException(InvalidState). Python: seek(pts_us, frame=).
+
+#### Replay.Step
+
+```csharp
+public void Step(int direction)
+```
+
+Exactly one frame forward (+1) or back (-1); pause first, or playing on moves past it. Stateful stages keep their state. Python: step.
+
 ## Stages
 
 ### StageGeometry
@@ -526,6 +687,78 @@ public bool HasIntrinsics { get; }
 ```
 
 The canvas intrinsics are known.
+
+#### StageGeometry.PxPerRadX *(property)*
+
+```csharp
+public double PxPerRadX { get; init; } = double.NaN
+```
+
+On a wide-angle camera's view window without a projection (Fx, Fy NaN: a cylinder, sphere or stereographic window) its pixels per radian at the centre (1 / pitch): the focal length of a pinhole with the same angular resolution there. NaN on a pinhole canvas. Python: StageGeometry.px_per_rad_x.
+
+#### StageGeometry.PxPerRadY *(property)*
+
+```csharp
+public double PxPerRadY { get; init; } = double.NaN
+```
+
+As `PxPerRadX`, vertically (the same: one angular pitch on both axes). Python: StageGeometry.px_per_rad_y.
+
+#### StageGeometry.Eye *(property)*
+
+```csharp
+public Eye Eye { get; init; } = Eye.Left
+```
+
+The eye the intrinsics, depth and point cloud are in: left, or right when a stage asked for that eye alone (`CanvasRequest.Eyes`). Python: StageGeometry.eye.
+
+#### StageGeometry.Layout *(property)*
+
+```csharp
+public CanvasLayout? Layout { get; init; }
+```
+
+Where the rectified eye sits in the canvas (as `Calibration.CanvasLayout` gives it) when the pipeline rectifies; null for a source without a calibration (a program's own). Python: StageGeometry.layout.
+
+### CanvasRequest
+
+```csharp
+public sealed record CanvasRequest(int Width, int Height)
+```
+
+What a stage asks the pipeline to rectify onto (Python: CanvasRequest; `Stage.RequestedCanvas`): a canvas of Width x Height px (a model's input). The requests of a pipeline's stages must agree on size, region and shift (Start fails with DepzException(InvalidArgument) otherwise); the eyes are their union.
+
+#### CanvasRequest.Eyes *(property)*
+
+```csharp
+public IReadOnlyList<Eye> Eyes { get; init; }
+```
+
+The eyes the stage reads: both (the default), or one (a monocular model: depth and point cloud are then in that eye's rectified frame). Empty: Start fails (InvalidArgument).
+
+#### CanvasRequest.Region *(property)*
+
+```csharp
+public InferenceRoi? Region { get; init; }
+```
+
+A region of the rectified frame instead of the whole frame; null: the whole frame.
+
+#### CanvasRequest.RightShiftPx *(property)*
+
+```csharp
+public int RightShiftPx { get; init; }
+```
+
+Both eyes only: the right eye's window this many px to the left of the left eye's (a disparity offset).
+
+#### CanvasRequest.Eye *(property)*
+
+```csharp
+public Eye Eye { get; }
+```
+
+The eye the canvas's intrinsics, depth and cloud are in: right when the stage reads the right eye alone, else left.
 
 ### StageFrame
 
@@ -598,6 +831,14 @@ public virtual void Prepare(StageGeometry geometry)
 ```
 
 Before the first frame and after each change of geometry.
+
+#### Stage.RequestedCanvas
+
+```csharp
+public virtual CanvasRequest? RequestedCanvas()
+```
+
+The canvas the stage needs (`CanvasRequest`), or null when any will do (the default). Asked on Start's thread before Prepare, never per frame; an exception fails Start with its code. Python: requested_canvas.
 
 #### Stage.Process
 
@@ -703,6 +944,22 @@ public override void Process(StageFrame frame)
 
 Runs natively: never called.
 
+#### DepthStage.FitDepthScale
+
+```csharp
+public unsafe IReadOnlyDictionary<string, double> FitDepthScale(IEnumerable<(double X, double Y, double DistanceM)> points)
+```
+
+Makes a monocular model's depth metres from known distances: points (X, Y, DistanceM), pixels of the last result's depth map (`FramePacket.Depth`: the canvas's valid region; a point is in the pixel floor(X + 0.5), floor(Y + 0.5)) and the true distance there, metres. A relative model (`ModelInfo.DepthOutput` "relative_inverse") gets depth_scale and depth_offset by least squares in inverse depth (2 points or more, at different depths); a metric one a trim of depth_scale (1 point or more; the offset back to 0). Set between frames as the controls of `ControlScope.Inference` of the pipeline that runs the stage (not recorded: a replay starts at the defaults); `PipelineInfo.DepthScaleKind` becomes "user_scaled". Returns the controls set: {"depth_scale": s, "depth_offset": o}. Refused, nothing changed: DepzException(InvalidArgument) with Details["reason"] stereo_model (a stereo model: its depth is metres from the calibration), too_few_points, invalid_point, point_outside, no_depth_at_point, fit_out_of_range (contracts/errors.json); InvalidState before the stage's first result; Unavailable for a model without the two controls (a program's own model). Python: DepthStage.fit_depth_scale.
+
+#### DepthStage.ResetDepthScale
+
+```csharp
+public unsafe IReadOnlyDictionary<string, double> ResetDepthScale()
+```
+
+The model's depth_scale / depth_offset back to their defaults (`PipelineInfo.DepthScaleKind` back to "metric" / "relative"); returns them, as `FitDepthScale`. A stereo model: DepzException(InvalidArgument), Details["reason"] stereo_model. Python: DepthStage.reset_depth_scale.
+
 ## Sources
 
 ### SourceInfo
@@ -720,6 +977,44 @@ public bool IsStereo { get; init; } = true
 ```
 
 Two eyes side by side.
+
+#### SourceInfo.ClockDomain *(property)*
+
+```csharp
+public string ClockDomain { get; init; } = "unknown"
+```
+
+The clock the source's times are on, known at open: the host clock's name ("linux_monotonic", "windows_qpc", "macos_mach"), a recording's CLOCK_DOMAIN tag as written; "unknown" when not known (Python: SourceInfo.clock_domain).
+
+#### SourceInfo.Fourcc *(property)*
+
+```csharp
+public string Fourcc { get; init; } = ""
+```
+
+The payload's format, known at open: "MJPG" / "YUYV" (upper case); "" = no payload (Python: FrameSource.fourcc).
+
+#### SourceInfo.FrameRecordsActive *(property)*
+
+```csharp
+public bool FrameRecordsActive { get; init; }
+```
+
+The exposures come from the camera's own record of each frame (a DEPZ Odin with the firmware feature, on Linux); false for every other source (Python: CameraSource.frame_records_active). A program's own source cannot set it.
+
+### SourceStats
+
+```csharp
+public sealed record SourceStats(long FramesCaptured = 0, long FramesLost = 0, long PacketsWithoutTime = 0)
+```
+
+A frame source's counters, read at one moment (Python: SourceStats). All zero for a source that counts nothing (a recording, a program's own source).
+
+Parameters:
+
+- `FramesCaptured`: Frames the capture read from the device since the source was made (across a reopen): a liveness signal independent of a slow or stalled pipeline.
+- `FramesLost`: Frames the camera sent that the capture did not deliver in the current stream (gaps in the driver's frame sequence; Linux only).
+- `PacketsWithoutTime`: Packets the capture library gave without a timestamp (skipped).
 
 ### FrameSource
 
@@ -753,6 +1048,22 @@ public unsafe SourceInfo Open()
 
 Opens the source.
 
+#### FrameSource.Stats
+
+```csharp
+public unsafe SourceStats Stats()
+```
+
+The source's counters now (Python: stats): frames captured, lost, packets without a time. All zero for a recording, a program's own source, and a camera never opened.
+
+#### FrameSource.GetPumpStats
+
+```csharp
+public unsafe (long Grabbed, long Dropped) GetPumpStats()
+```
+
+Frames the source's own capture thread read and dropped (drop-to-latest) since the last call; both reset on read (Python: get_pump_stats). A source without one (an every-frame recording, a program's own source) gives (1, 0) per call; a source a pipeline runs on gives the counts the pipeline's metrics have not taken.
+
 #### FrameSource.Info *(property)*
 
 ```csharp
@@ -768,6 +1079,78 @@ public bool IsMono { get; }
 ```
 
 One eye only.
+
+#### FrameSource.Fourcc *(property)*
+
+```csharp
+public string Fourcc { get; }
+```
+
+The payload's format (after Open): "MJPG" / "YUYV"; "" = no payload (Python: FrameSource.fourcc).
+
+#### FrameSource.IsSeekable *(property)*
+
+```csharp
+public virtual bool IsSeekable { get; }
+```
+
+Seeks (a recording; Python: is_seekable).
+
+#### FrameSource.IsPausable *(property)*
+
+```csharp
+public virtual bool IsPausable { get; }
+```
+
+Pauses (a recording; Python: is_pausable).
+
+#### FrameSource.DurationUs *(property)*
+
+```csharp
+public virtual long? DurationUs { get; }
+```
+
+The length of the source, µs; null when it has none (a camera) or says none (Python: duration_us).
+
+#### FrameSource.CaptureSize *(property)*
+
+```csharp
+public virtual (int Width, int Height)? CaptureSize { get; }
+```
+
+(Width, Height) of the frames in `RawFrame.Payload` (what a recorder must declare for the stream) when they differ from the delivered size Open reports, else null (Python: capture_size). A recording of a camera with turned eyes: the frames as stored, unturned. A live camera: null - the C ABI gives no streamed size of a live source yet (depz_source_info_t has the delivered one; FINDINGS F-swift-04).
+
+#### FrameSource.T0MonotonicNs *(property)*
+
+```csharp
+public long? T0MonotonicNs { get; }
+```
+
+The host clock's time of pts_us = 0, ns, on `SourceInfo.ClockDomain`'s clock (Python: t0_monotonic_ns); null: not known yet (a camera before its first frame). A recording gives its T0_HOST_NS tag (0 before Open).
+
+#### FrameSource.T0UtcNs *(property)*
+
+```csharp
+public long? T0UtcNs { get; }
+```
+
+The UTC time of pts_us = 0, ns since the Unix epoch (Python: t0_utc_ns); null: not known yet.
+
+#### FrameSource.RecordedPipeline *(property)*
+
+```csharp
+public virtual IReadOnlyDictionary<string, object?> RecordedPipeline { get; }
+```
+
+The pipeline settings a recording holds at its position (its pipeline track's packet in force: {"mono_eye": "left" | "right"}); empty for a live camera, a program's own source, and a recording before Open or its first packet. Python: FrameSource.recorded_pipeline.
+
+#### FrameSource.RecordedCameraControls *(property)*
+
+```csharp
+public virtual IReadOnlyDictionary<string, object?> RecordedCameraControls { get; }
+```
+
+The camera controls a recording holds at its position (its camera_controls track's packet in force: {name: value}); empty as `RecordedPipeline`. Python: FrameSource.recorded_camera_controls.
 
 #### FrameSource.Grab
 
@@ -792,6 +1175,84 @@ public void Dispose()
 ```
 
 Closes it and releases the native source.
+
+#### FrameSource.AddFanout
+
+```csharp
+public unsafe bool AddFanout(Action<RawFrame> callback)
+```
+
+Calls `callback` for every frame the source's capture thread reads, at the full rate, before drop-to-latest (Python: add_fanout: the recorder's feed), on that thread: it must be cheap (hand the frame on). The frame is the callback's (Dispose it, or keep it); it has its payload and timing, no picture (`DecodeToBgr(RawFrame)`). Kept across a reopen; the same callback twice is called twice. True: the source really calls it (a camera, a realtime recording); false: registered, never called (an every-frame recording, a program's own source). An exception from the callback is logged; the frame goes on.
+
+#### FrameSource.RemoveFanout
+
+```csharp
+public unsafe void RemoveFanout(Action<RawFrame> callback)
+```
+
+Takes one registration of `callback` off (Python: remove_fanout): when this returns it is not running for it and is not called again. None: nothing. Allowed from inside the callback (it does not wait for the call it is in).
+
+#### FrameSource.DecodeToBgr
+
+```csharp
+public unsafe ImageView? DecodeToBgr(ReadOnlySpan<byte> payload)
+```
+
+A frame's bytes as this source gave them (`RawFrame.Payload` of a grabbed or fanned-out frame) decoded with the source's own geometry: BGR8, the whole frame (a stereo one both eyes side by side, each turned for a Varius V) (Python: decode_to_bgr). Null: the bytes do not decode (a dropped frame), or the source has none (a program's own). A recording before Open with raw bytes: DepzException(InvalidState).
+
+#### FrameSource.DecodeToBgr
+
+```csharp
+public ImageView? DecodeToBgr(RawFrame frame)
+```
+
+A frame decoded with the source's own geometry (`DecodeToBgr(ReadOnlySpan)` of its payload; Python: decode_to_bgr(raw)).
+
+#### FrameSource.DecodeBgr
+
+```csharp
+public static unsafe ImageView? DecodeBgr(ReadOnlySpan<byte> data, string fourcc, int width, int height, int eyeRotationDeg = 0, bool isStereo = false)
+```
+
+A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own source (Python: FrameSource.decode_to_bgr's default): YUYV (fourcc "YUYV" in any case, width x height its size), else MJPEG (it reads its own size; every other fourcc is read as MJPEG), each eye then turned by eyeRotationDeg (0, 90, -90; + counter-clockwise; isStereo: both eyes side by side, each turned). BGR8. Null: the bytes do not decode (a corrupt JPEG, empty bytes, a short YUYV payload). Another rotation: DepzException(InvalidArgument).
+
+#### FrameSource.DecodeToGray
+
+```csharp
+public unsafe GrayImage? DecodeToGray(ReadOnlySpan<byte> payload, int reduce = 1)
+```
+
+A frame's bytes as grayscale at the CAPTURE size divided by `reduce` (1, 2, 4 or 8; another: DepzException(InvalidArgument)), turned as `DecodeToBgr(ReadOnlySpan)` (Python: decode_to_gray). A JPEG rounds up (ceil(w / reduce)), raw bytes down. Null: the bytes do not decode.
+
+#### FrameSource.DecodeToGray
+
+```csharp
+public GrayImage? DecodeToGray(RawFrame frame, int reduce = 1)
+```
+
+A frame as grayscale (`DecodeToGray(ReadOnlySpan, int)` of its payload; Python: decode_to_gray(raw, reduce)).
+
+#### FrameSource.ActiveCalibration *(property)*
+
+```csharp
+public Calibration? ActiveCalibration { get; }
+```
+
+The calibration in force on the source (Python: active_calibration): a recording's at its position (its base before), a camera's base, a program's source's latest; null when it has none.
+
+### GrayImage
+
+```csharp
+public sealed record GrayImage(int Width, int Height, byte[] Pixels)
+```
+
+A grayscale picture, rows packed (Python: decode_to_gray's array).
+
+Parameters:
+
+- `Width`: Pixels.
+- `Height`: Rows.
+- `Pixels`: Width x Height bytes, row after row.
 
 ### ReplayMode
 
@@ -904,6 +1365,22 @@ public void SeekRelativeUs(long ptsUs)
 
 Moves to the frame at ptsUs from the recording's start (Python: seek_relative_us).
 
+#### MkvSource.SeekFrame
+
+```csharp
+public void SeekFrame(long frame)
+```
+
+Moves to the frame of this index of the file's frame index (0: the first), paused as a step (Python: the pipeline's replay.seek(frame=...); the source's own seek by frame).
+
+#### MkvSource.CaptureSize *(property)*
+
+```csharp
+public override (int Width, int Height)? CaptureSize { get; }
+```
+
+(Width, Height) of the frames in `RawFrame.Payload` (what a recorder must declare for the stream) when they differ from the delivered size Open reports, else null (Python: capture_size). A recording of a camera with turned eyes: the frames as stored, unturned. A live camera: null - the C ABI gives no streamed size of a live source yet (depz_source_info_t has the delivered one; FINDINGS F-swift-04).
+
 #### MkvSource.FrameCount *(property)*
 
 ```csharp
@@ -919,6 +1396,78 @@ public bool IsPaused { get; }
 ```
 
 Paused, also when its end paused it. Python: is_paused.
+
+#### MkvSource.IsSeekable *(property)*
+
+```csharp
+public override bool IsSeekable { get; }
+```
+
+Seeks (a recording; Python: is_seekable).
+
+#### MkvSource.IsPausable *(property)*
+
+```csharp
+public override bool IsPausable { get; }
+```
+
+Pauses (a recording; Python: is_pausable).
+
+#### MkvSource.DurationUs *(property)*
+
+```csharp
+public override long? DurationUs { get; }
+```
+
+The container's duration, µs; null before Open and when the file says none (Python: duration_us).
+
+#### MkvSource.FpsMeasured *(property)*
+
+```csharp
+public double? FpsMeasured { get; }
+```
+
+The rate the file plays at, from its frame index; null before Open and with fewer than 2 frames (Python: fps_measured).
+
+#### MkvSource.FpsTarget *(property)*
+
+```csharp
+public double FpsTarget { get; }
+```
+
+The rate the recorded capture mode declares (30 without one); not the rate it plays at (`FpsMeasured`). Python: fps_target.
+
+#### MkvSource.ClockDomain *(property)*
+
+```csharp
+public string ClockDomain { get; }
+```
+
+The clock the recording's times are on, its CLOCK_DOMAIN tag (after Open; Python: clock_domain).
+
+#### MkvSource.RecordedPipeline *(property)*
+
+```csharp
+public override unsafe IReadOnlyDictionary<string, object?> RecordedPipeline { get; }
+```
+
+The pipeline settings a recording holds at its position (its pipeline track's packet in force: {"mono_eye": "left" | "right"}); empty for a live camera, a program's own source, and a recording before Open or its first packet. Python: FrameSource.recorded_pipeline.
+
+#### MkvSource.RecordedCameraControls *(property)*
+
+```csharp
+public override unsafe IReadOnlyDictionary<string, object?> RecordedCameraControls { get; }
+```
+
+The camera controls a recording holds at its position (its camera_controls track's packet in force: {name: value}); empty as `RecordedPipeline`. Python: FrameSource.recorded_camera_controls.
+
+#### MkvSource.BaseCalibration *(property)*
+
+```csharp
+public Calibration? BaseCalibration { get; }
+```
+
+The recording's base calibration (its camera.json record's, known before Open; one eye or two); null when it has none. A snapshot the caller disposes. Python: MkvSource.base_calibration.
 
 #### MkvSource.EmbeddedCameraInfo *(property)*
 
@@ -947,10 +1496,18 @@ A live camera (Python: CameraSource). Opens nothing until Open or a pipeline sta
 #### CameraSource.CameraSource *(constructor)*
 
 ```csharp
-public CameraSource(CameraInfo camera, string? modeSlug = null, (int Width, int Height)? eyeSize = null, IReadOnlyDictionary<string, double>? initialControls = null)
+public CameraSource(CameraInfo camera, string? modeSlug = null, (int Width, int Height)? eyeSize = null, IReadOnlyDictionary<string, double>? initialControls = null, TimeSpan? exposurePoll = null)
 ```
 
 A camera's source in a mode (null: its default) at an eye size (null: the camera's rule). initialControls: {name: value} written at every Open right after the control handle opens, in the order given; one that fails is logged and skipped (Python: initial_controls).
+
+#### CameraSource.ExposurePoll *(property)*
+
+```csharp
+public TimeSpan? ExposurePoll { get; }
+```
+
+How often the capture reads the timing controls back (auto_exposure, exposure, power_line_frequency) to time each frame's exposure: every this much of frame arrival; zero: only at the open; null: the library's default, 1 s (Python: exposure_poll_s).
 
 #### CameraSource.InitialControls *(property)*
 
@@ -975,6 +1532,14 @@ public unsafe IReadOnlyList<Control> ListCameraControls()
 ```
 
 Every camera control with its value read from the device now; empty while the source is not open or gave no control handle (Python: list_camera_controls).
+
+#### CameraSource.SetBaseCalibration
+
+```csharp
+public void SetBaseCalibration(Calibration? calibration, bool hasCorrectionStore = false)
+```
+
+Gives the source a base calibration in place of the one the camera was resolved with (one built by hand, or edited with `Calibration.WithControl(string, string)`: another rectify_alpha). It is the source's base calibration and, for every pipeline built on the source afterwards, the calibration before any recalibration: the canvas, the depth and recalibration's base. Kept across a close and reopen. The calibration is copied (it may be disposed at once); one of another eye size is scaled to the capture's. null: the camera's own again, with its correction store. A mono calibration makes the source of a stereo camera mono (`FrameSource.IsMono`: the picture as it comes is the one eye). hasCorrectionStore: keep the camera's stored correction (recalibration reads and writes it) - only when the calibration is the camera's own (an equal copy); false: none, as for a calibration built by hand. An open source, or one a pipeline runs on: DepzException(InvalidState). Python: a CameraSource over a CameraInfo whose base_calibration is not the camera's.
 
 #### CameraSource.CameraInfo *(property)*
 
@@ -1007,6 +1572,14 @@ public override bool IsLive { get; }
 ```
 
 A live camera (not a recording or a program's own source).
+
+#### CameraSource.FrameRecordsActive *(property)*
+
+```csharp
+public bool FrameRecordsActive { get; }
+```
+
+The exposures come from the camera's own record of each frame (a DEPZ Odin with the firmware feature frame-info, on Linux), read when asked: false once the thread that reads them gave up, and before Open (Python: frame_records_active).
 
 ### CameraControls
 
@@ -1186,6 +1759,14 @@ public string? ModelIndex { get; init; }
 
 A mirror of the model files (https://, file://); null: the depz.ai resolver.
 
+#### InferenceSettings.EngineIndex *(property)*
+
+```csharp
+public string? EngineIndex { get; init; }
+```
+
+A mirror of the engine packs' files for `DepzInference.InstallEngines` (a base URL https://, http://, file://, or a folder serving each pinned file by its name; its options' `EngineInstallOptions.IndexMirror` wins); null: the manifest's URLs. The files are checked by the same sizes and hashes. Python: engine_index (DEPZ_ENGINE_INDEX).
+
 #### InferenceSettings.FromEnv
 
 ```csharp
@@ -1202,6 +1783,46 @@ public sealed record ModelInfo(string Slug, string Label, bool Neural, bool Mono
 
 One model family of the catalog (Python: ModelInfo).
 
+#### ModelInfo.DepthOutput *(property)*
+
+```csharp
+public string DepthOutput { get; init; } = "metric"
+```
+
+What the model's depth is (contracts/models.json depth_output): "metric" (metres: every stereo model, and Metric3D given the canvas's focal length) or "relative_inverse" (an affine function of the inverse depth: Depth Anything; its depth_scale / depth_offset make it metres, `DepthStage.FitDepthScale`). Python: ModelInfo.depth_output.
+
+#### ModelInfo.DefaultFor *(property)*
+
+```csharp
+public string? DefaultFor { get; init; }
+```
+
+The catalog's recommendation: "stereo" (the default model of a stereo camera), "mono" (of one eye) or null. Python: ModelInfo.default_for.
+
+#### ModelInfo.DefaultVariant *(property)*
+
+```csharp
+public string? DefaultVariant { get; init; }
+```
+
+With `DefaultFor`: the recommended variant; else null. Python: ModelInfo.default_variant.
+
+#### ModelInfo.Licence *(property)*
+
+```csharp
+public string? Licence { get; init; }
+```
+
+The licence of the model's weights ("MIT", "non-commercial"); null: none given. Python: ModelInfo.licence.
+
+#### ModelInfo.LicenceUrl *(property)*
+
+```csharp
+public string? LicenceUrl { get; init; }
+```
+
+Where the licence is written; null: nowhere given. Python: ModelInfo.licence_url.
+
 ### ModelVariantInfo
 
 ```csharp
@@ -1217,6 +1838,22 @@ public sealed record EngineInfo(string Slug, string Kind, string Device, bool Av
 ```
 
 One engine the SDK knows and whether this host runs it (Python: EngineInfo).
+
+#### EngineInfo.EngineClass *(property)*
+
+```csharp
+public string EngineClass { get; init; } = "cpu"
+```
+
+The engine's coarse hardware class: "cpu", "igpu" or "nvidia" (engines.json engine_class; the classes and their ranks are its engine_classes); "cpu" for an engine the contract does not name (a program's own); "" for a class this binding does not know (a later library's). What a model's recommended and minimum engine class are matched against. Python: EngineInfo.engine_class.
+
+### RegionLimits
+
+```csharp
+public sealed record RegionLimits(int MinWidth, int MinHeight, int GoodWidth, int GoodHeight, int InputMultiple, int LeftMarginMaxPx, int LeftMarginShare)
+```
+
+The limits of a region of the frame and of a model input, in pixels at the model's density (engines.json region_limits: the same for every model and engine today). Python: RegionLimits.
 
 ### ModelSupport
 
@@ -1250,6 +1887,14 @@ public (int Height, int Width)? MinInput { get; init; }
 
 The smallest input the engine computes the model correctly at, (height, width); null: no floor (Python: min_input).
 
+#### ModelSupport.RegionLimits *(property)*
+
+```csharp
+public RegionLimits RegionLimits { get; init; } = new RegionLimits(0, 0, 0, 0, 0, 0, 0)
+```
+
+The limits of a region and of a model input: the narrowest and lowest region (MinWidth, MinHeight), the sizes below which the networks measurably lose accuracy (GoodWidth, GoodHeight), the multiple a model input's sides are (InputMultiple), and the left margin of real scene kept beside a region: min(LeftMarginMaxPx, region width / LeftMarginShare). Python: region_limits.
+
 ### InferenceInfo
 
 ```csharp
@@ -1265,6 +1910,46 @@ public string Label { get; init; } = ""
 ```
 
 Its display name (Python: InferenceBase.label).
+
+### RunningEngineInfo
+
+```csharp
+public sealed record RunningEngineInfo(string Slug, string? Precision, int? Fp32Layers, int? TotalLayers, int? OptLevel, int MaxConcurrentRuns)
+```
+
+The engine a built model runs on, as it really runs: what a TensorRT plan was built as, which the slug alone does not say. Precision: "fp16" / "fp32", null when the engine leaves it to the runtime's default; Fp32Layers, TotalLayers, OptLevel: TensorRT's (the layers an FP16 build kept in FP32, the plan's layers, the builder optimization level 0-5), null for other engines; MaxConcurrentRuns: the runs in flight at once. Python: RunningEngineInfo.
+
+### EngineCacheStatus
+
+```csharp
+public sealed record EngineCacheStatus(string Family, string Variant, int TensorrtPlans, long TensorrtBytes, int? TensorrtOptLevel)
+```
+
+What the engine caches hold for one model variant: its TensorRT plans (any precision, TensorRT version or GPU), their size on disk with their descriptions, and the builder optimization level (0-5) the newest was built with (null without a plan; a plan whose description does not record it: 3, TensorRT's own default). Python: EngineCacheStatus.
+
+### EnginePack
+
+```csharp
+public sealed record EnginePack(string Name, IReadOnlyList<string> Engines, bool Offered, bool Installed, long DownloadSize, long DiskSize, IReadOnlyList<EnginePackComponent> Components)
+```
+
+One engine pack of the manifest for this platform (`DepzInference.ListEnginePacks`): its engines, whether the platform has files for it (Offered), whether every component is installed, the bytes to download and on disk, and its components.
+
+### EnginePackComponent
+
+```csharp
+public sealed record EnginePackComponent(string Name, bool Offered, string? Version, string? Source, bool Installed, long DownloadSize, long DiskSize, string? Licence, bool LicenceAcceptance)
+```
+
+A component of an engine pack: Source "download" (fetched into the engines folder), "bundled" (ships with the SDK) or "system" (the operating system's); null Source: not offered for this platform. Licence: its licence id; LicenceAcceptance: whether installing it needs the licence accepted (`EngineInstallOptions.AcceptLicenses`).
+
+### EnginePacks
+
+```csharp
+public sealed record EnginePacks(string EnginesDir, string Platform, IReadOnlyList<EnginePack> Packs)
+```
+
+The engine packs of the manifest for this platform, and where they install.
 
 ### EngineCpus
 
@@ -1333,6 +2018,63 @@ public IReadOnlyDictionary<string, string>? Extras { get; init; }
 
 The engine's own options by name, each value as JSON text ("true", "3"): openvino do_models_cache, tensorrt builder_optimization_level. Never num_threads, max_concurrent_runs or cpus (the properties above).
 
+### EngineInstallOptions
+
+```csharp
+public sealed record EngineInstallOptions
+```
+
+Where and how `DepzInference.InstallEngines` installs (the C ABI's depz_engines_options_t). null members: the defaults.
+
+#### EngineInstallOptions.EnginesDir *(property)*
+
+```csharp
+public string? EnginesDir { get; init; }
+```
+
+The engines folder; null: the shared one the library searches (%LOCALAPPDATA%\depz\engines; $XDG_DATA_HOME/depz/engines or ~/.local/share/depz/engines; ~/Library/Application Support/depz/engines). Packs installed elsewhere are found only through `DepzInference.AddEngineSearchPath`.
+
+#### EngineInstallOptions.IndexMirror *(property)*
+
+```csharp
+public string? IndexMirror { get; init; }
+```
+
+A base URL (https://, http://, file://) or a folder that serves the pinned files by their names (a mirror; the files are still checked against the SDK's sha256 and size); null: DEPZ_ENGINE_INDEX, else the manifest's own URLs.
+
+#### EngineInstallOptions.AcceptLicenses *(property)*
+
+```csharp
+public IReadOnlyList<string>? AcceptLicenses { get; init; }
+```
+
+The licences accepted, such as "nvidia" (the cuda and tensorrt packs) or "rockchip": a pack whose licence is not accepted is refused before any download.
+
+### RegionStatus
+
+```csharp
+public enum RegionStatus
+{
+    Supported = 0,
+    NoSmallerSize = 2,
+    NoInputSize = 3,
+}
+```
+
+What a region plan made of the rectangle (Python: RegionStatus; contracts/region/ region_status.json, frozen ids). Every status but Supported means the whole frame; a status is a result, never an error. Every calibration shows a region (a wide-angle one: a part of its view window); the retired id 1 (refused_wide_angle, last produced by 0.3.4) is never given.
+
+- `Supported`: The plan holds: a region and its model input, or the whole frame (no rectangle asked for).
+- `NoSmallerSize`: The model runs only at listed sizes and none is smaller than the whole frame's: the whole frame.
+- `NoInputSize`: The model declares no input size (no density to plan the region at): the whole frame.
+
+### RegionPlan
+
+```csharp
+public sealed record RegionPlan(RegionStatus Status, InferenceRoi? Region, (int Height, int Width)? ModelInput)
+```
+
+The result of `DepzInference.PlanRegion` (Python: RegionPlan): Region, the region to run (`PipelineConfig.Roi`; null: the whole frame); ModelInput, the model input (Height, Width) to build the model at (`DepzInference.BuildInference`'s input size; null: the variant's own).
+
 ### DepzInference
 
 ```csharp
@@ -1348,6 +2090,14 @@ public static unsafe void Configure(InferenceSettings settings)
 ```
 
 Puts the inference settings of the current context (Python: configure_inference).
+
+#### DepzInference.CurrentInferenceSettings
+
+```csharp
+public static InferenceSettings CurrentInferenceSettings()
+```
+
+The inference settings in force: the last `Configure`'s, else `InferenceSettings.FromEnv`. Python: current_inference_settings.
 
 #### DepzInference.ListModels
 
@@ -1392,10 +2142,10 @@ The files DownloadModel fetches (and BuildInference runs) for the same arguments
 #### DepzInference.DefaultModel
 
 ```csharp
-public static unsafe (string Family, string Variant)? DefaultModel(string? engine)
+public static unsafe (string Family, string Variant)? DefaultModel(string? engine = null, bool mono = false)
 ```
 
-The model to run on an engine when nobody chooses one, on this host: (family, variant), or null (none for this engine here; engine null: none). A recommendation: the SDK never applies it. Python: default_model.
+The model to run on an engine when nobody chooses one, on this host: (family, variant), or null (none for this engine here; engine null: none). A recommendation: the SDK never applies it. mono: the model for a depth source of one eye (a mono camera, or a monocular model on one eye of a stereo camera), whatever the engine: the catalog's default_for "mono" (Metric3D). Python: default_model(engine_slug, mono=).
 
 #### DepzInference.ParseEngineSlug
 
@@ -1429,6 +2179,78 @@ public static unsafe Inference BuildInference(string slug, string variant, strin
 
 Loads a model on an engine (Python: build_inference). engine null: the first engine of the host the rule allows; options null: the engine's defaults. The model's files are downloaded on first use (progress: the "download" stage) when the cache lacks them.
 
+#### DepzInference.InstallEngines
+
+```csharp
+public static unsafe void InstallEngines(IReadOnlyList<string> packs, ProgressCallback? progress = null, EngineInstallOptions? options = null)
+```
+
+Installs engine packs (the runtimes the neural engines need: "cpu", "dml", "openvino", "cuda12-bundled", ...; contracts/models/engines.json) once per machine, as `depz engines install` does: downloads (resuming an interrupted download), checks each file's sha256 and size, and extracts it into the engines folder under its lock. Blocks; an installed pack is not downloaded again. progress: the "download" stage, bytes done of total; return false to cancel (ErrorCode.Aborted; the partial download stays and the next call resumes it). Errors (DepzException): InvalidArgument (no pack, a name with a comma, a licence not accepted: details "licence"), NotFound (no pack of that name: details "packs"), UnsupportedPlatform (the pack has no files for this host), DownloadFailed (the network, a file that is not the pinned one), IoError (the folder). Another process installing into the folder holds its lock: this call waits for it (the wait cannot be cancelled). A model on the pack's engine can be built right after, in the same process.
+
+#### DepzInference.InstallEnginesFrom
+
+```csharp
+public static unsafe void InstallEnginesFrom(string archive, ProgressCallback? progress = null, EngineInstallOptions? options = null)
+```
+
+Installs the packs of an archive written by `depz engines pack` (for a machine without network): every file must be one this SDK pins for those packs on this host; anything else is refused before anything is installed. No network. Blocks.
+
+#### DepzInference.ListEnginePacks
+
+```csharp
+public static unsafe EnginePacks ListEnginePacks(EngineInstallOptions? options = null)
+```
+
+The engine packs of the manifest for this platform: each with its engines, whether the platform has files for it, whether it is installed, its download and disk sizes and its components (as `depz engines list`). Reads the engines folder only.
+
+#### DepzInference.VerifyEngines
+
+```csharp
+public static unsafe int VerifyEngines(EngineInstallOptions? options = null)
+```
+
+Re-hashes every installed engine file; returns how many were checked. A file that differs from the pinned one: DepzException(IoError, details "mismatched").
+
+#### DepzInference.PruneEngines
+
+```csharp
+public static unsafe int PruneEngines(EngineInstallOptions? options = null)
+```
+
+Removes the engine components no installed SDK's reference names (another SDK's keeps them) and completed downloads (an unfinished one stays, to resume); returns the components removed. Only when called.
+
+#### DepzInference.ListEngines
+
+```csharp
+public static IReadOnlyList<string> ListEngines(string scope = "available")
+```
+
+Engine slugs of a scope, in the contract's order (Python: list_engines): "available" (runs on this host now, without the hidden ones: what a program offers), "detected" (runs here, hidden ones too), "full" (every engine the SDK knows, no host check) or "hidden" (the policy-hidden ones). Another scope: DepzException(InvalidArgument).
+
+#### DepzInference.ProbeEngine
+
+```csharp
+public static unsafe EngineInfo ProbeEngine(string slug)
+```
+
+Whether an engine runs here: loads its runtime and checks the device and driver (`EngineInfo.Usable` 0 or 1; cached per process). DescribeEngines only looks at files.
+
+#### DepzInference.EngineCacheStatus
+
+```csharp
+public static unsafe EngineCacheStatus EngineCacheStatus(string family, string variant)
+```
+
+What the engine caches hold for one model variant (its TensorRT plans: a settings panel shows it and offers `ClearEngineCaches` for the variant after a GPU or power-mode change). An unknown family or variant: DepzException(NotFound). Python: engine_cache_status.
+
+#### DepzInference.ClearEngineCaches
+
+```csharp
+public static unsafe IReadOnlyList<string> ClearEngineCaches(IReadOnlyList<string>? kinds = null, string? family = null, string? variant = null)
+```
+
+Deletes engine caches under the cache root (`DepzSdk.GetCacheDir`); downloaded models are kept. kinds: "openvino", "onnx", "tensorrt", "mnn" (a program's own ONNX files converted on the device), "coreml", "migraphx"; null: all. With family and variant (both or neither): only that variant's TensorRT plans (kinds null or "tensorrt"). Returns what was deleted (the folders, or the variant's files); a file that cannot be deleted does not stop the rest. Call it with no engine running. Errors: an unknown kind, one of family / variant, another kind with a family: InvalidArgument; an unknown family or variant: NotFound - nothing deleted. A list of more than 1 MiB of paths: InvalidArgument with details "cleared" true (the caches ARE cleared, the list is lost). Python: clear_engine_caches.
+
 #### DepzInference.AddEngineSearchPath
 
 ```csharp
@@ -1436,6 +2258,22 @@ public static unsafe void AddEngineSearchPath(string dir)
 ```
 
 Adds a directory the engines' runtimes are searched in (process-wide).
+
+#### DepzInference.PlanRegion
+
+```csharp
+public static unsafe RegionPlan PlanRegion((double X, double Y, double W, double H)? roi, string inference, string variant, (int Width, int Height) eyeSize, string? engine = null, (int Height, int Width)? fullSize = null)
+```
+
+What a pipeline is built with to run a model on a region (Python: plan_region): the region, the model input that holds it, and what the plan made of the rectangle. roi: x, y, w, h, fractions of the rectified frame; null: the whole frame (Region null, ModelInput the variant's own size, or the portrait one for a portrait eye). inference / variant: the model (models.json slug and variant); eyeSize: one camera eye (Width, Height), only its aspect ratio matters; engine: null, the engine `BuildInference` would take; fullSize: the model input (Height, Width) the whole frame runs at (the region's density), null its own. Pure: no download, no pipeline. An unknown model or variant: DepzException(NotFound); a bad eye size, rectangle or full size: DepzException(InvalidArgument).
+
+#### DepzInference.InputSizeForEye
+
+```csharp
+public static (int Height, int Width)? InputSizeForEye(string model, string variant, (int Width, int Height) eyeSize, string? engine = null)
+```
+
+The model input (Height, Width) to build variant with for the whole frame of a camera whose eye is eyeSize (Width, Height); null: the variant's own size (a landscape or square eye). A portrait eye (a Varius V) gets a portrait input. Python: input_size_for_eye (the whole-frame plan's model input).
 
 ### Inference
 
@@ -1460,6 +2298,46 @@ public unsafe void Infer(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right, int 
 ```
 
 Runs the model once on a canvas pair (BGR8, the model's input size; right null for a mono model) into output (F32, left's size, packed rows): disparity in canvas pixels, or depth in metres for a model that outputs depth.
+
+#### Inference.EngineInfo
+
+```csharp
+public unsafe RunningEngineInfo? EngineInfo()
+```
+
+What its engine runs as (a TensorRT plan's precision and layers); null for a model without an engine (a classical matcher, an own model that reports none). Python: engine_info().
+
+#### Inference.Warmup
+
+```csharp
+public void Warmup()
+```
+
+The engine's first run (one run with every input zero; a GPU's or NPU's first compile happens here), what a depth stage does before its first frame. Blocks. Python: warmup().
+
+#### Inference.SetIntrinsics
+
+```csharp
+public void SetIntrinsics(double fx, double fy, double cx, double cy)
+```
+
+The canvas intrinsics in pixels: the models that use them (Metric3D: its metric depth) keep them, the others ignore them; what a depth stage does when the canvas changes. Python: set_intrinsics().
+
+#### Inference.ControlSet
+
+```csharp
+public unsafe void ControlSet(string name, double value)
+```
+
+Sets one of the model's controls (SGBM's block_size): the same values, coercion and errors as the pipeline's inference controls (an unknown name: NotFound; a value it does not take, a read-only control: InvalidArgument). Waits for a running infer; the next one runs with the value. Python: control_set().
+
+#### Inference.ControlSet
+
+```csharp
+public unsafe void ControlSet(string name, string value)
+```
+
+Sets a control that takes one word of a list (as `ControlSet(string, double)`).
 
 #### Inference.Dispose
 
@@ -1708,6 +2586,30 @@ public int ParallelRuns { get; }
 
 The runs worth making at once.
 
+#### ModelSession.EngineInfo
+
+```csharp
+public RunningEngineInfo EngineInfo()
+```
+
+What the session runs as (the engine's precision, TensorRT's layers and level). Python: InferenceEngine.engine_info().
+
+#### ModelSession.Bind
+
+```csharp
+public void Bind(int slot, IReadOnlyList<Tensor> inputs, IReadOnlyList<Tensor> outputs)
+```
+
+Binds tensors to a slot (0 .. `ParallelRuns` - 1) once, for `RunBound`: their memory stays the caller's and must stay valid (a `Tensor.FromArray` not disposed) while bound; a later bind of the slot replaces it. No such slot: DepzException(InvalidArgument, details "slots").
+
+#### ModelSession.RunBound
+
+```csharp
+public void RunBound(int slot)
+```
+
+Runs a bound slot: no allocation. Slots run concurrently, one run per slot at a time. A slot never bound: DepzException(InvalidState). Blocks.
+
 #### ModelSession.Run
 
 ```csharp
@@ -1892,6 +2794,8 @@ public enum ImageKind
     Disparity = 6,
     Depth = 7,
     PointCloud = 8,
+    CanvasLeft = 9,
+    CanvasRight = 10,
 }
 ```
 
@@ -1905,6 +2809,8 @@ The images a frame can carry.
 - `Disparity`: Canvas pixels, F32; valid above 0.1 px.
 - `Depth`: Metres, F32; 0 = no depth.
 - `PointCloud`: Metres, XYZ_F32.
+- `CanvasLeft`: Inside a stage's Process only (Python: StageFrame.left): the whole canvas the stage reads, BGR8 (the size its `StageGeometry` and `Stage.RequestedCanvas` say); null elsewhere. Read only: `StageFrame.PutImage(ImageKind, ReadOnlySpan, int, int, PixelFormat, int)` of this kind is refused.
+- `CanvasRight`: As `CanvasLeft`, the right eye's canvas (Python: StageFrame.right).
 
 ### ImageView
 
@@ -2026,6 +2932,41 @@ public (long Start, long End) RowExposureNs(int y)
 
 Row y's exposure: from ExposureStartNs + y * RowTimeNs for ExposureNs.
 
+### UvcFrameTime
+
+```csharp
+public sealed record UvcFrameTime(long Sequence, long BufferNs, long Headers, bool Complete, long? Pts, long? FirstDataStc, long? EofStc, long? SyncStc, long? SyncHostNs)
+```
+
+What the UVC payload headers of one frame say about its time (Python: timing.uvc_meta.UvcFrameTime): raw camera clock values (ticks, u32) and host times (ns). The exposure model turns it into a `FrameTiming`.
+
+Parameters:
+
+- `Sequence`: The driver's buffer sequence number (counts frames, gaps = lost).
+- `BufferNs`: The driver's buffer timestamp (host clock, ns).
+- `Headers`: Payload headers recorded for the frame.
+- `Complete`: False when the metadata buffer overflowed (the frame's last headers, with its EOF, are missing).
+- `Pts`: The PTS the frame's data carries; null when absent.
+- `FirstDataStc`: STC of the first header carrying `Pts` after headers that carried another PTS; null when the buffer carries one PTS only.
+- `EofStc`: STC of the header with the EOF flag (the frame's last data); null when absent.
+- `SyncStc`: The STC of the frame's least late header (the sample the clock sync takes).
+- `SyncHostNs`: Host time of that header, ns.
+
+### CameraFrameRecord
+
+```csharp
+public sealed record CameraFrameRecord(long Frame, long Counter, long ExposureLines, long FrameLengthLines)
+```
+
+What a camera recorded itself about one frame of its sensor (Python: CameraFrameRecord; contracts/frame-info: a DEPZ Odin with the firmware feature frame-info): the exposure and the frame length in sensor lines.
+
+Parameters:
+
+- `Frame`: The number of the stream's frame this record belongs to (the driver's sequence, from 0 at the stream's start).
+- `Counter`: The camera's frame counter of the record (unwrapped).
+- `ExposureLines`: The exposure of that frame, sensor lines.
+- `FrameLengthLines`: The frame length (VTS) of that frame, sensor lines.
+
 ### RawFrame
 
 ```csharp
@@ -2033,6 +2974,22 @@ public sealed unsafe class RawFrame : IDisposable
 ```
 
 A raw frame from a source: the camera's bytes and when it was taken (Python: RawFrame). Dispose it when done (its bytes are the native frame's).
+
+#### RawFrame.DeviceTime *(property)*
+
+```csharp
+public UvcFrameTime? DeviceTime { get; }
+```
+
+The raw camera-clock record the frame's timing was made from (the frame's UVC payload headers summed up: Linux, a live camera with its metadata node, or a recording of one); null when the system gave none (Python: RawFrame.device_time).
+
+#### RawFrame.FrameRecord *(property)*
+
+```csharp
+public CameraFrameRecord? FrameRecord { get; }
+```
+
+The camera's own record this frame's exposure was taken from (a live DEPZ Odin with frame records, or its recording); null when the exposure came from the controls (Python: RawFrame.frame_record).
 
 #### RawFrame.PtsUs *(property)*
 
@@ -2105,6 +3062,14 @@ Which eye a frame's depth is in.
 - `Left`: The left eye.
 - `Right`: The right eye.
 
+### Intrinsics
+
+```csharp
+public sealed record Intrinsics(double Fx, double Fy, double Cx, double Cy)
+```
+
+Pinhole intrinsics, pixels (Python: Intrinsics).
+
 ### FramePacket
 
 ```csharp
@@ -2144,6 +3109,14 @@ public FrameTiming? Timing { get; }
 ```
 
 When its rows were exposed.
+
+#### FramePacket.Intrinsics *(property)*
+
+```csharp
+public Intrinsics? Intrinsics { get; }
+```
+
+The pinhole intrinsics of this frame's images (the rectified eyes, disparity, depth: the canvas they were rectified onto), pixels (Python: FramePacket.intrinsics); null for a source without a calibration.
 
 #### FramePacket.Image
 
@@ -2241,6 +3214,14 @@ public Eye Eye { get; }
 
 The eye depth and the point cloud are in.
 
+#### FramePacket.RectifiedEye *(property)*
+
+```csharp
+public ImageView? RectifiedEye { get; }
+```
+
+The rectified picture Depth and the point cloud line up with, the one to show next to them: RectifiedRight when Eye is Right, else RectifiedLeft (Python: rectified_eye).
+
 #### FramePacket.Dispose
 
 ```csharp
@@ -2293,6 +3274,22 @@ What an attached camera can be used for.
 - `NeedsUpdate`: Old firmware: usable after an update.
 - `Unusable`: No update helps; the code says why.
 - `Busy`: Another program writes it now (its write lock is held): nothing of it was read; look again later.
+
+### AttachedCamera
+
+```csharp
+public sealed record AttachedCamera(string Name, string Serial, string Device, bool? Accessible)
+```
+
+A DEPZ camera the system lists (`DepzSdk.ListCameras`), found without opening it. Name and Serial as its USB descriptor gives them ("" none); Device: the system's name of its capture device, for people; Accessible: Linux: this user may open it, null where the system does not tell without opening (Python: AttachedCamera).
+
+### SystemInfo
+
+```csharp
+public sealed record SystemInfo(string Os, string OsRelease, string Machine, string? Board, RecalibrationProfile RecalibrationProfile, IReadOnlyList<AttachedCamera>? Cameras = null)
+```
+
+Facts about this computer (`DepzSdk.GetSystemInfo`), read at the time of the call (Python: SystemInfo). Os: "linux", "windows", "macos". OsRelease: the system's release as it reports it (Environment.OSVersion). Machine: the processor architecture in the system's own word ("x86_64", "aarch64", "AMD64", "arm64"). Board: the single-board computer of contracts/boards.json this is ("rpi4", "rk3588", "jetson"), null on any other. RecalibrationProfile: the profile this computer runs by default (light on a Raspberry Pi 4). Cameras: the DEPZ cameras the system lists (nothing opened); null when not asked or when the list cannot be read.
 
 ### CameraStatus
 
@@ -2350,6 +3347,14 @@ public CameraInfo? Camera { get; }
 
 The resolved camera of a usable entry; null otherwise.
 
+### ModeGeometry
+
+```csharp
+public sealed record ModeGeometry(double ScaleX, double ScaleY, double CropX = 0, double CropY = 0, string Eye = "", string Kind = "native")
+```
+
+Which part of the sensor's picture one eye of a capture mode shows, and at what scale (Python: ModeGeometry). The sensor's picture is the eye image the camera's calibration is for; the eye's pixel (x, y) shows the sensor's point (CropX + (x + 0.5) * ScaleX - 0.5, CropY + (y + 0.5) * ScaleY - 0.5). A mode the SDK offers has ScaleX == ScaleY and no crop.
+
 ### CaptureMode
 
 ```csharp
@@ -2365,6 +3370,68 @@ public bool Mono { get; }
 ```
 
 A mode of one eye.
+
+#### CaptureMode.Geometry *(property)*
+
+```csharp
+public ModeGeometry Geometry { get; init; } = new ModeGeometry(1, 1)
+```
+
+The mode's geometry on the sensor's picture (Python: geometry).
+
+### LensModel
+
+```csharp
+public enum LensModel
+{
+    Opencv5,
+    Opencv8,
+    Kb4,
+    Eucm,
+    Splined,
+}
+```
+
+The lens model of a calibration (contracts/calibration/lens_models.json; Python: LensModel). Its word: `LensModelExtensions.Value`.
+
+- `Opencv5`: "opencv5": OpenCV's pinhole model, 5 distortion terms.
+- `Opencv8`: "opencv8": OpenCV's rational model, 8 distortion terms.
+- `Kb4`: "kb4": Kannala-Brandt, a fisheye (wide-angle).
+- `Eucm`: "eucm": the enhanced unified camera model (wide-angle).
+- `Splined`: "splined": a splined model (wide-angle).
+
+### LensModelExtensions
+
+```csharp
+public static class LensModelExtensions
+```
+
+The words of `LensModel`.
+
+#### LensModelExtensions.Value
+
+```csharp
+public static string Value(this LensModel m)
+```
+
+The contract's word: "opencv5", "opencv8", "kb4", "eucm", "splined" (Python: value).
+
+### CalibrationSource
+
+```csharp
+public enum CalibrationSource
+{
+    Name = 1,
+    Flash = 2,
+    Web = 3,
+}
+```
+
+Where a camera's calibration was read from (Python: CalibrationSource).
+
+- `Name`: The word in the camera's USB name (schemes 5 and 8).
+- `Flash`: The camera's flash record (schemes 51, 81, 30, ...).
+- `Web`: The web copy, by serial and calibration number.
 
 ### CameraInfo
 
@@ -2413,6 +3480,46 @@ public bool IsStereo { get; }
 ```
 
 Two eyes.
+
+#### CameraInfo.Firmware *(property)*
+
+```csharp
+public int? Firmware { get; }
+```
+
+F of the camera's name "<serial>-<F>-<N>-<V>" (Python: firmware); null: not known (a build without the calibration part).
+
+#### CameraInfo.CalibrationNumber *(property)*
+
+```csharp
+public int? CalibrationNumber { get; }
+```
+
+N, the number of the calibration the camera carries: 1 the factory's, then counting up (Python: calibration_number); null: not known.
+
+#### CameraInfo.CalibrationScheme *(property)*
+
+```csharp
+public int? CalibrationScheme { get; }
+```
+
+V, the scheme of the stored calibration: 5, 8, 51, 81, ... (Python: calibration_scheme); null: not known.
+
+#### CameraInfo.CalibrationCrc *(property)*
+
+```csharp
+public unsafe string? CalibrationCrc { get; }
+```
+
+The stored calibration's CRC, 4 hexadecimal digits in lower case (Python: calibration_crc); null: none.
+
+#### CameraInfo.CalibrationSource *(property)*
+
+```csharp
+public CalibrationSource? CalibrationSource { get; }
+```
+
+Where the calibration was read from (Python: calibration_source); null: not known.
 
 #### CameraInfo.Modes *(property)*
 
@@ -2473,10 +3580,10 @@ The baseline, metres; 0 for a mono calibration.
 #### Calibration.LensModel *(property)*
 
 ```csharp
-public unsafe string LensModel { get; }
+public unsafe LensModel LensModel { get; }
 ```
 
-"opencv5", "opencv8", "kb4", "eucm", "splined".
+The calibration's lens model (Python: lens_model).
 
 #### Calibration.ImageWidth *(property)*
 
@@ -2500,7 +3607,7 @@ The eye height the calibration is for.
 public double FocalNativePx { get; }
 ```
 
-The rectified focal length at the image size, px (a latitude-longitude model: pixels per radian). Python: focal_native_px.
+The rectified focal length at the image size, px (a wide-angle model: the lens's pixels per radian on its axis). Python: focal_native_px.
 
 #### Calibration.FromJson
 
@@ -2518,6 +3625,38 @@ public Calibration Rescaled(int width, int height)
 
 A new calibration for eyes of width x height, the same aspect ratio as the image size (another size or ratio: DepzException(invalid_argument)). Python: Calibration.rescaled.
 
+#### Calibration.Controls
+
+```csharp
+public unsafe IReadOnlyList<Control> Controls()
+```
+
+The calibration's controls with their values in it: canvas_fit_mode, and rectify_alpha (OpenCV); a wide-angle model's view window is the pipeline's (ControlScope.View). Python: Calibration.controls().
+
+#### Calibration.WithControl
+
+```csharp
+public unsafe Calibration WithControl(string name, double value)
+```
+
+A new calibration with one control set (a number; a bool is 0 / 1), coerced as the reference's control_set (clamped to [min, max], snapped to the step; rectify_alpha -1: OpenCV's automatic alpha) and the rectification made again. A name it has not: DepzException(NotFound); a value it does not take: DepzException(InvalidArgument). This calibration is not changed (a value). Python: Calibration.control_set.
+
+#### Calibration.WithControl
+
+```csharp
+public Calibration WithControl(string name, bool value)
+```
+
+A new calibration with a bool control set (as `WithControl(string, double)` with 1 / 0).
+
+#### Calibration.WithControl
+
+```csharp
+public unsafe Calibration WithControl(string name, string value)
+```
+
+A new calibration with an enum control of words set (canvas_fit_mode "fit", "fill", ...; a number given as text is read as a number). As `WithControl(string, double)`; a word the enum has not: DepzException(InvalidArgument).
+
 #### Calibration.ToJson
 
 ```csharp
@@ -2534,6 +3673,46 @@ public void Dispose()
 
 Releases the native handle.
 
+### CameraModel
+
+```csharp
+public sealed record CameraModel(string Id, string Sku, IReadOnlyList<string> FormerSkus, string SerialPrefix, string CameraFamily, string FirmwareImage, string UsbPid, int EyeRotationDeg, bool Mono, string LensClass, double? BaselineM, string Name, string ShortName)
+```
+
+One camera model of the DEPZ product catalog (contracts/camera_models.json): what a valid serial names. Data compiled into the library: no I/O (Python: CameraModel).
+
+#### CameraModel.OfSerial
+
+```csharp
+public static unsafe CameraModel? OfSerial(string serial)
+```
+
+The model a valid camera serial names (the bare serial "VRX6L1PSJ4": a catalog prefix + exactly 8 of A-Z 0-9); null for a serial that is not valid. Python: camera_model_of_serial.
+
+#### CameraModel.OfPid
+
+```csharp
+public static unsafe CameraModel? OfPid(string pid)
+```
+
+The model of a USB product id: 4 hexadecimal digits, any case ("E004"); null: none. Python: depz_camera_metadata_codec.codec.camera_model_of_pid.
+
+#### CameraModel.OfSku
+
+```csharp
+public static unsafe CameraModel? OfSku(string sku)
+```
+
+The model of a catalog sku, of today or a former one; null: none. Python: depz_camera_metadata_codec.codec.camera_model_of_sku.
+
+#### CameraModel.ToDict
+
+```csharp
+public IReadOnlyDictionary<string, object?> ToDict()
+```
+
+Its fields by their snake_case names, in the reference's order (baseline_m null for a mono model). Python: to_dict().
+
 ## Controls
 
 ### ControlScope
@@ -2544,6 +3723,7 @@ public enum ControlScope
     Pipeline = 1,
     Inference = 2,
     Calibration = 3,
+    View = 8,
     Camera = 4,
     Filter = 5,
     Recalibration = 6,
@@ -2556,6 +3736,7 @@ Who a control belongs to.
 - `Pipeline`: The pipeline.
 - `Inference`: The model.
 - `Calibration`: The calibration.
+- `View`: A wide-angle calibration's view window (coverage, azimuth_deg, elevation_deg, projection).
 - `Camera`: The camera.
 - `Filter`: A filter, by its slug.
 - `Recalibration`: Recalibration.
@@ -2708,6 +3889,38 @@ public bool Writable { get; init; } = true
 
 It can be set.
 
+#### Control.HasValue *(property)*
+
+```csharp
+public bool HasValue { get; init; } = true
+```
+
+False: the value is not known (Python: value None), a camera control the camera could not read back; Value and ValueText then mean nothing.
+
+#### Control.HasDefault *(property)*
+
+```csharp
+public bool HasDefault { get; init; } = true
+```
+
+False: the control has no default (Python: default None); Default and DefaultText then mean nothing.
+
+#### Control.AutoCompanion *(property)*
+
+```csharp
+public string? AutoCompanion { get; init; }
+```
+
+The automatic switch that makes it read only while on ("auto_exposure" for "exposure"); null: none.
+
+#### Control.UpdatableByAuto *(property)*
+
+```csharp
+public bool UpdatableByAuto { get; init; } = true
+```
+
+With AutoCompanion: its value reads back what the automatic sets while that switch is on.
+
 ### ControlSet
 
 ```csharp
@@ -2767,10 +3980,10 @@ Sets an enum of words.
 #### ControlSet.SetMany
 
 ```csharp
-public void SetMany(IReadOnlyDictionary<string, object> values)
+public unsafe IReadOnlyList<string> SetMany(IReadOnlyDictionary<string, object> values)
 ```
 
-Sets several controls.
+Sets several controls (a number, a bool or an enum's word each); the names not applied (unknown, refused, a bad value), empty when all were (Python: set_many). The model's, the rectification's (view) and a filter's are applied in one step of a running pipeline, in the order given: no frame shows some of them only. The camera's: the automatic switches first, then the rest in the camera's own order, unknown names last; a control that already reads the value asked for is not written again (depz_controls_set_many_json).
 
 #### ControlSet.Reset
 
@@ -2795,7 +4008,7 @@ public enum RecalibrationMode
 
 What recalibration does while the pipeline runs.
 
-- `Off`: Does not measure or correct.
+- `Off`: Keeps the stored correction in force but does not change or store it; only watches (status misalignment, every few seconds).
 - `Manual`: Measures; corrects only on Recalibration.Trigger().
 - `Continuous`: Measures and corrects by itself.
 
@@ -2859,6 +4072,106 @@ The alignment's grade.
 - `Good`: Good.
 - `Fair`: Fair.
 - `Poor`: Poor.
+
+### RecalibrationReason
+
+```csharp
+public enum RecalibrationReason
+{
+    FirstFrame,
+    FewPoints,
+    Undetermined,
+    MatchesDisagree,
+    RolledBack,
+    TooFarOff,
+    NothingSignificant,
+    Applied,
+    WithinTolerance,
+    NotSignificant,
+    WaitingPersist,
+    WaitingInterval,
+    WaitingFiner,
+    HeldTerm,
+    CorrectionDue,
+    ApplyDeferred,
+    FrameSize,
+}
+```
+
+What the tracker decided at the last measurement (Python: RecalibrationReason; contracts/recalibration/status.json "reason"). Its word and meaning: `RecalibrationCodeExtensions`.
+
+- `FirstFrame`: "first_frame": waiting for the first frame.
+- `FewPoints`: "few_points": not enough matched points.
+- `Undetermined`: "undetermined": the matches do not determine a correction.
+- `MatchesDisagree`: "matches_disagree": the matched points do not agree with one another.
+- `RolledBack`: "rolled_back": the last correction did not hold up on new frames: taken back.
+- `TooFarOff`: "too_far_off": the calibration is too far off to correct.
+- `NothingSignificant`: "nothing_significant": no significant correction to apply.
+- `Applied`: "applied": a correction is applied (in continuous mode, or on a trigger).
+- `WithinTolerance`: "within_tolerance": within tolerance.
+- `NotSignificant`: "not_significant": not significant yet.
+- `WaitingPersist`: "waiting_persist": waiting for the change to persist.
+- `WaitingInterval`: "waiting_interval": waiting between patches.
+- `WaitingFiner`: "waiting_finer": waiting for more frames to confirm a finer correction.
+- `HeldTerm`: "held_term": misaligned in a term whose auto-correction is off.
+- `CorrectionDue`: "correction_due": a correction is due: recalibrate to apply it.
+- `ApplyDeferred`: "apply_deferred": the correction could not be applied yet.
+- `FrameSize`: "frame_size": the frame's aspect ratio differs from the calibration's.
+
+### RecalibrationUnavailable
+
+```csharp
+public enum RecalibrationUnavailable
+{
+    Mono,
+    LensModel,
+}
+```
+
+Why recalibration is unavailable (Python: RecalibrationUnavailable; contracts/recalibration/status.json "unavailable").
+
+- `Mono`: "mono": the camera has one eye: there is nothing to align.
+- `LensModel`: "lens_model": recalibration has no geometry for the calibration's lens model.
+
+### RecalibrationCodeExtensions
+
+```csharp
+public static class RecalibrationCodeExtensions
+```
+
+The words of `RecalibrationReason` and `RecalibrationUnavailable` (status.json's codes) and their English meanings, for logs.
+
+#### RecalibrationCodeExtensions.Value
+
+```csharp
+public static string Value(this RecalibrationReason r)
+```
+
+The code ("first_frame", ...). Python: value.
+
+#### RecalibrationCodeExtensions.Meaning
+
+```csharp
+public static string Meaning(this RecalibrationReason r)
+```
+
+An English phrase for logs. Python: meaning.
+
+#### RecalibrationCodeExtensions.Value
+
+```csharp
+public static string Value(this RecalibrationUnavailable u)
+```
+
+The code ("mono", "lens_model"). Python: value.
+
+#### RecalibrationCodeExtensions.Meaning
+
+```csharp
+public static string Meaning(this RecalibrationUnavailable u)
+```
+
+An English phrase for logs. Python: meaning.
 
 ### RecalibrationConfig
 
@@ -2932,6 +4245,22 @@ public double[] AsArray()
 
 [pitch, roll, yaw, ty].
 
+#### Correction.Vertical *(property)*
+
+```csharp
+public double Vertical { get; }
+```
+
+The row offset at the image centre, / focal length (Python: vertical): -Pitch.
+
+#### Correction.Offset *(property)*
+
+```csharp
+public double Offset { get; }
+```
+
+The disparity offset at the image centre, / focal length: what moves the depth scale (Python: offset): Yaw.
+
 ### RecalibrationStatus
 
 ```csharp
@@ -2951,10 +4280,10 @@ false for a mono camera or a lens model without support.
 #### RecalibrationStatus.Code *(property)*
 
 ```csharp
-public string Code { get; init; } = ""
+public RecalibrationUnavailable? Code { get; init; }
 ```
 
-status.json "unavailable" code; "" when available.
+Why recalibration is unavailable (status.json "unavailable"); null when available.
 
 #### RecalibrationStatus.Mode *(property)*
 
@@ -3063,10 +4392,10 @@ The depth scale was checked.
 #### RecalibrationStatus.Reason *(property)*
 
 ```csharp
-public string Reason { get; init; } = ""
+public RecalibrationReason? Reason { get; init; }
 ```
 
-status.json "reason" code.
+What the tracker decided at the last measurement (status.json "reason"); null when unavailable.
 
 #### RecalibrationStatus.UnverifiedTerms *(property)*
 
@@ -3075,6 +4404,14 @@ public CorrectionTerms UnverifiedTerms { get; init; }
 ```
 
 Terms the matches could not vouch for.
+
+#### RecalibrationStatus.UnverifiedReasons *(property)*
+
+```csharp
+public IReadOnlyDictionary<CorrectionTerms, string> UnverifiedReasons { get; init; } = new Dictionary<CorrectionTerms, string>()
+```
+
+Why each term of `UnverifiedTerms` could not be vouched for: a status.json "unverified_terms" code ("camera_still", "too_early", "not_covered", "uncertain", "implausible"). Python: unverified_terms, {term: code}.
 
 #### RecalibrationStatus.Storage *(property)*
 
@@ -3155,6 +4492,14 @@ public sealed record RecalibrationEvent(double Time, RecalibrationEventKind Kind
 
 One change recalibration made (Python: RecalibrationEvent).
 
+### RecalibrationSample
+
+```csharp
+public sealed record RecalibrationSample(double Time, double MisalignmentPx, double UncertaintyPx, RecalibrationGrade Grade, int Points, double Coverage)
+```
+
+One measurement of recalibration (Python: RecalibrationSample): Time, wall clock, seconds since the epoch; MisalignmentPx and UncertaintyPx as `RecalibrationStatus`'s at that time (its one-sigma uncertainty); Grade; Points, the matched points the estimate rested on; Coverage, the share of the image (0..1) that held them.
+
 ### Recalibration
 
 ```csharp
@@ -3193,7 +4538,7 @@ Recalibrates now; waits up to wait (null or zero: returns at once). True when a 
 public void ResetCorrection(TimeSpan? wait = null)
 ```
 
-Back to the camera's base calibration; forgets the stored correction.
+Reset correction: back to the camera's base calibration, in force at once, and "no correction" stored in the camera (and its web copy when that is on) in every mode, whatever persist says; the mode stays (continuous starts over from the base calibration). A recording: DepzException Unavailable, details {"source": "recording"}. Python: reset_correction.
 
 #### Recalibration.SetReferenceDistance
 
@@ -3210,6 +4555,14 @@ public unsafe IReadOnlyList<RecalibrationEvent> History(double sinceS = 0)
 ```
 
 This run's changes at or after sinceS (wall clock, seconds since the epoch).
+
+#### Recalibration.Samples
+
+```csharp
+public unsafe IReadOnlyList<RecalibrationSample> Samples(double sinceS = 0)
+```
+
+This run's measurements at or after sinceS (wall clock, seconds since the epoch), oldest first (the last 1200): a snapshot. Python: samples(since).
 
 ## Settings and entry points (DepzSdk)
 
@@ -3233,6 +4586,21 @@ A term of a calibration correction (DEPZ_TERM_* bits).
 - `Roll`: The right eye's roll.
 - `Yaw`: The right eye's yaw.
 - `Ty`: The right eye's move up or down.
+
+### LinuxBackend
+
+```csharp
+public enum LinuxBackend
+{
+    V4l2 = 0,
+    Usbfs = 1,
+}
+```
+
+How the SDK reaches cameras on Linux (Python: Settings.linux_backend, a string of LINUX_BACKENDS; DEPZ_LINUX_BACKEND); other systems ignore it.
+
+- `V4l2`: "v4l2": the uvcvideo driver's video nodes.
+- `Usbfs`: "usbfs": the USB device itself (/dev/bus/usb) with the SDK's own UVC code; read only: nothing is written into a camera, no stored correction.
 
 ### Settings
 
@@ -3289,6 +4657,14 @@ public CorrectionTerms RecalibrationHeldTerms { get; init; } = CorrectionTerms.N
 ```
 
 The terms auto-recalibration of such a pipeline may not change.
+
+#### Settings.LinuxBackend *(property)*
+
+```csharp
+public LinuxBackend LinuxBackend { get; init; } = LinuxBackend.V4l2
+```
+
+How cameras are reached on Linux (DEPZ_LINUX_BACKEND); other systems ignore it.
 
 #### Settings.Log *(property)*
 
@@ -3354,13 +4730,21 @@ public static long HostClockNs()
 
 The host clock frame times are on, ns.
 
-#### DepzSdk.Board *(property)*
+#### DepzSdk.HostClockDomain *(property)*
 
 ```csharp
-public static unsafe string Board { get; }
+public static string HostClockDomain { get; }
 ```
 
-The single-board computer this is ("rpi4", "rk3588", "jetson", ... as contracts/boards.json names it); "" on any other computer. Python: system_info().board.
+The name of the host clock frame times are on (Python: timing.HOST_CLOCK_DOMAIN; FrameTiming.ClockDomain): contracts/camera-timing/timing.json host_clock for this platform, "linux_monotonic", "windows_qpc" or "macos_mach".
+
+#### DepzSdk.GetSystemInfo
+
+```csharp
+public static unsafe SystemInfo GetSystemInfo(bool listCameras = false)
+```
+
+Facts about this computer, read at the time of the call (Python: system_info). listCameras: also the DEPZ cameras the system lists (`ListCameras`; nothing is opened); false (the default): `SystemInfo.Cameras` null.
 
 #### DepzSdk.Configure
 
@@ -3378,21 +4762,61 @@ public static Settings CurrentSettings { get; }
 
 The settings in force.
 
+#### DepzSdk.GetCacheDir
+
+```csharp
+public static unsafe string GetCacheDir()
+```
+
+The SDK's cache root in force, an absolute path (models under models/, the engines' caches): the settings' cache folder, else the platform's per-user cache. Not created here: whoever writes into it creates it. Python: get_cache_dir().
+
 #### DepzSdk.ScanCameras
 
 ```csharp
-public static IReadOnlyList<CameraStatus> ScanCameras()
+public static unsafe IReadOnlyList<CameraStatus> ScanCameras(bool web = true)
 ```
 
-Every attached DEPZ camera, usable or not, with why not.
+Every attached DEPZ camera, usable or not, with why not. web: true (the default): each calibration also from the web when the settings allow it (`Settings.CalibrationWeb`); false: no network at all for this call, the calibration from the camera alone. Python: scan_cameras(web=...).
+
+#### DepzSdk.ListCameras
+
+```csharp
+public static unsafe IReadOnlyList<AttachedCamera> ListCameras()
+```
+
+The attached DEPZ cameras as the system lists them, found WITHOUT opening or reading any (no flash, no web): enumeration and USB descriptors alone; whether the SDK can use one is `ScanCameras`'s answer. A system the library cannot list yet gives an empty list. Python: system_info(list_cameras=True).cameras.
 
 #### DepzSdk.FindCamera
 
 ```csharp
-public static unsafe CameraInfo FindCamera(string? serial = null)
+public static unsafe CameraInfo FindCamera(string? serial = null, bool web = true)
 ```
 
-The attached camera with this serial (letter case ignored); null: the first usable one. None: DepzException(camera_not_found).
+The attached camera with this serial (letter case ignored); null: the first usable one. None: DepzException(camera_not_found). web: as `ScanCameras`. Python: find_camera(serial, web=...).
+
+#### DepzSdk.CameraFamilyModes
+
+```csharp
+public static unsafe IReadOnlyList<CaptureMode> CameraFamilyModes(string cameraFamily)
+```
+
+The capture modes a camera family offers, without a camera attached: what `CameraInfo.Modes` has for a camera of that family ("varius", "minima", "clarity", "odin", "odin_mini"); empty for an unknown family. Python: camera_family_modes.
+
+#### DepzSdk.CameraFamilyMode
+
+```csharp
+public static unsafe CaptureMode CameraFamilyMode(string cameraFamily, string slug)
+```
+
+A camera family's capture mode by its slug ("640x360@30/MJPG/stereo"). A mode the firmware advertises that the SDK does not offer (a crop, or squeezed unevenly): DepzException(ModeNotOffered); a slug the family has no mode of, or a family there is none of: DepzException(NotFound). Python: spec_by_camera_family(family).get_mode(slug).
+
+#### DepzSdk.CameraFamilyControls
+
+```csharp
+public static unsafe IReadOnlyList<Control> CameraFamilyControls(string cameraFamily)
+```
+
+The controls of a camera family on this host (names, ranges, defaults, automatic switches; `Control.HasValue` false): what a camera of that family has, without one attached; empty for an unknown family. Python: camera_family_controls.
 
 ## Logging
 
@@ -3510,6 +4934,7 @@ public enum ErrorCode
     CalibrationFailed = 40,
     EngineWrongDevice = 41,
     EngineDeviceLost = 42,
+    EngineStalled = 43,
 }
 ```
 
@@ -3527,7 +4952,7 @@ A stable error code (contracts/errors.json): its frozen value is the C status; `
 - `UnsupportedScheme`: the camera carries a calibration of a scheme this SDK cannot use
 - `UnknownCameraFamily`: the camera names a camera family this SDK does not know
 - `UsbBandwidth`: not enough USB bandwidth for this mode: too many cameras on this USB hub/controller, or the mode needs more than the port gives (not another program holding the camera)
-- `NoFrames`: a live source delivers no frames although its stream is open (reported while the pipeline runs; nothing is restarted)
+- `NoFrames`: a live source delivers no frames although its stream is open (reported while the pipeline runs; a camera is reopened once, then a blocking get raises it)
 - `CaptureStopped`: the camera's stream stopped while capturing (the device went away or failed)
 - `RecordingNeedsMigration`: the recording is of schema 3: it is opened once it is migrated to schema 6
 - `RecalibrationDeferred`: the pipeline cannot take a calibration correction now; retried later
@@ -3556,7 +4981,8 @@ A stable error code (contracts/errors.json): its frozen value is the C status; `
 - `InvalidData`: a file or record the call reads does not follow its format (a JSON file of the wrong shape, a lens-model file, settings read from a file); not an argument of the call and not a calibration string (calibration_malformed)
 - `CalibrationFailed`: a calibration or a correction could not be computed from what was given: too few usable board views, the cameras never see the board together, the solver found no start, a correction larger than a camera can drift; nothing was changed
 - `EngineWrongDevice`: an inference engine would run the model, or a part of it, on another device than its own: ONNX Runtime nodes assigned to the CPU under a GPU provider, a provider that did not take the model, OpenVINO compiled for another device, a DirectML software adapter, MNN another backend, an RKNN layer on the CPU (contracts/models/engines.json placement). Nothing runs. details: engine, device, actual (what the runtime reported), and for ONNX Runtime cpu_nodes and cpu_ops
-- `EngineDeviceLost`: the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the runtime's first line)
+- `EngineDeviceLost`: the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable, an Intel GPU reset under OpenVINO): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the line of the runtime's text that says so, else its first line)
+- `EngineStalled`: an inference engine has not finished a run for much longer than its runs take: no result for PipelineConfig.engine_stall_after_s (default 30 s) or 20 times the measured time of a run, whichever is longer (a GPU driver hang, a device that stopped answering). The pipeline cancels the run once without waiting for it and ends its worker with this error in last_error (is_running false); the stuck run is left behind and no other engine is chosen; a new pipeline builds a new engine. details: stage, engine, seconds (how long the run has waited), limit_s. An engine that waits for its runtime itself (OpenVINO: start_async + wait_for) fails the run with this error after the same limit (floor 30 s), cancels it once on a thread of its own and stays failed: every later run of it fails the same (details: engine, device, model, seconds, limit_s)
 
 ### ErrorCodeExtensions
 
@@ -3589,3 +5015,643 @@ public static bool TryParse(string value, out ErrorCode code)
 ```
 
 The code of a name ("camera_busy"); false for an unknown one.
+
+## Canvas
+
+### CanvasLayout
+
+```csharp
+public sealed record CanvasLayout(double Scale, int ValidW, int ValidH, int PadX, int PadY, int EyeW, int EyeH, int FrameX, int FrameY, int FrameW, int FrameH, int RightShiftPx, Eye Eye)
+```
+
+Where the rectified eye sits in a model's input (Python: CanvasLayout).
+
+Parameters:
+
+- `Scale`: Canvas pixels per rectified-frame pixel.
+- `ValidW`: Width of the valid region, px.
+- `ValidH`: Height of the valid region, px.
+- `PadX`: Left padding of the valid region, px.
+- `PadY`: Top padding of the valid region, px.
+- `EyeW`: Width of one eye at this scale, px.
+- `EyeH`: Height of one eye at this scale, px.
+- `FrameX`: Column of the valid region's left edge in the whole rectified frame at this scale; 0 when the canvas shows the whole frame.
+- `FrameY`: Row of the valid region's top edge in the whole rectified frame.
+- `FrameW`: Width of the whole rectified frame at this scale; 0 when the canvas shows the whole frame.
+- `FrameH`: Height of the whole rectified frame; 0 when the canvas shows the whole frame.
+- `RightShiftPx`: The right eye's window this far to the left, px.
+- `Eye`: The eye depth and points are in.
+
+#### CanvasLayout.CanvasWidth *(property)*
+
+```csharp
+public int CanvasWidth { get; init; }
+```
+
+The canvas's width, px (C: canvas_width).
+
+#### CanvasLayout.CanvasHeight *(property)*
+
+```csharp
+public int CanvasHeight { get; init; }
+```
+
+The canvas's height, px (C: canvas_height).
+
+#### CanvasLayout.IsView *(property)*
+
+```csharp
+public bool IsView { get; init; }
+```
+
+A wide-angle calibration's view window (no pinhole projection).
+
+#### CanvasLayout.IsBorderReplicate *(property)*
+
+```csharp
+public bool IsBorderReplicate { get; init; }
+```
+
+The canvas's border replicates the eye's edge (else black).
+
+#### CanvasLayout.Roi *(property)*
+
+```csharp
+public (double X, double Y, double W, double H)? Roi { get; }
+```
+
+The region of the rectified frame the valid area covers, (x, y, w, h) fractions of the frame; null when it is the whole frame (Python: CanvasLayout.roi).
+
+### CanvasMap
+
+```csharp
+public sealed record CanvasMap(short[] Xy, ushort[] Index)
+```
+
+The canvas's remap of an eye in OpenCV's fixed point (CV_16SC2 + CV_16UC1): canvas pixel k (row by row) reads the raw eye at (Xy[2k] + (Index[k] & 31) / 32, Xy[2k+1] + (Index[k] >> 5) / 32); (-1, -1, 0) where the lens model does not cover it.
+
+Parameters:
+
+- `Xy`: Two values per canvas pixel: the whole raw-eye column and row.
+- `Index`: One value per canvas pixel: the 1/32 fractions (x in bits 0-4, y in bits 5-9).
+
+### Calibration
+
+```csharp
+public sealed class Calibration
+```
+
+#### Calibration.RangeFactorM
+
+```csharp
+public double? RangeFactorM(double? rectifyAlpha = null)
+```
+
+`focal · baseline / frame width`, metres: the number that turns a stereo model's pixel limits into distances at any frame size (depth = RangeFactorM · frame width / disparity), with the rectified focal length of `rectifyAlpha` (null: the calibration's own). Null for a mono calibration or one without a usable geometry (Python: Calibration.range_factor_m).
+
+#### Calibration.WithCanvas
+
+```csharp
+public unsafe Calibration WithCanvas(int canvasWidth, int canvasHeight, (int Width, int Height)? eyeSize = null, InferenceRoi? roi = null, int rightShiftPx = 0, Eye? eye = null, ViewRequest? view = null)
+```
+
+A new calibration ready to rectify onto a canvas of `canvasWidth` x `canvasHeight` (Python: the canvas of a pipeline): `eyeSize` one eye as the camera delivers it (null: the calibration's image size), `roi` a region of the rectified frame (null: all of it; a pinhole canvas only), `rightShiftPx` the right eye's window this far to the left, `eye` the eye depth and points are in (null: left). A canvas not above 0, a region outside the frame or larger than the canvas, a region on a wide-angle calibration's view window, the right eye of a mono calibration, eye sizes of another aspect ratio: DepzException(InvalidArgument). `view` the view window of a wide-angle calibration (null: its default, the whole field straight ahead; ignored by a pinhole one; `View`). This calibration is not changed.
+
+#### Calibration.CanvasLayout
+
+```csharp
+public unsafe global::Depz.Camera.Sdk.CanvasLayout CanvasLayout()
+```
+
+Where the rectified eye sits in the canvas (Python: CanvasLayout); a calibration without a canvas: DepzException(InvalidState).
+
+#### Calibration.CanvasProjection
+
+```csharp
+public unsafe double[] CanvasProjection(Eye? eye = null)
+```
+
+The 3 x 4 projection (row major) of an eye on a pinhole canvas (null: the canvas's eye). A view window has none: DepzException(Unavailable); without a canvas: InvalidState.
+
+#### Calibration.CanvasMap
+
+```csharp
+public unsafe global::Depz.Camera.Sdk.CanvasMap CanvasMap(Eye? eye = null)
+```
+
+The canvas's remap of an eye (null: left); without a canvas: InvalidState.
+
+#### Calibration.Rectify
+
+```csharp
+public unsafe byte[] Rectify(ReadOnlySpan<byte> bgr, int width, int height, Eye? eye = null)
+```
+
+A raw eye (BGR8, rows packed, `width` x `height`) rectified onto the canvas (null eye: left): OpenCV's remap, bilinear, with the canvas's border; the canvas's BGR8 picture, rows packed. Bytes that are not such a picture: DepzException(InvalidArgument); without a canvas: InvalidState.
+
+#### Calibration.DisparityToDepth
+
+```csharp
+public unsafe float[] DisparityToDepth(ReadOnlySpan<float> disparity, int width, int height)
+```
+
+Disparity on the canvas (canvas px, `width` x `height`, row by row) to depth in metres: z = f · B / d on a pinhole canvas, on a view window its depth kind (z on a plane, else the range); 0 where there is none (Python: Calibration.disparity_to_depth). A mono calibration: DepzException(Unavailable).
+
+#### Calibration.DepthToPointCloud
+
+```csharp
+public unsafe float[] DepthToPointCloud(ReadOnlySpan<float> depth, int width, int height)
+```
+
+Depth (m, `width` x `height`) to points (x, y, z per pixel, row by row) in the rectified frame of the canvas eye (X right, Y down, Z forward); a map of the canvas's valid size is its valid region (Python: Calibration.depth_to_point_cloud). A pinhole canvas not made yet: DepzException(InvalidState).
+
+## Filters
+
+### FilterContext
+
+```csharp
+public sealed record FilterContext(int LeftRoomPx = 0, double DisparityFloorPx = 0, double? DisparityCeilingPx = null)
+```
+
+What the maps a filter is given are (Python: FilterContext): the columns of scene the model saw left of the map's first column (a pixel in column x whose disparity is larger than x + LeftRoomPx had its match outside the picture), and the range of disparities the model can give for them (the floor is the pipeline's disparity offset; the ceiling null when the model declares none).
+
+### Filter
+
+```csharp
+public sealed class Filter : IDisposable
+```
+
+One of the standard filters of a depth stage's chain, standalone (Python: depz_camera_sdk_depth.filters.Filter; C: depz_filter_*): it works in place on a map of its domain (`OperatesOn`); a dropped value becomes 0 (a point: 0, 0, 0). Made with its controls at their defaults (enabled false). The filters of a pipeline's depth stage are other objects: their controls are the pipeline's scope ControlScope.Filter with the filter's slug. Not for two threads at a time.
+
+#### Filter.Filter *(constructor)*
+
+```csharp
+public unsafe Filter(string slug)
+```
+
+The filter of this slug (`Slugs`: "reliability", "speckle", "zclip", "edge", "temporal_ema", "bbox", "stat_outlier"); another slug: DepzException(NotFound), details {"filter": slug}.
+
+#### Filter.Slugs
+
+```csharp
+public static unsafe IReadOnlyList<string> Slugs()
+```
+
+The slugs of the standard chain, in its order.
+
+#### Filter.Slug *(property)*
+
+```csharp
+public string Slug { get; }
+```
+
+Its slug (Python: SLUG).
+
+#### Filter.Label *(property)*
+
+```csharp
+public string Label { get; }
+```
+
+Its display name (Python: LABEL).
+
+#### Filter.OperatesOn *(property)*
+
+```csharp
+public string OperatesOn { get; }
+```
+
+What its map holds: "disparity" (h x w px, before depth), "depth" (h x w m) or "point_cloud" (h x w points of 3 floats, m; organized). Python: OPERATES_ON.
+
+#### Filter.Info
+
+```csharp
+public unsafe IReadOnlyDictionary<string, object?> Info()
+```
+
+{"slug", "label", "operates_on", "controls": [{"name", "type", "label", "unit", "min", "max", "step", "default", "value"}]}.
+
+#### Filter.SetContext
+
+```csharp
+public unsafe void SetContext(FilterContext context)
+```
+
+Says what the maps it gets are (`FilterContext`; new FilterContext(): no room, floor 0, no ceiling). Python: set_context.
+
+#### Filter.Apply
+
+```csharp
+public unsafe void Apply(Span<float> data, int width, int height, int strideFloats = 0)
+```
+
+Runs the filter on data in place: height rows of width values (a point cloud: width points of 3 floats), strideFloats floats apart (0: rows packed; the floats between two rows are left as they are). A disabled filter leaves the data as it is. A buffer too small for the rows, a stride shorter than a row: DepzException(InvalidArgument). Python: apply.
+
+#### Filter.Reset
+
+```csharp
+public void Reset()
+```
+
+Forgets what the filter keeps between frames (a new scene, a new size). Python: reset.
+
+#### Filter.Controls
+
+```csharp
+public unsafe IReadOnlyList<Control> Controls()
+```
+
+Its controls with the values in force: the rows of the depth stage's scope "filter:<slug>". Python: controls.
+
+#### Filter.ControlGet
+
+```csharp
+public unsafe double ControlGet(string name)
+```
+
+One control's value in force (a bool: 0 / 1); an unknown name: DepzException(NotFound). Python: control_get.
+
+#### Filter.ControlSet
+
+```csharp
+public unsafe double ControlSet(string name, double value)
+```
+
+Sets a control, coerced as the depth stage's (clamped to [min, max], snapped to the step, an int rounded, the filter's own rules such as zclip's max kept above min); returns the value stored (Python: control_set). A value the coercion refuses (NaN to an int): DepzException(InvalidArgument), the value in force kept; an unknown name: DepzException(NotFound).
+
+#### Filter.ControlSet
+
+```csharp
+public double ControlSet(string name, bool value)
+```
+
+A bool control set (as `ControlSet(string, double)` with 1 / 0).
+
+#### Filter.ControlsToDict
+
+```csharp
+public IReadOnlyDictionary<string, double> ControlsToDict()
+```
+
+Every control's value in force, by name (Python: controls_to_dict).
+
+#### Filter.Dispose
+
+```csharp
+public void Dispose()
+```
+
+Releases the native filter.
+
+## View
+
+### ViewRequest
+
+```csharp
+public sealed record ViewRequest
+```
+
+The view window asked of a wide-angle calibration (Python: ViewRequest; the pipeline's scope "view"): its size `Coverage` (0 the smallest window, a 40 degree diagonal; 1 the lens's whole common field; clamped to 0 ... 1), its centre's `AzimuthDeg` and `ElevationDeg`, and the `Projection` ("auto", "plane", "cylinder", "sphere" (stereo), "stereographic" (mono)). A number that is not finite or another projection: DepzException(InvalidArgument). `Calibration.WithCanvas` solves it.
+
+#### ViewRequest.Coverage *(property)*
+
+```csharp
+public double Coverage { get; }
+```
+
+The size asked for, clamped to 0 ... 1.
+
+#### ViewRequest.AzimuthDeg *(property)*
+
+```csharp
+public double AzimuthDeg { get; }
+```
+
+The window centre's azimuth, degrees (towards +X).
+
+#### ViewRequest.ElevationDeg *(property)*
+
+```csharp
+public double ElevationDeg { get; }
+```
+
+The window centre's elevation, degrees (up is +).
+
+#### ViewRequest.Projection *(property)*
+
+```csharp
+public string Projection { get; }
+```
+
+"auto" or one of `ViewGeometry.Projections`.
+
+#### ViewRequest.ViewRequest *(constructor)*
+
+```csharp
+public ViewRequest(double coverage = 1.0, double azimuthDeg = 0.0, double elevationDeg = 0.0, string projection = "auto")
+```
+
+A window request; the defaults are the whole field straight ahead, the projection the camera's.
+
+### ViewWindow
+
+```csharp
+public sealed record ViewWindow(string Projection, bool Stereo, int Width, int Height, double Theta0, double Phi0, double Pitch, double Coverage, double HRad, double VRad, int FrameWidth, int FrameHeight, int X0, int Y0)
+```
+
+A solved view window (Python: the view module's Window): what maps its pixels to rays.
+
+Parameters:
+
+- `Projection`: "plane", "cylinder", "sphere" or "stereographic".
+- `Stereo`: A stereo pair's window (rows are epipolar planes).
+- `Width`: Canvas width, pixels.
+- `Height`: Canvas height, pixels.
+- `Theta0`: The centre's azimuth, radians (stereo: clamped).
+- `Phi0`: The centre's elevation, radians, in (-pi, pi].
+- `Pitch`: Radians per pixel at the centre, both axes.
+- `Coverage`: The size asked for, 0 ... 1.
+- `HRad`: The window's angle across, through its centre, radians.
+- `VRad`: The window's angle up-down, through its centre, radians.
+- `FrameWidth`: The whole window's width, pixels (a region of the window: its whole frame; else the images').
+- `FrameHeight`: The whole window's height, pixels.
+- `X0`: The images' left column in the whole window (a region's; else 0).
+- `Y0`: The images' top row in the whole window.
+
+#### ViewWindow.Cx *(property)*
+
+```csharp
+public double Cx { get; }
+```
+
+The centre column on the images (pixel centres at whole numbers).
+
+#### ViewWindow.Cy *(property)*
+
+```csharp
+public double Cy { get; }
+```
+
+The centre row on the images.
+
+#### ViewWindow.DRad *(property)*
+
+```csharp
+public double DRad { get; }
+```
+
+sqrt(H^2 + V^2), radians.
+
+#### ViewWindow.DepthKind *(property)*
+
+```csharp
+public string DepthKind { get; }
+```
+
+"z" on a plane, else "range".
+
+### ViewGeometry
+
+```csharp
+public sealed class ViewGeometry
+```
+
+The view window of a packet (`FramePacket.View`) or a calibration's canvas (`Calibration.View`) on a wide-angle camera (fisheye, EUCM, splined; Python: ViewGeometry): which part of the lens's field the rectified images, the disparity, the depth and the point cloud cover, and how their pixels map to directions. Null on a pinhole calibration (no window).
+
+Directions are rays of the camera frame, which the window does not move: a stereo pair's rectified frame (the left camera's centre, X along the baseline towards the right camera, Y down, Z forward), a mono camera's own frame. Canvas pixel centres at whole numbers.
+
+#### ViewGeometry.Projections *(field)*
+
+```csharp
+public static readonly string[] Projections = { "plane", "cylinder", "sphere", "stereographic" }
+```
+
+The projections a window can be, in the C ABI's order (DEPZ_VIEW_PLANE = 1 ...).
+
+#### ViewGeometry.Projection *(property)*
+
+```csharp
+public string Projection { get; }
+```
+
+What the canvas is.
+
+#### ViewGeometry.AzimuthDeg *(property)*
+
+```csharp
+public double AzimuthDeg { get; }
+```
+
+The window centre's azimuth, degrees (towards +X).
+
+#### ViewGeometry.ElevationDeg *(property)*
+
+```csharp
+public double ElevationDeg { get; }
+```
+
+The window centre's elevation, degrees (up is +).
+
+#### ViewGeometry.Coverage *(property)*
+
+```csharp
+public double Coverage { get; }
+```
+
+The size asked for: 0 the smallest window, 1 the lens's whole common field.
+
+#### ViewGeometry.Width *(property)*
+
+```csharp
+public int Width { get; }
+```
+
+Canvas width, pixels.
+
+#### ViewGeometry.Height *(property)*
+
+```csharp
+public int Height { get; }
+```
+
+Canvas height, pixels.
+
+#### ViewGeometry.HFovDeg *(property)*
+
+```csharp
+public double HFovDeg { get; }
+```
+
+The window's angle across, through its centre, degrees.
+
+#### ViewGeometry.VFovDeg *(property)*
+
+```csharp
+public double VFovDeg { get; }
+```
+
+The window's angle up-down, through its centre, degrees.
+
+#### ViewGeometry.DFovDeg *(property)*
+
+```csharp
+public double DFovDeg { get; }
+```
+
+sqrt(H^2 + V^2), degrees: the size the coverage is linear in.
+
+#### ViewGeometry.PxPerDeg *(property)*
+
+```csharp
+public double PxPerDeg { get; }
+```
+
+Canvas pixels per degree at the window centre (both axes).
+
+#### ViewGeometry.LensPxPerDeg *(property)*
+
+```csharp
+public double LensPxPerDeg { get; }
+```
+
+The left eye's raw pixels per degree in the same direction (NaN: not seen); above `PxPerDeg` the window magnifies beyond what the sensor resolves.
+
+#### ViewGeometry.ValidFraction *(property)*
+
+```csharp
+public double ValidFraction { get; }
+```
+
+The share of the window's pixels every eye sees (`Mask`).
+
+#### ViewGeometry.EdgeAccuracy *(property)*
+
+```csharp
+public double? EdgeAccuracy { get; }
+```
+
+Stereo: the depth accuracy at the window's worst seen pixel as a share of straight ahead's; null for a mono camera.
+
+#### ViewGeometry.EdgeWarning *(property)*
+
+```csharp
+public bool EdgeWarning { get; }
+```
+
+The edge accuracy is below edge_accuracy_warn of contracts/view/view.json.
+
+#### ViewGeometry.DepthKind *(property)*
+
+```csharp
+public string DepthKind { get; }
+```
+
+"z": the distance along the window's axis (a plane); "range": from the eye's centre along the pixel's ray.
+
+#### ViewGeometry.IsStereo *(property)*
+
+```csharp
+public bool IsStereo { get; }
+```
+
+A stereo pair's window.
+
+#### ViewGeometry.BaselineM *(property)*
+
+```csharp
+public double BaselineM { get; }
+```
+
+The baseline, metres (NaN for a mono camera).
+
+#### ViewGeometry.RightShiftPx *(property)*
+
+```csharp
+public int RightShiftPx { get; }
+```
+
+The disparity offset the right eye's window was moved by (0 without).
+
+#### ViewGeometry.Mask *(property)*
+
+```csharp
+public byte[] Mask { get; }
+```
+
+Height x width, row by row: 1 where every eye sees the pixel (no depth outside), else 0.
+
+#### ViewGeometry.Window *(property)*
+
+```csharp
+public ViewWindow Window { get; }
+```
+
+The solved window.
+
+#### ViewGeometry.OutlineLeftPx *(property)*
+
+```csharp
+public IReadOnlyList<(float X, float Y)> OutlineLeftPx { get; }
+```
+
+The window's border in the raw left eye, pixels, NaN where the eye does not see it: what a mini map draws.
+
+#### ViewGeometry.EyeSize *(property)*
+
+```csharp
+public (int Width, int Height) EyeSize { get; }
+```
+
+The raw eye the outline is in.
+
+#### ViewGeometry.PixelToRay
+
+```csharp
+public unsafe (double X, double Y, double Z) PixelToRay(double u, double v)
+```
+
+The unit ray (x, y, z) of canvas pixel (u, v), camera frame (Python: pixel_to_ray).
+
+#### ViewGeometry.RayToPixel
+
+```csharp
+public unsafe (double U, double V)? RayToPixel((double X, double Y, double Z) ray)
+```
+
+The canvas pixel (u, v) of a ray of the camera frame (any length); null where the window's projection does not reach it (behind a plane, a stereo azimuth of 90 degrees or more, the stereographic antipode). It may lie outside the canvas: check 0 <= u < Width (Python: ray_to_pixel, NaN there).
+
+#### ViewGeometry.DisparityToRange
+
+```csharp
+public unsafe double DisparityToRange(double disparity, double u, double v)
+```
+
+The range in metres from the left eye's centre along the ray of pixel (u, v) for a disparity in canvas pixels (the true one); NaN where there is none (Python: disparity_to_range). A mono window: DepzException(Unavailable).
+
+### FramePacket
+
+```csharp
+public sealed unsafe class FramePacket
+```
+
+#### FramePacket.View *(property)*
+
+```csharp
+public ViewGeometry? View { get; }
+```
+
+The view window of a wide-angle camera's canvas (fisheye, EUCM, splined) the frame was rectified onto, with its mask and outline; null on a pinhole calibration or a frame not rectified (Python: FramePacket.view).
+
+### Calibration
+
+```csharp
+public sealed class Calibration
+```
+
+#### Calibration.View
+
+```csharp
+public unsafe ViewGeometry? View()
+```
+
+The view window of a wide-angle calibration's canvas (`WithCanvas`; fisheye, EUCM, splined); null on a pinhole calibration. Without a canvas: DepzException(InvalidState).

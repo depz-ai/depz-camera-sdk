@@ -27,7 +27,7 @@ DEFAULT_TENSORRT_OPT_LEVEL = 1
 TENSORRT_OPT_LEVELS = range(0, 6)
 
 # The variables of this record (copied at import).
-VARIABLES = ("DEPZ_TENSORRT_OPT_LEVEL", "DEPZ_RKNN_RUNTIME", "DEPZ_MODEL_INDEX")
+VARIABLES = ("DEPZ_TENSORRT_OPT_LEVEL", "DEPZ_RKNN_RUNTIME", "DEPZ_MODEL_INDEX", "DEPZ_ENGINE_INDEX")
 
 
 def _setting(default, env: Optional[str], kind: str, meaning: str, *, c: bool = True):
@@ -78,6 +78,18 @@ class InferenceSettings:
     downloaded is checked against the catalog's size and SHA-256 either
     way."""
 
+    engine_index: Optional[str] = _setting(
+        None, "DEPZ_ENGINE_INDEX", "url",
+        "a mirror of the engine packs' files: a base URL (https://, http://, file://) or a folder "
+        "serving each pinned file by its name, asked by install_engines instead of the manifest's "
+        "URLs when its options name no index_mirror; None (the variable unset or blank): the "
+        "manifest's URLs. The files are checked by the same sizes and hashes. The native SDK reads "
+        "DEPZ_ENGINE_INDEX itself (depz_engines_options_t.index_mirror NULL)",
+        c=False)
+    """A mirror of the engine packs' files for
+    :func:`~depz_camera_sdk_inference.install_engines` (its options'
+    ``index_mirror`` wins). ``None``: the manifest's URLs."""
+
     def __post_init__(self) -> None:
         level = self.tensorrt_opt_level
         if isinstance(level, bool) or not isinstance(level, int) or level not in TENSORRT_OPT_LEVELS:
@@ -90,6 +102,11 @@ class InferenceSettings:
                 raise DepzError(ErrorCode.INVALID_ARGUMENT,
                     f"InferenceSettings.model_index must be a URL or None, got {self.model_index!r}")
             object.__setattr__(self, "model_index", self.model_index.strip() or None)
+        if self.engine_index is not None:
+            if not isinstance(self.engine_index, (str, os.PathLike)):
+                raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                    f"InferenceSettings.engine_index must be a URL, a folder or None, got {self.engine_index!r}")
+            object.__setattr__(self, "engine_index", os.fspath(self.engine_index).strip() or None)
 
     @classmethod
     def from_env(cls, environ: Optional[Mapping[str, str]] = None) -> "InferenceSettings":
@@ -107,6 +124,8 @@ class InferenceSettings:
             values["rknn_runtime"] = env["DEPZ_RKNN_RUNTIME"].strip()
         if env.get("DEPZ_MODEL_INDEX", "").strip():
             values["model_index"] = env["DEPZ_MODEL_INDEX"].strip()
+        if env.get("DEPZ_ENGINE_INDEX", "").strip():
+            values["engine_index"] = env["DEPZ_ENGINE_INDEX"].strip()
         return cls(**values)
 
 
@@ -114,6 +133,19 @@ class InferenceSettings:
 
 # What the environment held at import: the only read of it.
 _ENVIRON_AT_IMPORT: dict[str, str] = {k: v for k, v in os.environ.items() if k in VARIABLES}
+
+# The operating system's own variables the engines' messages and the files-level search name
+# places by (not settings): where Windows' DLL search looks (PATH, SystemRoot; as at import: the
+# package's own additions are wheel folders), where the dynamic loader looks (LD_LIBRARY_PATH,
+# which the loader itself reads once, when the process starts) and where installers put
+# programs. cuda_libs.unlisted_install_dirs and the files-level search behind describe_engines.
+OS_VARIABLES = ("PATH", "ProgramW6432", "ProgramFiles", "LD_LIBRARY_PATH", "SystemRoot")
+_OS_AT_IMPORT: dict[str, str] = {k: os.environ.get(k, "") for k in OS_VARIABLES}
+
+
+def os_variable(name: str) -> str:
+    """An :data:`OS_VARIABLES` value as the package was imported with it ("" when unset)."""
+    return _OS_AT_IMPORT[name]
 
 _lock = threading.Lock()
 _current: Optional[InferenceSettings] = None

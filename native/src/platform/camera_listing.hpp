@@ -110,7 +110,10 @@ bool devices_blocked();
 // Throws that refusal when devices_blocked(); `what`: the device asked for.
 void refuse_if_devices_blocked(const std::string &what);
 
-std::vector<ListedCamera> list_attached();
+// usbfs (Linux; depz_config_t.linux_backend DEPZ_LINUX_BACKEND_USBFS): the cameras as the
+// usbfs backend lists them (sysfs, os_id the /dev/bus/usb node; usbfs::list_sysfs); other
+// systems ignore it.
+std::vector<ListedCamera> list_attached(bool usbfs = false);
 
 // The public entry of a listed camera (depz_attached_camera_t), each text whole,
 // never cut: nullptr, or the name of the first field its value does not fit

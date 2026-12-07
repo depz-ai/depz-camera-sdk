@@ -21,6 +21,7 @@
 #include "timing/exposure_model.hpp"
 #include "timing/host_clock.hpp"
 #include "timing/uvc_meta.hpp"
+#include "common/thread_name.hpp"
 
 namespace depz::sources {
 
@@ -356,6 +357,7 @@ recording::RecFrame CameraCapture::frame_of(std::string payload, int64_t pts_ns,
 }
 
 void CameraCapture::pump() {
+  const depz::threads::Named thread_name(depz::threads::kCapture);
   try {
     while (!stop_) {
       std::optional<platform::StreamFrame> f = stream_->next(100);

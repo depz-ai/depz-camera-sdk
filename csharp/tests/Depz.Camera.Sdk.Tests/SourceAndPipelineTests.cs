@@ -158,7 +158,7 @@ namespace Depz.Camera.Sdk.Tests
             using var pipe = RawPipeline();
             using var cal = pipe.ActiveCalibration;   // from creation on, before start
             Assert.True(cal.IsStereo);
-            Assert.Equal("opencv8", cal.LensModel);
+            Assert.Equal(LensModel.Opencv8, cal.LensModel);
             Assert.InRange(cal.BaselineM, 0.09, 0.12);
             var doc = (Dictionary<string, object?>)Interop.Json.Parse(cal.ToJson())!;
             Assert.Equal(2, ((List<object?>)doc["cameras"]!).Count);
@@ -211,6 +211,28 @@ namespace Depz.Camera.Sdk.Tests
             var copy = Payloads(output);
             Assert.Equal(result.Frames, copy.Count);
             Assert.Equal(original.Skip(original.Count - copy.Count).ToList(), copy);
+        }
+
+        [Fact]
+        public void A_replays_seek_plays_again_after_the_end()
+        {
+            using var pipe = RawPipeline();
+            Assert.Equal(ErrorCode.InvalidArgument, Assert.Throws<DepzException>(() => pipe.Replay.Seek()).Code);
+            Assert.Equal(ErrorCode.InvalidArgument, Assert.Throws<DepzException>(() => pipe.Replay.Seek(0, 0)).Code);
+            Assert.Equal(ErrorCode.InvalidArgument, Assert.Throws<DepzException>(() => pipe.Replay.Step(2)).Code);
+            pipe.Start();
+            var first = 0;
+            foreach (var p in pipe.Frames()) { first++; p.Dispose(); }
+            Assert.True(pipe.Replay.AtEof);
+            pipe.Replay.Pause();
+            Assert.True(pipe.Replay.IsPaused);
+            pipe.Replay.Seek(frame: 0);
+            Assert.False(pipe.Replay.AtEof);
+            pipe.Replay.Resume();
+            Assert.False(pipe.Replay.IsPaused);
+            var again = 0;
+            foreach (var p in pipe.Frames()) { again++; p.Dispose(); }
+            Assert.Equal(first, again);
         }
 
         [SkippableFact]

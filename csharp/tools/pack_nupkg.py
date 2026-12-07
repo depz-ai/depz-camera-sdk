@@ -7,7 +7,11 @@ depz-sdk-native-<version>-<platform>.tar.gz, .zip on Windows): one shared build 
 platform, never built here. Each archive's libraries (lib/, bin/ on Windows) and their
 engine plugins (depz-engines/) go to runtimes/<rid>/native/ of the package, under the
 libraries' own file names (libdepz.so.1, libdepz.1.dylib, depz.dll): the binding's
-resolver loads them by those names (src/Depz.Camera.Sdk/Interop/NativeLoader.cs).
+resolver loads them by those names (src/Depz.Camera.Sdk/Interop/NativeLoader.cs). On
+Windows every DLL of the archive's bin/ goes there: the three libraries and the Microsoft
+Visual C++ runtime DLLs the archive carries beside them (tools/native/make_dist.py
+bundle_vc_runtime; Windows takes them from depz.dll's folder, or the app's when a build for
+one runtime copies the native assets beside it); their notice is the archive's NOTICE.
 
     python packages/depz-camera-sdk-csharp/tools/pack_nupkg.py --archives <dir> --version 0.3.0 \
         [--out build/csharp/nupkg] [--allow-missing]
@@ -192,6 +196,10 @@ def stage(archive: Path, rid: str, runtimes: Path) -> "tuple[list[str], dict[str
         dst.mkdir(parents=True, exist_ok=True)
         for n in want:
             shutil.copy2(found[n].resolve(), dst / n)   # a link's target under the link's name
+        if rid.startswith("win"):   # the VC++ runtime app-local beside depz.dll (the archive's bin/)
+            for f in sorted(libdir.glob("*.dll")):
+                if f.name not in want:
+                    shutil.copy2(f, dst / f.name)
         engines = libdir / "depz-engines"
         if engines.is_dir():
             shutil.copytree(engines, dst / "depz-engines", symlinks=False, dirs_exist_ok=True)
@@ -232,7 +240,11 @@ def nuspec_license_problem(nuspec: str) -> "str | None":
     return None
 
 
-def check(nupkg: Path, rids: list[str], docs: dict[str, bytes]) -> None:
+def check(nupkg: Path, rids: list[str], docs: dict[str, bytes],
+          staged: "dict[str, list[str]] | None" = None) -> None:
+    """The packed package: its assemblies, targets, README, licences, and every RID's libraries;
+    with ``staged`` (rid -> the files stage() put in runtimes/<rid>/native/) each of those too
+    (on Windows the VC++ runtime DLLs of the archive)."""
     with zipfile.ZipFile(nupkg) as z:
         names = set(z.namelist())
         # buildTransitive/: a build for one runtime keeps the plugins in depz-engines/
@@ -240,6 +252,7 @@ def check(nupkg: Path, rids: list[str], docs: dict[str, bytes]) -> None:
                 "buildTransitive/Depz.Camera.Sdk.targets"}
         for rid in rids:
             need |= {f"runtimes/{rid}/native/{n}" for n in lib_names(rid)}
+            need |= {f"runtimes/{rid}/native/{n}" for n in (staged or {}).get(rid, [])}
         need |= {f"licenses/{k}" for k in docs}
         missing = sorted(need - names)
         if missing:
@@ -298,10 +311,11 @@ def main(argv: "list[str] | None" = None) -> int:
     if staging.exists():
         shutil.rmtree(staging)
     runtimes = staging / "runtimes"
-    per_archive = {}
+    per_archive, staged = {}, {}
     for platform, archive in archives.items():
         rid = PLATFORMS[platform]
         files, per_archive[archive.name] = stage(archive, rid, runtimes)
+        staged[rid] = files
         if rid == "osx-arm64":
             check_macos_minimum(runtimes / rid / "native")
         print(f"{rid}: {len(files)} files from {archive.name}")
@@ -319,7 +333,7 @@ def main(argv: "list[str] | None" = None) -> int:
     subprocess.run([args.dotnet, "pack", str(PROJECT), "-c", "Release", f"-p:Version={version}",
                     f"-p:DepzRuntimesDir={runtimes}", f"-p:DepzLicenseDir={licenses}", "-o", str(args.out)], check=True)
     nupkg = args.out / f"Depz.Camera.Sdk.{version}.nupkg"
-    check(nupkg, [PLATFORMS[p] for p in archives], docs)
+    check(nupkg, [PLATFORMS[p] for p in archives], docs, staged)
     print(f"packed {nupkg}")
     return 0
 

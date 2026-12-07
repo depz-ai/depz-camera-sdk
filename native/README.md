@@ -24,8 +24,8 @@ The extension points work (an own source, stage, engine and model, run by the
 pipeline). Ported: the errors (the reference's `DepzError`), the settings
 (`depz_config_from_env`), frame timing with the camera families' timing model
 and the camera-clock sync, the lens models' maths (EUCM, mrcal's splined
-stereographic, Kannala-Brandt, OpenCV's pinhole model, the latitude-longitude
-canvas, and the OpenCV routines the reference's geometry calls, reproduced),
+stereographic, Kannala-Brandt, OpenCV's pinhole model, the wide-angle
+view window, and the OpenCV routines the reference's geometry calls, reproduced),
 the frame-info ring, the catalog's camera models and the serial rule, depth
 from disparity and the point cloud, the recording format of schema 6
 (reading, replaying and writing a recording, bit-exact on the contract's
@@ -78,14 +78,14 @@ command line, the headers, the CMake package (`find_package(depz)`:
 `depz::depz`, `depz::depz_inference`, `depz::depz_depth`), pkg-config files
 (`depz`, `depz-inference`, `depz-depth`), the licences and notices, the docs
 (`docs/c/`, `docs/cpp/`) and the examples with a CMake project
-and a pkg-config Makefile (`examples/installed/`). The release archives are
+and a Makefile (`examples/installed/`; no pkg-config needed in the installed SDK). The release archives are
 that tree, built with the closed part (`docs/c/guide.md`).
 
 In the development repository: `make native` and `make test-native`.
 
 ## Run
 
-Windows: the engines' runtimes (ONNX Runtime) need the Microsoft Visual C++ runtime 14.40 or newer in the process. The SDK itself also loads with an older one in versions after 0.3.4 (up to 0.3.4 `depz.dll` failed to load there: LoadLibrary error 1114, ERROR_DLL_INIT_FAILED, or the process ended while loading it). A process that loads an older copy first (a JDK that bundles msvcp140 14.36, such as Oracle JDK 22) gets `unavailable` from those engines ("LoadLibraryExW failed: 1114"). With a JDK, use one that bundles 14.40 or newer (Temurin 25 does): a JDK's own runtime is loaded before the system's, so installing the redistributable does not help there; otherwise install the current VC++ Redistributable (x64).
+Windows: the engines' runtimes (ONNX Runtime) need the Microsoft Visual C++ runtime 14.40 or newer in the process. The SDK itself also loads with an older one in versions after 0.3.4 (up to 0.3.4 `depz.dll` failed to load there: LoadLibrary error 1114, ERROR_DLL_INIT_FAILED, or the process ended while loading it). A process that loads an older copy first (a JDK that bundles msvcp140 14.36, such as Oracle JDK 22) gets `unavailable` from those engines ("LoadLibraryExW failed: 1114"). With a JDK, use one that bundles 14.40 or newer (Temurin 25 does): a JDK's own runtime is loaded before the system's, so installing the redistributable does not replace its msvcp140; such a JDK's msvcp140 14.40 comes without msvcp140_1, which the onnx-cpu engine also needs and which is then loaded from the system: there `depz.dll` and openvino load, and onnx-cpu needs the VC++ Redistributable 14.40+ installed (without it the engine is refused as `unavailable`, `vc_runtime_missing` naming msvcp140_1.dll); otherwise install the current VC++ Redistributable (x64).
 
 The examples are built into `build/examples/` and run by ctest:
 
@@ -96,7 +96,7 @@ The examples are built into `build/examples/` and run by ctest:
 ./build/examples/custom_model    # an own depth model under the depth stage, C++
 ./build/examples/replay_record in.mkv copy.mkv   # a recording replayed and recorded again, C++
 ./build/examples/list_cameras    # the attached cameras (C; list_cameras_cpp: C++)
-./build/examples/depth_to_disk out/ rec.mkv 10   # depth frames as PFM files (C; depth_to_disk_cpp: C++)
+./build/examples/depth_to_disk out/ rec.mkv 10   # depth frames as PFM files (C; depth_to_disk_cpp: C++); no model: SGBM on two eyes, the catalog's mono model on one
 ./build/examples/custom_stage_c  # an own pipeline stage, C
 ```
 

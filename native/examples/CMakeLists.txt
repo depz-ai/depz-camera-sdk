@@ -53,6 +53,19 @@ foreach(lang c cpp)
               -P ${CMAKE_CURRENT_SOURCE_DIR}/check_depth_to_disk.cmake)
     set_tests_properties(example.${_name} PROPERTIES LABELS example TIMEOUT 60)
   endif()
+  # No model on a recording of one eye (an Odin's): the catalog's mono model, never the stereo
+  # default (model_needs_stereo: field test of 0.3.4). The model is downloaded on first use and
+  # runs on onnx-cpu (label network; skipped where the cpu pack is not installed or the model cannot be downloaded).
+  if(DEPZ_BUILD_TESTS AND DEPZ_WITH_PRIVATE AND EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_mono.mkv")
+    set(_out "${CMAKE_CURRENT_BINARY_DIR}/${_name}_mono_out")
+    add_test(NAME example.${_name}.mono
+      COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:${_name}> -DOUT=${_out}
+              -DRECORDING=${DEPZ_CONTRACTS_DIR}/recording/tiny_mono.mkv -DFRAMES=1 -DENGINE=onnx-cpu
+              -DMONO_CATALOG=${DEPZ_CONTRACTS_DIR}/models/catalog.json
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/check_depth_to_disk.cmake)
+    set_tests_properties(example.${_name}.mono PROPERTIES LABELS "example;network" TIMEOUT 300
+      SKIP_REGULAR_EXPRESSION "engine pack not installed;download_failed")
+  endif()
 endforeach()
 
 # A recording replayed and recorded again: on the contract's tiny recording.

@@ -27,6 +27,39 @@ namespace Depz.Camera.Sdk.Tests
                 $"{where}: engine {got.Engine}");
             Assert.True(variant == got.Variant, $"{where}: variant {got.Variant}");
             Assert.True(want.GetProperty("model_label").GetString() == got.ModelLabel, $"{where}: model_label {got.ModelLabel}");
+            var input = want.GetProperty("input_size");
+            Assert.True((input[0].GetInt32(), input[1].GetInt32()) == got.InputSize, $"{where}: input_size {got.InputSize}");
+            var ceiling = want.GetProperty("max_disparity_px");
+            Assert.True((ceiling.ValueKind == JsonValueKind.Null ? null : ceiling.GetDouble()) == got.MaxDisparityPx,
+                $"{where}: max_disparity_px {got.MaxDisparityPx}");
+            Assert.True(want.GetProperty("disparity_offset_verified").GetBoolean() == got.DisparityOffsetVerified,
+                $"{where}: disparity_offset_verified {got.DisparityOffsetVerified}");
+            Assert.True(want.GetProperty("canvas_fit_mode").GetString() == got.CanvasFitMode, $"{where}: canvas_fit_mode {got.CanvasFitMode}");
+            var filters = want.GetProperty("filters").EnumerateArray()
+                .Select(f => new FilterInfo(f.GetProperty("slug").GetString()!, f.GetProperty("label").GetString()!,
+                    f.GetProperty("operates_on").GetString()!)).ToList();
+            Assert.True(filters.SequenceEqual(got.Filters),
+                $"{where}: filters {string.Join(", ", got.Filters)}, the reference's {string.Join(", ", filters)}");
+            var layout = want.GetProperty("canvas_layout");
+            if (layout.ValueKind == JsonValueKind.Null)
+            {
+                Assert.True(got.CanvasLayout == null, $"{where}: a canvas layout before the first frame");
+            }
+            else
+            {
+                var l = got.CanvasLayout ?? throw new Xunit.Sdk.XunitException($"{where}: no canvas layout");
+                foreach (var (key, value) in new (string, double)[]
+                         {
+                             ("scale", l.Scale), ("valid_w", l.ValidW), ("valid_h", l.ValidH), ("pad_x", l.PadX), ("pad_y", l.PadY),
+                             ("eye_w", l.EyeW), ("eye_h", l.EyeH), ("frame_x", l.FrameX), ("frame_y", l.FrameY),
+                             ("frame_w", l.FrameW), ("frame_h", l.FrameH), ("right_shift_px", l.RightShiftPx),
+                         })
+                    Assert.True(layout.GetProperty(key).GetDouble() == value, $"{where}: canvas_layout.{key} {value}");
+                Assert.True(layout.GetProperty("eye").GetString() == (l.Eye == Eye.Right ? "right" : "left"), $"{where}: canvas_layout.eye {l.Eye}");
+                // the canvas is the model's input (or, without a model, the canvas the pipeline made)
+                Assert.True((l.CanvasHeight, l.CanvasWidth) == got.InputSize, $"{where}: canvas {l.CanvasWidth}x{l.CanvasHeight}");
+                Assert.False(l.IsView, $"{where}: a pinhole recording's layout is a view");
+            }
         }
 
         [Fact]

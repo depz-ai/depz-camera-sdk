@@ -377,6 +377,36 @@ inline constexpr ModeData k_clarity_removed[] = {
     {"800x592@20/YUYV", 800, 592, 800, 592, 20.0, "YUYV", false, false, "crop_anisotropic", 1.8, 1.8243243243243243, 240.0, 0.0, "right"},
     {"640x472@30/YUYV", 640, 472, 640, 472, 30.0, "YUYV", false, false, "crop_anisotropic", 2.25, 2.288135593220339, 240.0, 0.0, "right"},
     {"320x232@30/YUYV", 320, 232, 320, 232, 30.0, "YUYV", false, false, "crop_anisotropic", 4.5, 4.655172413793103, 240.0, 0.0, "right"}};
+inline constexpr EnumData k_controls_odin_0[] = {{1.0, "Manual"}, {3.0, "Aperture Priority"}};
+inline constexpr EnumData k_controls_odin_11[] = {{0.0, "Disabled"}, {1.0, "50 Hz"}, {2.0, "60 Hz"}};
+inline constexpr ControlData k_controls_odin[] = {
+    {"auto_exposure", "Auto exposure", "enum", 3.0, 0.0, 3.0, 1.0, "", k_controls_odin_0, 2, "", true, true},
+    {"exposure", "Exposure", "int", 157.0, 1.0, 5000.0, 1.0, "100us", nullptr, 0, "auto_exposure", true, true},
+    {"gain", "Gain", "int", 0.0, 0.0, 100.0, 1.0, "", nullptr, 0, "auto_exposure", true, true},
+    {"brightness", "Brightness", "int", 0.0, -64.0, 64.0, 1.0, "", nullptr, 0, "", true, true},
+    {"contrast", "Contrast", "int", 32.0, 0.0, 64.0, 1.0, "", nullptr, 0, "", true, true},
+    {"saturation", "Saturation", "int", 71.0, 0.0, 128.0, 1.0, "", nullptr, 0, "", true, true},
+    {"hue", "Hue", "int", 0.0, -40.0, 40.0, 1.0, "", nullptr, 0, "", true, true},
+    {"gamma", "Gamma", "int", 120.0, 72.0, 500.0, 1.0, "", nullptr, 0, "", true, true},
+    {"sharpness", "Sharpness", "int", 10.0, 0.0, 14.0, 1.0, "", nullptr, 0, "", true, true},
+    {"white_balance_auto", "Auto white balance", "bool", 1.0, 0.0, 1.0, 1.0, "", nullptr, 0, "", true, true},
+    {"white_balance", "White balance (K)", "int", 4600.0, 2800.0, 6500.0, 1.0, "K", nullptr, 0, "white_balance_auto", false, true},
+    {"power_line_frequency", "Power-line frequency", "enum", 1.0, 0.0, 2.0, 1.0, "", k_controls_odin_11, 3, "", true, true},
+    {"backlight_compensation", "Backlight compensation", "int", 80.0, 0.0, 160.0, 1.0, "", nullptr, 0, "", true, true}};
+inline constexpr EnumData k_controls_odin_windows_0[] = {{1.0, "Manual"}, {3.0, "Aperture Priority"}};
+inline constexpr ControlData k_controls_odin_windows[] = {
+    {"auto_exposure", "Auto exposure", "enum", 3.0, 0.0, 3.0, 1.0, "", k_controls_odin_windows_0, 2, "", true, true},
+    {"exposure", "Exposure", "int", -5.0, -13.0, 3.0, 1.0, "log2(s)", nullptr, 0, "auto_exposure", true, true},
+    {"gain", "Gain", "int", 0.0, 0.0, 100.0, 1.0, "", nullptr, 0, "auto_exposure", true, true},
+    {"brightness", "Brightness", "int", 0.0, -64.0, 64.0, 1.0, "", nullptr, 0, "", true, true},
+    {"contrast", "Contrast", "int", 32.0, 0.0, 64.0, 1.0, "", nullptr, 0, "", true, true},
+    {"saturation", "Saturation", "int", 71.0, 0.0, 128.0, 1.0, "", nullptr, 0, "", true, true},
+    {"hue", "Hue", "int", 0.0, -40.0, 40.0, 1.0, "", nullptr, 0, "", true, true},
+    {"gamma", "Gamma", "int", 120.0, 72.0, 500.0, 1.0, "", nullptr, 0, "", true, true},
+    {"sharpness", "Sharpness", "int", 10.0, 0.0, 14.0, 1.0, "", nullptr, 0, "", true, true},
+    {"white_balance_auto", "Auto white balance", "bool", 1.0, 0.0, 1.0, 1.0, "", nullptr, 0, "", true, true},
+    {"white_balance", "White balance (K)", "int", 4600.0, 2800.0, 6500.0, 1.0, "K", nullptr, 0, "white_balance_auto", false, true},
+    {"backlight_compensation", "Backlight compensation", "int", 80.0, 0.0, 160.0, 1.0, "", nullptr, 0, "", true, true}};
 inline constexpr ModeData k_odin_modes[] = {
     {"1920x1080@30/MJPG", 1920, 1080, 1920, 1080, 30.0, "MJPG", false, false, "native", 1.0, 1.0, 0.0, 0.0, ""},
     {"1280x720@30/MJPG", 1280, 720, 1280, 720, 30.0, "MJPG", false, true, "scale", 1.5, 1.5, 0.0, 0.0, ""},
@@ -421,5 +451,5 @@ inline constexpr FamilyData kFamilies[] = {
     {"varius", "Varius", false, k_varius_modes, 45, k_varius_removed, 63, 1280, 720, k_controls_varius, 13, k_controls_varius_windows, 12},
     {"minima", "Minima", false, k_minima_modes, 45, k_minima_removed, 63, 1280, 720, k_controls_varius, 13, k_controls_varius_windows, 12},
     {"clarity", "Clarity", false, k_clarity_modes, 35, k_clarity_removed, 88, 1920, 1080, k_controls_varius, 13, k_controls_varius_windows, 12},
-    {"odin", "Odin", true, k_odin_modes, 4, k_odin_removed, 14, 1920, 1080, k_controls_varius, 13, k_controls_varius_windows, 12},
-    {"odin_mini", "Odin Mini", true, k_odin_mini_modes, 4, k_odin_mini_removed, 14, 1920, 1080, k_controls_varius, 13, k_controls_varius_windows, 12}};
+    {"odin", "Odin", true, k_odin_modes, 4, k_odin_removed, 14, 1920, 1080, k_controls_odin, 13, k_controls_odin_windows, 12},
+    {"odin_mini", "Odin Mini", true, k_odin_mini_modes, 4, k_odin_mini_removed, 14, 1920, 1080, k_controls_odin, 13, k_controls_odin_windows, 12}};

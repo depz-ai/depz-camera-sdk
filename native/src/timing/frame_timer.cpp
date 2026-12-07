@@ -245,12 +245,12 @@ std::optional<FrameTimer::Record> FrameTimer::record_for(int64_t sequence, std::
   if (!record_config_ || auto_exposure == false || records_.empty()) return std::nullopt;
   const int64_t stale = record_config_->max_staleness_frames;
   // the nearest record (the later one on a tie)
-  int64_t near = records_.begin()->first;
+  int64_t nearest = records_.begin()->first;
   for (const auto &[k, r] : records_) {
-    const int64_t d = std::llabs(k - sequence), dn = std::llabs(near - sequence);
-    if (d < dn || (d == dn && k > near)) near = k;
+    const int64_t d = std::llabs(k - sequence), dn = std::llabs(nearest - sequence);
+    if (d < dn || (d == dn && k > nearest)) nearest = k;
   }
-  if (std::llabs(near - sequence) > stale) return std::nullopt;
+  if (std::llabs(nearest - sequence) > stale) return std::nullopt;
   const int64_t lo = sequence - record_config_->window_frames;
   std::vector<int64_t> keys;
   for (const auto &[k, r] : records_)
@@ -262,8 +262,8 @@ std::optional<FrameTimer::Record> FrameTimer::record_for(int64_t sequence, std::
     const double r = static_cast<double>(std::llabs(records_.at(k).e - records_.at(j).e)) / static_cast<double>(k - j);
     if (i == 1 || r > rate) rate = r;
   }
-  Record out = records_.at(near);
-  out.u += static_cast<int64_t>(std::ceil(rate * static_cast<double>(std::llabs(near - sequence))));
+  Record out = records_.at(nearest);
+  out.u += static_cast<int64_t>(std::ceil(rate * static_cast<double>(std::llabs(nearest - sequence))));
   return out;
 }
 

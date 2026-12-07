@@ -10,7 +10,9 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <string>
@@ -146,11 +148,16 @@ TEST_CASE("darwin opening rule: a serial not on USB raises; any other failure is
     return [code]() -> std::unique_ptr<UvcTransfer> { throw DepzError(code, "stand-in"); };
   };
   CHECK_THROWS_AS(uvc_controls_or_degraded(throws(DEPZ_E_CAMERA_NOT_FOUND), true), DepzError);
+  std::vector<int> pauses;
+  const auto pause = [&](int ms) { pauses.push_back(ms); };
   for (const auto code : {DEPZ_E_UNAVAILABLE, DEPZ_E_IO_ERROR}) {
-    auto h = uvc_controls_or_degraded(throws(code), true);
+    pauses.clear();
+    auto h = uvc_controls_or_degraded(throws(code), true, pause);
     REQUIRE(h != nullptr);
     CHECK_FALSE(h->get("pan_absolute").has_value());
     CHECK_FALSE(h->set("pan_absolute", 0));
+    // io_error (the device opened by another program) tried again after every pause; others not
+    CHECK(pauses.size() == (code == DEPZ_E_IO_ERROR ? std::size(kOpenRetryMs) : 0u));
   }
   auto first = uvc_controls_or_degraded(throws(DEPZ_E_CAMERA_NOT_FOUND), false);  // no serial: degraded
   CHECK_FALSE(first->get("gain").has_value());
@@ -159,4 +166,65 @@ TEST_CASE("darwin opening rule: a serial not on USB raises; any other failure is
       [&]() -> std::unique_ptr<UvcTransfer> { return std::make_unique<UsbRequestTransfer>(dev.fn()); }, true);
   CHECK(ok->set("gain", 3));
   CHECK(ok->get("gain") == 3);
+}
+
+TEST_CASE("darwin opening rule: a degraded handle is told once, with the open's last failure (log_events.json)") {
+  // the reference's _DarwinCameraControls warns "native UVC controls unavailable: ..." once per
+  // open; the native SDK said nothing (F-mac-19 follow-up): its source logs what this tells
+  std::vector<std::string> told;
+  const auto degraded = [&](const std::string &why) { told.push_back(why); };
+  const auto no_pause = [](int) {};
+  int tries = 0;
+  auto busy = [&]() -> std::unique_ptr<UvcTransfer> {
+    tries++;
+    throw DepzError(DEPZ_E_IO_ERROR, "the device is opened by another program");
+  };
+  auto h = uvc_controls_or_degraded(busy, true, no_pause, degraded);
+  CHECK_FALSE(h->get("gain").has_value());
+  CHECK(tries == static_cast<int>(std::size(kOpenRetryMs)) + 1);  // every retry made, then one word of it
+  REQUIRE(told.size() == 1);
+  CHECK(told[0].find("the device is opened by another program") != std::string::npos);
+  // opened: nothing told (also after a retry)
+  told.clear();
+  UsbDevice dev;
+  int calls = 0;
+  auto second = uvc_controls_or_degraded(
+      [&]() -> std::unique_ptr<UvcTransfer> {
+        if (calls++ == 0) throw DepzError(DEPZ_E_IO_ERROR, "busy for a moment");
+        return std::make_unique<UsbRequestTransfer>(dev.fn());
+      },
+      true, no_pause, degraded);
+  CHECK(second->set("gain", 3));
+  CHECK(told.empty());
+  // a serial not on USB is raised, not a degraded handle: nothing told
+  CHECK_THROWS_AS(uvc_controls_or_degraded(
+                      []() -> std::unique_ptr<UvcTransfer> { throw DepzError(DEPZ_E_CAMERA_NOT_FOUND, "no such"); },
+                      true, no_pause, degraded),
+                  DepzError);
+  CHECK(told.empty());
+}
+
+TEST_CASE("darwin opening rule: the device opened by another program for a moment is opened again (F-mac-19)") {
+  // IOUSBHost lets one program open the camera at a time: a stream that started while
+  // another process scanned the cameras (~40 ms) ran with a degraded handle, every
+  // control write refused. Python: test_platform.py's
+  // test_macos_controls_open_again_while_another_program_holds_the_camera.
+  for (const size_t busy : {size_t{0}, size_t{1}, size_t{5}, size_t{6}}) {
+    UsbDevice dev;
+    size_t tries = 0;
+    std::vector<int> pauses;
+    auto h = uvc_controls_or_degraded(
+        [&]() -> std::unique_ptr<UvcTransfer> {
+          if (++tries <= busy) throw DepzError(DEPZ_E_IO_ERROR, "IOUSBHostDevice open failed (stand-in)");
+          return std::make_unique<UsbRequestTransfer>(dev.fn());
+        },
+        true, [&](int ms) { pauses.push_back(ms); });
+    const bool opened = busy <= std::size(kOpenRetryMs);
+    CHECK(h->set("gain", 5) == opened);
+    CHECK(tries == std::min(busy + 1, std::size(kOpenRetryMs) + 1));
+    CHECK(pauses == std::vector<int>(std::begin(kOpenRetryMs), std::begin(kOpenRetryMs) + (tries - 1)));
+  }
+  int total = 0;
+  for (const int ms : kOpenRetryMs) total += ms;
+  CHECK(total < 2000);  // a camera never opened costs under 2 s
 }

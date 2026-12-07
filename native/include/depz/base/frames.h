@@ -69,7 +69,8 @@ typedef struct {
   /* The pinhole intrinsics of this frame's images (the rectified eyes, disparity,
    * depth and point cloud; the canvas it was rectified onto: it can change while the
    * pipeline runs), in their pixels: the padding and the region of the canvas taken
-   * into account; NaN for a latitude-longitude canvas (a wide-angle lens).
+   * into account; NaN for a view window (a wide-angle lens: depz_frame_view maps its
+   * pixels).
    * has_intrinsics 0 for a source without a calibration. Python: FramePacket.intrinsics
    * (Intrinsics: fx, fy, cx, cy). */
   int32_t has_intrinsics;
@@ -86,6 +87,27 @@ typedef struct {
   int64_t frame_record_counter;
   int64_t frame_record_exposure_lines;
   int64_t frame_record_frame_length_lines;
+  /* Appended (struct_size): the raw camera-clock record the frame's timing was made
+   * from: the frame's UVC payload headers summed up (Linux, a live camera with its
+   * metadata node, or a recording of one); has_device_time 0: the system gave none
+   * (the device_time_* fields are then 0). The driver's buffer sequence and timestamp
+   * (host clock, ns), the payload headers counted, complete 0 when the metadata buffer
+   * overflowed; then camera clock ticks (u32), -1 when absent: the PTS the frame's data
+   * carries, the STC of the first header carrying it after another PTS, of the EOF
+   * header and of the least late header (the clock sync's sample), and that header's
+   * host time (ns). Python: RawFrame.device_time (UvcFrameTime: sequence, buffer_ns,
+   * headers, complete, pts, first_data_stc, eof_stc, sync_stc, sync_host_ns; None for
+   * -1). */
+  int32_t has_device_time;
+  int32_t device_time_complete;
+  int64_t device_time_sequence;
+  int64_t device_time_buffer_ns;
+  int64_t device_time_headers;
+  int64_t device_time_pts;
+  int64_t device_time_first_data_stc;
+  int64_t device_time_eof_stc;
+  int64_t device_time_sync_stc;
+  int64_t device_time_sync_host_ns;
 } depz_frame_info_t;
 DEPZ_API depz_status depz_frame_info(const depz_frame *f, depz_frame_info_t *out);
 

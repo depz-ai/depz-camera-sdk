@@ -6,7 +6,7 @@ this file by its path: it imports nothing else of the SDK).
 No imports, no I/O: the entries are passed in.
 """
 
-__all__ = ["engine_matches", "compat_entry", "precision_on_gpu"]
+__all__ = ["engine_matches", "runtime_applies", "compat_entry", "precision_on_gpu"]
 
 
 def engine_matches(pattern: str, engine_slug: str) -> bool:
@@ -19,18 +19,57 @@ def engine_matches(pattern: str, engine_slug: str) -> bool:
     return head == pattern or engine_slug.startswith(pattern + "-")
 
 
-def compat_entry(entries, family, engine_slug, variant=None):
+def _version_numbers(text):
+    """The leading numbers of a version (``"1.26.0.dev1"`` -> ``(1, 26, 0)``), ``()`` for none."""
+    numbers = []
+    for part in str(text or "").split("."):
+        digits = ""
+        for ch in part:
+            if not ch.isdigit():
+                break
+            digits += ch
+        if not digits:
+            break
+        numbers.append(int(digits))
+        if len(digits) != len(part):
+            break
+    return tuple(numbers)
+
+
+def runtime_applies(entry, runtime_version):
+    """An entry with ``runtime_below`` speaks only of an engine whose runtime is older than
+    that version (ONNX Runtime 1.26 puts two LightStereo nodes on the CPU, 1.32 does not):
+    True when ``runtime_version`` (the runtime of the engine asked, as ``describe_engines``
+    reads it) is known and below it; an unknown version (None, ``""``, no leading number) is
+    not below it, as engines.json ``engine_runtime_min`` refuses no unknown version. An entry
+    without ``runtime_below`` always applies."""
+    below = entry.get("runtime_below")
+    if not below:
+        return True
+    v = _version_numbers(runtime_version)
+    if not v:
+        return False
+    limit = _version_numbers(below)
+    n = max(len(v), len(limit))
+    return v + (0,) * (n - len(v)) < limit + (0,) * (n - len(limit))
+
+
+def compat_entry(entries, family, engine_slug, variant=None, runtime_version=None):
     """The entry of ``entries`` that decides ``family`` (/ ``variant``) on
     ``engine_slug``: the most specific of ``family/variant``, ``family``,
     ``*`` (the first of equal ones); None when no entry speaks of this
     engine. A ``never`` entry with a ``precision`` refuses only that
     precision and is skipped (informational: the engines run the
-    precision of the ``offered`` entry)."""
+    precision of the ``offered`` entry). An entry with ``runtime_below``
+    is skipped unless ``runtime_version`` (the engine's runtime) is below
+    it (:func:`runtime_applies`)."""
     if not engine_slug:
         return None
     best, rank = None, -1
     for e in entries:
         if not engine_matches(e["engine"], engine_slug):
+            continue
+        if not runtime_applies(e, runtime_version):
             continue
         if e.get("status") == "never" and "precision" in e:
             continue

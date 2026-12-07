@@ -231,7 +231,7 @@ class CameraSpec:
 
     camera_family: str = ""
     """The camera family: ``"varius"``, ``"minima"``, ``"clarity"``,
-    ``"odin"``, ``"odin_mini"`` (``depzcal.codec.CAMERA_FAMILIES``)."""
+    ``"odin"``, ``"odin_mini"`` (``depz_camera_metadata_codec.codec.CAMERA_FAMILIES``)."""
 
     mono: bool = False
     """``True`` for a camera with ONE eye (DEPZ Odin, Odin Mini): every
@@ -239,7 +239,7 @@ class CameraSpec:
     correction and no recalibration, and depth comes from a monocular
     network (``list_models()``: ``mono``; the recommended one has
     ``default_for == "mono"``). Mono or
-    stereo is the model's (``depzcal.codec.MONO_FAMILIES``)."""
+    stereo is the model's (``depz_camera_metadata_codec.codec.MONO_FAMILIES``)."""
 
     sensor_eye: tuple[int, int] = (0, 0)
     """``(width, height)`` of one eye's whole picture — the image size a
@@ -441,10 +441,10 @@ def spec_for_camera(serial: Optional[str],
                     ) -> Optional[CameraSpec]:
     """The spec of an attached camera: by the model its ``serial`` names
     (a valid serial's prefix is the catalog variant's: ``"VRX6L1PSJ4"`` →
-    ``"varius"``, ``depzcal.codec.camera_model_of_serial``). ``None`` for a
+    ``"varius"``, ``depz_camera_metadata_codec.codec.camera_model_of_serial``). ``None`` for a
     serial that names no model. A Varius V (the Varius with the sensors
     turned, ``camera_model_of_serial(serial).eye_rotation_deg``) has the Varius spec."""
-    from depzcal.codec import camera_model_of_serial
+    from depz_camera_metadata_codec.codec import camera_model_of_serial
     cm = camera_model_of_serial(serial) if serial else None
     model = cm.camera_family if cm else None
     if model is None:
@@ -456,6 +456,6 @@ def _eye_rotation_deg(serial: Optional[str]) -> int:
     """The camera model's eye rotation (0 for a serial that names none)."""
     if not serial:
         return 0
-    from depzcal.codec import camera_model_of_serial
+    from depz_camera_metadata_codec.codec import camera_model_of_serial
     cm = camera_model_of_serial(str(serial))
     return int(cm.eye_rotation_deg) if cm else 0

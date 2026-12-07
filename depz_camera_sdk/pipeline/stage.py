@@ -11,6 +11,7 @@ __all__: list = []          # internal: the API is the package's __all__
 
 
 import math
+import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Optional, Protocol
 
@@ -86,7 +87,9 @@ class StageGeometry:
     """Their height, pixels."""
     fx: float
     """The canvas's focal length along x, pixels, of :attr:`eye`; NaN when the
-    canvas has no projection matrix (a latitude-longitude canvas)."""
+    canvas has no projection matrix (a wide-angle camera's view window in the
+    cylinder, sphere or stereographic projection; a plane window has one, in
+    the window's own frame)."""
     fy: float
     """Focal length along y, pixels; NaN as :attr:`fx`."""
     cx: float
@@ -108,6 +111,14 @@ class StageGeometry:
     layout: "Optional[CanvasLayout]" = None
     """Where the rectified eye sits in the canvas (:class:`CanvasLayout`:
     padding, region, shift)."""
+    px_per_rad_x: float = math.nan
+    """On a view window without a projection matrix (:attr:`fx` is NaN), its
+    pixels per radian at the centre: the focal length, in pixels, of a
+    pinhole with the same angular resolution there (1 / the window's pitch;
+    :attr:`FramePacket.view`). NaN on a canvas with a projection matrix."""
+    px_per_rad_y: float = math.nan
+    """The same along y (equal to :attr:`px_per_rad_x`: the pitch at a
+    window's centre is the same on both axes); NaN as :attr:`px_per_rad_x`."""
 
     @property
     def has_intrinsics(self) -> bool:
@@ -123,7 +134,7 @@ class StageFrame:
     then)."""
 
     __slots__ = ("packet", "left", "right", "wanted", "_pending_at", "_pending",
-                 "_t_submit_ns", "_failed")
+                 "_t_submit_ns", "_t_pending_ns", "_failed")
 
     def __init__(self, packet: FramePacket, left: Optional[np.ndarray],
                  right: Optional[np.ndarray], wanted: "frozenset[Stream]") -> None:
@@ -141,6 +152,7 @@ class StageFrame:
         self._pending_at = -1
         self._pending: "Optional[StagePending]" = None
         self._t_submit_ns = 0
+        self._t_pending_ns = 0          # when its stage's run in flight was handed its input
         self._failed = False            # a stage raised: the frame is dropped
 
 
@@ -184,7 +196,18 @@ class Stage(ControlOwner):
 
     def __init__(self) -> None:
         self._seed_control_defaults()
-        self._pipeline: "Optional[Pipeline]" = None
+        self._pipeline_ref: "Optional[weakref.ref[Pipeline]]" = None
+
+    @property
+    def _pipeline(self) -> "Optional[Pipeline]":
+        # weakly: the pipeline holds its stages, a stage does not keep its pipeline alive
+        # (no reference cycle; a dropped pipeline is freed at once, see _PipelineView)
+        ref = getattr(self, "_pipeline_ref", None)
+        return ref() if ref is not None else None
+
+    @_pipeline.setter
+    def _pipeline(self, pipeline: "Optional[Pipeline]") -> None:
+        self._pipeline_ref = weakref.ref(pipeline) if pipeline is not None else None
 
     @property
     def streams(self) -> "frozenset[Stream]":

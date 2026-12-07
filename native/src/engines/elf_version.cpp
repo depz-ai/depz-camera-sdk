@@ -162,6 +162,49 @@ bool is_elf_file(const std::string &path) {
   return file.f && file.read(0, magic, 4) && std::memcmp(magic, "\x7f" "ELF", 4) == 0;
 }
 
+std::string elf_cut_short(const std::string &path) {
+  File file(path);
+  if (!file.f) return "";
+  std::error_code ec;
+  const uint64_t size = std::filesystem::file_size(u8::path(path), ec);
+  if (ec) return "";
+  unsigned char magic[4];
+  if (!file.read(0, magic, 4) || std::memcmp(magic, "\x7f" "ELF", 4) != 0) return "";
+  auto shorter = [&](const char *what, uint64_t end) {
+    return std::string(what) + " end at byte " + std::to_string(end) + ", the file has " + std::to_string(size) + " bytes";
+  };
+  unsigned char eh[64] = {};
+  if (size < 52 || !file.read(0, eh, size < 64 ? 52 : 64)) return shorter("the ELF header would", 52);
+  const bool is64 = eh[4] == 2;
+  const bool le = eh[5] == 1;
+  if (is64 && size < 64) return shorter("the ELF header would", 64);
+  const uint64_t phoff = is64 ? get(eh + 0x20, 8, le) : get(eh + 0x1C, 4, le);
+  const uint64_t shoff = is64 ? get(eh + 0x28, 8, le) : get(eh + 0x20, 4, le);
+  const uint64_t phentsize = get(eh + (is64 ? 0x36 : 0x2A), 2, le);
+  const uint64_t phnum = get(eh + (is64 ? 0x38 : 0x2C), 2, le);
+  const uint64_t shentsize = get(eh + (is64 ? 0x3A : 0x2E), 2, le);
+  const uint64_t shnum = get(eh + (is64 ? 0x3C : 0x30), 2, le);
+  // (compared without a sum that could wrap: a corrupted header must not look whole)
+  if (phnum != 0 && (phoff > size || phentsize * phnum > size - phoff))
+    return shorter("the program headers", phoff + phentsize * phnum);
+  if (shoff != 0 && (shoff > size || shentsize * shnum > size - shoff))
+    return shorter("the section headers", shoff + shentsize * shnum);
+  if (phnum == 0 || phnum > 4096 || phentsize < (is64 ? 56u : 32u)) return "";
+  std::unique_ptr<unsigned char[]> ph(new unsigned char[phentsize * phnum]);
+  if (!file.read(phoff, ph.get(), phentsize * phnum)) return shorter("the program headers", phoff + phentsize * phnum);
+  constexpr uint32_t kPtLoad = 1;
+  uint64_t end = 0;  // (the largest end: within the file, every one was)
+  for (uint64_t i = 0; i < phnum; i++) {
+    const unsigned char *p = ph.get() + i * phentsize;
+    if (get(p, 4, le) != kPtLoad) continue;
+    const uint64_t off = is64 ? get(p + 0x08, 8, le) : get(p + 0x04, 4, le);
+    const uint64_t filesz = is64 ? get(p + 0x20, 8, le) : get(p + 0x10, 4, le);
+    if (off > size || filesz > size - off) return shorter("the loadable segments", off + filesz);
+    end = std::max(end, off + filesz);
+  }
+  return "";
+}
+
 std::string elf_symbol_version(const std::string &path, const std::string &prefix) {
   namespace fs = std::filesystem;
   std::error_code ec;

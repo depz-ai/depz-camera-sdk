@@ -43,7 +43,7 @@ generated reference.
 
 # The package's version (scripts/set_version.py writes it with the pyprojects';
 # a literal, so a source checkout and a compiled wheel say the same).
-__version__ = "0.3.5"
+__version__ = "0.4.0"
 
 # Flattened multi-module extensions: must be wired BEFORE any subpackage
 # import so member modules resolve from their fat .so when one is present
@@ -74,6 +74,7 @@ from .calibration import (
     CanvasLayout,
     InferenceRoi,
     LensModel,
+    ViewGeometry,
 )
 from .cameras import (
     CalibrationSource,
@@ -140,7 +141,7 @@ __all__ = [
     # and the pipeline
     "Control", "IntControl", "FloatControl", "BoolControl", "StrControl",
     # Calibration
-    "Calibration", "CanvasLayout", "LensModel", "InferenceRoi",
+    "Calibration", "CanvasLayout", "LensModel", "InferenceRoi", "ViewGeometry",
     # Settings (the DEPZ_* variables, read once at import) and the cache root
     "Settings", "configure", "current_settings", "get_cache_dir",
     # Logging bootstrap (opt-in; nothing configured at import time)

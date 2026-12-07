@@ -15,6 +15,48 @@ namespace Depz.Camera.Sdk
     {
         /// <summary>The canvas intrinsics are known.</summary>
         public bool HasIntrinsics => !double.IsNaN(Fx) && !double.IsNaN(Fy);
+
+        /// <summary>On a wide-angle camera's view window without a projection (Fx, Fy NaN: a
+        /// cylinder, sphere or stereographic window) its pixels per radian at the centre (1 / pitch):
+        /// the focal length of a pinhole with the same angular resolution there. NaN on a pinhole canvas.
+        /// Python: StageGeometry.px_per_rad_x.</summary>
+        public double PxPerRadX { get; init; } = double.NaN;
+
+        /// <summary>As <see cref="PxPerRadX"/>, vertically (the same: one angular pitch on both
+        /// axes). Python: StageGeometry.px_per_rad_y.</summary>
+        public double PxPerRadY { get; init; } = double.NaN;
+
+        /// <summary>The eye the intrinsics, depth and point cloud are in: left, or right when a stage
+        /// asked for that eye alone (<see cref="CanvasRequest.Eyes"/>). Python: StageGeometry.eye.</summary>
+        public Eye Eye { get; init; } = Eye.Left;
+
+        /// <summary>Where the rectified eye sits in the canvas (as
+        /// <see cref="Calibration.CanvasLayout"/> gives it) when the pipeline rectifies; null for a
+        /// source without a calibration (a program's own). Python: StageGeometry.layout.</summary>
+        public CanvasLayout? Layout { get; init; }
+    }
+
+    /// <summary>What a stage asks the pipeline to rectify onto (Python: CanvasRequest; <see
+    /// cref="Stage.RequestedCanvas"/>): a canvas of Width x Height px (a model's input). The requests of
+    /// a pipeline's stages must agree on size, region and shift (Start fails with
+    /// DepzException(InvalidArgument) otherwise); the eyes are their union.</summary>
+    public sealed record CanvasRequest(int Width, int Height)
+    {
+        /// <summary>The eyes the stage reads: both (the default), or one (a monocular model: depth and
+        /// point cloud are then in that eye's rectified frame). Empty: Start fails
+        /// (InvalidArgument).</summary>
+        public IReadOnlyList<Eye> Eyes { get; init; } = new[] { Eye.Left, Eye.Right };
+
+        /// <summary>A region of the rectified frame instead of the whole frame; null: the whole frame.</summary>
+        public InferenceRoi? Region { get; init; }
+
+        /// <summary>Both eyes only: the right eye's window this many px to the left of the left eye's (a
+        /// disparity offset).</summary>
+        public int RightShiftPx { get; init; }
+
+        /// <summary>The eye the canvas's intrinsics, depth and cloud are in: right when the stage reads
+        /// the right eye alone, else left.</summary>
+        public Eye Eye => Eyes.Count == 1 && Eyes[0] == Eye.Right ? Eye.Right : Eye.Left;
     }
 
     /// <summary>The frame a stage gets in Process (Python: StageFrame): it reads the frame's
@@ -103,6 +145,11 @@ namespace Depz.Camera.Sdk
         /// <summary>Before the first frame and after each change of geometry.</summary>
         public virtual void Prepare(StageGeometry geometry) { }
 
+        /// <summary>The canvas the stage needs (<see cref="CanvasRequest"/>), or null when any will do
+        /// (the default). Asked on Start's thread before Prepare, never per frame; an exception fails
+        /// Start with its code. Python: requested_canvas.</summary>
+        public virtual CanvasRequest? RequestedCanvas() => null;
+
         /// <summary>Every frame, in the order of the pipeline's stages: reads the frame and adds to it.</summary>
         public abstract void Process(StageFrame frame);
 
@@ -143,6 +190,7 @@ namespace Depz.Camera.Sdk
             vt.control_set_text = Callbacks.SetTextPtr;
             vt.info = Callbacks.InfoPtr;
             vt.release = Callbacks.ReleasePtr;
+            vt.requested_canvas = Callbacks.RequestedCanvasPtr;
             vt.user = UserPtr.Alloc(this);
             fixed (byte* pn = name)
             {
@@ -170,6 +218,7 @@ namespace Depz.Camera.Sdk
             private static readonly NativeMethods.depz_stage_vtable_t_control_set_text TextFn = OnSetText;
             private static readonly NativeMethods.depz_stage_vtable_t_info InfoFn = OnInfo;
             private static readonly NativeMethods.depz_stage_vtable_t_release ReleaseFn = OnRelease;
+            private static readonly NativeMethods.depz_stage_vtable_t_requested_canvas RequestedCanvasFn = OnRequestedCanvas;
             internal static readonly IntPtr PreparePtr = Marshal.GetFunctionPointerForDelegate(PrepareFn);
             internal static readonly IntPtr ProcessPtr = Marshal.GetFunctionPointerForDelegate(ProcessFn);
             internal static readonly IntPtr ControlCountPtr = Marshal.GetFunctionPointerForDelegate(CountFn);
@@ -178,14 +227,34 @@ namespace Depz.Camera.Sdk
             internal static readonly IntPtr SetTextPtr = Marshal.GetFunctionPointerForDelegate(TextFn);
             internal static readonly IntPtr InfoPtr = Marshal.GetFunctionPointerForDelegate(InfoFn);
             internal static readonly IntPtr ReleasePtr = Marshal.GetFunctionPointerForDelegate(ReleaseFn);
+            internal static readonly IntPtr RequestedCanvasPtr = Marshal.GetFunctionPointerForDelegate(RequestedCanvasFn);
 
             [MonoPInvokeCallback(typeof(NativeMethods.depz_stage_vtable_t_prepare))]
-            private static int OnPrepare(void* user, depz_stage_geometry_t* g)
+            internal static int OnPrepare(void* user, depz_stage_geometry_t* g)
             {
                 try
                 {
+                    // eye, the layout and px_per_rad_x / _y are appended: an older library's struct ends before them
+                    var perRad = g->struct_size >= (uint)sizeof(depz_stage_geometry_t);
+                    var layoutAt = (uint)((byte*)&g->px_per_rad_x - (byte*)g);
+                    var withLayout = g->struct_size >= layoutAt && g->has_layout != 0;
+                    var withEye = g->struct_size > (uint)((byte*)&g->eye - (byte*)g);
                     UserPtr.Get<Stage>(user).Prepare(new StageGeometry(g->canvas_width, g->canvas_height, g->fx, g->fy,
-                        g->cx, g->cy, g->baseline_m, g->eye_rotation_deg, g->is_stereo != 0, g->is_rectified != 0));
+                        g->cx, g->cy, g->baseline_m, g->eye_rotation_deg, g->is_stereo != 0, g->is_rectified != 0)
+                    {
+                        PxPerRadX = perRad ? g->px_per_rad_x : double.NaN,
+                        PxPerRadY = perRad ? g->px_per_rad_y : double.NaN,
+                        Eye = withEye && g->eye == NativeMethods.DEPZ_EYE_RIGHT ? Eye.Right : Eye.Left,
+                        Layout = withLayout
+                            ? new CanvasLayout(g->layout_scale, g->layout_valid_w, g->layout_valid_h, g->layout_pad_x, g->layout_pad_y,
+                                g->layout_eye_w, g->layout_eye_h, g->layout_frame_x, g->layout_frame_y, g->layout_frame_w,
+                                g->layout_frame_h, g->layout_right_shift_px, g->layout_eye == NativeMethods.DEPZ_EYE_RIGHT ? Eye.Right : Eye.Left)
+                            {
+                                CanvasWidth = g->layout_canvas_width, CanvasHeight = g->layout_canvas_height,
+                                IsView = g->layout_is_view != 0, IsBorderReplicate = g->layout_is_border_replicate != 0,
+                            }
+                            : null,
+                    });
                     return NativeMethods.DEPZ_OK;
                 }
                 catch (Exception ex) { return Status.FromException(ex); }
@@ -255,6 +324,35 @@ namespace Depz.Camera.Sdk
 
             [MonoPInvokeCallback(typeof(NativeMethods.depz_stage_vtable_t_release))]
             private static void OnRelease(void* user) => UserPtr.Free(user);
+
+            [MonoPInvokeCallback(typeof(NativeMethods.depz_stage_vtable_t_requested_canvas))]
+            private static int OnRequestedCanvas(void* user, depz_canvas_request_t* req, int* wanted)
+            {
+                try
+                {
+                    var r = UserPtr.Get<Stage>(user).RequestedCanvas();
+                    if (r == null) return NativeMethods.DEPZ_OK;
+                    req->width = r.Width;
+                    req->height = r.Height;
+                    uint eyes = 0;
+                    foreach (var e in r.Eyes)
+                        eyes |= e == Eye.Right ? (uint)NativeMethods.DEPZ_CANVAS_EYE_RIGHT : (uint)NativeMethods.DEPZ_CANVAS_EYE_LEFT;
+                    req->eyes = eyes;
+                    if (r.Region is { } roi)
+                    {
+                        req->has_region = 1;
+                        req->region_x = roi.X;
+                        req->region_y = roi.Y;
+                        req->region_w = roi.W;
+                        req->region_h = roi.H;
+                        req->region_frame_width = roi.FrameWidth;
+                    }
+                    req->right_shift_px = r.RightShiftPx;
+                    *wanted = 1;
+                    return NativeMethods.DEPZ_OK;
+                }
+                catch (Exception ex) { return Status.FromException(ex); }
+            }
         }
     }
 
@@ -284,5 +382,50 @@ namespace Depz.Camera.Sdk
             Status.Check(NativeMethods.depz_depth_stage_create(Inference.Handle, out var h));
             return h;
         }
+
+        /// <summary>Makes a monocular model's depth metres from known distances: points (X, Y,
+        /// DistanceM), pixels of the last result's depth map (<see cref="FramePacket.Depth"/>: the
+        /// canvas's valid region; a point is in the pixel floor(X + 0.5), floor(Y + 0.5)) and the
+        /// true distance there, metres. A relative model (<see cref="ModelInfo.DepthOutput"/>
+        /// "relative_inverse") gets depth_scale and depth_offset by least squares in inverse depth
+        /// (2 points or more, at different depths); a metric one a trim of depth_scale (1 point or
+        /// more; the offset back to 0). Set between frames as the controls of
+        /// <see cref="ControlScope.Inference"/> of the pipeline that runs the stage (not recorded: a
+        /// replay starts at the defaults); <see cref="PipelineInfo.DepthScaleKind"/> becomes
+        /// "user_scaled". Returns the controls set: {"depth_scale": s, "depth_offset": o}.
+        /// Refused, nothing changed: DepzException(InvalidArgument) with Details["reason"]
+        /// stereo_model (a stereo model: its depth is metres from the calibration),
+        /// too_few_points, invalid_point, point_outside, no_depth_at_point, fit_out_of_range
+        /// (contracts/errors.json); InvalidState before the stage's first result; Unavailable for a
+        /// model without the two controls (a program's own model). Python:
+        /// DepthStage.fit_depth_scale.</summary>
+        public unsafe IReadOnlyDictionary<string, double> FitDepthScale(IEnumerable<(double X, double Y, double DistanceM)> points)
+        {
+            if (points == null) throw new ArgumentNullException(nameof(points));
+            var pts = new List<depz_scale_point_t>();
+            foreach (var p in points)
+                pts.Add(new depz_scale_point_t { struct_size = (uint)sizeof(depz_scale_point_t), x = p.X, y = p.Y, distance_m = p.DistanceM });
+            var arr = pts.ToArray();
+            depz_depth_scale_t o;
+            o.struct_size = (uint)sizeof(depz_depth_scale_t);
+            fixed (depz_scale_point_t* pp = arr)
+                Status.Check(NativeMethods.depz_depth_stage_fit_scale(Native, pp, (nuint)arr.Length, &o));
+            return ScaleOf(o);
+        }
+
+        /// <summary>The model's depth_scale / depth_offset back to their defaults
+        /// (<see cref="PipelineInfo.DepthScaleKind"/> back to "metric" / "relative"); returns them,
+        /// as <see cref="FitDepthScale"/>. A stereo model: DepzException(InvalidArgument),
+        /// Details["reason"] stereo_model. Python: DepthStage.reset_depth_scale.</summary>
+        public unsafe IReadOnlyDictionary<string, double> ResetDepthScale()
+        {
+            depz_depth_scale_t o;
+            o.struct_size = (uint)sizeof(depz_depth_scale_t);
+            Status.Check(NativeMethods.depz_depth_stage_reset_scale(Native, &o));
+            return ScaleOf(o);
+        }
+
+        private static IReadOnlyDictionary<string, double> ScaleOf(depz_depth_scale_t o) =>
+            new Dictionary<string, double> { ["depth_scale"] = o.depth_scale, ["depth_offset"] = o.depth_offset };
     }
 }

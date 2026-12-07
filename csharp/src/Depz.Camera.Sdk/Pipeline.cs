@@ -64,6 +64,17 @@ namespace Depz.Camera.Sdk
         public Eye? MonoEye { get; init; }
         /// <summary>Report no_frames after this many seconds; null: never.</summary>
         public double? NoFramesAfterS { get; init; } = 10.0;
+        /// <summary>An engine run unfinished for this many seconds, or 20 times the measured run if
+        /// longer, ends the pipeline with EngineStalled (a GPU driver hang); null: never (0 or NaN:
+        /// InvalidArgument). Default: the C config's, 30 s.</summary>
+        public double? EngineStallAfterS { get; init; } = DefaultEngineStallAfterS();
+
+        private static unsafe double DefaultEngineStallAfterS()
+        {
+            depz_pipeline_config_t c;
+            NativeMethods.depz_pipeline_config_init(&c);
+            return c.engine_stall_after_s;
+        }
         /// <summary>The canvas when no stage asks for one; null: the eye's capture size.</summary>
         public (int Width, int Height)? CanvasSize { get; init; }
     }
@@ -75,7 +86,69 @@ namespace Depz.Camera.Sdk
         /// <summary>The model's display name ("SGBM (360x640)", "lite-any-stereo on onnx-cpu"); ""
         /// without a model (Python: PipelineInfo.model_label).</summary>
         public string ModelLabel { get; init; } = "";
+
+        /// <summary>A monocular model runs on a stereo source: <see cref="PipelineConfig.MonoEye"/>
+        /// chooses the eye it sees. False on a source of one eye (a mono camera, a single-eye mode
+        /// or recording): there is no eye to choose and MonoEye is ignored (kept, so a preference
+        /// recorded on a stereo camera does not break the replay of a one-eye source). Python:
+        /// PipelineInfo.mono_eye_applies.</summary>
+        public bool MonoEyeApplies { get; init; }
+
+        /// <summary>What the depth of this run is: "metric" (metres: a stereo model, a metric
+        /// monocular model given the canvas's focal length, or no depth stage), "relative" (the
+        /// right order but no metres: Depth Anything at its defaults, Metric3D on a canvas without
+        /// a focal length) or "user_scaled" (a monocular model's depth_scale / depth_offset are not
+        /// their defaults: <see cref="DepthStage.FitDepthScale"/>, or set). Python:
+        /// PipelineInfo.depth_scale_kind.</summary>
+        public string DepthScaleKind { get; init; } = "metric";
+
+        /// <summary>The model's input, (Height, Width) pixels; without a model, the canvas (Python:
+        /// PipelineInfo.input_size, in its order).</summary>
+        public (int Height, int Width) InputSize => (InputHeight, InputWidth);
+
+        /// <summary>The pinhole intrinsics of the images the pipeline delivers now (as
+        /// FramePacket.Intrinsics); null until it has placed its first frame, or for a source
+        /// without a calibration (Python: PipelineInfo.canvas_intrinsics).</summary>
+        public Intrinsics? CanvasIntrinsics { get; init; }
+
+        /// <summary>How the rectified frame is fitted into the model's input: the calibration in
+        /// force's control canvas_fit_mode ("fit-with-padding-middle", ...); "" for a source without a
+        /// calibration yet (Python: PipelineInfo.canvas_fit_mode).</summary>
+        public string CanvasFitMode { get; init; } = "";
+
+        /// <summary>The depth model's disparity ceiling, in its input's pixels; null for a model without
+        /// a fixed one (a monocular model, a classical matcher) or without a depth stage (Python:
+        /// PipelineInfo.max_disparity_px).</summary>
+        public double? MaxDisparityPx { get; init; }
+
+        /// <summary>The depth model was verified with a disparity offset; false without a depth stage
+        /// (Python: PipelineInfo.disparity_offset_verified).</summary>
+        public bool DisparityOffsetVerified { get; init; }
+
+        /// <summary>The filters of the depth stage's chain, in its order; empty without a depth stage
+        /// (Python: PipelineInfo.filters). Their controls are the scope Filter with the slug.</summary>
+        public IReadOnlyList<FilterInfo> Filters { get; init; } = Array.Empty<FilterInfo>();
+
+        /// <summary>Where the rectified eye sits in the canvas (as <see cref="Calibration.CanvasLayout"/>
+        /// of the active calibration); null until the pipeline has placed its first frame (Python:
+        /// PipelineInfo.canvas_layout).</summary>
+        public CanvasLayout? CanvasLayout { get; init; }
+
+        internal static string DepthScaleKindOf(int v) => v switch
+        {
+            NativeMethods.DEPZ_DEPTH_SCALE_METRIC => "metric",
+            NativeMethods.DEPZ_DEPTH_SCALE_RELATIVE => "relative",
+            NativeMethods.DEPZ_DEPTH_SCALE_USER_SCALED => "user_scaled",
+            _ => throw new DepzException(ErrorCode.Internal, $"unknown depth_scale_kind {v}"),
+        };
     }
+
+    /// <summary>One filter of a pipeline's depth stage's chain (Python: FilterInfo).</summary>
+    /// <param name="Slug">Its id: "reliability", "speckle", ...; its controls are the scope Filter
+    /// with this owner.</param>
+    /// <param name="Label">A short English name (the slug when it has none).</param>
+    /// <param name="OperatesOn">"disparity" (before depth), "depth" (after) or "point_cloud".</param>
+    public sealed record FilterInfo(string Slug, string Label, string OperatesOn);
 
     /// <summary>The live performance counters, a snapshot (Python: PipelineMetrics).</summary>
     public sealed record PipelineMetrics(double CameraFps, double InferenceFps, long CameraDrops, long OutputDrops,
@@ -83,7 +156,13 @@ namespace Depz.Camera.Sdk
         long InferenceP95Us, long PostprocessP50Us, long WorkerLoopP50Us, long WorkerLoopP95Us, long InferenceInFlight);
 
     /// <summary>What went wrong in a running pipeline (Python: ErrorInfo).</summary>
-    public sealed record ErrorInfo(ErrorCode Code, string Message);
+    public sealed record ErrorInfo(ErrorCode Code, string Message)
+    {
+        /// <summary>When the run ended on what a program's own callback threw (its source's grab, a
+        /// stage's Process, ...): that exception's text and stack (Exception.ToString()); null
+        /// otherwise (Python: detail, the traceback).</summary>
+        public string? Detail { get; init; }
+    }
 
     /// <summary>The SDK's pipeline: source, decode, rectify, stages, FramePacket (Python:
     /// Pipeline). Construction does no I/O; Start opens the source (once per instance);
@@ -135,6 +214,7 @@ namespace Depz.Camera.Sdk
             cfg.disparity_offset_px = c.DisparityOffsetPx;
             cfg.mono_eye = c.MonoEye == null ? NativeMethods.DEPZ_EYE_DEFAULT : (int)c.MonoEye.Value;
             cfg.no_frames_after_s = c.NoFramesAfterS ?? -1.0;
+            cfg.engine_stall_after_s = c.EngineStallAfterS ?? -1.0;
             if (c.CanvasSize is { } cs) { cfg.canvas_width = cs.Width; cfg.canvas_height = cs.Height; }
             var recal = (c.Recalibration ?? DepzSdk.CurrentSettings.RecalibrationConfigFor(_source.IsLive)).ToNative();
             cfg.recalibration = &recal;
@@ -200,7 +280,9 @@ namespace Depz.Camera.Sdk
         /// <summary>The next frame, waiting up to timeout (null: until one comes, the pipeline
         /// stops or a replay ends). null: nothing in time, or the end (Replay.AtEof). After a
         /// failure ended the run (IsRunning false) the frames made before it still come, then the
-        /// failure is thrown (depz_pipeline_get).</summary>
+        /// failure is thrown (depz_pipeline_get). A live camera that delivers no frames is
+        /// reopened once; still none after that (PipelineConfig.NoFramesAfterS), a Get with no
+        /// timeout (and Frames()) throws DepzException(NoFrames) instead of waiting for ever.</summary>
         public FramePacket? Get(TimeSpan? timeout = null)
         {
             // Not IsRunning (the worker alive): a worker that failed left its last frames queued.
@@ -260,8 +342,43 @@ namespace Depz.Camera.Sdk
                 return new PipelineInfo(i.is_running != 0, Utf8.Read(i.model, 48), Utf8.Read(i.variant, 48),
                     Utf8.Read(i.engine, 48), i.input_width, i.input_height, (Streams)i.streams,
                     i.has_roi != 0 ? new InferenceRoi(i.roi_x, i.roi_y, i.roi_w, i.roi_h) { FrameWidth = i.roi_frame_width } : null)
-                    { ModelLabel = Utf8.Read(i.model_label, 128) };
+                    {
+                        ModelLabel = Utf8.Read(i.model_label, 128),
+                        MonoEyeApplies = i.mono_eye_applies != 0,
+                        DepthScaleKind = PipelineInfo.DepthScaleKindOf(i.depth_scale_kind),
+                        CanvasIntrinsics = i.has_canvas_intrinsics != 0
+                            ? new Intrinsics(i.canvas_intrinsics_fx, i.canvas_intrinsics_fy, i.canvas_intrinsics_cx, i.canvas_intrinsics_cy)
+                            : null,
+                        CanvasFitMode = Utf8.Read(i.canvas_fit_mode, 48),
+                        MaxDisparityPx = i.max_disparity_px > 0 ? i.max_disparity_px : null,
+                        DisparityOffsetVerified = i.disparity_offset_verified != 0,
+                        Filters = FiltersOf(i.filter_count),
+                        CanvasLayout = i.has_canvas_layout != 0
+                            ? new CanvasLayout(i.canvas_layout_scale, i.canvas_layout_valid_w, i.canvas_layout_valid_h,
+                                i.canvas_layout_pad_x, i.canvas_layout_pad_y, i.canvas_layout_eye_w, i.canvas_layout_eye_h,
+                                i.canvas_layout_frame_x, i.canvas_layout_frame_y, i.canvas_layout_frame_w, i.canvas_layout_frame_h,
+                                i.canvas_layout_right_shift_px, i.canvas_layout_eye == NativeMethods.DEPZ_EYE_RIGHT ? Eye.Right : Eye.Left)
+                            {
+                                CanvasWidth = i.canvas_layout_canvas_width, CanvasHeight = i.canvas_layout_canvas_height,
+                                IsView = i.canvas_layout_is_view != 0, IsBorderReplicate = i.canvas_layout_is_border_replicate != 0,
+                            }
+                            : null,
+                    };
             }
+        }
+
+        /// <summary>The depth stage's chain, filter by filter (depz_pipeline_filter_at), as of now.</summary>
+        unsafe FilterInfo[] FiltersOf(int count)
+        {
+            var list = new FilterInfo[count];
+            for (var k = 0; k < count; k++)
+            {
+                depz_pipeline_filter_t f;
+                f.struct_size = (uint)sizeof(depz_pipeline_filter_t);
+                Status.Check(NativeMethods.depz_pipeline_filter_at(Native, k, &f));
+                list[k] = new FilterInfo(Utf8.Read(f.slug, 48), Utf8.Read(f.label, 128), Utf8.Read(f.operates_on, 16));
+            }
+            return list;
         }
 
         /// <summary>The source as the pipeline sees it.</summary>
@@ -295,18 +412,56 @@ namespace Depz.Camera.Sdk
                 depz_error_t e;
                 e.struct_size = (uint)sizeof(depz_error_t);
                 Status.Check(NativeMethods.depz_pipeline_last_error(Native, &e));
-                return e.code == NativeMethods.DEPZ_OK ? null : new ErrorInfo((ErrorCode)e.code, Utf8.Read(e.message, 256));
+                if (e.code == NativeMethods.DEPZ_OK) return null;
+                var message = Utf8.Read(e.message, 256);
+                return new ErrorInfo((ErrorCode)e.code, message) { Detail = Status.RaisedFor(e.code, message)?.ToString() };
             }
         }
 
-        /// <summary>Turns a stream on or off while it runs; off is refused while a stream on
-        /// depends on it unless cascade.</summary>
-        public void SetStreamEnabled(Streams stream, bool enabled, bool cascade = false)
+        /// <summary>Switches one stream on or off while it runs (Python: set_stream_enabled). On also
+        /// switches on what it needs (depth needs disparity, the point cloud both). Off is refused while
+        /// a stream that needs this one is on, unless <paramref name="cascade"/> (then those go off with
+        /// it). Returns (Applied, Reason): (true, "") when the change was made, (false, "depended on by:
+        /// depth, cloud") when it was refused, nothing changed; Info.Streams has the set in force. A set
+        /// of more than one stream, or none: DepzException invalid_argument. Not atomic across threads:
+        /// it reads the set in force, then sets the new one (Python's is one command to the pipeline's
+        /// worker).</summary>
+        public (bool Applied, string Reason) SetStreamEnabled(Streams stream, bool enabled, bool cascade = false)
         {
+            if (!StreamNames.ContainsKey(stream))
+                throw new DepzException(ErrorCode.InvalidArgument,
+                    $"unknown stream: {(int)stream} (one of Streams.Raw, Rectified, Disparity, Depth, Cloud)");
             var now = Info.Streams;
-            var want = enabled ? now | stream : now & ~stream;
+            Streams want;
+            if (enabled)
+                want = StreamDeps.First(t => t.Stream == stream).Needs.Aggregate(now | stream, (b, d) => b | d);
+            else
+            {
+                // the streams still on that need this one (Python's _STREAM_DEPS order)
+                var downstream = StreamDeps.Where(t => t.Needs.Contains(stream) && (now & t.Stream) != 0).Select(t => t.Stream).ToList();
+                if (downstream.Count > 0 && !cascade)
+                    return (false, "depended on by: " + string.Join(", ", downstream.Select(d => StreamNames[d])));
+                want = downstream.Aggregate(now & ~stream, (b, d) => b & ~d);
+            }
             Status.Check(NativeMethods.depz_pipeline_set_streams(Native, (uint)want, cascade ? 1 : 0));
+            return (true, "");
         }
+
+        /// <summary>Python's _STREAM_NAMES, in its order.</summary>
+        static readonly Dictionary<Streams, string> StreamNames = new()
+        {
+            [Streams.Raw] = "raw", [Streams.Rectified] = "rectified", [Streams.Disparity] = "disparity",
+            [Streams.Depth] = "depth", [Streams.Cloud] = "cloud",
+        };
+
+        /// <summary>Python's _STREAM_DEPS: what each stream needs, spelled out transitively (in
+        /// _STREAM_NAMES's order, which a refusal's reason follows).</summary>
+        static readonly (Streams Stream, Streams[] Needs)[] StreamDeps =
+        {
+            (Streams.Raw, Array.Empty<Streams>()), (Streams.Rectified, Array.Empty<Streams>()),
+            (Streams.Disparity, Array.Empty<Streams>()), (Streams.Depth, new[] { Streams.Disparity }),
+            (Streams.Cloud, new[] { Streams.Disparity, Streams.Depth }),
+        };
 
         /// <summary>The calibration in force now (with its correction): a snapshot.</summary>
         public Calibration ActiveCalibration
@@ -316,6 +471,26 @@ namespace Depz.Camera.Sdk
                 Status.Check(NativeMethods.depz_pipeline_calibration(Native, out var c));
                 return new Calibration(c);
             }
+        }
+
+        /// <summary>Puts a whole calibration in force (Python: set_calibration): from then on it is
+        /// what recalibration corrects, starting from no correction; a pipeline not running takes
+        /// it at once. A running one: DepzException timeout / invalid_state as the reference's.</summary>
+        public void SetCalibration(Calibration calibration)
+        {
+            if (calibration == null) throw new DepzException(ErrorCode.InvalidArgument, "calibration must be a Calibration");
+            Status.Check(NativeMethods.depz_pipeline_set_calibration(Native, calibration.Handle));
+        }
+
+        /// <summary>Corrects the source's calibration by a correction (Python: apply_correction):
+        /// absolute against the source's calibration, so applying it twice changes nothing;
+        /// extrinsics only. A term that is not a finite number: DepzException invalid_argument,
+        /// nothing changed; a source without a stereo calibration: unavailable.</summary>
+        public void ApplyCorrection(Correction correction)
+        {
+            if (correction == null) throw new DepzException(ErrorCode.InvalidArgument, "correction must be a Correction");
+            Status.Check(NativeMethods.depz_pipeline_apply_correction(Native, correction.Pitch, correction.Roll,
+                correction.Yaw, correction.Ty));
         }
 
         /// <summary>The controls of a scope (a stage's: its name; a filter's: its slug).</summary>
@@ -485,5 +660,50 @@ namespace Depz.Camera.Sdk
 
         /// <summary>True once a recording that does not loop has given its last frame.</summary>
         public bool AtEof => _p.Source.AtEof;
+
+        /// <summary>The replay is paused (also when it paused itself at its end). Python: is_paused.</summary>
+        public unsafe bool IsPaused
+        {
+            get
+            {
+                depz_replay_status_t r;
+                r.struct_size = (uint)sizeof(depz_replay_status_t);
+                Interop.Status.Check(NativeMethods.depz_replay_status(_p.Native, &r));
+                return r.is_paused != 0;
+            }
+        }
+
+        /// <summary>No new frames until <see cref="Resume"/> (a seek or a step still shows the frame
+        /// it lands on). Python: pause.</summary>
+        public void Pause() => Interop.Status.Check(NativeMethods.depz_replay_pause(_p.Native));
+
+        /// <summary>Plays on from where it is. Python: resume.</summary>
+        public void Resume() => Interop.Status.Check(NativeMethods.depz_replay_resume(_p.Native));
+
+        /// <summary>Goes to a time (ptsUs, microseconds from the first frame: FramePacket.PtsUs) or
+        /// to a frame by its index (frame, 0-based); exactly one (else
+        /// DepzException(InvalidArgument)). On the running pipeline's worker between two frames:
+        /// the frames in the output queue are dropped, stateful stages start over, and
+        /// <see cref="AtEof"/> is false again (a seek of the source alone,
+        /// <see cref="MkvSource.SeekRelativeUs"/>, leaves the end the pipeline saw). Not running:
+        /// DepzException(InvalidState). Python: seek(pts_us, frame=).</summary>
+        public void Seek(long? ptsUs = null, long? frame = null)
+        {
+            if (ptsUs.HasValue == frame.HasValue)
+                throw new DepzException(ErrorCode.InvalidArgument, "seek takes exactly one of ptsUs and frame");
+            Interop.Status.Check(ptsUs is { } t ? NativeMethods.depz_replay_seek_us(_p.Native, t)
+                                                : NativeMethods.depz_replay_seek_frame(_p.Native, frame!.Value));
+            _p.Source.AtEof = false;
+        }
+
+        /// <summary>Exactly one frame forward (+1) or back (-1); pause first, or playing on moves past
+        /// it. Stateful stages keep their state. Python: step.</summary>
+        public void Step(int direction)
+        {
+            if (direction != 1 && direction != -1)
+                throw new DepzException(ErrorCode.InvalidArgument, $"step takes +1 or -1, got {direction}");
+            Interop.Status.Check(NativeMethods.depz_replay_step(_p.Native, direction));
+            _p.Source.AtEof = false;
+        }
     }
 }

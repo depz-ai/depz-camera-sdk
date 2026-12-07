@@ -25,7 +25,7 @@ DEPZ_STATUS_NAME(DEPZ_E_UNKNOWN_CAMERA_FAMILY, "unknown_camera_family",
 DEPZ_STATUS_NAME(DEPZ_E_USB_BANDWIDTH, "usb_bandwidth",
                  "not enough USB bandwidth for this mode: too many cameras on this USB hub/controller, or the mode needs more than the port gives (not another program holding the camera)")
 DEPZ_STATUS_NAME(DEPZ_E_NO_FRAMES, "no_frames",
-                 "a live source delivers no frames although its stream is open (reported while the pipeline runs; nothing is restarted)")
+                 "a live source delivers no frames although its stream is open (reported while the pipeline runs; a camera is reopened once, then a blocking get raises it)")
 DEPZ_STATUS_NAME(DEPZ_E_CAPTURE_STOPPED, "capture_stopped",
                  "the camera's stream stopped while capturing (the device went away or failed)")
 DEPZ_STATUS_NAME(DEPZ_E_RECORDING_NEEDS_MIGRATION, "recording_needs_migration",
@@ -83,4 +83,6 @@ DEPZ_STATUS_NAME(DEPZ_E_CALIBRATION_FAILED, "calibration_failed",
 DEPZ_STATUS_NAME(DEPZ_E_ENGINE_WRONG_DEVICE, "engine_wrong_device",
                  "an inference engine would run the model, or a part of it, on another device than its own: ONNX Runtime nodes assigned to the CPU under a GPU provider, a provider that did not take the model, OpenVINO compiled for another device, a DirectML software adapter, MNN another backend, an RKNN layer on the CPU (contracts/models/engines.json placement). Nothing runs. details: engine, device, actual (what the runtime reported), and for ONNX Runtime cpu_nodes and cpu_ops")
 DEPZ_STATUS_NAME(DEPZ_E_ENGINE_DEVICE_LOST, "engine_device_lost",
-                 "the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the runtime's first line)")
+                 "the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable, an Intel GPU reset under OpenVINO): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the line of the runtime's text that says so, else its first line)")
+DEPZ_STATUS_NAME(DEPZ_E_ENGINE_STALLED, "engine_stalled",
+                 "an inference engine has not finished a run for much longer than its runs take: no result for PipelineConfig.engine_stall_after_s (default 30 s) or 20 times the measured time of a run, whichever is longer (a GPU driver hang, a device that stopped answering). The pipeline cancels the run once without waiting for it and ends its worker with this error in last_error (is_running false); the stuck run is left behind and no other engine is chosen; a new pipeline builds a new engine. details: stage, engine, seconds (how long the run has waited), limit_s. An engine that waits for its runtime itself (OpenVINO: start_async + wait_for) fails the run with this error after the same limit (floor 30 s), cancels it once on a thread of its own and stays failed: every later run of it fails the same (details: engine, device, model, seconds, limit_s)")

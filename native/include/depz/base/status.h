@@ -58,7 +58,8 @@ enum depz_status_code {
   DEPZ_E_INVALID_DATA = 39,
   DEPZ_E_CALIBRATION_FAILED = 40,
   DEPZ_E_ENGINE_WRONG_DEVICE = 41,
-  DEPZ_E_ENGINE_DEVICE_LOST = 42
+  DEPZ_E_ENGINE_DEVICE_LOST = 42,
+  DEPZ_E_ENGINE_STALLED = 43
   /* END errors.json */
 };
 
@@ -71,7 +72,9 @@ DEPZ_API const char *depz_status_name(depz_status s);
 DEPZ_API const char *depz_version(void);
 
 /* The last failure of a call on THIS thread. message: a short English line
- * for logs, never for people (a program words its own text by code). */
+ * for logs. It may name the command or setting that fixes it (an install
+ * command, a proxy, a folder); it never carries secrets (a proxy's password
+ * is hidden). A product's UI words its own text from the code and details. */
 typedef struct {
   uint32_t struct_size;
   depz_status code;          /* DEPZ_OK when this thread had no failure yet */
@@ -83,4 +86,10 @@ DEPZ_API depz_status depz_last_error(depz_error_t *out);
  * most cap bytes with the NUL; *needed = the full size with the NUL. A buffer
  * that is too small gives DEPZ_E_INVALID_ARGUMENT (and *needed). */
 DEPZ_API depz_status depz_last_error_details(char *buf, size_t cap, size_t *needed);
+
+/* The message of that failure whole (depz_error_t.message is cut to 255
+ * bytes at a UTF-8 character boundary; "" when none). Copies at most cap
+ * bytes with the NUL; *needed = the full size with the NUL. A buffer that is
+ * too small gives DEPZ_E_INVALID_ARGUMENT (and *needed). */
+DEPZ_API depz_status depz_last_error_message(char *buf, size_t cap, size_t *needed);
 

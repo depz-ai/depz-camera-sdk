@@ -77,10 +77,10 @@ const DepzImage *eye_image(const depz_frame &f, int eye, bool stereo) {
 
 std::optional<double> Canvas::model_focal() const noexcept {
   if (!cal_) return std::nullopt;
+  // A view window: recalibration works on its own full-angle frame, in the lens's own
+  // pixels; the window does not reach it (the reference publishes nothing).
+  if (cal_->view_geometry()) return std::nullopt;
   if (std::isfinite(geometry_.fx)) return geometry_.fx;
-  // A latitude-longitude canvas (wide-angle lens): no projection, but pixels per radian of
-  // longitude - the same for recalibration's thresholds, which are angles.
-  if (geometry_.is_stereo != 0 && cal_->focal_canvas_px() > 0) return cal_->focal_canvas_px();
   return std::nullopt;
 }
 
@@ -182,7 +182,9 @@ void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration
   depz_stage_geometry_t g{};
   g.struct_size = sizeof g;
   g.fx = g.fy = g.cx = g.cy = std::numeric_limits<double>::quiet_NaN();
+  g.px_per_rad_x = g.px_per_rad_y = std::numeric_limits<double>::quiet_NaN();
   g.baseline_m = std::numeric_limits<double>::quiet_NaN();
+  g.px_per_rad_x = g.px_per_rad_y = std::numeric_limits<double>::quiet_NaN();
   g.eye_rotation_deg = p->source->eye_rotation_deg();
   g.is_stereo = stereo_ ? 1 : 0;
   g.eye = eye == geometry::Eye::right ? DEPZ_EYE_RIGHT : DEPZ_EYE_LEFT;
@@ -203,16 +205,36 @@ void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration
   try {
     geometry::InferenceRoi roi;
     if (region != nullptr) roi = roi_of(*region);
+    // a wide-angle calibration: the view scope's window; a region is a part of it (under ctlmu)
+    depz::view::Request view = p->view;
+    if (own->supports_view()) view.check_and_clamp();
     P = own->prepare_canvas(std::array<int32_t, 2>{eye_w, eye_h}, w, h, region != nullptr ? &roi : nullptr, shift,
-                            eye);
+                            eye, own->supports_view() ? &view : nullptr);
   } catch (const geometry::Error &e) {
     throw DepzError(e.code(), e.what());
   }
+  const std::shared_ptr<const view::Geometry> vg = own->view_geometry();
   if (P) {
     g.fx = (*P)[0];
     g.cx = (*P)[2];
     g.fy = (*P)[5];
     g.cy = (*P)[6];
+  } else if (vg) {
+    // A view window: a plane has a focal length (in the window's own frame: what a
+    // focal-aware monocular model needs); the others an angular resolution at their
+    // centre, the same on both axes.
+    if (vg->window.projection == view::Projection::plane) {
+      const auto f = vg->window.focal();
+      g.fx = f[0];
+      g.fy = f[1];
+      // the canvas's pixels: the packets' window is the valid region (a region's), the
+      // canvas holds it at the padding
+      const geometry::CanvasLayout *lay = own->layout();
+      g.cx = vg->window.cx() + (lay != nullptr ? lay->pad_x : 0);
+      g.cy = vg->window.cy() + (lay != nullptr ? lay->pad_y : 0);
+    } else {
+      g.px_per_rad_x = g.px_per_rad_y = 1.0 / vg->window.pitch;
+    }
   }
   const bool stereo_cal = own->is_stereo() && stereo_;
   if (stereo_cal) g.baseline_m = own->baseline_m();
@@ -237,14 +259,20 @@ void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration
     g.layout_eye = l->eye == geometry::Eye::right ? DEPZ_EYE_RIGHT : DEPZ_EYE_LEFT;
     g.layout_canvas_width = w;
     g.layout_canvas_height = h;
-    g.layout_is_latlon = P ? 0 : 1;
+    g.layout_is_view = vg ? 1 : 0;
     g.layout_is_border_replicate = own->border() == geometry::Border::replicate ? 1 : 0;
   }
   intrinsics_ = Intrinsics{};
-  intrinsics_.fx = g.fx;
-  intrinsics_.fy = g.fy;
-  intrinsics_.cx = g.cx - (g.has_layout ? g.layout_pad_x : 0);
-  intrinsics_.cy = g.cy - (g.has_layout ? g.layout_pad_y : 0);
+  if (vg) {
+    // a view window's images have no projection matrix of the camera frame (the frame's
+    // view maps their pixels): NaN, as on any wide-angle canvas
+    intrinsics_.fx = intrinsics_.fy = intrinsics_.cx = intrinsics_.cy = std::numeric_limits<double>::quiet_NaN();
+  } else {
+    intrinsics_.fx = g.fx;
+    intrinsics_.fy = g.fy;
+    intrinsics_.cx = g.cx - (g.has_layout ? g.layout_pad_x : 0);
+    intrinsics_.cy = g.cy - (g.has_layout ? g.layout_pad_y : 0);
+  }
   has_intrinsics_ = true;
   const size_t bytes = static_cast<size_t>(w) * static_cast<size_t>(h) * 3;
   // a new pair: frames rectified onto the old canvas (and the views a stage kept of
@@ -270,6 +298,7 @@ int64_t Canvas::rectify(depz_frame &f, bool rectified) {
       f.canvas_stride = im->stride_bytes;
     }
     f.canvas_cal.reset();
+    f.view.reset();
     return 0;
   }
   std::chrono::steady_clock::duration remap_time{};
@@ -317,6 +346,7 @@ int64_t Canvas::rectify(depz_frame &f, bool rectified) {
   f.canvas_height = h;
   f.canvas_stride = w * 3;
   f.canvas_cal = cal_;
+  f.view = cal_->view_geometry();
   f.info.has_intrinsics = 1;
   f.info.intrinsics_fx = intrinsics_.fx;
   f.info.intrinsics_fy = intrinsics_.fy;

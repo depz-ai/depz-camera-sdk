@@ -54,7 +54,7 @@ class ErrorCode(str, enum.Enum):
     UNSUPPORTED_SCHEME = ('unsupported_scheme', 10, 'the camera carries a calibration of a scheme this SDK cannot use')
     UNKNOWN_CAMERA_FAMILY = ('unknown_camera_family', 11, 'the camera names a camera family this SDK does not know')
     USB_BANDWIDTH = ('usb_bandwidth', 12, 'not enough USB bandwidth for this mode: too many cameras on this USB hub/controller, or the mode needs more than the port gives (not another program holding the camera)')
-    NO_FRAMES = ('no_frames', 13, 'a live source delivers no frames although its stream is open (reported while the pipeline runs; nothing is restarted)')
+    NO_FRAMES = ('no_frames', 13, 'a live source delivers no frames although its stream is open (reported while the pipeline runs; a camera is reopened once, then a blocking get raises it)')
     CAPTURE_STOPPED = ('capture_stopped', 14, "the camera's stream stopped while capturing (the device went away or failed)")
     RECORDING_NEEDS_MIGRATION = ('recording_needs_migration', 15, 'the recording is of schema 3: it is opened once it is migrated to schema 6')
     RECALIBRATION_DEFERRED = ('recalibration_deferred', 16, 'the pipeline cannot take a calibration correction now; retried later')
@@ -62,10 +62,10 @@ class ErrorCode(str, enum.Enum):
     RECORDING_UNSUPPORTED = ('recording_unsupported', 18, 'the file is a recording of a schema that is neither opened nor migrated (1, 2, 4, 5, or newer than the SDK), or no DEPZ recording (no schema tag)')
     MODEL_NOT_OFFERED = ('model_not_offered', 19, "the model, or the model at this input size, is not offered on the engine (contracts/models/compat.json: never, a TensorRT precision it is not verified for, below the engine's minimum input or at its maximum, a size not built for the Rockchip NPU or measured there outside the tolerance); nothing was downloaded")
     MODE_NOT_OFFERED = ('mode_not_offered', 20, "a capture mode the camera's firmware advertises but the SDK does not offer: its picture is a crop of the sensor's or squeezed unevenly, so the calibration does not map onto it (asked for, or a recording made in one)")
-    # the calibration stored in the camera (depzcal)
+    # the calibration stored in the camera (depz_camera_metadata_codec)
     CALIBRATION_MALFORMED = ('calibration_malformed', 21, 'a calibration string, record or correction does not follow the format')
     CALIBRATION_WEB = ('calibration_web', 22, 'the calibration web API did not answer as its contract says')
-    # the flasher engine (depzflash, depz-camera-tools): firmware update, restore, base calibration write
+    # the flasher engine (depz_camera_tools.flasher, depz-camera-tools): firmware update, restore, base calibration write
     FLASH_DEVICE = ('flash_device', 23, 'the camera to flash is missing, is not a camera the flasher knows, or does not answer as expected')
     FIRMWARE_IMAGE = ('firmware_image', 24, 'the firmware image could not be built or fails a structural check (the camera was not written)')
     FLASH_ABORTED = ('flash_aborted', 25, "a firmware flash, update or restore stopped; the exception's camera_state says what the camera runs now (unchanged, isp: recovery mode, flashed, partial, unknown)")
@@ -90,11 +90,30 @@ class ErrorCode(str, enum.Enum):
     CALIBRATION_FAILED = ('calibration_failed', 40, 'a calibration or a correction could not be computed from what was given: too few usable board views, the cameras never see the board together, the solver found no start, a correction larger than a camera can drift; nothing was changed')
     # appended 2026-12-05 (engine placement: the model runs on the device asked for, or fails)
     ENGINE_WRONG_DEVICE = ('engine_wrong_device', 41, 'an inference engine would run the model, or a part of it, on another device than its own: ONNX Runtime nodes assigned to the CPU under a GPU provider, a provider that did not take the model, OpenVINO compiled for another device, a DirectML software adapter, MNN another backend, an RKNN layer on the CPU (contracts/models/engines.json placement). Nothing runs. details: engine, device, actual (what the runtime reported), and for ONNX Runtime cpu_nodes and cpu_ops')
-    ENGINE_DEVICE_LOST = ('engine_device_lost', 42, 'the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the runtime\'s first line)')
+    ENGINE_DEVICE_LOST = ('engine_device_lost', 42, 'the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable, an Intel GPU reset under OpenVINO): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the line of the runtime\'s text that says so, else its first line)')
+    ENGINE_STALLED = ('engine_stalled', 43, 'an inference engine has not finished a run for much longer than its runs take: no result for PipelineConfig.engine_stall_after_s (default 30 s) or 20 times the measured time of a run, whichever is longer (a GPU driver hang, a device that stopped answering). The pipeline cancels the run once without waiting for it and ends its worker with this error in last_error (is_running false); the stuck run is left behind and no other engine is chosen; a new pipeline builds a new engine. details: stage, engine, seconds (how long the run has waited), limit_s. An engine that waits for its runtime itself (OpenVINO: start_async + wait_for) fails the run with this error after the same limit (floor 30 s), cancels it once on a thread of its own and stays failed: every later run of it fails the same (details: engine, device, model, seconds, limit_s)')
 
 
 # code -> what it means, in the order (and numbering) of contracts/errors.json.
 CODES: dict[str, str] = {c.value: c.meaning for c in ErrorCode}
+
+# The documented values of details["reason"] of a code (contracts/errors.json "reasons"): what a
+# program may branch on beside the code itself. A reason is no new code: the number stays the code's.
+_DETAILS_REASONS: "dict[ErrorCode, dict[str, str]]" = {
+    ErrorCode.INVALID_ARGUMENT: {
+        # DepthStage.fit_depth_scale / reset_depth_scale (depz_camera_sdk_depth.scale_fit)
+        "stereo_model": "the depth scale was asked of a stereo model: its depth is metres from the calibration",
+        "too_few_points": "a depth-scale fit got fewer points than it needs (a relative model: 2 at different "
+                          "depths; a metric model: 1); details: needed, given",
+        "invalid_point": "a depth-scale point is not (x, y, distance_m) with finite numbers and a distance > 0; "
+                         "details: point (its index) when one is named",
+        "point_outside": "a depth-scale point lies outside the last result's depth map; details: point, width, "
+                         "height",
+        "no_depth_at_point": "the last result's depth map has no depth at a depth-scale point; details: point",
+        "fit_out_of_range": "the fitted depth_scale / depth_offset fall outside the controls' ranges (the "
+                            "distances contradict the model's depth); details: depth_scale, depth_offset",
+    },
+}
 
 
 # The tests' check that the SDK never builds details that are not strict JSON: None (off, the

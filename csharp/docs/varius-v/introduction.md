@@ -4,7 +4,7 @@
 
 The DEPZ Varius V is a stereo camera: two eyes side by side in one frame, 1280×720 per eye on the sensor (the size its calibration is for). The catalog has 16 models of it: lenses panoptic, ultra fisheye; baselines 2 cm, 4.5 cm, 10.5 cm, 15 cm. Its default capture mode is `640x360@30/MJPG/stereo`.
 
-A DEPZ Varius V is a Varius with its sensors mounted turned (+90°; firmware image `varius_v`). The SDK turns each eye back right after decoding, so a program gets upright eyes whose width and height are the mode's swapped; its calibration is for the turned eyes. Its family is the same: every mode, control and call of the [Varius](../varius/introduction.md) applies.
+A DEPZ Varius V is a Varius with its sensors mounted turned (-90°; firmware image `varius_v`). The SDK turns each eye back right after decoding, so a program gets upright eyes whose width and height are the mode's swapped; its calibration is for the turned eyes. Its family is the same: every mode, control and call of the [Varius](../varius/introduction.md) applies.
 
 A camera's serial names its model: the serial prefix below plus exactly 8 characters `A-Z 0-9`. The SDK reads the model from it and refuses a camera without a valid serial.
 

@@ -15,6 +15,7 @@
 #include "geometry/hooks.hpp"
 #include "sources/decode.hpp"
 #include "common/u8path.hpp"
+#include "common/thread_name.hpp"
 
 namespace depz::recording {
 
@@ -149,6 +150,10 @@ void Replay::check_readable() const {
 
 void Replay::read_record(const MkvReader &r) {
   record_read_ = true;
+  // The capture mode (its tag) with the record: a one-eye mode of a stereo camera makes the
+  // source one-eye (is_mono) before the open (Python: MkvSource._read_camera_record).
+  const auto mode = r.tags().find("CAPTURE_MODE");  // the tag as written (Python: container.metadata)
+  recorded_mode_ = mode != r.tags().end() ? mode->second : std::string();
   for (const MkvAttachment &a : r.attachments()) {
     if (a.name != kCameraAttachment || a.data.empty()) continue;
     try {
@@ -194,6 +199,14 @@ Replay::~Replay() { close(); }
 
 bool Replay::is_mono() const {
   std::lock_guard<std::mutex> lock(mu_);
+  // One eye per frame: the recorded capture mode is a one-eye mode (its slug without
+  // "/stereo": a mono camera, or a single-eye mode of a stereo camera, whose calibration has
+  // two eyes); without the tag, the calibration's (Python: MkvSource.is_mono).
+  if (!recorded_mode_.empty()) {
+    static constexpr std::string_view kStereo = "/stereo";
+    return !(recorded_mode_.size() >= kStereo.size() &&
+             recorded_mode_.compare(recorded_mode_.size() - kStereo.size(), kStereo.size(), kStereo) == 0);
+  }
   if (active_) return !active_->is_stereo();
   // Without the geometry (an open-only build): the record's calibration has one camera
   // for a mono camera (FORMAT.md section 3).
@@ -712,6 +725,7 @@ std::optional<ReplayFrame> Replay::next_every_frame(int32_t timeout_ms) {
 // Runs until close; at the end of a file that does not loop it pauses the replay and
 // parks until the position moves.
 void Replay::pump() {
+  const depz::threads::Named thread_name(depz::threads::kReplay);
   bool produced_since_rewind = true;
   while (!stop_) {
     {

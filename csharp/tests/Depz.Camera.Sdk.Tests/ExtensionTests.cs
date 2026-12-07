@@ -254,6 +254,43 @@ namespace Depz.Camera.Sdk.Tests
             Assert.Equal(ErrorCode.ModelNeedsStereo, err);
         }
 
+        sealed class ThrowingPlain : Stage
+        {
+            public override string Name => "throwing_plain";
+            public override Streams Streams => Streams.Disparity;
+            public override void Process(StageFrame frame) => Fail();
+            private static void Fail() => throw new InvalidOperationException("boom in a stage");
+        }
+
+        static ErrorInfo LastErrorAfterARun(Stage stage)
+        {
+            using var pipe = new Pipeline(new Synthetic(3), new[] { stage }, new PipelineConfig { Streams = Streams.Raw | Streams.Disparity });
+            pipe.Start();
+            try { while (pipe.Get(TimeSpan.FromSeconds(5)) is { } p) p.Dispose(); }
+            catch (DepzException) { }
+            return pipe.LastError ?? throw new InvalidOperationException("the run has a last error");
+        }
+
+        /// <summary>ErrorInfo.Detail (Python: detail, the traceback): the text and stack of what the
+        /// program's own stage threw, a DepzException or another; a run without one has no error.</summary>
+        [Fact]
+        public void The_last_errors_detail_is_what_the_stage_threw()
+        {
+            var plain = LastErrorAfterARun(new ThrowingPlain());
+            Assert.NotNull(plain.Detail);
+            Assert.Contains("System.InvalidOperationException: boom in a stage", plain.Detail);
+            Assert.Contains(nameof(ThrowingPlain), plain.Detail);   // its stack
+            var depz = LastErrorAfterARun(new Throwing());
+            Assert.Equal(ErrorCode.ModelNeedsStereo, depz.Code);
+            Assert.NotNull(depz.Detail);
+            Assert.Contains("a stage says no", depz.Detail);
+            Assert.Contains(nameof(DepzException), depz.Detail);
+            using var clean = new Pipeline(new Synthetic(3), Array.Empty<Stage>(), new PipelineConfig { Streams = Streams.Raw });
+            clean.Start();
+            while (clean.Get(TimeSpan.FromSeconds(5)) is { } p) p.Dispose();
+            Assert.Null(clean.LastError);
+        }
+
         /// <summary>Two frames, then the device goes away (camera_not_found).</summary>
         sealed class GoneAfterTwo : CustomFrameSource
         {
@@ -412,6 +449,121 @@ namespace Depz.Camera.Sdk.Tests
                 }
             Assert.Equal(3, n);
             Assert.Equal(3, model.Infers);
+        }
+
+        /// <summary>A model whose call is slow (answers after AnswerAfter) or never answers until the
+        /// test lets it go (Gate); counts its calls and its late answers.</summary>
+        sealed class SlowModel : DepthInferenceBase
+        {
+            public TimeSpan? AnswerAfter;
+            public readonly ManualResetEventSlim Gate = new ManualResetEventSlim(false);
+            public readonly ManualResetEventSlim Entered = new ManualResetEventSlim(false);
+            public int Calls, Answers;
+            public override string Slug => "csharp-slow";
+            public override void Infer(ImageView left, ImageView? right, Span<float> output, int outputStride)
+            {
+                Interlocked.Increment(ref Calls);
+                Entered.Set();
+                if (AnswerAfter is { } t) Gate.Wait(t); else Gate.Wait();
+                for (var y = 0; y < left.Height; y++) output.Slice(y * outputStride, left.Width).Fill(Shift);
+                Interlocked.Increment(ref Answers);
+            }
+        }
+
+        /// <summary>A program's single-threaded context (a UI thread's): what it posts runs on its one
+        /// thread, in order. stop() is called from there while a model call is pending.</summary>
+        sealed class OneThreadContext : SynchronizationContext, IDisposable
+        {
+            private readonly System.Collections.Concurrent.BlockingCollection<(SendOrPostCallback, object?)> _q = new();
+            private readonly Thread _t;
+            public OneThreadContext()
+            {
+                _t = new Thread(() =>
+                {
+                    SetSynchronizationContext(this);
+                    foreach (var (d, st) in _q.GetConsumingEnumerable()) d(st);
+                }) { IsBackground = true, Name = "test-ui" };
+                _t.Start();
+            }
+            public override void Post(SendOrPostCallback d, object? state) => _q.Add((d, state));
+            public override void Send(SendOrPostCallback d, object? state)
+            {
+                using var done = new ManualResetEventSlim(false);
+                Exception? error = null;
+                _q.Add((_ => { try { d(state); } catch (Exception ex) { error = ex; } finally { done.Set(); } }, null));
+                done.Wait();
+                if (error != null) throw error;
+            }
+            public void Dispose() { _q.CompleteAdding(); _t.Join(TimeSpan.FromSeconds(5)); }
+        }
+
+        /// <summary>OWN-MODEL-ASYNC-SPEC: the model's runs are the asynchronous four on a thread of
+        /// the model's own, so stop() never waits for the program's code: called from a
+        /// SynchronizationContext's thread while a model call is pending - one answering after 2 s,
+        /// one never answering - it returns within 1 s; the late answer is dropped; the release ends.</summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Stop_returns_at_once_while_an_own_model_call_is_pending(bool answersAfter2s)
+        {
+            var model = new SlowModel { AnswerAfter = answersAfter2s ? TimeSpan.FromSeconds(2) : null };
+            using var ui = new OneThreadContext();
+            var inf = model.Build();
+            var pipe = new Pipeline(new Synthetic(1000), new Stage[] { new DepthStage(inf) },
+                new PipelineConfig { Streams = Streams.Disparity, MaxOutputQueue = 1, OutputDropPolicy = DropPolicy.Block, NoFramesAfterS = null });
+            try
+            {
+                pipe.Start();
+                Assert.True(model.Entered.Wait(TimeSpan.FromSeconds(20)), "the model was never called");
+                TimeSpan took = default;
+                ui.Send(_ =>
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    pipe.Stop();
+                    took = sw.Elapsed;
+                }, null);
+                Assert.True(took < TimeSpan.FromSeconds(1), $"stop took {took.TotalMilliseconds:F0} ms while the model's call was pending");
+            }
+            finally
+            {
+                model.Gate.Set();   // the "never" model answers now, after its run was dropped
+                pipe.Dispose();
+                inf.Dispose();      // the release ends (the model's thread ends after its call)
+            }
+            // only the pending run reached the model: the queued ones were dropped (the native runner has
+            // one run of a model in flight at a time: with more, a queued run could start before its cancel)
+            Assert.Equal(1, model.Calls);
+        }
+
+        /// <summary>A run cancelled while its call is going on (a stop): the call returns afterwards,
+        /// the process lives, and the model's next run works.</summary>
+        [Fact]
+        public void A_run_cancelled_during_its_call_lets_the_next_run_work()
+        {
+            var model = new SlowModel();
+            using var inf = model.Build();
+            using (var pipe = new Pipeline(new Synthetic(1000), new Stage[] { new DepthStage(inf) },
+                new PipelineConfig { Streams = Streams.Disparity, MaxOutputQueue = 1, OutputDropPolicy = DropPolicy.Block, NoFramesAfterS = null }))
+            {
+                pipe.Start();
+                Assert.True(model.Entered.Wait(TimeSpan.FromSeconds(20)), "the model was never called");
+                pipe.Stop();          // the pending run is cancelled while its call goes on
+            }
+            model.Gate.Set();         // now the call returns: its run was cancelled
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (Volatile.Read(ref model.Answers) < 1 && DateTime.UtcNow < deadline) Thread.Sleep(10);
+            Assert.True(model.Answers >= 1, "the cancelled run's call never returned");
+
+            using var again = new Pipeline(new Synthetic(3), new Stage[] { new DepthStage(inf) },
+                new PipelineConfig { Streams = Streams.Disparity, MaxOutputQueue = 1, OutputDropPolicy = DropPolicy.Block, NoFramesAfterS = null });
+            again.Start();
+            using (var p = again.Get(TimeSpan.FromSeconds(20)))
+            {
+                Assert.NotNull(p);
+                Assert.All(p!.Disparity!.Row<float>(10).ToArray(), v => Assert.Equal((float)Shift, v));
+            }
+            again.Stop();
+            Assert.True(model.Calls >= 2);
         }
 
         [Fact]

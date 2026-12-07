@@ -102,6 +102,28 @@ DEPZ_INFERENCE_API depz_status depz_model_default(depz_context *ctx, const char 
   DEPZ_CLOSED_CALL(inference_hooks(), model_default, ctx, engine, out);
 }
 
+// model_base.catalog_default("mono"): open, the catalog's data
+DEPZ_INFERENCE_API depz_status depz_model_default_mono(depz_context *ctx, depz_model_default_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (ctx == nullptr) return depz::detail::null_argument("ctx");
+    if (const depz_status bad = depz::detail::check_out(out)) return bad;
+    depz_model_default_t v{};
+    v.struct_size = sizeof v;
+    for (const auto &m : depz::models::Catalog::instance().list()) {
+      depz_model_info_t family{};
+      family.struct_size = sizeof family;
+      if (!depz::models::Catalog::instance().builtin(m.info.slug, &family)) continue;  // a program's own
+      if (family.default_for != DEPZ_DEFAULT_FOR_MONO || family.default_variant[0] == '\0') continue;
+      v.has_default = 1;
+      if (const depz_status bad = depz::detail::copy_text(v.family, family.slug, "family")) return bad;
+      if (const depz_status bad = depz::detail::copy_text(v.variant, family.default_variant, "variant")) return bad;
+      break;
+    }
+    depz::detail::write_out(out, v);
+    return DEPZ_OK;
+  });
+}
+
 DEPZ_INFERENCE_API depz_status depz_model_input_sizes(depz_context *ctx, const char *slug, const char *engine,
                                                       depz_input_sizes_t *out) {
   DEPZ_CLOSED_CALL(inference_hooks(), model_input_sizes, ctx, slug, engine, out);

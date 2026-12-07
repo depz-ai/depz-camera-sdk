@@ -42,13 +42,39 @@ namespace Depz.Camera.Sdk.Interop
                 foreach (var file in FileNames(name))
                 {
                     var full = Path.Combine(dir, file);
-                    if (File.Exists(full) && NativeLibrary.TryLoad(full, out h))
-                        return Loaded[name] = h;
+                    if (!File.Exists(full)) continue;
+                    if (NativeLibrary.TryLoad(full, out h)) return Loaded[name] = h;
+                    // a copy that is there and does not load ends the search: the next folders and the
+                    // runtime's probing are not tried (they would hide the cause behind DllNotFoundException);
+                    // a second try gives the loader's own message, and the handle when it loads after all
+                    try { return Loaded[name] = NativeLibrary.Load(full); }
+                    catch (Exception e) { throw LoadFailure(name, full, e.Message); }
                 }
             foreach (var file in FileNames(name))
                 if (NativeLibrary.TryLoad(file, asm, path, out h))
                     return Loaded[name] = h;
             return IntPtr.Zero;   // the runtime's own probing, then DllNotFoundException
+        }
+
+        /// <summary>The library is there but does not load: a library it needs is missing, its
+        /// initialisation failed (Windows: 0x8007007E, 0x8007045A) or the file itself is bad. On Windows
+        /// the Microsoft Visual C++ runtime is told as the cause only when it is one (VcRuntime: its files
+        /// missing, or an msvcp140 older than 14.40 in the process); else the loader's own cause. A
+        /// DepzException (unavailable) instead of the runtime's DllNotFoundException.</summary>
+        internal static DepzException LoadFailure(string name, string path, string cause) =>
+            LoadFailure(name, path, cause,
+                RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? VcRuntime.Probe(Path.GetDirectoryName(path)) : null);
+
+        internal static DepzException LoadFailure(string name, string path, string cause, VcRuntime? vc)
+        {
+            var details = new Dictionary<string, object?>
+            {
+                ["library"] = path, ["reason"] = "native_load_failed", ["cause"] = cause,
+            };
+            vc?.AddTo(details);
+            var why = vc != null ? vc.Why(cause) : cause + "; a library it needs is missing (ldd / otool -L on it names it)";
+            return new DepzException(ErrorCode.Unavailable,
+                $"the DEPZ native library '{name}' ({path}) cannot be loaded: {why}", details);
         }
 
         private static IEnumerable<string> FileNames(string name)

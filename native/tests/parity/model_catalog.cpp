@@ -59,6 +59,11 @@ Result run_model_catalog(const std::filesystem::path &contracts) {
     c.equal("disparity_offset_verified", got.disparity_offset_verified,
             m.at("disparity_offset_verified").get<bool>() ? 1 : 0);
     c.equal("consistency_check", got.consistency_check, m.at("consistency_check").get<bool>() ? 1 : 0);
+    const std::string want_output = text(m, "depth_output");
+    c.truth("depth_output is metric or relative_inverse in the vectors",
+            want_output == "metric" || want_output == "relative_inverse");
+    c.equal("depth_output", got.depth_output,
+            want_output == "relative_inverse" ? DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE : DEPZ_DEPTH_OUTPUT_METRIC);
     const json &vars = m.at("variants");
     c.equal("variant_count", static_cast<size_t>(got.variant_count), vars.size());
     for (size_t k = 0; k < vars.size(); k++) {

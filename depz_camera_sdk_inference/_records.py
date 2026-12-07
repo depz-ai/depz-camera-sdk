@@ -65,6 +65,14 @@ class ModelInfo:
     consistency_check: bool = False
     """The model has the left-right consistency check (its control
     ``consistency_check``)."""
+    depth_output: str = "metric"
+    """What the model's depth is (``contracts/models.json``): ``"metric"``,
+    metres (every stereo model; Metric3D, given the canvas's focal length:
+    :attr:`~depz_camera_sdk.PipelineInfo.depth_scale_kind` says whether a run
+    gets them), or ``"relative_inverse"``, an affine function of the inverse
+    depth (Depth Anything: right order, no metres until its two controls are
+    set, :meth:`~depz_camera_sdk_depth.DepthStage.fit_depth_scale`). A program's
+    own model declares it in ``DEPTH_OUTPUT``."""
 
 
 @dataclass(frozen=True, slots=True)

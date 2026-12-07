@@ -221,11 +221,12 @@ TEST_CASE("a recording: its camera (serial, model, calibration) and its frames b
 TEST_CASE("a mono recording under a MONO Odin's serial: one eye, the Odin's model") {
   const std::optional<std::string> rec = contract_recording("tiny_mono.mkv");
   if (!rec) return;
-  {  // its own serial (OX...) is no catalog prefix: listed as recorded, refused by the resolve as a real one
+  {  // its own serial: an Odin of the catalog (prefix QR), listed as recorded
     StandIn si(json{{"recording", *rec}});
     const std::optional<StandInCamera> cam = stand_in_camera();
     REQUIRE(cam.has_value());
-    CHECK(cam->listed.serial == "OXAB12CD34");
+    CHECK(cam->listed.serial == "QRAB12CD34");
+    CHECK(cam->listed.name == "DEPZ Odin");
   }
   StandIn si(json{{"recording", *rec}, {"serial", "PNX6L1PSJ4"}});
   const std::optional<StandInCamera> cam = stand_in_camera();
@@ -382,7 +383,13 @@ TEST_CASE("a profile (tools/virtual_camera schema 2): the unit's controls as cap
   REQUIRE(cam.has_value());
   CHECK(cam->listed.serial == "AN8OTLFRM4");  // the serial decides the model, not the profile
   const std::shared_ptr<CameraControls> c = open_stand_in_controls(*cam, "minima");
+#if defined(_WIN32)
+  // Windows' table has its own units (stand_in_camera.cpp): the profile says which controls the unit has
+  // and which it could read, not their values; brightness reads the Windows table's default
+  CHECK(c->get("brightness") == std::optional<int64_t>(0));
+#else
   CHECK(c->get("brightness") == std::optional<int64_t>(5));
+#endif
   CHECK(c->set("brightness", 64));
   CHECK_FALSE(c->set("brightness", 65));
   CHECK_FALSE(c->get("gain").has_value());  // unreadable on the unit

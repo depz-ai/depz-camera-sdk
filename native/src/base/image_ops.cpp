@@ -14,6 +14,7 @@
 #include "base/canvas.hpp"
 #include "base/objects.hpp"
 #include "common/abi.hpp"
+#include "common/thread_name.hpp"
 #include "geometry/calibration.hpp"
 #include "depth/disparity_rules.hpp"
 #include "inference/classical_stereo.hpp"
@@ -259,5 +260,10 @@ const depz_internal_image_ops_t kOps = {
 }  // namespace
 
 extern "C" DEPZ_INTERNAL_API const depz_internal_image_ops_t *depz_internal_image_ops(uint32_t abi_version) {
+  // the other libraries' threads reach OpenCV only through these: its pool is started first,
+  // under the process's name (src/base/thread_pools.cpp), not under one of their threads' names
+#if defined(__linux__)
+  if (depz::threads::start_pools != nullptr) depz::threads::start_pools();
+#endif
   return abi_version == DEPZ_INTERNAL_IMAGE_OPS_ABI ? &kOps : nullptr;
 }

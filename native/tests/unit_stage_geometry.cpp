@@ -28,6 +28,7 @@ depz_stage_geometry_t *build(unsigned char *storage, unsigned char fill) {
   g->cx = 255.25;
   g->cy = 127.75;
   g->baseline_m = 0.06;
+  g->px_per_rad_x = g->px_per_rad_y = std::nan("");  // a pinhole canvas: none
   g->eye_rotation_deg = 0;
   g->is_stereo = 1;
   g->is_rectified = 1;
@@ -45,7 +46,7 @@ depz_stage_geometry_t *build(unsigned char *storage, unsigned char fill) {
   g->layout_eye = DEPZ_EYE_LEFT;
   g->layout_canvas_width = 512;
   g->layout_canvas_height = 256;
-  g->layout_is_latlon = 0;
+  g->layout_is_view = 0;
   g->layout_is_border_replicate = 0;
   return g;
 }
@@ -96,4 +97,7 @@ TEST_CASE("any field changed is a change") {
   CHECK(changed([](depz_stage_geometry_t &g) { g.layout_right_shift_px = 8; }));
   CHECK(changed([](depz_stage_geometry_t &g) { g.layout_eye = DEPZ_EYE_RIGHT; }));
   CHECK(changed([](depz_stage_geometry_t &g) { g.layout_is_border_replicate = 1; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.px_per_rad_x = 300.0; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.px_per_rad_y = 300.0; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.layout_is_view = 1; }));
 }

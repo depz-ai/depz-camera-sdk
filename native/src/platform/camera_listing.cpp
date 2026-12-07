@@ -23,6 +23,8 @@
 
 #if defined(__linux__)
 #include <unistd.h>
+
+#include "platform/usbfs.hpp"
 #endif
 
 namespace depz::platform {
@@ -167,7 +169,7 @@ NamedCaptureFacts macos_listing_facts(const std::vector<std::pair<int, std::stri
                                       const std::vector<avf::RegistryDevice> &registry) {
   NamedCaptureFacts f;
   for (const auto &[index, name] : devices) f.captures.push_back({name, index});
-  for (const avf::UsbFacts &u : avf::depz_usb_devices(registry, "1bcf"))  // depzcal.codec.DEPZ_VID
+  for (const avf::UsbFacts &u : avf::depz_usb_devices(registry, "1bcf"))  // depz_camera_metadata_codec.codec.DEPZ_VID
     f.usb_devices.push_back({u.name, u.usb_serial, u.vid, u.pid, u.usb_port});
   return f;
 }
@@ -197,7 +199,7 @@ void refuse_if_devices_blocked(const std::string &what) {
                                 "{}");
 }
 
-std::vector<ListedCamera> list_attached() {
+std::vector<ListedCamera> list_attached(bool usbfs) {
   // TESTS ONLY (DEPZ_TEST_STAND_IN_CAMERA, stand_in_camera.hpp): the stand-in camera alone,
   // also while DEPZ_TEST_NO_DEVICES blocks the real ones (it is none)
   if (std::optional<StandInCamera> stand_in = stand_in_camera()) return {std::move(stand_in->listed)};
@@ -211,14 +213,17 @@ std::vector<ListedCamera> list_attached() {
   if (devices_blocked()) return {};               // the stand-in tree is Linux's alone
 #endif
 #if defined(__linux__)
+  if (usbfs) return usbfs::list_sysfs(std::string(stand_in ? root : "/sys") + "/bus/usb/devices");
   LinuxFacts facts;
   facts.devices = list_usb_video_devices(stand_in ? root : "/sys");
   for (const UsbVideoDevice &d : facts.devices)
     facts.accessible.emplace_back(::access(d.os_id.c_str(), R_OK | W_OK) == 0);
   return list_linux(facts);
 #elif defined(_WIN32)
+  (void)usbfs;
   return list_windows(win::listing_facts());
 #elif defined(__APPLE__)
+  (void)usbfs;
   return list_macos(macos_listing_facts(avf_video_devices(), registry_usb_devices()));
 #else
   return {};

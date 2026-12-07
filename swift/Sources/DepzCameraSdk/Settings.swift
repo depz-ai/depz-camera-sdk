@@ -4,10 +4,21 @@
 
 import CDepz
 import Synchronization
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#elseif canImport(Android)
+import Android
+#elseif canImport(Darwin)
+import Darwin
+#elseif canImport(ucrt)
+import ucrt
+#endif
 
 /// What recalibration does while the pipeline runs (Python: RecalibrationMode).
 public enum RecalibrationMode: Sendable, Equatable, Hashable {
-    /// Does not measure, correct or restore: the factory calibration.
+    /// Keeps the stored correction in force but does not change or store it; only watches (status misalignment, every few seconds).
     case off
     /// Measures; corrects only on a trigger.
     case manual
@@ -37,6 +48,24 @@ func nativeSwitch(_ on: Bool) -> depz_switch {
     depz_switch(on ? DEPZ_SWITCH_ON : DEPZ_SWITCH_OFF)
 }
 
+/// How the SDK reaches cameras on Linux (``Settings/linuxBackend``; other systems ignore it)
+/// (Python: Settings.linux_backend).
+public enum LinuxBackend: String, Sendable, Equatable, Hashable, CaseIterable {
+    /// The uvcvideo driver's video nodes (the default).
+    case v4l2
+    /// The USB device itself (/dev/bus/usb) with the SDK's own UVC code; read only: nothing is
+    /// written into a camera, no stored correction is read or written.
+    case usbfs
+
+    var native: depz_linux_backend {
+        depz_linux_backend(self == .usbfs ? DEPZ_LINUX_BACKEND_USBFS : DEPZ_LINUX_BACKEND_V4L2)
+    }
+
+    static func of(native b: depz_linux_backend) -> LinuxBackend {
+        Int(b) == Int(DEPZ_LINUX_BACKEND_USBFS) ? .usbfs : .v4l2
+    }
+}
+
 /// The SDK's settings (contracts/settings.json). Put in force by ``configure(_:)``.
 public struct Settings: Sendable, Equatable {
     /// Root folder of the models and the engines' caches; nil: the platform's cache folder.
@@ -50,10 +79,14 @@ public struct Settings: Sendable, Equatable {
     public var recalibration: RecalibrationMode?
     /// DEPZ_TERM_* bits auto-recalibration may not change (0: none held).
     public var recalibrationHeldTerms: UInt32
+    /// How the SDK reaches cameras on Linux (DEPZ_LINUX_BACKEND; other systems ignore it).
+    public var linuxBackend: LinuxBackend
 
     /// Settings; every argument has the SDK's default.
     public init(cacheDir: String? = nil, calibrationWeb: String = "https://depz.ai", correctionStore: Bool = true,
-                recalibration: RecalibrationMode? = nil, recalibrationHeldTerms: UInt32 = 0) {
+                recalibration: RecalibrationMode? = nil, recalibrationHeldTerms: UInt32 = 0,
+                linuxBackend: LinuxBackend = .v4l2) {
+        self.linuxBackend = linuxBackend
         self.cacheDir = cacheDir
         self.calibrationWeb = calibrationWeb
         self.correctionStore = correctionStore
@@ -62,7 +95,7 @@ public struct Settings: Sendable, Equatable {
     }
 
     /// The defaults with the DEPZ_* variables of the environment applied (depz_config_from_env).
-    public static func fromEnvironment() throws(DepzError) -> Settings {
+    public static func fromEnv() throws(DepzError) -> Settings {
         var cfg = depz_config_t()
         depz_config_init(&cfg)
         try check(depz_config_from_env(&cfg))
@@ -72,7 +105,45 @@ public struct Settings: Sendable, Equatable {
         s.correctionStore = Int(cfg.correction_store) != Int(DEPZ_SWITCH_OFF)
         s.recalibration = RecalibrationMode.of(native: cfg.recalibration)
         s.recalibrationHeldTerms = cfg.recalibration_held_terms
+        s.linuxBackend = LinuxBackend.of(native: cfg.linux_backend)
         return s
+    }
+}
+
+/// The inference library's settings (contracts/settings.json "inference_settings"; Python:
+/// depz_camera_sdk_inference.InferenceSettings). Put in force by ``configureInference(_:)``.
+public struct InferenceSettings: Sendable, Equatable {
+    /// TensorRT's builder optimisation level, 0...5.
+    public var tensorrtOptLevel: Int32
+    /// A mirror of the model files: a base URL (https://, file://) serving each at
+    /// <base>/<registry slug>, asked instead of the depz.ai resolver; nil: the resolver.
+    public var modelIndex: String?
+    /// A mirror of the engine packs' files for ``installEngines(_:options:progress:)`` (a base URL
+    /// https://, http://, file://, or a folder serving each pinned file by its name; the options'
+    /// ``EngineInstallOptions/indexMirror`` wins); nil: the manifest's URLs. The files are checked
+    /// by the same sizes and hashes (Python: engine_index, DEPZ_ENGINE_INDEX).
+    public var engineIndex: String?
+
+    /// Settings; every argument has the SDK's default.
+    public init(tensorrtOptLevel: Int32 = 1, modelIndex: String? = nil, engineIndex: String? = nil) {
+        self.tensorrtOptLevel = tensorrtOptLevel
+        self.modelIndex = modelIndex
+        self.engineIndex = engineIndex
+    }
+
+    /// The defaults with the DEPZ_* variables of the environment applied
+    /// (depz_inference_config_from_env).
+    public static func fromEnv() throws(DepzError) -> InferenceSettings {
+        var cfg = depz_inference_config_t()
+        depz_inference_config_init(&cfg)
+        try check(depz_inference_config_from_env(&cfg))
+        // the native library reads DEPZ_ENGINE_INDEX itself (depz_engines_options_t.index_mirror NULL):
+        // depz_inference_config_t has no engine index, so the binding reads the variable for the value
+        let engineIndex = getenv("DEPZ_ENGINE_INDEX").map { String(cString: $0) }
+            .map { String($0.drop(while: \.isWhitespace).reversed().drop(while: \.isWhitespace).reversed()) }
+        return InferenceSettings(tensorrtOptLevel: cfg.tensorrt_opt_level,
+                                 modelIndex: cfg.model_index.map { String(cString: $0) },
+                                 engineIndex: engineIndex?.isEmpty == false ? engineIndex : nil)
     }
 }
 
@@ -89,10 +160,12 @@ final class Context: @unchecked Sendable {
 
 private struct State {
     var settings: Settings
+    var inference: InferenceSettings
     var made: Context?
 }
 
-private let state = Mutex(State(settings: (try? Settings.fromEnvironment()) ?? Settings(), made: nil))
+private let state = Mutex(State(settings: (try? Settings.fromEnv()) ?? Settings(),
+                                inference: (try? InferenceSettings.fromEnv()) ?? InferenceSettings(), made: nil))
 
 /// Puts the settings in force for what is made from now on (Python: configure). What was made
 /// before keeps the context it was made with.
@@ -110,12 +183,28 @@ public func currentSettings() -> Settings {
     state.withLock { $0.settings }
 }
 
+/// Puts the inference settings in force for the models built from now on (Python:
+/// configure_inference). A model built before keeps the ones it was built with.
+public func configureInference(_ settings: InferenceSettings) {
+    state.withLock { st in
+        if st.inference != settings {
+            st.inference = settings
+            st.made = nil
+        }
+    }
+}
+
+/// The inference settings in force (Python: current_inference_settings).
+public func currentInferenceSettings() -> InferenceSettings {
+    state.withLock { $0.inference }
+}
+
 /// The native context of the settings in force.
 func context() throws(DepzError) -> Context {
     let result: Result<Context, DepzError> = state.withLock { st in
         if let c = st.made { return .success(c) }
         do throws(DepzError) {
-            let c = try makeContext(st.settings)
+            let c = try makeContext(st.settings, st.inference)
             st.made = c
             return .success(c)
         } catch {
@@ -125,7 +214,7 @@ func context() throws(DepzError) -> Context {
     return try result.get()
 }
 
-private func makeContext(_ s: Settings) throws(DepzError) -> Context {
+private func makeContext(_ s: Settings, _ inference: InferenceSettings) throws(DepzError) -> Context {
     let strings = CStrings()
     var cfg = depz_config_t()
     depz_config_init(&cfg)
@@ -134,10 +223,17 @@ private func makeContext(_ s: Settings) throws(DepzError) -> Context {
     cfg.correction_store = nativeSwitch(s.correctionStore)
     cfg.recalibration = RecalibrationMode.native(s.recalibration)
     cfg.recalibration_held_terms = s.recalibrationHeldTerms
+    cfg.linux_backend = s.linuxBackend.native
     var raw: OpaquePointer?
     try withExtendedLifetime(strings) { () throws(DepzError) in try check(depz_context_create(&cfg, &raw)) }
     guard let raw else { throw DepzError(.internal, "depz_context_create: NULL with DEPZ_OK") }
-    return Context(raw)
+    let ctx = Context(raw)
+    var icfg = depz_inference_config_t()
+    depz_inference_config_init(&icfg)
+    icfg.tensorrt_opt_level = inference.tensorrtOptLevel
+    if let m = inference.modelIndex { icfg.model_index = try strings.add(m, "model_index") }
+    try withExtendedLifetime(strings) { () throws(DepzError) in try check(depz_inference_configure(ctx.raw, &icfg)) }
+    return ctx
 }
 
 /// The native library's version (semver).
@@ -148,6 +244,17 @@ public let apiVersion: Int32 = Int32(DEPZ_API_VERSION)
 
 /// The host clock frame times are on, ns (Python: host_clock_ns).
 public func hostClockNs() -> Int64 { depz_host_clock_ns() }
+
+/// The name of the host clock frame times are on (Python: timing.HOST_CLOCK_DOMAIN;
+/// ``SourceInfo/clockDomain`` of a live source): "linux_monotonic", "windows_qpc" or "macos_mach"
+/// (contracts/camera-timing/timing.json host_clock for this platform).
+#if os(Windows)
+public let hostClockDomain = "windows_qpc"
+#elseif canImport(Darwin)
+public let hostClockDomain = "macos_mach"
+#else
+public let hostClockDomain = "linux_monotonic"
+#endif
 
 /// The SDK's cache root (Python: get_cache_dir).
 public func cacheDir() throws(DepzError) -> String {

@@ -9,7 +9,9 @@
 // such a class (no key function) as weak RTTI that is compared across images: on arm64
 // macOS kept in each image and marked to be compared by name, on x86_64 macOS one weak
 // symbol coalesced by the loader. Linux's libstdc++ compares by name and its version
-// scripts keep the symbols local; MSVC compares by name: nothing to do. tests/cross_image
+// scripts keep the symbols local; MSVC compares by name: nothing to do. Android's libc++
+// compares by address: its version scripts export these typeinfos (cmake/*_android.map) and
+// libdepz is in the loader's global group (-z global), so every image binds to libdepz's. tests/cross_image
 // throws and catches across two images.
 #pragma once
 

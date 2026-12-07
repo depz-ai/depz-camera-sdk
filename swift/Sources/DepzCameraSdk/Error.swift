@@ -8,7 +8,9 @@ import CDepz
 public struct DepzError: Error, Sendable, Equatable, CustomStringConvertible {
     /// The stable code (contracts/errors.json).
     public let code: ErrorCode
-    /// A short English line for logs, never for people. Given empty: the code's meaning.
+    /// A short English line for logs; it may name the command or setting that fixes it, never a
+    /// secret. A product's UI words its own text from the code and details. Given empty: the
+    /// code's meaning.
     public let message: String
     /// What the code needs said (a serial, a path, ...); empty when nothing.
     public let details: [String: JSONValue]
@@ -35,7 +37,8 @@ public struct DepzError: Error, Sendable, Equatable, CustomStringConvertible {
         e.struct_size = UInt32(MemoryLayout<depz_error_t>.size)
         var message = ""
         if depz_last_error(&e) == depzOK, e.code == status {
-            message = fixedString(e.message)
+            // depz_error_t's is cut to 255 bytes: the whole one when the library gives it
+            message = (try? text({ depz_last_error_message($0, $1, $2) })) ?? fixedString(e.message)
         }
         var details: [String: JSONValue] = [:]
         if let t = try? text({ depz_last_error_details($0, $1, $2) }), !t.isEmpty {
@@ -48,7 +51,7 @@ public struct DepzError: Error, Sendable, Equatable, CustomStringConvertible {
             details["status"] = .int(Int64(status))
             return DepzError(.internal, message, details: details)
         }
-        return DepzError(code, message, details: details)
+        return DepzError(code, nameInstallCall(message, details), details: details)
     }
 }
 

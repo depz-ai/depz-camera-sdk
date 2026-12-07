@@ -60,6 +60,10 @@ add_library(depz_engines_core STATIC
   $<TARGET_OBJECTS:depz_miniz>)
 target_link_libraries(depz_engines_core PUBLIC depz_internal depz_headers depz_json depz_net ${CMAKE_DL_LIBS}
                       PRIVATE depz_warnings)
+if(WIN32)
+  # GetFileVersionInfoW: the NVIDIA driver's version from nvcuda.dll's file (describe loads nothing)
+  target_link_libraries(depz_engines_core PUBLIC version)
+endif()
 target_include_directories(depz_engines_core PRIVATE "${miniz_SOURCE_DIR}")
 target_compile_definitions(depz_engines_core PRIVATE MINIZ_NO_ZLIB_COMPATIBLE_NAMES MINIZ_NO_ARCHIVE_WRITING_APIS
                                                      MINIZ_NO_TIME)
@@ -91,6 +95,9 @@ else()
   set(DEPZ_ENGINE_PLUGIN_SUFFIX ".so")
 endif()
 set(DEPZ_ENGINE_PLUGIN_MAP "${CMAKE_CURRENT_LIST_DIR}/depz_engine_plugin.map")
+if(ANDROID)  # as DEPZ_EXPORTS_MAP (DepzLibrary.cmake)
+  set(DEPZ_ENGINE_PLUGIN_MAP "${CMAKE_CURRENT_LIST_DIR}/depz_engine_plugin_android.map")
+endif()
 
 # depz_add_engine_plugin(<kind> SOURCES <src>... [LINK <target>...])
 function(depz_add_engine_plugin kind)

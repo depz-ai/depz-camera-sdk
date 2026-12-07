@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <nlohmann/json.hpp>
 #include <sstream>
 
@@ -82,6 +83,60 @@ const std::string *Manifest::unpacked_reason(const std::string &slug) const {
   return it == unpacked.end() ? nullptr : &it->second;
 }
 
+const std::string *Manifest::platform_unoffered_reason(const std::string &slug, const std::string &platform) const {
+  auto it = platform_unoffered.find(engine_base_slug(slug));
+  if (it == platform_unoffered.end()) return nullptr;
+  const auto &ps = it->second.platforms;
+  return std::find(ps.begin(), ps.end(), platform) == ps.end() ? nullptr : &it->second.reason;
+}
+
+std::vector<std::string> Manifest::packs_on(const std::string &engine, const std::string &platform) const {
+  std::vector<std::string> out;
+  for (const Pack *p : packs_of_engine(engine)) {
+    bool here = !p->components.empty();
+    for (const auto &c : p->components) {
+      const Component *k = component(c);
+      if (k == nullptr || k->for_platform(platform) == nullptr) {
+        here = false;
+        break;
+      }
+    }
+    if (here) out.push_back(p->name);
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+namespace {
+
+constexpr const char *kPacksOpen = "{packs:";
+
+// "a", "a or b", "a, b or c"
+std::string one_of(const std::vector<std::string> &names) {
+  std::string out;
+  for (size_t i = 0; i < names.size(); i++)
+    out += (i == 0 ? "" : i + 1 == names.size() ? " or " : ", ") + names[i];
+  return out;
+}
+
+}  // namespace
+
+std::string Manifest::unpacked_reason_on(const std::string &slug, const std::string &platform) const {
+  const std::string *why = unpacked_reason(slug);
+  if (why == nullptr) return "";
+  std::string out = *why;
+  for (size_t at = out.find(kPacksOpen); at != std::string::npos; at = out.find(kPacksOpen, at)) {
+    const size_t end = out.find('}', at);
+    if (end == std::string::npos) break;
+    const size_t from = at + std::char_traits<char>::length(kPacksOpen);
+    const std::vector<std::string> names = packs_on(out.substr(from, end - from), platform);
+    const std::string text = names.empty() ? "no pack for this platform" : "the " + one_of(names) + " pack";
+    out.replace(at, end - at + 1, text);
+    at += text.size();
+  }
+  return out;
+}
+
 namespace {
 
 // The engine of a slug: without the device number ("openvino-GPU.1" -> "openvino-GPU").
@@ -129,11 +184,29 @@ Manifest Manifest::parse(const std::string &json) {
     m.order_arm = strings(j, "order_arm");
     m.explicit_only = strings(j, "explicit_only");
     m.hidden = strings(j, "hidden");
+    if (j.contains("cuda_lines")) {
+      m.cuda_default = j.at("cuda_lines").value("default", 0);
+      for (const auto &line : j.at("cuda_lines").at("lines")) {
+        const int major = line.at("major").get<int>();
+        if (line.contains("first_ort_minor")) m.cuda_first_ort_minor[major] = line.at("first_ort_minor").get<int>();
+        for (const auto &[os, libs] : line.at("probe_libs").items())
+          m.cuda_probe_libs[major][os] = libs.get<std::vector<std::string>>();
+        if (line.contains("min_driver"))
+          for (const auto &[os, v] : line.at("min_driver").items()) {
+            char text[32];
+            std::snprintf(text, sizeof text, "%d.%02d", v.at(0).get<int>(), v.at(1).get<int>());
+            m.cuda_min_driver[major][os] = text;
+          }
+      }
+    }
     if (j.contains("engine_runtime_min"))
       for (const auto &[engine, need] : j.at("engine_runtime_min").items())
         m.runtime_min[engine] = {need.at("version").get<std::string>(), need.at("reason").get<std::string>()};
     if (j.contains("native_unpacked"))
       for (const auto &[engine, why] : j.at("native_unpacked").items()) m.unpacked[engine] = why.get<std::string>();
+    if (j.contains("engine_platform_unoffered"))
+      for (const auto &[engine, row] : j.at("engine_platform_unoffered").items())
+        m.platform_unoffered[engine] = {strings(row, "platforms"), row.at("reason").get<std::string>()};
     if (j.contains("engine_classes"))
       for (const auto &c : j.at("engine_classes")) m.class_ids[c.at("name").get<std::string>()] = c.at("id").get<int32_t>();
     if (j.contains("engine_class"))
@@ -151,6 +224,7 @@ Manifest Manifest::parse(const std::string &json) {
       pack.engines = strings(p, "engines");
       pack.components = strings(p, "components");
       pack.plugin_links_runtime = p.value("plugin_links_runtime", false);
+      pack.cuda = p.value("cuda", 0);
       m.packs.push_back(std::move(pack));
     }
     for (const auto &[name, c] : j.at("components").items()) {
@@ -237,10 +311,32 @@ Manifest Manifest::parse(const std::string &json) {
   } catch (const std::exception &e) {
     throw EngineError(DEPZ_E_INVALID_ARGUMENT, "the engine manifest is malformed", {{"error", e.what()}});
   }
-  for (const auto &[engine, why] : m.unpacked)
+  for (const auto &[engine, why] : m.unpacked) {
     if (m.pack_of_engine(engine))
       throw EngineError(DEPZ_E_INVALID_ARGUMENT, "an engine of native_unpacked is served by a pack",
                         {{"engine", engine}, {"pack", m.pack_of_engine(engine)->name}});
+    // '{packs:<engine>}' names an engine some pack serves
+    for (size_t at = why.find(kPacksOpen); at != std::string::npos; at = why.find(kPacksOpen, at + 1)) {
+      const size_t end = why.find('}', at);
+      const size_t from = at + std::char_traits<char>::length(kPacksOpen);
+      if (end == std::string::npos || m.packs_of_engine(why.substr(from, end - from)).empty())
+        throw EngineError(DEPZ_E_INVALID_ARGUMENT, "a native_unpacked reason names the packs of an engine no pack serves",
+                          {{"engine", engine}, {"reason", why}});
+    }
+  }
+  // An engine not offered on a platform where a pack serving it has every file would hide a pack
+  // that does exist there.
+  for (const auto &[engine, row] : m.platform_unoffered)
+    for (const auto &platform : row.platforms)
+      for (const Pack *p : m.packs_of_engine(engine)) {
+        bool all = !p->components.empty();
+        for (const auto &cn : p->components)
+          if (const Component *c = m.component(cn); c == nullptr || c->for_platform(platform) == nullptr) all = false;
+        if (all)
+          throw EngineError(DEPZ_E_INVALID_ARGUMENT,
+                            "an engine of engine_platform_unoffered is served by a pack on that platform",
+                            {{"engine", engine}, {"platform", platform}, {"pack", p->name}});
+      }
   for (const auto &p : m.packs)
     for (const auto &c : p.components)
       if (!m.component(c))

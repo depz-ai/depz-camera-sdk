@@ -4,6 +4,7 @@
 // a program's own model (open), run by the depth stage.
 #include <depz/inference.h>
 
+#include <algorithm>
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
@@ -20,6 +21,7 @@
 #include "common/controls.hpp"
 #include "inference/objects.hpp"
 #include "models/catalog.hpp"
+#include "common/thread_name.hpp"
 
 using depz::closed::inference_hooks;
 using depz::detail::fail;
@@ -76,6 +78,8 @@ class OwnRunner final : public ia::Runner {
     copy(*left, run->left_bytes, run->left);
     if (right != nullptr) copy(*right, run->right_bytes, run->right);
     void *handle = nullptr;
+    // an own model's runtime may start its pools at any run: under the process's name
+    const depz::threads::Neutral neutral;
     const depz_status s = depz::detail::call_extension("model.submit", [&] {
       return vt_.submit(vt_.user, &run->left, right != nullptr ? &run->right : nullptr, &handle);
     });
@@ -116,7 +120,10 @@ class OwnRunner final : public ia::Runner {
   }
 
   void cancel(Run &r, depz_status code, const std::string &message) {
-    vt_.cancel(vt_.user, r.handle);
+    {
+      const depz::threads::Neutral neutral;  // a model's cancel may start its pools' threads too
+      vt_.cancel(vt_.user, r.handle);
+    }
     r.job->finish(code, message);
   }
 
@@ -124,6 +131,7 @@ class OwnRunner final : public ia::Runner {
   // completed; a dropped frame's or a failed wait's run cancelled.
   void finish(Run &r) {
     if (!r.job->take()) {  // the frame was dropped before its run's turn
+      const depz::threads::Neutral neutral;
       vt_.cancel(vt_.user, r.handle);
       return;
     }
@@ -132,13 +140,18 @@ class OwnRunner final : public ia::Runner {
         std::lock_guard<std::mutex> lock(mu_);
         if (stop_) return cancel(r, DEPZ_E_ABORTED, "the inference ended before the run");
       }
+      if (r.job->abort_requested()) return cancel(r, DEPZ_E_ABORTED, "the pipeline stopped before the run ended");
+      const depz::threads::Neutral neutral;
       const depz_status s =
           depz::detail::call_extension("model.wait", [&] { return vt_.wait(vt_.user, r.handle, kWaitMs); });
       if (s == DEPZ_E_TIMEOUT) continue;
       if (s != DEPZ_OK) return cancel(r, s, last_message());
       break;
     }
+    // a wait begun before the pipeline stopped may return after it: the stop cancels it all the same
+    if (r.job->abort_requested()) return cancel(r, DEPZ_E_ABORTED, "the pipeline stopped before the run ended");
     std::vector<float> map(static_cast<size_t>(r.width) * static_cast<size_t>(r.height), 0.0f);
+    const depz::threads::Neutral neutral;
     const depz_status s = depz::detail::call_extension("model.complete", [&] {
       return vt_.complete(vt_.user, r.handle, map.data(), r.width * static_cast<int32_t>(sizeof(float)));
     });
@@ -149,6 +162,7 @@ class OwnRunner final : public ia::Runner {
   // The thread: the runs; then, when the inference ended on this thread, what its
   // destructor could not do here: release (every run ended) and this runner freed.
   void run_thread() {
+    const depz::threads::Named thread_name(depz::threads::kInference);
     loop();
     void (*release)(void *) = nullptr;
     void *user = nullptr;
@@ -186,6 +200,128 @@ class OwnRunner final : public ia::Runner {
   void (*orphan_release_)(void *) = nullptr;
   void *orphan_user_ = nullptr;
   std::thread thread_;  // last: started once the rest is made
+};
+
+namespace ctl = depz::controls;
+using depz::detail::DepzError;
+using depz::detail::json_string;
+
+// A program's callback that failed: its error (message, details), thrown.
+void check_callback(depz_status st) {
+  if (st == DEPZ_OK) return;
+  depz_error_t e{};
+  e.struct_size = sizeof e;
+  depz_last_error(&e);
+  std::string message = e.code == st ? std::string(e.message) : std::string(depz_status_name(st));
+  std::string details = "{}";
+  size_t needed = 0;
+  if (e.code == st && depz_last_error_details(nullptr, 0, &needed) == DEPZ_E_INVALID_ARGUMENT && needed > 0) {
+    std::string buf(needed, '\0');
+    if (depz_last_error_details(buf.data(), buf.size(), &needed) == DEPZ_OK) {
+      buf.resize(std::strlen(buf.c_str()));
+      details = buf;
+    }
+  }
+  throw DepzError(st, message, details);
+}
+
+template <size_t N>
+std::string field(const char (&text)[N]) {
+  return std::string(text, static_cast<size_t>(std::find(text, text + N, '\0') - text));
+}
+
+// An own model's controls (its vtable's control_*; the header's rules): the declarations read
+// once at create, the values read and stored through the callbacks, the coercion the
+// library's (ctl::Owner::set). Used under the inference's mutex only.
+class OwnControls final : public ctl::Owner {
+ public:
+  OwnControls(const depz_model_vtable_t &vt, std::string slug) : vt_(vt), slug_(std::move(slug)) {
+    size_t n = 0;
+    check_callback(depz::detail::call_extension("model.control_count", [&] {
+      n = vt_.control_count(vt_.user);
+      // a count has no status: a failure is the error it set (depz_error_set)
+      depz_error_t e{};
+      e.struct_size = sizeof e;
+      depz_last_error(&e);
+      return e.code;
+    }));
+    for (size_t i = 0; i < n; i++) {
+      const depz_control_t c = read(i);
+      const std::string name = field(c.name);
+      const auto refuse = [&](const std::string &why) {
+        throw DepzError(DEPZ_E_INVALID_ARGUMENT, "a model's control " + name + ": " + why,
+                        "{\"control\": " + json_string(name) + "}");
+      };
+      if (name.empty()) refuse("it has no name");
+      if (ctl::find(defs_, name) != nullptr) refuse("two controls of one name");
+      ctl::ControlDef d;
+      d.name = name;
+      d.label = field(c.label);
+      d.unit = field(c.unit);
+      switch (c.type) {
+        case DEPZ_CONTROL_INT: d.type = ctl::Type::int_; break;
+        case DEPZ_CONTROL_FLOAT: d.type = ctl::Type::float_; break;
+        case DEPZ_CONTROL_BOOL: d.type = ctl::Type::bool_; break;
+        case DEPZ_CONTROL_ENUM: d.type = ctl::Type::enum_; break;
+        default: refuse("an unknown type " + std::to_string(c.type));
+      }
+      const bool text = d.type == ctl::Type::enum_ && c.is_text != 0;
+      d.min = c.min;
+      d.max = c.max;
+      d.step = c.step;
+      if (c.has_default)
+        d.default_value = text ? ctl::Value::of(field(c.default_text)) : ctl::Value::of(c.default_value);
+      if (d.type == ctl::Type::enum_) {
+        if (c.enum_count <= 0) refuse("an enum without members");
+        if (vt_.control_enum_member == nullptr) refuse("an enum, and the vtable has no control_enum_member");
+        for (int32_t j = 0; j < c.enum_count; j++) {
+          depz_enum_member_t m{};
+          m.struct_size = sizeof m;
+          check_callback(depz::detail::call_extension("model.control_enum_member", [&] {
+            return vt_.control_enum_member(vt_.user, d.name.c_str(), static_cast<size_t>(j), &m);
+          }));
+          d.members.push_back({text ? ctl::Value::of(field(m.value_text)) : ctl::Value::of(m.value), field(m.label)});
+        }
+      }
+      d.writable = c.writable != 0 && (text ? vt_.control_set_text != nullptr : vt_.control_set_number != nullptr);
+      d.auto_companion = field(c.auto_companion);
+      d.updatable_by_auto = c.updatable_by_auto != 0;
+      defs_.push_back(std::move(d));
+    }
+  }
+  std::span<const ctl::ControlDef> definitions() const override { return defs_; }
+  std::optional<ctl::Value> get(const ctl::ControlDef &c) const override {
+    const size_t i = static_cast<size_t>(&c - defs_.data());
+    if (i >= defs_.size()) throw DepzError(DEPZ_E_INTERNAL, "a control that is not the model's");
+    const depz_control_t now = read(i);
+    if (field(now.name) != c.name)
+      throw DepzError(DEPZ_E_INTERNAL, "the model's control " + std::to_string(i) + " is no longer " + c.name,
+                      "{\"control\": " + json_string(c.name) + ", \"now\": " + json_string(field(now.name)) + "}");
+    if (!now.has_value) return std::nullopt;
+    return c.is_text() ? ctl::Value::of(field(now.value_text)) : ctl::Value::of(now.value);
+  }
+  void store(const ctl::ControlDef &c, const ctl::Value &v) override {
+    if (v.is_text)
+      check_callback(depz::detail::call_extension("model.control_set_text", [&] {
+        return vt_.control_set_text(vt_.user, c.name.c_str(), v.text.c_str());
+      }));
+    else
+      check_callback(depz::detail::call_extension("model.control_set_number", [&] {
+        return vt_.control_set_number(vt_.user, c.name.c_str(), v.number);
+      }));
+  }
+  std::string owner_name() const override { return slug_; }
+
+ private:
+  depz_control_t read(size_t i) const {
+    depz_control_t c{};
+    c.struct_size = sizeof c;
+    check_callback(depz::detail::call_extension("model.control_at", [&] { return vt_.control_at(vt_.user, i, &c); }));
+    return c;
+  }
+  const depz_model_vtable_t vt_;
+  std::string slug_;
+  std::vector<ctl::ControlDef> defs_;
 };
 
 // Outside extern "C": a function with C linkage cannot return a C++ class (MSVC C4190, an
@@ -254,6 +390,16 @@ DEPZ_INFERENCE_API depz_status depz_inference_create_custom(depz_context *ctx, c
       return fail(DEPZ_E_INVALID_ARGUMENT, "input_width, input_height: both > 0, or both 0 (any size)");
     if (!std::isfinite(v.max_disparity_px) || v.max_disparity_px < 0.0)
       return fail(DEPZ_E_INVALID_ARGUMENT, "max_disparity_px: a finite number >= 0 (0: no ceiling)");
+    if (v.depth_output != DEPZ_DEPTH_OUTPUT_METRIC && v.depth_output != DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE)
+      return fail(DEPZ_E_INVALID_ARGUMENT, "depth_output: DEPZ_DEPTH_OUTPUT_METRIC or _RELATIVE_INVERSE",
+                  "{\"depth_output\": " + std::to_string(v.depth_output) + "}");
+    if ((v.control_count == nullptr) != (v.control_at == nullptr))
+      return fail(DEPZ_E_INVALID_ARGUMENT, "a model's controls need control_count and control_at",
+                  std::string("{\"vtable\": \"control_count,control_at\", \"missing\": [\"") +
+                      (v.control_count == nullptr ? "control_count" : "control_at") + "\"]}");
+    // the declarations, read before the inference exists: a refusal leaves user the caller's
+    std::unique_ptr<OwnControls> controls;
+    if (v.control_count != nullptr) controls = std::make_unique<OwnControls>(v, v.slug);
     auto *inf = new depz_inference();
     inf->slug = v.slug;
     inf->variant = depz::detail::text_or(v.variant, "");
@@ -264,6 +410,16 @@ DEPZ_INFERENCE_API depz_status depz_inference_create_custom(depz_context *ctx, c
     v.engine = inf->engine.c_str();
     v.label = inf->label.c_str();
     inf->vt = v;
+    inf->ctx = depz::detail::Ref<depz_context>::share(ctx);
+    inf->depth_output = v.depth_output;
+    inf->metric_needs_intrinsics = v.metric_needs_intrinsics != 0;
+    {  // the catalog's fact for a slug it has (the reference's _catalog_fact), else the model's
+      depz_model_info_t family{};
+      family.struct_size = sizeof family;
+      if (depz::models::Catalog::instance().builtin(inf->slug, &family)) inf->depth_output = family.depth_output;
+    }
+    inf->own_controls = std::move(controls);
+    inf->controls = inf->own_controls.get();
     if (v.submit != nullptr) {
       try {
         inf->own_runner = std::make_unique<OwnRunner>(inf->vt);
@@ -308,8 +464,9 @@ DEPZ_INFERENCE_API depz_status depz_inference_info(const depz_inference *inf, de
     v.max_concurrent_runs = inf->vt.max_concurrent_runs > 0 ? inf->vt.max_concurrent_runs : 1;
     // The catalog's fact for a slug it has, else the own model's (the reference's _catalog_fact).
     depz_model_info_t family{};
-    v.max_disparity_px = depz::models::Catalog::instance().builtin(inf->slug, &family) ? family.max_disparity_px
-                                                                                       : inf->vt.max_disparity_px;
+    const bool in_catalog = depz::models::Catalog::instance().builtin(inf->slug, &family);
+    v.max_disparity_px = in_catalog ? family.max_disparity_px : inf->vt.max_disparity_px;
+    v.disparity_offset_verified = in_catalog ? family.disparity_offset_verified : 0;  // an own model: 0
     depz::detail::write_out(out, v);
     return DEPZ_OK;
   });
@@ -355,6 +512,9 @@ DEPZ_INFERENCE_API depz_status depz_inference_infer(depz_inference *inf, const d
     if (out_stride_bytes < left->width * static_cast<int32_t>(sizeof(float)))
       return fail(DEPZ_E_INVALID_ARGUMENT, "out_stride_bytes is less than a row");
     std::lock_guard<std::mutex> lock(inf->mutex);
+    // a model's runtime may start or grow its pools at any run: under the process's name
+    // (common/thread_name.hpp; an engine's own calls are covered in engines.cpp too)
+    const depz::threads::Neutral neutral;
     return depz::detail::call_extension("model.infer", [&] {
       return inf->vt.infer(inf->vt.user, left, inf->vt.mono ? nullptr : right, out, out_stride_bytes);
     });
@@ -366,6 +526,7 @@ DEPZ_INFERENCE_API depz_status depz_inference_warmup(depz_inference *inf) {
     if (inf == nullptr) return depz::detail::null_argument("inf");
     if (inf->vt.warmup == nullptr) return DEPZ_OK;
     std::lock_guard<std::mutex> lock(inf->mutex);
+    const depz::threads::Neutral neutral;  // a warmup starts what the runs need: its pools too
     return depz::detail::call_extension("model.warmup", [&] { return inf->vt.warmup(inf->vt.user); });
   });
 }
@@ -401,20 +562,21 @@ class NoControls : public depz::controls::Owner {
   std::string slug_;
 };
 
-// The model's control_set under the inference's mutex (as the depth stage's
-// DEPZ_SCOPE_INFERENCE: InferenceControls, src/depth/depth_stage.cpp).
+// The model's control_set under the inference's mutex; a model without controls answers
+// NOT_FOUND without it (as the depth stage's DEPZ_SCOPE_INFERENCE: InferenceControls,
+// src/depth/depth_stage.cpp).
 template <class V>
 depz_status set_control(depz_inference *inf, const char *name, V value) {
   return guarded([&]() -> depz_status {
     if (inf == nullptr) return depz::detail::null_argument("inf");
     if (name == nullptr) return depz::detail::null_argument("name");
-    std::lock_guard<std::mutex> lock(inf->mutex);
-    if (inf->controls != nullptr) {
-      inf->controls->set(std::string_view(name), value);
-    } else {
-      NoControls none(inf->slug);
+    if (inf->controls == nullptr) {  // set once at creation: no controls, nothing for the lock to guard
+      NoControls none(inf->slug);    // (a run may hold it while it waits for the caller's thread)
       none.set(std::string_view(name), value);
+      return DEPZ_OK;
     }
+    std::lock_guard<std::mutex> lock(inf->mutex);
+    inf->controls->set(std::string_view(name), value);
     return DEPZ_OK;
   });
 }

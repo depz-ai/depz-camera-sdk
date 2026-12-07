@@ -32,11 +32,15 @@ CORRECTION_TERMS = ("pitch", "roll", "yaw", "ty")
 # (logging_setup.py; a program's, not a setting of the SDK: the C interface
 # has no log folder, a host owns its files). Copied at import with the
 # DEPZ_* ones.
-PLATFORM_VARIABLES = ("XDG_CACHE_HOME", "XDG_STATE_HOME", "LOCALAPPDATA", "DEPZ_LOG_DIR")
+PLATFORM_VARIABLES = ("XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "LOCALAPPDATA", "DEPZ_LOG_DIR")
 
 
-def _setting(default, env: Optional[str], kind: str, meaning: str):
-    return field(default=default, metadata={"env": env, "kind": kind, "meaning": meaning})
+def _setting(default, env: Optional[str], kind: str, meaning: str, *, c: bool = True):
+    return field(default=default, metadata={"env": env, "kind": kind, "meaning": meaning, "c": c})
+
+
+LINUX_BACKENDS = ("v4l2", "usbfs")
+"""The values of :attr:`Settings.linux_backend`."""
 
 
 def _switched_off(value: str) -> bool:
@@ -91,6 +95,20 @@ class Settings:
     pipeline given no :class:`RecalibrationConfig` may not change (its
     ``auto_<term>`` fields)."""
 
+    linux_backend: str = _setting(
+        "v4l2", "DEPZ_LINUX_BACKEND", "v4l2 or usbfs",
+        "how the SDK reaches cameras on Linux: v4l2 (the uvcvideo driver's video nodes) or usbfs "
+        "(the USB device itself, /dev/bus/usb, with the SDK's own UVC code; read only: nothing is "
+        "written into a camera, no stored correction). The variable in any letter case; empty: v4l2; "
+        "another value: refused")
+    """How the SDK reaches cameras on Linux: ``"v4l2"`` (the default: the
+    ``uvcvideo`` driver's video nodes) or ``"usbfs"`` (the USB device itself,
+    ``/dev/bus/usb/BBB/DDD``, with the SDK's own UVC code: for hosts without
+    ``uvcvideo``, containers, kernels without the UVC metadata node; it takes the
+    camera's interfaces from ``uvcvideo`` while it uses them, and writes nothing
+    into a camera - no stored correction is read or written). Other systems
+    ignore it."""
+
     def __post_init__(self) -> None:
         from .pipeline.types import RecalibrationMode
         if self.recalibration is not None:
@@ -101,6 +119,12 @@ class Settings:
             raise DepzError(ErrorCode.INVALID_ARGUMENT, f"Settings.recalibration_held_terms: unknown terms {sorted(unknown)} "
                              f"(the terms are {', '.join(CORRECTION_TERMS)})")
         object.__setattr__(self, "recalibration_held_terms", held)
+        backend = self.linux_backend.strip().lower() if isinstance(self.linux_backend, str) else None
+        if backend not in LINUX_BACKENDS:
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                            f"Settings.linux_backend must be one of {', '.join(LINUX_BACKENDS)}, "
+                            f"got {self.linux_backend!r}")
+        object.__setattr__(self, "linux_backend", backend)
         if not isinstance(self.correction_store, bool):
             raise DepzError(ErrorCode.INVALID_ARGUMENT, "Settings.correction_store must be a bool")
         if not isinstance(self.calibration_web, str):
@@ -135,6 +159,13 @@ class Settings:
                        else {t.strip().lower() for t in raw.split(",")})
             values["recalibration_held_terms"] = frozenset(
                 t for t in CORRECTION_TERMS if t not in allowed)
+        backend = env.get("DEPZ_LINUX_BACKEND", "").strip().lower()
+        if backend:
+            if backend not in LINUX_BACKENDS:
+                raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                    f"DEPZ_LINUX_BACKEND must name a backend ({', '.join(LINUX_BACKENDS)}), "
+                    f"got {backend!r}")
+            values["linux_backend"] = backend
         return cls(**values)
 
     def recalibration_config(self, *, live: bool,

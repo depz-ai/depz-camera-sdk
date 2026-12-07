@@ -106,6 +106,14 @@ class DepthInferenceBase(InferenceBase):
     # ``disparity_offset_px`` was measured to work with it.
     MAX_DISPARITY_PX: ClassVar["float | None"] = None
     DISPARITY_OFFSET_VERIFIED: ClassVar[bool] = False
+    # What the depth is (the catalog's ``depth_output``; a program's own model
+    # declares it here): "metric" - metres - or "relative_inverse" - an affine
+    # function of the inverse depth (up to scale and shift).
+    DEPTH_OUTPUT: ClassVar[str] = "metric"
+    # A metric model whose depth is metres only with the canvas's focal length
+    # (:meth:`set_intrinsics`; Metric3D). Without one its depth is relative and
+    # the depth stage says so (PipelineInfo.depth_scale_kind "relative").
+    METRIC_NEEDS_INTRINSICS: ClassVar[bool] = False
 
     @classmethod
     def _catalog_fact(cls, key: str, own):
@@ -128,6 +136,13 @@ class DepthInferenceBase(InferenceBase):
         :attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it)."""
         return bool(self._catalog_fact("disparity_offset_verified",
                                        self.DISPARITY_OFFSET_VERIFIED))
+
+    @property
+    def depth_output(self) -> str:
+        """What the model's depth is: ``"metric"`` or ``"relative_inverse"``
+        (the catalog's ``depth_output``; :attr:`DEPTH_OUTPUT` for a model
+        outside it)."""
+        return str(self._catalog_fact("depth_output", self.DEPTH_OUTPUT))
 
     # ── Hot-path inference API ────────────────────────────────────────
 
@@ -160,7 +175,12 @@ class DepthInferenceBase(InferenceBase):
         Called by the stage whenever the canvas remap is rebuilt
         (start, calibration update, fit-mode change). Focus-aware
         monocular metric-depth networks (Metric3D) override to remember
-        them and scale their output to metric depth."""
+        them and scale their output to metric depth. On a
+        wide-angle camera's view window without a projection matrix
+        (cylinder, sphere, stereographic) ``fx`` / ``fy`` are its pixels per
+        radian at the centre (the focal length of a pinhole with the same
+        angular resolution there) and ``cx`` / ``cy`` its centre. All four are NaN when the canvas has no focal length at
+        all: forget the previous ones."""
 
     # Runtime controls are introspected via the inherited
     # :meth:`ControlOwner.controls` (empty for inferences with no
@@ -435,10 +455,11 @@ class NeuralMonoInferenceBase(NeuralInferenceBase):
     # depth_scale / depth_offset — affine ``scale·raw + offset`` applied
     # at the tail of postprocess. Typed control descriptors; subclasses
     # inherit them. ControlOwner seeds the defaults and collects them.
+    # No step grid: a fit (DepthStage.fit_depth_scale) sets any value.
     depth_scale = FloatControl(default=1.0, label="Depth scale",
-                            min=0.001, max=1000.0, step=0.001)
+                            min=0.001, max=1000.0)
     depth_offset = FloatControl(default=0.0, label="Depth offset",
-                             min=-100.0, max=100.0, step=0.01, unit="m")
+                             min=-100.0, max=100.0, unit="m")
 
     def _init_extra_state(self) -> None:
         # Seed the affine controls from their descriptor defaults so

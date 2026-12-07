@@ -9,7 +9,7 @@ namespace Depz.Camera.Sdk
     /// <summary>What recalibration does while the pipeline runs.</summary>
     public enum RecalibrationMode
     {
-        /// <summary>Does not measure or correct.</summary>
+        /// <summary>Keeps the stored correction in force but does not change or store it; only watches (status misalignment, every few seconds).</summary>
         Off = NativeMethods.DEPZ_RECAL_OFF,
         /// <summary>Measures; corrects only on Recalibration.Trigger().</summary>
         Manual = NativeMethods.DEPZ_RECAL_MANUAL,
@@ -60,6 +60,157 @@ namespace Depz.Camera.Sdk
         Poor = NativeMethods.DEPZ_GRADE_POOR,
     }
 
+    /// <summary>What the tracker decided at the last measurement (Python: RecalibrationReason;
+    /// contracts/recalibration/status.json "reason"). Its word and meaning:
+    /// <see cref="RecalibrationCodeExtensions"/>.</summary>
+    public enum RecalibrationReason
+    {
+        /// <summary>"first_frame": waiting for the first frame.</summary>
+        FirstFrame,
+        /// <summary>"few_points": not enough matched points.</summary>
+        FewPoints,
+        /// <summary>"undetermined": the matches do not determine a correction.</summary>
+        Undetermined,
+        /// <summary>"matches_disagree": the matched points do not agree with one another.</summary>
+        MatchesDisagree,
+        /// <summary>"rolled_back": the last correction did not hold up on new frames: taken back.</summary>
+        RolledBack,
+        /// <summary>"too_far_off": the calibration is too far off to correct.</summary>
+        TooFarOff,
+        /// <summary>"nothing_significant": no significant correction to apply.</summary>
+        NothingSignificant,
+        /// <summary>"applied": a correction is applied (in continuous mode, or on a trigger).</summary>
+        Applied,
+        /// <summary>"within_tolerance": within tolerance.</summary>
+        WithinTolerance,
+        /// <summary>"not_significant": not significant yet.</summary>
+        NotSignificant,
+        /// <summary>"waiting_persist": waiting for the change to persist.</summary>
+        WaitingPersist,
+        /// <summary>"waiting_interval": waiting between patches.</summary>
+        WaitingInterval,
+        /// <summary>"waiting_finer": waiting for more frames to confirm a finer correction.</summary>
+        WaitingFiner,
+        /// <summary>"held_term": misaligned in a term whose auto-correction is off.</summary>
+        HeldTerm,
+        /// <summary>"correction_due": a correction is due: recalibrate to apply it.</summary>
+        CorrectionDue,
+        /// <summary>"apply_deferred": the correction could not be applied yet.</summary>
+        ApplyDeferred,
+        /// <summary>"frame_size": the frame's aspect ratio differs from the calibration's.</summary>
+        FrameSize,
+    }
+
+    /// <summary>Why recalibration is unavailable (Python: RecalibrationUnavailable;
+    /// contracts/recalibration/status.json "unavailable").</summary>
+    public enum RecalibrationUnavailable
+    {
+        /// <summary>"mono": the camera has one eye: there is nothing to align.</summary>
+        Mono,
+        /// <summary>"lens_model": recalibration has no geometry for the calibration's lens model.</summary>
+        LensModel,
+    }
+
+    /// <summary>The words of <see cref="RecalibrationReason"/> and <see cref="RecalibrationUnavailable"/>
+    /// (status.json's codes) and their English meanings, for logs.</summary>
+    public static class RecalibrationCodeExtensions
+    {
+        /// <summary>The code ("first_frame", ...). Python: value.</summary>
+        public static string Value(this RecalibrationReason r) => r switch
+        {
+            RecalibrationReason.FirstFrame => "first_frame",
+            RecalibrationReason.FewPoints => "few_points",
+            RecalibrationReason.Undetermined => "undetermined",
+            RecalibrationReason.MatchesDisagree => "matches_disagree",
+            RecalibrationReason.RolledBack => "rolled_back",
+            RecalibrationReason.TooFarOff => "too_far_off",
+            RecalibrationReason.NothingSignificant => "nothing_significant",
+            RecalibrationReason.Applied => "applied",
+            RecalibrationReason.WithinTolerance => "within_tolerance",
+            RecalibrationReason.NotSignificant => "not_significant",
+            RecalibrationReason.WaitingPersist => "waiting_persist",
+            RecalibrationReason.WaitingInterval => "waiting_interval",
+            RecalibrationReason.WaitingFiner => "waiting_finer",
+            RecalibrationReason.HeldTerm => "held_term",
+            RecalibrationReason.CorrectionDue => "correction_due",
+            RecalibrationReason.ApplyDeferred => "apply_deferred",
+            RecalibrationReason.FrameSize => "frame_size",
+            _ => throw new ArgumentOutOfRangeException(nameof(r)),
+        };
+
+        /// <summary>An English phrase for logs. Python: meaning.</summary>
+        public static string Meaning(this RecalibrationReason r) => r switch
+        {
+            RecalibrationReason.FirstFrame => "waiting for the first frame",
+            RecalibrationReason.FewPoints => "not enough matched points",
+            RecalibrationReason.Undetermined => "the matches do not determine a correction",
+            RecalibrationReason.MatchesDisagree => "the matched points do not agree with one another",
+            RecalibrationReason.RolledBack => "the last correction did not hold up on new frames: taken back",
+            RecalibrationReason.TooFarOff => "the calibration is too far off to correct",
+            RecalibrationReason.NothingSignificant => "no significant correction to apply",
+            RecalibrationReason.Applied => "a correction is applied (in continuous mode, or on a trigger)",
+            RecalibrationReason.WithinTolerance => "within tolerance",
+            RecalibrationReason.NotSignificant => "not significant yet",
+            RecalibrationReason.WaitingPersist => "waiting for the change to persist",
+            RecalibrationReason.WaitingInterval => "waiting between patches",
+            RecalibrationReason.WaitingFiner => "waiting for more frames to confirm a finer correction",
+            RecalibrationReason.HeldTerm => "misaligned in a term whose auto-correction is off",
+            RecalibrationReason.CorrectionDue => "a correction is due: recalibrate to apply it",
+            RecalibrationReason.ApplyDeferred => "the correction could not be applied yet",
+            RecalibrationReason.FrameSize => "the frame's aspect ratio differs from the calibration's",
+            _ => throw new ArgumentOutOfRangeException(nameof(r)),
+        };
+
+        /// <summary>The code ("mono", "lens_model"). Python: value.</summary>
+        public static string Value(this RecalibrationUnavailable u) => u switch
+        {
+            RecalibrationUnavailable.Mono => "mono",
+            RecalibrationUnavailable.LensModel => "lens_model",
+            _ => throw new ArgumentOutOfRangeException(nameof(u)),
+        };
+
+        /// <summary>An English phrase for logs. Python: meaning.</summary>
+        public static string Meaning(this RecalibrationUnavailable u) => u switch
+        {
+            RecalibrationUnavailable.Mono => "the camera has one eye: there is nothing to align",
+            RecalibrationUnavailable.LensModel => "recalibration has no geometry for the calibration's lens model",
+            _ => throw new ArgumentOutOfRangeException(nameof(u)),
+        };
+
+        internal static RecalibrationReason? ReasonOf(string code) => code switch
+        {
+            "" => null,
+            "first_frame" => RecalibrationReason.FirstFrame,
+            "few_points" => RecalibrationReason.FewPoints,
+            "undetermined" => RecalibrationReason.Undetermined,
+            "matches_disagree" => RecalibrationReason.MatchesDisagree,
+            "rolled_back" => RecalibrationReason.RolledBack,
+            "too_far_off" => RecalibrationReason.TooFarOff,
+            "nothing_significant" => RecalibrationReason.NothingSignificant,
+            "applied" => RecalibrationReason.Applied,
+            "within_tolerance" => RecalibrationReason.WithinTolerance,
+            "not_significant" => RecalibrationReason.NotSignificant,
+            "waiting_persist" => RecalibrationReason.WaitingPersist,
+            "waiting_interval" => RecalibrationReason.WaitingInterval,
+            "waiting_finer" => RecalibrationReason.WaitingFiner,
+            "held_term" => RecalibrationReason.HeldTerm,
+            "correction_due" => RecalibrationReason.CorrectionDue,
+            "apply_deferred" => RecalibrationReason.ApplyDeferred,
+            "frame_size" => RecalibrationReason.FrameSize,
+            _ => throw new DepzException(ErrorCode.Internal, $"a recalibration reason the binding does not know: {code}",
+                new Dictionary<string, object?> { ["reason"] = code }),
+        };
+
+        internal static RecalibrationUnavailable? UnavailableOf(string code) => code switch
+        {
+            "" => null,
+            "mono" => RecalibrationUnavailable.Mono,
+            "lens_model" => RecalibrationUnavailable.LensModel,
+            _ => throw new DepzException(ErrorCode.Internal, $"an unavailable code the binding does not know: {code}",
+                new Dictionary<string, object?> { ["code"] = code }),
+        };
+    }
+
     /// <summary>Settings of recalibration (Python: RecalibrationConfig).</summary>
     public sealed record RecalibrationConfig
     {
@@ -101,6 +252,13 @@ namespace Depz.Camera.Sdk
 
         /// <summary>[pitch, roll, yaw, ty].</summary>
         public double[] AsArray() => new[] { Pitch, Roll, Yaw, Ty };
+
+        /// <summary>The row offset at the image centre, / focal length (Python: vertical): -Pitch.</summary>
+        public double Vertical => -Pitch;
+
+        /// <summary>The disparity offset at the image centre, / focal length: what moves the depth
+        /// scale (Python: offset): Yaw.</summary>
+        public double Offset => Yaw;
     }
 
     /// <summary>Recalibration's state, a snapshot (Python: RecalibrationStatus).</summary>
@@ -108,8 +266,8 @@ namespace Depz.Camera.Sdk
     {
         /// <summary>false for a mono camera or a lens model without support.</summary>
         public bool Available { get; init; }
-        /// <summary>status.json "unavailable" code; "" when available.</summary>
-        public string Code { get; init; } = "";
+        /// <summary>Why recalibration is unavailable (status.json "unavailable"); null when available.</summary>
+        public RecalibrationUnavailable? Code { get; init; }
         /// <summary>The mode in force.</summary>
         public RecalibrationMode Mode { get; init; }
         /// <summary>The profile in force.</summary>
@@ -136,10 +294,15 @@ namespace Depz.Camera.Sdk
         public Correction Correction { get; init; } = new Correction(0, 0, 0, 0);
         /// <summary>The depth scale was checked.</summary>
         public bool ScaleVerified { get; init; }
-        /// <summary>status.json "reason" code.</summary>
-        public string Reason { get; init; } = "";
+        /// <summary>What the tracker decided at the last measurement (status.json "reason"); null when
+        /// unavailable.</summary>
+        public RecalibrationReason? Reason { get; init; }
         /// <summary>Terms the matches could not vouch for.</summary>
         public CorrectionTerms UnverifiedTerms { get; init; }
+        /// <summary>Why each term of <see cref="UnverifiedTerms"/> could not be vouched for: a
+        /// status.json "unverified_terms" code ("camera_still", "too_early", "not_covered", "uncertain",
+        /// "implausible"). Python: unverified_terms, {term: code}.</summary>
+        public IReadOnlyDictionary<CorrectionTerms, string> UnverifiedReasons { get; init; } = new Dictionary<CorrectionTerms, string>();
         /// <summary>status.json "storage" value.</summary>
         public string Storage { get; init; } = "";
         /// <summary>Measurements made.</summary>
@@ -175,6 +338,13 @@ namespace Depz.Camera.Sdk
     public sealed record RecalibrationEvent(double Time, RecalibrationEventKind Kind, double BeforePx, double AfterPx,
         double VerticalPx, double RollDeg, double OffsetPx, Correction Correction);
 
+    /// <summary>One measurement of recalibration (Python: RecalibrationSample): Time, wall clock,
+    /// seconds since the epoch; MisalignmentPx and UncertaintyPx as <see cref="RecalibrationStatus"/>'s at
+    /// that time (its one-sigma uncertainty); Grade; Points, the matched points the estimate rested on;
+    /// Coverage, the share of the image (0..1) that held them.</summary>
+    public sealed record RecalibrationSample(double Time, double MisalignmentPx, double UncertaintyPx,
+        RecalibrationGrade Grade, int Points, double Coverage);
+
     /// <summary>Online recalibration of a pipeline (Python: pipeline.recalibration).</summary>
     public sealed class Recalibration
     {
@@ -187,16 +357,25 @@ namespace Depz.Camera.Sdk
             depz_recal_status_t s;
             s.struct_size = (uint)sizeof(depz_recal_status_t);
             Interop.Status.Check(NativeMethods.depz_recal_status(_p.Native, &s));
+            var unverified = new Dictionary<CorrectionTerms, string>();
+            var buf = stackalloc byte[64];
+            foreach (var term in new[] { CorrectionTerms.Pitch, CorrectionTerms.Roll, CorrectionTerms.Yaw, CorrectionTerms.Ty })
+            {
+                if (((uint)s.unverified_terms & (uint)term) == 0) continue;
+                Interop.Status.Check(NativeMethods.depz_recal_unverified_reason(_p.Native, (uint)term, buf, 64));
+                unverified[term] = Utf8.Read(buf, 64);
+            }
             return new RecalibrationStatus
             {
-                Available = s.available != 0, Code = Utf8.Read(s.code, 24), Mode = (RecalibrationMode)s.mode,
+                Available = s.available != 0, Code = RecalibrationCodeExtensions.UnavailableOf(Utf8.Read(s.code, 24)),
+                Mode = (RecalibrationMode)s.mode,
                 Profile = (RecalibrationProfile)s.profile, State = (RecalibrationState)s.state,
                 Grade = (RecalibrationGrade)s.grade, MisalignmentPx = s.misalignment_px, UncertaintyPx = s.uncertainty_px,
                 Points = s.points, Coverage = s.coverage, VerticalPx = s.vertical_px, RollDeg = s.roll_deg,
                 OffsetPx = s.offset_px,
                 Correction = new Correction(s.correction_pitch, s.correction_roll, s.correction_yaw, s.correction_ty),
-                ScaleVerified = s.scale_verified != 0, Reason = Utf8.Read(s.reason, 32),
-                UnverifiedTerms = (CorrectionTerms)s.unverified_terms, Storage = Utf8.Read(s.storage, 48),
+                ScaleVerified = s.scale_verified != 0, Reason = RecalibrationCodeExtensions.ReasonOf(Utf8.Read(s.reason, 32)),
+                UnverifiedTerms = (CorrectionTerms)s.unverified_terms, UnverifiedReasons = unverified, Storage = Utf8.Read(s.storage, 48),
                 Measurements = s.measurements, CorrectionsApplied = s.corrections_applied, Busy = s.busy != 0,
                 MeasureMs = s.measure_ms, IntervalS = s.interval_s,
             };
@@ -217,7 +396,10 @@ namespace Depz.Camera.Sdk
             return applied != 0;
         }
 
-        /// <summary>Back to the camera's base calibration; forgets the stored correction.</summary>
+        /// <summary>Reset correction: back to the camera's base calibration, in force at once, and "no
+        /// correction" stored in the camera (and its web copy when that is on) in every mode, whatever
+        /// persist says; the mode stays (continuous starts over from the base calibration). A recording:
+        /// DepzException Unavailable, details {"source": "recording"}. Python: reset_correction.</summary>
         public void ResetCorrection(TimeSpan? wait = null) =>
             Interop.Status.Check(NativeMethods.depz_recal_reset(_p.Native, WaitMs(wait)));
 
@@ -242,6 +424,28 @@ namespace Depz.Camera.Sdk
                     list.Add(new RecalibrationEvent(e.time, (RecalibrationEventKind)e.kind, e.before_px, e.after_px,
                         e.vertical_px, e.roll_deg, e.offset_px,
                         new Correction(e.correction_pitch, e.correction_roll, e.correction_yaw, e.correction_ty)));
+                }
+                return list;
+            }
+        }
+
+        /// <summary>This run's measurements at or after sinceS (wall clock, seconds since the epoch),
+        /// oldest first (the last 1200): a snapshot. Python: samples(since).</summary>
+        public unsafe IReadOnlyList<RecalibrationSample> Samples(double sinceS = 0)
+        {
+            Interop.Status.Check(NativeMethods.depz_recal_samples_get(_p.Native, sinceS, out var h));
+            using (h)
+            {
+                nuint n;
+                Interop.Status.Check(NativeMethods.depz_recal_samples_count(h, &n));
+                var list = new List<RecalibrationSample>((int)n);
+                for (nuint i = 0; i < n; i++)
+                {
+                    depz_recal_sample_t e;
+                    e.struct_size = (uint)sizeof(depz_recal_sample_t);
+                    Interop.Status.Check(NativeMethods.depz_recal_samples_at(h, i, &e));
+                    list.Add(new RecalibrationSample(e.time, e.misalignment_px, e.uncertainty_px, (RecalibrationGrade)e.grade,
+                        e.points, e.coverage));
                 }
                 return list;
             }

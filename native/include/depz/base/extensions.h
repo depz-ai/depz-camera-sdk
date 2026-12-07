@@ -113,8 +113,9 @@ typedef struct {
    * - The eye layout is the open's while the source is open (the reference's
    *   pipeline takes is_mono once, at its making: pipeline.py:476): a
    *   calibration given at a grab whose is_stereo is not the open source's
-   *   (a first one included) fails that frame with DEPZ_E_INVALID_DATA,
-   *   details {"calibration": "is_stereo"}, and is not adopted.
+   *   (a first one included) fails the grab with DEPZ_E_CALIBRATION_MALFORMED,
+   *   details {"calibration": "is_stereo", "was": ..., "now": ...}, and is not
+   *   adopted; a pipeline's worker stops on it (depz_pipeline_get gives it).
    * - A calibration of another eye size than the frames is scaled to them
    *   (the reference's _rebuild_calibration_geometry, pipeline.py: "built for
    *   a different SBS resolution ... adapt"), never refused.
@@ -205,8 +206,14 @@ typedef struct {
   int32_t layout_right_shift_px;
   depz_eye layout_eye;
   int32_t layout_canvas_width, layout_canvas_height;
-  int32_t layout_is_latlon;
+  int32_t layout_is_view;
   int32_t layout_is_border_replicate;
+  /* Appended (struct_size). On a view window without a projection matrix (fx
+   * NaN: a cylinder, sphere or stereographic window), its pixels per radian at
+   * the centre (1 / pitch, both axes): the focal length of a pinhole with the
+   * same angular resolution there; NaN otherwise. A plane window has fx, fy,
+   * cx, cy in its own frame. Python: StageGeometry.px_per_rad_x / _y. */
+  double px_per_rad_x, px_per_rad_y;
 } depz_stage_geometry_t;
 
 /* What a stage asks the pipeline to rectify onto. Python: CanvasRequest. The

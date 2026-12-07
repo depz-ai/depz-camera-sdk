@@ -34,6 +34,11 @@ public struct EnumMember: Sendable, Equatable {
     public let value: ControlValue
     /// Its name for people.
     public let label: String
+
+    public init(value: ControlValue, label: String) {
+        self.value = value
+        self.label = label
+    }
 }
 
 /// A control: its description and current value (Python: Control).
@@ -65,6 +70,59 @@ public struct Control: Sendable, Equatable {
     /// Its value moves while that switch is on.
     public let updatableByAuto: Bool
 
+    /// A control's declaration, for a program's own model (``DepthInferenceBase/controls``): the
+    /// library coerces a value set to its range, step and members before the model gets it.
+    public init(name: String, label: String = "", unit: String = "", type: ControlType, min: Double? = nil,
+                max: Double? = nil, step: Double? = nil, value: ControlValue?, defaultValue: ControlValue? = nil,
+                members: [EnumMember] = [], writable: Bool = true) {
+        self.name = name
+        self.label = label.isEmpty ? name : label
+        self.unit = unit
+        self.type = type
+        self.min = min
+        self.max = max
+        self.step = step
+        self.value = value
+        self.defaultValue = defaultValue
+        self.members = members
+        self.writable = writable
+        autoCompanion = nil
+        updatableByAuto = false
+    }
+
+    /// The control as the C ABI reports it (its members apart).
+    var native: depz_control_t {
+        var c = newControl()
+        putFixed(name, &c.name)
+        putFixed(label, &c.label)
+        putFixed(unit, &c.unit)
+        switch type {
+        case .int: c.type = depz_control_type(DEPZ_CONTROL_INT)
+        case .bool: c.type = depz_control_type(DEPZ_CONTROL_BOOL)
+        case .enumeration: c.type = depz_control_type(DEPZ_CONTROL_ENUM)
+        case .float: c.type = depz_control_type(DEPZ_CONTROL_FLOAT)
+        }
+        let isText = members.contains { if case .text = $0.value { return true } else { return false } }
+            || { if case .text? = value { return true } else { return false } }()
+        c.is_text = isText ? 1 : 0
+        c.min = min ?? .nan
+        c.max = max ?? .nan
+        c.step = step ?? .nan
+        switch value {
+        case .number(let d)?: c.value = d; c.has_value = 1
+        case .text(let t)?: putFixed(t, &c.value_text); c.has_value = 1
+        case nil: c.has_value = 0
+        }
+        switch defaultValue {
+        case .number(let d)?: c.default_value = d; c.has_default = 1
+        case .text(let t)?: putFixed(t, &c.default_text); c.has_default = 1
+        case nil: c.has_default = 0
+        }
+        c.enum_count = Int32(members.count)
+        c.writable = writable ? 1 : 0
+        return c
+    }
+
     init(_ c: depz_control_t, members: [EnumMember]) {
         func finite(_ d: Double) -> Double? { d.isNaN ? nil : d }
         let isText = c.is_text != 0
@@ -90,6 +148,20 @@ public struct Control: Sendable, Equatable {
     }
 }
 
+/// A text into a fixed char array of a struct: UTF-8, cut at a character boundary to leave the
+/// terminating NUL.
+func putFixed<T>(_ text: String, _ tuple: inout T) {
+    withUnsafeMutableBytes(of: &tuple) { raw in
+        raw.initializeMemory(as: UInt8.self, repeating: 0)
+        var n = 0
+        for ch in text.unicodeScalars {
+            let bytes = Array(String(ch).utf8)
+            guard n + bytes.count < raw.count else { break }
+            for b in bytes { raw[n] = b; n += 1 }
+        }
+    }
+}
+
 func newControl() -> depz_control_t {
     var c = depz_control_t()
     c.struct_size = UInt32(MemoryLayout<depz_control_t>.size)
@@ -110,6 +182,8 @@ func newEnumMember() -> depz_enum_member_t {
 public enum ControlScope: Sendable, Equatable, Hashable, CustomStringConvertible {
     case pipeline
     case calibration
+    /// A wide-angle calibration's view window (coverage, azimuth_deg, elevation_deg, projection).
+    case view
     case camera
     /// The depth stage's model.
     case inference
@@ -118,18 +192,19 @@ public enum ControlScope: Sendable, Equatable, Hashable, CustomStringConvertible
     /// A program's own stage, by its name.
     case stage(String)
 
-    /// A scope by its name: "pipeline", "calibration", "camera", "inference", "filter:<slug>",
+    /// A scope by its name: "pipeline", "calibration", "view", "camera", "inference", "filter:<slug>",
     /// "stage:<name>"; another: `not_found`.
     public init(_ name: String) throws(DepzError) {
         switch name {
         case "pipeline": self = .pipeline
         case "calibration": self = .calibration
+        case "view": self = .view
         case "camera": self = .camera
         case "inference": self = .inference
         case _ where name.hasPrefix("filter:"): self = .filter(String(name.dropFirst("filter:".count)))
         case _ where name.hasPrefix("stage:"): self = .stage(String(name.dropFirst("stage:".count)))
         default:
-            throw DepzError(.notFound, "unknown control scope '\(name)'; valid: pipeline, calibration, camera, "
+            throw DepzError(.notFound, "unknown control scope '\(name)'; valid: pipeline, calibration, view, camera, "
                                 + "stage:<name>, inference, filter:<slug>", details: ["scope": .string(name)])
         }
     }
@@ -139,6 +214,7 @@ public enum ControlScope: Sendable, Equatable, Hashable, CustomStringConvertible
         switch self {
         case .pipeline: return "pipeline"
         case .calibration: return "calibration"
+        case .view: return "view"
         case .camera: return "camera"
         case .inference: return "inference"
         case .filter(let s): return "filter:" + s
@@ -150,6 +226,7 @@ public enum ControlScope: Sendable, Equatable, Hashable, CustomStringConvertible
         switch self {
         case .pipeline: return (depz_scope(DEPZ_SCOPE_PIPELINE), nil)
         case .calibration: return (depz_scope(DEPZ_SCOPE_CALIBRATION), nil)
+        case .view: return (depz_scope(DEPZ_SCOPE_VIEW), nil)
         case .camera: return (depz_scope(DEPZ_SCOPE_CAMERA), nil)
         case .inference: return (depz_scope(DEPZ_SCOPE_INFERENCE), nil)
         case .filter(let s): return (depz_scope(DEPZ_SCOPE_FILTER), s)
@@ -220,6 +297,85 @@ public struct ControlSet {
                 }
             }
         }
+    }
+
+    /// Sets several controls, in the order given (Python: set_many); returns the names not
+    /// applied (unknown, refused, a bad value), empty when all were. The model's, a filter's and
+    /// the rectification's are applied in one step of a running pipeline: no frame shows some of
+    /// them changed and the others not. The camera's go in the order a camera needs (the
+    /// automatic switches first, then the camera's own order, unknown names last); one that
+    /// already reads the value asked for is not written again.
+    @discardableResult
+    public func setMany(_ values: [(name: String, value: ControlValue)]) throws(DepzError) -> [String] {
+        // an object in the order given (JSONValue.object would not keep it)
+        let json = "{" + values.map { v in
+            let value: JSONValue
+            switch v.value {
+            case .number(let d): value = .double(d)
+            case .text(let t): value = .string(t)
+            }
+            return JSONValue.string(v.name).description + ":" + value.description
+        }.joined(separator: ",") + "}"
+        let refused = try call { (sc, o) throws(DepzError) -> String in
+            try withCString(json, "values") { (j) throws(DepzError) -> String in
+                try ControlSet.refusedOnce(ControlSet.refusedCap(values.map(\.name))) {
+                    depz_controls_set_many_json(pipeline.raw, sc, o, j, $0, $1, $2)
+                }
+            }
+        }
+        return try ControlSet.names(refused)
+    }
+
+    /// ``setMany(_:)`` of a literal: `set.setMany(["mode": .number(2), "block_size": .number(7)])`.
+    @discardableResult
+    public func setMany(_ values: KeyValuePairs<String, ControlValue>) throws(DepzError) -> [String] {
+        try setMany(values.map { (name: $0.key, value: $0.value) })
+    }
+
+    /// Every control of the scope back to its default (Python: reset); the names not applied,
+    /// empty when all were.
+    @discardableResult
+    public func reset() throws(DepzError) -> [String] {
+        // room for every name the scope lists; a list that cannot be read leaves 64 KiB, and the
+        // reset itself says what is wrong (it is called once either way)
+        let names = (try? all().map(\.name)) ?? []
+        let cap = max(64 * 1024, ControlSet.refusedCap(names))
+        let refused = try call { (sc, o) throws(DepzError) -> String in
+            try ControlSet.refusedOnce(cap) { depz_controls_reset(pipeline.raw, sc, o, $0, $1, $2) }
+        }
+        return try ControlSet.names(refused)
+    }
+
+    /// Room for a JSON array of these names, each escaped at its longest (\\u00XX per byte),
+    /// and the terminating NUL.
+    static func refusedCap(_ names: [String]) -> Int {
+        2 + names.reduce(0) { $0 + 6 * $1.utf8.count + 3 } + 1
+    }
+
+    /// One call of an action that writes the names it did not apply (set_many, reset): never
+    /// asked twice, since each call applies the values again. A list longer than cap: the values
+    /// are applied but the list is lost (`internal`).
+    static func refusedOnce(_ cap: Int,
+                            _ action: (UnsafeMutablePointer<CChar>?, Int, UnsafeMutablePointer<Int>) -> depz_status)
+        throws(DepzError) -> String {
+        var buf = [CChar](repeating: 0, count: cap)
+        var needed = 0
+        let st = buf.withUnsafeMutableBufferPointer { action($0.baseAddress, cap, &needed) }
+        if st == ErrorCode.invalidArgument.rawValue && needed > cap {
+            throw DepzError(.internal, "refused list lost: the controls were applied, their refused names need "
+                                + "\(needed) bytes of \(cap)", details: ["needed": .int(Int64(needed)), "cap": .int(Int64(cap))])
+        }
+        try check(st)
+        let bytes = buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        guard let text = String(validating: bytes, as: UTF8.self) else {
+            throw DepzError(.invalidData, "a text of the library is not UTF-8")
+        }
+        return text
+    }
+
+    private static func names(_ json: String) throws(DepzError) -> [String] {
+        guard !json.isEmpty else { return [] }
+        return (try JSONValue.parse(json).arrayValue ?? []).map { $0.stringValue ?? $0.description }
     }
 }
 

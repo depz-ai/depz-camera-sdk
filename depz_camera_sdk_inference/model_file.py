@@ -22,9 +22,12 @@ from depz_camera_sdk.errors import DepzError, ErrorCode
 from ._download import (
     DEFAULT_TIMEOUT_S as _DOWNLOAD_TIMEOUT_S,
     HTTP_USER_AGENT as _HTTP_USER_AGENT,
+    NO_CONNECTION,
     FileLock,
     download_error,
     http_download,
+    no_connection,
+    no_connection_message,
     remove_stale_parts,
     unique_temp_path,
 )
@@ -234,6 +237,8 @@ class ModelFile:
                 f"failed to resolve slug {self.slug!r}: "
                 f"HTTP {e.code} {e.reason}", status=e.code) from e
         except Exception as e:
+            if no_connection(e):
+                raise download_error(no_connection_message(url)) from e
             raise download_error(
                 f"failed to resolve slug {self.slug!r}: {e}") from e
         link = body.get("link") if isinstance(body, dict) else None
@@ -357,6 +362,8 @@ class ModelFile:
         except DepzError as e:
             if e.code is not ErrorCode.DOWNLOAD_FAILED:
                 raise
+            if e.message.startswith(NO_CONNECTION):
+                raise                   # said as it is: the request names the model
             raise download_error(
                 f"download of slug {self.slug!r} failed: {e}",
                 status=e.details.get("status")) from e

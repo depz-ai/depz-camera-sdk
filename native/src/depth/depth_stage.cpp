@@ -23,17 +23,24 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string_view>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/objects.hpp"
 #include "common/abi.hpp"
 #include "common/controls.hpp"
 #include "common/image_ops.h"
+#include "common/log.hpp"
 #include "depth/depth_maps.hpp"
+#include "depth/scale_fit.hpp"
 #include "filters/filter_controls.hpp"
 #include "filters/filters.hpp"
 #include "inference/objects.hpp"
@@ -152,46 +159,51 @@ class StageControls : public ctl::Owner {
 // The inference scope of the depth stage (Python: DepthStage._scopes()["inference"], the
 // stage's model, a ControlOwner): the model's own controls, never a copy. The closed part
 // keeps them on the inference object (depz_inference::controls: its model's declarations,
-// values and coercion); an own model has none. Every call is under the inference's mutex,
-// so a set waits for a running infer. The same owner without a pipeline:
+// values and coercion); an own model may have none. Every call on a model's controls is under
+// the inference's mutex, so a set waits for a running infer; a model without controls answers
+// without it (below). The same owner without a pipeline:
 // depz_inference_control_set_number / _text (src/inference/inference.cpp; porting.md,
 // n/inference-controls).
 class InferenceControls : public ctl::Owner {
  public:
   DEPZ_LIBDEPZ_OBJECT InferenceControls(depz_inference *inf, std::string slug)
       : inf_(inf), slug_(std::move(slug)) {}
+  // A model without controls (an own model whose vtable declares none: inf->controls is set once,
+  // at the inference's creation, and never changes) answers without the lock: there is nothing it
+  // guards, and the lock may be held for a long time by a run that waits for the caller's thread
+  // (a JS own model's direct infer holds it while its call waits for the main thread, which asks
+  // here: a deadlock, TS test "calls never overlap"). The same for DepthStage::scale_control and
+  // scale_pair below (Pipeline.info's depth_scale_kind, fit_scale / reset_scale).
   DEPZ_LIBDEPZ_OBJECT std::span<const ctl::ControlDef> definitions() const override {
+    if (inf_->controls == nullptr) return {};
     std::lock_guard<std::mutex> lock(inf_->mutex);
-    return inf_->controls ? inf_->controls->definitions() : std::span<const ctl::ControlDef>{};
+    return inf_->controls->definitions();
   }
   DEPZ_LIBDEPZ_OBJECT std::optional<ctl::Value> get(const ctl::ControlDef &c) const override {
+    if (inf_->controls == nullptr) return std::nullopt;
     std::lock_guard<std::mutex> lock(inf_->mutex);
-    return inf_->controls ? inf_->controls->get(c) : std::nullopt;
+    return inf_->controls->get(c);
   }
   DEPZ_LIBDEPZ_OBJECT void store(const ctl::ControlDef &c, const ctl::Value &v) override {
+    if (inf_->controls == nullptr) return;
     std::lock_guard<std::mutex> lock(inf_->mutex);
-    if (inf_->controls) inf_->controls->store(c, v);
+    inf_->controls->store(c, v);
   }
   // The model's control_set (its coercion), not this owner's.
   DEPZ_LIBDEPZ_OBJECT std::optional<ctl::Value> set(std::string_view name, double value) override {
-    std::unique_lock<std::mutex> lock(inf_->mutex);
-    if (!inf_->controls) {
-      lock.unlock();
-      return Owner::set(name, value);  // no controls: NOT_FOUND
-    }
+    if (inf_->controls == nullptr) return Owner::set(name, value);  // no controls: NOT_FOUND
+    std::lock_guard<std::mutex> lock(inf_->mutex);
     return inf_->controls->set(name, value);
   }
   DEPZ_LIBDEPZ_OBJECT std::optional<ctl::Value> set(std::string_view name, std::string_view value) override {
-    std::unique_lock<std::mutex> lock(inf_->mutex);
-    if (!inf_->controls) {
-      lock.unlock();
-      return Owner::set(name, value);
-    }
+    if (inf_->controls == nullptr) return Owner::set(name, value);
+    std::lock_guard<std::mutex> lock(inf_->mutex);
     return inf_->controls->set(name, value);
   }
   DEPZ_LIBDEPZ_OBJECT std::string owner_name() const override {
+    if (inf_->controls == nullptr) return slug_;
     std::lock_guard<std::mutex> lock(inf_->mutex);
-    return inf_->controls ? inf_->controls->owner_name() : slug_;
+    return inf_->controls->owner_name();
   }
 
  private:
@@ -216,9 +228,33 @@ struct DepthStage : ctl::Scopes, depz::base::AsyncStage {
   // depz_pipeline_filter_reset: asked from any thread, done by process before its next frame.
   std::unique_ptr<std::atomic<bool>[]> reset_asked;
 
+  // A monocular model's depth of the last result, before the filters, with the controls
+  // depth_scale / depth_offset it was made with (Python: Postprocessor.last_model_depth): what
+  // depz_depth_stage_fit_scale fits on. Under last_mu.
+  std::mutex last_mu;
+  bool has_last = false;
+  std::vector<float> last_depth;
+  int32_t last_w = 0, last_h = 0;
+  double last_scale = 1.0, last_offset = 0.0;
+  // The canvas gave the model a focal length (prepare); a metric model that needs one
+  // (Metric3D) is relative without it - said once (the log record depth-no-intrinsics).
+  std::atomic<bool> has_focal{false};
+  bool warned_no_intrinsics = false;  // prepare's (the pipeline's start / worker thread)
+
   DepthStage() : reset_asked(new std::atomic<bool>[filters.size()]) {
     for (auto &f : filters) filter_controls.push_back(std::make_unique<FilterControls>(*f));
     for (size_t i = 0; i < filters.size(); i++) reset_asked[i] = false;
+  }
+
+  bool pipeline_fields(PipelineFields &fields) override {
+    fields.max_disparity_px = info.max_disparity_px > 0.0 ? info.max_disparity_px : 0.0;
+    fields.disparity_offset_verified = info.disparity_offset_verified != 0;
+    fields.filters.clear();
+    for (const auto &f : filters) {
+      const std::string label = f->label();
+      fields.filters.push_back({f->slug(), label.empty() ? f->slug() : label, fl::domain_name(f->domain())});
+    }
+    return true;
   }
 
   bool reset_filter(std::string_view slug) override {
@@ -251,6 +287,52 @@ struct DepthStage : ctl::Scopes, depz::base::AsyncStage {
   }
 
   ~DepthStage() override { depz_inference_release(inf); }
+
+  // The inference's control `name` as a number and its declaration (under inf->mutex), or
+  // nothing: the model has no such control (an own model, a stereo one). A model without
+  // controls answers without the mutex (as InferenceControls above: Pipeline.info's
+  // depth_scale_kind and fit_scale / reset_scale's refusal reach here from the caller's thread,
+  // while a direct run of a JS own model may hold the lock waiting for that thread).
+  DEPZ_LIBDEPZ_OBJECT std::optional<std::pair<double, ctl::ControlDef>> scale_control(std::string_view name) const {
+    if (inf->controls == nullptr) return std::nullopt;
+    std::lock_guard<std::mutex> lock(inf->mutex);
+    return scale_control_locked(name);
+  }
+  // The same, the caller holding inf->mutex.
+  DEPZ_LIBDEPZ_OBJECT std::optional<std::pair<double, ctl::ControlDef>> scale_control_locked(
+      std::string_view name) const {
+    if (inf->controls == nullptr) return std::nullopt;
+    for (const ctl::ControlDef &c : inf->controls->definitions())
+      if (c.name == name) {
+        const std::optional<ctl::Value> v = inf->controls->get(c);
+        if (!v) return std::nullopt;
+        return std::make_pair(v->number, c);
+      }
+    return std::nullopt;
+  }
+
+  // depth_scale / depth_offset in force (1 / 0 without them), the caller holding inf->mutex:
+  // the values a run submitted under that lock applies (the model copies them at its submit).
+  DEPZ_LIBDEPZ_OBJECT std::pair<double, double> scale_pair_locked() const {
+    const auto sc = scale_control_locked("depth_scale"), oc = scale_control_locked("depth_offset");
+    return {sc ? sc->first : 1.0, oc ? oc->first : 0.0};
+  }
+  DEPZ_LIBDEPZ_OBJECT std::pair<double, double> scale_pair() const {
+    if (inf->controls == nullptr) return {1.0, 0.0};  // no controls: no lock (scale_control)
+    std::lock_guard<std::mutex> lock(inf->mutex);
+    return scale_pair_locked();
+  }
+
+  // Python DepthStage.depth_scale_kind.
+  DEPZ_LIBDEPZ_OBJECT int32_t depth_scale_kind() override {
+    if (!info.outputs_depth) return DEPZ_DEPTH_SCALE_METRIC;
+    for (const char *name : {"depth_scale", "depth_offset"})
+      if (const auto c = scale_control(name); c && c->second.default_value && c->first != c->second.default_value->number)
+        return DEPZ_DEPTH_SCALE_USER_SCALED;
+    if (inf->depth_output != DEPZ_DEPTH_OUTPUT_METRIC) return DEPZ_DEPTH_SCALE_RELATIVE;
+    if (inf->metric_needs_intrinsics && !has_focal.load()) return DEPZ_DEPTH_SCALE_RELATIVE;
+    return DEPZ_DEPTH_SCALE_METRIC;
+  }
 
   // N5 (base/async_stage.hpp): a network's frame runs on the model's run threads; a
   // classical matcher and an own model as process (the reference's synchronous models).
@@ -300,10 +382,31 @@ depz_status prepare(void *user, const depz_stage_geometry_t *g) {
     for (auto &f : st->filters) f->set_context(c);
   }
   for (auto &f : st->filters) f->reset();  // the maps changed: no state carries over
-  if (!std::isnan(g->fx) && !std::isnan(g->fy)) {
+  // The canvas's intrinsics for a focal-aware monocular model (Metric3D). A view window of
+  // the cylinder, sphere or stereographic projection has no projection matrix but an angular
+  // resolution: its pixels per radian are the focal length of a pinhole of the same
+  // resolution at its centre. Without either all four are NaN: the model forgets the
+  // previous canvas's (Python: prepare).
+  double fx = g->fx, fy = g->fy, cx = g->cx, cy = g->cy;
+  const bool has_intrinsics = std::isfinite(g->fx) && std::isfinite(g->fy);
+  if (!has_intrinsics && std::isfinite(g->px_per_rad_x) && std::isfinite(g->px_per_rad_y)) {
+    fx = g->px_per_rad_x;
+    fy = g->px_per_rad_y;
+    cx = g->canvas_width / 2.0;
+    cy = g->canvas_height / 2.0;
+  }
+  {
     std::lock_guard<std::mutex> lock(st->inf_mu);
-    if (const depz_status s = depz_inference_set_intrinsics(st->inf, g->fx, g->fy, g->cx, g->cy); s != DEPZ_OK)
-      return s;
+    if (const depz_status s = depz_inference_set_intrinsics(st->inf, fx, fy, cx, cy); s != DEPZ_OK) return s;
+  }
+  // what the model takes as a focal length (Metric3D: finite and > 0)
+  st->has_focal = std::isfinite(fx) && std::isfinite(fy) && fx > 0 && fy > 0;
+  if (st->info.outputs_depth && !st->has_focal.load() && st->inf->metric_needs_intrinsics &&
+      st->inf->depth_output == DEPZ_DEPTH_OUTPUT_METRIC && !st->warned_no_intrinsics) {
+    st->warned_no_intrinsics = true;
+    depz::detail::log(st->inf->ctx.get(), DEPZ_LOG_WARNING, depz::detail::loggers::depth_stage,
+                      std::string("a metric model without the canvas's focal length: ") + st->info.model +
+                          " gives relative depth");
   }
   return DEPZ_OK;
 }
@@ -350,7 +453,17 @@ depz_status canvases(const DepthStage &st, depz_frame *f, depz_image_t &left, de
   return DEPZ_OK;
 }
 
-depz_status post(DepthStage *st, depz_frame *f, int32_t cw, int32_t ch);
+// used: the depth_scale / depth_offset the run applied, with which the map is kept for a fit;
+// nothing: not known (they changed during a synchronous run), the last kept map stays.
+using ScaleUsed = std::optional<std::pair<double, double>>;
+depz_status post(DepthStage *st, depz_frame *f, int32_t cw, int32_t ch, ScaleUsed used);
+
+// A synchronous run's controls: read before and after it (the run reads them under the model's
+// lock in between); known only when they did not change meanwhile.
+ScaleUsed scale_around(const DepthStage &st, const std::pair<double, double> &before) {
+  const std::pair<double, double> after = st.scale_pair();
+  return after == before ? ScaleUsed(before) : std::nullopt;
+}
 
 depz_status process(void *user, depz_frame *f) {
   auto *st = static_cast<DepthStage *>(user);
@@ -361,19 +474,21 @@ depz_status process(void *user, depz_frame *f) {
     if (s != DEPZ_OK) return s;
     const int32_t cw = left.width, ch = left.height;
     st->out.assign(size_t(cw) * size_t(ch), 0.0f);
+    std::pair<double, double> before;
     {
       std::lock_guard<std::mutex> lock(st->inf_mu);
+      before = st->scale_pair();
       s = depz_inference_infer(st->inf, &left, stereo_model ? &right : nullptr, st->out.data(),
                                cw * static_cast<int32_t>(sizeof(float)));
     }
     if (s != DEPZ_OK) return s;
-    return post(st, f, cw, ch);
+    return post(st, f, cw, ch, scale_around(*st, before));
   });
 }
 
 // The model's map (st->out, the canvas's ch rows of cw floats) into the frame's streams:
 // the valid region, the offset, the filters, depth, the cloud (Python: _finish).
-depz_status post(DepthStage *st, depz_frame *f, int32_t cw, int32_t ch) {
+depz_status post(DepthStage *st, depz_frame *f, int32_t cw, int32_t ch, ScaleUsed used) {
   return depz::detail::guarded([&]() -> depz_status {
     // the filter resets asked since the last frame, before the filters run (on either path:
     // process's own, an asynchronous inference's completion)
@@ -395,6 +510,20 @@ depz_status post(DepthStage *st, depz_frame *f, int32_t cw, int32_t ch) {
     for (int32_t y = 0; y < h; y++)
       std::copy_n(st->out.data() + size_t(y0 + y) * size_t(cw) + size_t(x0), size_t(w),
                   map.data() + size_t(y) * size_t(w));
+    if (st->info.outputs_depth && used) {  // the model's depth before the filters, with the controls it
+      std::lock_guard<std::mutex> lock(st->last_mu);  // was made with (fit_scale's)
+      st->last_depth = map;
+      st->last_w = w;
+      st->last_h = h;
+      st->last_scale = used->first;
+      st->last_offset = used->second;
+      st->has_last = true;
+    }
+    // a wide-angle camera's view window: no depth where the eye sees nothing (Python:
+    // Postprocessor.process, the mono path; the model's depth above is kept whole)
+    if (st->info.outputs_depth && f->view && f->view->mask.size() == map.size())
+      for (size_t i = 0; i < map.size(); i++)
+        if (!f->view->mask[i]) map[i] = 0.0f;
     // Postprocessor.process: the maps and which of them the frame gets (depth/depth_maps.hpp).
     const int32_t shift = g.has_layout ? g.layout_right_shift_px : 0;
     depz::depth::MapsMade made;
@@ -443,16 +572,23 @@ struct DepthPending final : depz::base::StagePending {
   DepthStage *st;
   std::shared_ptr<depz::inference_async::Job> job;
   int32_t cw, ch;
-  DepthPending(DepthStage *s, std::shared_ptr<depz::inference_async::Job> j, int32_t w, int32_t h)
-      : st(s), job(std::move(j)), cw(w), ch(h) {}
+  std::pair<double, double> used;  // the controls at its submit, which the run applies
+  DepthPending(DepthStage *s, std::shared_ptr<depz::inference_async::Job> j, int32_t w, int32_t h,
+               std::pair<double, double> u)
+      : st(s), job(std::move(j)), cw(w), ch(h), used(u) {}
   ~DepthPending() override { job->cancel(); }  // dropped: a run not started never runs
+  void cancel() override { job->abort(); }
+  bool waited_at_stop() const override { return !st->inf->own_runner; }
   bool done() override { return job->done(); }
   bool wait(int64_t timeout_ms) override { return job->wait(timeout_ms); }
   depz_status finish(depz_frame *f) override {
     if (!job->done()) return depz::detail::fail(DEPZ_E_INTERNAL, "a depth frame finished before its run");
     if (job->code != DEPZ_OK) return depz::detail::fail(job->code, job->message.c_str());
     st->out.swap(job->map);
-    return post(st, f, cw, ch);
+    // an own model may read its controls after the submit (its complete: a Python model's
+    // postprocess): its depth is the fit's only when they did not change meanwhile; the
+    // catalog's models copy them at the submit
+    return post(st, f, cw, ch, st->inf->own_runner ? scale_around(*st, used) : ScaleUsed(used));
   }
 };
 
@@ -464,12 +600,14 @@ struct RanPending final : depz::base::StagePending {
   DepthStage *st;
   std::vector<float> map;
   int32_t cw, ch;
-  RanPending(DepthStage *s, std::vector<float> m, int32_t w, int32_t h) : st(s), map(std::move(m)), cw(w), ch(h) {}
+  ScaleUsed used;
+  RanPending(DepthStage *s, std::vector<float> m, int32_t w, int32_t h, ScaleUsed u)
+      : st(s), map(std::move(m)), cw(w), ch(h), used(u) {}
   bool done() override { return true; }
   bool wait(int64_t) override { return true; }
   depz_status finish(depz_frame *f) override {
     st->out.swap(map);
-    return post(st, f, cw, ch);
+    return post(st, f, cw, ch, used);
   }
 };
 
@@ -481,13 +619,15 @@ depz_status DepthStage::submit(depz_frame *f, std::unique_ptr<depz::base::StageP
       const int32_t cw = left.width, ch = left.height;
       std::vector<float> map(size_t(cw) * size_t(ch), 0.0f);
       depz_status s;
+      std::pair<double, double> before;
       {
         std::lock_guard<std::mutex> lock(inf_mu);
+        before = scale_pair();
         s = depz_inference_infer(inf, &left, info.mono ? nullptr : &right, map.data(),
                                  cw * static_cast<int32_t>(sizeof(float)));
       }
       if (s != DEPZ_OK) return s;
-      *pending = std::make_unique<RanPending>(this, std::move(map), cw, ch);
+      *pending = std::make_unique<RanPending>(this, std::move(map), cw, ch, scale_around(*this, before));
       return DEPZ_OK;
     });
   }
@@ -495,11 +635,13 @@ depz_status DepthStage::submit(depz_frame *f, std::unique_ptr<depz::base::StageP
     depz_image_t left{}, right{};
     if (const depz_status s = canvases(*this, f, left, right); s != DEPZ_OK) return s;
     std::shared_ptr<depz::inference_async::Job> job;
+    std::pair<double, double> used;
     {
       std::lock_guard<std::mutex> lock(inf->mutex);  // the model's controls as they are now
       job = inf->runner->submit(&left, info.mono ? nullptr : &right);
+      used = scale_pair_locked();  // what the run applies (the model copied them at the submit)
     }
-    *pending = std::make_unique<DepthPending>(this, std::move(job), left.width, left.height);
+    *pending = std::make_unique<DepthPending>(this, std::move(job), left.width, left.height, used);
     return DEPZ_OK;
   });
 }
@@ -512,9 +654,153 @@ DEPZ_LIBDEPZ_OBJECT void give_scopes(depz_stage *stage, DepthStage *st) {
   stage->async = st;  // N5: the pipeline submits its frames (async_stage.hpp)
 }
 
+// The depth stage behind stage, or nullptr: not one (a program's own stage).
+DEPZ_LIBDEPZ_OBJECT DepthStage *depth_stage_of(depz_stage *stage) {
+  return stage->vt.release == release ? static_cast<DepthStage *>(stage->vt.user) : nullptr;
+}
+
+// Python DepthStage._mono_model_or_refuse: the stage's model has the two scale controls.
+DepthStage &mono_model_or_refuse(depz_stage *stage) {
+  if (stage == nullptr) throw DepzError(DEPZ_E_INVALID_ARGUMENT, "stage is NULL", "{\"argument\": \"stage\"}");
+  DepthStage *st = depth_stage_of(stage);
+  if (st == nullptr) throw DepzError(DEPZ_E_INVALID_ARGUMENT, "stage is not a depth stage (depz_depth_stage_create)");
+  const std::string model = depz::detail::json_string(st->info.model);
+  if (!st->info.outputs_depth)
+    throw DepzError(DEPZ_E_INVALID_ARGUMENT,
+                    "the depth scale is a monocular model's: a stereo model's depth is metres from the calibration",
+                    "{\"reason\": \"stereo_model\", \"model\": " + model + "}");
+  if (!st->scale_control("depth_scale") || !st->scale_control("depth_offset"))
+    throw DepzError(DEPZ_E_UNAVAILABLE, std::string(st->info.model) + " has no depth_scale / depth_offset controls",
+                    "{\"model\": " + model + "}");
+  // an own model's declarations (its vtable's): numbers with a default, as the catalog's
+  for (const char *name : {"depth_scale", "depth_offset"}) {
+    const auto c = st->scale_control(name);
+    if (c->second.is_text() || !c->second.default_value || c->second.default_value->is_text)
+      throw DepzError(DEPZ_E_UNAVAILABLE,
+                      std::string(st->info.model) + "'s " + name + " is not a number with a default",
+                      "{\"model\": " + model + ", \"control\": \"" + name + "\"}");
+  }
+  return *st;
+}
+
+// Python DepthStage._set_scale_controls: through the model's own controls (its coercion), under
+// the inference's mutex, so a set lands between two runs; *out the values read back.
+depz_status set_scale_controls(DepthStage &st, double scale, double offset, depz_depth_scale_t *out) {
+  {
+    // both in one step under the inference's mutex (between two runs); one the model refuses:
+    // both back to the values before, internal (porting.md, the scale of a monocular model)
+    std::lock_guard<std::mutex> lock(st.inf->mutex);
+    ctl::Owner &c = *st.inf->controls;
+    const auto value_of = [&](const char *name) {
+      for (const ctl::ControlDef &d : c.definitions())
+        if (d.name == name)
+          if (const std::optional<ctl::Value> v = c.get(d)) return v->number;
+      return std::numeric_limits<double>::quiet_NaN();
+    };
+    const double scale_before = value_of("depth_scale"), offset_before = value_of("depth_offset");
+    // each set on its own (the reference's set_many): the names refused
+    std::vector<std::string> refused;
+    std::string why;
+    for (const auto &[name, value] : {std::pair<const char *, double>{"depth_scale", scale}, {"depth_offset", offset}}) {
+      try {
+        c.set(name, value);
+      } catch (const std::exception &e) {
+        refused.emplace_back(name);
+        if (why.empty()) why = e.what();
+      }
+    }
+    if (!refused.empty()) {
+      for (const auto &[name, value] :
+           {std::pair<const char *, double>{"depth_scale", scale_before}, {"depth_offset", offset_before}}) {
+        try {
+          c.set(name, value);
+        } catch (const std::exception &) {  // the value it had: put back as far as it goes
+        }
+      }
+      std::string names, list;
+      for (const std::string &n : refused) {
+        names += (names.empty() ? "" : ", ") + n;
+        list += std::string(list.empty() ? "" : ", ") + "\"" + n + "\"";
+      }
+      throw DepzError(DEPZ_E_INTERNAL, "the model did not take " + names + ": " + why,
+                      "{\"controls\": [" + list + "]}");
+    }
+  }
+  if (out != nullptr) {
+    depz_depth_scale_t v{};
+    v.struct_size = sizeof v;
+    v.depth_scale = st.scale_control("depth_scale")->first;
+    v.depth_offset = st.scale_control("depth_offset")->first;
+    depz::detail::write_out(out, v);
+  }
+  return DEPZ_OK;
+}
+
 }  // namespace
 
 extern "C" {
+
+DEPZ_DEPTH_API depz_status depz_depth_stage_fit_scale(depz_stage *stage, const depz_scale_point_t *pts, size_t n,
+                                                      depz_depth_scale_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (out != nullptr)
+      if (const depz_status bad = depz::detail::check_out(out)) return bad;
+    if (pts == nullptr && n > 0) return depz::detail::null_argument("pts");
+    // The program's points in the library's layout: the stride is the program's struct_size,
+    // the same for every element (c_api.md, "struct_size first")
+    std::vector<depz_scale_point_t> points(n);
+    if (n > 0) {
+      const uint32_t size = pts[0].struct_size;
+      if (size < offsetof(depz_scale_point_t, distance_m) + sizeof(double) || size > 4096)
+        return depz::detail::fail(DEPZ_E_UNSUPPORTED_VERSION,
+                                  ("depz_scale_point_t.struct_size " + std::to_string(size) + " is not a point's size").c_str());
+      const auto *bytes = reinterpret_cast<const unsigned char *>(pts);
+      for (size_t i = 0; i < n; i++) {
+        const unsigned char *at = bytes + i * size;
+        uint32_t each = 0;
+        std::memcpy(&each, at, sizeof each);
+        if (each != size)
+          return depz::detail::fail(DEPZ_E_UNSUPPORTED_VERSION,
+                                    ("depz_scale_point_t " + std::to_string(i) + ": struct_size " +
+                                        std::to_string(each) + ", not the first point's " + std::to_string(size))
+                                        .c_str());
+        std::memcpy(&points[i], at, std::min<size_t>(size, sizeof(depz_scale_point_t)));
+        points[i].struct_size = sizeof(depz_scale_point_t);
+      }
+    }
+    DepthStage &st = mono_model_or_refuse(stage);
+    std::vector<float> depth;
+    int32_t w = 0, h = 0;
+    double scale = 1.0, offset = 0.0;
+    {
+      std::lock_guard<std::mutex> lock(st.last_mu);
+      if (!st.has_last) return depz::detail::fail(DEPZ_E_INVALID_STATE, "no depth yet: fit the scale on a result");
+      depth = st.last_depth;
+      w = st.last_w;
+      h = st.last_h;
+      scale = st.last_scale;
+      offset = st.last_offset;
+    }
+    const auto sc = st.scale_control("depth_scale"), oc = st.scale_control("depth_offset");
+    const std::vector<depz::depth::ScaleSample> samples = depz::depth::depth_at_points(depth.data(), w, h, points.data(), n);
+    const auto lo = [](double v) { return std::isnan(v) ? -std::numeric_limits<double>::infinity() : v; };
+    const auto hi = [](double v) { return std::isnan(v) ? std::numeric_limits<double>::infinity() : v; };
+    const auto [new_scale, new_offset] =
+        depz::depth::fit_scale(st.inf->depth_output, samples, scale, offset, lo(sc->second.min), hi(sc->second.max),
+                               lo(oc->second.min), hi(oc->second.max));
+    return set_scale_controls(st, new_scale, new_offset, out);
+  });
+}
+
+DEPZ_DEPTH_API depz_status depz_depth_stage_reset_scale(depz_stage *stage, depz_depth_scale_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (out != nullptr)
+      if (const depz_status bad = depz::detail::check_out(out)) return bad;
+    DepthStage &st = mono_model_or_refuse(stage);
+    return set_scale_controls(st, st.scale_control("depth_scale")->second.default_value->number,
+                              st.scale_control("depth_offset")->second.default_value->number, out);
+  });
+}
 
 DEPZ_DEPTH_API depz_status depz_depth_stage_create(depz_inference *inf, depz_stage **out) {
   return depz::detail::guarded([&]() -> depz_status {

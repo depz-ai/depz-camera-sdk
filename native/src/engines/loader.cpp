@@ -3,14 +3,21 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <set>
+#include <sstream>
 #include <tuple>
 
 #include "engines/archive.hpp"
+#include "engines/cuda_search.hpp"
+#include "engines/vc_companions.hpp"
 #include "engines/elf_version.hpp"
 #include "engines/errors.hpp"
 #include "engines/fetcher.hpp"
@@ -206,6 +213,24 @@ std::string record_hash(const std::string &hex) {
   return out;
 }
 
+// Whether a runtime found is whole: its library and the files it preloads, none cut short
+// (elf_cut_short). The first one that is: into `into` (damaged_file, damaged_why), false.
+bool whole(const ComponentLocation &l, ComponentLocation &into) {
+  std::vector<std::string> files{l.library};
+  files.insert(files.end(), l.preload.begin(), l.preload.end());
+  for (const auto &f : files) {
+    if (f.empty()) continue;
+    const std::string why = elf_cut_short(f);
+    if (why.empty()) continue;
+    if (into.damaged_file.empty()) {
+      into.damaged_file = f;
+      into.damaged_why = why;
+    }
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 // The pip distribution whose files a library in a pip folder is: the *.dist-info (of the
@@ -339,6 +364,48 @@ std::string last_error_message(json *details) {
 
 }  // namespace
 
+// The NN of `name` starting "<prefix>NN<sep>", 0 when it does not (the tensorrt plugin's
+// cuda_line_after).
+static int cuda_line_after(const std::string &name, const std::string &prefix, char sep) {
+  if (name.rfind(prefix, 0) != 0) return 0;
+  size_t k = prefix.size();
+  int line = 0;
+  while (k < name.size() && name[k] >= '0' && name[k] <= '9' && line < 1000) line = line * 10 + (name[k++] - '0');
+  return (k > prefix.size() && k < name.size() && name[k] == sep) ? line : 0;
+}
+
+// The CUDA line of the runtime a CUDA pack found, as its plugin takes it when the engine is
+// made; 0 when the runtime does not say (the pack's own line is meant then):
+// - ONNX Runtime: the newest line whose first_ort_minor is at most the version's minor (the
+//   onnx plugin's cuda_line_of; the C API never states its CUDA version). A pip onnxruntime-gpu
+//   1.32 is a CUDA 13 build whichever lean pack's component accepted it (F-cloud-08).
+// - TensorRT: its folder's "tensorrt-cuNN-<version>-<hash>" (a pack's component), or the one
+//   "tensorrt_cuNN_libs-<version>.dist-info" beside a pip folder (site-packages/tensorrt_libs);
+//   the tensorrt plugin's trt_cuda_line. pip's tensorrt-cu13 holds the same files as -cu12
+//   (F-cloud-06).
+int runtime_cuda_line(const std::string &kind, const ComponentLocation &loc, const std::map<int, int> &first_ort_minor) {
+  if (kind == "onnx") {
+    int major = 0, minor = 0;
+    if (std::sscanf(loc.version.c_str(), "%d.%d", &major, &minor) != 2 || major != 1) return 0;
+    int best = 0, best_minor = -1;
+    for (const auto &[line, first] : first_ort_minor)
+      if (minor >= first && first > best_minor) best = line, best_minor = first;
+    return best;
+  }
+  if (kind != "tensorrt" || loc.dir.empty()) return 0;
+  const fs::path dir = u8::path(loc.dir).lexically_normal();
+  const fs::path folder = dir.has_filename() ? dir : dir.parent_path();
+  if (const int line = cuda_line_after(u8::str(folder.filename()), "tensorrt-cu", '-')) return line;
+  std::error_code ec;
+  std::set<int> lines;
+  for (const auto &e : fs::directory_iterator(folder.parent_path(), ec)) {
+    const std::string d = u8::str(e.path().filename());
+    if (d.size() > 10 && d.compare(d.size() - 10, 10, ".dist-info") == 0 && d.find("_libs-") != std::string::npos)
+      if (const int line = cuda_line_after(d, "tensorrt_cu", '_')) lines.insert(line);
+  }
+  return lines.size() == 1 ? *lines.begin() : 0;
+}
+
 // The version a runtime's file names, read without loading it: its ELF version
 // definition, or the text after the manifest's marker; "" when neither says.
 std::string file_version(const Component &c, const std::string &library) {
@@ -433,6 +500,28 @@ std::vector<std::string> Loader::engines() const {
   return out;
 }
 
+namespace {
+
+// F-arm-pi5-01: an installed runtime whose files are not what was installed: unavailable, with
+// what is wrong and the install that makes it again.
+void say_damaged(EngineState &s, const ComponentLocation &l, const std::string &component, const std::string &pack) {
+  std::string files;
+  for (const auto &f : l.damaged_files) files += (files.empty() ? "" : ", ") + f;
+  // not installed as it should be: the install makes it again (and a probe is not kept: the
+  // repair is seen in this process)
+  s.installed = false;
+  // the install first: depz_engine_info_t keeps 256 bytes of the reason, and the folder may be long
+  s.reason = "runtime damaged (cut short or replaced since its install): depz engines install " + pack +
+             " installs it again - " + files + " in " + l.damaged_dir;
+  s.details["reason"] = "runtime damaged";
+  s.details["component"] = component;
+  s.details["dir"] = l.damaged_dir;
+  s.details["files"] = l.damaged_files;
+  s.details["install"] = "depz engines install " + pack;
+}
+
+}  // namespace
+
 ComponentLocation Loader::find_component(const Component &c) const {
   const ComponentFile *pf = c.for_platform(platform_);
   auto rank = [&](const ComponentLocation &l) {  // pinned > in range (newer first) > above max_tested
@@ -463,6 +552,7 @@ ComponentLocation Loader::find_component(const Component &c) const {
     if (!accept(l)) return refused;
     l.dir = u8::str(u8::path(l.library).parent_path());
     l.preload = {l.library};
+    if (!whole(l, refused)) return refused;
     return l;
   }
   if (pf && pf->bundled()) {
@@ -486,6 +576,7 @@ ComponentLocation Loader::find_component(const Component &c) const {
         continue;
       }
       l.version = c.version_of(pf);
+      if (!whole(l, missing)) continue;
       if (accept(l)) return l;
     }
     return missing;
@@ -512,16 +603,27 @@ ComponentLocation Loader::find_component(const Component &c) const {
         l.library = u8::str(e.path() / rec.value("library", ""));
         if (!fs::is_regular_file(u8::path(l.library), ec)) continue;
         bool complete = true;
+        std::vector<std::string> rels = {rec.value("library", "")};
         for (const auto &p : rec.value("preload", json::array())) {
           const fs::path pp = e.path() / p.get<std::string>();
           complete = complete && fs::is_regular_file(pp, ec);
           l.preload.push_back(u8::str(pp));
+          if (std::find(rels.begin(), rels.end(), p.get<std::string>()) == rels.end()) rels.push_back(p.get<std::string>());
         }
         if (!complete) continue;
+        // its files as installed, before anything reads or loads them (F-arm-pi5-01)
+        if (const std::vector<std::string> bad = damaged_runtime_files(e.path(), rec, rels); !bad.empty()) {
+          if (refused.damaged_dir.empty()) {
+            refused.damaged_dir = l.dir;
+            refused.damaged_files = bad;
+          }
+          continue;
+        }
         l.version = file_version(c, l.library);
         if (const std::string vf = rec.value("version_file", ""); l.version.empty() && !vf.empty())
           l.version = embedded_build_version(u8::str(e.path() / vf));
         if (l.version.empty()) l.version = rec.value("version", "");
+        if (!whole(l, refused)) continue;
         if (accept(l)) found.push_back(l);
       }
     }
@@ -570,7 +672,7 @@ ComponentLocation Loader::find_component(const Component &c) const {
           const std::string owner = pip_distribution_of(l.library, nullptr, "onnxruntime"), wheel = wheel_distribution(*pf);
           if (!owner.empty() && !wheel.empty() && owner != wheel) complete = false;
         }
-        if (complete) found.push_back(l);
+        if (complete && whole(l, refused)) found.push_back(l);
       }
     }
     if (!found.empty()) {
@@ -601,7 +703,7 @@ ComponentLocation Loader::find_component(const Component &c) const {
         l.preload.push_back(u8::str(pp));
       }
       if (pf->preload.empty()) l.preload = {path};
-      if (!complete) continue;
+      if (!complete || !whole(l, refused)) continue;
       return l;
     }
   return refused;
@@ -627,6 +729,7 @@ Loader::Plugin &Loader::plugin_locked(const std::string &kind) {
     std::error_code ec;
     if (!fs::is_regular_file(path, ec)) continue;
     std::string err;
+    load_vc_runtime_companions();  // Windows: the app-local VC++ runtime's companions (vc_companions.hpp)
     void *h = open_library(u8::str(path), &err);
     if (!h) {
       refused.push_back({{"path", u8::str(path)}, {"loader_error", err}});
@@ -642,6 +745,14 @@ Loader::Plugin &Loader::plugin_locked(const std::string &kind) {
               {"sdk_version", sdk ? json(std::string(sdk)) : json(nullptr)},
               {"wanted_sdk_version", DEPZ_VERSION_STRING}};
     if (!abi || !sdk || !init || !eng || *abi != DEPZ_ENGINE_PLUGIN_ABI || std::string(sdk) != DEPZ_VERSION_STRING) {
+      // the versions in the reason too: an engine pack of another SDK (0.3's plugins are of ABI 1);
+      // read before the close (they are the plugin's own data)
+      if (abi && *abi != DEPZ_ENGINE_PLUGIN_ABI)
+        r["why"] = "plugin ABI " + std::to_string(*abi) + ", this SDK's " + std::to_string(DEPZ_ENGINE_PLUGIN_ABI);
+      else if (sdk && std::string(sdk) != DEPZ_VERSION_STRING)
+        r["why"] = "built for SDK " + std::string(sdk) + ", this SDK is " + DEPZ_VERSION_STRING;
+      else
+        r["why"] = "not an engine plugin of this SDK (its interface symbols are missing)";
       close_library(h);
       refused.push_back(r);
       continue;
@@ -652,7 +763,7 @@ Loader::Plugin &Loader::plugin_locked(const std::string &kind) {
     p.init = init;
     p.engine = eng;
     p.host_check = symbol(h, "depz_engine_plugin_host_check");
-    p.take_warning = symbol(h, "depz_engine_plugin_take_warning");
+    p.take_log = symbol(h, "depz_engine_plugin_take_log");
     if (!refused.empty()) p.details["refused_plugins"] = refused;
     return p;
   }
@@ -669,7 +780,19 @@ Loader::Plugin &Loader::plugin_locked(const std::string &kind) {
         break;
       }
   } else {
-    p.reason = "the " + kind + " engine plugin does not match this SDK";
+    // A plugin of another SDK names the versions; a file the system loader refused (a missing
+    // dependency, another architecture: no "why") its loader's error.
+    const json *mismatch = nullptr;
+    for (const auto &r : refused)
+      if (r.contains("why")) {
+        mismatch = &r;
+        break;
+      }
+    if (mismatch != nullptr)
+      p.reason = "the " + kind + " engine plugin does not match this SDK (" + mismatch->value("why", std::string()) + ")";
+    else
+      p.reason = "the " + kind + " engine plugin could not be loaded (" +
+                 refused.front().value("loader_error", std::string()) + ")";
     p.details = {{"plugin", file}, {"refused_plugins", refused}};
   }
   return p;
@@ -714,11 +837,12 @@ EngineState Loader::describe_locked(const std::string &slug, const Pack *&pack, 
     s.reason = "not an engine of the SDK's packs";
     pack = nullptr;
     comp = nullptr;
-    if (const std::string *why = m_.unpacked_reason(slug)) {
-      // Left out on purpose (native_unpacked): the contract's reason; installed when its
-      // runtime is (an ONNX Runtime, as the reference's describe_engines says).
+    if (m_.unpacked_reason(slug) != nullptr) {
+      // Left out on purpose (native_unpacked): the contract's reason, the packs it names those of
+      // this platform; installed when its runtime is (an ONNX Runtime, as the reference's
+      // describe_engines says).
       s.kind = slug.substr(0, slug.find('-'));
-      s.reason = *why;
+      s.reason = m_.unpacked_reason_on(slug, platform_);
       s.details = {{"engine", slug}, {"native_unpacked", true}};
       if (s.kind == "onnx") {
         const std::vector<OrtCandidate> orts = installed_orts_locked();
@@ -748,6 +872,18 @@ EngineState Loader::describe_locked(const std::string &slug, const Pack *&pack, 
     if (here(a) != here(b)) return here(a);
     return a->components.size() > b->components.size();
   });
+  // An engine the SDK offers on no pack of this platform (engines.json engine_platform_unoffered:
+  // onnx-cuda on linux-aarch64), not available here: the contract's reason, as the reference's
+  // describe_engines, instead of the pack's ("the cuda12 engine pack does not exist for ...");
+  // no install hint. One that runs (reason empty) is never refused by it.
+  const std::string *unoffered = here(order.front()) ? nullptr : m_.platform_unoffered_reason(slug, platform_);
+  auto say_unoffered = [&](EngineState &s) {
+    if (unoffered == nullptr || s.reason.empty()) return;
+    s.reason = *unoffered;
+    s.details.erase("install");
+    s.details["platform"] = platform_;
+    s.details["engine_platform_unoffered"] = true;
+  };
   EngineState first;
   const Pack *first_pack = nullptr;
   for (const Pack *candidate : order) {
@@ -758,6 +894,7 @@ EngineState Loader::describe_locked(const std::string &slug, const Pack *&pack, 
     if (s.installed || order.size() == 1) {
       pack = candidate, comp = c, loc = l;
       if (deps) *deps = std::move(d);
+      say_unoffered(s);
       return s;
     }
     if (!first_pack) first = s, first_pack = candidate;
@@ -767,6 +904,7 @@ EngineState Loader::describe_locked(const std::string &slug, const Pack *&pack, 
   first.details["packs"] = names;
   pack = first_pack;
   comp = nullptr;
+  say_unoffered(first);
   return first;
 }
 
@@ -797,6 +935,20 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
       return s;
     }
   }
+  // A runtime found cut short (ComponentLocation::damaged_file): installed, never loaded (glibc's
+  // dlopen would die with SIGBUS on it); the reason says which file and how to put it back.
+  auto damaged = [&](const Component &c, const ComponentLocation &l) {
+    const ComponentFile *row = c.for_platform(platform_);
+    const bool bundled = row != nullptr && row->bundled();
+    const std::string fix = bundled ? std::string("reinstall the SDK") : "depz engines install " + pack->name;
+    s.reason = "the installed " + c.name + " runtime is damaged (" + u8::str(u8::path(l.damaged_file).filename()) +
+               ": " + l.damaged_why + "): " + fix;
+    s.installed = true;
+    s.details["component"] = c.name;
+    s.details["damaged_file"] = l.damaged_file;
+    s.details["damaged"] = l.damaged_why;
+    if (!bundled) s.details["install"] = "depz engines install " + pack->name;
+  };
   // The components: an ONNX Runtime flavour is chosen once per process; any other must be there.
   for (const auto &cn : pack->components) {
     const Component *c = m_.component(cn);
@@ -804,20 +956,30 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
       std::string why;
       const std::string chosen = resolve_ort_flavour(installed_orts_locked(), ort_loaded_, slug, &why);
       if (chosen.empty()) {
+        const ComponentLocation own = why.empty() ? find_component(*c) : ComponentLocation{};
         // A pack whose ONNX Runtime build has no file for this platform (the CUDA builds on
         // linux-aarch64, a Jetson) says so first: that, not the build another engine loaded,
         // is why its engine cannot run here (the reference: ONNX Runtime does not offer it).
-        if (const ComponentFile *row = c->for_platform(platform_); why.empty() && row != nullptr && row->bundled()) {
+        if (own.dir.empty() && !own.damaged_file.empty()) {
+          damaged(*c, own);
+        } else if (const ComponentFile *row = c->for_platform(platform_); why.empty() && row != nullptr && row->bundled()) {
           s.reason = "the " + pack->name + " engine's runtime comes with this SDK, but its file is missing: reinstall the SDK";
           s.details["component"] = cn;
           s.details["bundled"] = find_component(*c).bundled_missing;
         } else if (c->for_platform(platform_) == nullptr) {
-          s.reason = "the " + pack->name + " engine pack does not exist for " + platform_;
+          // A CUDA pack (linux-x86_64, windows-amd64 only): the engines, not the one pack, are
+          // not offered here (the reference's registry._cuda_not_offered_here). A platform with
+          // an engine_platform_unoffered row says the contract's reason instead (say_unoffered).
+          s.reason = pack->cuda > 0 ? "CUDA engines are not offered on " + platform_
+                                    : "the " + pack->name + " engine pack does not exist for " + platform_;
           s.details["component"] = cn;
           s.details["platform"] = platform_;
           json have = json::array();
           for (const auto &[p, f] : c->platforms) have.push_back(p);
           s.details["platforms"] = have;
+        } else if (const ComponentLocation dmg = find_component(*c);
+                   why.empty() && dmg.dir.empty() && !dmg.damaged_dir.empty()) {
+          say_damaged(s, dmg, cn, pack->name);
         } else if (const ComponentLocation found = find_component(*c);
                    why.empty() && found.dir.empty() && !found.refused_version.empty()) {
           // An ONNX Runtime is installed, of a version outside what the SDK accepts: say which.
@@ -895,6 +1057,10 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
     }
     const ComponentFile *row = c->for_platform(platform_);
     const std::string &min = c->min_for(row);
+    if (l.dir.empty() && !l.damaged_dir.empty()) {
+      say_damaged(s, l, c->name, pack->name);
+      return s;
+    }
     if (l.dir.empty() && !l.refused_version.empty()) {
       s.reason = "the installed " + c->name + " " + l.refused_version + " is not a version this SDK accepts (from " +
                  min + (c->below_for(row).empty() ? std::string(")") : ", below " + c->below_for(row) + ")") +
@@ -906,6 +1072,10 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
       s.details["accepted"] = {{"min", min}, {"below", c->below_for(row)}};
       if (!c->below_reason.empty()) s.details["below_reason"] = c->below_reason;
       s.details["install"] = "depz engines install " + pack->name;
+      return s;
+    }
+    if (l.dir.empty() && !l.damaged_file.empty()) {
+      damaged(*c, l);
       return s;
     }
     if (l.dir.empty() && !l.bundled_missing.empty()) {
@@ -979,6 +1149,87 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
     s.details["needs"] = need->second.version;
     return s;
   }
+  // A CUDA engine (its pack's cuda line): the NVIDIA driver, a driver version not older than
+  // the line, and a lean pack's line libraries from the system, found from files (describe
+  // loads nothing; the plugin asks the driver when the engine is made: onnx cuda_usable,
+  // tensorrt cuda_driver_refusal). The reference: cuda_libs.installed_cuda_refusal. Without
+  // them the engine is never described available (F-win-17, F-cloud-02, F-cloud-06); a driver
+  // version no file gives (a Jetson, WSL) never refuses here.
+  if (pack->cuda > 0) {
+    // the line of the runtime found, not the pack's: the plugin runs on that one
+    const int found_line = runtime_cuda_line(comp->kind, loc, m_.cuda_first_ort_minor);
+    const int cuda = found_line != 0 ? found_line : pack->cuda;
+    const auto bundles_cuda = [&](const Pack &q) {
+      return std::any_of(q.components.begin(), q.components.end(), [&](const std::string &n) {
+        const Component *x = m_.component(n);
+        return x != nullptr && x->kind == "cuda";
+      });
+    };
+    if (cuda != pack->cuda)
+      // the pack of the found runtime's line names the install (a lean [cuda13] runs the
+      // cuda12 pack's plugin on CUDA 13): the same plugin, line and bundling
+      for (const Pack &q : m_.packs)
+        if (q.plugin == pack->plugin && q.cuda == cuda && bundles_cuda(q) == bundles_cuda(*pack)) {
+          s.details["pack"] = q.name;
+          break;
+        }
+    const bool windows = platform_.rfind("windows", 0) == 0;
+    // the OS's library search variable, as the build's search takes it (Windows: PATH, after the
+    // safe search; the driver is never taken from PATH: the plugins load it from System32 only)
+    const char *ldp = cfg_.privileged() ? nullptr : cfg_.getenv(windows ? "PATH" : "LD_LIBRARY_PATH");
+    const std::string ld_path = ldp ? ldp : "";
+    const std::string driver = cfg_.nvidia_driver.empty() ? nvidia_driver_library() : cfg_.nvidia_driver;
+    const std::string driver_file = library_file(driver, cfg_.host_root, windows ? std::string() : ld_path);
+    if (driver_file.empty()) {
+      s.reason = "no NVIDIA driver: " + driver + " not found";
+      s.details["driver"] = driver;
+      return s;
+    }
+    const std::string os = windows ? "windows" : "linux";
+    std::string min_driver;
+    if (const auto md = m_.cuda_min_driver.find(cuda); md != m_.cuda_min_driver.end())
+      if (const auto o = md->second.find(os); o != md->second.end()) min_driver = o->second;
+    const std::string version = nvidia_driver_version(driver_file, cfg_.host_root);
+    if (std::string why = cuda_driver_version_refusal(version, cuda, min_driver); !why.empty()) {
+      if (pack->plugin == "tensorrt" && m_.cuda_default != 0 && cuda != m_.cuda_default) {
+        // the tensorrt plugin's hint (rules.hpp cuda_driver_refusal): the default line's pack runs here
+        const std::string other = "tensorrt" + std::to_string(m_.cuda_default);
+        why += ": install the " + other + " pack (depz engines install " + other + ") or update the driver";
+      }
+      s.reason = why;
+      s.details["cuda"] = cuda;
+      s.details["driver_version"] = version;
+      s.details["driver_min"] = min_driver;
+      return s;
+    }
+    const bool lean = !bundles_cuda(*pack);
+    const auto line = m_.cuda_probe_libs.find(cuda);
+    // a runtime of another line than the pack's: the pack's own CUDA libraries are not its
+    if ((lean || cuda != pack->cuda) && pack->plugin == "onnx" && line != m_.cuda_probe_libs.end()) {
+      const auto libs = line->second.find(os);
+      std::vector<std::string> missing;
+      if (libs != line->second.end())
+        for (const auto &lib : libs->second)
+          if (library_file(lib, cfg_.host_root, ld_path).empty()) missing.push_back(lib);
+      if (!missing.empty()) {
+        // the build's words (the onnx plugin's cuda_usable, the reference's missing_runtime_message):
+        // what brings them, NVIDIA's installers, and (Windows) their folders PATH does not list
+        const std::string install = "depz engines install cuda" + std::to_string(cuda) + "-bundled";
+        std::vector<std::string> unlisted;
+        if (windows) {
+          const char *pf = cfg_.getenv("ProgramW6432");
+          if (pf == nullptr || *pf == '\0') pf = cfg_.getenv("ProgramFiles");
+          unlisted = unlisted_install_dirs(cuda, missing, pf ? pf : "", ld_path, ';', true);
+        }
+        s.reason = missing_runtime_message(cuda, missing, windows, install, unlisted);
+        s.details["missing"] = missing;
+        s.details["cuda"] = cuda;
+        s.details["install"] = install;
+        s.details["unlisted"] = unlisted;
+        return s;
+      }
+    }
+  }
   // The plugin's own look at the host, from files only (no runtime, no device).
   if (loaded_plugin != nullptr && loaded_plugin->host_check) {
     char reason[256] = {};
@@ -989,6 +1240,220 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
     }
   }
   return s;
+}
+
+namespace {
+std::string under_root(const std::string &root, const std::string &path) {
+  if (root.empty() || root == "/") return path;
+  return u8::str(u8::path(root) / u8::path(path).relative_path());
+}
+
+bool is_file(const std::string &p) {
+  std::error_code ec;
+  return fs::is_regular_file(u8::path(p), ec);
+}
+
+std::string read_text(const std::string &p) {
+  std::ifstream f(u8::path(p), std::ios::binary);
+  if (!f) return "";
+  return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+
+// A driver version at the whole of `t` ("580.65.06", "576.52"): a first number of 100 or more
+// (Jetson's libcuda.so.1.1 is no driver version); "" otherwise.
+std::string version_of(const std::string &t) {
+  int fields = 0;
+  size_t i = 0;
+  while (i < t.size()) {
+    const size_t start = i;
+    while (i < t.size() && std::isdigit(static_cast<unsigned char>(t[i]))) i++;
+    if (i == start) return "";
+    fields++;
+    if (i == t.size()) break;
+    if (t[i] != '.') return "";
+    i++;
+    if (i == t.size()) return "";
+  }
+  if (fields < 2 || fields > 3) return "";
+  const size_t first = t.find('.');
+  for (size_t start = 0; start < t.size();) {  // no field longer than 6 digits: no stoi overflow
+    const size_t end = std::min(t.find('.', start), t.size());
+    if (end - start > 6) return "";
+    start = end + 1;
+  }
+  return std::stoi(t.substr(0, first)) >= 100 ? t : "";
+}
+
+std::pair<int, int> major_minor(const std::string &v) {
+  const size_t dot = v.find('.');
+  const size_t dot2 = v.find('.', dot + 1);
+  return {std::stoi(v.substr(0, dot)), std::stoi(v.substr(dot + 1, dot2 == std::string::npos ? std::string::npos : dot2 - dot - 1))};
+}
+}  // namespace
+
+std::string nvidia_driver_library() {
+#if defined(_WIN32)
+  return "nvcuda.dll";
+#else
+  return "libcuda.so.1";
+#endif
+}
+
+std::vector<std::string> ld_cache_paths(const std::string &name, const std::string &root) {
+  std::vector<std::string> out;
+  const std::string data = read_text(under_root(root, "/etc/ld.so.cache"));
+  static const std::string magic = "glibc-ld.so.cache1.1";
+  const size_t base = data.find(magic);
+  if (base == std::string::npos || data.size() < base + 48) return out;
+#if defined(__x86_64__)
+  const int arch = 0x0300;  // the entry's architecture (flags & 0xff00): an i386 copy is not ours
+#elif defined(__aarch64__)
+  const int arch = 0x0a00;
+#else
+  const int arch = -1;
+#endif
+  auto u32 = [&](size_t at) {
+    uint32_t v = 0;
+    std::memcpy(&v, data.data() + at, 4);
+    return v;
+  };
+  auto str = [&](uint32_t off) -> std::string {
+    const size_t at = base + off;
+    if (at >= data.size()) return "";
+    const size_t end = data.find('\0', at);
+    return end == std::string::npos ? "" : data.substr(at, end - at);
+  };
+  const uint32_t nlibs = u32(base + 20);
+  for (uint32_t i = 0; i < nlibs; i++) {
+    const size_t at = base + 48 + size_t{24} * i;
+    if (at + 24 > data.size()) break;
+    const int flags = static_cast<int>(u32(at));
+    if (str(u32(at + 4)) != name || (arch >= 0 && (flags & 0xff00) != arch)) continue;
+    const std::string path = str(u32(at + 8));
+    if (!path.empty() && std::find(out.begin(), out.end(), path) == out.end()) out.push_back(path);
+  }
+  return out;
+}
+
+std::string mapped_library(const std::string &name, const std::string &root) {
+  std::istringstream maps(read_text(under_root(root, "/proc/self/maps")));
+  std::string line;
+  while (std::getline(maps, line)) {
+    std::istringstream f(line);
+    std::string addr, perms, off, dev, inode, path;
+    if (!(f >> addr >> perms >> off >> dev >> inode >> path) || path.empty()) continue;
+    const std::string base = path.substr(path.rfind('/') + 1);
+    if (base == name || base.rfind(name + ".", 0) == 0) return path;
+  }
+  return "";
+}
+
+std::string library_file(const std::string &name, const std::string &root, const std::string &library_path) {
+#if defined(_WIN32)
+  (void)root;
+  if (GetModuleHandleW(u8::path(name).c_str()) != nullptr) return name;
+  std::vector<fs::path> dirs;
+  wchar_t buf[32768];
+  if (const DWORD n = GetModuleFileNameW(nullptr, buf, 32768); n > 0 && n < 32768)
+    dirs.push_back(fs::path(std::wstring(buf, n)).parent_path());
+  if (const UINT n = GetSystemDirectoryW(buf, 32768); n > 0 && n < 32768) dirs.emplace_back(std::wstring(buf, n));
+  for (const auto &d : path_search_dirs(library_path, ';', true))
+    if (u8::is_utf8(d)) dirs.push_back(u8::path(d));
+  for (const auto &d : dirs) {
+    std::error_code ec;
+    if (fs::is_regular_file(d / u8::path(name), ec)) return u8::str(d / u8::path(name));
+  }
+  return "";
+#else
+  if (std::string hit = mapped_library(name, root); !hit.empty()) return hit;
+  std::vector<std::string> candidates;
+  for (size_t at = 0; at <= library_path.size();) {
+    const size_t colon = std::min(library_path.find(':', at), library_path.size());
+    if (colon > at) candidates.push_back(library_path.substr(at, colon - at) + "/" + name);
+    at = colon + 1;
+  }
+  for (auto &p : ld_cache_paths(name, root)) candidates.push_back(p);
+#if defined(__x86_64__)
+  for (const char *d : {"/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu"}) candidates.push_back(std::string(d) + "/" + name);
+#elif defined(__aarch64__)
+  for (const char *d : {"/lib/aarch64-linux-gnu", "/usr/lib/aarch64-linux-gnu"}) candidates.push_back(std::string(d) + "/" + name);
+#endif
+  for (const char *d : {"/lib64", "/usr/lib64", "/lib", "/usr/lib"}) candidates.push_back(std::string(d) + "/" + name);
+  for (const auto &p : candidates)
+    if (is_file(under_root(root, p))) return p;
+  return "";
+#endif
+}
+
+std::string windows_driver_version(const std::string &file_version) {
+  std::vector<std::string> parts;
+  std::string cur;
+  for (const char c : file_version + ".") {
+    if (c == '.') {
+      if (cur.empty() || cur.size() > 5) return "";
+      parts.push_back(cur);
+      cur.clear();
+    } else if (std::isdigit(static_cast<unsigned char>(c))) {
+      cur += c;
+    } else {
+      return "";
+    }
+  }
+  if (parts.size() != 4) return "";
+  const int third = std::stoi(parts[2]), fourth = std::stoi(parts[3]);
+  const int n = third % 10 * 10000 + fourth;
+  if (fourth >= 10000 || n < 10000) return "";
+  char out[16];
+  std::snprintf(out, sizeof out, "%d.%02d", n / 100, n % 100);
+  return out;
+}
+
+std::string nvidia_driver_version(const std::string &driver, const std::string &root) {
+#if defined(_WIN32)
+  (void)root;
+  // the file's version resource, read as data (GetFileVersionInfoW maps no module)
+  std::wstring path = u8::path(driver).wstring();
+  if (u8::path(driver).is_relative()) {
+    wchar_t buf[32768];
+    if (const UINT n = GetSystemDirectoryW(buf, 32768); n > 0 && n < 32768) path = std::wstring(buf, n) + L"\\" + path;
+  }
+  DWORD handle = 0;
+  const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &handle);
+  if (size == 0) return "";
+  std::vector<char> data(size);
+  if (!GetFileVersionInfoW(path.c_str(), 0, size, data.data())) return "";
+  VS_FIXEDFILEINFO *info = nullptr;
+  UINT len = 0;
+  if (!VerQueryValueW(data.data(), L"\\", reinterpret_cast<void **>(&info), &len) || info == nullptr || len < sizeof *info)
+    return "";
+  return windows_driver_version(std::to_string(HIWORD(info->dwFileVersionMS)) + "." +
+                                std::to_string(LOWORD(info->dwFileVersionMS)) + "." +
+                                std::to_string(HIWORD(info->dwFileVersionLS)) + "." +
+                                std::to_string(LOWORD(info->dwFileVersionLS)));
+#else
+  // "NVRM version: NVIDIA UNIX x86_64 Kernel Module  580.65.06  ..." / "... Open Kernel Module for x86_64  580.65.06 ..."
+  std::istringstream proc(read_text(under_root(root, "/proc/driver/nvidia/version")));
+  std::string line;
+  while (std::getline(proc, line)) {
+    const size_t k = line.find("Kernel Module");
+    if (k == std::string::npos) continue;
+    std::istringstream tokens(line.substr(k + 13));
+    std::string t;
+    while (tokens >> t)
+      if (std::string v = version_of(t); !v.empty()) return v;
+  }
+  std::error_code ec;
+  const fs::path real = fs::canonical(u8::path(under_root(root, driver)), ec);
+  if (ec) return "";
+  const std::string file = u8::str(real.filename());
+  static const std::string prefix = "libcuda.so.";
+  return file.rfind(prefix, 0) == 0 ? version_of(file.substr(prefix.size())) : "";
+#endif
+}
+
+std::string cuda_driver_version_refusal(const std::string &version, int major, const std::string &min_driver) {
+  if (version.empty() || min_driver.empty() || major_minor(version) >= major_minor(min_driver)) return "";
+  return "the NVIDIA driver is " + version + "; CUDA " + std::to_string(major) + " needs driver " + min_driver + " or newer";
 }
 
 EngineState Loader::describe(const std::string &slug) {
@@ -1022,7 +1487,8 @@ EngineState Loader::probe(const std::string &slug) {
   }
   if (!s.reason.empty()) {  // the plugin's host check: no device here; the runtime is not loaded for it
     s.usable = 0;
-    probed_[slug] = s;
+    // a damaged runtime is not cached either: put back by an install later in this process
+    if (!s.details.contains("damaged_file")) probed_[slug] = s;
     return s;
   }
   // The libraries the runtime needs (the pack's other components: CUDA, cuDNN), each once per
@@ -1039,6 +1505,13 @@ EngineState Loader::probe(const std::string &slug) {
       for (const auto &path : dl.preload) {
         std::string err;
         put_folder_on_path(path);  // Windows: its siblings loaded by name are found
+        load_vc_runtime_companions();  // Windows: what the runtime imports of the app-local VC++ runtime
+        if (const auto vc = runtime_companion_refusal(path); vc.refused) {  // for the preload files, no bare 126 (vc_companions.hpp)
+          D.init_error = vc.reason;
+          D.init_details = {{"component", dc->name}, {"file", path}};
+          D.init_details.update(vc.details);
+          break;
+        }
         if (!open_library(path, &err)) {  // kept for the process's lifetime
           D.init_error = "the engine's runtime cannot be loaded" + (err.empty() ? std::string() : ": " + err);
           D.init_details = {{"component", dc->name}, {"file", path}, {"loader_error", err}};
@@ -1067,6 +1540,13 @@ EngineState Loader::probe(const std::string &slug) {
     for (const auto &path : loc.preload) {
       std::string err;
       put_folder_on_path(path);  // Windows: its siblings loaded by name are found
+      load_vc_runtime_companions();  // Windows: what the runtime imports of the app-local VC++ runtime
+      if (const auto vc = runtime_companion_refusal(path); vc.refused) {  // for the preload files, no bare 126 (vc_companions.hpp)
+        L.init_error = vc.reason;
+        L.init_details = {{"file", path}};
+        L.init_details.update(vc.details);
+        break;
+      }
       if (!open_library(path, &err)) {  // kept for the process's lifetime
         // the loader's own words too: the C struct carries the reason only, not the details
         L.init_error = "the engine's runtime cannot be loaded" + (err.empty() ? std::string() : ": " + err);
@@ -1150,23 +1630,24 @@ std::shared_ptr<DepzEngine> Loader::engine(const std::string &slug) {
   return engines_.at(slug);
 }
 
-std::vector<std::string> Loader::take_warnings(const std::string &kind) {
-  depz_engine_plugin_take_warning_fn take = nullptr;
+std::vector<std::pair<depz_log_level, std::string>> Loader::take_logs(const std::string &kind) {
+  depz_engine_plugin_take_log_fn take = nullptr;
   {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     auto it = plugins_.find(kind);
-    if (it != plugins_.end() && it->second.valid && it->second.take_warning != nullptr)
-      take = reinterpret_cast<depz_engine_plugin_take_warning_fn>(it->second.take_warning);
+    if (it != plugins_.end() && it->second.valid && it->second.take_log != nullptr)
+      take = reinterpret_cast<depz_engine_plugin_take_log_fn>(it->second.take_log);
   }
-  std::vector<std::string> out;
+  std::vector<std::pair<depz_log_level, std::string>> out;
   if (take == nullptr) return out;
   // The plugin's queue is per thread: called on the thread that opened. A line longer than the
   // buffer arrives cut short (the plugin hands each line once).
   std::vector<char> buf(4096);
   for (int i = 0; i < 64; i++) {
-    const size_t n = take(buf.data(), buf.size());
+    depz_log_level level = DEPZ_LOG_WARNING;
+    const size_t n = take(&level, buf.data(), buf.size());
     if (n == 0) break;
-    out.emplace_back(buf.data());
+    out.emplace_back(level, buf.data());
   }
   return out;
 }

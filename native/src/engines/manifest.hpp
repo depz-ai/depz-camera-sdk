@@ -134,6 +134,10 @@ struct Pack {
   // The plugin is linked to its runtime (a C++ API: MNN, TensorRT): it is loaded only
   // after the runtime is preloaded (depz_engine_probe), never by describe.
   bool plugin_links_runtime = false;
+  // The CUDA major its engines run on (engines.json packs[].cuda; 0: none): its engines need
+  // the NVIDIA driver, and a pack without the line's libraries (a lean cudaNN pack) needs the
+  // system's (cuda_lines probe_libs).
+  int cuda = 0;
 };
 
 struct Manifest {
@@ -147,12 +151,30 @@ struct Manifest {
   // engines.json native_unpacked: an engine of the SDK no pack serves, left out on purpose,
   // -> the reason a client gives (described unavailable with it; naming it is unavailable).
   std::map<std::string, std::string> unpacked;
+  // engines.json cuda_lines: CUDA major -> OS ("linux", "windows") -> the libraries whose
+  // presence says the line's runtime is there (probe_libs).
+  std::map<int, std::map<std::string, std::vector<std::string>>> cuda_probe_libs;
+  // cuda_lines: CUDA major -> OS -> the line's oldest driver ("580.65"; min_driver), and the
+  // default line (the one whose TensorRT pack runs on an older driver).
+  std::map<int, std::map<std::string, std::string>> cuda_min_driver;
+  // cuda_lines: CUDA major -> the first onnxruntime-gpu 1.x minor built against it
+  // (first_ort_minor: the line of an ONNX Runtime found, as the onnx plugin's cuda_line_of).
+  std::map<int, int> cuda_first_ort_minor;
+  int cuda_default = 0;
   // engines.json engine_runtime_min: an engine that needs a newer runtime than its kind's
   // minimum (onnx-coreml: ONNX Runtime 1.24) -> that version and the reason.
   struct RuntimeMin {
     std::string version, reason;
   };
   std::map<std::string, RuntimeMin> runtime_min;
+  // engines.json engine_platform_unoffered: an engine the SDK offers on no pack of some platforms
+  // (onnx-cuda on linux-aarch64) -> those platforms and the reason a client gives there, when the
+  // engine is not available anyway (describe_engines; naming it is unavailable with it).
+  struct Unoffered {
+    std::vector<std::string> platforms;
+    std::string reason;
+  };
+  std::map<std::string, Unoffered> platform_unoffered;
 
   const Pack *pack(const std::string &name) const;
   const Component *component(const std::string &name) const;
@@ -174,6 +196,14 @@ struct Manifest {
   std::vector<const Pack *> packs_of_engine(const std::string &slug) const;
   // The reason an engine is left out (native_unpacked), or nullptr when it is not.
   const std::string *unpacked_reason(const std::string &slug) const;
+  // The reason an engine is not offered on a platform (engine_platform_unoffered), or nullptr.
+  const std::string *platform_unoffered_reason(const std::string &slug, const std::string &platform) const;
+  // That reason on `platform` ("linux-aarch64"): each '{packs:<engine>}' in it is the packs that
+  // serve <engine> there (every component of the pack has a file for the platform), "the a, b or
+  // c pack", else "no pack for this platform". "" when the engine is not left out.
+  std::string unpacked_reason_on(const std::string &slug, const std::string &platform) const;
+  // The packs serving `engine` on `platform`, in name order.
+  std::vector<std::string> packs_on(const std::string &engine, const std::string &platform) const;
 
   // The SDK's own manifest (engine_manifest.inc).
   static const Manifest &builtin();

@@ -138,8 +138,12 @@ std::string resolve_link(const std::string &slug) {
   } catch (const EngineError &e) {
     nlohmann::json d = e.details();
     d["slug"] = slug;
+    const std::string why = e.what();
+    // no connection: said as it is (the reference's _resolve_url), the slug in the details
+    if (e.code() == DEPZ_E_DOWNLOAD_FAILED && why.rfind(net::kNoConnection, 0) == 0)
+      throw EngineError(DEPZ_E_DOWNLOAD_FAILED, why, d);
     throw EngineError(e.code() == DEPZ_E_UNAVAILABLE ? DEPZ_E_UNAVAILABLE : DEPZ_E_DOWNLOAD_FAILED,
-                      "failed to resolve slug '" + slug + "': " + e.what(), d);
+                      "failed to resolve slug '" + slug + "': " + why, d);
   }
   const nlohmann::json j = nlohmann::json::parse(body, nullptr, false);
   std::string link;
@@ -218,7 +222,11 @@ std::pair<uint64_t, std::string> fetch_slug(const ModelFile &f, const std::strin
     nlohmann::json d = e.details();
     d["slug"] = f.slug;
     if (!d.contains("status")) d["status"] = d.contains("http_status") ? d["http_status"] : nlohmann::json(nullptr);
-    throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "download of slug '" + f.slug + "' failed: " + e.what(), d);
+    const std::string why = e.what();
+    // no connection: said as it is (the reference's _fetch), the request names the model
+    if (e.code() == DEPZ_E_DOWNLOAD_FAILED && why.rfind(net::kNoConnection, 0) == 0)
+      throw EngineError(DEPZ_E_DOWNLOAD_FAILED, why, d);
+    throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "download of slug '" + f.slug + "' failed: " + why, d);
   }
 }
 

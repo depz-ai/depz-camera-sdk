@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# LeakSanitizer suppressions of make test-native-san (LSAN_OPTIONS=suppressions=...).
+# Only allocations that are not ours: the NVIDIA driver keeps what cuInit allocates for the
+# process's lifetime (host_gpu_arch asks the driver for GPU 0's compute capability; a GPU host
+# reports 408 bytes from libcuda.so.1, GH 47668117434 / 47676096416 Native SDK).
+# A new entry names a library that is not ours, with the reason and the run that showed it.
+leak:libcuda.so
+# The CUDA 12 runtime pack's curand keeps what its static initialisers allocate when the loader opens it
+# (depz_engine_probe -> dlopen of _runtimes/curand-cu12-*/libcurand.so.10: 15 allocations, 1320 bytes, parity.unit
+# on build-33, GH 47686947032 Native SDK).
+leak:libcurand.so

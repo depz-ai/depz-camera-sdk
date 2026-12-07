@@ -15,6 +15,13 @@ namespace Depz.Camera.Sdk
         /// <summary>A mirror of the model files (https://, file://); null: the depz.ai resolver.</summary>
         public string? ModelIndex { get; init; }
 
+        /// <summary>A mirror of the engine packs' files for <see cref="DepzInference.InstallEngines"/>
+        /// (a base URL https://, http://, file://, or a folder serving each pinned file by its name;
+        /// its options' <see cref="EngineInstallOptions.IndexMirror"/> wins); null: the manifest's
+        /// URLs. The files are checked by the same sizes and hashes. Python: engine_index
+        /// (DEPZ_ENGINE_INDEX).</summary>
+        public string? EngineIndex { get; init; }
+
         /// <summary>The defaults overwritten by the DEPZ_* variables that are set.</summary>
         public static unsafe InferenceSettings FromEnv()
         {
@@ -25,13 +32,57 @@ namespace Depz.Camera.Sdk
             {
                 TensorrtOptLevel = c.tensorrt_opt_level,
                 ModelIndex = c.model_index == null ? null : Utf8.Read(c.model_index),
+                // the native library reads DEPZ_ENGINE_INDEX itself (depz_engines_options_t.index_mirror NULL)
+                EngineIndex = Text.Blank(Environment.GetEnvironmentVariable("DEPZ_ENGINE_INDEX")),
             };
         }
     }
 
+    internal static class Text
+    {
+        internal static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s!.Trim();
+    }
+
     /// <summary>One model family of the catalog (Python: ModelInfo).</summary>
     public sealed record ModelInfo(string Slug, string Label, bool Neural, bool Mono, bool OutputsDepth,
-        double MaxDisparityPx, bool DisparityOffsetVerified, bool ConsistencyCheck, IReadOnlyList<ModelVariantInfo> Variants);
+        double MaxDisparityPx, bool DisparityOffsetVerified, bool ConsistencyCheck, IReadOnlyList<ModelVariantInfo> Variants)
+    {
+        /// <summary>What the model's depth is (contracts/models.json depth_output): "metric" (metres:
+        /// every stereo model, and Metric3D given the canvas's focal length) or "relative_inverse"
+        /// (an affine function of the inverse depth: Depth Anything; its depth_scale / depth_offset
+        /// make it metres, <see cref="DepthStage.FitDepthScale"/>). Python: ModelInfo.depth_output.</summary>
+        public string DepthOutput { get; init; } = "metric";
+
+        /// <summary>The catalog's recommendation: "stereo" (the default model of a stereo camera),
+        /// "mono" (of one eye) or null. Python: ModelInfo.default_for.</summary>
+        public string? DefaultFor { get; init; }
+
+        /// <summary>With <see cref="DefaultFor"/>: the recommended variant; else null.
+        /// Python: ModelInfo.default_variant.</summary>
+        public string? DefaultVariant { get; init; }
+
+        /// <summary>The licence of the model's weights ("MIT", "non-commercial"); null: none
+        /// given. Python: ModelInfo.licence.</summary>
+        public string? Licence { get; init; }
+
+        /// <summary>Where the licence is written; null: nowhere given. Python: ModelInfo.licence_url.</summary>
+        public string? LicenceUrl { get; init; }
+
+        internal static string? DefaultForOf(int v) => v switch
+        {
+            NativeMethods.DEPZ_DEFAULT_FOR_NONE => null,
+            NativeMethods.DEPZ_DEFAULT_FOR_STEREO => "stereo",
+            NativeMethods.DEPZ_DEFAULT_FOR_MONO => "mono",
+            _ => throw new DepzException(ErrorCode.Internal, $"unknown default_for {v}"),
+        };
+
+        internal static string DepthOutputOf(int v) => v switch
+        {
+            NativeMethods.DEPZ_DEPTH_OUTPUT_METRIC => "metric",
+            NativeMethods.DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE => "relative_inverse",
+            _ => throw new DepzException(ErrorCode.Internal, $"unknown depth_output {v}"),
+        };
+    }
 
     /// <summary>One variant of a model (Python: ModelVariantInfo).</summary>
     public sealed record ModelVariantInfo(string Slug, string Label, int InputWidth, int InputHeight, double DisparityErrorPx);
@@ -44,8 +95,30 @@ namespace Depz.Camera.Sdk
         internal static unsafe EngineInfo Of(depz_engine_info_t e) => new EngineInfo(Utf8.Read(e.slug, 48),
             Utf8.Read(e.kind, 16), Utf8.Read(e.device, 32), e.available != 0, Utf8.Read(e.precisions, 32),
             e.explicit_only != 0, Utf8.Read(e.options, 64), e.installed != 0, e.usable,
-            Utf8.Read(e.unavailable_reason, 256), Utf8.Read(e.runtime_version, 32), e.untested != 0, e.hidden != 0);
+            Utf8.Read(e.unavailable_reason, 256), Utf8.Read(e.runtime_version, 32), e.untested != 0, e.hidden != 0)
+            { EngineClass = EngineClassOf(e.engine_class) };
+
+        /// <summary>The engine's coarse hardware class: "cpu", "igpu" or "nvidia" (engines.json
+        /// engine_class; the classes and their ranks are its engine_classes); "cpu" for an engine
+        /// the contract does not name (a program's own); "" for a class this binding does not know
+        /// (a later library's). What a model's recommended and minimum engine class are matched
+        /// against. Python: EngineInfo.engine_class.</summary>
+        public string EngineClass { get; init; } = "cpu";
+
+        internal static string EngineClassOf(int v) => v switch
+        {
+            NativeMethods.DEPZ_ENGINE_CLASS_CPU => "cpu",
+            NativeMethods.DEPZ_ENGINE_CLASS_IGPU => "igpu",
+            NativeMethods.DEPZ_ENGINE_CLASS_NVIDIA => "nvidia",
+            _ => "",
+        };
     }
+
+    /// <summary>The limits of a region of the frame and of a model input, in pixels at the model's
+    /// density (engines.json region_limits: the same for every model and engine today).
+    /// Python: RegionLimits.</summary>
+    public sealed record RegionLimits(int MinWidth, int MinHeight, int GoodWidth, int GoodHeight, int InputMultiple,
+        int LeftMarginMaxPx, int LeftMarginShare);
 
     /// <summary>Whether an engine may run a model at a size (Python: ModelSupport).</summary>
     public sealed record ModelSupport(bool Ok, string Code, string Precision, bool Verified, string Reason)
@@ -58,6 +131,12 @@ namespace Depz.Camera.Sdk
         /// <summary>The smallest input the engine computes the model correctly at, (height, width);
         /// null: no floor (Python: min_input).</summary>
         public (int Height, int Width)? MinInput { get; init; }
+        /// <summary>The limits of a region and of a model input: the narrowest and lowest region
+        /// (MinWidth, MinHeight), the sizes below which the networks measurably lose accuracy
+        /// (GoodWidth, GoodHeight), the multiple a model input's sides are (InputMultiple), and the
+        /// left margin of real scene kept beside a region: min(LeftMarginMaxPx, region width /
+        /// LeftMarginShare). Python: region_limits.</summary>
+        public RegionLimits RegionLimits { get; init; } = new RegionLimits(0, 0, 0, 0, 0, 0, 0);
     }
 
     /// <summary>What an inference runs. MaxDisparityPx: the model's disparity ceiling in input
@@ -69,6 +148,49 @@ namespace Depz.Camera.Sdk
         /// <summary>Its display name (Python: InferenceBase.label).</summary>
         public string Label { get; init; } = "";
     }
+
+    /// <summary>The engine a built model runs on, as it really runs: what a TensorRT plan was built
+    /// as, which the slug alone does not say. Precision: "fp16" / "fp32", null when the engine
+    /// leaves it to the runtime's default; Fp32Layers, TotalLayers, OptLevel: TensorRT's (the
+    /// layers an FP16 build kept in FP32, the plan's layers, the builder optimization level
+    /// 0-5), null for other engines; MaxConcurrentRuns: the runs in flight at once.
+    /// Python: RunningEngineInfo.</summary>
+    public sealed record RunningEngineInfo(string Slug, string? Precision, int? Fp32Layers, int? TotalLayers,
+        int? OptLevel, int MaxConcurrentRuns)
+    {
+        /// <summary>null for has_engine 0 (a classical matcher, an own model that reports none);
+        /// the C ABI's "" and -1 are null.</summary>
+        internal static unsafe RunningEngineInfo? Of(depz_running_engine_info_t v)
+        {
+            if (v.has_engine == 0) return null;
+            return new RunningEngineInfo(Utf8.Read(v.slug, 48), Text.Blank(Utf8.Read(v.precision, 8)),
+                v.fp32_layers < 0 ? null : v.fp32_layers, v.total_layers < 0 ? null : v.total_layers,
+                v.opt_level < 0 ? null : v.opt_level, v.max_concurrent_runs);
+        }
+    }
+
+    /// <summary>What the engine caches hold for one model variant: its TensorRT plans (any
+    /// precision, TensorRT version or GPU), their size on disk with their descriptions, and the
+    /// builder optimization level (0-5) the newest was built with (null without a plan; a plan
+    /// whose description does not record it: 3, TensorRT's own default). Python: EngineCacheStatus.</summary>
+    public sealed record EngineCacheStatus(string Family, string Variant, int TensorrtPlans, long TensorrtBytes,
+        int? TensorrtOptLevel);
+
+    /// <summary>One engine pack of the manifest for this platform (<see cref="DepzInference.ListEnginePacks"/>):
+    /// its engines, whether the platform has files for it (Offered), whether every component is
+    /// installed, the bytes to download and on disk, and its components.</summary>
+    public sealed record EnginePack(string Name, IReadOnlyList<string> Engines, bool Offered, bool Installed,
+        long DownloadSize, long DiskSize, IReadOnlyList<EnginePackComponent> Components);
+
+    /// <summary>A component of an engine pack: Source "download" (fetched into the engines folder),
+    /// "bundled" (ships with the SDK) or "system" (the operating system's); null Source: not
+    /// offered for this platform. Licence: its licence id; LicenceAcceptance: whether installing
+    /// it needs the licence accepted (<see cref="EngineInstallOptions.AcceptLicenses"/>).</summary>
+    public sealed record EnginePackComponent(string Name, bool Offered, string? Version, string? Source, bool Installed,
+        long DownloadSize, long DiskSize, string? Licence, bool LicenceAcceptance);
+
+    /// <summary>The engine packs of the manifest for this platform, and where they install.</summary>
+    public sealed record EnginePacks(string EnginesDir, string Platform, IReadOnlyList<EnginePack> Packs);
 
     /// <summary>The CPU cores an engine runs on (mnn; DEPZ_CPUS_*).</summary>
     public enum EngineCpus
@@ -110,12 +232,56 @@ namespace Depz.Camera.Sdk
         internal const int MaxCpuList = 64;
     }
 
+    /// <summary>Where and how <see cref="DepzInference.InstallEngines"/> installs (the C ABI's
+    /// depz_engines_options_t). null members: the defaults.</summary>
+    public sealed record EngineInstallOptions
+    {
+        /// <summary>The engines folder; null: the shared one the library searches
+        /// (%LOCALAPPDATA%\depz\engines; $XDG_DATA_HOME/depz/engines or ~/.local/share/depz/engines;
+        /// ~/Library/Application Support/depz/engines). Packs installed elsewhere are found only
+        /// through <see cref="DepzInference.AddEngineSearchPath"/>.</summary>
+        public string? EnginesDir { get; init; }
+
+        /// <summary>A base URL (https://, http://, file://) or a folder that serves the pinned files by
+        /// their names (a mirror; the files are still checked against the SDK's sha256 and size);
+        /// null: DEPZ_ENGINE_INDEX, else the manifest's own URLs.</summary>
+        public string? IndexMirror { get; init; }
+
+        /// <summary>The licences accepted, such as "nvidia" (the cuda and tensorrt packs) or
+        /// "rockchip": a pack whose licence is not accepted is refused before any download.</summary>
+        public IReadOnlyList<string>? AcceptLicenses { get; init; }
+    }
+
+    /// <summary>What a region plan made of the rectangle (Python: RegionStatus; contracts/region/
+    /// region_status.json, frozen ids). Every status but Supported means the whole frame; a status is a
+    /// result, never an error. Every calibration shows a region (a wide-angle one: a part of its view
+    /// window); the retired id 1 (refused_wide_angle, last produced by 0.3.4) is never given.</summary>
+    public enum RegionStatus
+    {
+        /// <summary>The plan holds: a region and its model input, or the whole frame (no rectangle asked for).</summary>
+        Supported = NativeMethods.DEPZ_REGION_SUPPORTED,
+        /// <summary>The model runs only at listed sizes and none is smaller than the whole frame's: the whole frame.</summary>
+        NoSmallerSize = NativeMethods.DEPZ_REGION_NO_SMALLER_SIZE,
+        /// <summary>The model declares no input size (no density to plan the region at): the whole frame.</summary>
+        NoInputSize = NativeMethods.DEPZ_REGION_NO_INPUT_SIZE,
+    }
+
+    /// <summary>The result of <see cref="DepzInference.PlanRegion"/> (Python: RegionPlan): Region, the
+    /// region to run (<see cref="PipelineConfig.Roi"/>; null: the whole frame); ModelInput, the model
+    /// input (Height, Width) to build the model at (<see cref="DepzInference.BuildInference"/>'s input
+    /// size; null: the variant's own).</summary>
+    public sealed record RegionPlan(RegionStatus Status, InferenceRoi? Region, (int Height, int Width)? ModelInput);
+
     /// <summary>The models, the engines and the cache (Python: the module depz_camera_sdk_inference).</summary>
     public static class DepzInference
     {
+        private static readonly object CurrentLock = new object();
+        private static InferenceSettings? _current;
+
         /// <summary>Puts the inference settings of the current context (Python: configure_inference).</summary>
         public static unsafe void Configure(InferenceSettings settings)
         {
+            if (settings == null) throw new DepzException(ErrorCode.InvalidArgument, "settings is null");
             depz_inference_config_t c;
             NativeMethods.depz_inference_config_init(&c);
             c.tensorrt_opt_level = settings.TensorrtOptLevel;
@@ -123,8 +289,19 @@ namespace Depz.Camera.Sdk
             fixed (byte* p = mi)
             {
                 c.model_index = p;
-                Status.Check(NativeMethods.depz_inference_configure(DepzSdk.Context(), &c));
+                lock (CurrentLock)
+                {
+                    Status.Check(NativeMethods.depz_inference_configure(DepzSdk.Context(), &c));
+                    _current = settings;
+                }
             }
+        }
+
+        /// <summary>The inference settings in force: the last <see cref="Configure"/>'s, else
+        /// <see cref="InferenceSettings.FromEnv"/>. Python: current_inference_settings.</summary>
+        public static InferenceSettings CurrentInferenceSettings()
+        {
+            lock (CurrentLock) return _current ?? InferenceSettings.FromEnv();
         }
 
         /// <summary>The catalog's models (contracts/models.json).</summary>
@@ -152,7 +329,14 @@ namespace Depz.Camera.Sdk
                             mv.input_width, mv.input_height, mv.disparity_error_px));
                     }
                 list.Add(new ModelInfo(slug, Utf8.Read(m.label, 64), m.neural != 0, m.mono != 0, m.outputs_depth != 0,
-                    m.max_disparity_px, m.disparity_offset_verified != 0, m.consistency_check != 0, variants));
+                    m.max_disparity_px, m.disparity_offset_verified != 0, m.consistency_check != 0, variants)
+                    {
+                        DepthOutput = ModelInfo.DepthOutputOf(m.depth_output),
+                        DefaultFor = ModelInfo.DefaultForOf(m.default_for),
+                        DefaultVariant = m.default_for != NativeMethods.DEPZ_DEFAULT_FOR_NONE ? Utf8.Read(m.default_variant, 48) : null,
+                        Licence = Text.Blank(Utf8.Read(m.licence, 64)),
+                        LicenceUrl = Text.Blank(Utf8.Read(m.licence_url, 256)),
+                    });
             }
             return list;
         }
@@ -192,6 +376,9 @@ namespace Depz.Camera.Sdk
                 RegionKind = s.region_kind == NativeMethods.DEPZ_INPUT_SIZE_ANY ? "any" : "listed",
                 RegionSizes = regions,
                 MinInput = s.min_input_height != 0 || s.min_input_width != 0 ? (s.min_input_height, s.min_input_width) : null,
+                RegionLimits = new RegionLimits(s.region_limits_min_width, s.region_limits_min_height,
+                    s.region_limits_good_width, s.region_limits_good_height, s.region_limits_input_multiple,
+                    s.region_limits_left_margin_max_px, s.region_limits_left_margin_share),
             };
         }
 
@@ -235,13 +422,16 @@ namespace Depz.Camera.Sdk
 
         /// <summary>The model to run on an engine when nobody chooses one, on this host: (family,
         /// variant), or null (none for this engine here; engine null: none). A recommendation: the
-        /// SDK never applies it. Python: default_model.</summary>
-        public static unsafe (string Family, string Variant)? DefaultModel(string? engine)
+        /// SDK never applies it. mono: the model for a depth source of one eye (a mono camera, or a
+        /// monocular model on one eye of a stereo camera), whatever the engine: the catalog's
+        /// default_for "mono" (Metric3D). Python: default_model(engine_slug, mono=).</summary>
+        public static unsafe (string Family, string Variant)? DefaultModel(string? engine = null, bool mono = false)
         {
             depz_model_default_t d;
             d.struct_size = (uint)sizeof(depz_model_default_t);
             var c = Utf8.Bytes(engine);
-            fixed (byte* pc = c) Status.Check(NativeMethods.depz_model_default(DepzSdk.Context(), pc, &d));
+            if (mono) Status.Check(NativeMethods.depz_model_default_mono(DepzSdk.Context(), &d));
+            else fixed (byte* pc = c) Status.Check(NativeMethods.depz_model_default(DepzSdk.Context(), pc, &d));
             return d.has_default != 0 ? (Utf8.Read(d.family, 48), Utf8.Read(d.variant, 48)) : null;
         }
 
@@ -322,12 +512,294 @@ namespace Depz.Camera.Sdk
             return new Inference(made!);
         }
 
+        /// <summary>Installs engine packs (the runtimes the neural engines need: "cpu", "dml",
+        /// "openvino", "cuda12-bundled", ...; contracts/models/engines.json) once per machine, as
+        /// `depz engines install` does: downloads (resuming an interrupted download), checks each
+        /// file's sha256 and size, and extracts it into the engines folder under its lock. Blocks;
+        /// an installed pack is not downloaded again. progress: the "download" stage, bytes done of
+        /// total; return false to cancel (ErrorCode.Aborted; the partial download stays and the
+        /// next call resumes it). Errors (DepzException): InvalidArgument (no pack, a name with a
+        /// comma, a licence not accepted: details "licence"), NotFound (no pack of that name:
+        /// details "packs"), UnsupportedPlatform (the pack has no files for this host),
+        /// DownloadFailed (the network, a file that is not the pinned one), IoError (the folder).
+        /// Another process installing into the folder holds its lock: this call waits for it (the
+        /// wait cannot be cancelled). A model on the pack's engine can be built right after, in the
+        /// same process.</summary>
+        public static unsafe void InstallEngines(IReadOnlyList<string> packs, ProgressCallback? progress = null,
+            EngineInstallOptions? options = null)
+        {
+            if (packs == null) throw new DepzException(ErrorCode.InvalidArgument, "packs is null");
+            foreach (var pack in packs)
+                if (string.IsNullOrWhiteSpace(pack) || pack.IndexOf(',') >= 0)
+                    throw new DepzException(ErrorCode.InvalidArgument, "a pack name is empty or holds a comma",
+                        new Dictionary<string, object?> { ["pack"] = pack });
+            var list = Utf8.Bytes(string.Join(",", packs));
+            WithEnginesOptions(options, o =>
+            {
+                fixed (byte* pl = list)
+                {
+                    var sl = (IntPtr)pl;
+                    Progress.Run(progress, (fn, user) =>
+                        NativeMethods.depz_engines_install((depz_engines_options_t*)o, (byte*)sl, fn, user));
+                }
+            });
+        }
+
+        /// <summary>Installs the packs of an archive written by `depz engines pack` (for a machine
+        /// without network): every file must be one this SDK pins for those packs on this host;
+        /// anything else is refused before anything is installed. No network. Blocks.</summary>
+        public static unsafe void InstallEnginesFrom(string archive, ProgressCallback? progress = null,
+            EngineInstallOptions? options = null)
+        {
+            if (archive == null) throw new DepzException(ErrorCode.InvalidArgument, "archive is null");
+            var a = Utf8.Bytes(archive);
+            WithEnginesOptions(options, o =>
+            {
+                fixed (byte* pa = a)
+                {
+                    var sa = (IntPtr)pa;
+                    Progress.Run(progress, (fn, user) =>
+                        NativeMethods.depz_engines_install_from((depz_engines_options_t*)o, (byte*)sa, fn, user));
+                }
+            });
+        }
+
+        static unsafe void WithEnginesOptions(EngineInstallOptions? options, Action<IntPtr> call)
+        {
+            var dir = Utf8.Bytes(options?.EnginesDir);
+            // the options' mirror, else the settings' engine_index (null: DEPZ_ENGINE_INDEX, read by the library)
+            var mirror = Utf8.Bytes(options?.IndexMirror ?? CurrentInferenceSettings().EngineIndex);
+            var licences = Utf8.Bytes(options?.AcceptLicenses == null ? null : string.Join(",", options.AcceptLicenses));
+            depz_engines_options_t o;
+            NativeMethods.depz_engines_options_init(&o);
+            fixed (byte* pd = dir) fixed (byte* pm = mirror) fixed (byte* pl = licences)
+            {
+                o.engines_dir = pd;
+                o.index_mirror = pm;
+                o.accept_licenses = pl;
+                call((IntPtr)(&o));
+            }
+        }
+
+        /// <summary>The library's "engine pack not installed: depz engines install X" names the
+        /// native command; a C# program installs with <see cref="InstallEngines"/>, so its message
+        /// names that call (details "install" keep the command).</summary>
+        internal static string NameInstallCall(string message, IReadOnlyDictionary<string, object?> details)
+        {
+            const string command = "depz engines install ";
+            if (!details.TryGetValue("install", out var v) || !(v is string install) ||
+                !install.StartsWith(command, StringComparison.Ordinal))
+                return message;
+            var packs = install.Substring(command.Length).Trim();
+            if (packs.Length == 0 || packs.IndexOf(' ') >= 0) return message;
+            var call = "DepzInference.InstallEngines(new[] { \"" + packs.Replace(",", "\", \"") + "\" })";
+            return message.IndexOf(install, StringComparison.Ordinal) >= 0
+                ? message.Replace(install, call)
+                : message + " (" + call + ")";
+        }
+
+        /// <summary>The engine packs of the manifest for this platform: each with its engines,
+        /// whether the platform has files for it, whether it is installed, its download and disk
+        /// sizes and its components (as `depz engines list`). Reads the engines folder only.</summary>
+        public static unsafe EnginePacks ListEnginePacks(EngineInstallOptions? options = null)
+        {
+            string text = "";
+            WithEnginesOptions(options, o =>
+                text = Status.Text((buf, cap, needed) => NativeMethods.depz_engines_list((depz_engines_options_t*)o, buf, cap, needed)));
+            var doc = (Dictionary<string, object?>)Json.Parse(text)!;
+            var packs = new List<EnginePack>();
+            foreach (var p in (List<object?>)doc["packs"]!)
+            {
+                var d = (Dictionary<string, object?>)p!;
+                var comps = new List<EnginePackComponent>();
+                foreach (var c in (List<object?>)d["components"]!)
+                {
+                    var e = (Dictionary<string, object?>)c!;
+                    comps.Add(new EnginePackComponent((string)e["name"]!, Bool(e, "offered", true), Str(e, "version"),
+                        Str(e, "source"), Bool(e, "installed", false), Long(e, "download_size"), Long(e, "disk_size"),
+                        Str(e, "licence"), Bool(e, "licence_acceptance", false)));
+                }
+                var engines = new List<string>();
+                foreach (var x in (List<object?>)d["engines"]!) engines.Add((string)x!);
+                packs.Add(new EnginePack((string)d["name"]!, engines, Bool(d, "offered", false), Bool(d, "installed", false),
+                    Long(d, "download_size"), Long(d, "disk_size"), comps));
+            }
+            return new EnginePacks((string)doc["engines_dir"]!, (string)doc["platform"]!, packs);
+        }
+
+        static string? Str(Dictionary<string, object?> d, string k) => d.TryGetValue(k, out var v) ? Text.Blank(v as string) : null;
+        static bool Bool(Dictionary<string, object?> d, string k, bool otherwise) => d.TryGetValue(k, out var v) && v is bool b ? b : otherwise;
+        static long Long(Dictionary<string, object?> d, string k) => d.TryGetValue(k, out var v) ? Convert.ToInt64(v ?? 0L) : 0L;
+
+        /// <summary>Re-hashes every installed engine file; returns how many were checked. A file
+        /// that differs from the pinned one: DepzException(IoError, details "mismatched").</summary>
+        public static unsafe int VerifyEngines(EngineInstallOptions? options = null)
+        {
+            nuint n = 0;
+            WithEnginesOptions(options, o => { nuint k; Status.Check(NativeMethods.depz_engines_verify((depz_engines_options_t*)o, &k)); n = k; });
+            return checked((int)n);
+        }
+
+        /// <summary>Removes the engine components no installed SDK's reference names (another SDK's
+        /// keeps them) and completed downloads (an unfinished one stays, to resume); returns the
+        /// components removed. Only when called.</summary>
+        public static unsafe int PruneEngines(EngineInstallOptions? options = null)
+        {
+            nuint n = 0;
+            WithEnginesOptions(options, o => { nuint k; Status.Check(NativeMethods.depz_engines_prune((depz_engines_options_t*)o, &k)); n = k; });
+            return checked((int)n);
+        }
+
+        /// <summary>Engine slugs of a scope, in the contract's order (Python: list_engines):
+        /// "available" (runs on this host now, without the hidden ones: what a program offers),
+        /// "detected" (runs here, hidden ones too), "full" (every engine the SDK knows, no host
+        /// check) or "hidden" (the policy-hidden ones). Another scope: DepzException(InvalidArgument).</summary>
+        public static IReadOnlyList<string> ListEngines(string scope = "available")
+        {
+            Func<EngineInfo, bool> keep = scope switch
+            {
+                "available" => e => e.Available && !e.Hidden,
+                "detected" => e => e.Available,
+                "full" => e => true,
+                "hidden" => e => e.Hidden,
+                _ => throw new DepzException(ErrorCode.InvalidArgument,
+                    $"unknown engine-list scope '{scope}'; expected one of available, detected, full, hidden",
+                    new Dictionary<string, object?> { ["scope"] = scope }),
+            };
+            var list = new List<string>();
+            foreach (var e in DescribeEngines()) if (keep(e)) list.Add(e.Slug);
+            return list;
+        }
+
+        /// <summary>Whether an engine runs here: loads its runtime and checks the device and driver
+        /// (<see cref="EngineInfo.Usable"/> 0 or 1; cached per process). DescribeEngines only looks
+        /// at files.</summary>
+        public static unsafe EngineInfo ProbeEngine(string slug)
+        {
+            var a = Utf8.Bytes(slug);
+            depz_engine_info_t e;
+            e.struct_size = (uint)sizeof(depz_engine_info_t);
+            fixed (byte* pa = a) Status.Check(NativeMethods.depz_engine_probe(pa, &e));
+            return EngineInfo.Of(e);
+        }
+
+        /// <summary>What the engine caches hold for one model variant (its TensorRT plans: a
+        /// settings panel shows it and offers <see cref="ClearEngineCaches"/> for the variant
+        /// after a GPU or power-mode change). An unknown family or variant: DepzException(NotFound).
+        /// Python: engine_cache_status.</summary>
+        public static unsafe EngineCacheStatus EngineCacheStatus(string family, string variant)
+        {
+            depz_engine_cache_status_t v;
+            v.struct_size = (uint)sizeof(depz_engine_cache_status_t);
+            var a = Utf8.Bytes(family); var b = Utf8.Bytes(variant);
+            fixed (byte* pa = a) fixed (byte* pb = b)
+                Status.Check(NativeMethods.depz_engine_cache_status(DepzSdk.Context(), pa, pb, &v));
+            return new EngineCacheStatus(family, variant, v.tensorrt_plans, v.tensorrt_bytes,
+                v.tensorrt_opt_level < 0 ? null : v.tensorrt_opt_level);
+        }
+
+        /// <summary>Deletes engine caches under the cache root (<see cref="DepzSdk.GetCacheDir"/>);
+        /// downloaded models are kept. kinds: "openvino", "onnx", "tensorrt", "mnn" (a program's own
+        /// ONNX files converted on the device), "coreml", "migraphx"; null: all. With family and
+        /// variant (both or neither): only that variant's TensorRT plans (kinds null or
+        /// "tensorrt"). Returns what was deleted (the folders, or the variant's files); a file that
+        /// cannot be deleted does not stop the rest. Call it with no engine running. Errors: an
+        /// unknown kind, one of family / variant, another kind with a family: InvalidArgument; an
+        /// unknown family or variant: NotFound - nothing deleted. A list of more than 1 MiB of paths:
+        /// InvalidArgument with details "cleared" true (the caches ARE cleared, the list is lost).
+        /// Python: clear_engine_caches.</summary>
+        public static unsafe IReadOnlyList<string> ClearEngineCaches(IReadOnlyList<string>? kinds = null,
+            string? family = null, string? variant = null)
+            => ClearEngineCachesWithRoom(kinds, family, variant, 1 << 20);
+
+        internal static unsafe IReadOnlyList<string> ClearEngineCachesWithRoom(IReadOnlyList<string>? kinds, string? family,
+            string? variant, int cap)
+        {
+            if (kinds != null)
+                foreach (var k in kinds)
+                    if (string.IsNullOrWhiteSpace(k) || k.IndexOf(',') >= 0)
+                        throw new DepzException(ErrorCode.InvalidArgument, "an engine kind is empty or holds a comma",
+                            new Dictionary<string, object?> { ["kinds"] = new List<object?>(kinds) });
+            var a = Utf8.Bytes(kinds == null ? null : string.Join(",", kinds));
+            var b = Utf8.Bytes(family); var c = Utf8.Bytes(variant);
+            // one call: the library clears BEFORE it writes the list, so a retry would clear again
+            var buf = new byte[cap];
+            nuint needed = 0;
+            int st;
+            fixed (byte* pa = a) fixed (byte* pb = b) fixed (byte* pc = c) fixed (byte* pbuf = buf)
+            {
+                st = NativeMethods.depz_engine_caches_clear(DepzSdk.Context(), pa, pb, pc, pbuf, (nuint)cap, &needed);
+                if (st == NativeMethods.DEPZ_E_INVALID_ARGUMENT && needed > (nuint)cap)
+                    throw new DepzException(ErrorCode.InvalidArgument,
+                        "the engine caches were cleared, but the list of what was deleted is longer than the room for it and is lost",
+                        new Dictionary<string, object?> { ["cleared"] = true, ["needed"] = (long)needed });
+                Status.Check(st);
+                var paths = new List<string>();
+                if (Json.Parse(Utf8.Read(pbuf)) is List<object?> list)
+                    foreach (var p in list)
+                        if (p is string s) paths.Add(s);
+                return paths;
+            }
+        }
+
         /// <summary>Adds a directory the engines' runtimes are searched in (process-wide).</summary>
         public static unsafe void AddEngineSearchPath(string dir)
         {
             var d = Utf8.Bytes(dir);
             fixed (byte* p = d) Status.Check(NativeMethods.depz_engine_add_search_path(p));
         }
+
+        /// <summary>What a pipeline is built with to run a model on a region (Python: plan_region): the
+        /// region, the model input that holds it, and what the plan made of the rectangle. roi: x, y, w,
+        /// h, fractions of the rectified frame; null: the whole frame (Region null, ModelInput the
+        /// variant's own size, or the portrait one for a portrait eye). inference / variant: the model
+        /// (models.json slug and variant); eyeSize: one camera eye (Width, Height), only its aspect
+        /// ratio matters; engine: null, the engine <see cref="BuildInference"/> would take; fullSize: the
+        /// model input (Height, Width) the whole frame runs at (the region's density), null its own.
+        /// Pure: no download, no pipeline. An unknown model or variant: DepzException(NotFound);
+        /// a bad eye size, rectangle or full size: DepzException(InvalidArgument).</summary>
+        public static unsafe RegionPlan PlanRegion((double X, double Y, double W, double H)? roi, string inference,
+            string variant, (int Width, int Height) eyeSize, string? engine = null, (int Height, int Width)? fullSize = null)
+        {
+            var m = Utf8.Bytes(inference ?? throw new ArgumentNullException(nameof(inference)));
+            var v = Utf8.Bytes(variant ?? throw new ArgumentNullException(nameof(variant)));
+            var e = Utf8.Bytes(engine);
+            depz_region_query_t q;
+            NativeMethods.depz_region_query_init(&q);
+            q.eye_width = eyeSize.Width;
+            q.eye_height = eyeSize.Height;
+            if (roi is { } r)
+            {
+                q.has_rect = 1;
+                (q.x, q.y, q.w, q.h) = (r.X, r.Y, r.W, r.H);
+            }
+            if (fullSize is { } f) (q.full_width, q.full_height) = (f.Width, f.Height);
+            depz_region_plan_t p;
+            p.struct_size = (uint)sizeof(depz_region_plan_t);
+            fixed (byte* pm = m)
+            fixed (byte* pv = v)
+            fixed (byte* pe = e)
+            {
+                q.model = pm;
+                q.variant = pv;
+                q.engine = pe;
+                Status.Check(NativeMethods.depz_plan_region(DepzSdk.Context(), &q, &p));
+            }
+            if (p.status != NativeMethods.DEPZ_REGION_SUPPORTED && p.status != NativeMethods.DEPZ_REGION_NO_SMALLER_SIZE
+                && p.status != NativeMethods.DEPZ_REGION_NO_INPUT_SIZE)
+                throw new DepzException(ErrorCode.Internal, $"a region status the binding does not know: {p.status}");
+            return new RegionPlan((RegionStatus)p.status,
+                p.has_region != 0 ? new InferenceRoi(p.region_x, p.region_y, p.region_w, p.region_h) { FrameWidth = p.region_frame_width } : null,
+                p.has_input != 0 ? (p.input_height, p.input_width) : null);
+        }
+
+        /// <summary>The model input (Height, Width) to build variant with for the whole frame of a camera
+        /// whose eye is eyeSize (Width, Height); null: the variant's own size (a landscape or square
+        /// eye). A portrait eye (a Varius V) gets a portrait input. Python: input_size_for_eye (the
+        /// whole-frame plan's model input).</summary>
+        public static (int Height, int Width)? InputSizeForEye(string model, string variant, (int Width, int Height) eyeSize,
+            string? engine = null) =>
+            PlanRegion(null, model, variant, eyeSize, engine).ModelInput;
     }
 
     /// <summary>A model loaded on an engine (Python: an InferenceBase); give it to a
@@ -369,6 +841,46 @@ namespace Depz.Camera.Sdk
                 var r = new depz_image_t { struct_size = (uint)sizeof(depz_image_t), data = pr, width = width, height = height, stride_bytes = width * 3, format = NativeMethods.DEPZ_PIX_BGR8 };
                 Status.Check(NativeMethods.depz_inference_infer(Handle, &l, right.IsEmpty ? null : &r, po, width * 4));
             }
+        }
+
+        /// <summary>What its engine runs as (a TensorRT plan's precision and layers); null for a model
+        /// without an engine (a classical matcher, an own model that reports none). Python:
+        /// engine_info().</summary>
+        public unsafe RunningEngineInfo? EngineInfo()
+        {
+            depz_running_engine_info_t v;
+            v.struct_size = (uint)sizeof(depz_running_engine_info_t);
+            Status.Check(NativeMethods.depz_inference_engine_info(Handle, &v));
+            return RunningEngineInfo.Of(v);
+        }
+
+        /// <summary>The engine's first run (one run with every input zero; a GPU's or NPU's first
+        /// compile happens here), what a depth stage does before its first frame. Blocks. Python:
+        /// warmup().</summary>
+        public void Warmup() => Status.Check(NativeMethods.depz_inference_warmup(Handle));
+
+        /// <summary>The canvas intrinsics in pixels: the models that use them (Metric3D: its metric
+        /// depth) keep them, the others ignore them; what a depth stage does when the canvas
+        /// changes. Python: set_intrinsics().</summary>
+        public void SetIntrinsics(double fx, double fy, double cx, double cy) =>
+            Status.Check(NativeMethods.depz_inference_set_intrinsics(Handle, fx, fy, cx, cy));
+
+        /// <summary>Sets one of the model's controls (SGBM's block_size): the same values, coercion
+        /// and errors as the pipeline's inference controls (an unknown name: NotFound; a value it
+        /// does not take, a read-only control: InvalidArgument). Waits for a running infer; the
+        /// next one runs with the value. Python: control_set().</summary>
+        public unsafe void ControlSet(string name, double value)
+        {
+            var n = Utf8.Bytes(name);
+            fixed (byte* pn = n) Status.Check(NativeMethods.depz_inference_control_set_number(Handle, pn, value));
+        }
+
+        /// <summary>Sets a control that takes one word of a list (as <see cref="ControlSet(string, double)"/>).</summary>
+        public unsafe void ControlSet(string name, string value)
+        {
+            var n = Utf8.Bytes(name); var v = Utf8.Bytes(value);
+            fixed (byte* pn = n) fixed (byte* pv = v)
+                Status.Check(NativeMethods.depz_inference_control_set_text(Handle, pn, pv));
         }
 
         /// <summary>Releases this reference (a depth stage keeps its own).</summary>

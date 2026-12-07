@@ -15,6 +15,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -133,6 +134,22 @@ class Fetcher {
 // The shared engines directory of this user (~/.local/share/depz/engines;
 // $XDG_DATA_HOME/depz/engines; %LOCALAPPDATA%\depz\engines).
 std::string shared_engines_dir();
+
+// Integrity of an installed component (engines.json integrity_about; F-arm-pi5-01): its files
+// as its record (kComponentRecord "files": relative path -> SHA-256 as unpacked) says. A file is
+// hashed once per (size, modification time in ns since the Unix epoch): kept for the process and
+// in the folder's kVerifiedRecord ({rel: {size, mtime_ns, sha256}}) for the next processes; the
+// install writes it for what it unpacked. A replacement that keeps both is trusted (verify hashes
+// every file again).
+inline constexpr const char *kVerifiedRecord = ".depz-verified.json";
+
+// The files of `rels` (all of the record's when empty) in the component folder `dir` whose bytes
+// are not the record's: missing, cut short, replaced. A file the record does not list is not checked.
+std::vector<std::string> damaged_runtime_files(const std::filesystem::path &dir, const nlohmann::json &rec,
+                                               const std::vector<std::string> &rels);
+
+// After an install: the stamps of the component's files with the SHA-256 its record has for them.
+void record_verified(const std::filesystem::path &dir);
 
 // Splits "a,b, c" into its non-empty items.
 std::vector<std::string> split_list(const std::string &s, char sep = ',');

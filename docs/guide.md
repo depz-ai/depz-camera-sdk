@@ -19,6 +19,7 @@ source of truth.
   - [Inference engines](#inference-engines)
   - [NVIDIA Jetson (TensorRT)](#nvidia-jetson-tensorrt)
   - [Rockchip NPU (RKNN)](#rockchip-npu-rknn)
+  - [One-eye cameras (Odin) and monocular depth](#one-eye-cameras-odin-and-monocular-depth)
   - [Calibration](#calibration)
   - [Recalibration](#recalibration)
   - [Recording](#recording)
@@ -140,7 +141,7 @@ is a glob pattern.)
 NVIDIA has two CUDA lines; an environment is on exactly one of them.
 `cuda12*` (ONNX Runtime 1.19–1.26) runs on every supported GPU — GTX
 10-series and newer, driver 525.60+ on Linux / 527.41+ on Windows.
-`cuda13*` (ONNX Runtime 1.27+) needs a GTX 16-series / RTX 20-series or
+`cuda13*` (ONNX Runtime 1.28–1.32) needs a GTX 16-series / RTX 20-series or
 newer GPU, driver 580+ and Python 3.11+. `-bundled` ships the CUDA + cuDNN
 libraries (~1.5 GB); without it you provide that CUDA's Toolkit and cuDNN 9.
 The SDK reads the line off the installed ONNX Runtime — there is nothing to
@@ -286,7 +287,18 @@ opens the source and warms the engine up; it either succeeds or leaves
 nothing behind (source closed, engine shut down). If the worker dies — a
 camera that stops delivering makes `grab()` raise — `is_running` turns
 False and `last_error` (an `ErrorInfo`: `code`, `message`, `detail`)
-holds the reason; call `stop()` to release the device. `stop()` is the
+holds the reason; call `stop()` to release the device. A camera whose
+stream is open but delivers nothing for `no_frames_after_s` (10 s) is
+reported (`last_error`, code `no_frames`) and reopened in place once; if
+that does not bring frames back within another `no_frames_after_s`, the
+pipeline gives up on it: `get()` without a timeout and `for packet in
+pipeline` raise `DepzError` (`no_frames`) instead of waiting for ever
+(`get(timeout=...)` still returns `None`). An inference engine that has
+not finished a run for `engine_stall_after_s` (30 s), or for 20 times
+its measured run time if that is longer (a GPU driver hang, a device
+that stopped answering), ends the pipeline with `last_error` code
+`engine_stalled`: the stuck run is cancelled once and left behind, no
+other device is tried; stop it and start a new pipeline. `stop()` is the
 thread boundary: once it returns no SDK thread touches the pipeline. A
 pipeline is single-shot: `start()` after `stop()` raises `DepzError`
 (`invalid_state`); build a new one.
@@ -363,7 +375,7 @@ finally:
 `max_output_queue`, `pipeline_depth`, `output_drop_policy`
 (`"drop_oldest"` / `"block"`; not given: the source's — `"block"` for an
 `every_frame` replay, `"drop_oldest"` otherwise), `photo_mode`, `recalibration`
-(a `RecalibrationConfig`), `no_frames_after_s` and `canvas_size` (the
+(a `RecalibrationConfig`), `no_frames_after_s`, `engine_stall_after_s` and `canvas_size` (the
 canvas when no stage asks for one). The depth model's own
 settings — its region, `disparity_offset_px` and `mono_eye` — are the
 depth stage's (`DepthStage(inference, region=...,
@@ -490,6 +502,7 @@ other schema (1, 2, 4, 5) is refused with `recording_unsupported`.
 | Pick / download a neural model | [Models](#models--the-inference--variant-catalog) |
 | Run on GPU / choose the runtime | [Inference engines](#inference-engines) |
 | Use my own `.onnx` file | [Bring your own .onnx](#bring-your-own-onnx-file) |
+| Use a one-eye camera (Odin), or one eye of a stereo camera; make relative depth metres | [One-eye cameras](#one-eye-cameras-odin-and-monocular-depth) |
 | Run my own stereo / mono depth model | [Running your own model](#running-your-own-stereo--mono-depth-model) |
 | Tune SGBM / filters / streams at runtime | [Filters](#filters), [Stream toggling](#stream-toggling), [Pipeline-level controls](#pipeline-level-controls) |
 | Drive camera exposure / gain / white balance | [Camera controls](#camera-controls-live-only) |
@@ -900,6 +913,17 @@ s = dz.model_support("metric3d-v2-vit-small", "vit-small-504x504", "tensorrt-fp1
 s.ok, s.code, s.precision              # (False, 'precision_not_verified', 'fp32')
 ```
 
+Where an engine runs: an engine runs on the device it names or not at all (no fallback). After
+each compile the OpenVINO engine logs the devices OpenVINO compiled the model for, at DEBUG on the
+logger `depz_camera_sdk_inference.engines.openvino`:
+
+```python
+import logging
+logging.basicConfig()
+logging.getLogger("depz_camera_sdk_inference.engines.openvino").setLevel(logging.DEBUG)
+# DEBUG:depz_camera_sdk_inference.engines.openvino:OpenVINO compiled model.onnx for GPU: EXECUTION_DEVICES GPU.0
+```
+
 The SDK reports facts and makes no recommendation. `describe_engines()` lists
 every engine as an `EngineInfo` (`slug`, `kind`, `device`, `available`,
 `unavailable_reason`, `precisions`, `explicit_only`) in the fixed order of
@@ -1097,9 +1121,20 @@ python -c "import depz_camera_sdk_inference as d; print([e.slug for e in d.descr
 # ['rknn-npu', 'onnx-cpu']
 ```
 
-The board's Linux image must provide the NPU kernel driver and
-`/usr/lib/librknnrt.so` (RKNN runtime 2.3 or newer; images from the
-board vendors include both).
+The board's Linux image must provide the NPU kernel driver (images from
+the board vendors and ubuntu-rockchip do). The RKNN runtime library comes
+from the image (`/usr/lib/librknnrt.so`, RKNN runtime 2.3 or newer) or, on
+an image without it (ubuntu-rockchip 22.04, for one), from the `rknn`
+engine pack: the `[rknn]` extra installs nothing, so install the pack once
+per machine (you accept Rockchip's RKNN SDK licence):
+
+```bash
+python -c "from depz_camera_sdk_inference import EngineInstallOptions, install_engines; \
+install_engines(['rknn'], options=EngineInstallOptions(accept_licenses=('rockchip',)))"
+```
+
+Without either, `rknn-npu` is unavailable and the error names that call
+(`install_engines(['rknn'])`).
 
 An NPU does not run ONNX files. Each model is converted once into an
 `.rknn` file **for one processor family** — an RK3576 file does not load
@@ -1124,6 +1159,104 @@ print(get_inference('lite-any-stereo').get_variant('v2-s-640x384').resolve_files
 Starting a model that has not been converted fails with an error that
 names the file it looked for.
 
+### One-eye cameras (Odin) and monocular depth
+
+A DEPZ Odin (camera family `odin`) has one eye: there is no second
+picture to match, so its depth comes from a **monocular** model. The
+camera's record says so — `camera_model_of_serial(serial).mono`, also
+`find_camera().camera_model.mono` — and a source in a one-eye mode
+reports `src.is_mono`. A stereo model on a one-eyed source is refused
+when the pipeline is built (`model_needs_stereo`); the catalog's
+recommended monocular model is the one with `default_for == "mono"`
+(also `default_model(mono=True)`):
+
+```python
+from depz_camera_sdk import CameraSource, Pipeline, find_camera
+from depz_camera_sdk_depth import DepthStage
+from depz_camera_sdk_inference import build_inference, list_models
+
+camera_info = find_camera(serial)                 # an Odin
+assert camera_info.camera_model is not None and camera_info.camera_model.mono
+m = next(m for m in list_models() if m.default_for == "mono")
+depth = DepthStage(build_inference(m.slug, m.default_variant))
+with Pipeline(CameraSource(camera_info), [depth]) as pipe:
+    print(pipe.info().depth_scale_kind)            # "metric" (Metric3D) or "relative"
+```
+
+**Metric or relative.** A monocular model's family says what its
+output is (`ModelInfo.depth_output`):
+
+- `"metric"` — **Metric3D V2** gives metres. It needs the focal length
+  of the picture it sees, which the depth stage takes from the camera's
+  calibration (and on a recording from the calibration recorded with
+  it). On a canvas without a focal length its depth is only relative:
+  `info().depth_scale_kind` is then `"relative"` and the depth stage
+  logs one warning (`reason` `no_intrinsics`).
+- `"relative_inverse"` — **Depth Anything V2** gives inverse depth up to
+  an unknown scale and shift: the right order (near / far), not metres
+  ([Monocular depth](#monocular-depth-single-eye--stereo-run-on-left-eye)
+  has the arithmetic).
+
+What a run delivers right now is `pipe.info().depth_scale_kind`:
+`"metric"`, `"relative"`, or `"user_scaled"` once its scale was set.
+
+**Setting the scale from known distances.** `fit_depth_scale` takes
+points of the last result's depth map — `(x, y, distance_m)`, pixels of
+`frame.depth` and the true distance there — and sets the model's
+`depth_scale` / `depth_offset` controls (scope `"inference"`) so the
+depth matches them. A relative model needs 2 points or more at
+different depths (a least-squares fit in inverse depth); a metric model
+takes 1 point or more (a trim of `depth_scale`, the offset back to 0).
+`reset_depth_scale()` puts the model's defaults back:
+
+```python
+depth = pipe.stage("depth")                     # the run's DepthStage
+assert isinstance(depth, DepthStage)
+frame = pipe.get(timeout=5.0)                    # fit on a result
+controls = depth.fit_depth_scale([(320, 180, 1.20), (500, 300, 2.75)])
+print(controls, pipe.info().depth_scale_kind)    # {'depth_scale': …, 'depth_offset': …} user_scaled
+depth.reset_depth_scale()                        # back to "relative" / "metric"
+```
+
+A fit that cannot hold changes nothing and raises `DepzError`
+`invalid_argument` with `details["reason"]`: `too_few_points`,
+`invalid_point`, `point_outside`, `no_depth_at_point`,
+`fit_out_of_range` (the distances contradict the model's depth, e.g.
+the nearer point given the larger distance) or `stereo_model` (a stereo
+model's depth is metres from the calibration); `invalid_state` before
+the first result. The scale is a control of the run, not recorded: a
+replay starts at the model's defaults.
+
+**One eye of a stereo camera.** A monocular model also runs on a stereo
+camera; it sees one eye, the depth stage's `mono_eye` (`"left"`, the
+default, or `"right"`): `DepthStage(inference, mono_eye="right")`, or
+live through the scope `stage:depth` ([Pipeline-level
+controls](#pipeline-level-controls)). The depth map is in that eye's
+frame. `info().mono_eye_applies` says whether the choice means anything:
+false on a one-eye source (an Odin, a one-eye recording), where
+`mono_eye` is kept but ignored. Recording such a run keeps **both** eyes
+and the `mono_eye` in the recording's pipeline track, so a replay can run
+a stereo model or the other eye; a recording of an Odin has one eye
+and replays as a one-eye source (`src.is_mono`).
+
+**Odin Mini (preview).** The smaller one-eye camera (family
+`odin_mini`) is supported as a preview: no unit has been measured yet,
+so its capture modes and controls are a copy of the Odin's and its frame
+timing the Odin's with a wider uncertainty. They are replaced by its own
+once a unit is measured.
+
+**Writing an Odin's calibration is Linux-only.** The SDK reads an Odin's
+flash on Linux; on Windows and macOS its calibration comes from its name
+(when the calibration is packed in it) or from the DEPZ calibration site. Writing a base calibration into
+an Odin (the DEPZ tools' flasher, which the viewer's calibration and the
+production program use; the SDK itself writes no calibration) talks to
+its Sonix controller and runs on Linux only — elsewhere it is refused
+with `unsupported_platform`.
+
+Speeds of the monocular models measured on real hardware (GPUs, CPUs,
+the Mac) are in `contracts/models/hardware_measurements.json`
+(`tools/model_eval/mono_bench.py` makes them).
+
 ### Calibration
 
 A calibration is a `Calibration` of one of four lens models
@@ -1131,7 +1264,7 @@ A calibration is a `Calibration` of one of four lens models
 `opencv8` (pinhole + radial-tangential distortion), `kb4`
 (Kannala–Brandt fisheye), `eucm` (the Enhanced Unified Camera Model) and
 `splined` (mrcal's splined stereographic model); the wide ones are
-latitude-longitude rectified. All read and write the same JSON
+rectified into a view window (below). All read and write the same JSON
 (`contracts/calibration/sdk_json.md`).
 
 You normally don't construct calibrations yourself — the camera
@@ -1174,14 +1307,39 @@ calibration the same way when the capture eye size is a uniform scale
 of the calibration's (e.g. 2× or 0.5×). Non-uniform rescale is
 rejected — re-calibrate.
 
-#### Fisheye notes
+#### Wide-angle cameras: the view window
 
-A `kb4` calibration's `disparity_to_depth(disp)` returns **slant
-range** (Euclidean distance from camera origin to the 3D point), not
-z-forward depth. Spherical scenes carry a single radial distance per
-pixel; flattening to z-forward loses meaning at large azimuth /
-elevation. `depth_to_point_cloud` handles this correctly, but
-downstream consumers reading `FramePacket.depth` should be aware.
+A wide-angle calibration (`kb4` fisheye, `eucm`, `splined`) is not
+rectified onto a pinhole canvas: the pipeline shows a **view window** on
+the lens's field, like a PTZ camera, in the canvas's size. Its controls
+are the scope `"view"` (a pinhole calibration has none: `not_found`; it
+shows a region of interest instead):
+
+```python
+view = pipe.controls("view")
+view.set_many({"coverage": 0.4,          # 0: a 40° diagonal … 1: the whole field across
+               "azimuth_deg": 30.0,      # right is +
+               "elevation_deg": -10.0})  # up is +
+view.set("projection", "auto")           # stereo: plane | cylinder | sphere; mono: plane | stereographic
+```
+
+A change rebuilds the rectification maps only (the model keeps running).
+`auto` takes a plane while the window is at most 110° wide and high,
+then a cylinder about the baseline, then a sphere (mono: the
+stereographic projection). Rows stay epipolar in every stereo
+projection, so the depth models work as usual.
+
+Every packet carries the window: `packet.view` (`ViewGeometry`) — the
+angles, the projection, the pixel density against the lens's own
+(`px_per_deg`, `lens_px_per_deg`), the share both eyes see
+(`valid_fraction`, `mask`), `edge_accuracy` (the depth accuracy at the
+window's worst pixel against straight ahead; `edge_warning` below 50 %),
+`pixel_to_ray`, `ray_to_pixel`, `disparity_to_range`, and `depth_kind`:
+`"z"` on a plane window, `"range"` (the distance from the left camera
+along the pixel's ray) otherwise. `packet.point_cloud` is always in the
+camera's frame (X along the baseline, Y down, Z forward): moving the
+window does not move the scene. `packet.intrinsics` is NaN on a view
+window. The formulas: `contracts/view/README.md`.
 
 The full JSON wire format lives in the appendix under
 [Calibration wire format](#calibration-wire-format); adding a new
@@ -1753,7 +1911,7 @@ What each code means and what a program usually does about it (the list is
 | `no_calibration` | no readable calibration | replug; contact DEPZ if it stays |
 | `unsupported_scheme` / `unknown_camera_family` | newer than this SDK | update the SDK |
 | `usb_bandwidth` | not enough USB bandwidth for the mode | another port, fewer cameras, a smaller mode |
-| `no_frames` | an open stream delivers nothing (`Pipeline.last_error`) | check the cable; stop and start (Windows: see also [USB power saving](#windows-usb-power-saving)) |
+| `no_frames` | an open stream delivers nothing (`Pipeline.last_error`; the pipeline reopens the camera once, then `get()` without a timeout raises it) | check the cable; stop and start (Windows: see also [USB power saving](#windows-usb-power-saving)) |
 | `capture_stopped` | the stream stopped (unplugged, failed) | plug in again and start |
 | `recording_needs_migration` | a recording of an older schema | `python -m depz_camera_tools.migrate` |
 | `recording_unsupported` | a schema that is neither read nor migrated | — |
@@ -1774,6 +1932,7 @@ What each code means and what a program usually does about it (the list is
 | `invalid_data` | a file or record the call reads is not in its format (an acceptance file, a `.cameramodel`, a JSON file of the wrong shape) | fix or replace the file |
 | `calibration_failed` | a calibration or correction could not be computed (too few usable board views, the cameras never see the board together, a correction larger than a camera can drift); nothing changed | capture more and more varied views, or check the reference distances |
 | `engine_wrong_device` | the engine's runtime would run the model, or part of it, on another device than the engine's (ONNX Runtime nodes on the CPU, DirectML on the software adapter, OpenVINO compiled for another device, an RKNN layer on the board's CPU); nothing runs, nothing falls back. `details` say what would have run where (`actual`, `cpu_nodes`, `cpu_ops`) | choose another engine (`describe_engines()`), or the CPU engine knowingly; with no engine named it is raised too (the SDK does not go on to the next engine) |
+| `engine_stalled` | an engine has not finished a run for `engine_stall_after_s` (30 s) or 20 times its measured run time, whichever is longer (a GPU driver hang, a device that stopped answering): the pipeline ends (`Pipeline.last_error`, `is_running` False); an OpenVINO engine also fails the run itself and every later one | stop the pipeline and start a new one (it builds a new engine); if it comes back, update the GPU driver or run on another device |
 | `engine_device_lost` | the device under an engine failed during a run (a DirectML device removed or reset, a CUDA illegal address); the engine is dead and every later run of it fails the same | make a new engine (`build_inference` again) when you choose to, on the same device or another |
 | `internal` | a bug | report it with the log |
 
@@ -2008,9 +2167,10 @@ record), dispatched purely on `cameras[i].model.polymorphic_name`.
 
 The `kb4` (fisheye) model uses the same shape with
 `polymorphic_name = "LENSMODEL_OPENCV_FISHEYE"`, four distortion
-coefficients (`k1..k4`, no `p1`/`p2`/`k5`/`k6`), and SDK params
-`{horizontal_fov_rad, vertical_fov_rad, canvas_fit_mode}` instead of
-`rectify_alpha`.
+coefficients (`k1..k4`, no `p1`/`p2`/`k5`/`k6`), and the SDK param
+`canvas_fit_mode` without `rectify_alpha`; what part of its field the
+pipeline shows is the view window (`pipeline.controls("view")`), not a
+calibration setting.
 
 ---
 

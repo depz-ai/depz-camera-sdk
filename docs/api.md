@@ -14,9 +14,9 @@ Each camera family has its own pages next to this one:
 - **Pipeline**: [`Pipeline`](#pipeline), [`Stage`](#stage), [`CanvasRequest`](#canvasrequest), [`StageGeometry`](#stagegeometry), [`StageBuildContext`](#stagebuildcontext), [`StageFrame`](#stageframe), [`StagePending`](#stagepending), [`build_pipeline`](#build_pipeline), [`register_stage_kind`](#register_stage_kind), [`PipelineConfig`](#pipelineconfig), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`ErrorInfo`](#errorinfo), [`Stream`](#stream), [`ControlSet`](#controlset), [`Replay`](#replay), [`Recording`](#recording), [`RecordingOptions`](#recordingoptions), [`FramePacket`](#framepacket), [`Intrinsics`](#intrinsics), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationMode`](#recalibrationmode), [`RecalibrationProfile`](#recalibrationprofile), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`Correction`](#correction), [`PipelineMetrics`](#pipelinemetrics), [`RecalibrationState`](#recalibrationstate), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationReason`](#recalibrationreason), [`RecalibrationUnavailable`](#recalibrationunavailable), [`RecalibrationSample`](#recalibrationsample)
 - **Sources**: [`FrameSource`](#framesource), [`CameraSource`](#camerasource), [`MkvSource`](#mkvsource), [`SourceInfo`](#sourceinfo), [`SourceStats`](#sourcestats), [`RawFrame`](#rawframe), [`FrameTiming`](#frametiming), [`RECORDING_SCHEMA`](#recording_schema), [`RecordingTrack`](#recordingtrack), [`RecordingAttachment`](#recordingattachment), [`RecordedCamera`](#recordedcamera), [`RecordingInfo`](#recordinginfo), [`read_recording_info`](#read_recording_info), [`recording_json`](#recording_json)
 - **Inference**: [`__version__`](#__version__), [`InferenceSettings`](#inferencesettings), [`configure_inference`](#configure_inference), [`current_inference_settings`](#current_inference_settings), [`build_inference`](#build_inference), [`download_model`](#download_model), [`is_model_cached`](#is_model_cached), [`input_size_support`](#input_size_support), [`list_models`](#list_models), [`ModelInfo`](#modelinfo), [`ModelVariantInfo`](#modelvariantinfo), [`get_inference`](#get_inference), [`register_inference`](#register_inference), [`InferenceVariant`](#inferencevariant), [`ModelFile`](#modelfile), [`InferenceBase`](#inferencebase), [`host_info`](#host_info), [`HostInfo`](#hostinfo), [`GpuInfo`](#gpuinfo)
-- **Engines**: [`describe_engines`](#describe_engines), [`list_engines`](#list_engines), [`EngineInfo`](#engineinfo), [`model_support`](#model_support), [`ModelSupport`](#modelsupport), [`RegionLimits`](#regionlimits), [`RunningEngineInfo`](#runningengineinfo), [`default_model`](#default_model), [`engine_cache_status`](#engine_cache_status), [`EngineCacheStatus`](#enginecachestatus), [`clear_engine_caches`](#clear_engine_caches), [`InferenceEngine`](#inferenceengine), [`InferenceFuture`](#inferencefuture), [`EventFuture`](#eventfuture), [`make_engine`](#make_engine), [`parse_engine_slug`](#parse_engine_slug), [`tensorrt_precision`](#tensorrt_precision)
-- **Depth**: [`__version__`](#__version__), [`DepthStage`](#depthstage), [`DepthInferenceBase`](#depthinferencebase), [`NeuralInferenceBase`](#neuralinferencebase), [`NeuralStereoInferenceBase`](#neuralstereoinferencebase), [`NeuralMonoInferenceBase`](#neuralmonoinferencebase), [`ClassicStereoInferenceBase`](#classicstereoinferencebase), [`StereoPairOutput`](#stereopairoutput), [`IMAGENET_BLOB_MEAN`](#imagenet_blob_mean), [`IMAGENET_BLOB_SCALE`](#imagenet_blob_scale), [`SgbmInference`](#sgbminference), [`StereoBMInference`](#stereobminference), [`plan_region`](#plan_region), [`input_size_for_eye`](#input_size_for_eye), [`region_limits`](#region_limits), [`calibration_supports_region`](#calibration_supports_region), [`RegionPlan`](#regionplan), [`RegionStatus`](#regionstatus)
-- **Calibration**: [`Calibration`](#calibration), [`CanvasLayout`](#canvaslayout), [`LensModel`](#lensmodel), [`InferenceRoi`](#inferenceroi)
+- **Engines**: [`describe_engines`](#describe_engines), [`list_engines`](#list_engines), [`EngineInfo`](#engineinfo), [`model_support`](#model_support), [`ModelSupport`](#modelsupport), [`RegionLimits`](#regionlimits), [`RunningEngineInfo`](#runningengineinfo), [`default_model`](#default_model), [`engine_cache_status`](#engine_cache_status), [`EngineCacheStatus`](#enginecachestatus), [`clear_engine_caches`](#clear_engine_caches), [`install_engines`](#install_engines), [`install_engines_from`](#install_engines_from), [`EngineInstallOptions`](#engineinstalloptions), [`list_engine_packs`](#list_engine_packs), [`verify_engine_packs`](#verify_engine_packs), [`prune_engine_packs`](#prune_engine_packs), [`InferenceEngine`](#inferenceengine), [`InferenceFuture`](#inferencefuture), [`EventFuture`](#eventfuture), [`make_engine`](#make_engine), [`parse_engine_slug`](#parse_engine_slug), [`tensorrt_precision`](#tensorrt_precision)
+- **Depth**: [`__version__`](#__version__), [`DepthStage`](#depthstage), [`DepthInferenceBase`](#depthinferencebase), [`NeuralInferenceBase`](#neuralinferencebase), [`NeuralStereoInferenceBase`](#neuralstereoinferencebase), [`NeuralMonoInferenceBase`](#neuralmonoinferencebase), [`ClassicStereoInferenceBase`](#classicstereoinferencebase), [`StereoPairOutput`](#stereopairoutput), [`IMAGENET_BLOB_MEAN`](#imagenet_blob_mean), [`IMAGENET_BLOB_SCALE`](#imagenet_blob_scale), [`SgbmInference`](#sgbminference), [`StereoBMInference`](#stereobminference), [`plan_region`](#plan_region), [`input_size_for_eye`](#input_size_for_eye), [`region_limits`](#region_limits), [`RegionPlan`](#regionplan), [`RegionStatus`](#regionstatus)
+- **Calibration**: [`Calibration`](#calibration), [`CanvasLayout`](#canvaslayout), [`LensModel`](#lensmodel), [`InferenceRoi`](#inferenceroi), [`ViewGeometry`](#viewgeometry)
 - **Filters**: [`Filter`](#filter), [`FilterContext`](#filtercontext), [`DisparityFilter`](#disparityfilter), [`DepthFilter`](#depthfilter), [`PointCloudFilter`](#pointcloudfilter)
 - **Cameras**: [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`CameraStatus`](#camerastatus), [`CameraInfo`](#camerainfo), [`CalibrationSource`](#calibrationsource), [`camera_family_controls`](#camera_family_controls), [`camera_family_modes`](#camera_family_modes), [`CaptureMode`](#capturemode), [`ModeGeometry`](#modegeometry), [`CameraState`](#camerastate)
 - **Controls**: [`Control`](#control), [`IntControl`](#intcontrol), [`FloatControl`](#floatcontrol), [`BoolControl`](#boolcontrol), [`StrControl`](#strcontrol)
@@ -79,8 +79,9 @@ runs, when a stage raises in ``process`` or in its pending's
 ``DepzError`` code, ``internal`` for any other exception (a bug), the
 message ``"Type: message"``; cleared when a
 later frame gets through its stages), or with the code ``no_frames`` when a live source has delivered no
-frame for :attr:`PipelineConfig.no_frames_after_s` seconds (cleared
-when frames come again); cleared by :meth:`start`. Poll together
+frame for :attr:`PipelineConfig.no_frames_after_s` seconds (a camera is
+then reopened once, and the pipeline gives up on it when that does not
+help either; cleared when frames come again); cleared by :meth:`start`. Poll together
 with :attr:`is_running` to tell "stopped on request", "stalled" and
 "crashed" apart.
 
@@ -150,7 +151,8 @@ controls(self, scope: str) -> depz_camera_sdk.ControlSet
 ```
 
 The controls of one ``scope`` (:class:`ControlSet`):
-``"pipeline"``, ``"calibration"``, ``"camera"``, ``"stage:<name>"``
+``"pipeline"``, ``"calibration"``, ``"camera"``, ``"view"`` (the view
+window of a wide-angle calibration), ``"stage:<name>"``
 (a stage's own) and the scopes a stage adds (the depth stage:
 ``"inference"``, ``"filter:<slug>"``, :attr:`PipelineInfo.filters`).
 An unknown scope raises ``DepzError`` ``not_found``.
@@ -209,6 +211,12 @@ calibration rebuild is needed. Returns ``True`` if a reopen was
 performed; ``False``, touching nothing, before :meth:`start` and
 after :meth:`stop` (the source stays closed).
 
+The pipeline also calls it by itself, on a thread of its own, when a
+live source delivers no frames (:attr:`PipelineConfig.no_frames_after_s`,
+:meth:`_auto_reopen`). The open may hang (a camera that sends nothing):
+a call here then waits as long; :meth:`stop` does not (the automatic
+reopen's thread closes the source when its open returns).
+
 #### Pipeline.get
 
 ```python
@@ -220,7 +228,11 @@ Pop the next :class:`FramePacket` from the output queue.
 Default ``timeout=None`` blocks until a packet arrives; it
 returns ``None`` only when there is nothing more to wait for —
 the pipeline is not running, or a replay reached end-of-file
-(:attr:`Replay.at_eof`). Pass an explicit ``timeout=<seconds>`` to
+(:attr:`Replay.at_eof`). A camera the pipeline has given up on
+(no frames, also after it reopened it:
+:attr:`PipelineConfig.no_frames_after_s`) raises ``DepzError``
+``no_frames`` (details ``seconds``, ``camera_resets``) instead of
+waiting for ever. Pass an explicit ``timeout=<seconds>`` to
 treat a slow / hung worker as a watchdog event — the call
 returns ``None`` when no packet shows up in that window.
 One consumer: call it from one thread.
@@ -457,7 +469,7 @@ The eye the canvas's intrinsics, depth and cloud are in.
 ### StageGeometry
 
 ```python
-class StageGeometry(canvas_width: int, canvas_height: int, fx: float, fy: float, cx: float, cy: float, baseline_m: float, eye_rotation_deg: int, is_stereo: bool, is_rectified: bool, eye: str, layout: 'Optional[CanvasLayout]' = None) -> None
+class StageGeometry(canvas_width: int, canvas_height: int, fx: float, fy: float, cx: float, cy: float, baseline_m: float, eye_rotation_deg: int, is_stereo: bool, is_rectified: bool, eye: str, layout: 'Optional[CanvasLayout]' = None, px_per_rad_x: float = nan, px_per_rad_y: float = nan) -> None
 ```
 
 What the pipeline tells its stages (:meth:`Stage.prepare`) before the
@@ -568,7 +580,7 @@ contract's: a ``schema`` for it raises ``DepzError`` ``invalid_argument``.
 ### PipelineConfig
 
 ```python
-class PipelineConfig(streams: Optional[frozenset[depz_camera_sdk.Stream]] = None, max_output_queue: int = 4, pipeline_depth: Optional[int] = None, output_drop_policy: Optional[str] = None, photo_mode: bool = False, recalibration: Optional[depz_camera_sdk.RecalibrationConfig] = None, no_frames_after_s: Optional[float] = 10.0, canvas_size: Optional[tuple[int, int]] = None) -> None
+class PipelineConfig(streams: Optional[frozenset[depz_camera_sdk.Stream]] = None, max_output_queue: int = 4, pipeline_depth: Optional[int] = None, output_drop_policy: Optional[str] = None, photo_mode: bool = False, recalibration: Optional[depz_camera_sdk.RecalibrationConfig] = None, no_frames_after_s: Optional[float] = 10.0, canvas_size: Optional[tuple[int, int]] = None, engine_stall_after_s: Optional[float] = 30.0) -> None
 ```
 
 How a :class:`Pipeline` runs: ``Pipeline(source, stages,
@@ -581,7 +593,7 @@ offset and mono eye: :class:`~depz_camera_sdk_depth.DepthStage`).
 ### PipelineInfo
 
 ```python
-class PipelineInfo(source: 'Optional[SourceInfo]', model: str, model_label: str, engine: Optional[str], input_size: 'tuple[int, int]', max_disparity_px: Optional[float], disparity_offset_verified: bool, roi: 'Optional[InferenceRoi]', streams: 'frozenset[Stream]', filters: 'tuple[FilterInfo, ...]', canvas_fit_mode: str, mono_eye_applies: bool, canvas_layout: 'Optional[CanvasLayout]' = None, canvas_intrinsics: 'Optional[Intrinsics]' = None, stages: 'tuple[dict, ...]' = ()) -> None
+class PipelineInfo(source: 'Optional[SourceInfo]', model: str, model_label: str, engine: Optional[str], input_size: 'tuple[int, int]', max_disparity_px: Optional[float], disparity_offset_verified: bool, roi: 'Optional[InferenceRoi]', streams: 'frozenset[Stream]', filters: 'tuple[FilterInfo, ...]', canvas_fit_mode: str, mono_eye_applies: bool, canvas_layout: 'Optional[CanvasLayout]' = None, canvas_intrinsics: 'Optional[Intrinsics]' = None, stages: 'tuple[dict, ...]' = (), depth_scale_kind: str = 'metric') -> None
 ```
 
 What a :class:`Pipeline` runs, as of the call
@@ -850,7 +862,7 @@ Options of ``pipeline.recording.start(path, options)``.
 ### FramePacket
 
 ```python
-class FramePacket(frame_number: int, pts_us: int, source_frame_idx: Optional[int] = None, timing: 'Optional[FrameTiming]' = None, left: Optional[numpy.ndarray] = None, right: Optional[numpy.ndarray] = None, rectified_left: Optional[numpy.ndarray] = None, rectified_right: Optional[numpy.ndarray] = None, disparity: Optional[numpy.ndarray] = None, depth: Optional[numpy.ndarray] = None, point_cloud: Optional[numpy.ndarray] = None, roi: 'Optional[tuple[float, float, float, float]]' = None, right_shift_px: int = 0, is_snapshot: bool = False, eye: str = 'left', intrinsics: 'Optional[Intrinsics]' = None) -> None
+class FramePacket(frame_number: int, pts_us: int, source_frame_idx: Optional[int] = None, timing: 'Optional[FrameTiming]' = None, left: Optional[numpy.ndarray] = None, right: Optional[numpy.ndarray] = None, rectified_left: Optional[numpy.ndarray] = None, rectified_right: Optional[numpy.ndarray] = None, disparity: Optional[numpy.ndarray] = None, depth: Optional[numpy.ndarray] = None, point_cloud: Optional[numpy.ndarray] = None, roi: 'Optional[tuple[float, float, float, float]]' = None, right_shift_px: int = 0, is_snapshot: bool = False, eye: str = 'left', intrinsics: 'Optional[Intrinsics]' = None, view: 'Optional[ViewGeometry]' = None) -> None
 ```
 
 One processed stereo frame — what `pipeline.get()` returns.
@@ -876,9 +888,9 @@ The pinhole intrinsics of the images a pipeline delivers
 disparity, depth and point cloud on the same grid), in their pixels: a
 point ``(X, Y, Z)`` of :attr:`FramePacket.point_cloud` is at column
 ``fx * X / Z + cx``, row ``fy * Y / Z + cy``. The padding and the region
-of the canvas are already taken into account. All NaN for a
-latitude-longitude canvas (a wide-angle lens), which has no projection
-matrix. In C the four fields are flattened into ``depz_frame_info_t``
+of the canvas are already taken into account. All NaN for a wide-angle
+camera's view window (fisheye, EUCM, splined; :attr:`FramePacket.view`
+maps its pixels). In C the four fields are flattened into ``depz_frame_info_t``
 (``intrinsics_fx`` ...) and ``depz_pipeline_info_t``
 (``canvas_intrinsics_fx`` ...).
 
@@ -1723,6 +1735,13 @@ Capture-mode slug recorded by the producer (read from the
 ``CAPTURE_MODE`` Matroska tag). ``None`` for older
 recordings that don't carry the tag.
 
+#### MkvSource.is_mono *(property)*
+
+One eye per frame: the recorded capture mode is a one-eye mode
+(its slug without ``/stereo``: a mono camera, or a single-eye mode
+of a stereo camera, whose calibration has two eyes); without the
+tag, the calibration's (one camera).
+
 #### MkvSource.base_calibration *(property)*
 
 Calibration parsed once at :meth:`open` from the
@@ -1919,14 +1938,6 @@ get_pump_stats(self) -> tuple[int, int]
 (frames grabbed, frames dropped) since the last call; both reset
 on read. Without a running pump, (1, 0) per call so the pipeline's
 metrics still tick.
-
-#### MkvSource.is_mono *(property)*
-
-True when the source delivers a single-eye frame (no SBS
-split). Live cameras read this from the active
-:class:`CaptureMode`; replay sources read it from the embedded
-calibration's :attr:`Calibration.is_stereo` (inverted). Default
-False keeps existing stereo sources unaffected.
 
 #### MkvSource.eye_rotation_deg *(property)*
 
@@ -2163,7 +2174,7 @@ language refuses them (``contracts/recording/FORMAT.md``).
 ### InferenceSettings
 
 ```python
-class InferenceSettings(tensorrt_opt_level: int = 1, rknn_runtime: Optional[str] = None, model_index: Optional[str] = None) -> None
+class InferenceSettings(tensorrt_opt_level: int = 1, rknn_runtime: Optional[str] = None, model_index: Optional[str] = None, engine_index: Optional[str] = None) -> None
 ```
 
 Everything the engines would otherwise take from the environment.
@@ -2361,7 +2372,7 @@ downloaded.
 ### ModelInfo
 
 ```python
-class ModelInfo(slug: str, label: str, neural: bool, mono: bool, outputs_depth: bool, licence: Optional[str], licence_url: Optional[str], default_for: Optional[str], default_variant: Optional[str], variants: tuple[depz_camera_sdk_inference.ModelVariantInfo, ...], max_disparity_px: Optional[float] = None, disparity_offset_verified: bool = False, consistency_check: bool = False) -> None
+class ModelInfo(slug: str, label: str, neural: bool, mono: bool, outputs_depth: bool, licence: Optional[str], licence_url: Optional[str], default_for: Optional[str], default_variant: Optional[str], variants: tuple[depz_camera_sdk_inference.ModelVariantInfo, ...], max_disparity_px: Optional[float] = None, disparity_offset_verified: bool = False, consistency_check: bool = False, depth_output: str = 'metric') -> None
 ```
 
 One model of the catalog (:func:`list_models`).
@@ -2858,7 +2869,7 @@ what a TensorRT plan was built as, which the slug alone does not say.
 ### default_model
 
 ```python
-default_model(engine_slug: Optional[str]) -> Optional[tuple[str, str]]
+default_model(engine_slug: Optional[str] = None, *, mono: bool = False) -> Optional[tuple[str, str]]
 ```
 
 The model ``(family, variant)`` to run on ``engine_slug`` when
@@ -2868,7 +2879,9 @@ nobody chooses one, or None when the engine has no default of its own
 the viewer's preset order). On the Rockchip NPU it is the board's
 ``default`` of ``contracts/models/prebuilt_sizes.json``: a whole frame
 at the PC size - Lite Any Stereo M on the strong NPUs (RK3588 / RK3576),
-S on the weak ones - never a strip or a region. On a CPU board of
+S on the weak ones - never a strip or a region; None when that file runs
+layers on the board's CPU (``artifacts.json`` ``cpu_ops``: not offered,
+RK3568 / RK3566). On a CPU board of
 ``devices.json`` ``boards`` (Raspberry Pi 4) it is the board's
 ``default`` on the engines it names: a whole frame at the size the
 board runs at a usable frame rate.
@@ -2878,6 +2891,13 @@ never applies it. A pipeline, :func:`~depz_camera_sdk_inference.build_inference`
 and :class:`~depz_camera_sdk_depth.DepthStage` always take the model
 the program names (there is no default model); a program (the viewer)
 decides whether to use this one.
+
+``mono=True``: the model for a depth source of one eye (a mono camera,
+or a monocular model on one eye of a stereo camera) - the catalog's
+``default_for`` ``"mono"`` family and its ``default_variant``
+(``contracts/models/catalog.json``: Metric3D), whatever the engine: the
+engines' and boards' own defaults are stereo models. None when the
+catalog names none.
 
 ### engine_cache_status
 
@@ -2923,6 +2943,100 @@ An unknown family or variant raises ``DepzError`` (``not_found``).
 Returns what was deleted: the folders, or for one variant its files. A file that
 cannot be deleted (read-only on Windows: its attribute is cleared and the delete
 retried) does not stop the rest. Call it with no engine running.
+
+### install_engines
+
+```python
+install_engines(packs: Sequence[str], progress: Optional[Callable[[str, int, int], Optional[bool]]] = None, options: Optional[depz_camera_sdk_inference.EngineInstallOptions] = None) -> None
+```
+
+Installs engine packs (the runtimes the neural engines need: ``"cpu"``, ``"openvino"``,
+``"cuda12-bundled"``, ``"rknn"``, ...; ``contracts/models/engines.json`` ``packs``) once per
+machine into the engines folder, as ``depz engines install`` does: downloads each pinned file
+(an interrupted download is resumed), checks its sha256 and size, and extracts it, under the
+folder's lock. Blocks; an installed pack is not downloaded again.
+
+``progress(stage, done, total)``: the ``"download"`` stage, bytes of the current file; a true
+return cancels (``aborted``; the partial download stays, the next call resumes it).
+``options``: :class:`EngineInstallOptions`.
+
+Errors (:class:`~depz_camera_sdk.DepzError`): ``invalid_argument`` (no pack, a name with a
+comma, a licence not accepted: details ``component``, ``licence``, ``url``), ``not_found`` (no
+pack of that name: details ``pack``, ``packs``; a system runtime missing), ``unsupported_platform``
+(the pack has no files for this host: details ``pack``, ``component``, ``platform``),
+``download_failed`` (a file that is not the pinned one: details ``url``, ``size``,
+``expected_size``, ``sha256``, ``expected_sha256``; the network: details ``url``,
+``http_status``, ``error`` - an http(s) download that breaks on the way, with no answer, a cut,
+a 5xx, 408 or 429, is tried again from the bytes it kept after 2, 4, 8, 16 and 30 s, 6 tries in
+all, the last failure adding ``tries``, ``have``, ``size``, ``resume``), ``io_error`` (the folder), ``aborted``. Another
+install that holds the folder's lock (of this SDK or a native one) is waited for.
+
+After it, the engines are probed again in this process: a pack whose runtime this SDK loads
+from the folder (``rknn``) serves right away; the others' Python packages come from the pip
+extras (a new package needs a new process).
+
+### install_engines_from
+
+```python
+install_engines_from(archive: str, progress: Optional[Callable[[str, int, int], Optional[bool]]] = None, options: Optional[depz_camera_sdk_inference.EngineInstallOptions] = None) -> None
+```
+
+Installs the packs of an archive written by ``depz engines pack`` (a machine without a
+network): every file must be one this SDK pins for those packs on this host, anything else is
+refused before anything is installed. No network; blocks; the engines are probed again after.
+
+### EngineInstallOptions
+
+```python
+class EngineInstallOptions(engines_dir: Optional[str] = None, index_mirror: Optional[str] = None, accept_licenses: Sequence[str] = <factory>) -> None
+```
+
+Where and how :func:`install_engines` installs (the C ABI's ``depz_engines_options_t``).
+
+``engines_dir``: the engines folder; None: the shared one every DEPZ SDK searches
+(``$XDG_DATA_HOME/depz/engines`` or ``~/.local/share/depz/engines``;
+``~/Library/Application Support/depz/engines``; ``%LOCALAPPDATA%\depz\engines``).
+``index_mirror``: a base URL (``https://``, ``http://``, ``file://``) or a folder serving the
+pinned files by their names (still checked against the pinned sha256 and size); None:
+:attr:`InferenceSettings.engine_index` (``DEPZ_ENGINE_INDEX``), else the files' own URLs. ``accept_licenses``: the licences accepted,
+such as ``"nvidia"`` (the cuda and tensorrt packs) or ``"rockchip"``: a pack whose licence is
+not accepted is refused before any download.
+
+### list_engine_packs
+
+```python
+list_engine_packs(options: Optional[depz_camera_sdk_inference.EngineInstallOptions] = None) -> dict
+```
+
+Every engine pack of this SDK for this host, as ``depz engines list`` (the native
+``depz_engines_list``'s JSON): ``{"engines_dir", "platform", "packs": [{"name", "engines",
+"offered" (the pack has files for this host), "installed", "download_size", "disk_size",
+"components": [{"name", "version", "source" ("download", "bundled", "system"), "installed",
+...}]}]}``. Reads the folder only; no lock, no network. A ``bundled`` component ships with the
+native SDK's package (beside its plugins): the reference has none, so it is never installed
+here.
+
+### verify_engine_packs
+
+```python
+verify_engine_packs(options: Optional[depz_camera_sdk_inference.EngineInstallOptions] = None) -> int
+```
+
+Hashes every installed file again (``depz engines verify``) and returns how many were
+checked. A file that differs from what was installed, or is gone: ``io_error`` with details
+``mismatched`` (``<component folder>/<file>``) and ``engines_dir``. Under the folder's lock
+(another install is waited for).
+
+### prune_engine_packs
+
+```python
+prune_engine_packs(options: Optional[depz_camera_sdk_inference.EngineInstallOptions] = None) -> int
+```
+
+Removes the installed components no SDK install references (``_refs/``: another SDK's
+reference keeps them) and the completed downloads (an unfinished one stays, to be resumed), as
+``depz engines prune``; returns how many components were removed. Only when called; under the
+folder's lock (another install is waited for).
 
 ### InferenceEngine
 
@@ -3206,6 +3320,11 @@ goes out of it). The last two are the controls of the scope
 ``"stage:depth"``; the model's own are the scope ``"inference"``, the
 filters' ``"filter:<slug>"``.
 
+A monocular model's depth is metres or relative
+(:attr:`~depz_camera_sdk.PipelineInfo.depth_scale_kind`);
+:meth:`fit_depth_scale` sets its scale from a few known distances,
+:meth:`reset_depth_scale` back.
+
 **Runtime controls** — read via the attribute, set via the owner's `set_*` API:
 
 | control | type | default | range / values | unit |
@@ -3256,6 +3375,54 @@ cloud of every later packet cover the region only; the cloud stays
 in the camera's coordinates (:attr:`FramePacket.roi` tells which part
 of the frame a packet covers). A running pipeline applies it between
 frames.
+
+#### DepthStage.depth_scale_kind *(property)*
+
+What this stage's depth is now
+(:attr:`~depz_camera_sdk.PipelineInfo.depth_scale_kind`):
+``"metric"`` - metres (a stereo model; a metric monocular model,
+Metric3D with the canvas's focal length) -, ``"relative"`` - right
+order, no metres (Depth Anything at its defaults; Metric3D on a
+canvas without a focal length) - or ``"user_scaled"``: a monocular
+model whose ``depth_scale`` / ``depth_offset`` are not their defaults
+(:meth:`fit_depth_scale`, or set by hand). A recording does not keep
+them: a replay starts at the defaults.
+
+#### DepthStage.fit_depth_scale
+
+```python
+fit_depth_scale(self, points: Sequence[tuple[float, float, float]]) -> dict[str, float]
+```
+
+Make a monocular model's depth metres from known distances:
+``points`` ``[(x, y, distance_m), ...]``, pixels of the last result's
+depth map (:attr:`~depz_camera_sdk.FramePacket.depth`) and the true
+distance there. A relative model (``depth_output``
+``"relative_inverse"``) gets ``depth_scale`` and ``depth_offset`` by
+least squares in inverse depth (2 points or more, at different
+depths); a metric one a trim of ``depth_scale`` (1 point or more; the
+offset back to 0). Applied between frames like any control of the
+scope ``"inference"`` (not recorded: a replay starts at the defaults);
+:attr:`depth_scale_kind` becomes ``"user_scaled"``. Returns the
+controls set, ``{"depth_scale": s, "depth_offset": o}``.
+
+``DepzError`` ``invalid_argument`` with ``details["reason"]``:
+``stereo_model`` (a stereo model: its depth is metres from the
+calibration), ``too_few_points``, ``invalid_point``,
+``point_outside``, ``no_depth_at_point``, ``fit_out_of_range``
+(contracts/errors.json); ``invalid_state`` before the first result.
+Nothing is changed when it refuses.
+
+#### DepthStage.reset_depth_scale
+
+```python
+reset_depth_scale(self) -> dict[str, float]
+```
+
+The model's ``depth_scale`` / ``depth_offset`` back to their
+defaults (:attr:`depth_scale_kind` back to ``"metric"`` /
+``"relative"``); returns them. ``invalid_argument``
+``stereo_model`` for a stereo model.
 
 #### DepthStage.control_set
 
@@ -3371,6 +3538,12 @@ Whether a disparity offset was measured to work with this model
 (the catalog's ``disparity_offset_verified``;
 :attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
 
+#### DepthInferenceBase.depth_output *(property)*
+
+What the model's depth is: ``"metric"`` or ``"relative_inverse"``
+(the catalog's ``depth_output``; :attr:`DEPTH_OUTPUT` for a model
+outside it).
+
 #### DepthInferenceBase.submit
 
 ```python
@@ -3405,7 +3578,12 @@ rectified pair).
 Called by the stage whenever the canvas remap is rebuilt
 (start, calibration update, fit-mode change). Focus-aware
 monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
+them and scale their output to metric depth. On a
+wide-angle camera's view window without a projection matrix
+(cylinder, sphere, stereographic) ``fx`` / ``fy`` are its pixels per
+radian at the centre (the focal length of a pinhole with the same
+angular resolution there) and ``cx`` / ``cy`` its centre. All four are NaN when the canvas has no focal length at
+all: forget the previous ones.
 
 #### DepthInferenceBase.variants *(classmethod)*
 
@@ -3642,6 +3820,12 @@ Whether a disparity offset was measured to work with this model
 (the catalog's ``disparity_offset_verified``;
 :attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
 
+#### NeuralInferenceBase.depth_output *(property)*
+
+What the model's depth is: ``"metric"`` or ``"relative_inverse"``
+(the catalog's ``depth_output``; :attr:`DEPTH_OUTPUT` for a model
+outside it).
+
 #### NeuralInferenceBase.set_intrinsics
 
 ```python
@@ -3656,7 +3840,12 @@ rectified pair).
 Called by the stage whenever the canvas remap is rebuilt
 (start, calibration update, fit-mode change). Focus-aware
 monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
+them and scale their output to metric depth. On a
+wide-angle camera's view window without a projection matrix
+(cylinder, sphere, stereographic) ``fx`` / ``fy`` are its pixels per
+radian at the centre (the focal length of a pinhole with the same
+angular resolution there) and ``cx`` / ``cy`` its centre. All four are NaN when the canvas has no focal length at
+all: forget the previous ones.
 
 #### NeuralInferenceBase.variants *(classmethod)*
 
@@ -3836,6 +4025,12 @@ Whether a disparity offset was measured to work with this model
 (the catalog's ``disparity_offset_verified``;
 :attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
 
+#### NeuralStereoInferenceBase.depth_output *(property)*
+
+What the model's depth is: ``"metric"`` or ``"relative_inverse"``
+(the catalog's ``depth_output``; :attr:`DEPTH_OUTPUT` for a model
+outside it).
+
 #### NeuralStereoInferenceBase.set_intrinsics
 
 ```python
@@ -3850,7 +4045,12 @@ rectified pair).
 Called by the stage whenever the canvas remap is rebuilt
 (start, calibration update, fit-mode change). Focus-aware
 monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
+them and scale their output to metric depth. On a
+wide-angle camera's view window without a projection matrix
+(cylinder, sphere, stereographic) ``fx`` / ``fy`` are its pixels per
+radian at the centre (the focal length of a pinhole with the same
+angular resolution there) and ``cx`` / ``cy`` its centre. All four are NaN when the canvas has no focal length at
+all: forget the previous ones.
 
 #### NeuralStereoInferenceBase.variants *(classmethod)*
 
@@ -3941,8 +4141,8 @@ once you know one reference distance.
 
 | control | type | default | range / values | unit |
 |---|---|---|---|---|
-| `depth_scale` |  | `1.0` | 0.001…1000.0 step 0.001 | — |
-| `depth_offset` |  | `0.0` | -100.0…100.0 step 0.01 | m |
+| `depth_scale` |  | `1.0` | 0.001…1000.0 | — |
+| `depth_offset` |  | `0.0` | -100.0…100.0 | m |
 
 #### NeuralMonoInferenceBase.preprocess
 
@@ -4025,6 +4225,12 @@ Whether a disparity offset was measured to work with this model
 (the catalog's ``disparity_offset_verified``;
 :attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
 
+#### NeuralMonoInferenceBase.depth_output *(property)*
+
+What the model's depth is: ``"metric"`` or ``"relative_inverse"``
+(the catalog's ``depth_output``; :attr:`DEPTH_OUTPUT` for a model
+outside it).
+
 #### NeuralMonoInferenceBase.set_intrinsics
 
 ```python
@@ -4039,7 +4245,12 @@ rectified pair).
 Called by the stage whenever the canvas remap is rebuilt
 (start, calibration update, fit-mode change). Focus-aware
 monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
+them and scale their output to metric depth. On a
+wide-angle camera's view window without a projection matrix
+(cylinder, sphere, stereographic) ``fx`` / ``fy`` are its pixels per
+radian at the centre (the focal length of a pinhole with the same
+angular resolution there) and ``cx`` / ``cy`` its centre. All four are NaN when the canvas has no focal length at
+all: forget the previous ones.
 
 #### NeuralMonoInferenceBase.variants *(classmethod)*
 
@@ -4157,6 +4368,12 @@ Whether a disparity offset was measured to work with this model
 (the catalog's ``disparity_offset_verified``;
 :attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
 
+#### ClassicStereoInferenceBase.depth_output *(property)*
+
+What the model's depth is: ``"metric"`` or ``"relative_inverse"``
+(the catalog's ``depth_output``; :attr:`DEPTH_OUTPUT` for a model
+outside it).
+
 #### ClassicStereoInferenceBase.set_intrinsics
 
 ```python
@@ -4171,7 +4388,12 @@ rectified pair).
 Called by the stage whenever the canvas remap is rebuilt
 (start, calibration update, fit-mode change). Focus-aware
 monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
+them and scale their output to metric depth. On a
+wide-angle camera's view window without a projection matrix
+(cylinder, sphere, stereographic) ``fx`` / ``fy`` are its pixels per
+radian at the centre (the focal length of a pinhole with the same
+angular resolution there) and ``cx`` / ``cy`` its centre. All four are NaN when the canvas has no focal length at
+all: forget the previous ones.
 
 #### ClassicStereoInferenceBase.variants *(classmethod)*
 
@@ -4367,6 +4589,12 @@ Whether a disparity offset was measured to work with this model
 (the catalog's ``disparity_offset_verified``;
 :attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
 
+#### SgbmInference.depth_output *(property)*
+
+What the model's depth is: ``"metric"`` or ``"relative_inverse"``
+(the catalog's ``depth_output``; :attr:`DEPTH_OUTPUT` for a model
+outside it).
+
 #### SgbmInference.set_intrinsics
 
 ```python
@@ -4381,7 +4609,12 @@ rectified pair).
 Called by the stage whenever the canvas remap is rebuilt
 (start, calibration update, fit-mode change). Focus-aware
 monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
+them and scale their output to metric depth. On a
+wide-angle camera's view window without a projection matrix
+(cylinder, sphere, stereographic) ``fx`` / ``fy`` are its pixels per
+radian at the centre (the focal length of a pinhole with the same
+angular resolution there) and ``cx`` / ``cy`` its centre. All four are NaN when the canvas has no focal length at
+all: forget the previous ones.
 
 #### SgbmInference.variants *(classmethod)*
 
@@ -4551,6 +4784,12 @@ Whether a disparity offset was measured to work with this model
 (the catalog's ``disparity_offset_verified``;
 :attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it).
 
+#### StereoBMInference.depth_output *(property)*
+
+What the model's depth is: ``"metric"`` or ``"relative_inverse"``
+(the catalog's ``depth_output``; :attr:`DEPTH_OUTPUT` for a model
+outside it).
+
 #### StereoBMInference.set_intrinsics
 
 ```python
@@ -4565,7 +4804,12 @@ rectified pair).
 Called by the stage whenever the canvas remap is rebuilt
 (start, calibration update, fit-mode change). Focus-aware
 monocular metric-depth networks (Metric3D) override to remember
-them and scale their output to metric depth.
+them and scale their output to metric depth. On a
+wide-angle camera's view window without a projection matrix
+(cylinder, sphere, stereographic) ``fx`` / ``fy`` are its pixels per
+radian at the centre (the focal length of a pinhole with the same
+angular resolution there) and ``cx`` / ``cy`` its centre. All four are NaN when the canvas has no focal length at
+all: forget the previous ones.
 
 #### StereoBMInference.variants *(classmethod)*
 
@@ -4673,7 +4917,7 @@ ControlOwner: filters, inference, calibration, pipeline.
 ### plan_region
 
 ```python
-plan_region(roi, *, inference: str, variant: str, eye_size: 'tuple[int, int]', engine: Optional[str] = None, full_size: 'Optional[tuple[int, int]]' = None, calibration=None) -> depz_camera_sdk_depth.RegionPlan
+plan_region(roi, *, inference: str, variant: str, eye_size: 'tuple[int, int]', engine: Optional[str] = None, full_size: 'Optional[tuple[int, int]]' = None) -> depz_camera_sdk_depth.RegionPlan
 ```
 
 What a pipeline is built with to run the model on a region (a :class:`RegionPlan`):
@@ -4686,7 +4930,6 @@ rectified frame; ``None`` for the whole frame. ``inference`` / ``variant``: the 
 ``eye_size``: ``(width, height)`` of one camera eye - only its aspect ratio matters.
 ``full_size``: the model input ``(H, W)`` the whole frame runs at (the density of the
 region); ``None``: the whole frame's own (the variant's size, turned for portrait eyes).
-``calibration``: the camera's; ``None``: not checked (pass it whenever there is one).
 
 ``roi=None``: the whole frame - ``region`` ``None``, ``model_input`` the variant's own size
 (``None``) or the portrait one for a portrait eye (one call gives the model input for the
@@ -4695,9 +4938,6 @@ it - ``DepthStage(model, region=plan.region)`` with a model built at ``plan.mode
 (``build_inference(..., input_size=plan.model_input)``) runs the region - unless the plan
 refuses it (``region`` ``None``, the whole frame):
 
-* :attr:`RegionStatus.REFUSED_WIDE_ANGLE`: the calibration shows no region
-  (:func:`calibration_supports_region`: a wide-angle lens model); ``model_input`` the whole
-  frame's;
 * :attr:`RegionStatus.NO_SMALLER_SIZE`: the model runs only at listed sizes, none smaller
   than the whole frame's; ``model_input`` ``None``;
 * :attr:`RegionStatus.NO_INPUT_SIZE`: the model declares no input size; ``model_input``
@@ -4729,16 +4969,6 @@ region_limits() -> dict
 ```
 
 The region size limits (pixels at the model's density) and the margin rule.
-
-### calibration_supports_region
-
-```python
-calibration_supports_region(calibration) -> bool
-```
-
-Whether a calibration can show a region of the frame (and shift the right eye for a
-disparity offset): the pinhole ones can, the wide-angle ones (latitude-longitude canvas:
-fisheye, EUCM, splined) cannot.
 
 ### RegionPlan
 
@@ -5035,6 +5265,65 @@ from_dict(cls, d: dict | depz_camera_sdk.InferenceRoi | None) -> Optional[depz_c
 ```
 
 Build from :meth:`to_dict` output; ``None`` stays ``None``.
+
+### ViewGeometry
+
+```python
+class ViewGeometry(projection: str, azimuth_deg: float, elevation_deg: float, coverage: float, width: int, height: int, h_fov_deg: float, v_fov_deg: float, d_fov_deg: float, px_per_deg: float, lens_px_per_deg: float, valid_fraction: float, edge_accuracy: Optional[float], depth_kind: str, is_stereo: bool, baseline_m: float, right_shift_px: int, mask: numpy.ndarray, window: depz_camera_sdk.calibration.view.Window, outline_left_px: numpy.ndarray, eye_size: 'tuple[int, int]' = (0, 0)) -> None
+```
+
+The view window of a packet (:attr:`~depz_camera_sdk.FramePacket.view`)
+on a wide-angle camera: which part of the lens's field the rectified
+images, the disparity, the depth and the point cloud cover, and how
+their pixels map to directions. ``None`` on a pinhole calibration
+(no window: its region of interest is a part of its rectified frame).
+
+Directions are rays of the **camera frame**, which the window does not
+move: for a stereo pair its rectified frame (the left camera's centre,
+X along the baseline towards the right camera, Y down, Z forward), for a
+mono camera the camera's own frame. The point cloud is in the same frame
+(the right eye's centre for a mono model on the right eye).
+
+#### ViewGeometry.edge_warning *(property)*
+
+The edge accuracy is below ``edge_accuracy_warn`` of ``contracts/view/view.json``.
+
+#### ViewGeometry.pixel_to_ray
+
+```python
+pixel_to_ray(self, u, v) -> numpy.ndarray
+```
+
+Unit rays ``(..., 3)`` of canvas pixels ``(u, v)`` (any shape,
+broadcast; pixel centres at whole numbers), camera frame.
+
+#### ViewGeometry.ray_to_pixel
+
+```python
+ray_to_pixel(self, rays) -> 'tuple[np.ndarray, np.ndarray]'
+```
+
+Canvas pixels ``(u, v)`` of rays ``(..., 3)`` of the camera frame;
+NaN where the window's projection does not reach them (they may lie
+outside the canvas: check ``0 ≤ u < width``).
+
+#### ViewGeometry.disparity_to_range
+
+```python
+disparity_to_range(self, disparity, u, v) -> numpy.ndarray
+```
+
+Range in metres from the left eye's centre along the ray of pixel
+``(u, v)`` for a disparity in canvas pixels (the true one); NaN where
+there is none. Stereo only.
+
+#### ViewGeometry.to_dict
+
+```python
+to_dict(self) -> dict
+```
+
+Plain numbers (no mask): what a viewer gets.
 
 ## Filters
 
@@ -5426,7 +5715,7 @@ ControlOwner: filters, inference, calibration, pipeline.
 ### scan_cameras
 
 ```python
-scan_cameras(web: Union[depzcal.io.WebClient, NoneType, bool] = True) -> list[depz_camera_sdk.CameraStatus]
+scan_cameras(web: Union[depz_camera_metadata_codec.io.WebClient, NoneType, bool] = True) -> list[depz_camera_sdk.CameraStatus]
 ```
 
 Every attached DEPZ camera with what it can be used for, in the
@@ -5441,7 +5730,7 @@ camera that cannot be used.
 ### find_camera
 
 ```python
-find_camera(serial: Optional[str] = None, web: Union[depzcal.io.WebClient, NoneType, bool] = True) -> depz_camera_sdk.CameraInfo
+find_camera(serial: Optional[str] = None, web: Union[depz_camera_metadata_codec.io.WebClient, NoneType, bool] = True, *, usb_fd: Optional[int] = None) -> depz_camera_sdk.CameraInfo
 ```
 
 The attached camera with this serial (letter case ignored), freshly
@@ -5462,6 +5751,22 @@ macOS: 5 s, IOUSBHost refusing the camera's USB device), a camera that is not fo
 flash could not be read is looked for again for that long, the pauses
 0.25, 0.5, 1, 1.25, 2 s; otherwise one look. A caller that rides
 out a replug calls it again.
+
+``usb_fd``: the camera behind a usbfs descriptor the program opened
+(``/dev/bus/usb/BBB/DDD``; on Android the descriptor of a
+``UsbDeviceConnection``), instead of a listed camera; Linux only
+(``unsupported_platform`` elsewhere), without ``serial``. The SDK takes a
+duplicate of it (``F_DUPFD_CLOEXEC``; the program may close its own at
+once) and keeps it for as long as the camera and its sources live; the
+camera streams through usbfs (the backend of
+:attr:`Settings.linux_backend` ``"usbfs"``), read only: nothing is
+written into it, no stored correction is read or written. Its name and
+serial number are read from the device and classified as every
+camera's (``legacy_camera``, ``invalid_serial``, ``unrecognised_camera``:
+also a USB device that is not a DEPZ camera). ``invalid_argument`` for a
+descriptor that is not an open usbfs node of a UVC camera;
+``camera_permission_denied`` when it gives no access;
+``camera_not_found`` when the device is gone.
 
 ### CameraStatus
 
@@ -5864,7 +6169,7 @@ camera_model_of_serial(serial)
 ```
 
 The CameraModel a valid serial names ("VRX6L1PSJ4" -> prefix "VR", family "varius";
-"GVX6L1PSJ4" -> family "varius", eye_rotation_deg 90, firmware_image "varius_v"); None for a
+"GVX6L1PSJ4" -> family "varius", eye_rotation_deg -90, firmware_image "varius_v"); None for a
 serial that is not valid (the bare serial, not the serial word "VRX6L1PSJ4-1-4-9").
 
 ## System
@@ -5901,7 +6206,7 @@ without opening it: whether the SDK can use it is :func:`scan_cameras`'s answer.
 ### Settings
 
 ```python
-class Settings(cache_dir: Optional[str] = None, calibration_web: str = 'https://depz.ai', correction_store: bool = True, recalibration: 'Optional[RecalibrationMode]' = None, recalibration_held_terms: frozenset = frozenset()) -> None
+class Settings(cache_dir: Optional[str] = None, calibration_web: str = 'https://depz.ai', correction_store: bool = True, recalibration: 'Optional[RecalibrationMode]' = None, recalibration_held_terms: frozenset = frozenset(), linux_backend: str = 'v4l2') -> None
 ```
 
 Everything the SDK would otherwise take from its environment.
@@ -6054,7 +6359,8 @@ measurement. Change one field with ``dataclasses.replace``::
     r.configure(replace(r.config, mode=RecalibrationMode.MANUAL))
 
 Switching ``persist`` on stores the correction already in force too;
-leaving ``off`` starts a fresh acquisition phase.
+leaving ``off`` starts a fresh acquisition phase and stores a web copy
+put in force while off.
 
 #### Recalibration.trigger
 
@@ -6079,10 +6385,16 @@ needed or the scene gave too few matched points.
 reset_correction(self, *, timeout: float = 10.0) -> depz_camera_sdk.RecalibrationEvent
 ```
 
-Return to the factory calibration and forget the saved
-correction. In ``continuous`` mode the tracker then starts over and
-will correct again; switch to ``manual`` or ``off`` first to stay on
-the factory calibration.
+Reset the correction: back to the factory calibration, in force
+at once, and stored as "no correction" in the camera (and its web
+copy, when that is on) in every mode and whatever ``persist`` says -
+an explicit reset is never left for the old correction to come back
+from at the next start. The mode stays: ``continuous`` starts over
+from the factory calibration (a fresh acquisition) and will correct
+again; ``manual`` and ``off`` stay on it.
+
+A recording has no stored correction to reset: ``DepzError``
+``unavailable`` (``details["source"] == "recording"``).
 
 #### Recalibration.set_reference_distance
 

@@ -43,9 +43,9 @@ class ProgramPending final : public depz::base::StagePending {
     ended_ = true;  // complete ends the run whatever it gives
     return vt.complete(vt.user, run_, f);
   }
-
- private:
-  void cancel() {
+  // The pipeline stops (also a dropped frame, a failed wait): the run ended by the stage's cancel.
+  void cancel() override {
+    if (ended_) return;
     ended_ = true;
     const depz_stage_vtable_t &vt = st_.get()->vt;
     vt.cancel(vt.user, run_);

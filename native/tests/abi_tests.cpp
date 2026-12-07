@@ -216,8 +216,8 @@ TEST_CASE("status names are those of errors.json") {
   CHECK(std::string(depz_status_name(DEPZ_E_CAMERA_NOT_FOUND)) == "camera_not_found");
   CHECK(std::string(depz_status_name(DEPZ_E_NOT_IMPLEMENTED)) == "not_implemented");
   CHECK(std::string(depz_status_name(DEPZ_E_UNSUPPORTED_VERSION)) == "unsupported_version");
-  for (depz_status s = 1; s <= DEPZ_E_ENGINE_DEVICE_LOST; s++) CHECK(std::string(depz_status_name(s)) != "unknown");
-  CHECK(std::string(depz_status_name(DEPZ_E_ENGINE_DEVICE_LOST + 1)) == "unknown");
+  for (depz_status s = 1; s <= DEPZ_E_ENGINE_STALLED; s++) CHECK(std::string(depz_status_name(s)) != "unknown");
+  CHECK(std::string(depz_status_name(DEPZ_E_ENGINE_STALLED + 1)) == "unknown");
   CHECK(std::string(depz_status_name(-1)) == "unknown");
 }
 
@@ -526,6 +526,41 @@ TEST_CASE("details: a buffer too small gives the size needed") {
   CHECK(last_error().code == DEPZ_E_NOT_FOUND);  // asking does not replace it
 }
 
+TEST_CASE("a long message: depz_error_t cuts it at a character, depz_last_error_message gives it whole") {
+  // 254 ASCII bytes, then "×" (2 bytes) across byte 255, then the actionable end
+  const std::string head(254, 'a');
+  std::string whole = head + "\xc3\x97";
+  while (whole.size() < 560) whole += " more text";
+  whole += " copy /a/long/cache/path/models from another computer";
+  REQUIRE(whole.size() > 590);
+  depz_error_set(DEPZ_E_DOWNLOAD_FAILED, whole.c_str(), "{\"slug\": \"s\"}");
+  depz_error_t e = last_error();
+  CHECK(e.code == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(std::string(e.message) == head);  // no half of the character, NUL-terminated
+  size_t needed = 0;
+  CHECK(depz_last_error_message(nullptr, 0, &needed) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(needed == whole.size() + 1);
+  std::string small(needed - 1, '\0');
+  CHECK(depz_last_error_message(small.data(), small.size(), &needed) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(needed == whole.size() + 1);
+  std::string buf(needed, '\0');
+  REQUIRE(depz_last_error_message(buf.data(), buf.size(), &needed) == DEPZ_OK);  // the exact size
+  CHECK(std::string(buf.c_str()) == whole);
+  CHECK(last_error().code == DEPZ_E_DOWNLOAD_FAILED);  // asking does not replace it
+  CHECK(last_details() == "{\"slug\": \"s\"}");
+  // what depz.hpp's DepzError::last gives (every binding's rule): the whole message
+  CHECK(depz::DepzError::last(DEPZ_E_DOWNLOAD_FAILED).message() == whole);
+  // no failure on this thread: "" (as the details' "{}"), the same buffer rule
+  std::thread([] {
+    size_t n = 0;
+    CHECK(depz_last_error_message(nullptr, 0, &n) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(n == 1);
+    char one[1] = {'x'};
+    CHECK(depz_last_error_message(one, sizeof one, &n) == DEPZ_OK);
+    CHECK(one[0] == '\0');
+  }).join();
+}
+
 TEST_CASE("config: inline init, the context copies it, versions are checked") {
   depz_config_t cfg;
   depz_config_init(&cfg);
@@ -600,6 +635,18 @@ TEST_CASE("struct_size: the library writes only what the caller's struct covers"
     CHECK(now.frame_record_counter == 0);
     CHECK(now.frame_record_exposure_lines == 0);
     CHECK(now.frame_record_frame_length_lines == 0);
+    CHECK(now.has_device_time == 0);  // nor the camera clock's record: the fields 0
+    CHECK(now.device_time_sequence == 0);
+    CHECK(now.device_time_pts == 0);
+    CHECK(now.device_time_sync_host_ns == 0);
+  }
+  {  // a caller of before the device time: up to the frame record, nothing past it
+    depz_frame_info_t old;
+    std::memset(&old, 0xAB, sizeof old);
+    old.struct_size = static_cast<uint32_t>(offsetof(depz_frame_info_t, has_device_time));
+    CHECK(depz_frame_info(f, &old) == DEPZ_OK);
+    CHECK(old.frame_record_frame_length_lines == 0);  // within the old size: written
+    CHECK(untouched_past(&old, offsetof(depz_frame_info_t, has_device_time), sizeof old));
   }
   for (const size_t end : {offsetof(depz_source_info_t, fourcc), offsetof(depz_source_info_t, is_frame_records_active)}) {
     CAPTURE(end);
@@ -897,8 +944,11 @@ namespace {
 
 // A live source (is_live) of endless frames that counts its opens and closes; the next
 // fail_opens opens fail with camera_not_found (Pipeline.reset_camera_source's reopen).
+// stall: its grab times out (a camera that delivers nothing); cure_on_reopen ends a stall
+// at the next open.
 struct LiveSource {
   std::atomic<int> opened{0}, closed{0}, fail_opens{0};
+  std::atomic<bool> stall{false}, cure_on_reopen{false};
   std::atomic<bool> block_open{false};  // the next opens wait until it is cleared
   std::atomic<int64_t> frames{0};
   std::atomic<bool> live{true};
@@ -918,6 +968,7 @@ struct LiveSource {
         s->open_times.push_back(std::chrono::steady_clock::now());
       }
       while (s->block_open.load()) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      if (s->cure_on_reopen.load()) s->stall = false;
       if (s->fail_opens.load() > 0) {
         s->fail_opens--;
         depz_error_set(DEPZ_E_CAMERA_NOT_FOUND, "camera LIVE is not attached", "{\"serial\": \"LIVE\"}");
@@ -933,6 +984,7 @@ struct LiveSource {
     vt.grab = [](void *u, int32_t, depz_image_t *img, int64_t *pts) {
       auto *s = static_cast<LiveSource *>(u);
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      if (s->stall.load()) return static_cast<depz_status>(DEPZ_E_TIMEOUT);
       img->data = s->pixels;
       img->width = 16;
       img->height = 4;
@@ -1032,12 +1084,10 @@ TEST_CASE("reset_camera_source: a live source closed and opened again while the 
     got = depz_pipeline_get(p, 600, &queued);
     if (got == DEPZ_OK) depz_frame_release(queued);
   }
-  CHECK(got == DEPZ_E_TIMEOUT);
-  std::this_thread::sleep_for(std::chrono::milliseconds(400));  // past no_frames_after_s
-  depz_error_t e{};
-  e.struct_size = sizeof e;
-  REQUIRE(depz_pipeline_last_error(p, &e) == DEPZ_OK);
-  CHECK(e.code == DEPZ_E_NO_FRAMES);
+  CHECK((got == DEPZ_E_TIMEOUT || got == DEPZ_OK));
+  // past no_frames_after_s the worker reopens it by itself (once): frames again
+  CHECK(eventually([&] { return ls.opened == 7; }));
+  frames_after(p);
   // a later reset opens it again
   REQUIRE(depz_pipeline_reset_camera_source(p, -1, &reopened) == DEPZ_OK);
   CHECK(reopened == 1);
@@ -1051,6 +1101,240 @@ TEST_CASE("reset_camera_source: a live source closed and opened again while the 
   CHECK(ls.opened == opened);
   CHECK(ls.closed == closed);
   depz_pipeline_release(p);
+  depz_source_release(src);
+}
+
+TEST_CASE("no_frames: a stalled live source is reopened once, then a get with no limit gives no_frames") {
+  // Python: Pipeline._check_no_frames (live-camera matrix B10: a camera that opened and
+  // never delivered a frame; an app calling get with no limit waited for ever)
+  Context c;
+  LiveSource ls;
+  depz_source *src = ls.make(c.ctx);
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.no_frames_after_s = 0.3;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(src, nullptr, 0, &cfg, &p) == DEPZ_OK);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  frames_after(p);
+  CHECK(ls.opened == 1);
+
+  // a stall the reopen cures: reported, reopened once, frames again, the report cleared
+  ls.cure_on_reopen = true;
+  ls.stall = true;
+  CHECK(eventually([&] { return ls.opened == 2; }));
+  frames_after(p);
+  depz_error_t e{};
+  e.struct_size = sizeof e;
+  CHECK(eventually([&] {
+    REQUIRE(depz_pipeline_last_error(p, &e) == DEPZ_OK);
+    return e.code == DEPZ_OK;
+  }));
+
+  // a stall it does not cure: reopened once more (the count starts again after frames),
+  // then given up on: a get with no limit gives no_frames instead of waiting for ever
+  ls.cure_on_reopen = false;
+  ls.stall = true;
+  depz_status got = DEPZ_OK;
+  for (int i = 0; i < 64 && got == DEPZ_OK; i++) {  // the frames queued before the stall
+    depz_frame *queued = nullptr;
+    got = depz_pipeline_get(p, 200, &queued);
+    if (got == DEPZ_OK) depz_frame_release(queued);
+  }
+  depz_frame *f = nullptr;
+  const auto t0 = std::chrono::steady_clock::now();
+  CHECK(depz_pipeline_get(p, -1, &f) == DEPZ_E_NO_FRAMES);
+  CHECK(f == nullptr);
+  CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 5.0);
+  CHECK(last_details() == "{\"seconds\": 0.300000, \"camera_resets\": 1}");
+  CHECK(std::string(last_error().message).find("also after the pipeline reopened it 1 time(s)") != std::string::npos);
+  CHECK(ls.opened == 3);
+  REQUIRE(depz_pipeline_last_error(p, &e) == DEPZ_OK);
+  CHECK(e.code == DEPZ_E_NO_FRAMES);
+  CHECK(depz_pipeline_get(p, 100, &f) == DEPZ_E_TIMEOUT);  // a get with a limit: as before
+  depz_pipeline_info_t info{};
+  info.struct_size = sizeof info;
+  REQUIRE(depz_pipeline_info(p, &info) == DEPZ_OK);
+  CHECK(info.is_running == 1);
+  std::this_thread::sleep_for(std::chrono::milliseconds(700));
+  CHECK(ls.opened == 3);  // not reopened again
+  // frames again: everything cleared
+  ls.stall = false;
+  REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);  // (no limit: no_frames until a frame came)
+  depz_frame_release(f);
+  CHECK(eventually([&] {
+    REQUIRE(depz_pipeline_last_error(p, &e) == DEPZ_OK);
+    return e.code == DEPZ_OK;
+  }));
+
+  // a reopen that fails (twice: the reset's retry) ends the worker with its error
+  ls.fail_opens = 2;
+  ls.stall = true;
+  CHECK(eventually([&] {
+    REQUIRE(depz_pipeline_info(p, &info) == DEPZ_OK);
+    return info.is_running == 0;
+  }));
+  REQUIRE(depz_pipeline_last_error(p, &e) == DEPZ_OK);
+  CHECK(e.code == DEPZ_E_CAMERA_NOT_FOUND);
+  got = DEPZ_OK;
+  for (int i = 0; i < 64 && got == DEPZ_OK; i++) {
+    depz_frame *queued = nullptr;
+    got = depz_pipeline_get(p, -1, &queued);
+    if (got == DEPZ_OK) depz_frame_release(queued);
+  }
+  CHECK(got == DEPZ_E_CAMERA_NOT_FOUND);
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
+  depz_source_release(src);
+}
+
+TEST_CASE("no_frames: a reopen that hangs gives up at the limit and stays given up after it ends") {
+  // Python: Pipeline._auto_reopen (a camera that sends nothing can block its open); the same
+  // behaviour, message and timing
+  Context c;
+  LiveSource ls;
+  depz_source *src = ls.make(c.ctx);
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.no_frames_after_s = 0.3;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(src, nullptr, 0, &cfg, &p) == DEPZ_OK);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  frames_after(p);
+  ls.block_open = true;  // the reopen hangs
+  ls.stall = true;
+  depz_status got = DEPZ_OK;
+  for (int i = 0; i < 64 && got == DEPZ_OK; i++) {  // the frames queued before the stall
+    depz_frame *queued = nullptr;
+    got = depz_pipeline_get(p, 200, &queued);
+    if (got == DEPZ_OK) depz_frame_release(queued);
+  }
+  depz_error_t e{};
+  e.struct_size = sizeof e;
+  CHECK(eventually([&] {  // set by the worker: no get needed
+    REQUIRE(depz_pipeline_last_error(p, &e) == DEPZ_OK);
+    return e.code == DEPZ_E_NO_FRAMES && std::string(e.message).find("has not finished") != std::string::npos;
+  }));
+  depz_frame *f = nullptr;
+  const auto t0 = std::chrono::steady_clock::now();
+  CHECK(depz_pipeline_get(p, -1, &f) == DEPZ_E_NO_FRAMES);
+  CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 1.0);
+  CHECK(std::string(last_error().message).find("has not finished in 0.3 s") != std::string::npos);
+  CHECK(last_details() == "{\"seconds\": 0.300000, \"camera_resets\": 1}");
+  CHECK(ls.opened == 2);
+  ls.block_open = false;  // the reopen ends, the stall goes on: still given up, not again
+  std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+  CHECK(depz_pipeline_get(p, -1, &f) == DEPZ_E_NO_FRAMES);
+  CHECK(std::string(last_error().message).find("has not finished") != std::string::npos);
+  CHECK(ls.opened == 2);
+  ls.stall = false;  // frames again: all cleared
+  REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);
+  depz_frame_release(f);
+  CHECK(eventually([&] {
+    REQUIRE(depz_pipeline_last_error(p, &e) == DEPZ_OK);
+    return e.code == DEPZ_OK;
+  }));
+  REQUIRE(depz_pipeline_get(p, -1, &f) == DEPZ_OK);
+  depz_frame_release(f);
+  CHECK(ls.opened == 2);
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
+  depz_source_release(src);
+}
+
+TEST_CASE("no_frames: a stop does not wait for a hung automatic reopen") {
+  Context c;
+  LiveSource ls;
+  depz_source *src = ls.make(c.ctx);
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.no_frames_after_s = 0.2;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(src, nullptr, 0, &cfg, &p) == DEPZ_OK);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  frames_after(p);
+  ls.block_open = true;  // the reopen hangs, for 3 s after the stop began
+  ls.stall = true;
+  CHECK(eventually([&] { return ls.opened == 2; }));
+  const auto t0 = std::chrono::steady_clock::now();
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  CHECK(took < 1.0);
+  CHECK(ls.block_open.load());  // the open still hangs
+  // the stop is done (the worker, the recording, the recalibration, the queue: stop_locked)
+  // save the source's close, which would race the open
+  depz_pipeline_info_t info{};
+  info.struct_size = sizeof info;
+  REQUIRE(depz_pipeline_info(p, &info) == DEPZ_OK);
+  CHECK(info.is_running == 0);
+  depz_frame *f = nullptr;
+  CHECK(depz_pipeline_get(p, 100, &f) == DEPZ_E_INVALID_STATE);  // stopped
+  const int closed_before = ls.closed.load();
+  std::this_thread::sleep_for(std::chrono::milliseconds(3000) - std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                                    std::chrono::steady_clock::now() - t0));
+  CHECK(ls.block_open.load());
+  CHECK(ls.closed.load() == closed_before);  // not closed under the open
+  ls.block_open = false;  // the open returns: the reset closes the source
+  CHECK(eventually([&] { return ls.closed.load() == closed_before + 1; }));
+  CHECK(ls.opened == 2);
+  depz_pipeline_release(p);
+  depz_source_release(src);
+}
+
+TEST_CASE("no_frames: a stall after a stage's error is still handled") {
+  // the stage's error stays in last_error (only a frame clears it): the stall is found anyway
+  struct Failing {
+    std::atomic<bool> fail{false};
+    depz_stage *make() {
+      depz_stage_vtable_t vt{};
+      vt.struct_size = sizeof vt;
+      vt.name = "failing";
+      vt.streams = DEPZ_STREAM_DEPTH;
+      vt.user = this;
+      vt.process = [](void *u, depz_frame *) {
+        if (static_cast<Failing *>(u)->fail.load()) {
+          depz_error_set(DEPZ_E_INVALID_ARGUMENT, "the stage refuses this frame", "{}");
+          return static_cast<depz_status>(DEPZ_E_INVALID_ARGUMENT);
+        }
+        return static_cast<depz_status>(DEPZ_OK);
+      };
+      depz_stage *st = nullptr;
+      REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
+      return st;
+    }
+  } stage;
+  Context c;
+  LiveSource ls;
+  depz_source *src = ls.make(c.ctx);
+  depz_stage *st = stage.make();
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.no_frames_after_s = 0.3;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(src, &st, 1, &cfg, &p) == DEPZ_OK);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  frames_after(p);
+  stage.fail = true;
+  depz_error_t e{};
+  e.struct_size = sizeof e;
+  CHECK(eventually([&] {
+    REQUIRE(depz_pipeline_last_error(p, &e) == DEPZ_OK);
+    return e.code == DEPZ_E_INVALID_ARGUMENT;
+  }));
+  ls.stall = true;
+  depz_status got = DEPZ_OK;
+  for (int i = 0; i < 64 && got == DEPZ_OK; i++) {
+    depz_frame *queued = nullptr;
+    got = depz_pipeline_get(p, 200, &queued);
+    if (got == DEPZ_OK) depz_frame_release(queued);
+  }
+  depz_frame *f = nullptr;
+  CHECK(depz_pipeline_get(p, -1, &f) == DEPZ_E_NO_FRAMES);
+  CHECK(std::string(last_error().message).find("also after") != std::string::npos);
+  CHECK(ls.opened == 2);
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
+  depz_stage_release(st);
   depz_source_release(src);
 }
 
@@ -1132,30 +1416,26 @@ TEST_CASE("reset_camera_source: a call during a reset under way waits for it; st
   CHECK(ls.opened == 2);
   frames_after(p);
 
-  // (2) stop during a reset past its limit: it waits for the reopen's end; release then
+  // (2) stop during a reset past its limit: it does not wait for the hung open (B10); the
+  // reset stops the pipeline when its open returns; release then
   ls.block_open = true;
   CHECK(depz_pipeline_reset_camera_source(p, 50, &reopened) == DEPZ_E_TIMEOUT);
   // the reset's thread in its reopen (it holds the pipeline's mutex from its start; on a
   // loaded machine it may not have started within the 50 ms)
   REQUIRE(eventually([&] { return ls.opened.load() == 3; }));
-  std::atomic<bool> stopped{false};
-  std::thread stopper([&] {
-    CHECK(depz_pipeline_stop(p) == DEPZ_OK);
-    stopped = true;
-  });
-  std::this_thread::sleep_for(std::chrono::milliseconds(150));
-  CHECK_FALSE(stopped.load());  // the reopen holds it
+  const auto t0 = std::chrono::steady_clock::now();
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 1.0);
+  CHECK(ls.closed == 2);  // the reopened source is not closed under its open
   ls.block_open = false;
-  stopper.join();
-  CHECK(stopped.load());
+  CHECK(eventually([&] { return ls.closed.load() == 3; }));  // the reset's close, then the stop's (by the reset)
   CHECK(ls.opened == 3);
-  CHECK(ls.closed == 3);  // the reset's close, then stop's of the reopened source
   REQUIRE(depz_pipeline_reset_camera_source(p, -1, &reopened) == DEPZ_OK);  // stopped: nothing
   CHECK(reopened == 0);
   depz_pipeline_release(p);
 }
 
-TEST_CASE("reset_camera_source: the pipeline released while a reset past its limit reopens") {
+TEST_CASE("reset_camera_source: the pipeline released while a reset past its limit reopens waits for it") {
   Context c;
   LiveSource ls;
   depz_source *src = ls.make(c.ctx);
@@ -1167,14 +1447,21 @@ TEST_CASE("reset_camera_source: the pipeline released while a reset past its lim
   ls.block_open = true;
   int32_t reopened = 7;
   CHECK(depz_pipeline_reset_camera_source(p, 50, &reopened) == DEPZ_E_TIMEOUT);
-  depz_pipeline_release(p);  // the reset holds it
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  REQUIRE(eventually([&] { return ls.opened.load() == 2; }));  // the reset's thread in its reopen
+  // The release waits for the reopen (bounded by the open's own time): no thread of the
+  // pipeline outlives it (an unload or an exit right after the release is safe).
+  std::atomic<bool> released{false};
+  std::thread releaser([&] {
+    depz_pipeline_release(p);
+    released = true;
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  CHECK_FALSE(released.load());
   ls.block_open = false;
-  // the reset ends, then the last reference goes: the pipeline stops and closes its source
-  for (int i = 0; i < 400 && ls.closed.load() < 2; i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  releaser.join();
+  // when the release has returned: the reopen ended, the pipeline stopped and closed its source
   CHECK(ls.opened == 2);
   CHECK(ls.closed == 2);
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));  // its thread ends before ls goes
 }
 
 TEST_CASE("reset_camera_source: a source that is not live is not touched") {
@@ -1784,7 +2071,7 @@ TEST_CASE("engines: a registry of slugs") {
   depz_engine_session_release(s);
   CHECK(released == 1);
   CHECK(depz_engine_unregister("abi-test-engine") == DEPZ_E_NOT_FOUND);
-  CHECK(depz_engine_open("abi-test-engine", "m", &s) == DEPZ_E_NOT_FOUND);
+  CHECK(depz_engine_open("abi-test-engine", "m", &s) == DEPZ_E_INVALID_ARGUMENT);  // no such engine now
 }
 
 TEST_CASE("an own model: the depth stage needs two eyes for a stereo model") {
@@ -2147,7 +2434,7 @@ TEST_CASE("the depth stage writes a model's NaN, infinity and negative values as
   depz_pipeline_release(p);
 }
 
-TEST_CASE("an inference's disparity ceiling: the catalog's for its slug, else the own model's, else none") {
+TEST_CASE("an inference's disparity facts: the catalog's for its slug, else the own model's, else none") {
   Context c;
   depz_model_vtable_t vt{};
   vt.struct_size = sizeof vt;
@@ -2185,6 +2472,25 @@ TEST_CASE("an inference's disparity ceiling: the catalog's for its slug, else th
     CHECK(depz_inference_create_custom(c.ctx, &v, &inf) == DEPZ_E_INVALID_ARGUMENT);
     CHECK(inf == nullptr);
   }
+  // disparity_offset_verified: the catalog's for its slug (lite-any-stereo: verified;
+  // c-fast-foundationstereo, sgbm: not), else 0 (an own model cannot declare it)
+  auto verified = [&](const char *slug) {
+    depz_model_vtable_t v = vt;
+    v.slug = slug;
+    depz_inference *inf = nullptr;
+    REQUIRE(depz_inference_create_custom(c.ctx, &v, &inf) == DEPZ_OK);
+    depz_inference_info_t info{};
+    info.struct_size = sizeof info;
+    info.disparity_offset_verified = -1;
+    REQUIRE(depz_inference_info(inf, &info) == DEPZ_OK);
+    depz_inference_release(inf);
+    return info.disparity_offset_verified;
+  };
+  CHECK(verified("lite-any-stereo") == 1);
+  CHECK(verified("lite-any-stereo-m") == 1);
+  CHECK(verified("c-fast-foundationstereo") == 0);
+  CHECK(verified("sgbm") == 0);
+  CHECK(verified("my-own-model") == 0);
   // an info struct of before max_disparity_px: the library writes no further
   depz_model_vtable_t v = vt;
   v.slug = "lite-any-stereo";
@@ -2195,6 +2501,12 @@ TEST_CASE("an inference's disparity ceiling: the catalog's for its slug, else th
   old.struct_size = static_cast<uint32_t>(offsetof(depz_inference_info_t, max_disparity_px));
   REQUIRE(depz_inference_info(inf, &old) == DEPZ_OK);
   CHECK(old.max_disparity_px == -7.0);
+  depz_inference_info_t before_verified{};
+  before_verified.disparity_offset_verified = -7;
+  before_verified.struct_size = static_cast<uint32_t>(offsetof(depz_inference_info_t, disparity_offset_verified));
+  REQUIRE(depz_inference_info(inf, &before_verified) == DEPZ_OK);
+  CHECK(before_verified.max_disparity_px == 188.0);
+  CHECK(before_verified.disparity_offset_verified == -7);
   depz_inference_release(inf);
 }
 
@@ -2281,6 +2593,41 @@ TEST_CASE("depz.hpp: DepzError carries the code, message and details") {
       CHECK(e.details().find("depz_inference_create") != std::string::npos);
     }
   }
+  std::error_code ec;
+  std::filesystem::remove_all(cache, ec);
+}
+
+TEST_CASE("depz_model_download offline (F-mac-08): the model named, no connection said, what to do; the details kept") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;  // the model download is the closed part's
+  const std::filesystem::path cache =
+      std::filesystem::temp_directory_path() /
+      ("depz-abi-offline-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  const std::string cache_text = cache.string();
+  depz_config_t cfg;
+  depz_config_init(&cfg);
+  cfg.cache_dir = cache_text.c_str();
+  depz::Context ctx = depz::Context::create(&cfg);
+  depz_inference_config_t icfg;
+  depz_inference_config_init(&icfg);
+  icfg.model_index = "https://127.0.0.1:1/models/";  // port 1: nothing listens (refused at once)
+  REQUIRE(depz_inference_configure(ctx.get(), &icfg) == DEPZ_OK);
+  for (const char *v : {"https_proxy", "HTTPS_PROXY", "no_proxy", "NO_PROXY"}) unsetenv(v);
+  const depz_status st = depz_model_download(ctx.get(), "lite-any-stereo", "v2-s-320x192", "onnx-cpu", 0, 0, nullptr, nullptr);
+  CHECK(st == DEPZ_E_DOWNLOAD_FAILED);
+  depz_error_t e{};
+  e.struct_size = sizeof e;
+  depz_last_error(&e);
+  const std::string models = (cache / "models").string();
+  CHECK(std::string(e.message) ==
+        "Lite Any Stereo V2 S / 320\xc3\x97" "192 is not downloaded yet: no connection to 127.0.0.1. Connect to the "
+        "internet once, or copy " + models + " from another computer");
+  size_t needed = 0;
+  depz_last_error_details(nullptr, 0, &needed);
+  std::string details(needed, '\0');
+  depz_last_error_details(details.data(), details.size(), &needed);
+  CHECK(details.find("\"http_status\":0") != std::string::npos);
+  CHECK(details.find("\"url\":\"https://127.0.0.1:1/models/") != std::string::npos);
+  CHECK(details.find("\"error\"") != std::string::npos);
   std::error_code ec;
   std::filesystem::remove_all(cache, ec);
 }
@@ -2951,7 +3298,7 @@ TEST_CASE("closed entry points") {
   }
 }
 
-// The catalog's camera models (open): every field of depzcal.codec.CameraModel, the
+// The catalog's camera models (open): every field of depz_camera_metadata_codec.codec.CameraModel, the
 // lookups' misses NOT_FOUND, the former skus through the text rule.
 TEST_CASE("camera models: lookups by serial, product id and sku") {
   depz_camera_model_t m{};
@@ -2961,7 +3308,7 @@ TEST_CASE("camera models: lookups by serial, product id and sku") {
   CHECK(std::string(m.serial_prefix) == "CF");
   CHECK(std::string(m.camera_family) == "clarity");
   CHECK(std::string(m.usb_pid) == "e004");
-  CHECK(m.is_mono == 0);
+  CHECK(m.mono == 0);
   CHECK(m.baseline_m == doctest::Approx(0.06));
   CHECK(std::string(m.name) == "Stereo Camera Clarity Ultra Fisheye Lenses Enclosed v2.1");
   CHECK(std::string(m.short_name) == "Clarity Ultra Fisheye Lenses Enclosed");
@@ -3034,6 +3381,17 @@ TEST_CASE("calibration: from JSON, controls, rescaled, a canvas, rectify, depth"
   CHECK(info.image_width == 1280);
   CHECK(std::isnan(info.focal_canvas_px));
   CHECK(info.focal_native_px > 1000.0);
+  CHECK(std::isnan(info.range_factor_m));  // a mono calibration: none
+  {  // a caller of before range_factor_m: nothing past its size
+    depz_calibration_info_t old;
+    std::memset(&old, 0xAB, sizeof old);
+    old.struct_size = static_cast<uint32_t>(offsetof(depz_calibration_info_t, range_factor_m));
+    REQUIRE(depz_calibration_info(cal, &old) == DEPZ_OK);
+    CHECK(std::isnan(old.focal_canvas_px));
+    const auto *b = reinterpret_cast<const unsigned char *>(&old);
+    CHECK(std::all_of(b + offsetof(depz_calibration_info_t, range_factor_m), b + sizeof old,
+                      [](unsigned char x) { return x == 0xAB; }));
+  }
   // the controls: canvas_fit_mode, rectify_alpha
   size_t n = 0;
   REQUIRE(depz_calibration_control_count(cal, &n) == DEPZ_OK);
@@ -3096,7 +3454,7 @@ TEST_CASE("calibration: from JSON, controls, rescaled, a canvas, rectify, depth"
   REQUIRE(depz_calibration_canvas_layout(k, &lay) == DEPZ_OK);
   CHECK(lay.canvas_width == 320);
   CHECK(lay.canvas_height == 180);
-  CHECK(lay.is_latlon == 0);
+  CHECK(lay.is_view == 0);
   CHECK(lay.is_border_replicate == 1);
   CHECK(lay.valid_w <= 320);
   REQUIRE(depz_calibration_info(k, &info) == DEPZ_OK);
@@ -3352,6 +3710,71 @@ TEST_CASE("cameras: a stand-in camera is scanned and listed; its calibration hoo
   unsetenv("DEPZ_TEST_SYSFS_ROOT");
   std::error_code ec;
   fs::remove_all(root, ec);
+}
+#endif
+
+#if defined(__linux__)
+// depz_config_t.linux_backend (Python: Settings.linux_backend): usbfs lists the cameras as the
+// usbfs backend does (sysfs's USB devices, os_id the /dev/bus/usb node; nothing opened), v4l2
+// (the default) by their video nodes; a value of no backend is refused at the context's making.
+TEST_CASE("settings: linux_backend usbfs lists the cameras by their usbfs nodes") {
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() /
+                        ("depz-abi-usbfs-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  REQUIRE(root.filename().string().rfind("depz-abi-usbfs-", 0) == 0);
+  auto put = [](const fs::path &p, const std::string &text) {
+    fs::create_directories(p.parent_path());
+    std::ofstream(p) << text;
+  };
+  const std::string label = "DEPZ Minima AN8OTLFRM4-1-2-81-fef2";
+  const fs::path dev = root / "bus" / "usb" / "devices" / "3-2";
+  put(dev / "idVendor", "1bcf\n");
+  put(dev / "idProduct", "e00b\n");
+  put(dev / "product", label + "\n");
+  put(dev / "serial", "AN8OTLFRM4-1-2-81-fef2\n");
+  put(dev / "busnum", "3\n");
+  put(dev / "devnum", "7\n");
+  put(dev / "3-2:1.0" / "bInterfaceClass", "0e\n");
+  put(dev / "3-2:1.0" / "bInterfaceSubClass", "01\n");
+  put(dev / "3-2:1.0" / "interface", label + "\n");
+  setenv("DEPZ_TEST_SYSFS_ROOT", root.string().c_str(), 1);
+  auto listed = [](depz_linux_backend backend) {
+    depz_config_t cfg;
+    depz_config_init(&cfg);
+    CHECK(cfg.linux_backend == DEPZ_LINUX_BACKEND_V4L2);
+    cfg.calibration_web = "";
+    cfg.linux_backend = backend;
+    depz_context *ctx = nullptr;
+    REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
+    depz_attached_list *l = nullptr;
+    REQUIRE(depz_list_cameras(ctx, &l) == DEPZ_OK);
+    size_t n = 0;
+    REQUIRE(depz_attached_list_count(l, &n) == DEPZ_OK);
+    std::vector<std::pair<std::string, std::string>> out;
+    for (size_t i = 0; i < n; i++) {
+      depz_attached_camera_t a{};
+      a.struct_size = sizeof a;
+      REQUIRE(depz_attached_list_at(l, i, &a) == DEPZ_OK);
+      out.emplace_back(a.serial, a.os_id);
+    }
+    depz_attached_list_release(l);
+    depz_context_release(ctx);
+    return out;
+  };
+  const auto usbfs = listed(DEPZ_LINUX_BACKEND_USBFS);
+  REQUIRE(usbfs.size() == 1);
+  CHECK(usbfs[0].first == "AN8OTLFRM4");
+  CHECK(usbfs[0].second == "/dev/bus/usb/003/007");
+  CHECK(listed(DEPZ_LINUX_BACKEND_V4L2).empty());  // the tree has no video node
+  unsetenv("DEPZ_TEST_SYSFS_ROOT");
+  std::error_code ec;
+  fs::remove_all(root, ec);
+  depz_config_t bad;
+  depz_config_init(&bad);
+  bad.linux_backend = 7;
+  depz_context *ctx = nullptr;
+  CHECK(depz_context_create(&bad, &ctx) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(ctx == nullptr);
 }
 #endif
 

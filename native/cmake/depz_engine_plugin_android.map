@@ -1,0 +1,12 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Android's version script of an engine plugin (depz_engine_plugin.map there): its plugin
+   interface and the typeinfo of the exception types that cross images, for the reason
+   depz_exports_android.map gives. */
+{
+  global:
+    depz_engine_plugin_*;
+    _ZTIN4depz*;
+    _ZTSN4depz*;
+  local:
+    *;
+};

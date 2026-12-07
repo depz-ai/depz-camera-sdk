@@ -4,6 +4,9 @@
 #include "platform/darwin_controls.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <iterator>
+#include <thread>
 #include <utility>
 
 #include "common/abi.hpp"
@@ -37,21 +40,37 @@ std::optional<std::string> UsbRequestTransfer::control(uint8_t bm_request_type, 
 }
 
 std::unique_ptr<CameraControls> uvc_controls_or_degraded(const std::function<std::unique_ptr<UvcTransfer>()> &open,
-                                                         bool serial_given) {
+                                                         bool serial_given, const std::function<void(int ms)> &pause,
+                                                         const ControlsDegraded &degraded) {
   std::unique_ptr<UvcTransfer> t;
-  try {
-    t = open();
-  } catch (const depz::detail::DepzError &e) {
-    // A wrong serial is a caller's or a configuration's mistake: raised, never
-    // a no-op handle (which would hide it) or a handle bound to another camera.
-    if (serial_given && e.code() == DEPZ_E_CAMERA_NOT_FOUND) throw;
-    t.reset();
+  std::string why = "the device was not reached";
+  for (size_t attempt = 0;; attempt++) {
+    try {
+      t = open();
+      break;
+    } catch (const depz::detail::DepzError &e) {
+      // A wrong serial is a caller's or a configuration's mistake: raised, never
+      // a no-op handle (which would hide it) or a handle bound to another camera.
+      if (serial_given && e.code() == DEPZ_E_CAMERA_NOT_FOUND) throw;
+      t.reset();
+      why = e.what();
+      // the device opened by another program for a moment: again after a pause
+      if (e.code() != DEPZ_E_IO_ERROR || attempt >= std::size(kOpenRetryMs)) break;
+      const int ms = kOpenRetryMs[attempt];
+      if (pause) {
+        pause(ms);
+      } else {
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+      }
+    }
   }
+  if (!t && degraded) degraded(why);  // the stream runs, its controls do not: said once
   return std::make_unique<UvcControls>(std::move(t));
 }
 
 #if defined(__APPLE__)
-std::unique_ptr<CameraControls> open_darwin_controls(const std::string &os_id, const std::string &serial) {
+std::unique_ptr<CameraControls> open_darwin_controls(const std::string &os_id, const std::string &serial,
+                                                     const ControlsDegraded &degraded) {
   (void)os_id;
   const std::optional<std::string> wanted = serial.empty() ? std::nullopt : std::optional<std::string>(serial);
   return uvc_controls_or_degraded(
@@ -66,7 +85,7 @@ std::unique_ptr<CameraControls> open_darwin_controls(const std::string &os_id, c
             },
             [usb]() { usb->close(); });
       },
-      wanted.has_value());
+      wanted.has_value(), {}, degraded);
 }
 #endif
 

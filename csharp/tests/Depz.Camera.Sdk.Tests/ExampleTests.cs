@@ -55,6 +55,24 @@ namespace Depz.Camera.Sdk.Tests
             Assert.InRange(valid.OrderBy(d => d).ElementAt(valid.Length / 2), 0.2f, 20f);   // a room, metres
         }
 
+        /// <summary>No model: the source's eyes choose it - sgbm on two eyes; on one eye (an Odin's
+        /// recording) the catalog's mono model, never the stereo default (model_needs_stereo). On an
+        /// engine there is none of, the model is refused after it is chosen: no download.</summary>
+        [SkippableFact]
+        public void DepthToDisk_without_a_model_takes_one_for_the_sources_eyes()
+        {
+            var (code, o, e) = Run("DepthToDisk", Repo.SampleMkv, Repo.TempDir(), "", "", "2");
+            Assert.True(code == 0, o + e);
+            Assert.Contains("model sgbm 360x640 on -", o);
+            Assert.Contains("wrote 2 depth frames", o);
+            var mono = DepzInference.DefaultModel(mono: true);
+            Assert.NotNull(mono);
+            (code, o, e) = Run("DepthToDisk", Repo.Contracts("recording", "tiny_mono.mkv"), Repo.TempDir(), "", "", "1", "no-such-engine");
+            Assert.Contains($"model {mono!.Value.Family} {mono.Value.Variant} on no-such-engine", o);
+            Assert.DoesNotContain("model_needs_stereo", o + e);
+            Assert.NotEqual(0, code);
+        }
+
         [SkippableFact]
         public void CustomStage_finds_the_synthetic_shift_on_every_frame()
         {

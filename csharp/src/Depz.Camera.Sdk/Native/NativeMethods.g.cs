@@ -63,6 +63,7 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_E_CALIBRATION_FAILED = 40;
     internal const int DEPZ_E_ENGINE_WRONG_DEVICE = 41;
     internal const int DEPZ_E_ENGINE_DEVICE_LOST = 42;
+    internal const int DEPZ_E_ENGINE_STALLED = 43;
     internal const int DEPZ_LOG_DEBUG = 10;
     internal const int DEPZ_LOG_INFO = 20;
     internal const int DEPZ_LOG_WARNING = 30;
@@ -74,6 +75,8 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_RECAL_OFF = 1;
     internal const int DEPZ_RECAL_MANUAL = 2;
     internal const int DEPZ_RECAL_CONTINUOUS = 3;
+    internal const int DEPZ_LINUX_BACKEND_V4L2 = 0;
+    internal const int DEPZ_LINUX_BACKEND_USBFS = 1;
     internal const int DEPZ_TERM_PITCH = 1;
     internal const int DEPZ_TERM_ROLL = 2;
     internal const int DEPZ_TERM_YAW = 4;
@@ -120,6 +123,9 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_PROFILE_DEFAULT = 0;
     internal const int DEPZ_PROFILE_NORMAL = 1;
     internal const int DEPZ_PROFILE_LIGHT = 2;
+    internal const int DEPZ_DEPTH_SCALE_METRIC = 0;
+    internal const int DEPZ_DEPTH_SCALE_RELATIVE = 1;
+    internal const int DEPZ_DEPTH_SCALE_USER_SCALED = 2;
     internal const int DEPZ_SCOPE_PIPELINE = 1;
     internal const int DEPZ_SCOPE_INFERENCE = 2;
     internal const int DEPZ_SCOPE_CALIBRATION = 3;
@@ -127,10 +133,18 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_SCOPE_FILTER = 5;
     internal const int DEPZ_SCOPE_RECALIBRATION = 6;
     internal const int DEPZ_SCOPE_STAGE = 7;
+    internal const int DEPZ_SCOPE_VIEW = 8;
     internal const int DEPZ_CONTROL_INT = 1;
     internal const int DEPZ_CONTROL_FLOAT = 2;
     internal const int DEPZ_CONTROL_BOOL = 3;
     internal const int DEPZ_CONTROL_ENUM = 4;
+    internal const int DEPZ_VIEW_AUTO = 0;
+    internal const int DEPZ_VIEW_PLANE = 1;
+    internal const int DEPZ_VIEW_CYLINDER = 2;
+    internal const int DEPZ_VIEW_SPHERE = 3;
+    internal const int DEPZ_VIEW_STEREOGRAPHIC = 4;
+    internal const int DEPZ_VIEW_DEPTH_RANGE = 0;
+    internal const int DEPZ_VIEW_DEPTH_Z = 1;
     internal const int DEPZ_RECAL_STATE_UNAVAILABLE = 0;
     internal const int DEPZ_RECAL_STATE_OFF = 1;
     internal const int DEPZ_RECAL_STATE_STARTING = 2;
@@ -156,6 +170,8 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_DEFAULT_FOR_NONE = 0;
     internal const int DEPZ_DEFAULT_FOR_STEREO = 1;
     internal const int DEPZ_DEFAULT_FOR_MONO = 2;
+    internal const int DEPZ_DEPTH_OUTPUT_METRIC = 0;
+    internal const int DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE = 1;
     internal const int DEPZ_ENGINE_CLASS_UNKNOWN = 0;
     internal const int DEPZ_ENGINE_CLASS_CPU = 1;
     internal const int DEPZ_ENGINE_CLASS_IGPU = 2;
@@ -175,7 +191,6 @@ internal static unsafe partial class NativeMethods
 
     // depth.h
     internal const int DEPZ_REGION_SUPPORTED = 0;
-    internal const int DEPZ_REGION_REFUSED_WIDE_ANGLE = 1;
     internal const int DEPZ_REGION_NO_SMALLER_SIZE = 2;
     internal const int DEPZ_REGION_NO_INPUT_SIZE = 3;
     internal const int DEPZ_FILTER_DISPARITY = 0;
@@ -234,6 +249,7 @@ internal static unsafe partial class NativeMethods
         p->disparity_offset_px = 0;
         p->mono_eye = DEPZ_EYE_DEFAULT;
         p->no_frames_after_s = 10.0;
+        p->engine_stall_after_s = 30.0;
     }
 
     internal static void depz_recording_options_init(depz_recording_options_t* p)
@@ -250,6 +266,11 @@ internal static unsafe partial class NativeMethods
         p->roi = null;
         p->right_shift_px = 0;
         p->eye = DEPZ_EYE_DEFAULT;
+        p->view_set = 0;
+        p->view_projection = DEPZ_VIEW_AUTO;
+        p->view_coverage = 1.0;
+        p->view_azimuth_deg = 0.0;
+        p->view_elevation_deg = 0.0;
     }
 
     internal static void depz_decode_options_init(depz_decode_options_t* p)
@@ -389,6 +410,16 @@ internal static unsafe partial class NativeMethods
     internal delegate int depz_model_vtable_t_complete(void* user, void* run, float* @out, int out_stride_bytes);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void depz_model_vtable_t_cancel(void* user, void* run);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate nuint depz_model_vtable_t_control_count(void* user);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int depz_model_vtable_t_control_at(void* user, nuint i, depz_control_t* @out);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int depz_model_vtable_t_control_enum_member(void* user, byte* name, nuint i, depz_enum_member_t* @out);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int depz_model_vtable_t_control_set_number(void* user, byte* name, double value);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int depz_model_vtable_t_control_set_text(void* user, byte* name, byte* value);
 
     // ---- libdepz ----
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -399,6 +430,8 @@ internal static unsafe partial class NativeMethods
     internal static extern int depz_last_error(depz_error_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_last_error_details(byte* buf, nuint cap, nuint* needed);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_last_error_message(byte* buf, nuint cap, nuint* needed);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_config_from_env(depz_config_t* inout);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -435,6 +468,8 @@ internal static unsafe partial class NativeMethods
     internal static extern int depz_find_camera(depz_context_handle ctx, byte* serial, out depz_camera_handle @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_find_camera_with_options(depz_context_handle ctx, byte* serial, depz_scan_options_t* options, out depz_camera_handle @out);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_camera_from_usb_fd(depz_context_handle ctx, int usb_fd, depz_scan_options_t* options, out depz_camera_handle @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern void depz_camera_release(IntPtr c);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -532,6 +567,8 @@ internal static unsafe partial class NativeMethods
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_pipeline_info(depz_pipeline_handle p, depz_pipeline_info_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_pipeline_filter_at(depz_pipeline_handle p, int i, depz_pipeline_filter_t* @out);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_pipeline_source_info(depz_pipeline_handle p, depz_source_info_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_pipeline_metrics(depz_pipeline_handle p, depz_pipeline_metrics_t* @out);
@@ -627,6 +664,24 @@ internal static unsafe partial class NativeMethods
     internal static extern int depz_source_set_initial_controls_json(depz_source_handle s, byte* values_json);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_source_set_exposure_poll_ns(depz_source_handle s, long poll_ns);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_frame_view(depz_frame_handle f, depz_view_geometry_t* @out);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_frame_view_mask(depz_frame_handle f, byte* buf, nuint cap, nuint* needed);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_frame_view_outline(depz_frame_handle f, float* buf, nuint cap, nuint* needed);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_calibration_view(depz_calibration_handle cal, depz_view_geometry_t* @out);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_calibration_view_mask(depz_calibration_handle cal, byte* buf, nuint cap, nuint* needed);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_calibration_view_outline(depz_calibration_handle cal, float* buf, nuint cap, nuint* needed);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_view_pixel_to_ray(depz_view_geometry_t* g, double u, double v, double* ray);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_view_ray_to_pixel(depz_view_geometry_t* g, double* ray, double* u, double* v, int* reached);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_view_disparity_to_range(depz_view_geometry_t* g, double disparity, double u, double v, double* range_m);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_calibration_control_count(depz_calibration_handle cal, nuint* n);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -734,6 +789,8 @@ internal static unsafe partial class NativeMethods
     [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_model_default(depz_context_handle ctx, byte* engine, depz_model_default_t* @out);
     [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_model_default_mono(depz_context_handle ctx, depz_model_default_t* @out);
+    [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_model_input_sizes(depz_context_handle ctx, byte* slug, byte* engine, depz_input_sizes_t* @out);
     [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_engine_parse_slug(byte* slug, byte* buf, nuint cap, nuint* needed);
@@ -812,6 +869,10 @@ internal static unsafe partial class NativeMethods
     [DllImport(LibDepth, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_depth_stage_create(depz_inference_handle inf, out depz_stage_handle @out);
     [DllImport(LibDepth, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_depth_stage_fit_scale(depz_stage_handle stage, depz_scale_point_t* pts, nuint n, depz_depth_scale_t* @out);
+    [DllImport(LibDepth, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_depth_stage_reset_scale(depz_stage_handle stage, depz_depth_scale_t* @out);
+    [DllImport(LibDepth, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_pipeline_set_roi(depz_pipeline_handle p, depz_roi_t* roi);
     [DllImport(LibDepth, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_pipeline_clear_roi(depz_pipeline_handle p);
@@ -868,6 +929,7 @@ internal unsafe struct depz_config_t
     public int log_level;
     public IntPtr log;
     public void* log_user;
+    public int linux_backend;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -958,7 +1020,7 @@ internal unsafe struct depz_camera_model_t
     public fixed byte firmware_image[16];
     public fixed byte usb_pid[8];
     public int eye_rotation_deg;
-    public int is_mono;
+    public int mono;
     public fixed byte lens_class[16];
     public double baseline_m;
     public fixed byte name[128];
@@ -976,6 +1038,7 @@ internal unsafe struct depz_calibration_info_t
     public fixed byte lens_model[32];
     public double focal_native_px;
     public double focal_canvas_px;
+    public double range_factor_m;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1015,6 +1078,16 @@ internal unsafe struct depz_frame_info_t
     public long frame_record_counter;
     public long frame_record_exposure_lines;
     public long frame_record_frame_length_lines;
+    public int has_device_time;
+    public int device_time_complete;
+    public long device_time_sequence;
+    public long device_time_buffer_ns;
+    public long device_time_headers;
+    public long device_time_pts;
+    public long device_time_first_data_stc;
+    public long device_time_eof_stc;
+    public long device_time_sync_stc;
+    public long device_time_sync_host_ns;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1118,6 +1191,7 @@ internal unsafe struct depz_pipeline_config_t
     public double no_frames_after_s;
     public int canvas_width;
     public int canvas_height;
+    public double engine_stall_after_s;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1143,6 +1217,39 @@ internal unsafe struct depz_pipeline_info_t
     public double canvas_intrinsics_cx;
     public double canvas_intrinsics_cy;
     public fixed byte model_label[128];
+    public int mono_eye_applies;
+    public int depth_scale_kind;
+    public double max_disparity_px;
+    public int disparity_offset_verified;
+    public fixed byte canvas_fit_mode[48];
+    public int filter_count;
+    public int has_canvas_layout;
+    public double canvas_layout_scale;
+    public int canvas_layout_valid_w;
+    public int canvas_layout_valid_h;
+    public int canvas_layout_pad_x;
+    public int canvas_layout_pad_y;
+    public int canvas_layout_eye_w;
+    public int canvas_layout_eye_h;
+    public int canvas_layout_frame_x;
+    public int canvas_layout_frame_y;
+    public int canvas_layout_frame_w;
+    public int canvas_layout_frame_h;
+    public int canvas_layout_right_shift_px;
+    public int canvas_layout_eye;
+    public int canvas_layout_canvas_width;
+    public int canvas_layout_canvas_height;
+    public int canvas_layout_is_view;
+    public int canvas_layout_is_border_replicate;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct depz_pipeline_filter_t
+{
+    public uint struct_size;
+    public fixed byte slug[48];
+    public fixed byte label[128];
+    public fixed byte operates_on[16];
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1223,6 +1330,7 @@ internal unsafe struct depz_replay_info_t
     public int eye_rotation_deg;
     public int stream_width;
     public int stream_height;
+    public int is_mono;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1267,6 +1375,42 @@ internal unsafe struct depz_enum_member_t
 }
 
 [StructLayout(LayoutKind.Sequential)]
+internal unsafe struct depz_view_geometry_t
+{
+    public uint struct_size;
+    public int projection;
+    public double azimuth_deg;
+    public double elevation_deg;
+    public double coverage;
+    public int width;
+    public int height;
+    public double h_fov_deg;
+    public double v_fov_deg;
+    public double d_fov_deg;
+    public double px_per_deg;
+    public double lens_px_per_deg;
+    public double valid_fraction;
+    public double edge_accuracy;
+    public int edge_warning;
+    public int depth_kind;
+    public int is_stereo;
+    public double baseline_m;
+    public int right_shift_px;
+    public double theta0;
+    public double phi0;
+    public double pitch;
+    public double h_rad;
+    public double v_rad;
+    public int eye_w;
+    public int eye_h;
+    public nuint outline_points;
+    public int frame_width;
+    public int frame_height;
+    public int x0;
+    public int y0;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 internal unsafe struct depz_canvas_options_t
 {
     public uint struct_size;
@@ -1277,6 +1421,11 @@ internal unsafe struct depz_canvas_options_t
     public depz_roi_t* roi;
     public int right_shift_px;
     public int eye;
+    public int view_set;
+    public int view_projection;
+    public double view_coverage;
+    public double view_azimuth_deg;
+    public double view_elevation_deg;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1298,7 +1447,7 @@ internal unsafe struct depz_canvas_layout_t
     public int eye;
     public int canvas_width;
     public int canvas_height;
-    public int is_latlon;
+    public int is_view;
     public int is_border_replicate;
 }
 
@@ -1332,6 +1481,7 @@ internal unsafe struct depz_recal_status_t
     public int busy;
     public double measure_ms;
     public double interval_s;
+    public fixed byte error[256];
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1421,8 +1571,10 @@ internal unsafe struct depz_stage_geometry_t
     public int layout_eye;
     public int layout_canvas_width;
     public int layout_canvas_height;
-    public int layout_is_latlon;
+    public int layout_is_view;
     public int layout_is_border_replicate;
+    public double px_per_rad_x;
+    public double px_per_rad_y;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1492,6 +1644,7 @@ internal unsafe struct depz_model_info_t
     public fixed byte licence_url[256];
     public int default_for;
     public fixed byte default_variant[48];
+    public int depth_output;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1622,6 +1775,7 @@ internal unsafe struct depz_inference_info_t
     public int max_concurrent_runs;
     public double max_disparity_px;
     public fixed byte label[128];
+    public int disparity_offset_verified;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1697,6 +1851,30 @@ internal unsafe struct depz_model_vtable_t
     public IntPtr wait;  // depz_model_vtable_t_wait
     public IntPtr complete;  // depz_model_vtable_t_complete
     public IntPtr cancel;  // depz_model_vtable_t_cancel
+    public int depth_output;
+    public int metric_needs_intrinsics;
+    public IntPtr control_count;  // depz_model_vtable_t_control_count
+    public IntPtr control_at;  // depz_model_vtable_t_control_at
+    public IntPtr control_enum_member;  // depz_model_vtable_t_control_enum_member
+    public IntPtr control_set_number;  // depz_model_vtable_t_control_set_number
+    public IntPtr control_set_text;  // depz_model_vtable_t_control_set_text
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct depz_scale_point_t
+{
+    public uint struct_size;
+    public double x;
+    public double y;
+    public double distance_m;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct depz_depth_scale_t
+{
+    public uint struct_size;
+    public double depth_scale;
+    public double depth_offset;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1715,7 +1893,6 @@ internal unsafe struct depz_region_query_t
     public double h;
     public int full_width;
     public int full_height;
-    public byte* lens_model;
 }
 
 [StructLayout(LayoutKind.Sequential)]

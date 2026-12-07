@@ -44,7 +44,7 @@ json model_json(const depz_camera_model_t &m) {
           {"firmware_image", m.firmware_image},
           {"usb_pid", m.usb_pid},
           {"eye_rotation_deg", m.eye_rotation_deg},
-          {"mono", m.is_mono != 0},
+          {"mono", m.mono != 0},
           {"lens_class", m.lens_class},
           {"baseline_m", std::isnan(m.baseline_m) ? json(nullptr) : json(m.baseline_m)},
           {"name", m.name},
@@ -140,10 +140,10 @@ void check_info(Check &c, const std::string &what, const depz_calibration *cal, 
     c.equal(what + " baseline_m of a mono calibration", i.baseline_m, want.at("baseline_m").get<double>());
   c.close(what + " focal_native_px", i.focal_native_px, want.at("focal_native_px").get<double>(), tol, true,
           "focal_native_px");
-  // Python range_factor_m(): focal * baseline / image width, None unless stereo and > 0
-  const double rf = i.is_stereo ? i.focal_native_px * i.baseline_m / i.image_width : 0.0;
+  // Python range_factor_m(): the C ABI's depz_calibration_info_t.range_factor_m, NaN for None
+  const double rf = i.range_factor_m;
   if (want.at("range_factor_m").is_null())
-    c.truth(what + " range_factor_m is none", !(rf > 0));
+    c.truth(what + " range_factor_m is none (NaN)", std::isnan(rf));
   else
     c.close(what + " range_factor_m", rf, want.at("range_factor_m").get<double>(), tol, true, "range_factor_m");
 }
@@ -232,6 +232,15 @@ std::vector<unsigned char> synthetic_eye(int32_t w, int32_t h, int eye) {
   return img;
 }
 
+// The C ABI's number of a projection's word (DEPZ_VIEW_*; "auto" 0).
+int32_t view_projection_number(const std::string &word) {
+  if (word == "plane") return DEPZ_VIEW_PLANE;
+  if (word == "cylinder") return DEPZ_VIEW_CYLINDER;
+  if (word == "sphere") return DEPZ_VIEW_SPHERE;
+  if (word == "stereographic") return DEPZ_VIEW_STEREOGRAPHIC;
+  return DEPZ_VIEW_AUTO;
+}
+
 void check_canvas(Result &r, const std::string &where, const depz_calibration *base, const json &v, double tol,
                   double tol32) {
   Check c(r, where);
@@ -243,7 +252,7 @@ void check_canvas(Result &r, const std::string &where, const depz_calibration *b
     depz_calibration_rescaled(base, info_of(base).image_width, info_of(base).image_height, &p);  // a copy
     cal = Cal(p);
   }
-  for (const char *name : {"canvas_fit_mode", "mono_projection"}) {
+  for (const char *name : {"canvas_fit_mode"}) {
     if (s != DEPZ_OK || !o.contains(name)) continue;
     Cal next;
     s = with_control(cal.p, name, o.at(name), next);
@@ -279,6 +288,14 @@ void check_canvas(Result &r, const std::string &where, const depz_calibration *b
     }
     opt.right_shift_px = o.value("right_shift_px", 0);
     if (o.contains("eye")) opt.eye = eye_of(o.at("eye"));
+    if (o.contains("view")) {  // the view window of a wide-angle calibration (base/view.h)
+      const json &q = o.at("view");
+      opt.view_set = 1;
+      opt.view_projection = view_projection_number(q.value("projection", std::string("auto")));
+      opt.view_coverage = q.value("coverage", 1.0);
+      opt.view_azimuth_deg = q.value("azimuth_deg", 0.0);
+      opt.view_elevation_deg = q.value("elevation_deg", 0.0);
+    }
     depz_calibration *p = nullptr;
     s = depz_calibration_with_canvas(cal.p, &opt, &p);
     canvas = Cal(p);
@@ -304,7 +321,31 @@ void check_canvas(Result &r, const std::string &where, const depz_calibration *b
   c.equal("canvas_width", l.canvas_width, W);
   c.equal("canvas_height", l.canvas_height, H);
   c.equal("border replicate", l.is_border_replicate != 0, v.at("border_replicate").get<bool>());
-  c.equal("latlon", l.is_latlon != 0, v.at("projection").is_null());
+  c.equal("view", l.is_view != 0, v.contains("view"));
+  if (v.contains("view")) {
+    const json &wv = v.at("view");
+    depz_view_geometry_t g{};
+    g.struct_size = sizeof g;
+    if (c.equal("calibration_view", status_name(depz_calibration_view(k, &g)), std::string("ok"))) {
+      c.equal("view projection", g.projection, view_projection_number(wv.at("projection").get<std::string>()));
+      c.equal("view stereo", g.is_stereo != 0, wv.at("stereo").get<bool>());
+      c.equal("view width", g.width, wv.at("width").get<int32_t>());
+      c.equal("view height", g.height, wv.at("height").get<int32_t>());
+      // the whole window and the images' place in it (a region's; else the canvas, 0, 0)
+      c.equal("view frame_width", g.frame_width, wv.at("frame_width").get<int32_t>());
+      c.equal("view frame_height", g.frame_height, wv.at("frame_height").get<int32_t>());
+      c.equal("view x0", g.x0, wv.at("x0").get<int32_t>());
+      c.equal("view y0", g.y0, wv.at("y0").get<int32_t>());
+      for (const auto &[name, got] : {std::pair<const char *, double>{"theta0", g.theta0}, {"phi0", g.phi0},
+                                      {"pitch", g.pitch}, {"coverage", g.coverage}, {"h_rad", g.h_rad},
+                                      {"v_rad", g.v_rad}})
+        c.close(std::string("view ") + name, got, wv.at(name).get<double>(), tol, true, "view");
+    }
+  } else {
+    depz_view_geometry_t g{};
+    g.struct_size = sizeof g;
+    c.equal("no view window", status_name(depz_calibration_view(k, &g)), std::string("unavailable"));
+  }
   c.close("focal_canvas_px", info_of(k).focal_canvas_px, v.at("focal_canvas_px").get<double>(), tol, true,
           "focal_canvas_px");
   const bool stereo = info_of(k).is_stereo != 0;
@@ -369,9 +410,15 @@ void check_canvas(Result &r, const std::string &where, const depz_calibration *b
                  std::string("ok")))
       continue;
     const json &wr = v.at("rectified_" + side);
-    c.equal("rectified " + side + " sha256",
-            sha256_hex(std::string_view(reinterpret_cast<const char *>(out.data()), out.size())),
-            wr.at("sha256").get<std::string>());
+    // A view window's maps are float64 on both sides, rounded to 1/32 px, but their
+    // transcendentals (asin, atan2, the lens model of every ray) are numpy's on one side and
+    // the C library's here: one ulp apart is enough to land a map entry on the other side of
+    // a 1/32 step somewhere, so the picture is not byte-identical: the sampled maps (1/32 px)
+    // and pixels (1 level) are the check there. A pinhole canvas is byte-exact.
+    if (!v.contains("view"))
+      c.equal("rectified " + side + " sha256",
+              sha256_hex(std::string_view(reinterpret_cast<const char *>(out.data()), out.size())),
+              wr.at("sha256").get<std::string>());
     j = 0;
     for (const json &row : vs)
       for (const json &col : us) {
@@ -382,16 +429,22 @@ void check_canvas(Result &r, const std::string &where, const depz_calibration *b
       }
   }
   if (v.contains("depth")) {
-    std::vector<float> d(n), depth(n);
-    for (int32_t y = 0; y < H; y++)
-      for (int32_t x = 0; x < W; x++)
-        d[static_cast<size_t>(y) * W + x] =
+    // a view window with a region: the depth of the delivered images (the valid region)
+    const int32_t DW = v.contains("depth_size") ? v.at("depth_size")[0].get<int32_t>() : W;
+    const int32_t DH = v.contains("depth_size") ? v.at("depth_size")[1].get<int32_t>() : H;
+    const json &dus = v.contains("depth_columns") ? v.at("depth_columns") : us;
+    const json &dvs = v.contains("depth_rows") ? v.at("depth_rows") : vs;
+    const size_t dn = static_cast<size_t>(DW) * static_cast<size_t>(DH);
+    std::vector<float> d(dn), depth(dn);
+    for (int32_t y = 0; y < DH; y++)
+      for (int32_t x = 0; x < DW; x++)
+        d[static_cast<size_t>(y) * DW + x] =
             std::fmod(static_cast<float>(x), 17.0f) * 0.75f + static_cast<float>(y) * 0.01f;
-    if (c.equal("disparity_to_depth", status_name(depz_calibration_disparity_to_depth(k, d.data(), W, H, depth.data())),
+    if (c.equal("disparity_to_depth", status_name(depz_calibration_disparity_to_depth(k, d.data(), DW, DH, depth.data())),
                 std::string("ok"))) {
       std::vector<float> got;
-      for (const json &row : vs)
-        for (const json &col : us) got.push_back(depth[static_cast<size_t>(row.get<int>()) * W + col.get<int>()]);
+      for (const json &row : dvs)
+        for (const json &col : dus) got.push_back(depth[static_cast<size_t>(row.get<int>()) * DW + col.get<int>()]);
       close_all(c, "depth", got, v.at("depth"), tol32, true, "depth m");
     }
   }
@@ -463,6 +516,12 @@ void run_calibration(Result &r, const json &v, const json &wire, double tol, dou
       c.close("baseline_m", i.baseline_m, set.at("baseline_m").get<double>(), tol, true, "baseline_m");
     else
       c.equal("baseline_m of a mono calibration", i.baseline_m, set.at("baseline_m").get<double>());
+    // Python range_factor_m(rectify_alpha): the copy's focal * baseline / width (None unless > 0)
+    const double want_rf = set.at("focal_native_px").get<double>() * set.at("baseline_m").get<double>() / i.image_width;
+    if (i.is_stereo && want_rf > 0)
+      c.close("range_factor_m", i.range_factor_m, want_rf, tol, true, "range_factor_m");
+    else
+      c.truth("range_factor_m is none (NaN)", std::isnan(i.range_factor_m));
     // the calibration given is not changed
     same_json(c, "unchanged", json::parse(to_json(cal.p)), v.at("to_json"), tol);
     if (set.contains("canvas"))

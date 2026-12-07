@@ -12,6 +12,8 @@
 #include "common/abi.hpp"
 #include "common/closed.hpp"
 #include "common/controls.hpp"
+#include "geometry/calibration.hpp"
+#include "geometry/view.hpp"
 
 namespace depz::base {
 
@@ -130,6 +132,72 @@ class PipelineScope : public OwnerScope<std::unique_lock<std::mutex>> {
   PipelineScope(std::unique_ptr<PipelineOwner> o, std::unique_lock<std::mutex> lock)
       : OwnerScope(*o, std::move(lock)), owner_(std::move(o)) {}
   std::unique_ptr<PipelineOwner> owner_;  // declared after the base: the base only refers to it
+};
+
+// ---- the view window (Python: _ViewControls; contracts/view/view.json "controls") --------
+
+ctl::ControlDef number(std::string name, std::string label, double dflt, double min, double max, double step,
+                       std::string unit) {
+  ctl::ControlDef c;
+  c.name = std::move(name);
+  c.label = std::move(label);
+  c.unit = std::move(unit);
+  c.type = ctl::Type::float_;
+  c.min = min;
+  c.max = max;
+  c.step = step;
+  c.default_value = ctl::Value::of(dflt);
+  return c;
+}
+
+const std::vector<ctl::ControlDef> &view_definitions() {
+  static const std::vector<ctl::ControlDef> defs = [] {
+    std::vector<ctl::ControlDef> d;
+    d.push_back(number("coverage", "Window size", 1.0, 0.0, 1.0, 0.001, ""));
+    d.push_back(number("azimuth_deg", "Azimuth", 0.0, -180.0, 180.0, 0.1, "deg"));
+    d.push_back(number("elevation_deg", "Elevation", 0.0, -180.0, 180.0, 0.1, "deg"));
+    std::vector<std::pair<std::string, std::string>> words_of;
+    for (const std::string &w : depz::view::projection_choices()) words_of.emplace_back(w, w);
+    d.push_back(words("projection", "Projection", std::move(words_of)));
+    return d;
+  }();
+  return defs;
+}
+
+// Under the pipeline's ctlmu (the canvas is built under it with p->view).
+class ViewOwner : public ctl::Owner {
+ public:
+  explicit ViewOwner(depz_pipeline *p) : p_(p) {}
+  std::span<const ctl::ControlDef> definitions() const override { return view_definitions(); }
+  std::optional<ctl::Value> get(const ctl::ControlDef &c) const override {
+    const depz::view::Request &r = p_->view;
+    if (c.name == "coverage") return ctl::Value::of(r.coverage);
+    if (c.name == "azimuth_deg") return ctl::Value::of(r.azimuth_deg);
+    if (c.name == "elevation_deg") return ctl::Value::of(r.elevation_deg);
+    return ctl::Value::of(r.projection);
+  }
+  void store(const ctl::ControlDef &c, const ctl::Value &v) override {
+    depz::view::Request &r = p_->view;
+    if (c.name == "coverage") r.coverage = v.number;
+    else if (c.name == "azimuth_deg") r.azimuth_deg = v.number;
+    else if (c.name == "elevation_deg") r.elevation_deg = v.number;
+    else r.projection = v.text;
+  }
+  std::string owner_name() const override { return "view"; }
+
+ private:
+  depz_pipeline *p_;
+};
+
+class ViewScope : public OwnerScope<std::unique_lock<std::mutex>> {
+ public:
+  explicit ViewScope(depz_pipeline *p)
+      : ViewScope(std::make_unique<ViewOwner>(p), std::unique_lock<std::mutex>(p->ctlmu)) {}
+
+ private:
+  ViewScope(std::unique_ptr<ViewOwner> o, std::unique_lock<std::mutex> lock)
+      : OwnerScope(*o, std::move(lock)), owner_(std::move(o)) {}
+  std::unique_ptr<ViewOwner> owner_;
 };
 
 // ---- a program's stage: its vtable (the stage coerces its own values) --------------------
@@ -269,6 +337,16 @@ std::unique_ptr<Scope> scope_of(depz_pipeline *p, depz_scope sc, const char *slu
       ctl::Owner *o = h->calibration_controls(p);
       if (o == nullptr) throw DepzError(DEPZ_E_NOT_FOUND, "the pipeline has no calibration", "{\"scope\": \"calibration\"}");
       return owner_scope(*o, std::move(lock));
+    }
+    case DEPZ_SCOPE_VIEW: {
+      // Python: controls("view") on the active calibration (before ctlmu: it takes calmu)
+      const auto cal = detail::pipeline_calibration(p);
+      if (!cal || !cal->supports_view())
+        throw DepzError(DEPZ_E_NOT_FOUND,
+                        "the view window is for a wide-angle calibration (fisheye, EUCM, splined); this one is a "
+                        "pinhole calibration: it shows a region of interest instead (the depth stage's set_region)",
+                        "{\"scope\": \"view\"}");
+      return std::make_unique<ViewScope>(p);
     }
     case DEPZ_SCOPE_RECALIBRATION:
       throw DepzError(DEPZ_E_NOT_IMPLEMENTED, "the recalibration scope is not implemented yet", "{\"scope\": \"recalibration\"}");

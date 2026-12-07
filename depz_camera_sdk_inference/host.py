@@ -254,7 +254,7 @@ def _usable_cpus(*, root: str = CGROUP_ROOT, proc_cgroup: str = PROC_SELF_CGROUP
     if sys.platform == "win32":
         return max(1, _windows_affinity_count() or os.cpu_count() or 1)
     n = len(_affinity())
-    if sys.platform.startswith("linux"):
+    if sys.platform in ("linux", "android"):
         q = cgroup_cpu_quota(root, proc_cgroup)
         if q is not None:
             n = min(n, int(q))

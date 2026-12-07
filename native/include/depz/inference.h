@@ -70,6 +70,14 @@ enum {
   DEPZ_DEFAULT_FOR_MONO = 2      /* for a source with one eye */
 };
 
+/* What a model's depth is (contracts/models.json depth_output). Python: ModelInfo.depth_output,
+ * "metric" / "relative_inverse". */
+typedef int32_t depz_depth_output;
+enum {
+  DEPZ_DEPTH_OUTPUT_METRIC = 0,            /* metres (a stereo model; Metric3D) */
+  DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE = 1   /* an affine function of the inverse depth (Depth Anything) */
+};
+
 /* One model family of the catalog (contracts/models.json). */
 typedef struct {
   uint32_t struct_size;
@@ -91,6 +99,9 @@ typedef struct {
   depz_default_for default_for;  /* the recommended model for a source with two eyes / one eye
                                     (contracts/models/catalog.json); DEPZ_DEFAULT_FOR_NONE */
   char default_variant[48];      /* with default_for: the recommended variant */
+  /* Appended (struct_size): what its depth is (DEPZ_DEPTH_OUTPUT_*); a stereo model's is
+   * metric (metres from the calibration). Python: ModelInfo.depth_output. */
+  depz_depth_output depth_output;
 } depz_model_info_t;
 DEPZ_INFERENCE_API depz_status depz_model_count(depz_context *ctx, size_t *n);
 DEPZ_INFERENCE_API depz_status depz_model_at(depz_context *ctx, size_t i, depz_model_info_t *out);
@@ -210,7 +221,9 @@ DEPZ_INFERENCE_API depz_status depz_engines_list(const depz_engines_options_t *o
                                                  size_t *needed);
 /* Downloads (resuming an interrupted download), checks sha256 and size,
  * extracts the manifest's files and renames them into place, under the
- * directory's lock; writes this install's ref file. packs: comma-separated.
+ * directory's lock (another install holding it, of any DEPZ SDK, is waited
+ * for; the wait cannot be cancelled: progress is not called meanwhile);
+ * writes this install's ref file. packs: comma-separated.
  * A component this host cannot run (glibc, macOS, arch) is refused with the
  * reason (DEPZ_E_UNSUPPORTED_PLATFORM) before anything is downloaded. A
  * bundled component (it ships with the SDK) needs nothing: DEPZ_OK, nothing
@@ -313,6 +326,12 @@ typedef struct {
   char variant[48];              /* its variant: "v2-s-640x384" */
 } depz_model_default_t;
 DEPZ_INFERENCE_API depz_status depz_model_default(depz_context *ctx, const char *engine, depz_model_default_t *out);
+/* The model for a depth source of one eye (a mono camera, or a monocular model on one eye of a
+ * stereo camera), whatever the engine: the catalog's family whose default_for is
+ * DEPZ_DEFAULT_FOR_MONO and its default_variant (contracts/models/catalog.json: Metric3D);
+ * has_default 0 when the catalog names none. Pure data, as depz_model_default. Python:
+ * default_model(engine_slug, mono=True). */
+DEPZ_INFERENCE_API depz_status depz_model_default_mono(depz_context *ctx, depz_model_default_t *out);
 
 /* Which model input sizes depz_inference_create's in_w, in_h accept for a model (a catalog
  * family or a program's own, depz_model_register) on engine: fills *out (struct_size set by
@@ -539,6 +558,10 @@ typedef struct {
    * / "StereoBM (360x640)" (its input, h x w), a model on an engine "<slug> on <engine>", else
    * the slug. Cut to fit at a character boundary. */
   char label[128];
+  /* Appended (struct_size). 1 when a disparity offset was measured to work with the model:
+   * the catalog's disparity_offset_verified when the catalog has a model of this slug, else
+   * 0 (an own model). Python: DepthInferenceBase.disparity_offset_verified. */
+  int32_t disparity_offset_verified;
 } depz_inference_info_t;
 DEPZ_INFERENCE_API depz_status depz_inference_info(const depz_inference *inf, depz_inference_info_t *out);
 
@@ -567,7 +590,7 @@ DEPZ_INFERENCE_API depz_status depz_inference_set_intrinsics(depz_inference *inf
  * block_size): the controls a pipeline's DEPZ_SCOPE_INFERENCE reaches on the depth stage
  * that runs this inference - the same values, the same coercion (clamped, snapped) and the
  * same errors as depz_control_set_number / _text with that scope: a name the model has not
- * (an own model has none): DEPZ_E_NOT_FOUND; a value it does not take, a read-only control:
+ * (an own model's: its vtable's control_*): DEPZ_E_NOT_FOUND; a value it does not take, a read-only control:
  * DEPZ_E_INVALID_ARGUMENT. _text for an enum of words, _number otherwise. Waits for a
  * running infer; the next one runs with the value. inf, name or value NULL:
  * DEPZ_E_INVALID_ARGUMENT. */
@@ -720,7 +743,9 @@ DEPZ_INFERENCE_API depz_status depz_engine_register(const depz_engine_vtable_t *
 /* Takes it out of the registry; its open sessions stay valid. Unknown: DEPZ_E_NOT_FOUND. */
 DEPZ_INFERENCE_API depz_status depz_engine_unregister(const char *slug);
 
-/* A model file loaded on an engine: what an own model (below) runs. */
+/* A model file loaded on an engine: what an own model (below) runs. A slug that is no
+ * engine (neither the SDK's nor a registered one): DEPZ_E_INVALID_ARGUMENT, details
+ * {"engine": slug} (Python make_engine: invalid_argument). */
 typedef struct depz_engine_session depz_engine_session;
 DEPZ_INFERENCE_API depz_status depz_engine_open(const char *engine, const char *model_path,
                                                 depz_engine_session **out);
@@ -832,7 +857,11 @@ typedef struct {
    * one cancel, never both, never neither; a failing submit starts no run (*run is
    * ignored, neither follows). *run is the program's, opaque, may be NULL. Runs are
    * waited and completed in submit order (FIFO) and the frames come out in order.
-   * release is called only after every run has ended.
+   * release is called only after every run has ended. The library's thread that waits
+   * and completes the runs is joined by the inference's last depz_inference_release;
+   * one exception: a last release made on that thread itself (from complete or
+   * cancel) cannot join it - the thread then ends the runs left, calls release and
+   * ends on its own, after depz_inference_release has returned.
    *
    * submit (Python: InferenceBase.submit -> its future): on the pipeline's worker,
    * under the inference's lock (the model's controls as they are then; never at the
@@ -865,6 +894,45 @@ typedef struct {
   depz_status (*wait)(void *user, void *run, int32_t timeout_ms);
   depz_status (*complete)(void *user, void *run, float *out, int32_t out_stride_bytes);
   void (*cancel)(void *user, void *run);
+  /* Appended (struct_size). What its depth is (DEPZ_DEPTH_OUTPUT_*; Python
+   * DepthInferenceBase.DEPTH_OUTPUT): with outputs_depth, metres or an affine function of
+   * the inverse depth (depz_pipeline_info_t.depth_scale_kind "relative", the fit of
+   * depz_depth_stage_fit_scale). A slug of the catalog takes the catalog's instead (Python
+   * _catalog_fact). Another value: depz_inference_create_custom DEPZ_E_INVALID_ARGUMENT. */
+  depz_depth_output depth_output;
+  /* Appended (struct_size). A metric model whose depth is metres only with the canvas's
+   * focal length (set_intrinsics; Python DepthInferenceBase.METRIC_NEEDS_INTRINSICS): on a
+   * canvas without one its depth is "relative" and the depth stage logs it once. */
+  int32_t metric_needs_intrinsics;
+  /* Appended (struct_size). The model's controls (Python: the model's ControlOwner
+   * controls / control_get / control_set): the depth stage's DEPZ_SCOPE_INFERENCE,
+   * depz_inference_control_set_*, and the scale of a monocular model (its depth_scale /
+   * depth_offset: depz_depth_stage_fit_scale, _reset_scale).
+   * - control_count / control_at: both or neither (a partial pair:
+   *   depz_inference_create_custom DEPZ_E_INVALID_ARGUMENT, details {"vtable":
+   *   "control_count,control_at", "missing": [...]}). The declarations (all but the value)
+   *   are read once, at depz_inference_create_custom, and are the inference's for its
+   *   life; control_at gives the current value (has_value) at every read. A declaration
+   *   the library cannot take (no name, two of one name, an unknown type, an enum
+   *   without members): DEPZ_E_INVALID_ARGUMENT there, details {"control": name}.
+   *   control_count has no status: one that fails sets its error with depz_error_set
+   *   (create then fails with it).
+   * - control_enum_member: member i (< enum_count) of an enum control; required when
+   *   one is listed (else DEPZ_E_INVALID_ARGUMENT at create).
+   * - control_set_number / control_set_text: the value after the library's coercion
+   *   (the declaration's range, grid, members: the reference's ControlOwner._coerce), a
+   *   number, or a text for an enum of words. A status other than DEPZ_OK refuses it
+   *   (the message through depz_error_set). NULL: every control is read-only.
+   * Each is called under the inference's lock, never at the same time as warmup,
+   * set_intrinsics, infer, submit or engine_info: a value set lands between two runs.
+   * A run applies the values in force at its submit (or infer); a model that reads
+   * them later (its complete) gets a depth the library does not use for the fit if
+   * they changed meanwhile. NULL: no controls. */
+  size_t (*control_count)(void *user);
+  depz_status (*control_at)(void *user, size_t i, depz_control_t *out);
+  depz_status (*control_enum_member)(void *user, const char *name, size_t i, depz_enum_member_t *out);
+  depz_status (*control_set_number)(void *user, const char *name, double value);
+  depz_status (*control_set_text)(void *user, const char *name, const char *value);
 } depz_model_vtable_t;
 
 DEPZ_INFERENCE_API depz_status depz_inference_create_custom(depz_context *ctx, const depz_model_vtable_t *vt,

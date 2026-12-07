@@ -97,6 +97,18 @@ DEPZ_API depz_status depz_last_error_details(char *buf, size_t cap, size_t *need
   });
 }
 
+DEPZ_API depz_status depz_last_error_message(char *buf, size_t cap, size_t *needed) {
+  return depz::detail::guarded([&]() -> depz_status {
+    // As the details: reading the message must not replace it.
+    const std::string &m = last_error().message;
+    if (needed) *needed = m.size() + 1;
+    if (buf == nullptr || cap < m.size() + 1) return DEPZ_E_INVALID_ARGUMENT;
+    m.copy(buf, m.size());
+    buf[m.size()] = '\0';
+    return DEPZ_OK;
+  });
+}
+
 DEPZ_API void depz_error_set(depz_status code, const char *message, const char *details_json) {
   depz::detail::guarded_void([&] {
     LastError &e = last_error();

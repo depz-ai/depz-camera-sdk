@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -49,6 +50,7 @@
 #include "platform/capture_stream.hpp"
 #include "recording/recorder.hpp"
 #include "sources/camera_capture.hpp"
+#include "common/thread_name.hpp"
 
 namespace fs = std::filesystem;
 using json = nlohmann::ordered_json;
@@ -178,7 +180,7 @@ TEST_CASE("a recording replays: frames, eyes, payload, timing, the end") {
   depz_source_release(s);
 }
 
-TEST_CASE("a replay's frames carry the camera's frame records the reference reader gives (RawFrame.frame_record)") {
+TEST_CASE("a replay's frames carry the camera's frame records and device times the reference reader gives (RawFrame.frame_record, .device_time)") {
   for (const char *name : {"tiny_mono.mkv", "tiny_stereo.mkv"}) {
     CAPTURE(name);
     Context c;
@@ -212,6 +214,24 @@ TEST_CASE("a replay's frames carry the camera's frame records the reference read
         CHECK(fi.frame_record_frame_length_lines == wr["frame_length_lines"].get<int64_t>());
       } else {
         CHECK(fi.frame_record_frame == 0);  // no record: the fields are 0
+      }
+      // RawFrame.device_time: the reference reader's UvcFrameTime (a PTS past 2^31: u32 kept)
+      const json &wd = (*want)[n]["device_time"];
+      CHECK(fi.has_device_time == (wd.is_null() ? 0 : 1));
+      if (!wd.is_null() && fi.has_device_time) {
+        const auto ticks = [&](const char *k) { return wd[k].is_null() ? int64_t{-1} : wd[k].get<int64_t>(); };
+        CHECK(fi.device_time_sequence == wd["sequence"].get<int64_t>());
+        CHECK(fi.device_time_buffer_ns == wd["buffer_ns"].get<int64_t>());
+        CHECK(fi.device_time_headers == wd["headers"].get<int64_t>());
+        CHECK((fi.device_time_complete != 0) == wd["complete"].get<bool>());
+        CHECK(fi.device_time_pts == ticks("pts"));
+        CHECK(fi.device_time_first_data_stc == ticks("first_data_stc"));
+        CHECK(fi.device_time_eof_stc == ticks("eof_stc"));
+        CHECK(fi.device_time_sync_stc == ticks("sync_stc"));
+        CHECK(fi.device_time_sync_host_ns == ticks("sync_host_ns"));
+      } else {
+        CHECK(fi.device_time_sequence == 0);  // none: the fields are 0
+        CHECK(fi.device_time_pts == 0);
       }
       depz_frame_release(f);
       n++;
@@ -803,7 +823,15 @@ TEST_CASE("a recording keeps the calibration changes made while it runs: user an
   REQUIRE(depz_control_set_number(p, DEPZ_SCOPE_CALIBRATION, nullptr, "rectify_alpha", 0.5) == DEPZ_OK);
   const json user_cal = json::parse(pipeline_cal_json(p));
   next();
-  REQUIRE(depz_recal_reset(p, 5000) == DEPZ_OK);
+  // A recording has no stored correction to reset (Python: Recalibration.reset_correction):
+  // refused, nothing applied; a known distance is the recalibration change made here.
+  CHECK(depz_recal_reset(p, 5000) == DEPZ_E_UNAVAILABLE);
+  CHECK(json::parse(details()) == json{{"source", "recording"}});
+  REQUIRE(depz_recal_set_reference_distance(p, 2.0, 2.1, 5000) == DEPZ_OK);
+  depz_recal_status_t rst{};
+  rst.struct_size = sizeof rst;
+  REQUIRE(depz_recal_status(p, &rst) == DEPZ_OK);
+  REQUIRE(rst.correction_yaw != 0.0);
   depz_frame *f = nullptr;
   const json recal_cal = json::parse(pipeline_cal_json(p));
   while (depz_pipeline_get(p, 3000, &f) == DEPZ_OK) depz_frame_release(f);
@@ -845,11 +873,68 @@ TEST_CASE("a recording keeps the calibration changes made while it runs: user an
   const json &k = recal[0][1];
   CHECK(k["calibration"] == recal_cal);
   CHECK(k["calibration"]["rectify_alpha"].get<double>() == 0.5);  // the controls stay on top
-  const json zero = json{{"pitch", 0.0}, {"roll", 0.0}, {"yaw", 0.0}, {"ty", 0.0}};
-  CHECK(k["correction"] == zero);
-  CHECK(k["event"] == json{{"kind", "reset"}, {"before_px", nullptr}, {"after_px", nullptr}, {"correction", zero}});
+  const json known = json{{"pitch", rst.correction_pitch}, {"roll", rst.correction_roll},
+                          {"yaw", rst.correction_yaw}, {"ty", rst.correction_ty}};
+  CHECK(k["correction"] == known);
+  CHECK(k["event"] ==
+        json{{"kind", "reference"}, {"before_px", nullptr}, {"after_px", nullptr}, {"correction", known}});
   std::error_code ec;
   fs::remove(out, ec);
+}
+
+// contracts/recalibration/reset_vectors.json "recording" (tools/recalibration/make_reset_vectors.py):
+// Reset correction on a recording is refused as the reference refuses it - its code, message and
+// details - before start and while it plays; nothing is applied (the correction stays, no event).
+TEST_CASE("reset correction on a recording is refused as the reference's vector says") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;
+  std::ifstream f(contracts() / "recalibration" / "reset_vectors.json");
+  REQUIRE(f.good());
+  const json want = json::parse(f)["recording"];
+  REQUIRE(want["mode"].get<std::string>() == "manual");
+  Context c;
+  depz_source *s = replay(c.ctx, (contracts() / want["recording"].get<std::string>()).string());
+  depz_recal_config_t rc;
+  depz_recal_config_init(&rc);
+  rc.mode = DEPZ_RECAL_MANUAL;
+  rc.persist = DEPZ_SWITCH_OFF;
+  rc.web_copy = DEPZ_SWITCH_OFF;
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.recalibration = &rc;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, nullptr, 0, &cfg, &p) == DEPZ_OK);
+  depz_source_release(s);
+  auto refused = [&] {
+    CHECK(std::string(depz_status_name(depz_recal_reset(p, 5000))) == want["error"]["code"].get<std::string>());
+    CHECK(last_message() == want["error"]["message"].get<std::string>());
+    CHECK(json::parse(details()) == want["error"]["details"]);
+  };
+  refused();  // the reference asks a pipeline not started
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  depz_recal_status_t before{};
+  before.struct_size = sizeof before;
+  REQUIRE(depz_recal_status(p, &before) == DEPZ_OK);
+  refused();
+  depz_recal_status_t after{};
+  after.struct_size = sizeof after;
+  REQUIRE(depz_recal_status(p, &after) == DEPZ_OK);
+  CHECK(after.correction_pitch == before.correction_pitch);
+  CHECK(after.correction_roll == before.correction_roll);
+  CHECK(after.correction_yaw == before.correction_yaw);
+  CHECK(after.correction_ty == before.correction_ty);
+  depz_recal_history *h = nullptr;
+  REQUIRE(depz_recal_history_get(p, 0.0, &h) == DEPZ_OK);
+  size_t n = 0;
+  REQUIRE(depz_recal_history_count(h, &n) == DEPZ_OK);
+  for (size_t i = 0; i < n; ++i) {
+    depz_recal_event_t e{};
+    e.struct_size = sizeof e;
+    REQUIRE(depz_recal_history_at(h, i, &e) == DEPZ_OK);
+    CHECK(e.kind != DEPZ_RECAL_EVENT_RESET);
+  }
+  depz_recal_history_release(h);
+  depz_pipeline_stop(p);
+  depz_pipeline_release(p);
 }
 
 TEST_CASE("recording durability: start creates the file, a folder that cannot be written is refused there") {
@@ -989,6 +1074,7 @@ TEST_CASE("a replay's capture mode, stream size and recorded controls and pipeli
   depz_replay_info_t r = replay_info(s);
   CHECK(std::string(r.mode_slug).empty());
   CHECK((r.eye_rotation_deg == 0 && r.stream_width == 0 && r.stream_height == 0));
+  CHECK(r.is_mono == 0);  // its capture mode's "/stereo", read with the record
   CHECK(text(depz_source_recorded_camera_controls_json, s) == "{}");
   CHECK(text(depz_source_recorded_pipeline_json, s) == "{}");
   REQUIRE(depz_source_open(s) == DEPZ_OK);
@@ -1020,13 +1106,38 @@ TEST_CASE("a replay's capture mode, stream size and recorded controls and pipeli
 
   // a recording without those tracks (tiny_mono.mkv): {} and {}; its mode is one-eyed
   depz_source *mono = replay(c.ctx, recording("tiny_mono.mkv"));
+  CHECK(replay_info(mono).is_mono == 1);  // before open too
   REQUIRE(depz_source_open(mono) == DEPZ_OK);
   r = replay_info(mono);
+  CHECK(r.is_mono == 1);
   CHECK(std::string(r.mode_slug) == "64x36@30/MJPG");
   CHECK((r.stream_width == 64 && r.stream_height == 36));
   CHECK(text(depz_source_recorded_camera_controls_json, mono) == "{}");
   CHECK(text(depz_source_recorded_pipeline_json, mono) == "{}");
   depz_source_release(mono);
+
+  // a stereo camera (a Varius, two eyes in its calibration) recorded in a one-eye mode: one
+  // eye from its tag, before open and after (the reference's MkvSource.is_mono)
+  depz_source *one = replay(c.ctx, (contracts() / "golden" / "varius_single_eye.mkv").string());
+  CHECK(replay_info(one).is_mono == 1);
+  REQUIRE(depz_source_open(one) == DEPZ_OK);
+  r = replay_info(one);
+  CHECK((r.is_mono == 1 && std::string(r.mode_slug) == "640x360@30/MJPG"));
+  depz_source_info_t oi{};
+  oi.struct_size = sizeof oi;
+  REQUIRE(depz_source_info(one, &oi) == DEPZ_OK);
+  CHECK((oi.is_stereo == 0 && oi.width == 640 && oi.height == 360));
+  depz_source_release(one);
+  // an older struct size (before is_mono) gets nothing past its end
+  {
+    depz_source *t = replay(c.ctx, recording("tiny_mono.mkv"));
+    depz_replay_info_t old{};
+    old.is_mono = 7;
+    old.struct_size = static_cast<uint32_t>(offsetof(depz_replay_info_t, is_mono));
+    REQUIRE(depz_source_replay_info(t, &old) == DEPZ_OK);
+    CHECK(old.is_mono == 7);
+    depz_source_release(t);
+  }
 
   // a program's own source is no recording
   depz_source_vtable_t vt{};
@@ -2053,11 +2164,12 @@ TEST_CASE("a program's own source with its calibration: the source's base, recti
     REQUIRE(depz_source_base_calibration(r, &mono) == DEPZ_OK);
     depz_source_release(r);
   }
-  // the eye layout is the open's: a mono one at a grab of a stereo source fails that
-  // frame, invalid_data, nothing adopted (the reference takes is_mono at the pipeline's making)
+  // the eye layout is the open's: a mono one at a grab of a stereo source is refused,
+  // calibration_malformed, nothing adopted (a pipeline's worker stops on it: the reference's
+  // _sync_calibration_to_source)
   u.give(mono);
-  CHECK(depz_source_grab(g, 1000, &f) == DEPZ_E_INVALID_DATA);
-  CHECK(json::parse(details()) == json::parse(R"({"calibration": "is_stereo"})"));
+  CHECK(depz_source_grab(g, 1000, &f) == DEPZ_E_CALIBRATION_MALFORMED);
+  CHECK(json::parse(details()) == json::parse(R"({"calibration": "is_stereo", "was": true, "now": false})"));
   REQUIRE(depz_source_active_calibration(g, &got) == DEPZ_OK);
   CHECK(cal_json(got) == want);
   depz_calibration_release(got);
@@ -2074,7 +2186,8 @@ TEST_CASE("a program's own source with its calibration: the source's base, recti
   // and a stereo one at a grab of the mono source the same
   u.give(given);
   u.allow(1);
-  CHECK(depz_source_grab(m, 1000, &f) == DEPZ_E_INVALID_DATA);
+  CHECK(depz_source_grab(m, 1000, &f) == DEPZ_E_CALIBRATION_MALFORMED);
+  CHECK(json::parse(details()) == json::parse(R"({"calibration": "is_stereo", "was": false, "now": true})"));
   // a reopen that gives none keeps the last one
   REQUIRE(depz_source_close(m) == DEPZ_OK);
   u.give(nullptr);
@@ -3112,6 +3225,572 @@ TEST_CASE("a replay's mono model follows the recorded mono_eye unless the caller
   }
 }
 
+// PipelineInfo's depth stage and calibration fields (the reference's Pipeline.info(): the depth
+// stage's max_disparity_px, disparity_offset_verified and filters - DepthStage._pipeline_info -,
+// the active calibration's canvas_fit_mode and canvas layout): the chain and the defaults as
+// contracts/sdk/pipeline_info_vectors.json has them; a model's facts the catalog's for its slug
+// (contracts/models.json: lite-any-stereo 188 px, verified), else the own model's; an info struct
+// of before the fields: the library writes no further.
+TEST_CASE("pipeline info: the depth stage's model facts and filter chain, the calibration's fit mode and layout") {
+  Context c;
+  const json vectors = json::parse(std::ifstream(contracts() / "sdk" / "pipeline_info_vectors.json"));
+  json chain, no_stages;
+  for (const auto &v : vectors["cases"]) {
+    if (v["name"] == "sgbm") chain = v["after_first_frame"]["filters"];
+    if (v["name"] == "no-stages") no_stages = v;
+  }
+  REQUIRE(chain.size() == 7);
+  REQUIRE(no_stages.is_object());
+  auto info = [](depz_pipeline *p) {
+    depz_pipeline_info_t i{};
+    i.struct_size = sizeof i;
+    i.max_disparity_px = -1.0;
+    i.disparity_offset_verified = -1;
+    i.filter_count = -1;
+    i.has_canvas_layout = -1;
+    REQUIRE(depz_pipeline_info(p, &i) == DEPZ_OK);
+    return i;
+  };
+  auto with_model = [&](const char *slug, bool mono, double own_ceiling) {
+    depz_model_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.slug = slug;
+    vt.mono = mono ? 1 : 0;
+    vt.outputs_depth = mono ? 1 : 0;
+    vt.input_width = 64;
+    vt.input_height = 36;
+    vt.max_disparity_px = own_ceiling;
+    vt.infer = [](void *, const depz_image_t *, const depz_image_t *, float *, int32_t) {
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    depz_inference *inf = nullptr;
+    REQUIRE(depz_inference_create_custom(c.ctx, &vt, &inf) == DEPZ_OK);
+    depz_stage *depth = nullptr;
+    REQUIRE(depz_depth_stage_create(inf, &depth) == DEPZ_OK);
+    depz_inference_release(inf);
+    depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(s, &depth, 1, nullptr, &p) == DEPZ_OK);
+    depz_stage_release(depth);
+    depz_source_release(s);
+    return p;
+  };
+
+  SUBCASE("a depth stage: the model's facts and the chain, filter by filter") {
+    struct Want {
+      const char *slug;
+      bool mono;
+      double own, ceiling;
+      int32_t verified;
+    };
+    for (const Want &w : {Want{"lite-any-stereo", false, 0.0, 188.0, 1}, Want{"lite-any-stereo", false, 50.0, 188.0, 1},
+                          Want{"sgbm", false, 50.0, 0.0, 0}, Want{"my-own-model", false, 96.5, 96.5, 0},
+                          Want{"my-own-model", false, 0.0, 0.0, 0}, Want{"own-mono", true, 0.0, 0.0, 0}}) {
+      CAPTURE(w.slug);
+      CAPTURE(w.own);
+      depz_pipeline *p = with_model(w.slug, w.mono, w.own);
+      const depz_pipeline_info_t i = info(p);
+      CHECK(i.max_disparity_px == w.ceiling);
+      CHECK(i.disparity_offset_verified == w.verified);
+      REQUIRE(i.filter_count == static_cast<int32_t>(chain.size()));
+      for (int32_t k = 0; k < i.filter_count; k++) {
+        CAPTURE(k);
+        depz_pipeline_filter_t f{};
+        f.struct_size = sizeof f;
+        REQUIRE(depz_pipeline_filter_at(p, k, &f) == DEPZ_OK);
+        CHECK(std::string(f.slug) == chain[k]["slug"].get<std::string>());
+        CHECK(std::string(f.label) == chain[k]["label"].get<std::string>());
+        CHECK(std::string(f.operates_on) == chain[k]["operates_on"].get<std::string>());
+      }
+      depz_pipeline_filter_t f{};
+      f.struct_size = sizeof f;
+      CHECK(depz_pipeline_filter_at(p, i.filter_count, &f) == DEPZ_E_INVALID_ARGUMENT);
+      CHECK(nlohmann::json::parse(details()) ==
+            nlohmann::json::parse("{\"index\": 7, \"filter_count\": 7}"));
+      CHECK(depz_pipeline_filter_at(p, -1, &f) == DEPZ_E_INVALID_ARGUMENT);
+      CHECK(depz_pipeline_filter_at(p, 0, nullptr) == DEPZ_E_INVALID_ARGUMENT);
+      CHECK(depz_pipeline_filter_at(nullptr, 0, &f) == DEPZ_E_INVALID_ARGUMENT);
+      // an info struct of before the fields: the library writes no further
+      depz_pipeline_info_t old{};
+      old.struct_size = static_cast<uint32_t>(offsetof(depz_pipeline_info_t, max_disparity_px));
+      old.max_disparity_px = -7.0;
+      old.filter_count = -7;
+      old.has_canvas_layout = -7;
+      REQUIRE(depz_pipeline_info(p, &old) == DEPZ_OK);
+      CHECK(old.max_disparity_px == -7.0);
+      CHECK(old.filter_count == -7);
+      CHECK(old.has_canvas_layout == -7);
+      depz_pipeline_release(p);
+    }
+  }
+
+  SUBCASE("without stages: no model facts, no chain; the fit mode, and the layout once a frame is placed") {
+    depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(s, nullptr, 0, nullptr, &p) == DEPZ_OK);
+    depz_source_release(s);
+    // stopped and released however the subcase ends (a failed REQUIRE too): no thread of its
+    // pipeline outlives it into the cases after it
+    struct Released {
+      depz_pipeline *&p;
+      ~Released() {
+        if (p == nullptr) return;
+        depz_pipeline_stop(p);
+        depz_pipeline_release(p);
+      }
+    } released{p};
+    depz_pipeline_info_t i = info(p);
+    CHECK(i.max_disparity_px == 0.0);
+    CHECK(i.disparity_offset_verified == 0);
+    CHECK(i.filter_count == 0);
+    depz_pipeline_filter_t f{};
+    f.struct_size = sizeof f;
+    CHECK(depz_pipeline_filter_at(p, 0, &f) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(i.has_canvas_layout == 0);  // the reference's: None before the first frame
+    if (DEPZ_TEST_WITH_PRIVATE) {
+      // the calibration's default, as the reference's
+      CHECK(std::string(i.canvas_fit_mode) == no_stages["before_start"]["canvas_fit_mode"].get<std::string>());
+      // the input before the source is open: the active calibration's image size (the
+      // reference's _canvas_size_for; the vectors' recording gives 1280 x 720 there)
+      {
+        depz_calibration *cal = nullptr;
+        REQUIRE(depz_pipeline_calibration(p, &cal) == DEPZ_OK);
+        depz_calibration_info_t ci{};
+        ci.struct_size = sizeof ci;
+        REQUIRE(depz_calibration_info(cal, &ci) == DEPZ_OK);
+        depz_calibration_release(cal);
+        REQUIRE(ci.image_width > 0);
+        CHECK(i.input_width == ci.image_width);
+        CHECK(i.input_height == ci.image_height);
+      }
+      REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+      depz_frame *fr = nullptr;
+      REQUIRE(depz_pipeline_get(p, 5000, &fr) == DEPZ_OK);
+      depz_frame_release(fr);
+      i = info(p);
+      REQUIRE(i.has_canvas_layout == 1);
+      // the active calibration's layout (depz_pipeline_calibration), field by field
+      depz_calibration *cal = nullptr;
+      REQUIRE(depz_pipeline_calibration(p, &cal) == DEPZ_OK);
+      depz_canvas_layout_t want{};
+      want.struct_size = sizeof want;
+      REQUIRE(depz_calibration_canvas_layout(cal, &want) == DEPZ_OK);
+      depz_calibration_release(cal);
+      CHECK(i.canvas_layout_scale == want.scale);
+      CHECK(i.canvas_layout_valid_w == want.valid_w);
+      CHECK(i.canvas_layout_valid_h == want.valid_h);
+      CHECK(i.canvas_layout_pad_x == want.pad_x);
+      CHECK(i.canvas_layout_pad_y == want.pad_y);
+      CHECK(i.canvas_layout_eye_w == want.eye_w);
+      CHECK(i.canvas_layout_eye_h == want.eye_h);
+      CHECK(i.canvas_layout_frame_x == want.frame_x);
+      CHECK(i.canvas_layout_frame_y == want.frame_y);
+      CHECK(i.canvas_layout_frame_w == want.frame_w);
+      CHECK(i.canvas_layout_frame_h == want.frame_h);
+      CHECK(i.canvas_layout_right_shift_px == want.right_shift_px);
+      CHECK(i.canvas_layout_eye == want.eye);
+      CHECK(i.canvas_layout_canvas_width == want.canvas_width);
+      CHECK(i.canvas_layout_canvas_height == want.canvas_height);
+      CHECK(i.canvas_layout_is_view == want.is_view);
+      CHECK(i.canvas_layout_is_border_replicate == want.is_border_replicate);
+      // the reference's for this pipeline: the left eye, whole, at scale 1 on a canvas of its size
+      // (no region, no padding), and the canvas is the input
+      CHECK(i.canvas_layout_eye == DEPZ_EYE_LEFT);
+      CHECK(i.canvas_layout_scale == 1.0);
+      CHECK(i.canvas_layout_valid_w == i.canvas_layout_eye_w);
+      CHECK(i.canvas_layout_valid_h == i.canvas_layout_eye_h);
+      CHECK(i.canvas_layout_pad_x == 0);
+      CHECK(i.canvas_layout_pad_y == 0);
+      CHECK(i.canvas_layout_frame_w == 0);
+      CHECK(i.canvas_layout_canvas_width == i.input_width);
+      CHECK(i.canvas_layout_canvas_height == i.input_height);
+      // the fit mode follows the calibration control (set when stopped: a running replay's
+      // calibration packets may adopt the recorded one again between the set and the read)
+      REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+      REQUIRE(depz_control_set_text(p, DEPZ_SCOPE_CALIBRATION, nullptr, "canvas_fit_mode", "fill-with-cropping") ==
+              DEPZ_OK);
+      CHECK(std::string(info(p).canvas_fit_mode) == "fill-with-cropping");
+    } else {
+      CHECK(std::string(i.canvas_fit_mode).empty());  // the open build reads no calibration
+    }
+    depz_pipeline_release(p);
+    p = nullptr;
+  }
+
+  SUBCASE("without stages, before the start: the configuration's canvas size is the input") {
+    depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
+    depz_pipeline_config_t cfg;
+    depz_pipeline_config_init(&cfg);
+    cfg.canvas_width = 96;
+    cfg.canvas_height = 64;
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(s, nullptr, 0, &cfg, &p) == DEPZ_OK);
+    depz_source_release(s);
+    const depz_pipeline_info_t i = info(p);
+    CHECK(i.input_width == 96);
+    CHECK(i.input_height == 64);
+    depz_pipeline_release(p);
+  }
+}
+
+// The worker adopts a recording's next calibration packet (tiny_stereo.mkv has three) and then
+// builds the canvas on it, in one step: the reference's _sync_calibration_to_source adopts and
+// rebuilds at once. Whoever asks in between (a frame got, then depz_pipeline_info) still finds
+// the calibration the canvas was built from, with its layout: never the adopted one without
+// one. The window is held open by the pipeline's test seam after_adoption (objects.hpp), which
+// stops the worker right after the adoption, before the canvas is built on it.
+TEST_CASE("a recording's next calibration: the active calibration and its layout change together") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;  // the layout is the closed part's (an open build has none)
+  Context c;
+  depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, nullptr, 0, nullptr, &p) == DEPZ_OK);
+  depz_source_release(s);
+  struct Gate {
+    std::mutex m;
+    std::condition_variable cv;
+    int adoptions = 0;  // the worker's adoptions seen
+    bool held = false, released = false;
+  } gate;
+  // stops and releases the pipeline however the case ends (a failed REQUIRE too): the worker
+  // let go first, so that no thread of this case outlives it
+  struct Cleanup {
+    depz_pipeline *&p;
+    Gate &g;
+    ~Cleanup() {
+      {
+        std::lock_guard<std::mutex> lock(g.m);
+        g.released = true;
+      }
+      g.cv.notify_all();
+      if (p == nullptr) return;
+      depz_pipeline_stop(p);
+      depz_pipeline_release(p);
+    }
+  } cleanup{p, gate};
+  // the first adoption is held: the worker waits until the case lets it go (20 s at most)
+  p->after_adoption = [&gate] {
+    std::unique_lock<std::mutex> lock(gate.m);
+    if (++gate.adoptions != 1) return;
+    gate.held = true;
+    gate.cv.notify_all();
+    gate.cv.wait_for(lock, std::chrono::seconds(20), [&] { return gate.released; });
+  };
+  auto info = [](depz_pipeline *pl) {
+    depz_pipeline_info_t i{};
+    i.struct_size = sizeof i;
+    i.has_canvas_layout = -1;
+    REQUIRE(depz_pipeline_info(pl, &i) == DEPZ_OK);
+    return i;
+  };
+  // the active calibration and its layout (depz_pipeline_calibration), as one
+  auto active = [](depz_pipeline *pl, depz_canvas_layout_t &l) {
+    depz_calibration *cal = nullptr;
+    REQUIRE(depz_pipeline_calibration(pl, &cal) == DEPZ_OK);
+    const std::shared_ptr<const depz::geometry::Calibration> held = cal->cal;
+    l = depz_canvas_layout_t{};
+    l.struct_size = sizeof l;
+    const depz_status st = depz_calibration_canvas_layout(cal, &l);
+    depz_calibration_release(cal);
+    CHECK(st == DEPZ_OK);
+    return held;
+  };
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  {
+    std::unique_lock<std::mutex> lock(gate.m);
+    REQUIRE(gate.cv.wait_for(lock, std::chrono::seconds(10), [&] { return gate.held; }));
+  }
+  // the worker holds the adopted calibration and has not built the canvas on it: the pipeline
+  // still says the canvas's (the one start built), layout and all
+  std::shared_ptr<const depz::geometry::Calibration> before;
+  {
+    std::lock_guard<std::mutex> lock(p->calmu);
+    REQUIRE(p->adopting != nullptr);  // the window is the one asked for: an adoption, no canvas on it yet
+    REQUIRE(p->in_force == p->adopting);
+  }
+  {
+    std::lock_guard<std::mutex> lock(p->mmu);
+    REQUIRE(p->canvas_from != nullptr);
+    CHECK(p->canvas_from != p->in_force);
+    before = p->canvas_cal;
+  }
+  const depz_pipeline_info_t during = info(p);
+  CHECK(during.has_canvas_layout == 1);
+  depz_canvas_layout_t l{};
+  CHECK(active(p, l) == before);
+  CHECK(during.canvas_layout_eye_w == l.eye_w);
+  CHECK(during.canvas_layout_eye_h == l.eye_h);
+  CHECK(during.canvas_layout_canvas_width == l.canvas_width);
+  CHECK(during.canvas_layout_canvas_height == l.canvas_height);
+  CHECK(during.canvas_layout_scale == l.scale);
+  {
+    std::lock_guard<std::mutex> lock(gate.m);
+    gate.released = true;
+  }
+  gate.cv.notify_all();
+  // let go: the canvas is built on the adopted calibration in the same step, and that one is
+  // the active calibration from then on, with its own layout
+  depz_frame *fr = nullptr;
+  REQUIRE(depz_pipeline_get(p, 5000, &fr) == DEPZ_OK);
+  depz_frame_release(fr);
+  const depz_pipeline_info_t after = info(p);
+  CHECK(after.has_canvas_layout == 1);
+  std::shared_ptr<const depz::geometry::Calibration> now = active(p, l);
+  CHECK(now != before);
+  CHECK(after.canvas_layout_eye_w == l.eye_w);
+  CHECK(after.canvas_layout_canvas_width == l.canvas_width);
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  {
+    // every step ends its adoption (the worker may be adopting the next packet while it runs:
+    // read once it has ended)
+    std::lock_guard<std::mutex> lock(p->calmu);
+    CHECK(p->adopting == nullptr);
+  }
+  depz_pipeline_release(p);
+  p = nullptr;
+}
+
+// A seek adopts the calibration in force at its target and builds the canvas on it before it
+// returns (the reference's _handle_seek: _sync_calibration_to_source adopts and rebuilds): on a
+// paused replay, where no frame follows, info and the calibration have the target's layout at
+// once. tiny_stereo.mkv's frames 0 and 5 are of two calibration packets.
+TEST_CASE("a seek on a paused replay: the target's calibration is active with its layout at once") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;  // the layout is the closed part's (an open build has none)
+  Context c;
+  depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, nullptr, 0, nullptr, &p) == DEPZ_OK);
+  depz_source_release(s);
+  struct Released {
+    depz_pipeline *&p;
+    ~Released() {
+      if (p == nullptr) return;
+      depz_pipeline_stop(p);
+      depz_pipeline_release(p);
+    }
+  } released{p};
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  depz_frame *fr = nullptr;
+  REQUIRE(depz_pipeline_get(p, 5000, &fr) == DEPZ_OK);
+  depz_frame_release(fr);
+  REQUIRE(depz_replay_pause(p) == DEPZ_OK);
+  auto at = [&](int64_t frame) {
+    REQUIRE(depz_replay_seek_frame(p, frame) == DEPZ_OK);
+    depz_pipeline_info_t i{};
+    i.struct_size = sizeof i;
+    i.has_canvas_layout = -1;
+    REQUIRE(depz_pipeline_info(p, &i) == DEPZ_OK);
+    CHECK(i.has_canvas_layout == 1);
+    depz_calibration *cal = nullptr;
+    REQUIRE(depz_pipeline_calibration(p, &cal) == DEPZ_OK);
+    const std::shared_ptr<const depz::geometry::Calibration> held = cal->cal;
+    depz_canvas_layout_t l{};
+    l.struct_size = sizeof l;
+    CHECK(depz_calibration_canvas_layout(cal, &l) == DEPZ_OK);
+    depz_calibration_release(cal);
+    CHECK(i.canvas_layout_eye_w == l.eye_w);
+    CHECK(i.canvas_layout_canvas_width == l.canvas_width);
+    // the canvas in force is built on the calibration in force (not left for a next frame)
+    std::shared_ptr<const depz::geometry::Calibration> in_force;
+    {
+      std::lock_guard<std::mutex> lock(p->calmu);
+      in_force = p->in_force;
+    }
+    {
+      std::lock_guard<std::mutex> lock(p->mmu);
+      CHECK(p->canvas_cal == held);
+      CHECK(in_force != nullptr);
+      CHECK(p->canvas_from == in_force);
+    }
+    return held;
+  };
+  const auto last = at(5);
+  const auto first = at(0);
+  CHECK(first != last);  // two packets: each seek adopted its target's
+  CHECK(at(5) != first);
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
+  p = nullptr;
+}
+
+// PipelineInfo.mono_eye_applies (the reference's test_mono_eye_applies_to_a_mono_model_on_a_
+// stereo_camera_only): 1 for a mono model on a stereo source, before the start and after the
+// first frame; 0 for a stereo model, and 0 on a source of one eye, where mono_eye is ignored
+// (tiny_mono.mkv). An info struct of before the field: the library writes no further.
+TEST_CASE("mono_eye_applies: a mono model on a stereo source only") {
+  Context c;
+  auto applies = [&](const char *clip, bool mono_model, bool after_first_frame) {
+    depz_model_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.slug = mono_model ? "own-mono" : "own-stereo";
+    vt.mono = mono_model ? 1 : 0;
+    vt.outputs_depth = mono_model ? 1 : 0;
+    vt.input_width = 64;
+    vt.input_height = 36;
+    vt.infer = [](void *, const depz_image_t *, const depz_image_t *, float *, int32_t) {
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    depz_inference *inf = nullptr;
+    REQUIRE(depz_inference_create_custom(c.ctx, &vt, &inf) == DEPZ_OK);
+    depz_stage *depth = nullptr;
+    REQUIRE(depz_depth_stage_create(inf, &depth) == DEPZ_OK);
+    depz_inference_release(inf);
+    depz_source *s = replay(c.ctx, recording(clip));
+    depz_pipeline_config_t cfg;
+    depz_pipeline_config_init(&cfg);
+    cfg.output_drop_policy = DEPZ_DROP_BLOCK;
+    cfg.mono_eye = DEPZ_EYE_RIGHT;
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(s, &depth, 1, &cfg, &p) == DEPZ_OK);
+    depz_stage_release(depth);
+    depz_source_release(s);
+    depz_pipeline_info_t pi{};
+    pi.struct_size = sizeof pi;
+    pi.mono_eye_applies = -1;
+    REQUIRE(depz_pipeline_info(p, &pi) == DEPZ_OK);
+    int32_t got = pi.mono_eye_applies;
+    if (after_first_frame) {
+      REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+      depz_frame *f = nullptr;
+      REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);
+      depz_frame_release(f);
+      pi = depz_pipeline_info_t{};
+      pi.struct_size = sizeof pi;
+      pi.mono_eye_applies = -1;
+      REQUIRE(depz_pipeline_info(p, &pi) == DEPZ_OK);
+      CHECK(pi.mono_eye_applies == got);  // the same before the start and after the first frame
+      got = pi.mono_eye_applies;
+      REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+    }
+    // a struct of before the field
+    depz_pipeline_info_t old{};
+    old.struct_size = static_cast<uint32_t>(offsetof(depz_pipeline_info_t, mono_eye_applies));
+    old.mono_eye_applies = -7;
+    REQUIRE(depz_pipeline_info(p, &old) == DEPZ_OK);
+    CHECK(old.mono_eye_applies == -7);
+    depz_pipeline_release(p);
+    return got;
+  };
+  CHECK(applies("tiny_stereo.mkv", true, true) == 1);
+  CHECK(applies("tiny_mono.mkv", true, true) == 0);
+  CHECK(applies("tiny_stereo.mkv", false, false) == 0);
+  if (DEPZ_TEST_WITH_PRIVATE) CHECK(applies("tiny_stereo.mkv", false, true) == 0);
+}
+
+// A canvas rebuild for another mono_eye that fails is undone (the reference's _change_stage:
+// undo, the old geometry built again): here a program's stage refuses the right eye's geometry
+// in its prepare, which the set's trial build of the canvas cannot see. A replay's recorded eye
+// (tiny_stereo.mkv: right from frame 3) that is refused drops that frame with the refusal; the
+// frames after it run with the left eye, and the refused eye is not tried again (the frame's
+// error is last_error until a frame goes through again, as a stage's failure). An eye set
+// while the pipeline runs: the same, and the control reads the eye in force again.
+TEST_CASE("a mono_eye the stages refuse at the rebuild is undone: the old eye, the frames go on") {
+  Context c;
+  depz_model_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.slug = "own-mono";
+  vt.mono = 1;
+  vt.outputs_depth = 1;
+  vt.input_width = 64;
+  vt.input_height = 36;
+  vt.infer = [](void *, const depz_image_t *, const depz_image_t *right, float *, int32_t) {
+    return static_cast<depz_status>(right == nullptr ? DEPZ_OK : DEPZ_E_INTERNAL);
+  };
+  struct Refusals {
+    std::atomic<int> right{0};
+  };
+  auto make = [&](depz_source *s, depz_eye configured, Refusals &refusals) {
+    depz_inference *inf = nullptr;
+    REQUIRE(depz_inference_create_custom(c.ctx, &vt, &inf) == DEPZ_OK);
+    depz_stage *depth = nullptr;
+    REQUIRE(depz_depth_stage_create(inf, &depth) == DEPZ_OK);
+    depz_inference_release(inf);
+    depz_stage_vtable_t sv{};
+    sv.struct_size = sizeof sv;
+    sv.name = "left-only";
+    sv.streams = DEPZ_STREAM_DEPTH;
+    sv.user = &refusals;
+    sv.prepare = [](void *u, const depz_stage_geometry_t *g) {
+      if (g->eye != DEPZ_EYE_RIGHT) return static_cast<depz_status>(DEPZ_OK);
+      static_cast<Refusals *>(u)->right++;
+      return static_cast<depz_status>(DEPZ_E_INVALID_ARGUMENT);
+    };
+    sv.process = [](void *, depz_frame *) { return static_cast<depz_status>(DEPZ_OK); };
+    depz_stage *own = nullptr;
+    REQUIRE(depz_stage_create(&sv, &own) == DEPZ_OK);
+    depz_pipeline_config_t cfg;
+    depz_pipeline_config_init(&cfg);
+    cfg.output_drop_policy = DEPZ_DROP_BLOCK;
+    cfg.max_output_queue = 1;
+    cfg.mono_eye = configured;
+    depz_stage *stages[] = {depth, own};
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(s, stages, 2, &cfg, &p) == DEPZ_OK);
+    depz_stage_release(depth);
+    depz_stage_release(own);
+    depz_source_release(s);
+    return p;
+  };
+  auto eye_of = [](depz_frame *f) {
+    depz_frame_info_t fi{};
+    fi.struct_size = sizeof fi;
+    REQUIRE(depz_frame_info(f, &fi) == DEPZ_OK);
+    return std::make_pair(fi.source_frame_index, fi.eye);
+  };
+
+  SUBCASE("a replay's recorded eye") {
+    Refusals refusals;
+    depz_pipeline *p = make(replay(c.ctx, recording("tiny_stereo.mkv")), DEPZ_EYE_DEFAULT, refusals);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    std::map<int64_t, depz_eye> eyes;
+    depz_frame *f = nullptr;
+    while (depz_pipeline_get(p, 3000, &f) == DEPZ_OK) {
+      eyes.insert(eye_of(f));
+      depz_frame_release(f);
+    }
+    REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+    depz_pipeline_release(p);
+    CHECK(refusals.right == 1);       // refused once, not again at every frame
+    CHECK(eyes.count(3) == 0);        // the frame of the refused rebuild: dropped
+    REQUIRE(eyes.size() > 3);         // the frames after it go on
+    for (const auto &[i, eye] : eyes) {
+      CAPTURE(i);
+      CHECK(eye == DEPZ_EYE_LEFT);
+    }
+  }
+
+  SUBCASE("an eye set while it runs") {
+    Refusals refusals;
+    depz_replay_options_t o;
+    depz_replay_options_init(&o);
+    o.replay_mode = DEPZ_REPLAY_EVERY_FRAME;
+    o.pace_playback = DEPZ_SWITCH_OFF;
+    o.loop = DEPZ_SWITCH_ON;
+    depz_source *s = nullptr;
+    REQUIRE(depz_source_create_recording(c.ctx, recording("tiny_stereo.mkv").c_str(), &o, &s) == DEPZ_OK);
+    depz_pipeline *p = make(s, DEPZ_EYE_LEFT, refusals);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    depz_frame *f = nullptr;
+    REQUIRE(depz_pipeline_get(p, 3000, &f) == DEPZ_OK);
+    CHECK(eye_of(f).second == DEPZ_EYE_LEFT);
+    depz_frame_release(f);
+    CHECK(depz_control_set_text(p, DEPZ_SCOPE_STAGE, "depth", "mono_eye", "right") == DEPZ_OK);
+    for (int k = 0; k < 8; k++) {  // before the undo: every later frame dropped
+      CAPTURE(k);
+      REQUIRE(depz_pipeline_get(p, 3000, &f) == DEPZ_OK);
+      CHECK(eye_of(f).second == DEPZ_EYE_LEFT);
+      depz_frame_release(f);
+    }
+    CHECK(refusals.right == 1);  // refused once (its frame dropped), not again at every frame
+    depz_control_t eye{};
+    eye.struct_size = sizeof eye;
+    REQUIRE(depz_control_get(p, DEPZ_SCOPE_STAGE, "depth", "mono_eye", &eye) == DEPZ_OK);
+    CHECK(std::string(eye.value_text) == "left");
+    REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+    depz_pipeline_release(p);
+  }
+}
+
 // depz_pipeline_disparity_to_depth (the reference's active_calibration.disparity_to_depth):
 // before the canvas is built there is no calibration for it (unavailable); on a frame's
 // disparity it gives the frame's depth (the same calibration, the same formula), into the
@@ -3558,14 +4237,18 @@ TEST_CASE("the camera scope of a replay: the recorded values, no writes") {
   depz_pipeline_stop(p);
   depz_pipeline_release(p);
 
-  // a recording of a camera the SDK does not know (tiny_mono.mkv): none
+  // a recording of an Odin without a controls track (tiny_mono.mkv, QRAB12CD34): its family's
+  // controls (the reference's list_camera_controls: no value recorded)
   depz_source *mono = replay(c.ctx, recording("tiny_mono.mkv"));
   REQUIRE(depz_pipeline_create(mono, nullptr, 0, &cfg, &p) == DEPZ_OK);
   depz_source_release(mono);
   REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
   while (depz_pipeline_get(p, 2000, &f) == DEPZ_OK) depz_frame_release(f);
   REQUIRE(depz_controls_count(p, DEPZ_SCOPE_CAMERA, nullptr, &n) == DEPZ_OK);
-  CHECK(n == 0);
+  size_t odin = 0;
+  REQUIRE(depz_camera_family_controls_count("odin", &odin) == DEPZ_OK);
+  CHECK(odin > 0);
+  CHECK(n == odin);
   depz_pipeline_stop(p);
   depz_pipeline_release(p);
 }
@@ -3945,17 +4628,27 @@ TEST_CASE("metrics: camera and inference rates apart; a paused replay's hold sti
   std::this_thread::sleep_for(std::chrono::milliseconds(2600));  // past the rate window: no decay
   CHECK(same_metrics(metrics_of(p), held));
 
+  const depz_replay_info_t rec = replay_info(s);
+  const double rec_fps = std::max(std::isnan(rec.fps_measured) ? 0.0 : rec.fps_measured, rec.fps_target);
+  REQUIRE(rec_fps > 0);
   const auto resumed = std::chrono::steady_clock::now();
   REQUIRE(depz_replay_resume(p) == DEPZ_OK);
   const depz_pipeline_metrics_t fresh = metrics_of(p);
   const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - resumed);
-  // a new play session: no number of the last one (the stage needs 300 ms for a timing or an
-  // output drop, the recording two frames for a rate or a source drop)
+  // a new play session: no number of the last one. The source's drops count from the resume:
+  // each is a frame replaced by one the pump read since then (the frame left waiting at the
+  // pause is replaced by the first one read after it, at once), so they are at most the frames
+  // a realtime replay reads in that time, whatever the machine's load; the last session's
+  // count (held, seconds of a 300 ms stage at the recording's rate) is not in them.
+  const int64_t read_since = static_cast<int64_t>(static_cast<double>(took.count()) * rec_fps / 1000.0) + 1;
+  CHECK(fresh.camera_drops >= 0);
+  CHECK(fresh.camera_drops <= read_since);
+  CHECK(fresh.camera_drops < held.camera_drops);
+  if (fresh.camera_drops == 0) CHECK(fresh.camera_drops_per_s == 0);  // no drop, no rate of drops
+  // (the stage needs 300 ms for a timing or an output drop, the recording two frames for a rate)
   if (took.count() < 50) {
     CHECK(fresh.output_drops == 0);
     CHECK(fresh.output_drops_per_s == 0);
-    CHECK(fresh.camera_drops == 0);
-    CHECK(fresh.camera_drops_per_s == 0);
     CHECK(fresh.camera_fps == 0);
     CHECK(fresh.inference_fps == 0);
     CHECK(fresh.inference_p50_us == 0);
@@ -4257,6 +4950,9 @@ TEST_CASE("a live camera's recording goes on across a reopen of its capture: eve
     o.host_clock_ns = [gate] { return gate->now_ns.load(); };
     o.utc_offset_ns = [] { return int64_t{1'700'000'000'000'000'000}; };
   };
+  // the test gives each frame when it wants: an open that waits for none on every system
+  // (Windows' waits for a first frame, F-win-09; F-lead-13)
+  src->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
   // CameraSource(exposure_poll_s=...): kept by the source for its every open; below 0 refused
   CHECK(src->exposure_poll_ns == 1000000000);  // the reference's default, 1 s
   CHECK(depz_source_set_exposure_poll_ns(src, -1) == DEPZ_E_INVALID_ARGUMENT);
@@ -4385,6 +5081,9 @@ TEST_CASE("a live camera's source info and recording say the capture backend's c
     o.host_clock_ns = [gate] { return gate->now_ns.load(); };
     o.utc_offset_ns = [] { return int64_t{1'700'000'000'000'000'000}; };
   };
+  // the test gives each frame when it wants: an open that waits for none on every system
+  // (Windows' waits for a first frame, F-win-09; F-lead-13)
+  src->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
 
   depz_pipeline_config_t pc;
   depz_pipeline_config_init(&pc);
@@ -4575,6 +5274,9 @@ TEST_CASE("a live camera's photo: previews, the requested photo, and its still o
     o.host_clock_ns = [gate] { return gate->now_ns.load(); };
     o.utc_offset_ns = [] { return int64_t{1'700'000'000'000'000'000}; };
   };
+  // the test gives each frame when it wants: an open that waits for none on every system
+  // (Windows' waits for a first frame, F-win-09; F-lead-13)
+  src->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
   src->stand_in_controls = std::make_shared<PhotoControls>(controls);
 
   struct Probe {
@@ -4675,3 +5377,1009 @@ TEST_CASE("a live camera's photo: previews, the requested photo, and its still o
   std::error_code ec;
   fs::remove(out, ec);
 }
+
+// ---- the depth scale of a monocular model (mono-040 M2: depz_depth_stage_fit_scale /
+// _reset_scale, depz_pipeline_info_t.depth_scale_kind) - the refusals that need no network
+// (the fit itself on Depth Anything: parity neural-depth-onnx-cpu, the closed part's) -, the
+// catalog's facts (depz_model_info_t.depth_output, depz_model_default_mono) and the stage
+// geometry's px_per_rad_x / _y on a pinhole canvas.
+
+namespace {
+
+depz_inference *own_model(depz_context *ctx, bool mono) {
+  depz_model_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.slug = mono ? "own-mono" : "own-stereo";
+  vt.mono = mono ? 1 : 0;
+  vt.outputs_depth = mono ? 1 : 0;
+  vt.input_width = 64;
+  vt.input_height = 36;
+  vt.infer = [](void *, const depz_image_t *l, const depz_image_t *, float *out, int32_t stride) {
+    for (int32_t y = 0; y < l->height; y++)
+      for (int32_t x = 0; x < l->width; x++)
+        reinterpret_cast<float *>(reinterpret_cast<char *>(out) + int64_t(y) * stride)[x] = 2.0f;
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  depz_inference *inf = nullptr;
+  REQUIRE(depz_inference_create_custom(ctx, &vt, &inf) == DEPZ_OK);
+  return inf;
+}
+
+std::string last_reason() {
+  size_t needed = 0;
+  if (depz_last_error_details(nullptr, 0, &needed) != DEPZ_E_INVALID_ARGUMENT || needed == 0) return "";
+  std::string d(needed, '\0');
+  if (depz_last_error_details(d.data(), d.size(), &needed) != DEPZ_OK) return "";
+  d.resize(needed - 1);
+  const json j = json::parse(d, nullptr, false);
+  return j.is_object() ? j.value("reason", std::string()) : std::string();
+}
+
+}  // namespace
+
+TEST_CASE("the depth scale: a stereo model, a model without the controls, not a depth stage") {
+  Context c;
+  depz_inference *stereo = own_model(c.ctx, false), *mono = own_model(c.ctx, true);
+  depz_stage *s_stereo = nullptr, *s_mono = nullptr;
+  REQUIRE(depz_depth_stage_create(stereo, &s_stereo) == DEPZ_OK);
+  REQUIRE(depz_depth_stage_create(mono, &s_mono) == DEPZ_OK);
+  depz_inference_release(stereo);
+  depz_inference_release(mono);
+  constexpr uint32_t kPt = sizeof(depz_scale_point_t);
+  const depz_scale_point_t pts[2] = {{kPt, 1, 1, 2.0}, {kPt, 3, 2, 4.0}};
+  depz_depth_scale_t out{};
+  out.struct_size = sizeof out;
+  out.depth_scale = -5;
+  // a stereo model: its depth is metres from the calibration
+  CHECK(depz_depth_stage_fit_scale(s_stereo, pts, 2, &out) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(last_reason() == "stereo_model");
+  CHECK(depz_depth_stage_reset_scale(s_stereo, &out) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(last_reason() == "stereo_model");
+  CHECK(out.depth_scale == -5);  // nothing written on a refusal
+  // an own monocular model has no depth_scale / depth_offset controls
+  CHECK(depz_depth_stage_fit_scale(s_mono, pts, 2, &out) == DEPZ_E_UNAVAILABLE);
+  CHECK(depz_depth_stage_reset_scale(s_mono, nullptr) == DEPZ_E_UNAVAILABLE);
+  // the arguments
+  CHECK(depz_depth_stage_fit_scale(nullptr, pts, 2, &out) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_depth_stage_fit_scale(s_mono, nullptr, 2, &out) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_depth_stage_reset_scale(nullptr, nullptr) == DEPZ_E_INVALID_ARGUMENT);
+  // the points' struct_size: the array's stride, the same for each; a newer program's larger
+  // struct is read (the own model then refuses: unavailable), a smaller or a mixed one not
+  struct Newer {
+    depz_scale_point_t p;
+    double extra;
+  };
+  const Newer newer[2] = {{{sizeof(Newer), 1, 1, 2.0}, 9.0}, {{sizeof(Newer), 3, 2, 4.0}, 9.0}};
+  CHECK(depz_depth_stage_fit_scale(s_mono, &newer[0].p, 2, &out) == DEPZ_E_UNAVAILABLE);
+  depz_scale_point_t mixed[2] = {pts[0], pts[1]};
+  mixed[1].struct_size = kPt + 8;
+  CHECK(depz_depth_stage_fit_scale(s_mono, mixed, 2, &out) == DEPZ_E_UNSUPPORTED_VERSION);
+  depz_scale_point_t small[2] = {pts[0], pts[1]};
+  small[0].struct_size = small[1].struct_size = static_cast<uint32_t>(offsetof(depz_scale_point_t, distance_m));
+  CHECK(depz_depth_stage_fit_scale(s_mono, small, 2, &out) == DEPZ_E_UNSUPPORTED_VERSION);
+  CHECK(out.depth_scale == -5);  // nothing written
+  depz_stage_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.name = "program";
+  vt.process = [](void *, depz_frame *) { return static_cast<depz_status>(DEPZ_OK); };
+  depz_stage *own = nullptr;
+  REQUIRE(depz_stage_create(&vt, &own) == DEPZ_OK);
+  CHECK(depz_depth_stage_fit_scale(own, pts, 2, &out) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_depth_stage_reset_scale(own, &out) == DEPZ_E_INVALID_ARGUMENT);
+  depz_stage_release(own);
+  // depth_scale_kind: an own monocular model is metric (its depth_output; it needs no focal length);
+  // a pipeline without a depth stage metric; an older struct gets nothing past its end
+  auto kind_of = [&](depz_stage *st, const char *clip) {
+    depz_source *s = replay(c.ctx, recording(clip));
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(s, st ? &st : nullptr, st ? 1 : 0, nullptr, &p) == DEPZ_OK);
+    depz_source_release(s);
+    depz_pipeline_info_t i{};
+    i.struct_size = sizeof i;
+    i.depth_scale_kind = -1;
+    REQUIRE(depz_pipeline_info(p, &i) == DEPZ_OK);
+    depz_pipeline_info_t old{};
+    old.struct_size = static_cast<uint32_t>(offsetof(depz_pipeline_info_t, depth_scale_kind));
+    old.depth_scale_kind = -7;
+    REQUIRE(depz_pipeline_info(p, &old) == DEPZ_OK);
+    CHECK(old.depth_scale_kind == -7);
+    depz_pipeline_release(p);
+    return i.depth_scale_kind;
+  };
+  CHECK(kind_of(s_mono, "tiny_mono.mkv") == DEPZ_DEPTH_SCALE_METRIC);
+  CHECK(kind_of(s_stereo, "tiny_stereo.mkv") == DEPZ_DEPTH_SCALE_METRIC);
+  CHECK(kind_of(nullptr, "tiny_stereo.mkv") == DEPZ_DEPTH_SCALE_METRIC);
+  // a monocular model before its first result: refused as above (its controls first)
+  depz_stage_release(s_stereo);
+  depz_stage_release(s_mono);
+}
+
+TEST_CASE("the catalog: depth_output per model, the default of one eye") {
+  Context c;
+  size_t n = 0;
+  REQUIRE(depz_model_count(c.ctx, &n) == DEPZ_OK);
+  std::string mono_default, mono_variant;
+  bool relative = false;
+  for (size_t i = 0; i < n; i++) {
+    depz_model_info_t m{};
+    m.struct_size = sizeof m;
+    m.depth_output = -1;
+    REQUIRE(depz_model_at(c.ctx, i, &m) == DEPZ_OK);
+    CAPTURE(m.slug);
+    CHECK((m.depth_output == DEPZ_DEPTH_OUTPUT_METRIC || m.depth_output == DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE));
+    if (!m.mono) CHECK(m.depth_output == DEPZ_DEPTH_OUTPUT_METRIC);  // a stereo model: metres
+    if (std::string(m.slug) == "depth-anything-v2-small") relative = m.depth_output == DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE;
+    if (m.default_for == DEPZ_DEFAULT_FOR_MONO) {
+      mono_default = m.slug;
+      mono_variant = m.default_variant;
+    }
+    depz_model_info_t old{};
+    old.struct_size = static_cast<uint32_t>(offsetof(depz_model_info_t, depth_output));
+    old.depth_output = -7;
+    REQUIRE(depz_model_at(c.ctx, i, &old) == DEPZ_OK);
+    CHECK(old.depth_output == -7);
+  }
+  CHECK(relative);
+  REQUIRE_FALSE(mono_default.empty());
+  depz_model_default_t d{};
+  d.struct_size = sizeof d;
+  REQUIRE(depz_model_default_mono(c.ctx, &d) == DEPZ_OK);
+  CHECK(d.has_default == 1);
+  CHECK(std::string(d.family) == mono_default);
+  CHECK(std::string(d.variant) == mono_variant);
+  CHECK(depz_model_default_mono(nullptr, &d) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_model_default_mono(c.ctx, nullptr) == DEPZ_E_INVALID_ARGUMENT);
+}
+
+// The geometry a program's stage is prepared with, on a replay of clip.
+depz_stage_geometry_t geometry_on(depz_context *ctx, const std::string &clip, const char *view_json = nullptr) {
+  static depz_stage_geometry_t seen{};
+  seen = depz_stage_geometry_t{};
+  depz_stage_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.name = "geometry";
+  vt.prepare = [](void *, const depz_stage_geometry_t *g) {
+    seen = *g;
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  vt.process = [](void *, depz_frame *) { return static_cast<depz_status>(DEPZ_OK); };
+  depz_stage *st = nullptr;
+  REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
+  depz_source *s = replay(ctx, clip);
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, &st, 1, nullptr, &p) == DEPZ_OK);
+  depz_source_release(s);
+  depz_stage_release(st);
+  if (view_json != nullptr) {
+    char refused[64] = {};
+    size_t n = 0;
+    REQUIRE(depz_controls_set_many_json(p, DEPZ_SCOPE_VIEW, nullptr, view_json, refused, sizeof refused, &n) ==
+            DEPZ_OK);
+    CHECK(std::string(refused) == "[]");
+  }
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  depz_frame *f = nullptr;
+  REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);
+  depz_frame_release(f);
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
+  return seen;
+}
+
+TEST_CASE("the stage geometry: px_per_rad_x / _y on a view window without a projection matrix: 1 / pitch") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;  // the canvas needs the closed calibration
+  Context c;
+  // a wide-angle stereo pair's window as a sphere (no focal length; its default, auto, is a
+  // plane on this clip's narrower field)
+  const depz_stage_geometry_t g =
+      geometry_on(c.ctx, (contracts() / "golden" / "kb4_fit.mkv").string(), R"({"projection": "sphere"})");
+  REQUIRE(g.struct_size >= offsetof(depz_stage_geometry_t, px_per_rad_y) + sizeof(double));
+  CHECK(std::isnan(g.fx));  // no pinhole focal length
+  CHECK(g.layout_is_view == 1);
+  CHECK((std::isfinite(g.px_per_rad_x) && g.px_per_rad_x > 0));
+  CHECK(g.px_per_rad_y == g.px_per_rad_x);  // the same angular pitch on both axes at the centre
+  // pixels per radian: a field of view across the canvas of more than half a radian, under 360 degrees
+  CHECK(double(g.canvas_width) / g.px_per_rad_x > 0.5);
+  CHECK(double(g.canvas_width) / g.px_per_rad_x < 2.0 * 3.141592653589793);
+}
+
+TEST_CASE("the stage geometry: px_per_rad_x / _y are NaN on a pinhole canvas") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;  // the canvas needs the closed calibration
+  Context c;
+  static depz_stage_geometry_t seen{};
+  seen = depz_stage_geometry_t{};
+  depz_stage_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.name = "geometry";
+  vt.prepare = [](void *, const depz_stage_geometry_t *g) {
+    seen = *g;
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  vt.process = [](void *, depz_frame *) { return static_cast<depz_status>(DEPZ_OK); };
+  depz_stage *st = nullptr;
+  REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
+  depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, &st, 1, nullptr, &p) == DEPZ_OK);
+  depz_source_release(s);
+  depz_stage_release(st);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  depz_frame *f = nullptr;
+  REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);
+  depz_frame_release(f);
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
+  CHECK(seen.struct_size >= offsetof(depz_stage_geometry_t, px_per_rad_y) + sizeof(double));
+  CHECK(std::isfinite(seen.fx));
+  CHECK(std::isnan(seen.px_per_rad_x));
+  CHECK(std::isnan(seen.px_per_rad_y));
+}
+
+// ---- an own model's controls, depth_output and metric_needs_intrinsics (depz_model_vtable_t's
+// control_* and the two fields; mono-040 M2) ----
+
+namespace {
+
+// A monocular model with the two scale controls and a menu of words: its depth is
+// 2 * depth_scale + depth_offset everywhere (the values in force at its infer).
+struct ScaledModel {
+  double scale = 1.0, offset = 0.0;
+  std::string mode = "fast";
+  int number_sets = 0, text_sets = 0, releases = 0;
+  bool refuse_offset = false;
+  int bad = 0;  // 1: two controls named depth_scale, 2: an unknown type, 3: depth_scale without a default
+
+  template <size_t N>
+  static void put(char (&dst)[N], const std::string &s) {
+    const size_t n = std::min(N - 1, s.size());
+    std::memcpy(dst, s.data(), n);
+    dst[n] = '\0';
+  }
+
+  depz_model_vtable_t vtable(depz_depth_output output, int32_t needs_focal, const char *slug = "own-scaled") {
+    depz_model_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.slug = slug;
+    vt.mono = 1;
+    vt.outputs_depth = 1;
+    vt.user = this;
+    vt.depth_output = output;
+    vt.metric_needs_intrinsics = needs_focal;
+    vt.infer = [](void *u, const depz_image_t *l, const depz_image_t *, float *out, int32_t stride) {
+      auto *m = static_cast<ScaledModel *>(u);
+      const float v = static_cast<float>(2.0 * m->scale + m->offset);
+      for (int32_t y = 0; y < l->height; y++)
+        for (int32_t x = 0; x < l->width; x++)
+          reinterpret_cast<float *>(reinterpret_cast<char *>(out) + int64_t(y) * stride)[x] = v;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.release = [](void *u) { static_cast<ScaledModel *>(u)->releases++; };
+    vt.control_count = [](void *) -> size_t { return 3; };
+    vt.control_at = [](void *u, size_t i, depz_control_t *c) {
+      auto *m = static_cast<ScaledModel *>(u);
+      c->has_value = 1;
+      c->has_default = (i == 0 && m->bad == 3) ? 0 : 1;
+      c->writable = 1;
+      c->step = std::nan("");
+      if (i == 0 || (i == 1 && m->bad == 1)) {
+        put(c->name, "depth_scale");
+        put(c->label, "Depth scale");
+        c->type = m->bad == 2 ? 9 : DEPZ_CONTROL_FLOAT;
+        c->min = 0.001;
+        c->max = 1000.0;
+        c->value = m->scale;
+        c->default_value = 1.0;
+      } else if (i == 1) {
+        put(c->name, "depth_offset");
+        put(c->unit, "m");
+        c->type = DEPZ_CONTROL_FLOAT;
+        c->min = -100.0;
+        c->max = 100.0;
+        c->value = m->offset;
+        c->default_value = 0.0;
+      } else {
+        put(c->name, "mode");
+        c->type = DEPZ_CONTROL_ENUM;
+        c->is_text = 1;
+        c->enum_count = 2;
+        c->min = c->max = std::nan("");
+        put(c->value_text, m->mode);
+        put(c->default_text, "fast");
+      }
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.control_enum_member = [](void *, const char *name, size_t i, depz_enum_member_t *e) {
+      if (std::string(name) != "mode" || i > 1) return static_cast<depz_status>(DEPZ_E_NOT_FOUND);
+      put(e->value_text, i == 0 ? "fast" : "fine");
+      put(e->label, i == 0 ? "Fast" : "Fine");
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.control_set_number = [](void *u, const char *name, double v) {
+      auto *m = static_cast<ScaledModel *>(u);
+      const std::string n = name;
+      if (n == "depth_offset" && m->refuse_offset) {
+        depz_error_set(DEPZ_E_INVALID_ARGUMENT, "the model keeps its offset", "{\"why\": \"test\"}");
+        return static_cast<depz_status>(DEPZ_E_INVALID_ARGUMENT);
+      }
+      m->number_sets++;
+      (n == "depth_scale" ? m->scale : m->offset) = v;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.control_set_text = [](void *u, const char *, const char *v) {
+      auto *m = static_cast<ScaledModel *>(u);
+      m->text_sets++;
+      m->mode = v;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    return vt;
+  }
+};
+
+std::string details_now() {
+  size_t needed = 0;
+  if (depz_last_error_details(nullptr, 0, &needed) != DEPZ_E_INVALID_ARGUMENT || needed == 0) return "";
+  std::string d(needed, '\0');
+  if (depz_last_error_details(d.data(), d.size(), &needed) != DEPZ_OK) return "";
+  d.resize(std::strlen(d.c_str()));
+  return d;
+}
+
+depz_depth_scale_kind kind_now(depz_pipeline *p) {
+  depz_pipeline_info_t i{};
+  i.struct_size = sizeof i;
+  i.depth_scale_kind = -1;
+  REQUIRE(depz_pipeline_info(p, &i) == DEPZ_OK);
+  return i.depth_scale_kind;
+}
+
+depz_control_t inference_control(depz_pipeline *p, const char *name) {
+  depz_control_t c{};
+  c.struct_size = sizeof c;
+  REQUIRE(depz_control_get(p, DEPZ_SCOPE_INFERENCE, nullptr, name, &c) == DEPZ_OK);
+  return c;
+}
+
+// The model's depth at its current controls, through depz_inference_infer on a small canvas.
+float depth_of(depz_inference *inf) {
+  std::vector<uint8_t> bgr(4 * 2 * 3, 0);
+  depz_image_t im{};
+  im.struct_size = sizeof im;
+  im.width = 4;
+  im.height = 2;
+  im.stride_bytes = 12;
+  im.format = DEPZ_PIX_BGR8;
+  im.data = bgr.data();
+  std::vector<float> out(8, -1.0f);
+  REQUIRE(depz_inference_infer(inf, &im, nullptr, out.data(), 16) == DEPZ_OK);
+  return out[5];
+}
+
+// A depth stage over the model in a pipeline on tiny_mono.mkv (the stage and the inference
+// held by the pipeline and by *inf).
+depz_pipeline *scaled_pipeline(depz_context *ctx, const depz_model_vtable_t &vt, depz_inference **inf,
+                               depz_stage **stage) {
+  REQUIRE(depz_inference_create_custom(ctx, &vt, inf) == DEPZ_OK);
+  REQUIRE(depz_depth_stage_create(*inf, stage) == DEPZ_OK);
+  depz_source *s = replay(ctx, recording("tiny_mono.mkv"));
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, stage, 1, nullptr, &p) == DEPZ_OK);
+  depz_source_release(s);
+  return p;
+}
+
+}  // namespace
+
+TEST_CASE("an own model's controls: refused declarations at create, nothing released") {
+  Context c;
+  ScaledModel m;
+  depz_inference *inf = nullptr;
+  depz_model_vtable_t vt = m.vtable(DEPZ_DEPTH_OUTPUT_METRIC, 0);
+  vt.control_at = nullptr;  // count without at
+  CHECK(depz_inference_create_custom(c.ctx, &vt, &inf) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(json::parse(details_now()) == json::parse(R"({"vtable": "control_count,control_at", "missing": ["control_at"]})"));
+  vt = m.vtable(DEPZ_DEPTH_OUTPUT_METRIC, 0);
+  vt.control_count = nullptr;  // at without count
+  CHECK(depz_inference_create_custom(c.ctx, &vt, &inf) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(json::parse(details_now())["missing"] == json::parse(R"(["control_count"])"));
+  vt = m.vtable(DEPZ_DEPTH_OUTPUT_METRIC, 0);
+  vt.control_enum_member = nullptr;  // an enum listed, no members to read
+  CHECK(depz_inference_create_custom(c.ctx, &vt, &inf) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(json::parse(details_now()) == json::parse(R"({"control": "mode"})"));
+  vt = m.vtable(DEPZ_DEPTH_OUTPUT_METRIC, 0);
+  vt.control_count = [](void *) -> size_t {  // a count that fails: its error
+    depz_error_set(DEPZ_E_INVALID_DATA, "the model cannot list its controls", "{\"why\": \"count\"}");
+    return 0;
+  };
+  CHECK(depz_inference_create_custom(c.ctx, &vt, &inf) == DEPZ_E_INVALID_DATA);
+  CHECK(json::parse(details_now()) == json::parse(R"({"why": "count"})"));
+  vt = m.vtable(7, 0);  // not a depz_depth_output
+  CHECK(depz_inference_create_custom(c.ctx, &vt, &inf) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(json::parse(details_now()) == json::parse(R"({"depth_output": 7})"));
+  m.bad = 1;  // two of one name
+  vt = m.vtable(DEPZ_DEPTH_OUTPUT_METRIC, 0);
+  CHECK(depz_inference_create_custom(c.ctx, &vt, &inf) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(json::parse(details_now()) == json::parse(R"({"control": "depth_scale"})"));
+  m.bad = 2;  // an unknown type
+  CHECK(depz_inference_create_custom(c.ctx, &vt, &inf) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(json::parse(details_now()) == json::parse(R"({"control": "depth_scale"})"));
+  CHECK(inf == nullptr);
+  CHECK(m.releases == 0);  // a refused create leaves user the caller's
+  CHECK(m.number_sets + m.text_sets == 0);
+  // a depth_scale without a default: taken, but no scale to fit or reset
+  m.bad = 3;
+  vt = m.vtable(DEPZ_DEPTH_OUTPUT_METRIC, 0);
+  REQUIRE(depz_inference_create_custom(c.ctx, &vt, &inf) == DEPZ_OK);
+  depz_stage *stage = nullptr;
+  REQUIRE(depz_depth_stage_create(inf, &stage) == DEPZ_OK);
+  constexpr uint32_t kPt = sizeof(depz_scale_point_t);
+  const depz_scale_point_t pt[1] = {{kPt, 1, 1, 3.0}};
+  CHECK(depz_depth_stage_fit_scale(stage, pt, 1, nullptr) == DEPZ_E_UNAVAILABLE);
+  CHECK(json::parse(details_now()) == json::parse(R"({"model": "own-scaled", "control": "depth_scale"})"));
+  CHECK(depz_depth_stage_reset_scale(stage, nullptr) == DEPZ_E_UNAVAILABLE);
+  CHECK(m.number_sets == 0);
+  depz_stage_release(stage);
+  depz_inference_release(inf);
+  CHECK(m.releases == 1);
+}
+
+TEST_CASE("an own model's controls: the scope inference, the coercion, the fit and the reset reach the model") {
+  Context c;
+  ScaledModel m;
+  depz_inference *inf = nullptr;
+  depz_stage *stage = nullptr;
+  depz_pipeline *p = scaled_pipeline(c.ctx, m.vtable(DEPZ_DEPTH_OUTPUT_METRIC, 0), &inf, &stage);
+
+  // the declarations and the values, read from the model
+  size_t n = 0;
+  REQUIRE(depz_controls_count(p, DEPZ_SCOPE_INFERENCE, nullptr, &n) == DEPZ_OK);
+  CHECK(n == 3);
+  depz_control_t sc = inference_control(p, "depth_scale");
+  CHECK(sc.type == DEPZ_CONTROL_FLOAT);
+  CHECK(sc.value == 1.0);
+  CHECK(sc.max == 1000.0);
+  CHECK(std::string(inference_control(p, "depth_offset").unit) == "m");
+  depz_control_t mode = inference_control(p, "mode");
+  CHECK(mode.is_text == 1);
+  CHECK(mode.enum_count == 2);
+  CHECK(std::string(mode.value_text) == "fast");
+  depz_enum_member_t e{};
+  e.struct_size = sizeof e;
+  REQUIRE(depz_control_enum_member(p, DEPZ_SCOPE_INFERENCE, nullptr, "mode", 1, &e) == DEPZ_OK);
+  CHECK(std::string(e.value_text) == "fine");
+  CHECK(std::string(e.label) == "Fine");
+  CHECK(depz_control_enum_member(p, DEPZ_SCOPE_INFERENCE, nullptr, "mode", 2, &e) == DEPZ_E_INVALID_ARGUMENT);
+  m.scale = 4.0;  // the model's value as it is now, never a copy
+  CHECK(inference_control(p, "depth_scale").value == 4.0);
+  m.scale = 1.0;
+
+  // a set: the library's coercion (the declared range), then the model's setter
+  CHECK(depz_control_set_number(p, DEPZ_SCOPE_INFERENCE, nullptr, "depth_scale", 5000) == DEPZ_OK);
+  CHECK(m.scale == 1000.0);
+  CHECK(depz_control_set_text(p, DEPZ_SCOPE_INFERENCE, nullptr, "mode", "fine") == DEPZ_OK);
+  CHECK(m.mode == "fine");
+  CHECK(depz_control_set_text(p, DEPZ_SCOPE_INFERENCE, nullptr, "mode", "slow") == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(m.mode == "fine");  // not a member: the setter is not called
+  CHECK(m.text_sets == 1);
+  CHECK(depz_control_set_number(p, DEPZ_SCOPE_INFERENCE, nullptr, "nope", 1) == DEPZ_E_NOT_FOUND);
+  CHECK(json::parse(details_now())["owner"] == "own-scaled");
+  // the same owner without the pipeline
+  CHECK(depz_inference_control_set_number(inf, "depth_offset", -250) == DEPZ_OK);
+  CHECK(m.offset == -100.0);
+  CHECK(kind_now(p) == DEPZ_DEPTH_SCALE_USER_SCALED);
+  // the model refuses: its error, its value kept
+  m.refuse_offset = true;
+  CHECK(depz_control_set_number(p, DEPZ_SCOPE_INFERENCE, nullptr, "depth_offset", 1) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(json::parse(details_now()) == json::parse(R"({"why": "test"})"));
+  CHECK(m.offset == -100.0);
+  m.refuse_offset = false;
+  // the scope's reset: each back to its default through the setter
+  char buf[256];
+  size_t needed = 0;
+  REQUIRE(depz_controls_reset(p, DEPZ_SCOPE_INFERENCE, nullptr, buf, sizeof buf, &needed) == DEPZ_OK);
+  CHECK(std::string(buf) == "[]");
+  CHECK(m.scale == 1.0);
+  CHECK(m.offset == 0.0);
+  CHECK(m.mode == "fast");
+  CHECK(kind_now(p) == DEPZ_DEPTH_SCALE_METRIC);  // a metric model at its defaults
+
+  // the fit on a result: a metric model's depth_scale trimmed (the offset to 0)
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  depz_frame *f = nullptr;
+  REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);
+  depz_image_t d{};
+  d.struct_size = sizeof d;
+  REQUIRE(depz_frame_image(f, DEPZ_IMAGE_DEPTH, &d) == DEPZ_OK);
+  CHECK(static_cast<const float *>(d.data)[0] == 2.0f);
+  depz_frame_release(f);
+  constexpr uint32_t kPt = sizeof(depz_scale_point_t);
+  const depz_scale_point_t pt[1] = {{kPt, 1, 1, 3.0}};
+  depz_depth_scale_t out{};
+  out.struct_size = sizeof out;
+  REQUIRE(depz_depth_stage_fit_scale(stage, pt, 1, &out) == DEPZ_OK);
+  CHECK(out.depth_scale == doctest::Approx(1.5));
+  CHECK(out.depth_offset == 0.0);
+  CHECK(m.scale == doctest::Approx(1.5));
+  CHECK(depth_of(inf) == doctest::Approx(3.0));  // the model's depth is metres now
+  CHECK(kind_now(p) == DEPZ_DEPTH_SCALE_USER_SCALED);
+  // the model refuses one of the two: both back, internal with the names refused
+  m.refuse_offset = true;
+  const depz_scale_point_t far_pts[1] = {{kPt, 1, 1, 6.0}};
+  CHECK(depz_depth_stage_fit_scale(stage, far_pts, 1, &out) == DEPZ_E_INTERNAL);
+  CHECK(json::parse(details_now()) == json::parse(R"({"controls": ["depth_offset"]})"));
+  CHECK(m.scale == doctest::Approx(1.5));
+  m.refuse_offset = false;
+  // the reset: the defaults, the kind back to metric
+  REQUIRE(depz_depth_stage_reset_scale(stage, &out) == DEPZ_OK);
+  CHECK(out.depth_scale == 1.0);
+  CHECK(out.depth_offset == 0.0);
+  CHECK(m.scale == 1.0);
+  CHECK(depth_of(inf) == 2.0f);
+  CHECK(kind_now(p) == DEPZ_DEPTH_SCALE_METRIC);
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
+  depz_stage_release(stage);
+  CHECK(m.releases == 0);
+  depz_inference_release(inf);
+  CHECK(m.releases == 1);
+}
+
+TEST_CASE("an own model's depth_output and metric_needs_intrinsics: depth_scale_kind; an older struct has neither") {
+  Context c;
+  ScaledModel m;
+  const auto kind_before_start = [&](const depz_model_vtable_t &vt) {
+    depz_inference *inf = nullptr;
+    depz_stage *stage = nullptr;
+    depz_pipeline *p = scaled_pipeline(c.ctx, vt, &inf, &stage);
+    const depz_depth_scale_kind k = kind_now(p);
+    depz_pipeline_release(p);
+    depz_stage_release(stage);
+    depz_inference_release(inf);
+    return k;
+  };
+  CHECK(kind_before_start(m.vtable(DEPZ_DEPTH_OUTPUT_METRIC, 0)) == DEPZ_DEPTH_SCALE_METRIC);
+  CHECK(kind_before_start(m.vtable(DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE, 0)) == DEPZ_DEPTH_SCALE_RELATIVE);
+  // a slug of the catalog: the catalog's depth_output wins (Depth Anything: relative)
+  CHECK(kind_before_start(m.vtable(DEPZ_DEPTH_OUTPUT_METRIC, 0, "depth-anything-v2-small")) ==
+        DEPZ_DEPTH_SCALE_RELATIVE);
+  // a metric model that needs the focal length: relative until a canvas gives one
+  CHECK(kind_before_start(m.vtable(DEPZ_DEPTH_OUTPUT_METRIC, 1)) == DEPZ_DEPTH_SCALE_RELATIVE);
+  {
+    const depz_stage_geometry_t g = geometry_on(c.ctx, recording("tiny_mono.mkv"));
+    const bool focal = (std::isfinite(g.fx) && g.fx > 0) || (std::isfinite(g.px_per_rad_x) && g.px_per_rad_x > 0);
+    depz_inference *inf = nullptr;
+    depz_stage *stage = nullptr;
+    depz_pipeline *p = scaled_pipeline(c.ctx, m.vtable(DEPZ_DEPTH_OUTPUT_METRIC, 1), &inf, &stage);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    depz_frame *f = nullptr;
+    REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);
+    depz_frame_release(f);
+    CAPTURE(g.fx);
+    CHECK(kind_now(p) == (focal ? DEPZ_DEPTH_SCALE_METRIC : DEPZ_DEPTH_SCALE_RELATIVE));
+    REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+    depz_pipeline_release(p);
+    depz_stage_release(stage);
+    depz_inference_release(inf);
+  }
+  // a program built before the fields: none of them read (metric, no controls)
+  depz_model_vtable_t old = m.vtable(DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE, 1);
+  old.struct_size = static_cast<uint32_t>(offsetof(depz_model_vtable_t, depth_output));
+  CHECK(kind_before_start(old) == DEPZ_DEPTH_SCALE_METRIC);
+  depz_inference *inf = nullptr;
+  depz_stage *stage = nullptr;
+  depz_pipeline *p = scaled_pipeline(c.ctx, old, &inf, &stage);
+  size_t n = 9;
+  REQUIRE(depz_controls_count(p, DEPZ_SCOPE_INFERENCE, nullptr, &n) == DEPZ_OK);
+  CHECK(n == 0);
+  depz_pipeline_release(p);
+  depz_stage_release(stage);
+  depz_inference_release(inf);
+}
+
+#if defined(__linux__)
+namespace {
+
+// The names of this process's threads as the system shows them (/proc/self/task/*/comm).
+std::multiset<std::string> thread_names() {
+  std::multiset<std::string> out;
+  for (const auto &task : fs::directory_iterator("/proc/self/task")) {
+    std::ifstream in(task.path() / "comm");
+    std::string name;
+    if (std::getline(in, name)) out.insert(name);
+  }
+  return out;
+}
+
+// The threads named depz-* (one of the library's), not yet depz-ended. A thread another
+// library started (OpenCV's pool, an engine's) never carries one: it is started under the
+// process's name (common/thread_name.hpp: Neutral, start_pools).
+std::multiset<std::string> live_library_threads() {
+  std::multiset<std::string> out;
+  for (const std::string &n : thread_names())
+    if (n.rfind("depz-", 0) == 0 && n != depz::threads::kEnded.text) out.insert(n);
+  return out;
+}
+
+// The library's threads of every kind, as thread_name.hpp names them.
+const std::set<std::string> &known_names() {
+  namespace t = depz::threads;
+  static const std::set<std::string> k = {t::kCapture.text,       t::kFrameRecords.text,  t::kReplay.text,
+                                          t::kPipeline.text,      t::kWarmup.text,        t::kReopen.text,
+                                          t::kInference.text,     t::kRecalibration.text, t::kCorrectionUpload.text,
+                                          t::kRecorder.text,      t::kHttp.text,          t::kEnded.text,
+                                          t::kUsb.text};
+  return k;
+}
+
+// One pipeline's life: an own model's depth stage on a realtime replay of tiny_mono.mkv
+// (the pump), recorded, or the stereo replay without stages (the recalibration where the
+// build has it); a few frames; stop and release. names: the live library threads while it runs.
+void one_pipeline(depz_context *ctx, bool mono, std::multiset<std::string> *names = nullptr) {
+  ScaledModel m;
+  const depz_model_vtable_t vt = m.vtable(DEPZ_DEPTH_OUTPUT_METRIC, 0);
+  depz_inference *inf = nullptr;
+  depz_stage *stage = nullptr;
+  if (mono) {
+    REQUIRE(depz_inference_create_custom(ctx, &vt, &inf) == DEPZ_OK);
+    REQUIRE(depz_depth_stage_create(inf, &stage) == DEPZ_OK);
+  }
+  depz_replay_options_t o;
+  depz_replay_options_init(&o);
+  o.replay_mode = DEPZ_REPLAY_REALTIME;
+  o.pace_playback = DEPZ_SWITCH_ON;
+  o.loop = DEPZ_SWITCH_ON;
+  depz_source *s = nullptr;
+  REQUIRE(depz_source_create_recording(ctx, recording(mono ? "tiny_mono.mkv" : "tiny_stereo.mkv").c_str(), &o, &s) ==
+          DEPZ_OK);
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, mono ? &stage : nullptr, mono ? 1 : 0, nullptr, &p) == DEPZ_OK);
+  depz_source_release(s);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  const fs::path out = temp("thread-names.mkv");
+  if (mono) REQUIRE(depz_recording_start(p, out.string().c_str(), nullptr) == DEPZ_OK);
+  for (int i = 0; i < 2; i++) {
+    depz_frame *f = nullptr;
+    REQUIRE(depz_pipeline_get(p, 3000, &f) == DEPZ_OK);
+    depz_frame_release(f);
+  }
+  if (names != nullptr) *names = live_library_threads();
+  if (mono) {
+    depz_recording_result_t r{};
+    r.struct_size = sizeof r;
+    REQUIRE(depz_recording_stop(p, &r) == DEPZ_OK);
+  }
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
+  if (stage != nullptr) depz_stage_release(stage);
+  if (inf != nullptr) depz_inference_release(inf);
+  std::error_code ec;
+  fs::remove(out, ec);
+}
+
+// The process's thread count once it holds still: the same for 300 ms, within 2 s (Linux
+// lists a joined thread for a moment after pthread_join has returned).
+size_t settled_thread_count() {
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  size_t n = thread_names().size();
+  auto since = std::chrono::steady_clock::now();
+  while (std::chrono::steady_clock::now() < until) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const size_t now = thread_names().size();
+    if (now != n) {
+      n = now;
+      since = std::chrono::steady_clock::now();
+    } else if (std::chrono::steady_clock::now() - since >= std::chrono::milliseconds(300)) {
+      break;
+    }
+  }
+  return n;
+}
+
+}  // namespace
+
+// F-arm-flake: a crash dump or `top -H` says which of the library's threads is which.
+TEST_CASE("the library's threads carry their names (src/common/thread_name.hpp), read back from /proc") {
+  Context c;
+  std::multiset<std::string> running;
+  one_pipeline(c.ctx, true, &running);
+  // (an own model with infer alone runs on the worker: no runner thread, no depz-infer)
+  for (const char *name : {"depz-pipeline", "depz-replay", "depz-recorder"}) {
+    CAPTURE(std::string(name));
+    CHECK(running.count(name) >= 1);
+  }
+  for (const std::string &name : thread_names())
+    if (name.rfind("depz-", 0) == 0) {  // a name the kernel cut at 15 bytes would not be one of them
+      CAPTURE(name);
+      CHECK(known_names().count(name) == 1);
+    }
+}
+
+// F-arm-reopen-race: when the release of a pipeline, its source, stage and inference has
+// returned, none of their threads runs any more (joined, never detached), and the process's
+// threads come back to what they were - over 20 cycles.
+TEST_CASE("no thread of a pipeline outlives its release: 20 create / run / release cycles") {
+  Context c;
+  one_pipeline(c.ctx, true);  // the first warms the process up (pools that stay)
+  one_pipeline(c.ctx, false);
+  const size_t base_count = settled_thread_count();
+  const std::multiset<std::string> base_live = live_library_threads();
+  CHECK(base_live.empty());  // no pool another library started took one of our names
+  for (int cycle = 0; cycle < 20; cycle++) {
+    CAPTURE(cycle);
+    std::multiset<std::string> running;
+    one_pipeline(c.ctx, cycle % 2 == 0, &running);
+    CHECK(running.size() > base_live.size());  // it ran threads of its own
+    // right after the releases, no waiting: every thread of theirs has left its body
+    CHECK(live_library_threads() == base_live);
+    CHECK(settled_thread_count() == base_count);  // and the system has let them go
+  }
+}
+
+namespace {
+
+// A library's thread pool, as ONNX Runtime's, MNN's or TBB's: a thread it starts from the thread
+// that calls it. Each records the name it was started with (Linux: its creator's) and ends.
+struct FakePool {
+  std::mutex mu;
+  std::vector<std::string> names;
+  std::vector<std::thread> threads;
+  void start() {
+    std::lock_guard<std::mutex> lock(mu);
+    threads.emplace_back([this] {
+      std::ifstream in("/proc/thread-self/comm");
+      std::string n;
+      std::getline(in, n);
+      std::lock_guard<std::mutex> l(mu);
+      names.push_back(n);
+    });
+  }
+  std::vector<std::string> joined() {
+    std::vector<std::thread> t;
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      t.swap(threads);
+    }
+    for (auto &x : t) x.join();
+    std::lock_guard<std::mutex> lock(mu);
+    return names;
+  }
+};
+
+FakePool g_engine_pool;
+
+depz_status pool_open(void *, const char *, void **session) {
+  g_engine_pool.start();  // ONNX Runtime's intra-op threads, MNN's: at the session's creation
+  static int one = 1;
+  *session = &one;
+  return DEPZ_OK;
+}
+size_t pool_count(void *) { return 1; }
+depz_status pool_input(void *, size_t, depz_tensor_t *out) {
+  out->type = DEPZ_TENSOR_F32;
+  out->rank = 1;
+  out->shape[0] = 1;
+  return DEPZ_OK;
+}
+depz_status pool_run(void *, const depz_tensor_t *, size_t, depz_tensor_t *, size_t) {
+  g_engine_pool.start();  // TBB's workers under OpenVINO: at the first runs
+  return DEPZ_OK;
+}
+void pool_close(void *) {}
+int32_t pool_slots(void *) { return 2; }  // two runs at once: a slot's run may start a pool of its own
+
+}  // namespace
+
+// The ports lead's live reopen_threads on a 56-CPU stand-in: 55 threads named depz-pipeline
+// after every release - OpenCV's pool, started from the worker, named as its creator was.
+// A library's threads never take one of the library's names: an engine's open and runs (every
+// one, every slot) and an own model's calls run under the process's name.
+TEST_CASE("the library's pools: an engine's or a model's threads never carry one of our names") {
+  depz_engine_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.slug = "program-pool";
+  vt.open = pool_open;
+  vt.input_count = pool_count;
+  vt.input_at = pool_input;
+  vt.run = pool_run;
+  vt.close = pool_close;
+  vt.parallel_runs = pool_slots;
+  REQUIRE(depz_engine_register(&vt) == DEPZ_OK);
+  std::string worker_name;
+  std::thread([&] {  // as the library's inference runner calls an engine
+    const depz::threads::Named thread_name(depz::threads::kInference);
+    depz_engine_session *session = nullptr;
+    CHECK(depz_engine_open("program-pool", "any", &session) == DEPZ_OK);  // (no REQUIRE off the test's thread)
+    if (session == nullptr) return;
+    // every run starts a thread: the fourth and later too (TBB grows its workers on demand), and
+    // each slot's (a slot of its own session)
+    for (int i = 0; i < 4; i++) CHECK(depz_engine_session_run(session, nullptr, 0, nullptr, 0) == DEPZ_OK);
+    for (int32_t slot = 0; slot < 2; slot++) {
+      CHECK(depz_engine_session_bind(session, slot, nullptr, 0, nullptr, 0) == DEPZ_OK);
+      CHECK(depz_engine_session_run_bound(session, slot) == DEPZ_OK);
+    }
+    std::ifstream in("/proc/thread-self/comm");
+    std::getline(in, worker_name);  // the runner keeps its own name
+    depz_engine_session_release(session);
+  }).join();
+  depz_engine_unregister("program-pool");
+  CHECK(worker_name == "depz-infer");
+  const std::vector<std::string> names = g_engine_pool.joined();
+  CHECK(names.size() == 7);  // the open's, the four runs' and the two slots'
+  for (const std::string &n : names) {
+    CAPTURE(n);
+    CHECK(n.rfind("depz-", 0) != 0);
+  }
+
+  // an own model's runtime, started from the pipeline's worker at its first infer
+  static FakePool model_pool;
+  struct PoolModel {
+    static depz_status infer(void *, const depz_image_t *l, const depz_image_t *, float *out, int32_t stride) {
+      model_pool.start();
+      for (int32_t y = 0; y < l->height; y++)
+        std::fill_n(reinterpret_cast<float *>(reinterpret_cast<char *>(out) + int64_t(y) * stride), l->width, 1.0f);
+      return DEPZ_OK;
+    }
+  };
+  Context c;
+  ScaledModel m;
+  depz_model_vtable_t mv = m.vtable(DEPZ_DEPTH_OUTPUT_METRIC, 0);
+  mv.infer = PoolModel::infer;
+  depz_inference *inf = nullptr;
+  REQUIRE(depz_inference_create_custom(c.ctx, &mv, &inf) == DEPZ_OK);
+  depz_stage *stage = nullptr;
+  REQUIRE(depz_depth_stage_create(inf, &stage) == DEPZ_OK);
+  depz_source *s = replay(c.ctx, recording("tiny_mono.mkv"));
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, &stage, 1, nullptr, &p) == DEPZ_OK);
+  depz_source_release(s);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  for (int i = 0; i < 2; i++) {
+    depz_frame *f = nullptr;
+    REQUIRE(depz_pipeline_get(p, 3000, &f) == DEPZ_OK);
+    depz_frame_release(f);
+  }
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
+  depz_stage_release(stage);
+  depz_inference_release(inf);
+  const std::vector<std::string> model_names = model_pool.joined();
+  REQUIRE(model_names.size() >= 2);
+  for (const std::string &n : model_names) {  // every infer's
+    CAPTURE(n);
+    CHECK(n.rfind("depz-", 0) != 0);
+  }
+}
+
+// The TS live program's order (pipeline, source, camera, model released; its DepthStage left to
+// the garbage collector): a model's runner (depz-infer) lives as long as a stage holds the model -
+// the stage's reference is the model's, as every handle's. Once the stage is released too, no
+// thread of the library is left.
+TEST_CASE("a model's runner ends with the last of its holders: released in the TS live program's order") {
+  struct Async {
+    std::mutex mu;
+    int32_t w = 0, h = 0;
+    depz_model_vtable_t vtable() {
+      depz_model_vtable_t vt{};
+      vt.struct_size = sizeof vt;
+      vt.slug = "own-async";
+      vt.mono = 1;
+      vt.outputs_depth = 1;
+      vt.user = this;
+      vt.depth_output = DEPZ_DEPTH_OUTPUT_METRIC;
+      vt.max_concurrent_runs = 2;
+      vt.infer = [](void *, const depz_image_t *, const depz_image_t *, float *, int32_t) {
+        return static_cast<depz_status>(DEPZ_OK);
+      };
+      vt.submit = [](void *u, const depz_image_t *l, const depz_image_t *, void **run) {
+        auto *m = static_cast<Async *>(u);
+        std::lock_guard<std::mutex> lock(m->mu);
+        m->w = l->width;
+        m->h = l->height;
+        *run = m;
+        return static_cast<depz_status>(DEPZ_OK);
+      };
+      vt.wait = [](void *, void *, int32_t) { return static_cast<depz_status>(DEPZ_OK); };
+      vt.complete = [](void *u, void *, float *out, int32_t stride) {
+        auto *m = static_cast<Async *>(u);
+        std::lock_guard<std::mutex> lock(m->mu);
+        for (int32_t y = 0; y < m->h; y++)
+          std::fill_n(reinterpret_cast<float *>(reinterpret_cast<char *>(out) + int64_t(y) * stride), m->w, 1.0f);
+        return static_cast<depz_status>(DEPZ_OK);
+      };
+      vt.cancel = [](void *, void *) {};
+      return vt;
+    }
+  } model;
+  Context c;
+  const depz_model_vtable_t vt = model.vtable();
+  depz_inference *inf = nullptr;
+  REQUIRE(depz_inference_create_custom(c.ctx, &vt, &inf) == DEPZ_OK);
+  depz_stage *stage = nullptr;
+  REQUIRE(depz_depth_stage_create(inf, &stage) == DEPZ_OK);
+  depz_source *s = replay(c.ctx, recording("tiny_mono.mkv"));
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, &stage, 1, nullptr, &p) == DEPZ_OK);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  for (int i = 0; i < 3; i++) {
+    depz_frame *f = nullptr;
+    REQUIRE(depz_pipeline_get(p, 3000, &f) == DEPZ_OK);
+    depz_frame_release(f);
+  }
+  CHECK(live_library_threads().count(depz::threads::kInference.text) >= 1);  // the runner
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);  // the TS order: pipeline, source, (camera,) model
+  depz_source_release(s);
+  depz_inference_release(inf);
+  // the stage still holds the model: its runner runs (the TS program's DepthStage, until its GC)
+  CHECK(live_library_threads().count(depz::threads::kInference.text) >= 1);
+  depz_stage_release(stage);  // the last holder: the runner is joined before this returns
+  const std::multiset<std::string> left = live_library_threads();
+  std::string listed;
+  for (const std::string &n : left) listed += n + " ";
+  INFO("threads named depz-* right after the last release: ", listed);
+  CHECK(left.empty());
+}
+
+// OpenCV's own pool (getNumThreads() - 1 threads, kept for the process's life): in a process
+// of its own (ctest abi.recording.pools), where the library's threads make OpenCV's first
+// parallel call. A machine of one CPU has no pool to show it.
+TEST_CASE("the library's pools: OpenCV's threads carry no name of ours after a release") {
+  if (std::thread::hardware_concurrency() < 2) {
+    MESSAGE("one CPU: OpenCV runs no pool here");
+    return;
+  }
+  Context c;
+  if (DEPZ_TEST_WITH_PRIVATE) {  // a classical depth stage on the rectified canvas (the closed part's)
+    depz_inference *inf = nullptr;
+    REQUIRE(depz_inference_create(c.ctx, "sgbm", "360x640", nullptr, 0, 0, nullptr, nullptr, &inf) == DEPZ_OK);
+    depz_stage *depth = nullptr;
+    REQUIRE(depz_depth_stage_create(inf, &depth) == DEPZ_OK);
+    depz_inference_release(inf);
+    depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
+    depz_pipeline_config_t cfg;
+    depz_pipeline_config_init(&cfg);
+    cfg.streams = DEPZ_STREAM_DISPARITY | DEPZ_STREAM_RECTIFIED;
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(s, &depth, 1, &cfg, &p) == DEPZ_OK);
+    depz_stage_release(depth);
+    depz_source_release(s);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    for (int i = 0; i < 3; i++) {
+      depz_frame *f = nullptr;
+      REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);
+      depz_frame_release(f);
+    }
+    REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+    depz_pipeline_release(p);
+  }
+  one_pipeline(c.ctx, true);
+  one_pipeline(c.ctx, false);
+  settled_thread_count();  // the joined threads gone from the list
+  const std::multiset<std::string> left = live_library_threads();
+  std::string listed;
+  for (const std::string &n : left) listed += n + " ";
+  INFO("threads named depz-* after the releases: ", left.size(), ": ", listed);
+  CHECK(left.empty());
+}
+
+// The guard itself: the calling thread only, its name while the body runs, depz-ended after.
+TEST_CASE("Named names the calling thread while its body runs") {
+  const auto own = [] {
+    std::ifstream in("/proc/thread-self/comm");
+    std::string n;
+    std::getline(in, n);
+    return n;
+  };
+  const std::string before = own();
+  std::string inside, after;
+  std::thread([&] {
+    {
+      const depz::threads::Named thread_name(depz::threads::kCorrectionUpload);  // 13 bytes, as long as any
+      inside = own();
+    }
+    after = own();
+  }).join();
+  CHECK(inside == "depz-recal-up");
+  CHECK(after == "depz-ended");
+  CHECK(own() == before);  // the test's thread keeps its own name
+}
+#endif

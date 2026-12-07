@@ -177,6 +177,7 @@ TEST_CASE("http: an error status is download_failed with the status") {
     CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
     CHECK(e.details().at("http_status") == status);
     CHECK(e.details().at("url") == s.url(path));
+    CHECK(std::string(e.what()) == "the download failed");  // a server answered: no "no connection"
   }
   CHECK(g.bytes.empty());  // an error page is never handed on as the file
 }
@@ -204,11 +205,35 @@ TEST_CASE("http: no server (a refused connection) is download_failed with the re
   const uint16_t port = HttpTestServer::closed_port();
   Got g;
   const std::string url = "http://127.0.0.1:" + std::to_string(port) + "/f.bin";
+  EnvVar no_http_proxy("HTTP_PROXY", nullptr), no_http_proxy_l("http_proxy", nullptr);
   const EngineError e = expect_error([&] { depz::net::fetch(request(url, g)); });
   CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(std::string(e.what()) == "no connection to 127.0.0.1");  // F-mac-08: said, not "the download failed"
   CHECK(e.details().at("url") == url);
+  CHECK(e.details().at("http_status") == 0);
   CHECK(e.details().contains("error"));
   CHECK(e.details().at("error").get<std::string>().size() > 0);
+}
+
+TEST_CASE("http: no connection through a proxy names the proxy, without its user and password (F-mac-08)") {
+  REQUIRE_HTTP();
+  HttpTestServer alive;  // (Winsock started)
+  const std::string port = std::to_string(HttpTestServer::closed_port());
+  const std::string proxy = "http://someone:secret@127.0.0.1:" + port;
+  EnvVar no_proxy("NO_PROXY", nullptr), no_proxy_l("no_proxy", nullptr);
+  EnvVar https_proxy("HTTPS_PROXY", proxy.c_str()), https_proxy_l("https_proxy", proxy.c_str());
+  Got g;
+  const std::string url = "https://127.0.0.1:" + std::to_string(HttpTestServer::closed_port()) + "/f.bin";
+  const EngineError e = expect_error([&] { depz::net::fetch(request(url, g)); });
+  INFO(e.details().dump());  // the transport's own error, when the text is not the one asked
+  CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(std::string(e.what()) == "no connection to 127.0.0.1 (proxy 127.0.0.1:" + port + ")");
+  CHECK(e.details().at("url") == url);
+  CHECK(depz::net::no_connection_text("https://depz.ai/x") == "no connection to depz.ai (proxy 127.0.0.1:" + port + ")");
+  {
+    EnvVar bypass("NO_PROXY", "depz.ai");
+    CHECK(depz::net::no_connection_text("https://depz.ai/x") == "no connection to depz.ai");
+  }
 }
 
 TEST_CASE("http: a redirect is followed to https only (a redirect to http is refused)") {

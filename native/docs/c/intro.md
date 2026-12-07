@@ -21,7 +21,7 @@ One archive per platform on the GitHub Release,
 |---|---|---|
 | Linux x86_64 | `linux-x86_64` | glibc 2.28 or newer: Ubuntu 20.04+, Debian 11+, RHEL 8+ |
 | Linux ARM64 | `linux-aarch64` | glibc 2.28 or newer: Raspberry Pi OS 11+, Rockchip boards; NVIDIA Jetson: preview, not fully verified in 0.3.0 |
-| Windows x64 | `windows-amd64` | Windows 10 or newer, with the Visual C++ 2015-2022 runtime |
+| Windows x64 | `windows-amd64` | Windows 10 or newer (the Visual C++ runtime is in the archive) |
 | macOS | `macos-arm64` | macOS 15 Sequoia or newer, Apple Silicon: preview, not fully verified in 0.3.0; Intel Macs are not supported |
 
 Windows ARM64: nothing ships for it in 0.3.0 (planned). The archive works wherever it is
@@ -57,7 +57,7 @@ archive fetched with `curl` (or `gh release download`) is not quarantined.
 | `include/depz/` | `depz.h`, `inference.h`, `depth.h` (C99) and `depz.hpp` (C++17) |
 | `lib/cmake/depz/`, `lib/pkgconfig/` | `find_package(depz)` and pkg-config |
 | `share/doc/depz/` | `EULA`, `LICENSE`, `NOTICE`, `third_party/` and these docs |
-| `share/depz/examples/` | the example programs, with a CMake project and a pkg-config Makefile |
+| `share/depz/examples/` | the example programs, with a CMake project and a Makefile |
 
 ## Removing it
 

@@ -77,9 +77,9 @@ void ClockSync::restart(int64_t ticks, int64_t host_ns) {
   add(ticks, host_ns);
 }
 
-int64_t ClockSync::unwrap(int64_t ticks, int64_t near, int64_t elapsed_ns) const {
+int64_t ClockSync::unwrap(int64_t ticks, int64_t near_ticks, int64_t elapsed_ns) const {
   const int64_t expected =
-      near + static_cast<int64_t>(py::floordiv(static_cast<py::i128>(elapsed_ns) * clock_hz_, py::i128{kNs}));
+      near_ticks + static_cast<int64_t>(py::floordiv(static_cast<py::i128>(elapsed_ns) * clock_hz_, py::i128{kNs}));
   const int64_t base = expected - py::mod(expected, kU32);
   const int64_t cands[3] = {base - kU32 + ticks, base + ticks, base + kU32 + ticks};
   int64_t best = cands[0];

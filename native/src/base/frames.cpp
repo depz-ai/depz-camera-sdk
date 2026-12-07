@@ -73,6 +73,21 @@ DEPZ_API depz_status depz_frame_info(const depz_frame *f, depz_frame_info_t *out
       v.frame_record_exposure_lines = f->record->exposure_lines;
       v.frame_record_frame_length_lines = f->record->frame_length_lines;
     }
+    // RawFrame.device_time: the camera clock's u32 values, -1 when absent
+    v.has_device_time = f->device ? 1 : 0;
+    if (f->device) {
+      const depz::timing::UvcFrameTime &d = *f->device;
+      const auto ticks = [](const std::optional<uint32_t> &t) { return t ? static_cast<int64_t>(*t) : int64_t{-1}; };
+      v.device_time_complete = d.complete ? 1 : 0;
+      v.device_time_sequence = d.sequence;
+      v.device_time_buffer_ns = d.buffer_ns;
+      v.device_time_headers = d.headers;
+      v.device_time_pts = ticks(d.pts);
+      v.device_time_first_data_stc = ticks(d.first_data_stc);
+      v.device_time_eof_stc = ticks(d.eof_stc);
+      v.device_time_sync_stc = ticks(d.sync_stc);
+      v.device_time_sync_host_ns = d.sync_host_ns ? *d.sync_host_ns : int64_t{-1};
+    }
     depz::detail::write_out(out, v);
     return DEPZ_OK;
   });

@@ -15,10 +15,8 @@
 #include <vector>
 
 #include "common/abi.hpp"
-
-namespace depz::controls {
-class Owner;
-}
+#include "common/context.hpp"
+#include "common/controls.hpp"
 
 // A registered engine: shared by the registry and its open sessions.
 struct DepzEngine {
@@ -69,6 +67,7 @@ struct Job {
   std::mutex mu;
   std::condition_variable cv;
   bool started = false, finished = false, cancelled = false;
+  bool aborted = false;  // the pipeline stopped (abort): its runner ends a started run when it can
   depz_status code = DEPZ_OK;  // the run's failure (finished only)
   std::string message;
   std::vector<float> map;  // the canvas's height rows of width floats (finished, DEPZ_OK only)
@@ -106,6 +105,17 @@ struct Job {
     std::lock_guard<std::mutex> lock(mu);
     if (!started) cancelled = true;
   }
+  // The pipeline stops: as cancel, and a started run is ended by its runner when it can (an own
+  // model's run: cancelled; an engine's run cannot be interrupted and goes on to its end).
+  void abort() {
+    std::lock_guard<std::mutex> lock(mu);
+    aborted = true;
+    if (!started) cancelled = true;
+  }
+  bool abort_requested() {
+    std::lock_guard<std::mutex> lock(mu);
+    return aborted;
+  }
 };
 
 // A network's runs on its engine's slots, several at once (the session's parallel_runs):
@@ -135,17 +145,33 @@ struct depz_inference : depz::detail::Object {
   std::string slug, variant, engine, label;  // label: the vtable's, "" for the default rule
   depz_model_vtable_t vt{};
   std::mutex mutex;  // one infer at a time, or one call of controls' owner
-  // The controls of a model of the catalog (the closed part's, owned by vt.user: it lives
-  // as long as the inference); nullptr for an own model. Used under mutex only. The
-  // depth stage's DEPZ_SCOPE_INFERENCE (libdepz_depth) and depz_inference_control_set_*
-  // reach the model through it (porting.md, n/inference-controls).
+  // The model's controls: a model of the catalog's (the closed part's, owned by vt.user: it
+  // lives as long as the inference), an own model's (own_controls: its vtable's control_*),
+  // nullptr for an own model without them. Set while the inference is created, before its
+  // handle is handed out (depz_inference_create_custom; the closed part's create right after
+  // it), never changed after, freed with the inference: whether it is nullptr is read without
+  // the mutex, its calls are made under it (depz_inference_control_set_*, the depth stage's
+  // InferenceControls, DepthStage::scale_control and scale_pair). The depth stage's DEPZ_SCOPE_INFERENCE
+  // (libdepz_depth) and depz_inference_control_set_* reach the model through it (porting.md,
+  // n/inference-controls).
   depz::controls::Owner *controls = nullptr;
   // A network's asynchronous runs (N5; owned by vt.user); nullptr: infer only (a classical
   // matcher, an own model: the reference's synchronous models).
   depz::inference_async::Runner *runner = nullptr;
+  // A metric model whose depth is metres only with the canvas's focal length
+  // (depz_inference_set_intrinsics; Metric3D: set by the closed part). Python:
+  // DepthInferenceBase.METRIC_NEEDS_INTRINSICS (an own model: its vtable's).
+  bool metric_needs_intrinsics = false;
+  // What its depth is (the catalog's depth_output for a slug it has; an own model's: its vtable's).
+  // Python: DepthInferenceBase.depth_output.
+  depz_depth_output depth_output = DEPZ_DEPTH_OUTPUT_METRIC;
+  // The context it was made in (its log records: the depth stage's "depth-no-intrinsics").
+  depz::detail::Ref<depz_context> ctx;
   // An own model's asynchronous runs (its vtable's submit / wait / complete / cancel):
   // the runner above; ended (every run completed or cancelled) before release.
   std::unique_ptr<depz::inference_async::Runner> own_runner;
+  // An own model's controls (its vtable's control_*): controls above; nullptr without them.
+  std::unique_ptr<depz::controls::Owner> own_controls;
   ~depz_inference() override {
     if (own_runner && own_runner->end_on_own_thread(vt.release, vt.user)) {
       (void)own_runner.release();  // its thread frees it, after its runs and release

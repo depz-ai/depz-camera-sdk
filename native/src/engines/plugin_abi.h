@@ -17,8 +17,9 @@
 extern "C" {
 #endif
 
-/* Changes whenever anything of this header changes incompatibly. */
-#define DEPZ_ENGINE_PLUGIN_ABI 1
+/* Changes whenever anything of this header changes incompatibly (2: take_log in place of
+ * take_warning, 0.4.0). */
+#define DEPZ_ENGINE_PLUGIN_ABI 2
 
 /* What the host found for the plugin: its runtime (a component). */
 typedef struct {
@@ -35,7 +36,7 @@ typedef depz_status (*depz_engine_plugin_init_fn)(const depz_engine_plugin_host_
                                                   size_t version_cap);
 typedef depz_status (*depz_engine_plugin_engine_fn)(const char *slug, depz_engine_vtable_t *vt);
 typedef depz_status (*depz_engine_plugin_host_check_fn)(const char *slug, char *reason_out, size_t reason_cap);
-typedef size_t (*depz_engine_plugin_take_warning_fn)(char *out, size_t cap);
+typedef size_t (*depz_engine_plugin_take_log_fn)(depz_log_level *level_out, char *out, size_t cap);
 
 #if defined(DEPZ_BUILDING_ENGINE_PLUGIN)
 #define DEPZ_ENGINE_PLUGIN_API DEPZ_EXPORT_SYMBOL
@@ -57,13 +58,15 @@ DEPZ_ENGINE_PLUGIN_API depz_status depz_engine_plugin_engine(const char *slug, d
  * a driver's files). DEPZ_E_UNAVAILABLE with the reason for people (naming the
  * missing driver) in reason_out; DEPZ_OK when nothing is known to be missing. */
 DEPZ_ENGINE_PLUGIN_API depz_status depz_engine_plugin_host_check(const char *slug, char *reason_out, size_t reason_cap);
-/* Optional (the ABI stays 1): the next warning the plugin noted on the calling thread
- * since the last call - one English line for the log, about something an open went on
- * without (the tensorrt plugin: a timing cache TensorRT refused) - copied into out (cap
- * bytes, NUL-terminated, cut short when longer). Returns its length, 0 when none is left.
- * The host takes them after an open and logs each at WARNING on the engine kind's channel
- * when it has a context (depz_build_inference), as the reference's engine logs them. */
-DEPZ_ENGINE_PLUGIN_API size_t depz_engine_plugin_take_warning(char *out, size_t cap);
+/* Optional: the next record the plugin noted on the calling thread since the last call - one
+ * English line for the log and its level (DEPZ_LOG_DEBUG ... DEPZ_LOG_ERROR) - copied into out
+ * (cap bytes, NUL-terminated, cut short when longer) and *level_out. Returns its length, 0 when
+ * none is left. A plugin has no context to log through: the host takes them after an open and
+ * logs each at its level on the engine kind's channel when it has a context
+ * (depz_build_inference). The tensorrt plugin: WARNING, a timing cache TensorRT refused (as
+ * the reference's engine logs it); the openvino plugin: DEBUG, the devices OpenVINO compiled
+ * the model for (EXECUTION_DEVICES: the placement's evidence). */
+DEPZ_ENGINE_PLUGIN_API size_t depz_engine_plugin_take_log(depz_log_level *level_out, char *out, size_t cap);
 #endif
 
 #ifdef __cplusplus

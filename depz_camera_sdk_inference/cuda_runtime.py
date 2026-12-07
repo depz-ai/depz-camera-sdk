@@ -214,8 +214,10 @@ def _setup_windows() -> None:
 # want to mutate the user's ``LD_LIBRARY_PATH``. onnxruntime ships
 # ``preload_dlls()``, which ``dlopen()``s cuda+cudnn straight from the
 # NVIDIA wheels in this env — it knows the names and layout of the CUDA
-# major it was built for, so this hook is the same for both lines; once
-# loaded, ORT's CUDA EP resolves them by handle.
+# major it was built for (the CUDA 13 wheels' nvidia/cu13/lib from 1.28 on:
+# 1.27.0 looked in the CUDA 12 per-library folders, hence the cuda13
+# extras' floor 1.28, F-libdisc-03), so this hook is the same for both
+# lines; once loaded, ORT's CUDA EP resolves them by handle.
 #
 # Gated on the cudnn wheel actually being present (both lines install it
 # to ``nvidia/cudnn/lib``), so this is a true no-op for CPU-only installs

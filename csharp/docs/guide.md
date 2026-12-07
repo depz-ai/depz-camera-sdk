@@ -19,9 +19,10 @@ ReadOnlySpan<float> row = frame!.Depth!.Row<float>(180);   // metres, zero copy
 
 `sgbm` is the classical matcher: no download, no engine. A neural model, such as
 `DepzInference.BuildInference("lite-any-stereo", "v2-s-640x384")`, is downloaded on first use
-and runs on an engine whose runtime is installed once per machine with `depz engines install`
-(the `depz` command of the native SDK archive or of the Python package; `depz engines install
-cpu` for ONNX Runtime on the CPU, `openvino` for Intel).
+and runs on an engine whose runtime, an engine pack, is installed once per machine:
+`DepzInference.InstallEngines(new[] { "cpu" })` for ONNX Runtime on the CPU (`"dml"` for DirectML on
+Windows, `"openvino"` for Intel; the README's "Engine packs" says more). Without its pack, building
+the model fails with `ErrorCode.Unavailable` and a message that names that call.
 
 The package's examples (`examples/` in the SDK's sources): `ListCameras`, `DepthToDisk`,
 `CustomStage`.
@@ -72,6 +73,11 @@ DepzSdk.Configure(new Settings
 records can be filed with the Python SDK's. The handler is called from any of the SDK's
 threads, also while a context is released: it must be thread-safe and must not call into the
 SDK. An exception it throws is dropped.
+
+Where an engine runs: after each compile the OpenVINO engine logs, at `LogLevel.Debug` on the
+logger `depz_camera_sdk_inference.engines.openvino`, the devices OpenVINO compiled the model for
+(`OpenVINO compiled model.onnx for GPU: EXECUTION_DEVICES GPU.0`). Set `LogLevel = LogLevel.Debug`
+to see it; an engine never falls back to another device.
 
 ## Unity
 

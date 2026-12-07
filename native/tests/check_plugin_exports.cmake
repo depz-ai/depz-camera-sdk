@@ -3,7 +3,7 @@
 # cmake -DLIB=<plugin> (-DNM=<nm> | -DDUMPBIN=<dumpbin>) -P check_plugin_exports.cmake
 # An engine plugin's dynamic symbol table defines exactly the plugin interface
 # (src/engines/plugin_abi.h): no C++ symbol, no vendor symbol, no depz_* of the SDK.
-# The optional depz_engine_plugin_host_check and depz_engine_plugin_take_warning may be there or not.
+# The optional depz_engine_plugin_host_check and depz_engine_plugin_take_log may be there or not.
 if(DUMPBIN)
   # Windows: the DLL's export table (dumpbin /exports: "ordinal hint RVA name" lines)
   execute_process(COMMAND ${DUMPBIN} /nologo /exports ${LIB} OUTPUT_VARIABLE dump_out RESULT_VARIABLE rc)
@@ -29,7 +29,7 @@ else()
     list(APPEND names "${name}")
   endforeach()
 endif()
-list(REMOVE_ITEM names depz_engine_plugin_host_check depz_engine_plugin_take_warning)
+list(REMOVE_ITEM names depz_engine_plugin_host_check depz_engine_plugin_take_log)
 list(SORT names)
 set(want depz_engine_plugin_abi depz_engine_plugin_engine depz_engine_plugin_init depz_engine_plugin_sdk_version)
 if(NOT names STREQUAL want)

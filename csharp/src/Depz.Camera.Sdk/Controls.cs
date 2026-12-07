@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text;
 using Depz.Camera.Sdk.Interop;
 using Depz.Camera.Sdk.Native;
 
@@ -15,6 +17,8 @@ namespace Depz.Camera.Sdk
         Inference = NativeMethods.DEPZ_SCOPE_INFERENCE,
         /// <summary>The calibration.</summary>
         Calibration = NativeMethods.DEPZ_SCOPE_CALIBRATION,
+        /// <summary>A wide-angle calibration's view window (coverage, azimuth_deg, elevation_deg, projection).</summary>
+        View = NativeMethods.DEPZ_SCOPE_VIEW,
         /// <summary>The camera.</summary>
         Camera = NativeMethods.DEPZ_SCOPE_CAMERA,
         /// <summary>A filter, by its slug.</summary>
@@ -73,6 +77,18 @@ namespace Depz.Camera.Sdk
         public IReadOnlyList<EnumMember> EnumValues { get; init; } = Array.Empty<EnumMember>();
         /// <summary>It can be set.</summary>
         public bool Writable { get; init; } = true;
+        /// <summary>False: the value is not known (Python: value None), a camera control the
+        /// camera could not read back; Value and ValueText then mean nothing.</summary>
+        public bool HasValue { get; init; } = true;
+        /// <summary>False: the control has no default (Python: default None); Default and
+        /// DefaultText then mean nothing.</summary>
+        public bool HasDefault { get; init; } = true;
+        /// <summary>The automatic switch that makes it read only while on
+        /// ("auto_exposure" for "exposure"); null: none.</summary>
+        public string? AutoCompanion { get; init; }
+        /// <summary>With AutoCompanion: its value reads back what the automatic sets while
+        /// that switch is on.</summary>
+        public bool UpdatableByAuto { get; init; } = true;
 
         internal static unsafe Control Of(depz_control_t c, IReadOnlyList<EnumMember> members) => new Control
         {
@@ -90,6 +106,10 @@ namespace Depz.Camera.Sdk
             DefaultText = c.is_text != 0 ? Utf8.Read(c.default_text, 48) : null,
             EnumValues = members,
             Writable = c.writable != 0,
+            HasValue = c.has_value != 0,
+            HasDefault = c.has_default != 0,
+            AutoCompanion = Utf8.Read(c.auto_companion, 48) is { Length: > 0 } a ? a : null,
+            UpdatableByAuto = c.updatable_by_auto != 0,
         };
 
         internal unsafe void To(depz_control_t* o)
@@ -108,6 +128,10 @@ namespace Depz.Camera.Sdk
             Utf8.Write(DefaultText ?? "", o->default_text, 48, "default_text");
             o->enum_count = EnumValues.Count;
             o->writable = Writable ? 1 : 0;
+            o->has_value = HasValue ? 1 : 0;
+            o->has_default = HasDefault ? 1 : 0;
+            Utf8.Write(AutoCompanion ?? "", o->auto_companion, 48, "auto_companion");
+            o->updatable_by_auto = UpdatableByAuto ? 1 : 0;
         }
     }
 
@@ -197,14 +221,24 @@ namespace Depz.Camera.Sdk
                 Status.Check(NativeMethods.depz_control_set_text(_p.Native, (int)Scope, o, pn, pv));
         }
 
-        /// <summary>Sets several controls.</summary>
-        public void SetMany(IReadOnlyDictionary<string, object> values)
+        /// <summary>Sets several controls (a number, a bool or an enum's word each); the names not
+        /// applied (unknown, refused, a bad value), empty when all were (Python: set_many). The
+        /// model's, the rectification's (view) and a filter's are applied in one step of a running
+        /// pipeline, in the order given: no frame shows some of them only. The camera's: the
+        /// automatic switches first, then the rest in the camera's own order, unknown names last; a
+        /// control that already reads the value asked for is not written again
+        /// (depz_controls_set_many_json).</summary>
+        public unsafe IReadOnlyList<string> SetMany(IReadOnlyDictionary<string, object> values)
         {
-            foreach (var kv in values)
+            var json = Utf8.Bytes(Json.Write(values))!;
+            var buf = new byte[RefusedCap(values.Keys)];
+            nuint needed = 0;
+            fixed (byte* o = _owner)
+            fixed (byte* pv = json)
+            fixed (byte* pb = buf)
             {
-                if (kv.Value is string s) Set(kv.Key, s);
-                else if (kv.Value is bool b) Set(kv.Key, b ? 1.0 : 0.0);
-                else Set(kv.Key, Convert.ToDouble(kv.Value, System.Globalization.CultureInfo.InvariantCulture));
+                var st = NativeMethods.depz_controls_set_many_json(_p.Native, (int)Scope, o, pv, pb, (nuint)buf.Length, &needed);
+                return Once("depz_controls_set_many_json", st, needed, buf, pb);
             }
         }
 
@@ -212,11 +246,37 @@ namespace Depz.Camera.Sdk
         /// empty when all were (Python: reset() -> list[str]).</summary>
         public unsafe IReadOnlyList<string> Reset()
         {
-            var owner = _owner;
-            var text = Status.Text((b, c, n) =>
+            // the names not applied are some of the scope's (or, for a camera, of its own list)
+            var buf = new byte[Math.Max(RefusedCap(List().Select(c => c.Name)), 64 * 1024)];
+            nuint needed = 0;
+            fixed (byte* o = _owner)
+            fixed (byte* pb = buf)
             {
-                fixed (byte* o = owner) return NativeMethods.depz_controls_reset(_p.Native, (int)Scope, o, b, c, n);
-            });
+                var st = NativeMethods.depz_controls_reset(_p.Native, (int)Scope, o, pb, (nuint)buf.Length, &needed);
+                return Once("depz_controls_reset", st, needed, buf, pb);
+            }
+        }
+
+        /// <summary>The room a JSON array of some of these names needs, at most: each name escaped
+        /// (6 bytes a byte at worst), quoted, a comma; the brackets and the NUL.</summary>
+        internal static int RefusedCap(IEnumerable<string> names) =>
+            2 + names.Sum(n => 6 * Encoding.UTF8.GetByteCount(n) + 3) + 1;
+
+        /// <summary>The answer of set_many or reset, actions, not getters: the library applies the
+        /// values and only then writes the names it refused. Each is called ONCE with a buffer sized
+        /// from the input, never again to learn the size (that would apply everything a second time).</summary>
+        private static unsafe IReadOnlyList<string> Once(string what, int st, nuint needed, byte[] buf, byte* pb)
+        {
+            if (st == NativeMethods.DEPZ_E_INVALID_ARGUMENT && needed > (nuint)buf.Length)
+                throw new DepzException(ErrorCode.Internal,
+                    $"{what}: the values were applied, the refused list lost ({needed} bytes, room for {buf.Length})",
+                    new Dictionary<string, object?> { ["needed"] = (long)needed, ["cap"] = (long)buf.Length });
+            Status.Check(st);
+            return Names(Utf8.Read(pb));
+        }
+
+        static IReadOnlyList<string> Names(string text)
+        {
             var names = new List<string>();
             if (Json.Parse(text) is List<object?> items)
                 foreach (var item in items)

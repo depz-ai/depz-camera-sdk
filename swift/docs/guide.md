@@ -11,8 +11,13 @@ Open the first usable camera, run the classical matcher SGBM on it, and read the
 frames:
 
 ```swift
-let model = try buildInference("sgbm", "360x640")
-let pipeline = try Pipeline(source: CameraSource(findCamera()), stages: [DepthStage(model)],
+let source = try CameraSource(findCamera())
+// the model for its eyes (open it to know them): a stereo model refuses one eye
+var (family, variant) = ("sgbm", "360x640")
+if !(try source.open().isStereo), let mono = try defaultModel(mono: true) { (family, variant) = (mono.family, mono.variant) }
+print("model \(family) \(variant) on -")
+let model = try buildInference(family, variant)
+let pipeline = try Pipeline(source: source, stages: [DepthStage(model)],
                             config: PipelineConfig(streams: [.depth]))
 try pipeline.start()
 for _ in 0..<10 {
@@ -39,13 +44,20 @@ configure(Settings(calibrationWeb: "", correctionStore: false, recalibration: .o
 ```
 
 ```swift
-let inference = try buildInference(model, variant, engine: engine)
 let source = try MkvSource(args[1], replayMode: .everyFrame, pacePlayback: false)
+// no model given: one for the recording's eyes (open it to know them; the pipeline keeps it open)
+var model = arg(2), variant = arg(3)
+if model == nil, !(try source.open().isStereo) {
+    guard let mono = try defaultModel(mono: true) else { throw DepzError(.notFound, "no mono model in the catalog: give a model") }
+    model = mono.family
+    variant = variant ?? mono.variant
+}
+let (family, size) = (model ?? "sgbm", variant ?? "360x640")
+print("model \(family) \(size) on \(engine ?? "-")")
+let inference = try buildInference(family, size, engine: engine)
 let pipeline = try Pipeline(source: source, stages: [DepthStage(inference)],
                             config: PipelineConfig(streams: [.depth], outputDropPolicy: .block, noFramesAfterS: nil))
 try pipeline.start()
-let info = try inference.info()
-print("model \(info.model) \(info.variant) on \(info.engine.isEmpty ? "the CPU" : info.engine)")
 var frames = 0
 while let frame = try pipeline.get() {
     guard let depth = try frame.depth() else { continue }
@@ -96,6 +108,6 @@ SDK's.
 ## Settings
 
 `configure(Settings(...))` puts settings in force for what is made from then on; the defaults
-come from the `DEPZ_*` variables of the environment (`Settings.fromEnvironment()`): the cache
+come from the `DEPZ_*` variables of the environment (`Settings.fromEnv()`): the cache
 folder of models, the calibration web API (`""`: never ask the web), whether the correction
 is read from and written to the camera, and what recalibration does.

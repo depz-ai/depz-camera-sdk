@@ -91,6 +91,7 @@ extern "C" {
 #include "base/recordings.h"
 #include "base/replay.h"
 #include "base/controls.h"
+#include "base/view.h"
 #include "base/canvas.h"
 #include "base/recalibration.h"
 #include "base/extensions.h"

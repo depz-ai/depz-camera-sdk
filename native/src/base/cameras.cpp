@@ -27,6 +27,9 @@
 #include "platform/camera_listing.hpp"
 #include "platform/camera_lock.hpp"
 #include "platform/stand_in_camera.hpp"
+#if defined(__linux__)
+#include "platform/usbfs.hpp"
+#endif
 #include "sources/camera_capture.hpp"
 
 namespace depz::closed {
@@ -72,9 +75,14 @@ void warn_if_stand_in(const depz_context *ctx, const std::string &os_id, const s
                         "; no real camera is listed while it is set");
 }
 
-std::vector<Device> list_cameras(const depz_context *ctx = nullptr) {
+// The context's Linux backend: usbfs or not (other systems ignore it).
+bool usbfs_backend(const depz_context *ctx) {
+  return ctx != nullptr && ctx->config.linux_backend == DEPZ_LINUX_BACKEND_USBFS;
+}
+
+std::vector<Device> list_cameras(const depz_context *ctx = nullptr, bool usbfs = false) {
   std::vector<Device> out;
-  for (depz::platform::ListedCamera &c : depz::platform::list_attached()) {
+  for (depz::platform::ListedCamera &c : depz::platform::list_attached(usbfs || usbfs_backend(ctx))) {
     warn_if_stand_in(ctx, c.os_id, c.serial);
     out.push_back({std::move(c.os_id), std::move(c.name), std::move(c.serial), std::move(c.label),
                    std::move(c.usb_serial), std::move(c.vid), std::move(c.pid), std::move(c.usb_port)});
@@ -111,7 +119,8 @@ std::optional<Refusal> read_hold(depz_context *ctx, const Device &d, depz::platf
                  details.dump(), d.serial};
 }
 
-std::optional<Refusal> resolve(depz_context *ctx, const Device &d, bool web, Ref<depz_camera> &out) {
+std::optional<Refusal> resolve(depz_context *ctx, const Device &d, bool web, Ref<depz_camera> &out,
+                               std::shared_ptr<void> usb_hold = nullptr) {
   depz::platform::CameraLock held;
   if (auto busy = read_hold(ctx, d, held)) return busy;
   auto *c = new depz_camera();
@@ -126,6 +135,17 @@ std::optional<Refusal> resolve(depz_context *ctx, const Device &d, bool web, Ref
   c->usb_serial = d.usb_serial;
   c->vid = d.vid;
   c->pid = d.pid;
+  if (usb_hold) {  // a camera from a usbfs descriptor: reached through it, read only
+    c->usb_hold = std::move(usb_hold);
+    c->usbfs = true;
+    c->read_only = true;
+  }
+#if defined(__linux__)
+  if (depz::platform::usbfs::is_usbfs_os_id(d.os_id)) {  // the usbfs backend's camera: read only
+    c->usbfs = true;
+    c->read_only = true;
+  }
+#endif
   cam::ReadCalibration read_calibration;
   // hooks by value: the if's own variable ends with the if, and resolve_device
   // calls this later (a reference to it read a reused stack slot: the scan's crash)
@@ -330,13 +350,52 @@ DEPZ_API depz_status depz_find_camera_with_options(depz_context *ctx, const char
   });
 }
 
+DEPZ_API depz_status depz_camera_from_usb_fd(depz_context *ctx, int32_t usb_fd, const depz_scan_options_t *options,
+                                             depz_camera **out) {
+  return guarded([&]() -> depz_status {
+    if (out == nullptr) return depz::detail::null_argument("out");
+    *out = nullptr;
+    if (ctx == nullptr) return depz::detail::null_argument("ctx");
+    bool web = true;
+    if (depz_status bad = read_options(options, web)) return bad;
+#if defined(__linux__)
+    if (usb_fd < 0)
+      return fail(DEPZ_E_INVALID_ARGUMENT,
+                  ("usb_fd must be an open file descriptor (an int >= 0), got " + std::to_string(usb_fd)).c_str(),
+                  json{{"usb_fd", std::to_string(usb_fd)}}.dump());
+    depz::platform::ListedCamera listed;
+    std::shared_ptr<depz::platform::usbfs::UsbCamera> held = depz::platform::usbfs::bind_fd(usb_fd, listed);
+    const Device d{listed.os_id, listed.name, listed.serial, listed.label, listed.usb_serial,
+                   listed.vid,   listed.pid,  listed.usb_port};
+    Ref<depz_camera> camera;
+    if (auto r = resolve(ctx, d, web, camera, held)) return raise(*r);
+    *out = camera.give();
+    return DEPZ_OK;
+#else
+    (void)usb_fd;
+    (void)web;
+#if defined(_WIN32)
+    const char *platform = "win32";  // Python's sys.platform
+#elif defined(__APPLE__)
+    const char *platform = "darwin";
+#else
+    const char *platform = "unknown";
+#endif
+    return fail(DEPZ_E_UNSUPPORTED_PLATFORM,
+                (std::string("a camera from a usbfs descriptor is Linux's (and Android's), not ") + platform + "'s")
+                    .c_str(),
+                json{{"platform", platform}}.dump());
+#endif
+  });
+}
+
 DEPZ_API depz_status depz_list_cameras(depz_context *ctx, depz_attached_list **out) {
   return guarded([&]() -> depz_status {
     if (out == nullptr) return depz::detail::null_argument("out");
     *out = nullptr;
     if (ctx == nullptr) return depz::detail::null_argument("ctx");
     auto list = Ref<depz_attached_list>::adopt(new depz_attached_list());
-    for (depz::platform::ListedCamera &c : depz::platform::list_attached()) {
+    for (depz::platform::ListedCamera &c : depz::platform::list_attached(usbfs_backend(ctx))) {
       warn_if_stand_in(ctx, c.os_id, c.serial);
       list->entries.push_back(c);
     }
@@ -427,8 +486,8 @@ DEPZ_API void depz_camera_list_release(depz_camera_list *l) {
 
 }  // extern "C"
 
-std::vector<depz::sources::ListedCamera> attached_camera_handles() {
+std::vector<depz::sources::ListedCamera> attached_camera_handles(bool usbfs) {
   std::vector<depz::sources::ListedCamera> out;
-  for (const Device &d : list_cameras()) out.push_back({d.serial, d.os_id});
+  for (const Device &d : list_cameras(nullptr, usbfs)) out.push_back({d.serial, d.os_id});
   return out;
 }

@@ -35,6 +35,12 @@ typedef struct {
   char mode_slug[64];
   int32_t eye_rotation_deg;
   int32_t stream_width, stream_height;
+  /* Appended (struct_size): one eye per frame, also before depz_source_open (the
+     record is read with the source): the recorded capture mode's (its CAPTURE_MODE
+     slug without "/stereo": a mono camera, or a one-eye mode of a stereo camera,
+     whose calibration has two eyes), else the calibration's (one camera). Once
+     open, depz_source_info's is_stereo says the same. Python: MkvSource.is_mono. */
+  int32_t is_mono;
 } depz_replay_info_t;
 DEPZ_API depz_status depz_source_replay_info(const depz_source *s, depz_replay_info_t *out);
 

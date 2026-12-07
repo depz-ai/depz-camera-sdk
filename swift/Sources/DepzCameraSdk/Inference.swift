@@ -23,7 +23,8 @@ public final class Inference: @unchecked Sendable {
         try check(depz_inference_info(raw, &i))
         return InferenceInfo(model: fixedString(i.model), variant: fixedString(i.variant), engine: fixedString(i.engine),
                              inputWidth: i.input_width, inputHeight: i.input_height, mono: i.mono != 0,
-                             outputsDepth: i.outputs_depth != 0, maxDisparityPx: i.max_disparity_px)
+                             outputsDepth: i.outputs_depth != 0, maxDisparityPx: i.max_disparity_px,
+                             disparityOffsetVerified: i.disparity_offset_verified != 0)
     }
 }
 
@@ -77,6 +78,9 @@ public struct InferenceInfo: Sendable, Equatable {
     public let outputsDepth: Bool
     /// The largest disparity the model gives, px.
     public let maxDisparityPx: Double
+    /// A disparity offset was measured to work with the model (the catalog's; false for an own
+    /// model) (Python: DepthInferenceBase.disparity_offset_verified).
+    public let disparityOffsetVerified: Bool
 }
 
 /// A model of the catalog (contracts/models.json: slug "sgbm", "lightstereo", ...; its variant)
@@ -123,6 +127,181 @@ public final class DepthStage: Stage, @unchecked Sendable {
         try check(depz_depth_stage_create(inference.raw, &raw))
         super.init(try StageRef(owning: raw))
     }
+
+    /// Makes a monocular model's depth metres from known distances, on the depth map of the
+    /// stage's last result (Python: DepthStage.fit_depth_scale): a relative model
+    /// (``DepthOutput/relativeInverse``) gets depth_scale and depth_offset by least squares in
+    /// inverse depth (2 points or more at different depths), a metric one a trim of depth_scale
+    /// (1 point or more; the offset back to 0). They are set as the model's controls between two
+    /// of its runs (frames in flight keep the values they were submitted with); not recorded (a
+    /// replay starts at the defaults). A pipeline running the stage then reports
+    /// ``DepthScaleKind/userScaled``. Returns the values set. Refused, nothing changed: `invalid_argument` with
+    /// details["reason"] "stereo_model", "too_few_points", "invalid_point", "point_outside",
+    /// "no_depth_at_point" or "fit_out_of_range"; `invalid_state` before the stage's first
+    /// result; `unavailable` for a model without the two controls (an own model); `internal`
+    /// when the model refuses a value (both put back).
+    @discardableResult
+    public func fitDepthScale(_ points: [ScalePoint]) throws(DepzError) -> DepthScale {
+        var out = depz_depth_scale_t()
+        out.struct_size = UInt32(MemoryLayout<depz_depth_scale_t>.size)
+        let pts = points.map { p in
+            var c = depz_scale_point_t()
+            c.struct_size = UInt32(MemoryLayout<depz_scale_point_t>.stride)
+            c.x = p.x
+            c.y = p.y
+            c.distance_m = p.distanceM
+            return c
+        }
+        let st = pts.withUnsafeBufferPointer { b in depz_depth_stage_fit_scale(stage.raw, b.baseAddress, b.count, &out) }
+        try check(st)
+        return DepthScale(depthScale: out.depth_scale, depthOffset: out.depth_offset)
+    }
+
+    /// The model's depth_scale and depth_offset back to their defaults (the pipeline's
+    /// ``DepthScaleKind`` back to metric / relative) (Python: DepthStage.reset_depth_scale).
+    /// Returns the values set. A stereo model: `invalid_argument` (details["reason"]
+    /// "stereo_model").
+    @discardableResult
+    public func resetDepthScale() throws(DepzError) -> DepthScale {
+        var out = depz_depth_scale_t()
+        out.struct_size = UInt32(MemoryLayout<depz_depth_scale_t>.size)
+        try check(depz_depth_stage_reset_scale(stage.raw, &out))
+        return DepthScale(depthScale: out.depth_scale, depthOffset: out.depth_offset)
+    }
+}
+
+/// A point of known distance for ``DepthStage/fitDepthScale(_:)``: pixel coordinates in the
+/// depth map of the last result (``FramePacket/depth()``: the canvas's valid region; a point is
+/// in the pixel floor(x + 0.5), floor(y + 0.5)) and the true distance there, metres (> 0).
+public struct ScalePoint: Sendable, Equatable {
+    /// Column, depth-map pixels.
+    public var x: Double
+    /// Row, depth-map pixels.
+    public var y: Double
+    /// The true distance, metres.
+    public var distanceM: Double
+
+    /// A point of known distance.
+    public init(x: Double, y: Double, distanceM: Double) {
+        self.x = x
+        self.y = y
+        self.distanceM = distanceM
+    }
+}
+
+/// A monocular model's depth scale: its controls depth_scale and depth_offset (Python: the
+/// controls dict fit_depth_scale / reset_depth_scale return).
+public struct DepthScale: Sendable, Equatable {
+    /// The control depth_scale.
+    public let depthScale: Double
+    /// The control depth_offset.
+    public let depthOffset: Double
+}
+
+/// What a model's depth is (contracts/models.json depth_output; Python: ModelInfo.depth_output).
+public enum DepthOutput: Sendable, Equatable, Hashable {
+    /// Metres (a stereo model; Metric3D).
+    case metric
+    /// An affine function of the inverse depth (Depth Anything): metres only after a scale fit.
+    case relativeInverse
+
+    init(native v: depz_depth_output) {
+        self = Int(v) == Int(DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE) ? .relativeInverse : .metric
+    }
+}
+
+/// The kind of source a model is the catalog's recommendation for (Python: ModelInfo.default_for,
+/// "stereo" / "mono").
+public enum DefaultFor: Sendable, Equatable, Hashable {
+    /// A source with two eyes.
+    case stereo
+    /// A source with one eye.
+    case mono
+}
+
+/// One variant of a model (Python: ModelVariantInfo).
+public struct ModelVariantInfo: Sendable, Equatable {
+    /// The variant slug, "v2-s-640x384"; never changes.
+    public let slug: String
+    /// A short display name (data, English).
+    public let label: String
+    /// The variant's own model input (buildInference's default); nil when it pins none (a
+    /// classical matcher).
+    public let inputSize: ModelSize?
+    /// A stereo model's typical disparity error at this size, input pixels; nil: not measured.
+    public let disparityErrorPx: Double?
+}
+
+/// One model of the catalog (Python: ModelInfo; contracts/models.json).
+public struct ModelInfo: Sendable, Equatable {
+    /// The model slug, "lite-any-stereo" (buildInference's first argument).
+    public let slug: String
+    /// A short display name (data, English).
+    public let label: String
+    /// A network on an inference engine (false: a classical matcher: no engine, no download).
+    public let neural: Bool
+    /// A monocular depth model: it sees one eye (the only kind a source with one eye runs).
+    public let mono: Bool
+    /// It gives depth itself (monocular models), not disparity.
+    public let outputsDepth: Bool
+    /// What its depth is: metres, or relative until a scale fit.
+    public let depthOutput: DepthOutput
+    /// The licence of the weights, "MIT", "non-commercial"; nil: none named.
+    public let licence: String?
+    /// Where the licence is written; nil: nowhere.
+    public let licenceUrl: String?
+    /// The catalog's recommended model for a source with two eyes / one eye; nil: neither.
+    public let defaultFor: DefaultFor?
+    /// With defaultFor: the recommended variant.
+    public let defaultVariant: String?
+    /// The variants, in the catalog's order.
+    public let variants: [ModelVariantInfo]
+    /// The largest disparity a stereo model outputs, input pixels; nil: no fixed ceiling or not
+    /// known.
+    public let maxDisparityPx: Double?
+    /// A disparity offset was measured to work with this model.
+    public let disparityOffsetVerified: Bool
+    /// The model has the left-right consistency check (its control consistency_check).
+    public let consistencyCheck: Bool
+}
+
+/// Every model of the catalog (contracts/models.json), sorted by slug (Python: list_models).
+/// Pure: nothing is downloaded.
+public func listModels() throws(DepzError) -> [ModelInfo] {
+    let ctx = try context()
+    var n = 0
+    try check(depz_model_count(ctx.raw, &n))
+    var out: [ModelInfo] = []
+    for i in 0..<n {
+        var m = depz_model_info_t()
+        m.struct_size = UInt32(MemoryLayout<depz_model_info_t>.size)
+        try check(depz_model_at(ctx.raw, i, &m))
+        let slug = fixedString(m.slug)
+        var variants: [ModelVariantInfo] = []
+        for v in 0..<max(0, Int(m.variant_count)) {
+            var mv = depz_model_variant_t()
+            mv.struct_size = UInt32(MemoryLayout<depz_model_variant_t>.size)
+            try withCString(slug, "slug") { (s) throws(DepzError) in try check(depz_model_variant_at(ctx.raw, s, v, &mv)) }
+            variants.append(ModelVariantInfo(
+                slug: fixedString(mv.slug), label: fixedString(mv.label),
+                inputSize: mv.input_width > 0 && mv.input_height > 0 ? ModelSize(height: mv.input_height, width: mv.input_width) : nil,
+                disparityErrorPx: mv.disparity_error_px > 0 ? mv.disparity_error_px : nil))
+        }
+        let defaultFor: DefaultFor?
+        switch Int(m.default_for) {
+        case Int(DEPZ_DEFAULT_FOR_STEREO): defaultFor = .stereo
+        case Int(DEPZ_DEFAULT_FOR_MONO): defaultFor = .mono
+        default: defaultFor = nil
+        }
+        out.append(ModelInfo(slug: slug, label: fixedString(m.label), neural: m.neural != 0, mono: m.mono != 0,
+                             outputsDepth: m.outputs_depth != 0, depthOutput: DepthOutput(native: m.depth_output),
+                             licence: nonEmpty(fixedString(m.licence)), licenceUrl: nonEmpty(fixedString(m.licence_url)),
+                             defaultFor: defaultFor, defaultVariant: nonEmpty(fixedString(m.default_variant)),
+                             variants: variants, maxDisparityPx: m.max_disparity_px > 0 ? m.max_disparity_px : nil,
+                             disparityOffsetVerified: m.disparity_offset_verified != 0,
+                             consistencyCheck: m.consistency_check != 0))
+    }
+    return out.sorted { $0.slug < $1.slug }
 }
 
 /// Which input sizes a model or a region may use (Python: "any" / "listed").
@@ -206,7 +385,7 @@ private func int32Pairs<T>(_ tuple: T, _ n: Int) -> [ModelSize] {
     }
 }
 
-private func nonEmpty(_ s: String) -> String? { s.isEmpty ? nil : s }
+func nonEmpty(_ s: String) -> String? { s.isEmpty ? nil : s }
 
 /// Whether engine may run the model family's variant (nil: none, the family's rules) at inputSize
 /// (nil: the variant's own size) (Python: model_support).
@@ -289,11 +468,17 @@ public func modelFiles(_ slug: String, _ variant: String, engine: String? = nil,
 }
 
 /// The model to run on engine when nobody chooses one, on this host: (family, variant), or nil
-/// when there is no default for it here (Python: default_model). A recommendation only.
-public func defaultModel(engine: String?) throws(DepzError) -> (family: String, variant: String)? {
+/// when the engine has no default of its own here (engine nil: nil) (Python: default_model).
+/// mono: the model for a depth source of one eye (a mono camera, or a monocular model on one eye
+/// of a stereo camera), the catalog's whatever the engine. A recommendation only.
+public func defaultModel(engine: String? = nil, mono: Bool = false) throws(DepzError) -> (family: String, variant: String)? {
     let ctx = try context()
     var d = depz_model_default_t()
     d.struct_size = UInt32(MemoryLayout<depz_model_default_t>.size)
-    try withOptionalCString(engine, "engine") { (e) throws(DepzError) in try check(depz_model_default(ctx.raw, e, &d)) }
+    if mono {
+        try check(depz_model_default_mono(ctx.raw, &d))
+    } else {
+        try withOptionalCString(engine, "engine") { (e) throws(DepzError) in try check(depz_model_default(ctx.raw, e, &d)) }
+    }
     return d.has_default != 0 ? (fixedString(d.family), fixedString(d.variant)) : nil
 }

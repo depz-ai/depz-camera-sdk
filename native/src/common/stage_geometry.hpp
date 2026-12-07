@@ -18,6 +18,7 @@ inline bool same_geometry(const depz_stage_geometry_t &a, const depz_stage_geome
   const auto same = [](double x, double y) { return x == y || (std::isnan(x) && std::isnan(y)); };
   return a.canvas_width == b.canvas_width && a.canvas_height == b.canvas_height && same(a.fx, b.fx) &&
          same(a.fy, b.fy) && same(a.cx, b.cx) && same(a.cy, b.cy) && same(a.baseline_m, b.baseline_m) &&
+         same(a.px_per_rad_x, b.px_per_rad_x) && same(a.px_per_rad_y, b.px_per_rad_y) &&
          a.eye_rotation_deg == b.eye_rotation_deg && a.is_stereo == b.is_stereo &&
          a.is_rectified == b.is_rectified && a.eye == b.eye && a.has_layout == b.has_layout &&
          (a.has_layout == 0 ||
@@ -28,7 +29,7 @@ inline bool same_geometry(const depz_stage_geometry_t &a, const depz_stage_geome
            a.layout_frame_w == b.layout_frame_w && a.layout_frame_h == b.layout_frame_h &&
            a.layout_right_shift_px == b.layout_right_shift_px && a.layout_eye == b.layout_eye &&
            a.layout_canvas_width == b.layout_canvas_width && a.layout_canvas_height == b.layout_canvas_height &&
-           a.layout_is_latlon == b.layout_is_latlon && a.layout_is_border_replicate == b.layout_is_border_replicate));
+           a.layout_is_view == b.layout_is_view && a.layout_is_border_replicate == b.layout_is_border_replicate));
 }
 
 }  // namespace depz::detail

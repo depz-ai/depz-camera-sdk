@@ -16,9 +16,20 @@ enum { DEPZ_SWITCH_DEFAULT = 0, DEPZ_SWITCH_ON = 1, DEPZ_SWITCH_OFF = 2 };
 typedef int32_t depz_recal_mode;
 enum {
   DEPZ_RECAL_AUTO = 0,        /* continuous for a live camera, off for a recording */
-  DEPZ_RECAL_OFF = 1,
+  DEPZ_RECAL_OFF = 1,         /* keep the stored correction in force; change or store nothing;
+                                 only watch (status misalignment, every few seconds) */
   DEPZ_RECAL_MANUAL = 2,      /* measure; correct only on depz_recal_trigger */
   DEPZ_RECAL_CONTINUOUS = 3   /* measure and correct */
+};
+
+/* How the SDK reaches cameras on Linux (other systems ignore it). Python:
+ * Settings.linux_backend. */
+typedef int32_t depz_linux_backend;
+enum {
+  DEPZ_LINUX_BACKEND_V4L2 = 0,  /* the uvcvideo driver's video nodes (the default) */
+  DEPZ_LINUX_BACKEND_USBFS = 1  /* the USB device itself (/dev/bus/usb/BBB/DDD) with the SDK's
+                                   own UVC code; read only: nothing is written into a camera,
+                                   no stored correction is read or written */
 };
 
 /* The terms of a correction (bits). */
@@ -44,6 +55,10 @@ typedef struct {
   depz_log_level log_level;      /* the least level handed to log; default DEPZ_LOG_WARNING */
   depz_log_fn log;               /* NULL: no log handler (silent) */
   void *log_user;
+  /* Appended (struct_size). How the SDK reaches cameras on Linux; default
+   * DEPZ_LINUX_BACKEND_V4L2 (DEPZ_LINUX_BACKEND: v4l2 / usbfs, any letter case;
+   * empty: v4l2; another value: depz_config_from_env DEPZ_E_INVALID_ARGUMENT). */
+  depz_linux_backend linux_backend;
 } depz_config_t;
 
 /* Sets struct_size, api_version and every default. Inline, as every *_init:

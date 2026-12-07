@@ -289,10 +289,10 @@ def _host_engine(engine_slug: str) -> str:
     number follows there (``openvino-GPU`` where ``openvino-GPU.0`` and
     ``.1`` are listed) or a numbered device of a name listed without one
     (``openvino-GPU.0`` where ``openvino-GPU`` is: one such device or none)."""
-    from .engines.registry import describe_engines
+    from .engines.registry import _listed_engines
     from .model_base import canonical_engine_slug
     canonical = canonical_engine_slug(engine_slug) if isinstance(engine_slug, str) else None
-    listed = [e.slug for e in describe_engines()]
+    listed = [slug for slug, _ in _listed_engines()]
     known = set(listed) | {s.split(".", 1)[0] for s in listed}
     head, dot, number = (canonical or "").partition(".")
     if canonical not in known and not (dot and number.isdigit() and head in listed):
@@ -305,12 +305,15 @@ def _host_engine(engine_slug: str) -> str:
 def _refuse_unless_available(engine_slug: str) -> None:
     """``DepzError`` ``unavailable`` when this host cannot run the engine
     (:func:`~depz_camera_sdk_inference.describe_engines`), with its reason."""
-    from .engines.registry import describe_engines
+    from .engines.registry import describe_engines, _platform_unoffered_reason
     info = next((e for e in describe_engines() if e.slug.lower() == engine_slug.lower()), None)
     if info is None or not info.available:
         reason = info.unavailable_reason if info is not None else "not an engine of this SDK"
+        details = {"engine": engine_slug, "reason": reason}
+        if info is not None and reason == _platform_unoffered_reason(info.slug):
+            details["engine_platform_unoffered"] = True   # engines.json: no install hint
         raise DepzError(ErrorCode.UNAVAILABLE, f"{engine_slug} is not available on this host: {reason}",
-                        {"engine": engine_slug, "reason": reason})
+                        details)
 
 
 def _default_engine(cls, variant_slug: str,
@@ -330,21 +333,32 @@ def _default_engine(cls, variant_slug: str,
     had); the next in the order is taken."""
     from .engines import (model_support)
     from .engines.model_policy import host_platform, install_command, install_route
-    from .engines.registry import describe_engines
-    candidates = [e.slug for e in describe_engines()
-                  if e.available and not e.explicit_only and e.slug not in skip]
+    from .engines.registry import _is_explicit_only, _listed_engines, describe_engines
+    candidates = [slug for slug, available in _listed_engines()
+                  if available and not _is_explicit_only(slug) and slug not in skip]
     if not candidates:
+        # The engines installed here that this host refuses (no NVIDIA driver, a driver older
+        # than the CUDA line, a device node this process cannot open): their reasons, not a
+        # bare "none installed" (F-cloud-06: [tensorrt13] alone on driver 575). Described only
+        # here, on the way to the error: the candidates above need no description.
+        # (the runtime's build lacking the engine is no refusal of this host: registry.
+        # build_lacks_engine; the native loader describes those not installed or lists none)
+        from .engines.registry import build_lacks_engine
+        refused = {e.slug: e.unavailable_reason for e in describe_engines()
+                   if e.installed and not e.available and not e.explicit_only and not e.hidden
+                   and e.unavailable_reason and not build_lacks_engine(e.slug, e.unavailable_reason)}
+        message = (f"no inference engine is installed for the neural model {cls.SLUG!r}" if not refused
+                   else f"no installed inference engine runs here for the neural model {cls.SLUG!r} ("
+                   + "; ".join(f"{slug}: {why}" for slug, why in refused.items()) + ")")
+        details: dict = {"model": cls.SLUG}
+        if refused:
+            details["refused"] = refused
         # One clause: the fix, when a pack serves the model here (model_policy.install_route).
         pack = install_route(cls.SLUG, variant_slug, input_size, host_platform())
-        if pack is None:
-            raise DepzError(ErrorCode.UNAVAILABLE,
-                            f"no inference engine is installed for the neural model {cls.SLUG!r}",
-                            {"model": cls.SLUG})
-        command = install_command(pack)
-        raise DepzError(ErrorCode.UNAVAILABLE,
-                        f"no inference engine is installed for the neural model {cls.SLUG!r}; "
-                        f"install one: {command}",
-                        {"model": cls.SLUG, "install": command})
+        if pack is not None:
+            details["install"] = command = install_command(pack)
+            message += f"; install one: {command}"
+        raise DepzError(ErrorCode.UNAVAILABLE, message, details)
     refused = []
     for slug in candidates:
         s = model_support(cls.SLUG, variant_slug, slug, input_size)
@@ -453,7 +467,17 @@ class _Plan:
 
     def fetch(self) -> "list[Path]":
         """Download what is missing (silent unless a progress function is
-        current); the paths, the entry point first (:meth:`downloads`)."""
+        current); the paths, the entry point first (:meth:`downloads`). A
+        download that fails (``download_failed``) names the model; when no
+        connection could be made it says what to do (:func:`_not_downloaded`)."""
+        try:
+            return self._fetch()
+        except DepzError as e:
+            if e.code is not ErrorCode.DOWNLOAD_FAILED:
+                raise
+            raise _not_downloaded(e, self.cls, self.variant) from e
+
+    def _fetch(self) -> "list[Path]":
         cb = _progress.download_callback()
         downloads = self.downloads()
         if not self.cls.NEURAL or (self.artifact is None and self.pin_shape is None):
@@ -463,6 +487,22 @@ class _Plan:
             target.parent.mkdir(parents=True, exist_ok=True)
             mf.resolve(target, cb)
         return [target for _mf, target in downloads]
+
+
+def _not_downloaded(e: DepzError, cls: Any, variant: Any) -> DepzError:
+    """A model's download that failed, said for the person: the model as the catalog names it
+    (its label and its variant's: "Lite Any Stereo V2 S / 320×192"), then why; when no
+    connection was made (``_download.NO_CONNECTION``), what to do: connect once, or copy the
+    model cache from another computer. The details are the download's. Short: the C ABI's
+    message holds 255 bytes (depz_error_t). The native SDK's hooks.cpp ``fetch_plan`` says the
+    same."""
+    from depz_camera_sdk.cache_dir import get_cache_dir
+    from ._download import NO_CONNECTION
+    name = f"{cls.LABEL or cls.SLUG} {variant.label or variant.slug}"
+    text = f"{name} is not downloaded yet: {e.message}"
+    if e.message.startswith(NO_CONNECTION):
+        text += f". Connect to the internet once, or copy {get_cache_dir() / 'models'} from another computer"
+    return DepzError(ErrorCode.DOWNLOAD_FAILED, text, e.details)
 
 
 def _plan(inference_slug: str, variant_slug: str, engine_slug: Optional[str],
@@ -493,6 +533,11 @@ def _plan(inference_slug: str, variant_slug: str, engine_slug: Optional[str],
     engine_chosen = engine_slug is None
     if engine_chosen:
         engine_slug = _default_engine(cls, variant.slug, input_size, skip)
+    else:
+        from .engines.registry import _platform_unoffered_reason
+        if _platform_unoffered_reason(engine_slug) is not None:
+            # not offered on this platform (onnx-cuda on linux-aarch64): said before any download
+            _refuse_unless_available(engine_slug)
 
     if _engine_prebuilt(engine_slug):
         # An engine that runs only files built ahead (the Rockchip NPU):

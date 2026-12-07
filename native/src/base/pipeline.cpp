@@ -19,6 +19,7 @@
 #include <limits>
 #include <set>
 #include <string>
+#include <system_error>
 #include <thread>
 
 #include <nlohmann/json.hpp>
@@ -49,14 +50,30 @@
 #include "common/inference_roi.hpp"
 #include "recording/recorder.hpp"
 #include "recording/replay.hpp"
+#include "common/thread_name.hpp"
 
 using depz::detail::fail;
 using depz::detail::guarded;
 
 namespace {
 
+// The end of an adoption of the source's calibration (p->adopting): the canvas is built on
+// it, or its build failed.
+struct EndAdoption {
+  depz_pipeline *p;
+  ~EndAdoption() {
+    std::lock_guard<std::mutex> lock(p->calmu);
+    p->adopting.reset();
+  }
+};
+
 constexpr int32_t kGrabSliceMs = 100;     // the worker looks at stop this often
 constexpr int32_t kEofPollMs = 50;        // at the end of a finite source: looks again this often
+// A stage's run that has not finished for this many times the measured time of a run (or the
+// config's engine_stall_after_s if longer) ends the worker with engine_stalled (Python:
+// ENGINE_STALL_LATENCY_FACTOR, _RUN_TIME_EMA: the weight of a run's time in the measured time).
+constexpr double kEngineStallLatencyFactor = 20;
+constexpr double kRunTimeEma = 0.2;
 
 // The type a stage's failure has in last_error's "<Type>: <message>" (pipeline.md rule 8): a
 // C stage's failure is the reference's DepzError; a binding's stage names its language's
@@ -97,6 +114,11 @@ depz_status check_roi(const depz_roi_t &r) {
 depz_status check_no_frames_after_s(double s) {
   if (s < 0 || s > 0) return DEPZ_OK;
   return fail(DEPZ_E_INVALID_ARGUMENT, "no_frames_after_s must be a positive number of seconds or None");
+}
+// engine_stall_after_s the same way (its group in pipeline_config_vectors.json).
+depz_status check_engine_stall_after_s(double s) {
+  if (s < 0 || s > 0) return DEPZ_OK;
+  return fail(DEPZ_E_INVALID_ARGUMENT, "engine_stall_after_s must be a positive number of seconds or None");
 }
 
 void set_last(depz_pipeline *p, StoredError e) {
@@ -239,6 +261,87 @@ ModelFields model_fields(depz_pipeline *p) {
   return m;
 }
 
+// PipelineInfo's depth stage fields beyond its info JSON (Python: DepthStage._pipeline_info):
+// the first stage that gives them, as model_fields; none without such a stage.
+std::optional<depz::controls::Scopes::PipelineFields> pipeline_fields(depz_pipeline *p) {
+  for (const auto &st : p->stages) {
+    depz::controls::Scopes::PipelineFields f;
+    if (st->scopes != nullptr && st->scopes->pipeline_fields(f)) return f;
+  }
+  return std::nullopt;
+}
+
+// The source's eyes as the pipeline sees them before its canvas is built: the open source's
+// info; before the open, what is known without opening it (the reference's FrameSource.is_mono
+// at the pipeline's making: a recording's calibration, a camera's mode and base calibration; a
+// program's own source: its calibration once taken, else two eyes). Under p->mutex (start
+// opens the source under it).
+bool source_has_two_eyes(const depz_source &s) {
+  if (s.is_open) return s.info.is_stereo != 0;
+  if (s.replay) return !s.replay->is_mono();
+  if (s.mode) return s.camera_stereo();
+  std::lock_guard<std::mutex> own(s.own_mu);
+  return !s.own_cal_active || s.own_cal_active->is_stereo();
+}
+
+// PipelineInfo.mono_eye_applies (the reference's DepthStage._mono_model_on_stereo): an SDK
+// stage runs a mono model (it asks for one eye) on a source with two eyes; on a one-eye source
+// mono_eye is ignored. What the last canvas build found; before the first build, the stages'
+// requests and the source's eyes as known then.
+bool mono_eye_applies(depz_pipeline *p) {
+  if (const int32_t built = p->built_mono_eye_applies.load(); built >= 0) return built == 1;
+  bool one_eye_stage = false;
+  for (const auto &ref : p->stages) {
+    const depz_stage &st = *ref.get();
+    if (st.scopes == nullptr || st.vt.requested_canvas == nullptr) continue;
+    depz_canvas_request_t r{};
+    r.struct_size = sizeof r;
+    int32_t wanted = 0;
+    if (st.vt.requested_canvas(st.vt.user, &r, &wanted) == DEPZ_OK && wanted != 0 && r.eyes == DEPZ_CANVAS_EYE_LEFT)
+      one_eye_stage = true;
+  }
+  return one_eye_stage && source_has_two_eyes(*p->source.get());
+}
+
+// PipelineInfo.input_size before the first canvas is built (the reference's _canvas_size): a
+// stage's request, else the configuration's canvas size, else one eye as the open source
+// delivers it, else (the source not open yet) the active calibration's image size. Under
+// p->mutex; false when none of them is known (a program's own source without a calibration).
+bool canvas_size_before_build(depz_pipeline *p, int32_t &w, int32_t &h) {
+  for (const auto &ref : p->stages) {
+    const depz_stage &st = *ref.get();
+    if (st.vt.requested_canvas == nullptr) continue;
+    depz_canvas_request_t r{};
+    r.struct_size = sizeof r;
+    int32_t wanted = 0;
+    const depz_status s = depz::detail::call_extension(
+        "stage.requested_canvas", [&] { return st.vt.requested_canvas(st.vt.user, &r, &wanted); });
+    if (s == DEPZ_OK && wanted != 0 && r.width > 0 && r.height > 0) {
+      w = r.width;
+      h = r.height;
+      return true;
+    }
+  }
+  if (p->config.canvas_width > 0 && p->config.canvas_height > 0) {
+    w = p->config.canvas_width;
+    h = p->config.canvas_height;
+    return true;
+  }
+  const depz_source &s = *p->source.get();
+  if (s.is_open && s.info.width > 0 && s.info.height > 0) {
+    w = s.info.is_stereo != 0 ? s.info.width / 2 : s.info.width;
+    h = s.info.height;
+    return true;
+  }
+  if (const auto c = depz::detail::pipeline_active_calibration(p)) {
+    const auto size = c->image_size();
+    w = size[0];
+    h = size[1];
+    return w > 0 && h > 0;
+  }
+  return false;
+}
+
 // Recalibration reports misalignment in pixels of the canvas the stages get
 // (_publish_model_geometry): after every build of the canvas.
 void publish_model_geometry(depz_pipeline *p) {
@@ -264,7 +367,16 @@ depz_status prepare_stages(depz_pipeline *p) {
 // The frame path's (a new calibration at a frame) and depz::base::rebuild_geometry's (a
 // calibration control, a correction, set_calibration: rebuilt before the call returns, as
 // the reference's command handlers do).
-depz_status build_canvas_locked(depz_pipeline *p, std::shared_ptr<const depz::geometry::Calibration> cal) {
+// A canvas was built and the stages prepared for it: what it was built with (the values a
+// failed rebuild puts back, build_canvas_locked) and what PipelineInfo.mono_eye_applies says.
+void note_built(depz_pipeline *p) {
+  p->built_mono_eye_applies = p->recorded_mono_eye.load() >= 0 ? 1 : 0;
+  p->has_built_stage_controls = true;
+  p->built_mono_eye = p->config.mono_eye;  // the build's: a replay's followed eye included
+  p->built_disparity_offset_px = p->config.disparity_offset_px;
+}
+
+depz_status build_canvas_once(depz_pipeline *p, std::shared_ptr<const depz::geometry::Calibration> cal) {
   {
     std::lock_guard<std::mutex> lock(p->calmu);
     p->built_in_force = p->in_force.get();
@@ -277,6 +389,7 @@ depz_status build_canvas_locked(depz_pipeline *p, std::shared_ptr<const depz::ge
   const depz_stage_geometry_t before = p->canvas->geometry();
   const int32_t mono_eye_before = p->recorded_mono_eye.load();
   p->canvas->build(p, std::move(cal));
+  p->built_mono_eye_applies = p->recorded_mono_eye.load() >= 0 ? 1 : 0;
   publish_intrinsics(p);
   // a recorded setting changed (_change_stage: note_pipeline)
   if (p->recorded_mono_eye.load() != mono_eye_before) depz::base::note_recorded_pipeline(p);
@@ -288,6 +401,34 @@ depz_status build_canvas_locked(depz_pipeline *p, std::shared_ptr<const depz::ge
     }
   }
   return DEPZ_OK;
+}
+
+// build_canvas_once, and the reference's _change_stage undo: a build with other values of the
+// depth stage's canvas-shaping controls (mono_eye, disparity_offset_px: a set, a replay's
+// recorded eye) that fails - the canvas refuses them, or a stage's prepare refuses the new
+// geometry - puts the values the canvas in force was built with back and builds it again; the
+// failure is still this build's (the frame is dropped with it). A replay's recorded eye that
+// was refused is not followed again until the recording's eye changes (_last_recorded_pipeline).
+depz_status build_canvas_locked(depz_pipeline *p, std::shared_ptr<const depz::geometry::Calibration> cal) {
+  const std::shared_ptr<const depz::geometry::Calibration> asked = cal;
+  const depz_status s = guarded([&] { return build_canvas_once(p, std::move(cal)); });
+  if (s == DEPZ_OK) {
+    note_built(p);
+    return DEPZ_OK;
+  }
+  const bool eye_changed = p->config.mono_eye != p->built_mono_eye ||
+                           (!p->mono_eye_pinned && p->followed_mono_eye >= 0 &&
+                            p->followed_mono_eye != static_cast<int32_t>(p->built_mono_eye));
+  if (!p->has_built_stage_controls ||
+      (!eye_changed && p->config.disparity_offset_px == p->built_disparity_offset_px))
+    return s;
+  const StoredError failed = StoredError::of_thread(s);
+  p->config.mono_eye = p->built_mono_eye;
+  p->config.disparity_offset_px = p->built_disparity_offset_px;
+  if (p->followed_mono_eye >= 0) p->followed_mono_eye = static_cast<int32_t>(p->built_mono_eye);
+  if (guarded([&] { return build_canvas_once(p, asked); }) != DEPZ_OK)
+    p->canvas_dirty = true;  // not even the canvas in force: the next frame tries again
+  return failed.raise();
 }
 
 // Runs the commands waiting (on the worker, between two frames). True when one of them
@@ -345,14 +486,112 @@ void set_in_flight_metric(depz_pipeline *p) {
   p->metrics.in_flight = static_cast<int32_t>(p->in_flight.size());
 }
 
+std::string seconds_1(double s);
+
+// The worker's end (stopped): the runs of the frames in flight cancelled, oldest first (those
+// that cannot be interrupted run on), then each waited for, at most kStopRunsDrainS in all (the
+// frames themselves are dropped).
+void drain_runs_at_stop(depz_pipeline *p) {
+  bool any = false;
+  for (auto &e : p->in_flight)
+    if (e.pending) {
+      e.pending->cancel();
+      any = true;
+    }
+  if (!any) return;
+  const int64_t deadline = now_ns() + static_cast<int64_t>(depz_pipeline::kStopRunsDrainS * 1e9);
+  for (auto &e : p->in_flight) {
+    // a stalled run (engine_stalled) and the runs behind it on its engine: not waited for
+    if (e.stalled) return;
+    if (!e.pending || !e.pending->waited_at_stop()) continue;
+    const int64_t left_ms = (deadline - now_ns()) / 1'000'000;
+    if (left_ms <= 0 || !e.pending->wait(left_ms)) {
+      plog(p, DEPZ_LOG_WARNING,
+           "a stage's run did not end within " + seconds_1(depz_pipeline::kStopRunsDrainS) +
+               "s of the stop - left to its engine");
+      return;
+    }
+  }
+}
+
 // The worker's state between its steps (Python: the worker's _stage_error, THROTTLE,
 // _first_packet_logged) and the steps the frames in flight share with it.
 struct Worker {
-  enum class Out { ok, stopped, seeked };
+  enum class Out { ok, stopped, seeked, stalled };
+  explicit Worker(depz_pipeline *pipeline) : p(pipeline) {}
   depz_pipeline *p;
   bool first_logged = false;
   int64_t stage_log_ns = 0, stage_log_skipped = 0;  // the reference's THROTTLE: a line per 10 s
   bool stage_error = false;  // last_error is a stage's failure (the reference's _stage_error)
+  // The measured time of a stage's run (seconds, smoothed; < 0: none), the warmup's until a
+  // frame's run has finished (Python: _run_time_s, _run_measured).
+  double run_time_s = -1;
+  bool run_measured = false;
+  // An engine that stopped answering (Out::stalled): the worker's end.
+  StoredError stall;
+
+  // Python: Pipeline._measure_run.
+  void measure_run(double seconds) {
+    if (!run_measured) {
+      run_time_s = seconds;
+      run_measured = true;
+    } else {
+      run_time_s += kRunTimeEma * (seconds - run_time_s);
+    }
+  }
+
+  // Python: Pipeline._engine_stall_limit_s; < 0: never.
+  double stall_limit_s() const {
+    const double floor = p->config.engine_stall_after_s;
+    if (floor < 0) return -1;
+    return run_time_s >= 0 ? std::max(floor, kEngineStallLatencyFactor * run_time_s) : floor;
+  }
+
+  // Python: Pipeline._check_engine_stall (pipeline.md rule 9): the oldest frame in flight
+  // waits on a stage's run for longer than the limit - its engine has stopped answering.
+  // Out::stalled with `stall` (details stage, engine, seconds, limit_s); the run is marked
+  // stalled: the worker's end cancels it and never waits for it.
+  Out check_stall() {
+    if (p->in_flight.empty()) return Out::ok;
+    depz_pipeline::InFlight &e = p->in_flight.front();
+    const double limit = stall_limit_s();
+    if (!e.pending || limit < 0 || e.pending->done()) return Out::ok;
+    const double waited = static_cast<double>(now_ns() - e.pending_ns) / 1e9;
+    if (waited < limit) return Out::ok;
+    depz_stage &st = *p->stages[e.stage].get();
+    std::string engine;
+    {
+      size_t needed = 0;
+      depz_stage_info(&st, nullptr, 0, &needed);
+      std::string text(needed, '\0');
+      if (needed > 0 && depz_stage_info(&st, text.data(), text.size(), &needed) == DEPZ_OK) {
+        const nlohmann::json j = nlohmann::json::parse(text.c_str(), nullptr, false);
+        if (j.is_object() && j.contains("engine") && j.at("engine").is_string()) engine = j.at("engine").get<std::string>();
+      }
+    }
+    e.stalled = true;
+    const std::string who = engine.empty() ? st.name : engine;
+    const auto round1 = [](double v) { return depz::cnum::printf_double("%.1f", v); };
+    stall = StoredError{DEPZ_E_ENGINE_STALLED,
+                        "the " + who + " engine has not finished a run in " + depz::cnum::printf_double("%.0f", waited) +
+                            " s (limit " + depz::cnum::printf_double("%.0f", limit) +
+                            " s): the pipeline stopped; stop it and start again",
+                        "{\"stage\": " + depz::detail::json_string(st.name) + ", \"engine\": " +
+                            (engine.empty() ? std::string("null") : depz::detail::json_string(engine)) +
+                            ", \"seconds\": " + round1(waited) + ", \"limit_s\": " + round1(limit) + "}"};
+    plog(p, DEPZ_LOG_ERROR,
+         "stage " + st.name + ": its engine " + (engine.empty() ? std::string("None") : engine) +
+             " has not finished a run in " + round1(waited) + " s (limit " + round1(limit) + " s): the pipeline stops");
+    return Out::stalled;
+  }
+
+  // An engine that gave up on its own run (its own deadline: DEPZ_E_ENGINE_STALLED from the
+  // stage): the worker ends the same way, not a dropped frame (Python: _stage_failed re-raises).
+  bool gave_up(depz_status s) {
+    if (s != DEPZ_E_ENGINE_STALLED) return false;
+    stall = StoredError::of_thread(s);
+    return true;
+  }
 
   // pipeline.md rule 8 (_stage_failed): the frame is dropped, the pipeline goes on;
   // aborted (the stop path) quietly, else last_error "<Type>: <message>" (a C stage's
@@ -391,12 +630,13 @@ struct Worker {
               ? depz::detail::call_extension("stage.process", [&] { return st.async->submit(e.frame.get(), &pending); })
               : depz::detail::call_extension("stage.process", [&] { return st.vt.process(st.vt.user, e.frame.get()); });
       if (s != DEPZ_OK) {
-        stage_failed(st, s);
+        if (!gave_up(s)) stage_failed(st, s);
         return false;
       }
       if (pending) {
         e.pending = std::move(pending);
         e.stage = i;
+        e.pending_ns = now_ns();
         return true;
       }
     }
@@ -469,8 +709,10 @@ struct Worker {
         {
           std::lock_guard<std::mutex> controls_lock(p->ctlmu);  // as process: controls change between frames
           depz_stage &st = *p->stages[e.stage].get();
+          measure_run(static_cast<double>(t_done - e.pending_ns) / 1e9);
           const depz_status s = depz::detail::call_extension("stage.process", [&] { return e.pending->finish(e.frame.get()); });
           e.pending.reset();
+          if (gave_up(s)) return Out::stalled;
           if (s != DEPZ_OK) stage_failed(st, s);
           {
             std::lock_guard<std::mutex> lock(p->mmu);
@@ -483,6 +725,7 @@ struct Worker {
             depz::base::Canvas::restore_views(*e.frame.get());
             ok = run_stages(e, e.stage + 1);
             depz::base::Canvas::clear_views(*e.frame.get());
+            if (!ok && stall.code != DEPZ_OK) return Out::stalled;
           } else {
             ok = false;
           }
@@ -506,14 +749,39 @@ struct Worker {
   }
 };
 
+// A depz_pipeline_reset_camera_source under way (its job not done).
+bool reset_under_way(depz_pipeline *p) {
+  std::lock_guard<std::mutex> lock(p->reset_mu);
+  if (!p->reset_job) return false;
+  std::lock_guard<std::mutex> jl(p->reset_job->m);
+  return !p->reset_job->done;
+}
+
+// The worker ends on an engine that stopped answering (Worker::check_stall, gave_up): said at
+// once - last_error, the end a get gives, not running - before the worker's end cancels the
+// runs in flight (a hung driver may block that too: nobody waits for it; stop leaves the
+// worker after its grace).
+StoredError stalled_end(depz_pipeline *p, const Worker &w) {
+  set_last(p, w.stall);
+  std::lock_guard<std::mutex> lock(p->qmu);
+  p->end = w.stall;
+  p->worker_done = true;
+  p->qcv.notify_all();
+  return w.stall;
+}
+
 void run_worker(depz_pipeline *p) {
+  const depz::threads::Named thread_name(depz::threads::kPipeline);
   depz_source *src = p->source.get();
   Worker w{p};
   const bool live = src->info.is_live != 0;
   const bool counted = src->replay != nullptr || src->capture != nullptr;  // the source counts its own frames
   const double no_frames_after_s = p->config.no_frames_after_s;
+  w.run_time_s = p->warmup_s;  // the engine stall's measure until a frame's run has finished
   int64_t last_frame_ns = now_ns();
   bool no_frames_reported = false;
+  int stall_resets = 0;  // the automatic reopens in this stall (Python: _stall_resets)
+  bool given_up = false;
   StoredError end;
   while (!p->stopping.load()) {
     run_commands(p);
@@ -532,7 +800,13 @@ void run_worker(depz_pipeline *p) {
     if (s == DEPZ_E_END_OF_STREAM || s == DEPZ_E_TIMEOUT) {
       // Still the frames in flight (Python: _drain_completed on an empty grab): a seek's
       // one frame in a paused replay must reach the consumer.
-      if (w.drain_completed() == Worker::Out::stopped) break;
+      Worker::Out drained = w.drain_completed();
+      if (drained == Worker::Out::ok) drained = w.check_stall();
+      if (drained == Worker::Out::stalled) {
+        end = stalled_end(p, w);
+        break;
+      }
+      if (drained == Worker::Out::stopped) break;
     }
     if (s == DEPZ_E_END_OF_STREAM && !p->in_flight.empty()) {  // the end once nothing is in flight
       std::unique_lock<std::mutex> lock(p->qmu);
@@ -563,14 +837,76 @@ void run_worker(depz_pipeline *p) {
     if (s == DEPZ_E_TIMEOUT) {
       if (src->undecoded.load() != undecoded)  // the reference's worker: a frame that did not decode
         plog(p, DEPZ_LOG_WARNING, "decode failed (frame " + std::to_string(src->undecoded_sequence.load()) + ")");
-      if (live && no_frames_after_s >= 0 && !no_frames_reported &&
-          static_cast<double>(now_ns() - last_frame_ns) / 1e9 >= no_frames_after_s) {
+      // Python: _check_no_frames - reported, the source reopened once, then given up on (a
+      // get with no limit gives no_frames). A reopen that fails ends the worker with its error.
+      if (reset_under_way(p)) last_frame_ns = now_ns();  // a reopen is no stall (also a program's)
+      const double idle_s = static_cast<double>(now_ns() - last_frame_ns) / 1e9;
+      if (live && no_frames_after_s >= 0 && !given_up && idle_s >= no_frames_after_s) {
+        const std::string seconds = depz::cnum::printf_double("%f", no_frames_after_s);
         no_frames_reported = true;
+        if (stall_resets < depz_pipeline::kNoFramesCameraResets) {
+          stall_resets++;
+          plog(p, DEPZ_LOG_WARNING,
+               "no frames from the source for " + depz::cnum::printf_double("%.1f", idle_s) +
+                   " s: reopening the camera (automatic reset " + std::to_string(stall_resets) + " of " +
+                   std::to_string(depz_pipeline::kNoFramesCameraResets) + ")");
+          set_last(p, StoredError{DEPZ_E_NO_FRAMES,
+                                  "the camera has delivered no frame for " + depz::cnum::printf_double("%.0f", idle_s) +
+                                      " s (the stream is open): the pipeline reopens it",
+                                  "{\"seconds\": " + seconds + "}"});
+          // depz_pipeline_reset_camera_source in short waits: the reopen runs on its own
+          // thread under the pipeline's mutex, which a stop holds while it waits for this worker
+          // The reopen itself may hang (a camera that sends nothing can block its open): past the
+          // limit a get with no limit gives no_frames (Python: _reopen_hangs) while this waits on.
+          const int64_t reopen_ns = now_ns();
+          bool reopen_given_up = false;
+          depz_status r = DEPZ_E_TIMEOUT;
+          while (r == DEPZ_E_TIMEOUT && !p->stopping.load()) {
+            r = depz_pipeline_reset_camera_source(p, 200, nullptr);
+            if (r == DEPZ_E_TIMEOUT && !reopen_given_up &&
+                static_cast<double>(now_ns() - reopen_ns) / 1e9 >= no_frames_after_s) {
+              reopen_given_up = true;
+              StoredError e{DEPZ_E_NO_FRAMES,
+                            "the camera delivers no frames and the pipeline's reopen of it has not finished in " +
+                                depz::cnum::printf_double("%g", no_frames_after_s) +
+                                " s: stop and start again, or replug the camera",
+                            "{\"seconds\": " + seconds + ", \"camera_resets\": " + std::to_string(stall_resets) +
+                                "}"};
+              plog(p, DEPZ_LOG_WARNING, "the camera's automatic reopen has not finished: given up");
+              set_last(p, e);
+              std::lock_guard<std::mutex> lock(p->qmu);
+              p->stall_given_up = true;
+              p->stall_error = std::move(e);
+              p->qcv.notify_all();
+            }
+          }
+          if (r != DEPZ_OK && r != DEPZ_E_TIMEOUT) {
+            end = StoredError::of_thread(r);
+            set_last(p, end);
+            plog(p, DEPZ_LOG_ERROR, std::string("pipeline worker crashed: the camera's reopen failed: ") +
+                                        depz_status_name(r) + ": " + end.message);
+            break;
+          }
+          last_frame_ns = now_ns();
+          given_up = reopen_given_up;  // (cleared with the get's state by the next frame)
+          continue;
+        }
+        given_up = true;
+        StoredError e{DEPZ_E_NO_FRAMES,
+                      "the camera has delivered no frame for " + depz::cnum::printf_double("%.0f", idle_s) +
+                          " s, also after the pipeline reopened it " + std::to_string(stall_resets) +
+                          " time(s): stop and start again, or replug the camera",
+                      "{\"seconds\": " + seconds + ", \"camera_resets\": " + std::to_string(stall_resets) + "}"};
         plog(p, DEPZ_LOG_WARNING,
-             "no frames from the source for " +
-                 depz::cnum::printf_double("%f", static_cast<double>(now_ns() - last_frame_ns) / 1e9) + " s");
-        set_last(p, StoredError{DEPZ_E_NO_FRAMES, "the source delivers no frames although its stream is open",
-                                "{\"seconds\": " + depz::cnum::printf_double("%f", no_frames_after_s) + "}"});
+             "no frames from the source for " + depz::cnum::printf_double("%.1f", idle_s) + " s after " +
+                 std::to_string(stall_resets) + " automatic reset(s): given up");
+        set_last(p, e);
+        {
+          std::lock_guard<std::mutex> lock(p->qmu);
+          p->stall_given_up = true;
+          p->stall_error = std::move(e);
+          p->qcv.notify_all();  // a get with no limit gives it now
+        }
       }
       continue;
     }
@@ -589,6 +925,12 @@ void run_worker(depz_pipeline *p) {
     if (run_commands(p)) continue;  // a seek while the frame was grabbed: it is from before it
     const int64_t t1 = now_ns();
     last_frame_ns = t1;
+    if (given_up) {
+      std::lock_guard<std::mutex> lock(p->qmu);
+      p->stall_given_up = false;
+    }
+    stall_resets = 0;
+    given_up = false;
     if (no_frames_reported) {
       no_frames_reported = false;
       plog(p, DEPZ_LOG_INFO, "frames again after a stall");
@@ -604,11 +946,15 @@ void run_worker(depz_pipeline *p) {
     depz::base::follow_recorded_pipeline(p);  // a replay: the recorded mono_eye, unless chosen
     int64_t rectify_us = 0;
     bool rectified = false;  // step 5 ran (its latency is noted, clamped to >= 1 us as the reference's)
+    bool layout_changed = false;  // the source's calibration changed its eye layout (step 5's sync)
     bool ok = true;
     // The calibration changed (recalibration's correction, the user's calibration or its
     // controls, a recording's calibration packet): the canvas again, and every stage's
     // prepare (_rebuild_calibration_geometry). Then step 5: rectify onto the canvas.
     s = guarded([&]() -> depz_status {
+      // An adoption below is the active calibration only once the canvas is built on it (or
+      // its build failed): p->adopting ends with this step, however it ends.
+      const EndAdoption end_adoption{p};
       // the source's calibration at this frame, when it changed (a replay's calibration
       // packet, a program's source's latest), as replay_calibration_mode says. A new epoch
       // finishes the frames in flight first (_complete_inflight), and finishing takes ctlmu
@@ -621,7 +967,16 @@ void run_worker(depz_pipeline *p) {
           }
         } relock{controls_lock};
         controls_lock.unlock();
-        depz::detail::sync_calibration_to_source(p);
+        try {
+          depz::detail::sync_calibration_to_source(p, true);
+        } catch (const depz::detail::DepzError &e) {
+          // a calibration of the other eye layout (calibration.cpp: details "is_stereo"): the
+          // worker stops on it (below); any other failure drops that frame as before
+          if (e.code() == DEPZ_E_CALIBRATION_MALFORMED &&
+              e.details().find("\"calibration\": \"is_stereo\"") != std::string::npos)
+            layout_changed = true;
+          throw;
+        }
       }
       // recorded (a source that does not feed the recorder itself), and the calibration
       // it is rectified with, in one step with the recording's calibration packets
@@ -652,6 +1007,12 @@ void run_worker(depz_pipeline *p) {
       f->info.eye = p->canvas->geometry().eye;
       return DEPZ_OK;
     });
+    if (s != DEPZ_OK && layout_changed) {  // the source's eye layout changed: the worker ends
+      end = StoredError::of_thread(s);
+      set_last(p, end);
+      plog(p, DEPZ_LOG_ERROR, std::string("pipeline worker crashed: ") + depz_status_name(s) + ": " + end.message);
+      break;
+    }
     if (s != DEPZ_OK) {  // the frame is dropped, as a stage's failure
       StoredError e = StoredError::of_thread(s);
       e.message = "DepzError: " + e.message;
@@ -682,6 +1043,11 @@ void run_worker(depz_pipeline *p) {
     e.submit_ns = now_ns();
     if (ok && run_stages) ok = w.run_stages(e, 0);
     controls_lock.unlock();
+    if (!ok && w.stall.code != DEPZ_OK) {  // an engine that gave up on its own run
+      depz::base::Canvas::clear_views(*e.frame.get());
+      end = stalled_end(p, w);
+      break;
+    }
     depz::base::Canvas::clear_views(*e.frame.get());  // the canvases are the stages' inside process only
     const int64_t t2 = now_ns();
     // bypass: out at once, past the frames in flight (the reference's _push_packet in step 6)
@@ -712,14 +1078,23 @@ void run_worker(depz_pipeline *p) {
            !p->stopping.load()) {
       if (auto &front = p->in_flight.front(); front.pending) front.pending->wait(kGrabSliceMs);
       out = w.drain_completed();
+      if (out == Worker::Out::ok) out = w.check_stall();
       if (out == Worker::Out::ok && run_commands(p)) out = Worker::Out::seeked;
+    }
+    if (out == Worker::Out::stalled) {
+      end = stalled_end(p, w);
+      break;
     }
     if (out == Worker::Out::stopped) break;
     const int64_t t3 = now_ns();
     std::lock_guard<std::mutex> lock(p->mmu);
     p->metrics.loop_us.add((t3 - t0) / 1000);
   }
-  // Stopped: the frames in flight are dropped quietly (their runs end in the stage).
+  // Stopped: the frames in flight are dropped quietly, once their runs are over (B3: a run left
+  // going touched the stage and its engine after stop returned). Each run is cancelled first,
+  // then the ones still going in the SDK (an engine's) are waited for, within one shared bound;
+  // an own model's run is not (its callbacks may need the thread that called stop).
+  drain_runs_at_stop(p);
   while (!p->in_flight.empty()) {
     count_snapshot(p, p->in_flight.front(), -1);
     p->in_flight.pop_front();
@@ -770,9 +1145,15 @@ std::string seconds_1(double s) {  // Python's f"{s:.1f}"
 // last moment keeps its outcome, DEPZ_E_TIMEOUT "still executing" only after another
 // timeout_s; a worker that ended first: DEPZ_E_INVALID_STATE, withdrawn. The reference's
 // messages and details ({"command", "timeout_s"}).
+// own_thread: called on a thread the pipeline runs itself (the recalibration's), which a stop
+// joins while it holds p->mutex: the state is read from the worker's own flags under qmu, never
+// under p->mutex (that wait was a deadlock with depz_pipeline_stop: F-m2-hang-01).
 depz_status submit(depz_pipeline *p, const char *command, double timeout_s, std::function<void()> fn,
-                   bool drops_queue) {
-  {
+                   bool drops_queue, bool own_thread = false) {
+  if (own_thread) {
+    std::lock_guard<std::mutex> lock(p->qmu);
+    if (!p->worker_started || p->worker_done) return fail(DEPZ_E_INVALID_STATE, "pipeline is not running");
+  } else {
     std::lock_guard<std::mutex> lock(p->mutex);
     if (p->state != depz_pipeline::State::running) return fail(DEPZ_E_INVALID_STATE, "pipeline is not running");
   }
@@ -822,6 +1203,11 @@ depz_status depz::base::run_on_worker(depz_pipeline *p, const char *command, dou
   return submit(p, command, timeout_s, std::move(fn), false);
 }
 
+depz_status depz::base::run_on_worker_from_own_thread(depz_pipeline *p, const char *command, double timeout_s,
+                                                      std::function<void()> fn) {
+  return submit(p, command, timeout_s, std::move(fn), false, true);
+}
+
 namespace {
 
 // The pipeline's replay, or a failure: a live source has none (invalid_argument).
@@ -834,6 +1220,22 @@ depz_status replay_of(depz_pipeline *p, depz::recording::Replay **out) {
 
 // A seek on the worker (Python: _handle_seek): the queue emptied, the stages told the
 // frames lost their continuity, the source moved, the frames numbered from 0 again.
+// A seek's calibration (Python: _handle_seek's _sync_calibration_to_source, which adopts and
+// rebuilds the canvas in one step): the calibration in force at the target adopted and the
+// canvas built on it before the command returns, so that info and the calibration read right
+// after a seek (also a paused one, when no frame follows) have its layout. A build that fails
+// fails the seek.
+void adopt_at_seek(depz_pipeline *p) {
+  const EndAdoption end_adoption{p};
+  depz::detail::sync_calibration_to_source(p, true);
+  const std::shared_ptr<const depz::geometry::Calibration> cal = depz::detail::pipeline_calibration(p);
+  if (!cal || !p->canvas || cal.get() == p->canvas->source_calibration()) return;
+  if (const depz_status s = depz::base::rebuild_geometry(p); s != DEPZ_OK) {
+    const StoredError e = StoredError::of_thread(s);
+    throw depz::detail::DepzError(e.code, e.message, e.details);
+  }
+}
+
 void seek_on_worker(depz_pipeline *p, const std::function<void(depz::recording::Replay &)> &move) {
   depz::base::drop_in_flight(p);  // _handle_seek / _handle_step_replay: _drain_inflight_for_rebuild
   {
@@ -852,10 +1254,11 @@ void seek_on_worker(depz_pipeline *p, const std::function<void(depz::recording::
   p->at_eof = false;  // repositioned: the end the worker saw is stale
 }
 
+// close_source false: a reset's open under way closes it when the open returns (depz_pipeline_stop).
 // may_detach: a stop() gives up on a wedged worker after the grace period (Python:
 // Pipeline.stop, _WORKER_STOP_GRACE_S); the pipeline's release waits for it (the pipeline
 // is going away under the worker).
-depz_status stop_locked(depz_pipeline *p, bool may_detach) {
+depz_status stop_locked(depz_pipeline *p, bool may_detach, bool close_source = true) {
   if (p->state != depz_pipeline::State::running) {
     p->state = depz_pipeline::State::stopped;
     return DEPZ_OK;
@@ -894,6 +1297,9 @@ depz_status stop_locked(depz_pipeline *p, bool may_detach) {
   // A detached worker is in the source's grab, under the source's lock: it closes the source
   // when it comes back (a close here would wait for it).
   if (detached) return DEPZ_OK;
+  // A reset's open under way (depz_pipeline_stop): the reset closes the source when its open
+  // returns; a close here would race the open.
+  if (!close_source) return DEPZ_OK;
   p->source->owned_by_pipeline = false;
   return depz_source_close(p->source.get());
 }
@@ -935,6 +1341,7 @@ depz_status check_config(const depz_pipeline_config_t &c) {
   if (c.photo_mode != DEPZ_SWITCH_DEFAULT && c.photo_mode != DEPZ_SWITCH_ON && c.photo_mode != DEPZ_SWITCH_OFF)
     return refuse("photo_mode must be a bool");
   if (const depz_status bad = check_no_frames_after_s(c.no_frames_after_s)) return bad;
+  if (const depz_status bad = check_engine_stall_after_s(c.engine_stall_after_s)) return bad;
   if ((c.canvas_width != 0 || c.canvas_height != 0) && (c.canvas_width < 1 || c.canvas_height < 1))
     return refuse("canvas_size must be (height, width), whole numbers >= 1, or None; got (" +
                   std::to_string(c.canvas_height) + ", " + std::to_string(c.canvas_width) + ")");
@@ -1047,6 +1454,7 @@ void change_region(depz_pipeline *p, const depz_roi_t &next, bool has) {
     prepare_stages(p);  // they had it before: the old geometry again
     throw depz::detail::DepzError(e.code, e.message, e.details);
   }
+  note_built(p);
 }
 
 }  // namespace
@@ -1135,6 +1543,9 @@ StoredError StoredError::of_thread(depz_status code) {
 depz_status StoredError::raise() const noexcept { return fail(code, message.c_str(), details); }
 
 depz_pipeline::~depz_pipeline() {
+  // a reset with a time limit still opening the source: waited for (bounded by the open's
+  // own time), never left running past the release
+  if (reset_thread.joinable()) reset_thread.join();
   std::lock_guard<std::mutex> lock(mutex);
   if (state == State::running) stop_locked(this, false);
 }
@@ -1147,15 +1558,23 @@ depz_pipeline::~depz_pipeline() {
 depz_status open_and_prepare(depz_pipeline *p, depz_progress_fn progress, void *user) {
   if (progress != nullptr && progress(user, "warmup", 0, 1) != 0) return fail(DEPZ_E_ABORTED, "start was cancelled");
   StoredError warmup_error;
+  p->warmup_s = -1;
   std::thread warmup([p, &warmup_error] {
+    const depz::threads::Named thread_name(depz::threads::kWarmup);
+    const int64_t t0 = now_ns();
+    bool ran = false;
     for (auto &st : p->stages) {
       if (st->vt.warmup == nullptr) continue;
+      ran = true;
       const depz_status s = depz::detail::call_extension("stage.warmup", [&] { return st->vt.warmup(st->vt.user); });
       if (s != DEPZ_OK) {
         warmup_error = StoredError::of_thread(s);
         return;
       }
     }
+    // the engine stall's measure until a frame's run has finished: a warmup runs the model
+    // once (and compiles it: generous, never too short)
+    if (ran) p->warmup_s = static_cast<double>(now_ns() - t0) / 1e9;
   });
   bool joined = false;
   auto join = [&]() -> depz_status {  // _join_warmup
@@ -1186,7 +1605,9 @@ depz_status open_and_prepare(depz_pipeline *p, depz_progress_fn progress, void *
       p->canvas = std::move(canvas);
       publish_intrinsics(p);
       publish_model_geometry(p);
-      return prepare_stages(p);
+      const depz_status ps = prepare_stages(p);
+      if (ps == DEPZ_OK) note_built(p);
+      return ps;
     });
   }
   if (s != DEPZ_OK) {
@@ -1336,6 +1757,10 @@ DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_fn prog
       std::lock_guard<std::mutex> mlock(p->mmu);
       reset_metrics(p->metrics, counted);
     }
+    {
+      std::lock_guard<std::mutex> q(p->qmu);
+      p->worker_started = true;
+    }
     p->worker = std::thread(run_worker, p);
     return DEPZ_OK;
   });
@@ -1352,7 +1777,8 @@ DEPZ_API depz_status depz_pipeline_get(depz_pipeline *p, int32_t timeout_ms, dep
     }
     std::unique_lock<std::mutex> lock(p->qmu);
     auto ready = [&] { return !p->queue.empty() || p->worker_done || p->at_eof; };
-    if (timeout_ms < 0) p->qcv.wait(lock, ready);
+    // no limit: also a source the worker has given up on (no frames, also after a reopen)
+    if (timeout_ms < 0) p->qcv.wait(lock, [&] { return ready() || p->stall_given_up; });
     else p->qcv.wait_for(lock, std::chrono::milliseconds(timeout_ms), ready);
     if (!p->queue.empty()) {
       depz::detail::Ref<depz_frame> f = std::move(p->queue.front());
@@ -1366,6 +1792,7 @@ DEPZ_API depz_status depz_pipeline_get(depz_pipeline *p, int32_t timeout_ms, dep
       return fail(DEPZ_E_INVALID_STATE, "the pipeline does not run");
     }
     if (p->at_eof) return fail(DEPZ_E_END_OF_STREAM, "the end of the source: every frame was taken");
+    if (timeout_ms < 0 && p->stall_given_up) return p->stall_error.raise();
     return fail(DEPZ_E_TIMEOUT, "no frame within the time");
   });
 }
@@ -1419,6 +1846,26 @@ DEPZ_API depz_status depz_pipeline_stop(depz_pipeline *p) {
     if (p == nullptr) return depz::detail::null_argument("p");
     p->stop_requested = true;  // a start in its warmup ends with aborted (it holds mutex)
     std::lock_guard<std::mutex> lock(p->mutex);
+    // A reset's open under way (depz_pipeline_reset_camera_source, also the worker's automatic
+    // one) can hang (a camera that sends nothing): the stop does not wait for it (Python: the
+    // same, _release_resources). The stop is done now (the worker, the recording, the
+    // recalibration, the queue) save the source's close, which the reset does when its open
+    // returns; the last release still waits for that open.
+    if (p->reopening) {
+      std::shared_ptr<depz_pipeline::ResetJob> job;
+      {
+        std::lock_guard<std::mutex> rl(p->reset_mu);
+        job = p->reset_job;
+      }
+      bool pending = false;
+      if (job) {
+        std::lock_guard<std::mutex> jl(job->m);
+        if (!job->done) job->stop_pending = pending = true;
+      }
+      // everything a stop does now (the worker, the recording, the recalibration, the
+      // queue), save the source's close: the reset does it when its open returns
+      if (pending) return stop_locked(p, true, false);
+    }
     return stop_locked(p, true);
   });
 }
@@ -1434,8 +1881,9 @@ DEPZ_API void depz_pipeline_release(depz_pipeline *p) {
 namespace {
 
 // Pipeline.reset_camera_source: the live source closed and opened again while the
-// worker runs; the reopen tried once more after 0.5 s. The caller holds the pipeline's mutex.
-depz_status reset_source_locked(depz_pipeline *p, bool &reopened) {
+// worker runs; the reopen tried once more after 0.5 s. The caller holds the pipeline's mutex
+// (pl), which is let go for the open (reopening): an open can hang.
+depz_status reset_source_locked(depz_pipeline *p, bool &reopened, std::unique_lock<std::mutex> &pl) {
   reopened = false;
   if (p->state != depz_pipeline::State::running) return DEPZ_OK;  // before start, after stop
   depz_source *src = p->source.get();
@@ -1452,13 +1900,19 @@ depz_status reset_source_locked(depz_pipeline *p, bool &reopened) {
            "source close during reset failed (non-fatal): " + StoredError::of_thread(closed).message);
     keep.finish(DEPZ_OK, "source.close");
   }
+  // the open without the pipeline's mutex: it can hang (a camera that sends nothing), and
+  // the pipeline answers meanwhile (info, get, stop: see depz_pipeline_stop)
+  p->reopening = true;
+  pl.unlock();
   depz_status s = depz_source_open(src);
   if (s != DEPZ_OK) {
     plog(p, DEPZ_LOG_WARNING, "reopen after camera reset failed - retrying once: " + StoredError::of_thread(s).message);
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     s = depz_source_open(src);
-    if (s != DEPZ_OK) return s;  // its failure as it is; the source stays closed
   }
+  pl.lock();
+  p->reopening = false;
+  if (s != DEPZ_OK) return s;  // its failure as it is; the source stays closed
   p->source_reset = false;
   plog(p, DEPZ_LOG_INFO, "camera source reset (reopened device)");
   reopened = true;
@@ -1510,31 +1964,61 @@ DEPZ_API depz_status depz_pipeline_reset_camera_source(depz_pipeline *p, int32_t
         job = std::make_shared<Job>();
         p->reset_job = job;
         runs = true;
+        // the previous reset's thread, done (its job was): ended before another starts
+        if (p->reset_thread.joinable()) p->reset_thread.join();
       }
     }
     if (runs) {
-      // held: the pipeline lives until the reset ends, also past this call's limit
-      auto run = [job, held = depz::detail::Ref<depz_pipeline>::share(p)]() {
+      // The pipeline lives until the reset ends: its end joins the reset's thread
+      // (reset_thread), so the thread holds no reference of it.
+      auto run = [job, held = p]() {
         bool r = false;
         StoredError e;
         // The job ends under the pipeline's mutex: a stop (or start) that follows the reset
         // finds it done, so a call after a stop starts a new one (nothing, stopped) instead
         // of taking this one's result.
-        std::lock_guard<std::mutex> pl(held->mutex);
+        std::unique_lock<std::mutex> pl(held->mutex);
         try {
-          const depz_status s = reset_source_locked(held.get(), r);
+          const depz_status s = reset_source_locked(held, r, pl);
           if (s != DEPZ_OK) e = StoredError::of_thread(s);
         } catch (const std::exception &x) {
           e = StoredError{DEPZ_E_INTERNAL, x.what(), "{}"};
+          if (!pl.owns_lock()) pl.lock();  // (thrown during the open)
+          held->reopening = false;
         }
-        std::lock_guard<std::mutex> lock(job->m);
-        job->done = true;
-        job->reopened = r;
-        job->result = std::move(e);
-        job->cv.notify_all();
+        bool stop_now = false;
+        {
+          std::lock_guard<std::mutex> lock(job->m);
+          job->done = true;
+          job->reopened = r;
+          job->result = std::move(e);
+          stop_now = job->stop_pending;
+          job->cv.notify_all();
+        }
+        if (stop_now) {  // stopped while the open hung (depz_pipeline_stop): its close, here
+          held->source->owned_by_pipeline = false;
+          const depz_status closed = depz_source_close(held->source.get());
+          if (closed != DEPZ_OK)
+            plog(held, DEPZ_LOG_ERROR, "source close after the reopen (stopped meanwhile) failed: " +
+                                            StoredError::of_thread(closed).message);
+        }
       };
-      if (timeout_ms < 0) run();  // no limit: on this thread
-      else std::thread(std::move(run)).detach();  // an open cannot be interrupted: it goes on past the limit
+      if (timeout_ms < 0) {
+        run();  // no limit: on this thread
+      } else {  // an open cannot be interrupted: it goes on past the limit
+        std::lock_guard<std::mutex> lock(p->reset_mu);
+        try {
+          p->reset_thread = std::thread([run = std::move(run)] {
+            const depz::threads::Named thread_name(depz::threads::kReopen);
+            run();
+          });
+        } catch (const std::system_error &x) {  // no thread (the system's limit): the job ends here, failed
+          std::lock_guard<std::mutex> jl(job->m);
+          job->done = true;
+          job->result = StoredError{DEPZ_E_INTERNAL, std::string("the reopen's thread did not start: ") + x.what(), "{}"};
+          job->cv.notify_all();
+        }
+      }
     }
     std::unique_lock<std::mutex> lock(job->m);
     auto done = [&] { return job->done; };
@@ -1589,8 +2073,52 @@ DEPZ_API depz_status depz_pipeline_info(depz_pipeline *p, depz_pipeline_info_t *
     if (depz_status bad = depz::detail::copy_text(v.variant, m.variant, "variant")) return bad;
     if (depz_status bad = depz::detail::copy_text(v.engine, m.engine, "engine")) return bad;
     depz::detail::copy_message(v.model_label, m.model_label);  // a display name: cut to fit
+    v.mono_eye_applies = mono_eye_applies(p) ? 1 : 0;
+    // the depth stage's (Python: DepthStage._pipeline_info); "metric" without one
+    v.depth_scale_kind = DEPZ_DEPTH_SCALE_METRIC;
+    for (const auto &st : p->stages)
+      if (st->scopes != nullptr)
+        if (const int32_t k = st->scopes->depth_scale_kind(); k >= 0) {
+          v.depth_scale_kind = k;
+          break;
+        }
     v.input_width = m.input_w;
     v.input_height = m.input_h;
+    // the depth stage's model facts and filters (Python: DepthStage._pipeline_info); the first
+    // stage that gives them, as the model's fields above
+    if (const auto f = pipeline_fields(p)) {
+      v.max_disparity_px = f->max_disparity_px;
+      v.disparity_offset_verified = f->disparity_offset_verified ? 1 : 0;
+      v.filter_count = static_cast<int32_t>(f->filters.size());
+    }
+    // the active calibration's (Python: active_calibration.canvas_fit_mode, ._canvas_layout)
+    {
+      std::string fit_mode;
+      std::optional<depz_canvas_layout_t> layout;
+      depz::detail::pipeline_active_calibration_fields(p, fit_mode, layout);
+      if (depz_status bad = depz::detail::copy_text(v.canvas_fit_mode, fit_mode, "canvas_fit_mode")) return bad;
+      v.has_canvas_layout = layout ? 1 : 0;
+      if (layout) {
+        const depz_canvas_layout_t &l = *layout;
+        v.canvas_layout_scale = l.scale;
+        v.canvas_layout_valid_w = l.valid_w;
+        v.canvas_layout_valid_h = l.valid_h;
+        v.canvas_layout_pad_x = l.pad_x;
+        v.canvas_layout_pad_y = l.pad_y;
+        v.canvas_layout_eye_w = l.eye_w;
+        v.canvas_layout_eye_h = l.eye_h;
+        v.canvas_layout_frame_x = l.frame_x;
+        v.canvas_layout_frame_y = l.frame_y;
+        v.canvas_layout_frame_w = l.frame_w;
+        v.canvas_layout_frame_h = l.frame_h;
+        v.canvas_layout_right_shift_px = l.right_shift_px;
+        v.canvas_layout_eye = l.eye;
+        v.canvas_layout_canvas_width = l.canvas_width;
+        v.canvas_layout_canvas_height = l.canvas_height;
+        v.canvas_layout_is_view = l.is_view;
+        v.canvas_layout_is_border_replicate = l.is_border_replicate;
+      }
+    }
     {
       std::lock_guard<std::mutex> mlock(p->mmu);  // the region: depz_pipeline_set_roi on the worker
       v.has_roi = p->has_roi ? 1 : 0;
@@ -1608,11 +2136,40 @@ DEPZ_API depz_status depz_pipeline_info(depz_pipeline *p, depz_pipeline_info_t *
         v.canvas_intrinsics_cx = p->intrinsics.cx;
         v.canvas_intrinsics_cy = p->intrinsics.cy;
       }
-      if (v.input_width <= 0 || v.input_height <= 0) {
+      if ((v.input_width <= 0 || v.input_height <= 0) && p->canvas_width > 0 && p->canvas_height > 0) {
         v.input_width = p->canvas_width;
         v.input_height = p->canvas_height;
       }
     }
+    // no canvas built yet: the size it will have (outside mmu: the active calibration takes it)
+    if (v.input_width <= 0 || v.input_height <= 0) {
+      int32_t w = 0, h = 0;
+      if (canvas_size_before_build(p, w, h)) {
+        v.input_width = w;
+        v.input_height = h;
+      }
+    }
+    depz::detail::write_out(out, v);
+    return DEPZ_OK;
+  });
+}
+
+DEPZ_API depz_status depz_pipeline_filter_at(depz_pipeline *p, int32_t i, depz_pipeline_filter_t *out) {
+  return guarded([&]() -> depz_status {
+    if (p == nullptr) return depz::detail::null_argument("p");
+    if (depz_status bad = depz::detail::check_out(out)) return bad;
+    std::lock_guard<std::mutex> lock(p->mutex);
+    const auto f = pipeline_fields(p);
+    const int32_t n = f ? static_cast<int32_t>(f->filters.size()) : 0;
+    if (i < 0 || i >= n)
+      return fail(DEPZ_E_INVALID_ARGUMENT, ("no filter " + std::to_string(i) + " in the chain").c_str(),
+                  "{\"index\": " + std::to_string(i) + ", \"filter_count\": " + std::to_string(n) + "}");
+    const auto &x = f->filters[static_cast<size_t>(i)];
+    depz_pipeline_filter_t v{};
+    v.struct_size = sizeof v;
+    if (depz_status bad = depz::detail::copy_text(v.slug, x.slug, "slug")) return bad;
+    depz::detail::copy_message(v.label, x.label);  // a display name: cut to fit
+    if (depz_status bad = depz::detail::copy_text(v.operates_on, x.operates_on, "operates_on")) return bad;
     depz::detail::write_out(out, v);
     return DEPZ_OK;
   });
@@ -1672,7 +2229,7 @@ DEPZ_API depz_status depz_replay_seek_us(depz_pipeline *p, int64_t pts_us) {
         [p, target] {
           seek_on_worker(p, [target](depz::recording::Replay &rp) { rp.seek_relative_us(target); });
           depz::base::seeked(p, target);  // Python: _last_pts_us = int(cmd.target_us)
-          depz::detail::sync_calibration_to_source(p);  // the calibration in force at the target
+          adopt_at_seek(p);  // the calibration in force at the target
         },
         true);
   });
@@ -1692,7 +2249,7 @@ DEPZ_API depz_status depz_replay_seek_frame(depz_pipeline *p, int64_t frame) {
           seek_on_worker(p, [frame](depz::recording::Replay &rp) { rp.seek_frame(frame); });
           // Python: _last_pts_us = int(self._source._frame_pts[cmd.frame])
           depz::base::seeked(p, p->source->replay->frame_pts()[static_cast<size_t>(frame)]);
-          depz::detail::sync_calibration_to_source(p);  // the calibration in force at the frame
+          adopt_at_seek(p);  // the calibration in force at the frame
         },
         true);
   });

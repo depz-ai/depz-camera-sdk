@@ -15,6 +15,9 @@
 #include <sys/file.h>
 #include <unistd.h>
 #endif
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <fstream>
 #include <random>
 
@@ -40,6 +43,25 @@ TEST_CASE("continuous mode aligns the eyes of a program's camera") {
   depz_pipeline_release(p);
 }
 
+// struct_size: a caller of before RecalibrationStatus.error gets nothing past its struct.
+TEST_CASE("recal status: an old caller's struct is written only up to its size") {
+  Context c;
+  depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0);
+  depz_recal_status_t old;
+  std::memset(&old, 0xAB, sizeof old);
+  old.struct_size = static_cast<uint32_t>(offsetof(depz_recal_status_t, error));
+  REQUIRE(depz_recal_status(p, &old) == DEPZ_OK);
+  CHECK((old.available == 0 || old.available == 1));  // within the old size: written
+  const auto *b = reinterpret_cast<const unsigned char *>(&old);
+  CHECK(std::all_of(b + offsetof(depz_recal_status_t, error), b + sizeof old,
+                    [](unsigned char x) { return x == 0xAB; }));
+  depz_recal_status_t now{};
+  now.struct_size = sizeof now;
+  REQUIRE(depz_recal_status(p, &now) == DEPZ_OK);
+  CHECK(std::string(now.error).empty());  // none yet: ""
+  depz_pipeline_release(p);
+}
+
 // test_trigger_without_wait_and_with_nothing_to_fix
 TEST_CASE("a trigger without waiting, with nothing to fix") {
   Context c;
@@ -60,16 +82,23 @@ TEST_CASE("a trigger without waiting, with nothing to fix") {
   depz_pipeline_release(p);
 }
 
-// test_off_does_nothing_until_switched_on(_for_a_programs_camera)
-TEST_CASE("off does nothing until switched on") {
+// test_off_only_watches_until_switched_on(_a_programs_camera): mode "off" corrects and stores
+// nothing, but measures now and then (every off_interval_s of the profile: 10 s for normal),
+// the first time right after start, so the status shows how far off the eyes are and a program
+// can warn (contracts/recalibration/status.json off.warning_misalignment_px).
+TEST_CASE("off only watches until switched on") {
   Context c;
   depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_OFF);
   REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  CHECK(reached([&] { return status(p).measurements >= 1; }));
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   depz_recal_status_t st = status(p);
   CHECK(st.state == DEPZ_RECAL_STATE_OFF);
-  CHECK(st.measurements == 0);
   CHECK(st.corrections_applied == 0);
+  CHECK(st.misalignment_px > 2.5);  // above the contract's warning (2.0)
+  CHECK(st.grade == DEPZ_GRADE_POOR);
+  CHECK(st.interval_s >= 10.0);  // the normal profile's off_interval_s
+  CHECK(right_rotation(active_calibration(p)) == right_rotation(calib_dict()));  // untouched
   set_mode(p, DEPZ_RECAL_CONTINUOUS);
   CHECK(status(p).mode == DEPZ_RECAL_CONTINUOUS);
   CHECK(reached([&] {
@@ -329,7 +358,7 @@ TEST_CASE("the test-only stand-in camera: inert unless set, a bad file refused, 
         depz_camera_list_release(l);
       };
 #if !defined(_WIN32)
-      // another program's lock, taken as the reference's depzcal._camlock takes it: flock on
+      // another program's lock, taken as the reference's depz_camera_metadata_codec._camlock takes it: flock on
       // <folder>/serial-AN8OTLFRM4.lock (the key rule: contracts/sdk/camera_lock_keys.json)
       fs::create_directories(locks);
       const std::string file = (locks / "serial-AN8OTLFRM4.lock").string();

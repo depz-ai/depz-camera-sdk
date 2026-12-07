@@ -33,6 +33,16 @@ struct FetchRequest {
   std::function<bool(uint64_t done, uint64_t total)> progress;
 };
 
+// The message of a fetch that reached no server: "no connection to <host>", with " (proxy
+// <host:port>)" when the environment names one for the URL (winhttp::env_proxy's rule; its user
+// and password left out): the name or the proxy's did not resolve, the server or the proxy
+// refused or did not answer (libcurl 5, 6, 7, and 28 before an answer; WinHTTP 12007, 12029).
+// The details stay the download's (url, http_status 0, error). A request that fetches a model
+// says which model and what to do (the reference's _download.NO_CONNECTION, factory
+// _not_downloaded; hooks.cpp fetch_plan).
+inline constexpr const char *kNoConnection = "no connection to ";
+std::string no_connection_text(const std::string &url);
+
 // Fetches req.url from req.offset to its end into req.sink. Throws
 // depz::engines::EngineError: download_failed (HTTP status, network, a
 // certificate the system does not trust), unavailable (no libcurl: the message
@@ -41,7 +51,7 @@ struct FetchRequest {
 void fetch(const FetchRequest &req);
 
 // One request with an answer of any status (the calibration web API's client:
-// src/calibration/web_client in the closed part; Python: depzcal.io.HttpWebClient over
+// src/calibration/web_client in the closed part; Python: depz_camera_metadata_codec.io.HttpWebClient over
 // urllib). https:// and http:// only, on the same stack as fetch(): the system's libcurl,
 // WinHTTP on Windows; the environment's proxy as there.
 struct Request {
@@ -122,6 +132,14 @@ constexpr int kMaxRedirects = 10;
 // tested on every system.
 std::string env_proxy(bool https, const std::string &host, const std::string &https_proxy,
                       const std::string &http_proxy, const std::string &no_proxy);
+
+// env_proxy's answer as WinHTTP takes it: the server ("host:port", what WINHTTP_OPTION_PROXY
+// names: a user and password in it make every request fail) and the user and password of
+// "user:password@host:port", percent-decoded (WINHTTP_OPTION_PROXY_USERNAME / _PASSWORD).
+struct ProxyParts {
+  std::string server, user, password;
+};
+ProxyParts proxy_parts(const std::string &proxy);
 
 }  // namespace winhttp
 

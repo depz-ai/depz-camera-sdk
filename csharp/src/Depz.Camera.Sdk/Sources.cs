@@ -15,11 +15,29 @@ namespace Depz.Camera.Sdk
         /// <summary>Two eyes side by side.</summary>
         public bool IsStereo { get; init; } = true;
 
+        /// <summary>The clock the source's times are on, known at open: the host clock's name
+        /// ("linux_monotonic", "windows_qpc", "macos_mach"), a recording's CLOCK_DOMAIN tag as written;
+        /// "unknown" when not known (Python: SourceInfo.clock_domain).</summary>
+        public string ClockDomain { get; init; } = "unknown";
+
+        /// <summary>The payload's format, known at open: "MJPG" / "YUYV" (upper case); "" = no payload
+        /// (Python: FrameSource.fourcc).</summary>
+        public string Fourcc { get; init; } = "";
+
+        /// <summary>The exposures come from the camera's own record of each frame (a DEPZ Odin with the
+        /// firmware feature, on Linux); false for every other source (Python:
+        /// CameraSource.frame_records_active). A program's own source cannot set it.</summary>
+        public bool FrameRecordsActive { get; init; }
+
         internal static unsafe SourceInfo Of(depz_source_info_t i)
         {
             var fam = Utf8.Read(i.camera_family, 16);
             return new SourceInfo(Utf8.Read(i.name, 384), Utf8.Read(i.serial, 64), i.width, i.height, i.fps,
-                i.is_live != 0, fam.Length == 0 ? null : fam) { IsStereo = i.is_stereo != 0 };
+                i.is_live != 0, fam.Length == 0 ? null : fam)
+            {
+                IsStereo = i.is_stereo != 0, ClockDomain = Utf8.Read(i.clock_domain, 32), Fourcc = Utf8.Read(i.fourcc, 8),
+                FrameRecordsActive = i.is_frame_records_active != 0,
+            };
         }
 
         internal unsafe void To(depz_source_info_t* o)
@@ -32,8 +50,19 @@ namespace Depz.Camera.Sdk
             o->fps = Fps;
             o->is_live = IsLive ? 1 : 0;
             o->is_stereo = IsStereo ? 1 : 0;
+            Utf8.Write(ClockDomain ?? "unknown", o->clock_domain, 32, "clock_domain");
+            Utf8.Write(Fourcc ?? "", o->fourcc, 8, "fourcc");
         }
     }
+
+    /// <summary>A frame source's counters, read at one moment (Python: SourceStats). All zero for a
+    /// source that counts nothing (a recording, a program's own source).</summary>
+    /// <param name="FramesCaptured">Frames the capture read from the device since the source was
+    /// made (across a reopen): a liveness signal independent of a slow or stalled pipeline.</param>
+    /// <param name="FramesLost">Frames the camera sent that the capture did not deliver in the current
+    /// stream (gaps in the driver's frame sequence; Linux only).</param>
+    /// <param name="PacketsWithoutTime">Packets the capture library gave without a timestamp (skipped).</param>
+    public sealed record SourceStats(long FramesCaptured = 0, long FramesLost = 0, long PacketsWithoutTime = 0);
 
     /// <summary>A source of frames (Python: FrameSource): a recording (<see cref="MkvSource"/>),
     /// a live camera (<see cref="CameraSource"/>), or a program's own
@@ -65,6 +94,27 @@ namespace Depz.Camera.Sdk
             return Info;
         }
 
+        /// <summary>The source's counters now (Python: stats): frames captured, lost, packets without a
+        /// time. All zero for a recording, a program's own source, and a camera never opened.</summary>
+        public unsafe SourceStats Stats()
+        {
+            depz_source_stats_t st;
+            st.struct_size = (uint)sizeof(depz_source_stats_t);
+            Status.Check(NativeMethods.depz_source_stats(Native, &st));
+            return new SourceStats(st.frames_captured, st.frames_lost, st.packets_without_time);
+        }
+
+        /// <summary>Frames the source's own capture thread read and dropped (drop-to-latest) since the
+        /// last call; both reset on read (Python: get_pump_stats). A source without one (an every-frame
+        /// recording, a program's own source) gives (1, 0) per call; a source a pipeline runs on gives
+        /// the counts the pipeline's metrics have not taken.</summary>
+        public unsafe (long Grabbed, long Dropped) GetPumpStats()
+        {
+            long grabbed = 0, dropped = 0;
+            Status.Check(NativeMethods.depz_source_pump_stats(Native, &grabbed, &dropped));
+            return (grabbed, dropped);
+        }
+
         /// <summary>What the source delivers (after Open).</summary>
         public unsafe SourceInfo Info
         {
@@ -79,6 +129,57 @@ namespace Depz.Camera.Sdk
 
         /// <summary>One eye only.</summary>
         public bool IsMono => !Info.IsStereo;
+
+        /// <summary>The payload's format (after Open): "MJPG" / "YUYV"; "" = no payload (Python:
+        /// FrameSource.fourcc).</summary>
+        public string Fourcc => Info.Fourcc;
+
+        /// <summary>Seeks (a recording; Python: is_seekable).</summary>
+        public virtual bool IsSeekable => false;
+
+        /// <summary>Pauses (a recording; Python: is_pausable).</summary>
+        public virtual bool IsPausable => false;
+
+        /// <summary>The length of the source, µs; null when it has none (a camera) or says none
+        /// (Python: duration_us).</summary>
+        public virtual long? DurationUs => null;
+
+        /// <summary>(Width, Height) of the frames in <see cref="RawFrame.Payload"/> (what a recorder must
+        /// declare for the stream) when they differ from the delivered size Open reports, else null
+        /// (Python: capture_size). A recording of a camera with turned eyes: the frames as stored,
+        /// unturned. A live camera: null - the C ABI gives no streamed size of a live source yet
+        /// (depz_source_info_t has the delivered one; FINDINGS F-swift-04).</summary>
+        public virtual (int Width, int Height)? CaptureSize => null;
+
+        private unsafe depz_source_anchors_t Anchors()
+        {
+            depz_source_anchors_t a;
+            a.struct_size = (uint)sizeof(depz_source_anchors_t);
+            Status.Check(NativeMethods.depz_source_anchors(Native, &a));
+            return a;
+        }
+
+        /// <summary>The host clock's time of pts_us = 0, ns, on <see cref="SourceInfo.ClockDomain"/>'s
+        /// clock (Python: t0_monotonic_ns); null: not known yet (a camera before its first frame). A
+        /// recording gives its T0_HOST_NS tag (0 before Open).</summary>
+        public long? T0MonotonicNs { get { var a = Anchors(); return a.has_t0_monotonic != 0 ? a.t0_monotonic_ns : null; } }
+
+        /// <summary>The UTC time of pts_us = 0, ns since the Unix epoch (Python: t0_utc_ns); null: not
+        /// known yet.</summary>
+        public long? T0UtcNs { get { var a = Anchors(); return a.has_t0_utc != 0 ? a.t0_utc_ns : null; } }
+
+        /// <summary>The pipeline settings a recording holds at its position (its pipeline track's
+        /// packet in force: {"mono_eye": "left" | "right"}); empty for a live camera, a program's
+        /// own source, and a recording before Open or its first packet. Python:
+        /// FrameSource.recorded_pipeline.</summary>
+        public virtual IReadOnlyDictionary<string, object?> RecordedPipeline => Empty;
+
+        /// <summary>The camera controls a recording holds at its position (its camera_controls
+        /// track's packet in force: {name: value}); empty as <see cref="RecordedPipeline"/>.
+        /// Python: FrameSource.recorded_camera_controls.</summary>
+        public virtual IReadOnlyDictionary<string, object?> RecordedCameraControls => Empty;
+
+        private static readonly IReadOnlyDictionary<string, object?> Empty = new Dictionary<string, object?>();
 
         /// <summary>The next frame, waiting up to timeout (null: no limit). null: nothing in time,
         /// or the end of a finite source (then <see cref="AtEof"/>).</summary>
@@ -104,9 +205,193 @@ namespace Depz.Camera.Sdk
         public void Dispose()
         {
             try { Close(); }
-            finally { _native?.Dispose(); }
+            finally
+            {
+                _native?.Dispose();
+                // the library calls no fan-out once its release began; a release a call in flight
+                // still holds back keeps the registrations (their handles) alive
+                if (_native == null || _native.IsClosed) FreeFanouts();
+            }
+        }
+
+        // ---- the pump: fan-out, the source's decode of its own bytes, its calibration in force ----
+
+        private readonly object _fanoutLock = new object();
+        private readonly List<(Action<RawFrame> Callback, IntPtr User)> _fanouts = new();
+
+        private static readonly unsafe NativeMethods.depz_source_fanout_fn FanoutFn = OnFanout;
+        private static readonly IntPtr FanoutPtr = System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(FanoutFn);
+
+        [MonoPInvokeCallback(typeof(NativeMethods.depz_source_fanout_fn))]
+        private static unsafe int OnFanout(void* user, IntPtr frame)
+        {
+            try
+            {
+                var cb = UserPtr.Get<Action<RawFrame>>(user);
+                var outer = _inCallback;
+                _inCallback = cb;
+                try { cb(new RawFrame(new depz_frame_handle(NativeMethods.depz_frame_retain(frame), true))); }
+                finally { _inCallback = outer; }
+                return NativeMethods.DEPZ_OK;
+            }
+            catch (Exception ex) { return Status.FromException(ex); }
+        }
+
+        /// <summary>Calls <paramref name="callback"/> for every frame the source's capture thread reads,
+        /// at the full rate, before drop-to-latest (Python: add_fanout: the recorder's feed), on that
+        /// thread: it must be cheap (hand the frame on). The frame is the callback's (Dispose it, or
+        /// keep it); it has its payload and timing, no picture (<see cref="DecodeToBgr(RawFrame)"/>).
+        /// Kept across a reopen; the same callback twice is called twice. True: the source really calls
+        /// it (a camera, a realtime recording); false: registered, never called (an every-frame
+        /// recording, a program's own source). An exception from the callback is logged; the frame
+        /// goes on.</summary>
+        public unsafe bool AddFanout(Action<RawFrame> callback)
+        {
+            if (callback == null) throw new DepzException(ErrorCode.InvalidArgument, "a fan-out needs a callback");
+            var user = UserPtr.Alloc(callback);
+            int fans = 0;
+            var st = NativeMethods.depz_source_add_fanout(Native, FanoutPtr, user, &fans);
+            if (st != NativeMethods.DEPZ_OK)
+            {
+                UserPtr.Free(user);
+                throw Status.Failure(st);
+            }
+            lock (_fanoutLock) _fanouts.Add((callback, (IntPtr)user));
+            return fans != 0;
+        }
+
+        /// <summary>Takes one registration of <paramref name="callback"/> off (Python: remove_fanout): when
+        /// this returns it is not running for it and is not called again. None: nothing. Allowed from
+        /// inside the callback (it does not wait for the call it is in).</summary>
+        public unsafe void RemoveFanout(Action<RawFrame> callback)
+        {
+            IntPtr user;
+            lock (_fanoutLock)
+            {
+                var k = _fanouts.FindIndex(f => f.Callback.Equals(callback));
+                if (k < 0) return;
+                user = _fanouts[k].User;
+                _fanouts.RemoveAt(k);
+            }
+            var st = NativeMethods.depz_source_remove_fanout(Native, FanoutPtr, (void*)user);
+            if (st != NativeMethods.DEPZ_OK)
+            {
+                lock (_fanoutLock) _fanouts.Add((callback, user));
+                throw Status.Failure(st);
+            }
+            // from inside the callback the call it is in may still run: its handle is freed with the
+            // source then, not now
+            if (!OnCaptureThreadOf(callback)) UserPtr.Free((void*)user);
+            else lock (_fanoutLock) _retired.Add(user);
+        }
+
+        private readonly List<IntPtr> _retired = new();
+
+        [ThreadStatic] private static Action<RawFrame>? _inCallback;
+
+        private static bool OnCaptureThreadOf(Action<RawFrame> callback) => _inCallback != null && _inCallback.Equals(callback);
+
+        private unsafe void FreeFanouts()
+        {
+            lock (_fanoutLock)
+            {
+                foreach (var f in _fanouts) UserPtr.Free((void*)f.User);
+                foreach (var u in _retired) UserPtr.Free((void*)u);
+                _fanouts.Clear();
+                _retired.Clear();
+            }
+        }
+
+        /// <summary>A frame's bytes as this source gave them (<see cref="RawFrame.Payload"/> of a grabbed or
+        /// fanned-out frame) decoded with the source's own geometry: BGR8, the whole frame (a stereo one
+        /// both eyes side by side, each turned for a Varius V) (Python: decode_to_bgr). Null: the bytes do
+        /// not decode (a dropped frame), or the source has none (a program's own). A recording before
+        /// Open with raw bytes: DepzException(InvalidState).</summary>
+        public unsafe ImageView? DecodeToBgr(ReadOnlySpan<byte> payload)
+        {
+            int st;
+            depz_frame_handle h;
+            fixed (byte* p = payload) st = NativeMethods.depz_source_decode_bgr(Native, p, (nuint)payload.Length, out h);
+            if (st == NativeMethods.DEPZ_E_UNAVAILABLE) { h.Dispose(); return null; }
+            if (st != NativeMethods.DEPZ_OK) { h.Dispose(); throw Status.Failure(st); }
+            return FramePacket.ImageOf(new FrameRef(h), ImageKind.Raw);
+        }
+
+        /// <summary>A frame decoded with the source's own geometry (<see cref="DecodeToBgr(ReadOnlySpan{byte})"/>
+        /// of its payload; Python: decode_to_bgr(raw)).</summary>
+        public ImageView? DecodeToBgr(RawFrame frame) => DecodeToBgr(frame.Payload);
+
+        /// <summary>A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own
+        /// source (Python: FrameSource.decode_to_bgr's default): YUYV (fourcc "YUYV" in any case,
+        /// width x height its size), else MJPEG (it reads its own size; every other fourcc is read as
+        /// MJPEG), each eye then turned by eyeRotationDeg (0, 90, -90; + counter-clockwise; isStereo:
+        /// both eyes side by side, each turned). BGR8. Null: the bytes do not decode (a corrupt JPEG,
+        /// empty bytes, a short YUYV payload). Another rotation: DepzException(InvalidArgument).</summary>
+        public static unsafe ImageView? DecodeBgr(ReadOnlySpan<byte> data, string fourcc, int width, int height,
+            int eyeRotationDeg = 0, bool isStereo = false)
+        {
+            var fc = Utf8.Bytes(fourcc ?? throw new ArgumentNullException(nameof(fourcc)));
+            depz_decode_options_t o;
+            NativeMethods.depz_decode_options_init(&o);
+            o.eye_rotation_deg = eyeRotationDeg;
+            o.is_stereo = isStereo ? 1 : 0;
+            int st;
+            depz_frame_handle h;
+            fixed (byte* p = data)
+            fixed (byte* pf = fc)
+                st = NativeMethods.depz_decode_bgr(p, (nuint)data.Length, pf, width, height, &o, out h);
+            if (st == NativeMethods.DEPZ_E_UNAVAILABLE) { h.Dispose(); return null; }
+            if (st != NativeMethods.DEPZ_OK) { h.Dispose(); throw Status.Failure(st); }
+            return FramePacket.ImageOf(new FrameRef(h), ImageKind.Raw);
+        }
+
+        /// <summary>A frame's bytes as grayscale at the CAPTURE size divided by <paramref name="reduce"/>
+        /// (1, 2, 4 or 8; another: DepzException(InvalidArgument)), turned as <see
+        /// cref="DecodeToBgr(ReadOnlySpan{byte})"/> (Python: decode_to_gray). A JPEG rounds up (ceil(w /
+        /// reduce)), raw bytes down. Null: the bytes do not decode.</summary>
+        public unsafe GrayImage? DecodeToGray(ReadOnlySpan<byte> payload, int reduce = 1)
+        {
+            int w = 0, h = 0;
+            int first;
+            fixed (byte* p = payload)
+                first = NativeMethods.depz_source_decode_gray(Native, p, (nuint)payload.Length, reduce, null, 0, &w, &h);
+            if (first == NativeMethods.DEPZ_E_UNAVAILABLE) return null;
+            if (first != NativeMethods.DEPZ_OK && (first != NativeMethods.DEPZ_E_INVALID_ARGUMENT || w <= 0 || h <= 0)) throw Status.Failure(first);
+            var pixels = new byte[(long)w * h];
+            int st;
+            fixed (byte* p = payload)
+            fixed (byte* o = pixels)
+                st = NativeMethods.depz_source_decode_gray(Native, p, (nuint)payload.Length, reduce, o, (nuint)pixels.Length, &w, &h);
+            if (st == NativeMethods.DEPZ_E_UNAVAILABLE) return null;
+            Status.Check(st);
+            if ((long)w * h != pixels.Length) throw new DepzException(ErrorCode.Internal, $"a gray decode changed size: {pixels.Length} then {w}x{h}");
+            return new GrayImage(w, h, pixels);
+        }
+
+        /// <summary>A frame as grayscale (<see cref="DecodeToGray(ReadOnlySpan{byte}, int)"/> of its payload;
+        /// Python: decode_to_gray(raw, reduce)).</summary>
+        public GrayImage? DecodeToGray(RawFrame frame, int reduce = 1) => DecodeToGray(frame.Payload, reduce);
+
+        /// <summary>The calibration in force on the source (Python: active_calibration): a recording's
+        /// at its position (its base before), a camera's base, a program's source's latest; null when
+        /// it has none.</summary>
+        public Calibration? ActiveCalibration
+        {
+            get
+            {
+                var st = NativeMethods.depz_source_active_calibration(Native, out var h);
+                if (st == NativeMethods.DEPZ_E_UNAVAILABLE) { h.Dispose(); return null; }
+                if (st != NativeMethods.DEPZ_OK) { h.Dispose(); throw Status.Failure(st); }
+                return new Calibration(h);
+            }
         }
     }
+
+    /// <summary>A grayscale picture, rows packed (Python: decode_to_gray's array).</summary>
+    /// <param name="Width">Pixels.</param>
+    /// <param name="Height">Rows.</param>
+    /// <param name="Pixels">Width x Height bytes, row after row.</param>
+    public sealed record GrayImage(int Width, int Height, byte[] Pixels);
 
     /// <summary>How a recording is replayed.</summary>
     public enum ReplayMode
@@ -184,6 +469,20 @@ namespace Depz.Camera.Sdk
         /// <summary>Moves to the frame at ptsUs from the recording's start (Python: seek_relative_us).</summary>
         public void SeekRelativeUs(long ptsUs) { Status.Check(NativeMethods.depz_source_replay_seek_us(Native, ptsUs)); AtEof = false; }
 
+        /// <summary>Moves to the frame of this index of the file's frame index (0: the first), paused as a
+        /// step (Python: the pipeline's replay.seek(frame=...); the source's own seek by frame).</summary>
+        public void SeekFrame(long frame) { Status.Check(NativeMethods.depz_source_replay_seek_frame(Native, frame)); AtEof = false; }
+
+        /// <inheritdoc/>
+        public override (int Width, int Height)? CaptureSize
+        {
+            get
+            {
+                var r = ReplayInfo();
+                return r.eye_rotation_deg != 0 && r.stream_width > 0 ? (r.stream_width, r.stream_height) : null;
+            }
+        }
+
         private unsafe depz_replay_info_t ReplayInfo()
         {
             depz_replay_info_t r;
@@ -197,6 +496,64 @@ namespace Depz.Camera.Sdk
 
         /// <summary>Paused, also when its end paused it. Python: is_paused.</summary>
         public bool IsPaused => ReplayInfo().is_paused != 0;
+
+        /// <inheritdoc/>
+        public override bool IsSeekable => true;
+
+        /// <inheritdoc/>
+        public override bool IsPausable => true;
+
+        /// <summary>The container's duration, µs; null before Open and when the file says none
+        /// (Python: duration_us).</summary>
+        public override long? DurationUs { get { var d = ReplayInfo().duration_us; return d > 0 ? d : null; } }
+
+        /// <summary>The rate the file plays at, from its frame index; null before Open and with fewer
+        /// than 2 frames (Python: fps_measured).</summary>
+        public double? FpsMeasured { get { var f = ReplayInfo().fps_measured; return double.IsFinite(f) ? f : null; } }
+
+        /// <summary>The rate the recorded capture mode declares (30 without one); not the rate it plays
+        /// at (<see cref="FpsMeasured"/>). Python: fps_target.</summary>
+        public double FpsTarget => ReplayInfo().fps_target;
+
+        /// <summary>The clock the recording's times are on, its CLOCK_DOMAIN tag (after Open; Python:
+        /// clock_domain).</summary>
+        public string ClockDomain => Info.ClockDomain;
+
+        /// <inheritdoc/>
+        public override unsafe IReadOnlyDictionary<string, object?> RecordedPipeline
+        {
+            get
+            {
+                var h = Native;
+                var text = Status.Text((b, c, n) => NativeMethods.depz_source_recorded_pipeline_json(h, b, c, n));
+                return Json.Parse(text) as Dictionary<string, object?> ?? new Dictionary<string, object?>();
+            }
+        }
+
+        /// <inheritdoc/>
+        public override unsafe IReadOnlyDictionary<string, object?> RecordedCameraControls
+        {
+            get
+            {
+                var h = Native;
+                var text = Status.Text((b, c, n) => NativeMethods.depz_source_recorded_camera_controls_json(h, b, c, n));
+                return Json.Parse(text) as Dictionary<string, object?> ?? new Dictionary<string, object?>();
+            }
+        }
+
+        /// <summary>The recording's base calibration (its camera.json record's, known before Open;
+        /// one eye or two); null when it has none. A snapshot the caller disposes. Python:
+        /// MkvSource.base_calibration.</summary>
+        public Calibration? BaseCalibration
+        {
+            get
+            {
+                var st = NativeMethods.depz_source_base_calibration(Native, out var h);
+                if (st == NativeMethods.DEPZ_E_UNAVAILABLE) { h.Dispose(); return null; }
+                if (st != NativeMethods.DEPZ_OK) { h.Dispose(); throw Status.Failure(st); }
+                return new Calibration(h);
+            }
+        }
 
         /// <summary>The recording's camera record (camera.json); null without one.</summary>
         public unsafe IReadOnlyDictionary<string, object?>? EmbeddedCameraInfo
@@ -238,13 +595,22 @@ namespace Depz.Camera.Sdk
         /// initialControls: {name: value} written at every Open right after the control handle opens,
         /// in the order given; one that fails is logged and skipped (Python: initial_controls).</summary>
         public CameraSource(CameraInfo camera, string? modeSlug = null, (int Width, int Height)? eyeSize = null,
-            IReadOnlyDictionary<string, double>? initialControls = null)
+            IReadOnlyDictionary<string, double>? initialControls = null, TimeSpan? exposurePoll = null)
         {
             _camera = camera ?? throw new ArgumentNullException(nameof(camera));
+            if (exposurePoll is { } e && e < TimeSpan.Zero)
+                throw new DepzException(ErrorCode.InvalidArgument, $"exposurePoll must be 0 or more, got {e}",
+                    new Dictionary<string, object?> { ["exposure_poll_s"] = e.TotalSeconds });
             ModeSlug = modeSlug;
             EyeSize = eyeSize;
             InitialControls = initialControls;
+            ExposurePoll = exposurePoll;
         }
+
+        /// <summary>How often the capture reads the timing controls back (auto_exposure, exposure,
+        /// power_line_frequency) to time each frame's exposure: every this much of frame arrival; zero:
+        /// only at the open; null: the library's default, 1 s (Python: exposure_poll_s).</summary>
+        public TimeSpan? ExposurePoll { get; }
 
         /// <summary>The controls written at every Open (null: none).</summary>
         public IReadOnlyDictionary<string, double>? InitialControls { get; }
@@ -290,6 +656,25 @@ namespace Depz.Camera.Sdk
             return result;
         }
 
+        /// <summary>Gives the source a base calibration in place of the one the camera was resolved
+        /// with (one built by hand, or edited with <see cref="Calibration.WithControl(string, string)"/>:
+        /// another rectify_alpha). It is the source's base calibration and, for every
+        /// pipeline built on the source afterwards, the calibration before any recalibration: the
+        /// canvas, the depth and recalibration's base. Kept across a close and reopen. The
+        /// calibration is copied (it may be disposed at once); one of another eye size is scaled to
+        /// the capture's. null: the camera's own again, with its correction store. A mono
+        /// calibration makes the source of a stereo camera mono (<see cref="FrameSource.IsMono"/>:
+        /// the picture as it comes is the one eye). hasCorrectionStore: keep the camera's stored
+        /// correction (recalibration reads and writes it) - only when the calibration is the
+        /// camera's own (an equal copy); false: none, as for a calibration built by hand. An open
+        /// source, or one a pipeline runs on: DepzException(InvalidState). Python: a CameraSource
+        /// over a CameraInfo whose base_calibration is not the camera's.</summary>
+        public void SetBaseCalibration(Calibration? calibration, bool hasCorrectionStore = false)
+        {
+            var cal = calibration?.Handle ?? new depz_calibration_handle(IntPtr.Zero, false);
+            Status.Check(NativeMethods.depz_source_set_base_calibration(Native, cal, hasCorrectionStore ? 1 : 0));
+        }
+
         /// <summary>The camera.</summary>
         public CameraInfo CameraInfo => _camera;
         /// <summary>The capture mode's slug; null: the camera's default.</summary>
@@ -300,6 +685,18 @@ namespace Depz.Camera.Sdk
         /// <inheritdoc/>
         public override bool IsLive => true;
 
+        /// <summary>The exposures come from the camera's own record of each frame (a DEPZ Odin with the
+        /// firmware feature frame-info, on Linux), read when asked: false once the thread that reads them
+        /// gave up, and before Open (Python: frame_records_active).</summary>
+        public bool FrameRecordsActive
+        {
+            get
+            {
+                try { return Info.FrameRecordsActive; }
+                catch (DepzException e) when (e.Code == ErrorCode.InvalidState) { return false; }
+            }
+        }
+
         internal override unsafe depz_source_handle Create()
         {
             var m = Utf8.Bytes(ModeSlug);
@@ -307,6 +704,11 @@ namespace Depz.Camera.Sdk
             fixed (byte* pm = m)
                 Status.Check(NativeMethods.depz_source_create_camera(_camera.Handle, pm, EyeSize?.Width ?? 0,
                     EyeSize?.Height ?? 0, out s));
+            if (ExposurePoll is { } poll)
+            {
+                var st = NativeMethods.depz_source_set_exposure_poll_ns(s, poll.Ticks * 100);
+                if (st != 0) { s.Dispose(); Status.Check(st); }
+            }
             if (InitialControls != null && InitialControls.Count > 0)
             {
                 var values = new Dictionary<string, object?>();

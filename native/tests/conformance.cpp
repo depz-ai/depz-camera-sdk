@@ -41,6 +41,18 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
 #ifndef DEPZ_TEST_WITH_PRIVATE
 #define DEPZ_TEST_WITH_PRIVATE 0
 #endif
@@ -172,14 +184,137 @@ std::string platform() {
   return "none";
 }
 
+// GPU 0's compute capability as the reference reads it from the NVIDIA driver (libcuda.so.1 /
+// nvcuda.dll: cuInit, cuDeviceGet, cuDeviceGetAttribute 75 / 76): "sm_87"; "none" when no driver or
+// GPU answers. The need gpu_arch:<arch> (README "needs"): the C ABI does not say it.
+std::string gpu_arch() {
+  using init_fn = int (*)(unsigned);
+  using get_fn = int (*)(int *, int);
+  using attr_fn = int (*)(int *, int, int);
+#ifdef _WIN32
+  HMODULE lib = LoadLibraryA("nvcuda.dll");
+  auto sym = [&](const char *n) { return lib ? reinterpret_cast<void *>(GetProcAddress(lib, n)) : nullptr; };
+#else
+  void *lib = dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL);
+  auto sym = [&](const char *n) { return lib ? dlsym(lib, n) : nullptr; };
+#endif
+  auto init = reinterpret_cast<init_fn>(sym("cuInit"));
+  auto get = reinterpret_cast<get_fn>(sym("cuDeviceGet"));
+  auto attr = reinterpret_cast<attr_fn>(sym("cuDeviceGetAttribute"));
+  int dev = 0, major = 0, minor = 0;
+  if (!init || !get || !attr || init(0) != 0 || get(&dev, 0) != 0 || attr(&major, 75, dev) != 0 ||
+      attr(&minor, 76, dev) != 0 || major <= 0)
+    return "none";   // the library stays loaded, as the SDK's own reading leaves it
+  return "sm_" + std::to_string(major) + std::to_string(minor);
+}
+
+// The installed TensorRT's major version as the SDK reports it (README "needs"): the runtime_version
+// of an INSTALLED tensorrt-* engine of depz_describe_engines ("11.4.1": "11"; installed decides which
+// file tensorrt-fp16 answers, whether or not a GPU runs it); "none" without one; "unknown" when its
+// version does not read. The need tensorrt:<major>.
+std::string tensorrt_major_of(const std::string &slug, int32_t installed, const std::string &version) {
+  if (slug.rfind("tensorrt-", 0) != 0 || !installed) return "none";
+  const std::string head = version.substr(0, version.find('.'));
+  if (head.empty() || head.find_first_not_of("0123456789") != std::string::npos || std::stoi(head) <= 0)
+    return "unknown";
+  return head;
+}
+
+std::string tensorrt_major() {
+  depz_engine_list *l = nullptr;
+  if (depz_describe_engines(ctx(), &l) != DEPZ_OK) return "unknown";
+  size_t n = 0;
+  depz_engine_list_count(l, &n);
+  std::string major = "none";
+  for (size_t i = 0; i < n && major == "none"; i++) {
+    depz_engine_info_t e{};
+    e.struct_size = sizeof e;
+    if (depz_engine_list_at(l, i, &e) == DEPZ_OK) major = tensorrt_major_of(e.slug, e.installed, e.runtime_version);
+  }
+  depz_engine_list_release(l);
+  return major;
+}
+
+// compat.json's version rule: the leading numbers of each dot part ("1.26.0.dev1" -> 1,26,0;
+// "1.26.9rc1" -> 1,26,9); a version with no leading number is empty, and an empty one is not below.
+std::vector<long> version_numbers(const std::string &v) {
+  std::vector<long> out;
+  std::stringstream parts(v);
+  for (std::string p; std::getline(parts, p, '.');) {
+    size_t i = 0;
+    while (i < p.size() && p[i] >= '0' && p[i] <= '9') i++;
+    if (i == 0) break;
+    out.push_back(std::stol(p.substr(0, i)));
+    if (i < p.size()) break;
+  }
+  return out;
+}
+
+bool runtime_below(const std::string &have, const std::string &limit) {
+  std::vector<long> a = version_numbers(have), b = version_numbers(limit);
+  if (a.empty()) return false;
+  const size_t n = std::max(a.size(), b.size());
+  a.resize(n, 0);
+  b.resize(n, 0);
+  return a < b;
+}
+
+// The runtime version of the host's available engine `slug`; "" when it is not available or did not say.
+std::string runtime_version(const std::string &slug) {
+  depz_engine_list *l = nullptr;
+  if (depz_describe_engines(ctx(), &l) != DEPZ_OK) return "";
+  size_t n = 0;
+  depz_engine_list_count(l, &n);
+  std::string version;
+  for (size_t i = 0; i < n; i++) {
+    depz_engine_info_t e{};
+    e.struct_size = sizeof e;
+    if (depz_engine_list_at(l, i, &e) == DEPZ_OK && slug == e.slug && e.available)
+      version = e.runtime_version;
+  }
+  depz_engine_list_release(l);
+  return version;
+}
+
+// "runtime:<slug><<ver>": the host's engine is available below ver; "runtime:<slug>!<<ver>": it is not.
+bool runtime_need_met(const std::string &want) {
+  const size_t neg = want.find("!<");
+  const size_t at = neg != std::string::npos ? neg : want.find('<');
+  if (at == std::string::npos) return false;
+  const std::string slug = want.substr(0, at), limit = want.substr(at + (neg != std::string::npos ? 2 : 1));
+  const bool below = runtime_below(runtime_version(slug), limit);
+  return neg != std::string::npos ? !below : below;
+}
+
+// A host value against a need's: "none" / "sm_87" that value, "!a,b" none of those (README "needs");
+// a value this runner could not read ("unknown") meets none, a negated one included.
+bool host_value_meets(const std::string &have, const std::string &want) {
+  if (have == "unknown") return false;
+  if (want.empty() || want[0] != '!') return have == want;
+  std::stringstream list(want.substr(1));
+  for (std::string item; std::getline(list, item, ',');)
+    if (item == have) return false;
+  return true;
+}
+
 bool met(const std::string &need) {
   if (need == "closed") return DEPZ_TEST_WITH_PRIVATE != 0;
   if (need.rfind("platform:", 0) == 0) return platform() == need.substr(9);
-  if (need == "board:none") {
+  if (need.rfind("board:", 0) == 0) {
     depz_board_info_t b{};
     b.struct_size = sizeof b;
-    return depz_board_info(&b) == DEPZ_OK && b.board[0] == '\0';
+    if (depz_board_info(&b) != DEPZ_OK) return false;
+    return host_value_meets(b.board[0] == '\0' ? std::string("none") : std::string(b.board), need.substr(6));
   }
+  if (need.rfind("gpu_arch:", 0) == 0) {
+    static const std::string arch = gpu_arch();
+    return host_value_meets(arch, need.substr(9));
+  }
+  if (need.rfind("tensorrt:", 0) == 0) {
+    static const std::string major = tensorrt_major();
+    return host_value_meets(major, need.substr(9));
+  }
+  if (need.rfind("runtime:", 0) == 0) return runtime_need_met(need.substr(8));
   if (need.rfind("engine:", 0) == 0) {
     const std::string kind = need.substr(7);
     depz_engine_list *l = nullptr;
@@ -571,6 +706,15 @@ void golden_run(const std::string &name) {
   std::set<int64_t> left;
   for (const auto &kv : want) left.insert(kv.first);
   std::string ended;
+  // a wide-angle case's view window (Python: pipeline.view.set_many), before the start
+  auto set_view = [&](depz_pipeline *pp) {
+    if (!pl.contains("view")) return;
+    char refused[256] = "";
+    size_t needed = 0;
+    ck(depz_controls_set_many_json(pp, DEPZ_SCOPE_VIEW, nullptr, pl.at("view").dump().c_str(), refused,
+                                   sizeof refused, &needed));
+    if (std::string(refused) != "[]") throw Mismatch{name + ": the view controls refused " + refused};
+  };
 
 #if DEPZ_CONFORMANCE_CPP
   try {
@@ -587,6 +731,7 @@ void golden_run(const std::string &name) {
     for (const auto &[k, v] : cs.at("controls").items())
       ck(depz_control_set_number(p.get(), DEPZ_SCOPE_INFERENCE, nullptr, k.c_str(),
                                  v.is_boolean() ? (v.get<bool>() ? 1.0 : 0.0) : v.get<double>()));
+    set_view(p.get());
     p.start();
     while (!left.empty()) {
       depz::Frame f;
@@ -637,6 +782,7 @@ void golden_run(const std::string &name) {
   for (const auto &[k, v] : cs.at("controls").items())
     ck(depz_control_set_number(p, DEPZ_SCOPE_INFERENCE, nullptr, k.c_str(),
                                v.is_boolean() ? (v.get<bool>() ? 1.0 : 0.0) : v.get<double>()));
+  set_view(p);
   ck(depz_pipeline_start(p, nullptr, nullptr));
   while (!left.empty()) {
     depz_frame *f = nullptr;
@@ -896,6 +1042,7 @@ Got call(const std::string &name, const Handle *on, const json &a, const std::ma
     depz_pipeline_config_init(&cfg);
     depz_roi_t roi{};
     roi.struct_size = sizeof roi;
+    depz_recal_config_t rc;
     for (const auto &[k, v] : a.at("config").items()) {
       if (k == "streams") cfg.streams = v.get<uint32_t>();
       else if (k == "max_output_queue") cfg.max_output_queue = v.get<int32_t>();
@@ -908,6 +1055,13 @@ Got call(const std::string &name, const Handle *on, const json &a, const std::ma
       else if (k == "canvas_size") {
         cfg.canvas_height = v.at(0).get<int32_t>();
         cfg.canvas_width = v.at(1).get<int32_t>();
+      } else if (k == "recalibration") {
+        depz_recal_config_init(&rc);
+        for (const auto &[rk, rv] : v.items()) {
+          if (rk == "mode") rc.mode = rv.get<depz_recal_mode>();
+          else throw Mismatch{"a recalibration key this runner does not know: " + rk};
+        }
+        cfg.recalibration = &rc;
       } else if (k == "roi") {
         roi.x = v.at("x").get<double>();
         roi.y = v.at("y").get<double>();
@@ -926,6 +1080,14 @@ Got call(const std::string &name, const Handle *on, const json &a, const std::ma
     ck(depz_pipeline_create(get_as<SourceT>(src, "source"), nullptr, 0, &cfg, &p));
     return {nullptr, true, hold("pipeline", p, depz_pipeline_release)};
 #endif
+  }
+  if (name == "recalibration.reset") {
+#if DEPZ_CONFORMANCE_CPP
+    get_as<depz::Pipeline>(*on, "pipeline")->recalibration().reset_correction(a.at("timeout_ms").get<int32_t>());
+#else
+    ck(depz_recal_reset(get_as<depz_pipeline>(*on, "pipeline"), a.at("timeout_ms").get<int32_t>()));
+#endif
+    return Got{nullptr};
   }
   if (name == "inference.build") {
     std::string slug, var, eng;
@@ -1151,6 +1313,31 @@ void run_suite(const std::string &file) {
 }
 
 }  // namespace
+
+TEST_CASE("conformance: a host value that did not read meets no need; the TensorRT major") {
+  for (const char *want : {"sm_87", "!sm_87", "!sm_120,sm_87", "11", "!11", "none"})
+    CHECK_MESSAGE(!host_value_meets("unknown", want), want);
+  CHECK(host_value_meets("10", "!11"));
+  CHECK(!host_value_meets("11", "!11"));
+  CHECK(host_value_meets("none", "!11"));
+  CHECK(tensorrt_major_of("tensorrt-fp16", 1, "11.4.1") == "11");
+  CHECK(tensorrt_major_of("tensorrt-fp16", 0, "") == "none");
+  CHECK(tensorrt_major_of("onnx-cpu", 1, "1.22.0") == "none");
+  CHECK(tensorrt_major_of("tensorrt-fp16", 1, "") == "unknown");
+  CHECK(tensorrt_major_of("tensorrt-fp16", 1, "JetPack") == "unknown");
+}
+
+TEST_CASE("conformance: runtime_below is compat.json's rule") {
+  CHECK(runtime_below("1.26.0", "1.28.0"));
+  CHECK(runtime_below("1.27.9rc1", "1.28.0"));
+  CHECK(runtime_below("1.26.0.dev1", "1.28.0"));
+  CHECK(!runtime_below("1.28.0", "1.28.0"));
+  CHECK(!runtime_below("", "1.28.0"));
+  CHECK(!runtime_below("garbage", "1.28.0"));
+  CHECK(!runtime_below("2.0", "1.28.0"));
+  CHECK(!runtime_below("1.28", "1.28.0"));
+  CHECK(runtime_below("1.27", "1.28.0"));
+}
 
 TEST_CASE("conformance: calibration.json") { run_suite("calibration.json"); }
 TEST_CASE("conformance: errors.json") { run_suite("errors.json"); }

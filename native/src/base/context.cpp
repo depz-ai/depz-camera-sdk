@@ -62,6 +62,8 @@ DEPZ_API depz_status depz_context_create(const depz_config_t *cfg, depz_context 
       return fail(DEPZ_E_INVALID_ARGUMENT, "correction_store is not a depz_switch");
     if (c.recalibration < DEPZ_RECAL_AUTO || c.recalibration > DEPZ_RECAL_CONTINUOUS)
       return fail(DEPZ_E_INVALID_ARGUMENT, "recalibration is not a depz_recal_mode");
+    if (c.linux_backend < DEPZ_LINUX_BACKEND_V4L2 || c.linux_backend > DEPZ_LINUX_BACKEND_USBFS)
+      return fail(DEPZ_E_INVALID_ARGUMENT, "linux_backend is not a depz_linux_backend");
     auto *ctx = new depz_context();
     ctx->config = c;  // the context copies the strings
     ctx->cache_dir = depz::detail::text_or(c.cache_dir, "");

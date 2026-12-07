@@ -25,15 +25,40 @@ if(_depz_mnn_bundle_from)
     message(FATAL_ERROR "DEPZ_MNN_BUNDLE_DIR: no ${_depz_mnn_bundle}/libMNN.so in ${_depz_mnn_bundle_from}")
   endif()
 else()
-  set(_depz_mnn_out "${CMAKE_BINARY_DIR}/_deps/mnn-release")
-  set(_depz_mnn_release "${_depz_mnn_out}/${_depz_mnn_bundle}")
+  # The script's OUT (a folder that must not exist yet: tools/native/build_mnn_linux_aarch64.sh)
+  # is a staging folder; the step's outputs are copied out of it into another one. The build tool
+  # makes the outputs' folders before it runs a step (Ninja), so they never lie inside OUT (F-arm-06).
+  set(_depz_mnn_out "${CMAKE_BINARY_DIR}/_deps/mnn-release-build")
+  set(_depz_mnn_release "${CMAKE_BINARY_DIR}/_deps/mnn-release/${_depz_mnn_bundle}")
   set(_depz_mnn_env)
   if(DEPZ_MNN_ARCHIVE)
-    set(_depz_mnn_env "DEPZ_MNN_ARCHIVE=${DEPZ_MNN_ARCHIVE}")
+    list(APPEND _depz_mnn_env "DEPZ_MNN_ARCHIVE=${DEPZ_MNN_ARCHIVE}")
   endif()
+  # The script reads DEPZ_MNN_IN_IMAGE when it runs (the build), which need not have the configure's
+  # environment: what the configure saw is passed on.
+  if(NOT "$ENV{DEPZ_MNN_IN_IMAGE}" STREQUAL "")
+    list(APPEND _depz_mnn_env "DEPZ_MNN_IN_IMAGE=$ENV{DEPZ_MNN_IN_IMAGE}")
+  endif()
+  # The script runs podman (or, DEPZ_MNN_IN_IMAGE=1, inside the release image itself): without
+  # either, say so now and how to do without, not after libMNN's own build (F-arm-06).
+  find_program(DEPZ_PODMAN podman)
+  if(NOT DEPZ_PODMAN AND "$ENV{DEPZ_MNN_IN_IMAGE}" STREQUAL "")
+    message(FATAL_ERROR "MNN ${DEPZ_MNN_VERSION} for the SDK package is built by tools/native/build_mnn_linux_aarch64.sh, "
+                        "which needs podman (not found). Give it a finished build instead: "
+                        "-DDEPZ_MNN_BUNDLE_DIR=<a folder holding ${_depz_mnn_bundle}/libMNN.so> (the script's OUT, run where "
+                        "podman is; or ${DEPZ_NATIVE_DEPS_DIR}/mnn-bundle), or run inside the release image with "
+                        "DEPZ_MNN_IN_IMAGE=1.")
+  endif()
+  # A run cut short leaves its staging folder behind: removed first, so the step can run again; after
+  # the copy it is removed too (the source, the build and the archive: about 100 MB). Its literal path.
   add_custom_command(OUTPUT "${_depz_mnn_release}/libMNN.so" "${_depz_mnn_release}/LICENSE.txt"
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${CMAKE_BINARY_DIR}/_deps/mnn-release-build"
     COMMAND ${CMAKE_COMMAND} -E env ${_depz_mnn_env} sh "${DEPZ_CONTRACTS_DIR}/../tools/native/build_mnn_linux_aarch64.sh"
             "${_depz_mnn_out}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${_depz_mnn_release}"
+    COMMAND ${CMAKE_COMMAND} -E copy "${_depz_mnn_out}/${_depz_mnn_bundle}/libMNN.so"
+            "${_depz_mnn_out}/${_depz_mnn_bundle}/LICENSE.txt" "${_depz_mnn_release}/"
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${CMAKE_BINARY_DIR}/_deps/mnn-release-build"
     COMMENT "MNN ${DEPZ_MNN_VERSION}: the release build to bundle (tools/native/build_mnn_linux_aarch64.sh)"
     VERBATIM)
 endif()

@@ -92,14 +92,29 @@ namespace Depz.Camera.Sdk.Interop
             e.struct_size = (uint)sizeof(depz_error_t);
             var message = "";
             if (NativeMethods.depz_last_error(&e) == NativeMethods.DEPZ_OK && e.code == status)
-                message = Utf8.Read(e.message, 256);
+                message = LastMessage() ?? Utf8.Read(e.message, 256);  // whole, else the cut one
             var details = LastDetails();
             if (!ErrorCodeExtensions.IsKnown(status))
             {
                 details["status"] = (long)status;
                 return new DepzException(ErrorCode.Internal, message, details);
             }
-            return new DepzException((ErrorCode)status, message, details);
+            return new DepzException((ErrorCode)status, DepzInference.NameInstallCall(message, details), details);
+        }
+
+        /// <summary>The last error's message whole (depz_last_error_message; depz_error_t's is cut
+        /// to 255 bytes); null when the library does not give it.</summary>
+        static string? LastMessage()
+        {
+            nuint needed = 0;
+            NativeMethods.depz_last_error_message(null, 0, &needed);
+            if (needed == 0) return null;
+            var buf = new byte[(int)needed];
+            fixed (byte* p = buf)
+            {
+                if (NativeMethods.depz_last_error_message(p, needed, &needed) != NativeMethods.DEPZ_OK) return null;
+                return Utf8.Read(p);
+            }
         }
 
         static Dictionary<string, object?> LastDetails()
@@ -156,12 +171,43 @@ namespace Depz.Camera.Sdk.Interop
                 message = ex.GetType().Name + ": " + ex.Message;
                 details = Json.Write(new Dictionary<string, object?> { ["exception"] = ex.GetType().FullName });
             }
+            Keep((int)code, message, ex);
             var m = Utf8.Bytes(message);
             var j = Utf8.Bytes(details);
             fixed (byte* pm = m)
             fixed (byte* pj = j)
                 NativeMethods.depz_error_set((int)code, pm, pj);
             return (int)code;
+        }
+
+        // The exceptions the program's own callbacks raised, by the (code, message) the library was
+        // told (the Python client's _extensions.raised): ErrorInfo.Detail is the one a pipeline's
+        // last_error names. The newest few only.
+        private static readonly object RaisedLock = new object();
+        private static readonly LinkedList<(int Code, string Message, Exception Ex)> Raised =
+            new LinkedList<(int, string, Exception)>();
+
+        private static void Keep(int code, string message, Exception ex)
+        {
+            lock (RaisedLock)
+            {
+                Raised.AddFirst((code, message, ex));
+                while (Raised.Count > 64) Raised.RemoveLast();
+            }
+        }
+
+        /// <summary>The exception a program's callback raised that the library reported as (code,
+        /// message): its message as given, or with the library's "Type: " in front; null when no
+        /// callback of this process raised it.</summary>
+        public static Exception? RaisedFor(int code, string message)
+        {
+            lock (RaisedLock)
+            {
+                foreach (var r in Raised)
+                    if (r.Code == code && (r.Message == message || message.EndsWith(": " + r.Message, StringComparison.Ordinal)))
+                        return r.Ex;
+            }
+            return null;
         }
 
         public static int Timeout(TimeSpan? timeout)

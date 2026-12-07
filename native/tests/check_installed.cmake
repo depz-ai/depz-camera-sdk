@@ -2,7 +2,7 @@
 #
 # An installed SDK used as a program of your own uses it: the examples of
 # share/depz/examples built against PREFIX through its CMake package and (not on Windows)
-# through pkg-config, then run.
+# through their Makefile, on its own and through pkg-config, then run.
 #
 #   cmake -DPREFIX=<installed SDK> -DWORK=<empty folder> [-DRECORDING=<tiny_stereo.mkv>]
 #         [-DGENERATOR=<cmake generator>] [-DCLOSED=ON] -P check_installed.cmake
@@ -11,8 +11,12 @@
 # - custom_stage_c / custom_stage: an own stage on the synthetic source, checked by the program;
 # - depth_to_disk / depth_to_disk_cpp (CLOSED, RECORDING given and DEPTH not OFF): the
 #   recording's depth on disk, checked file by file (examples/check_depth_to_disk.cmake);
-# - bin/depz engines list: every pack listed, nothing installed needed.
+# - bin/depz engines list: every pack listed, nothing installed needed; bin/depz --version.
 # With INSTALL_FROM=<build folder>: first `cmake --install <build> --prefix PREFIX`.
+# BUILD_DEPS: the build's third-party folders ("|"-joined; the machine that built it: the
+# native-deps cache) the install takes files from. One that is not on this host (a build tree
+# copied to another machine to run its tests, F-arm-16) skips the test, said ("DEPZ_SKIP: ",
+# ctest's SKIP_REGULAR_EXPRESSION); where it exists a file missing in it still fails.
 # LIBDIR: the libraries' folder under PREFIX (the build's GNUInstallDirs CMAKE_INSTALL_LIBDIR:
 # lib, or lib64 on the distributions that use it); not given: lib, else lib64, whichever holds
 # the pkg-config files.
@@ -22,6 +26,16 @@ foreach(v PREFIX WORK)
     message(FATAL_ERROR "check_installed.cmake: -D${v}=... missing")
   endif()
 endforeach()
+if(INSTALL_FROM AND BUILD_DEPS)
+  string(REPLACE "|" ";" _deps "${BUILD_DEPS}")
+  foreach(d IN LISTS _deps)
+    if(d AND NOT EXISTS "${d}")
+      message("DEPZ_SKIP: the build's third-party folder ${d} is not on this host (a build tree "
+              "copied from the machine that built it): cmake --install takes its files from there")
+      return()
+    endif()
+  endforeach()
+endif()
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}")
 if(INSTALL_FROM)
@@ -142,49 +156,66 @@ if(WIN32 AND EXISTS "${PREFIX}/bin/depz-engines")
 endif()
 run_examples("${cmake_bin}" cmake)
 
-# ---- pkg-config ------------------------------------------------------------------------
+# ---- make: the examples' Makefile, then pkg-config ------------------------------------
 find_program(PKG_CONFIG_EXE NAMES pkg-config pkgconf)
 find_program(MAKE_EXE NAMES make gmake)
 if(WIN32)
-  message(STATUS "pkg-config: not on Windows")
-elseif(NOT PKG_CONFIG_EXE OR NOT MAKE_EXE)
+  message(STATUS "make and pkg-config: not on Windows")
+elseif(NOT MAKE_EXE)
   if(REQUIRE_PKG_CONFIG)
-    message(FATAL_ERROR "pkg-config or make not found (REQUIRE_PKG_CONFIG)")
+    message(FATAL_ERROR "make not found (REQUIRE_PKG_CONFIG)")
   endif()
-  message(STATUS "pkg-config: skipped (pkg-config or make not found)")
+  message(STATUS "make: skipped (make not found)")
 else()
-  # pkg-config prints paths unquoted, and older ones (pkgconf 1.4, manylinux_2_28's) do not
-  # escape a space either: a prefix with spaces is reached through a link without them
-  # (docs/c/guide.md says so). CMake handles the spaces itself (above).
-  set(pc_prefix "${PREFIX}")
-  if(PREFIX MATCHES " ")
-    string(SHA1 tag "${PREFIX}")
-    string(SUBSTRING "${tag}" 0 12 tag)
-    set(pc_prefix "/tmp/depz-sdk-${tag}")
-    file(REMOVE "${pc_prefix}")
-    file(CREATE_LINK "${PREFIX}" "${pc_prefix}" SYMBOLIC)
-  endif()
-  set(ENV{PKG_CONFIG_PATH} "${pc_prefix}/${LIBDIR}/pkgconfig")
-  execute_process(COMMAND "${PKG_CONFIG_EXE}" --modversion depz-depth OUTPUT_VARIABLE pcver RESULT_VARIABLE rc
-                  OUTPUT_STRIP_TRAILING_WHITESPACE)
-  if(NOT rc EQUAL 0)
-    message(FATAL_ERROR "pkg-config depz-depth: not found under ${PREFIX}/${LIBDIR}/pkgconfig")
-  endif()
-  message(STATUS "pkg-config depz-depth ${pcver}")
-  execute_process(COMMAND "${MAKE_EXE}" -C "${examples}" "OUT=${WORK}/pkgconfig" "PKG_CONFIG=${PKG_CONFIG_EXE}"
-                  RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
-  if(NOT rc EQUAL 0)
-    message(FATAL_ERROR "build the examples with pkg-config: ${out}${err}")
-  endif()
-  # The Makefile sets no RPATH: the libraries through the loader's path variable.
+  # The Makefile runs no program it builds: the libraries through the loader's path variable.
   if(APPLE)
     set(ENV{DYLD_LIBRARY_PATH} "${PREFIX}/${LIBDIR}")
   else()
     set(ENV{LD_LIBRARY_PATH} "${PREFIX}/${LIBDIR}")
   endif()
-  run_examples("${WORK}/pkgconfig" pkg-config)
-  if(NOT pc_prefix STREQUAL PREFIX)
-    file(REMOVE "${pc_prefix}")
+  # In the installed SDK the Makefile takes the SDK's folders from its own place (relative:
+  # PREFIX may hold a space and non-ASCII letters, F-x86-02 / F-arm-04); no pkg-config.
+  unset(ENV{PKG_CONFIG_PATH})
+  execute_process(COMMAND "${MAKE_EXE}" -C "${examples}" "OUT=${WORK}/make" "PKG_CONFIG=false"
+                  RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+  if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "build the examples with make in ${PREFIX}: ${out}${err}")
+  endif()
+  run_examples("${WORK}/make" make)
+  if(NOT PKG_CONFIG_EXE)
+    if(REQUIRE_PKG_CONFIG)
+      message(FATAL_ERROR "pkg-config not found (REQUIRE_PKG_CONFIG)")
+    endif()
+    message(STATUS "pkg-config: skipped (pkg-config not found)")
+  else()
+    # The .pc files (DEPZ_SDK= : the Makefile through pkg-config). pkg-config prints paths
+    # unquoted, older ones (0.29, pkgconf 1.4) split them at a space and escape non-ASCII
+    # bytes: a prefix of other letters is reached through a link of ASCII ones (docs/c/guide.md
+    # says so). CMake and the Makefile handle such a path themselves (above).
+    set(pc_prefix "${PREFIX}")
+    if(NOT PREFIX MATCHES "^[A-Za-z0-9_./+-]+$")
+      string(SHA1 tag "${PREFIX}")
+      string(SUBSTRING "${tag}" 0 12 tag)
+      set(pc_prefix "/tmp/depz-sdk-${tag}")
+      file(REMOVE "${pc_prefix}")
+      file(CREATE_LINK "${PREFIX}" "${pc_prefix}" SYMBOLIC)
+    endif()
+    set(ENV{PKG_CONFIG_PATH} "${pc_prefix}/${LIBDIR}/pkgconfig")
+    execute_process(COMMAND "${PKG_CONFIG_EXE}" --modversion depz-depth OUTPUT_VARIABLE pcver RESULT_VARIABLE rc
+                    OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT rc EQUAL 0)
+      message(FATAL_ERROR "pkg-config depz-depth: not found under ${PREFIX}/${LIBDIR}/pkgconfig")
+    endif()
+    message(STATUS "pkg-config depz-depth ${pcver}")
+    execute_process(COMMAND "${MAKE_EXE}" -C "${examples}" "OUT=${WORK}/pkgconfig" "PKG_CONFIG=${PKG_CONFIG_EXE}" "DEPZ_SDK="
+                    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+    if(NOT rc EQUAL 0)
+      message(FATAL_ERROR "build the examples with pkg-config: ${out}${err}")
+    endif()
+    run_examples("${WORK}/pkgconfig" pkg-config)
+    if(NOT pc_prefix STREQUAL PREFIX)
+      file(REMOVE "${pc_prefix}")
+    endif()
   endif()
 endif()
 
@@ -194,4 +225,5 @@ if(WIN32)
   set(depz_cli "${depz_cli}.exe")
 endif()
 run_checked("depz engines list" COMMAND "${depz_cli}" engines list --engines-dir "${WORK}/engines" EXPECT "cpu")
+run_checked("depz --version" COMMAND "${depz_cli}" --version EXPECT "^depz [0-9]+\\.[0-9]+\\.[0-9]+")
 message(STATUS "the installed SDK at ${PREFIX}: checked")

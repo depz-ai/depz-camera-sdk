@@ -1,6 +1,6 @@
 """The per-frame records of a DEPZ Odin with the firmware feature "frame-info" (contracts/frame-info).
 
-The firmware (depzflash.sonix_features) writes, on every frame interrupt of the sensor, one entry
+The firmware (depz_camera_tools.flasher.sonix_features) writes, on every frame interrupt of the sensor, one entry
 into a ring in the controller's memory (XDATA), which the host reads through the controller's own
 extension unit (selector 1: one byte per SET [addr lo, addr hi, 0, 0xFF] + GET 4 bytes, byte 2):
 
@@ -241,7 +241,7 @@ def open_reader_linux(dev_path: str, unit: int, *, ioctl, opener: Callable = os.
                       guard: Optional[Callable] = None, clock: Optional[Callable[[], int]] = None):
     """``(reader, close)`` for the Odin behind the video node ``dev_path`` with its Sonix extension
     unit ``unit``: read-only, the head and the ring only. Without ``guard`` the caller holds the
-    camera's lock (depzcal._xulock.lock_usb_device) while it polls; with it the reader holds
+    camera's lock (depz_camera_metadata_codec._xulock.lock_usb_device) while it polls; with it the reader holds
     ``guard()`` around each head read and each entry read."""
     from ._flash_read_sonix import _V4l2Unit
     fd = opener(dev_path, os.O_RDWR | os.O_NONBLOCK)
@@ -300,9 +300,9 @@ def open_records_linux(dev_path: str, *, sysfs: str = "/sys/class/video4linux",
     or None: not a camera with the Sonix extension unit, a firmware without frame-info, a ring
     with nothing yet, the camera's lock taken, or any failure of the system. Call it before the
     stream starts. Every head read and entry read holds the camera's lock
-    (``depzcal._xulock``, for at most ``lock_timeout`` s to take it: a poll that cannot have it is
+    (``depz_camera_metadata_codec._xulock``, for at most ``lock_timeout`` s to take it: a poll that cannot have it is
     skipped by the poller), never a whole poll: a correction written meanwhile waits ~12 ms."""
-    from depzcal._xulock import lock_usb_device, unlock
+    from depz_camera_metadata_codec._xulock import lock_usb_device, unlock
     from ._flash_read import _usb_device_dir, extension_units
     from ._flash_read_sonix import sonix_unit
     if ioctl is None:

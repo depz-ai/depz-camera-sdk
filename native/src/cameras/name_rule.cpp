@@ -80,7 +80,7 @@ std::string ascii_lower(std::string_view s) {
   return out;
 }
 
-// What a system may hang onto a string it hands over (depzcal's LABEL_JUNK).
+// What a system may hang onto a string it hands over (depz_camera_metadata_codec's LABEL_JUNK).
 bool is_junk(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\0'; }
 
 std::string_view rstrip_junk(std::string_view s) {
@@ -275,7 +275,7 @@ bool is_legacy_serial(std::string_view w) {
   return true;
 }
 
-// depzcal._identity._SERIAL_START_RE "[A-Za-z0-9]{4,32}(?=-|$)", matched at the start.
+// depz_camera_metadata_codec._identity._SERIAL_START_RE "[A-Za-z0-9]{4,32}(?=-|$)", matched at the start.
 OptText serial_start(std::string_view text) {
   size_t run = 0;
   while (run < text.size() && is_alnum(text[run])) run++;
@@ -313,7 +313,7 @@ SerialWord split_serial_word(std::string_view word_in) {
   return {word, std::nullopt, std::nullopt, std::nullopt};
 }
 
-// depzcal.codec.read_name
+// depz_camera_metadata_codec.codec.read_name
 NameReading read_name(std::string_view text_in, const OptText &usb_serial) {
   const std::string_view text = rstrip_junk(text_in);
   const std::string_view name = split_tail(text).name;
@@ -377,7 +377,7 @@ NameReading read_name(std::string_view text_in, const OptText &usb_serial) {
 
 namespace {
 
-// depzcal._identity._is_depz_name
+// depz_camera_metadata_codec._identity._is_depz_name
 bool is_depz_name(const OptText &s) {
   if (!s) return false;
   const std::string_view text = rstrip_junk(*s);
@@ -386,7 +386,7 @@ bool is_depz_name(const OptText &s) {
   return status == "ok" || status == "cut" || depz_words(text).has_value();
 }
 
-// depzcal._identity._name_string
+// depz_camera_metadata_codec._identity._name_string
 std::string name_string(const OptText &interface_string, const OptText &product_string) {
   if (is_depz_name(interface_string)) return *interface_string;
   if (is_depz_name(product_string)) return *product_string;
@@ -394,7 +394,7 @@ std::string name_string(const OptText &interface_string, const OptText &product_
   return product_string.value_or(std::string());
 }
 
-// depzcal._identity._shown_serial
+// depz_camera_metadata_codec._identity._shown_serial
 OptText shown_serial(std::string_view usb, std::string_view name) {
   const SerialWord u = split_serial_word(usb);
   if (u.number) return u.serial;
@@ -408,7 +408,7 @@ OptText shown_serial(std::string_view usb, std::string_view name) {
 
 }  // namespace
 
-// depzcal.codec.camera_identity
+// depz_camera_metadata_codec.codec.camera_identity
 CameraIdentity camera_identity(const OptText &vid, const OptText &pid, const OptText &interface_string,
                                const OptText &product_string, const OptText &usb_serial) {
   const std::string chosen = name_string(interface_string, product_string);

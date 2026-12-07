@@ -127,7 +127,7 @@ struct RegistryDevice {
 };
 struct UsbFacts {
   std::optional<std::string> name, usb_serial, vid, pid;
-  std::optional<std::string> usb_port;  // the locationID as "0x%08x" (depzcal._camlock.macos_port)
+  std::optional<std::string> usb_port;  // the locationID as "0x%08x" (depz_camera_metadata_codec._camlock.macos_port)
 };
 // The port of a macOS USB device: its locationID as "0x" + 8 lower-case hex digits.
 std::string macos_port(int64_t location_id);

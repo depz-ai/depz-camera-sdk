@@ -7,10 +7,20 @@
 // The handoff is lock-free and keeps only the latest frame (triple buffering): neither thread
 // waits for the other, and nothing is allocated per frame by this script.
 //
+// Mono: MonoModel (or -depzMono left|right) runs the catalog's model for one eye
+// (DepzInference.DefaultModel(mono: true): Metric3D, downloaded on first use, onnx-cpu) instead of
+// sgbm, on the eye MonoEye of a stereo camera (a mono camera, an Odin, always gets it: sgbm needs
+// two eyes). Its depth is metres when the model is metric and the canvas has a focal length,
+// else "relative" (PipelineInfo.DepthScaleKind, shown). Set the scale: click points of known
+// distance on the picture (ScaleDistanceMetres each), then "Fit scale" (DepthStage.FitDepthScale:
+// 1 point for a metric model, 2 or more at different depths for a relative one); "Reset scale"
+// gives the model's defaults back.
+//
 // A recording instead of a camera: RecordingPath, or -depzRecording <path> on the command line.
 // MaxFrames (or -depzFrames <n>) stops after n frames; in batch mode the player then quits
 // (exit code 0 when frames arrived, 1 when not).
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Threading;
 using Depz.Camera.Sdk;
@@ -33,6 +43,21 @@ namespace Depz.Camera.Sdk.Samples
         /// <summary>Farthest shown distance, metres (black).</summary>
         public float FarMetres = 5f;
 
+        /// <summary>Mono model + eye: the catalog's model for one eye instead of sgbm (always on
+        /// a mono camera).</summary>
+        public bool MonoModel;
+
+        /// <summary>The eye the mono model sees on a stereo camera.</summary>
+        public Eye MonoEye = Eye.Left;
+
+        /// <summary>The true distance of the next point clicked for the scale fit, metres.</summary>
+        public float ScaleDistanceMetres = 1f;
+
+        private DepthStage _depth;
+        private bool _mono;
+        private readonly List<(double X, double Y, double DistanceM)> _scalePoints = new List<(double, double, double)>();
+        private string _scaleKind = "";
+
         private const int FreshBit = 4;   // _ready's flag: a frame the main thread has not taken yet
 
         private Texture2D _texture;
@@ -50,6 +75,13 @@ namespace Depz.Camera.Sdk.Samples
         private volatile string _status = "starting";
         private string _cameras = "";
 
+        // the recording's base calibration (known before Open) has one eye
+        private static bool OneEyeRecording(MkvSource source)
+        {
+            using (var cal = source.BaseCalibration)
+                return cal != null && !cal.IsStereo;
+        }
+
         private void Start()
         {
             ReadCommandLine();
@@ -60,11 +92,26 @@ namespace Depz.Camera.Sdk.Samples
                 FrameSource source = string.IsNullOrEmpty(RecordingPath)
                     ? new CameraSource(DepzSdk.FindCamera())
                     : new MkvSource(RecordingPath, ReplayMode.EveryFrame, loop: MaxFrames == 0, pacePlayback: true);
-                _inference = DepzInference.BuildInference("sgbm", "360x640");
-                _pipeline = new Pipeline(source, new Stage[] { new DepthStage(_inference) },
-                    new PipelineConfig { Streams = Streams.Depth, MaxOutputQueue = 2, OutputDropPolicy = DropPolicy.DropOldest });
+                // a mono camera or a one-eye recording has one eye: the model for one eye, whatever
+                // MonoModel says
+                var mono = _mono = MonoModel || (source is CameraSource cs && !cs.CameraInfo.IsStereo)
+                                   || (source is MkvSource ms && OneEyeRecording(ms));
+                var (family, variant) = mono
+                    ? DepzInference.DefaultModel(mono: true) ?? throw new DepzException(ErrorCode.NotFound, "the catalog names no model for one eye")
+                    : ("sgbm", "360x640");
+                _inference = DepzInference.BuildInference(family, variant, mono ? "onnx-cpu" : null);
+                _depth = new DepthStage(_inference);
+                _pipeline = new Pipeline(source, new Stage[] { _depth },
+                    new PipelineConfig
+                    {
+                        Streams = Streams.Depth, MaxOutputQueue = 2, OutputDropPolicy = DropPolicy.DropOldest,
+                        MonoEye = mono ? MonoEye : (Eye?)null,
+                    });
                 _pipeline.Start();
-                _status = "running: " + (string.IsNullOrEmpty(RecordingPath) ? "camera" : RecordingPath);
+                var info = _pipeline.Info;
+                _scaleKind = info.DepthScaleKind;
+                _status = "running: " + (string.IsNullOrEmpty(RecordingPath) ? "camera" : RecordingPath) + ", " + info.ModelLabel
+                          + (info.MonoEyeApplies ? ", " + MonoEye + " eye" : "");
                 _worker = new Thread(Work) { IsBackground = true, Name = "DEPZ live depth" };
                 _worker.Start();
             }
@@ -83,6 +130,11 @@ namespace Depz.Camera.Sdk.Samples
             {
                 if (args[i] == "-depzRecording") RecordingPath = args[i + 1];
                 else if (args[i] == "-depzFrames" && int.TryParse(args[i + 1], out var n)) MaxFrames = n;
+                else if (args[i] == "-depzMono")
+                {
+                    MonoModel = true;
+                    MonoEye = args[i + 1] == "right" ? Eye.Right : Eye.Left;
+                }
             }
         }
 
@@ -108,6 +160,7 @@ namespace Depz.Camera.Sdk.Samples
         private void Work()
         {
             var timeout = TimeSpan.FromMilliseconds(200);
+            var running = _status;
             try
             {
                 while (!_stop)
@@ -117,8 +170,14 @@ namespace Depz.Camera.Sdk.Samples
                         if (packet == null)
                         {
                             if (_pipeline.Source.AtEof) { _status = "end of the recording"; return; }
+                            // an open camera that sends nothing: the pipeline reopens it once by
+                            // itself; a Get with no timeout would throw NoFrames when that fails too
+                            if (_pipeline.LastError is { Code: ErrorCode.NoFrames } stall)
+                                _status = "the camera delivers no frames: " + stall.Message;
                             continue;
                         }
+                        if (!ReferenceEquals(_status, running) && _status.StartsWith("the camera delivers no frames"))
+                            _status = running;
                         // depth, metres (the native SDK turns the model's disparity into depth)
                         var depth = packet.Depth;
                         if (depth == null || depth.Format != PixelFormat.F32) continue;
@@ -196,9 +255,42 @@ namespace Depz.Camera.Sdk.Samples
             {
                 var h = Screen.height - 120f;
                 var w = h * _texture.width / _texture.height;
-                GUI.DrawTexture(new Rect(10, 110, w, h), _texture, ScaleMode.ScaleToFit, false);
+                var picture = new Rect(10, 110, w, h);
+                GUI.DrawTexture(picture, _texture, ScaleMode.ScaleToFit, false);
+                // a click on the picture: a point of the scale fit, in pixels of the depth map
+                // (the texture is the depth map, shown with its rows as they come)
+                var e = Event.current;
+                if (_mono && e.type == EventType.MouseDown && picture.Contains(e.mousePosition))
+                {
+                    _scalePoints.Add(((e.mousePosition.x - picture.x) * _width / picture.width,
+                                      (e.mousePosition.y - picture.y) * _height / picture.height, ScaleDistanceMetres));
+                    e.Use();
+                }
             }
-            GUI.Label(new Rect(10, 10, Screen.width - 20, 100), _cameras + _status);
+            GUI.Label(new Rect(10, 10, Screen.width - 20, 100), _cameras + _status + (_scaleKind.Length > 0 ? ", depth: " + _scaleKind : ""));
+            if (_depth == null || !_mono) return;
+            var x = Screen.width - 230f;
+            GUI.Label(new Rect(x, 10, 220, 20), $"scale points: {_scalePoints.Count} (click the picture)");
+            if (GUI.Button(new Rect(x, 35, 105, 25), "Fit scale")) Scale(() => _depth.FitDepthScale(_scalePoints));
+            if (GUI.Button(new Rect(x + 115, 35, 105, 25), "Reset scale")) Scale(_depth.ResetDepthScale);
+        }
+
+        // the scale fit or reset (between frames, by the pipeline); a refusal (too few points, a
+        // point without depth, ...) changes nothing and is shown
+        private void Scale(Func<IReadOnlyDictionary<string, double>> call)
+        {
+            try
+            {
+                var controls = call();
+                _scaleKind = _pipeline.Info.DepthScaleKind;
+                Debug.Log($"DEPZ live depth: depth_scale {controls["depth_scale"]}, depth_offset {controls["depth_offset"]}");
+            }
+            catch (DepzException e)
+            {
+                var reason = e.Details.TryGetValue("reason", out var r) ? " (" + r + ")" : "";
+                Debug.LogWarning("DEPZ live depth: scale not set: " + e.Code.Value() + reason + ": " + e.Message);
+            }
+            finally { _scalePoints.Clear(); }
         }
 
         private void OnDestroy()

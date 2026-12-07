@@ -28,6 +28,25 @@ public enum CameraState: Sendable, Equatable, Hashable {
     }
 }
 
+/// Where a camera's calibration came from (Python: CameraInfo.calibration_source).
+public enum CalibrationSource: Sendable, Equatable, Hashable {
+    /// The word in the camera's USB name (schemes 5 and 8).
+    case name
+    /// The camera's flash record (schemes 51, 81, 30, ...).
+    case flash
+    /// The web copy, by serial and calibration number.
+    case web
+
+    init?(native s: Int32) {
+        switch Int(s) {
+        case Int(DEPZ_CALIBRATION_SOURCE_NAME): self = .name
+        case Int(DEPZ_CALIBRATION_SOURCE_FLASH): self = .flash
+        case Int(DEPZ_CALIBRATION_SOURCE_WEB): self = .web
+        default: return nil
+        }
+    }
+}
+
 /// One attached camera and what it can be used for (Python: CameraStatus).
 public struct CameraStatus: Sendable {
     /// "" for a unit that shows none.
@@ -140,6 +159,11 @@ public final class CameraInfo: @unchecked Sendable, CustomStringConvertible {
     public var calibrationNumber: Int32? { info.has_calibration_number != 0 ? info.calibration_number : nil }
     /// V: 5, 8, 51, 81, ...; nil when not known.
     public var calibrationScheme: Int32? { info.has_calibration_scheme != 0 ? info.calibration_scheme : nil }
+    /// The calibration record's CRC as read, 4 hexadecimal digits in lower case; nil when not
+    /// known (Python: CameraInfo.calibration_crc).
+    public var calibrationCrc: String? { let c = fixedString(info.calibration_crc); return c.isEmpty ? nil : c }
+    /// Where the calibration came from; nil when not known (Python: CameraInfo.calibration_source).
+    public var calibrationSource: CalibrationSource? { CalibrationSource(native: info.calibration_source) }
 
     /// The capture modes the SDK offers.
     public func modes() throws(DepzError) -> [CaptureMode] {
@@ -170,11 +194,20 @@ public final class CameraInfo: @unchecked Sendable, CustomStringConvertible {
     public var description: String { "CameraInfo(\(serial), \(name), \(cameraFamily))" }
 }
 
-/// Every attached DEPZ camera, usable or not, with why not (Python: scan_cameras).
-public func scanCameras() throws(DepzError) -> [CameraStatus] {
+func scanOptions(web: Bool) -> depz_scan_options_t {
+    var o = depz_scan_options_t()
+    depz_scan_options_init(&o)
+    o.web = web ? 1 : 0
+    return o
+}
+
+/// Every attached DEPZ camera, usable or not, with why not (Python: scan_cameras). web false: no
+/// network for this call, the calibration from the camera alone (Python: web=False).
+public func scanCameras(web: Bool = true) throws(DepzError) -> [CameraStatus] {
     let ctx = try context()
     var list: OpaquePointer?
-    try check(depz_scan_cameras(ctx.raw, &list))
+    var options = scanOptions(web: web)
+    try check(depz_scan_cameras_with_options(ctx.raw, &options, &list))
     guard let list else { throw DepzError(.internal, "depz_scan_cameras: NULL with DEPZ_OK") }
     defer { depz_camera_list_release(list) }
     var n = 0
@@ -197,12 +230,54 @@ public func scanCameras() throws(DepzError) -> [CameraStatus] {
     return out
 }
 
+/// One attached DEPZ camera as the system lists it, found without opening or reading it (Python:
+/// AttachedCamera).
+public struct AttachedCamera: Sendable, Equatable {
+    /// As its USB descriptor gives it ("DEPZ Minima"); "" none.
+    public let name: String
+    /// As its USB descriptor gives it; "" none.
+    public let serial: String
+    /// The system's name of its capture device, for people (Linux /dev/videoN; Windows the
+    /// DirectShow name; macOS the AVFoundation index).
+    public let device: String
+    /// The system's id of it.
+    public let osId: String
+    /// Linux: whether this user may open it; nil where the system does not tell without opening.
+    public let accessible: Bool?
+}
+
+/// The attached DEPZ cameras as the system lists them, WITHOUT opening or reading any (no flash,
+/// no web): enumeration and USB descriptors alone; whether the SDK can use one is
+/// ``scanCameras()``'s answer. A system the library cannot list yet gives an empty list (Python:
+/// system_info(list_cameras=True).cameras).
+public func listCameras() throws(DepzError) -> [AttachedCamera] {
+    let ctx = try context()
+    var list: OpaquePointer?
+    try check(depz_list_cameras(ctx.raw, &list))
+    guard let list else { throw DepzError(.internal, "depz_list_cameras: NULL with DEPZ_OK") }
+    defer { depz_attached_list_release(list) }
+    var n = 0
+    try check(depz_attached_list_count(list, &n))
+    var out: [AttachedCamera] = []
+    for i in 0..<n {
+        var a = depz_attached_camera_t()
+        a.struct_size = UInt32(MemoryLayout<depz_attached_camera_t>.size)
+        try check(depz_attached_list_at(list, i, &a))
+        out.append(AttachedCamera(name: fixedString(a.name), serial: fixedString(a.serial), device: fixedString(a.device),
+                                  osId: fixedString(a.os_id), accessible: a.accessible < 0 ? nil : a.accessible != 0))
+    }
+    return out
+}
+
 /// The attached camera with this serial (letter case ignored); nil: the first usable one. None
 /// found: `camera_not_found` (Python: find_camera).
-public func findCamera(_ serial: String? = nil) throws(DepzError) -> CameraInfo {
+public func findCamera(_ serial: String? = nil, web: Bool = true) throws(DepzError) -> CameraInfo {
     let ctx = try context()
     var raw: OpaquePointer?
-    try withOptionalCString(serial, "serial") { (s) throws(DepzError) in try check(depz_find_camera(ctx.raw, s, &raw)) }
+    var options = scanOptions(web: web)
+    try withOptionalCString(serial, "serial") { (s) throws(DepzError) in
+        try check(depz_find_camera_with_options(ctx.raw, s, &options, &raw))
+    }
     return try CameraInfo(owning: raw)
 }
 
@@ -259,7 +334,7 @@ private func modelOf(_ call: (UnsafeMutablePointer<depz_camera_model_t>) -> depz
     }
     return CameraModel(id: id, sku: fixedString(m.sku), formerSkus: former, serialPrefix: fixedString(m.serial_prefix),
                        cameraFamily: fixedString(m.camera_family), firmwareImage: fixedString(m.firmware_image),
-                       usbPid: fixedString(m.usb_pid), eyeRotationDeg: m.eye_rotation_deg, mono: m.is_mono != 0,
+                       usbPid: fixedString(m.usb_pid), eyeRotationDeg: m.eye_rotation_deg, mono: m.mono != 0,
                        lensClass: fixedString(m.lens_class), baselineM: m.baseline_m, name: fixedString(m.name),
                        shortName: fixedString(m.short_name))
 }
@@ -278,6 +353,16 @@ public func cameraModel(ofPid pid: String) throws(DepzError) -> CameraModel? {
 /// The model of a catalog sku, of today or a former one (Python: camera_model_of_sku).
 public func cameraModel(ofSku sku: String) throws(DepzError) -> CameraModel? {
     try withCString(sku, "sku") { (s) throws(DepzError) in try modelOf { depz_camera_model_of_sku(s, $0) } }
+}
+
+/// A camera family's mode by its slug (Python: CameraSpec.get_mode). One the firmware advertises
+/// that the SDK does not offer: `mode_not_offered`; a slug or family there is none of: `not_found`.
+public func cameraFamilyMode(_ cameraFamily: String, _ slug: String) throws(DepzError) -> CaptureMode {
+    var m = newMode()
+    try withCString(cameraFamily, "camera_family") { (f) throws(DepzError) in
+        try withCString(slug, "slug") { (s) throws(DepzError) in try check(depz_camera_family_mode(f, s, &m)) }
+    }
+    return CaptureMode(m)
 }
 
 /// A camera family's offered capture modes, without a camera (Python: camera_family_modes).

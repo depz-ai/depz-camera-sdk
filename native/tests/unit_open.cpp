@@ -23,6 +23,7 @@
 #include "depth/disparity_rules.hpp"
 #include "geometry/depth.hpp"
 #include "geometry/lens.hpp"
+#include "geometry/view.hpp"
 #include "inference/classical_stereo.hpp"
 #include "parity/finite_compare.hpp"
 #include "parity/parity.hpp"
@@ -385,13 +386,46 @@ TEST_CASE("depth from disparity and the point cloud (float32 as NumPy)") {
   geometry::pinhole_point_cloud(depth.data(), w, h, p["fx"].get<double>(), p["fy"].get<double>(),
                                 p["cx"].get<double>(), p["cy"].get<double>(), points.data());
   near_all(points, p["points"], 0.0);
-  const json &l = d["latlon"];
-  geometry::latlon_disparity_to_depth(disp.data(), w, h, l["baseline_m"].get<double>(), l["hfov_rad"].get<double>(),
-                                      depth.data());
-  near_all(depth, l["depth"], 1e-6);  // float32 sin / cos: the libm's last bit
-  geometry::latlon_point_cloud(depth.data(), w, h, l["hfov_rad"].get<double>(), l["vfov_rad"].get<double>(),
-                               points.data());
-  near_all(points, l["points"], 1e-6);
+  // the view window's formulas, float64 (contracts/view/README.md sections 4-5): one window of each projection
+  for (const json &e : d["view"]) {
+    const json &wj = e["window"];
+    view::Window win;
+    win.projection = *view::projection_of(wj["projection"].get<std::string>());
+    win.stereo = wj["stereo"].get<bool>();
+    win.width = wj["width"].get<int32_t>();
+    win.height = wj["height"].get<int32_t>();
+    win.theta0 = wj["theta0"].get<double>();
+    win.phi0 = wj["phi0"].get<double>();
+    win.pitch = wj["pitch"].get<double>();
+    win.coverage = wj["coverage"].get<double>();
+    win.h_rad = wj["h_rad"].get<double>();
+    win.v_rad = wj["v_rad"].get<double>();
+    win.frame_width = wj["frame_width"].get<int32_t>();
+    win.frame_height = wj["frame_height"].get<int32_t>();
+    win.x0 = wj["x0"].get<int32_t>();
+    win.y0 = wj["y0"].get<int32_t>();
+    INFO(wj.dump());
+    const auto f = win.focal();
+    near_all(std::vector<double>{f[0], f[1]}, e["focal"]);
+    std::vector<double> rays, dep, pts;
+    for (int32_t v = 0; v < h; v++)
+      for (int32_t u = 0; u < w; u++) {
+        const auto r = win.pixel_ray(u, v, true);
+        rays.insert(rays.end(), r.begin(), r.end());
+        if (!win.stereo) continue;
+        const float dv = disp[static_cast<size_t>(v) * static_cast<size_t>(w) + static_cast<size_t>(u)];
+        double z = win.disparity_depth(dv, u, e["baseline_m"].get<double>());
+        if (!(dv > geometry::kDisparityValidPx) || !std::isfinite(z)) z = 0.0;
+        dep.push_back(z);
+        const auto dir = win.pixel_ray(u, v, win.depth_is_range());
+        for (double c : dir) pts.push_back(c * z);
+      }
+    near_all(rays, e["rays"], 1e-12);
+    if (!win.stereo) continue;
+    CHECK(e["depth_kind"].get<std::string>() == (win.depth_is_range() ? "range" : "z"));
+    near_all(dep, e["depth"], 1e-12);
+    near_all(pts, e["points"], 1e-12);
+  }
 }
 
 namespace {

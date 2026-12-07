@@ -437,6 +437,9 @@ TEST_CASE("a camera: its counters, anchors at the first frame, the pump's counts
     o.host_clock_ns = [gate] { return gate->now_ns.load(); };
     o.utc_offset_ns = [] { return int64_t{1'700'000'000'000'000'000}; };
   };
+  // the test gives each frame when it wants: an open that waits for none on every system
+  // (Windows' waits for a first frame, F-win-09; F-lead-13)
+  s->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
 
   Seen seen;
   auto fn = [](void *u, depz_frame *f) -> depz_status {
@@ -548,6 +551,9 @@ TEST_CASE("a camera with an output eye size: decode_bgr scales as its grab does,
     o.host_clock_ns = [gate] { return gate->now_ns.load(); };
     o.utc_offset_ns = [] { return int64_t{1'700'000'000'000'000'000}; };
   };
+  // the test gives each frame when it wants: an open that waits for none on every system
+  // (Windows' waits for a first frame, F-win-09; F-lead-13)
+  s->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
   REQUIRE(depz_source_open(s) == DEPZ_OK);
   // a picture with a left-right ramp, so that the scaling shows (YUYV: Y U Y V per 2 pixels)
   std::string yuyv(8 * 2 * 2, '\x80');

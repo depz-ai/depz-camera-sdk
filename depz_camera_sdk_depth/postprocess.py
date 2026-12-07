@@ -52,6 +52,10 @@ class Postprocessor:
         self._disparity_filters = [f for f in filters if f.OPERATES_ON == "disparity"]
         self._depth_filters = [f for f in filters if f.OPERATES_ON == "depth"]
         self._cloud_filters = [f for f in filters if f.OPERATES_ON == "point_cloud"]
+        # A monocular model's depth map of the last frame, before the filters,
+        # with the controls depth_scale / depth_offset it was made with: what
+        # DepthStage.fit_depth_scale reads. Replaced whole (one assignment).
+        self.last_model_depth: "Optional[tuple[np.ndarray, float, float]]" = None
 
     def process(self, raw_output: np.ndarray, wanted: "frozenset[Stream]"
                 ) -> "Optional[tuple[Optional[np.ndarray], Optional[np.ndarray], Optional[np.ndarray]]]":
@@ -102,6 +106,13 @@ class Postprocessor:
             # calibration anyway). Run depth filters + cloud as usual.
             disp = None
             depth = out
+            view = getattr(calibration, "_view_geometry", None)
+            if view is not None and depth.shape == view.mask.shape:
+                # a wide-angle camera's view window: no depth where the eye sees nothing
+                depth = np.where(view.mask, depth, np.float32(0.0)).astype(np.float32, copy=False)
+            self.last_model_depth = (      # (a copy: the packet's map is the caller's)
+                out.copy(), float(getattr(self._inference, "depth_scale", 1.0)),
+                float(getattr(self._inference, "depth_offset", 0.0)))
             for f in self._depth_filters:
                 depth = f.apply(depth)
             if want_cloud:

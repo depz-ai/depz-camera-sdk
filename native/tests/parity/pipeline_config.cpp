@@ -3,7 +3,8 @@
 // The family `pipeline-config` (contracts/sdk/pipeline_config_vectors.json,
 // tools/native/make_pipeline_config_vectors.py): what the reference's InferenceRoi and
 // PipelineConfig refuse where they are made, depz_pipeline_create refuses with the same error
-// (code, message, details) and takes what they take: the region, no_frames_after_s, the config's
+// (code, message, details) and takes what they take: the region, no_frames_after_s,
+// engine_stall_after_s, the config's
 // other fields (PipelineConfig's) and the depth stage's options the C config carries
 // (DepthStage's), one field per case. Each case: a pipeline on the contract's
 // recording (contracts/recording/tiny_stereo.mkv, which carries its calibration) with the
@@ -143,6 +144,17 @@ Result run_pipeline_config(const fs::path &contracts) {
     cfg.no_frames_after_s = value_of(cs.at("no_frames_after_s"));
     create_and_compare(c, ctx, path, cfg, cs.at("error"));
   }
+  for (const json &cs : doc.at("engine_stall_after_s")) {
+    Check c(r, "engine_stall_after_s: " + cs.at("case").get<std::string>());
+    depz_pipeline_config_t cfg;
+    depz_pipeline_config_init(&cfg);
+    // "the default" holds the reference's default (ENGINE_STALL_AFTER_S): the C config's init is it
+    if (cs.at("case") == "the default" && cfg.engine_stall_after_s != value_of(cs.at("engine_stall_after_s")))
+      c.fail("depz_pipeline_config_init's engine_stall_after_s " + std::to_string(cfg.engine_stall_after_s) +
+             " is not the reference's default");
+    cfg.engine_stall_after_s = value_of(cs.at("engine_stall_after_s"));
+    create_and_compare(c, ctx, path, cfg, cs.at("error"));
+  }
   // the config's other fields and the depth stage's options it carries, one field per case
   for (const char *group : {"config", "depth_stage"}) {
     for (const json &cs : doc.at(group)) {
@@ -174,6 +186,13 @@ Result run_pipeline_config(const fs::path &contracts) {
     depz_pipeline_config_t cfg;
     depz_pipeline_config_init(&cfg);
     cfg.no_frames_after_s = -1.0;
+    create_and_compare(c, ctx, path, cfg, nullptr);
+  }
+  {
+    Check c(r, "engine_stall_after_s: negative is None");
+    depz_pipeline_config_t cfg;
+    depz_pipeline_config_init(&cfg);
+    cfg.engine_stall_after_s = -1.0;
     create_and_compare(c, ctx, path, cfg, nullptr);
   }
   depz_context_release(ctx);

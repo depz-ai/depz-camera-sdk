@@ -33,7 +33,7 @@ public enum ErrorCode
     UnknownCameraFamily = 11,
     /// <summary>not enough USB bandwidth for this mode: too many cameras on this USB hub/controller, or the mode needs more than the port gives (not another program holding the camera)</summary>
     UsbBandwidth = 12,
-    /// <summary>a live source delivers no frames although its stream is open (reported while the pipeline runs; nothing is restarted)</summary>
+    /// <summary>a live source delivers no frames although its stream is open (reported while the pipeline runs; a camera is reopened once, then a blocking get raises it)</summary>
     NoFrames = 13,
     /// <summary>the camera's stream stopped while capturing (the device went away or failed)</summary>
     CaptureStopped = 14,
@@ -91,8 +91,10 @@ public enum ErrorCode
     CalibrationFailed = 40,
     /// <summary>an inference engine would run the model, or a part of it, on another device than its own: ONNX Runtime nodes assigned to the CPU under a GPU provider, a provider that did not take the model, OpenVINO compiled for another device, a DirectML software adapter, MNN another backend, an RKNN layer on the CPU (contracts/models/engines.json placement). Nothing runs. details: engine, device, actual (what the runtime reported), and for ONNX Runtime cpu_nodes and cpu_ops</summary>
     EngineWrongDevice = 41,
-    /// <summary>the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the runtime's first line)</summary>
+    /// <summary>the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable, an Intel GPU reset under OpenVINO): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the line of the runtime's text that says so, else its first line)</summary>
     EngineDeviceLost = 42,
+    /// <summary>an inference engine has not finished a run for much longer than its runs take: no result for PipelineConfig.engine_stall_after_s (default 30 s) or 20 times the measured time of a run, whichever is longer (a GPU driver hang, a device that stopped answering). The pipeline cancels the run once without waiting for it and ends its worker with this error in last_error (is_running false); the stuck run is left behind and no other engine is chosen; a new pipeline builds a new engine. details: stage, engine, seconds (how long the run has waited), limit_s. An engine that waits for its runtime itself (OpenVINO: start_async + wait_for) fails the run with this error after the same limit (floor 30 s), cancels it once on a thread of its own and stays failed: every later run of it fails the same (details: engine, device, model, seconds, limit_s)</summary>
+    EngineStalled = 43,
 }
 
 /// <summary>The name and the meaning of an <see cref="ErrorCode"/>.</summary>
@@ -113,7 +115,7 @@ public static class ErrorCodeExtensions
             [ErrorCode.UnsupportedScheme] = ("unsupported_scheme", "the camera carries a calibration of a scheme this SDK cannot use"),
             [ErrorCode.UnknownCameraFamily] = ("unknown_camera_family", "the camera names a camera family this SDK does not know"),
             [ErrorCode.UsbBandwidth] = ("usb_bandwidth", "not enough USB bandwidth for this mode: too many cameras on this USB hub/controller, or the mode needs more than the port gives (not another program holding the camera)"),
-            [ErrorCode.NoFrames] = ("no_frames", "a live source delivers no frames although its stream is open (reported while the pipeline runs; nothing is restarted)"),
+            [ErrorCode.NoFrames] = ("no_frames", "a live source delivers no frames although its stream is open (reported while the pipeline runs; a camera is reopened once, then a blocking get raises it)"),
             [ErrorCode.CaptureStopped] = ("capture_stopped", "the camera's stream stopped while capturing (the device went away or failed)"),
             [ErrorCode.RecordingNeedsMigration] = ("recording_needs_migration", "the recording is of schema 3: it is opened once it is migrated to schema 6"),
             [ErrorCode.RecalibrationDeferred] = ("recalibration_deferred", "the pipeline cannot take a calibration correction now; retried later"),
@@ -142,7 +144,8 @@ public static class ErrorCodeExtensions
             [ErrorCode.InvalidData] = ("invalid_data", "a file or record the call reads does not follow its format (a JSON file of the wrong shape, a lens-model file, settings read from a file); not an argument of the call and not a calibration string (calibration_malformed)"),
             [ErrorCode.CalibrationFailed] = ("calibration_failed", "a calibration or a correction could not be computed from what was given: too few usable board views, the cameras never see the board together, the solver found no start, a correction larger than a camera can drift; nothing was changed"),
             [ErrorCode.EngineWrongDevice] = ("engine_wrong_device", "an inference engine would run the model, or a part of it, on another device than its own: ONNX Runtime nodes assigned to the CPU under a GPU provider, a provider that did not take the model, OpenVINO compiled for another device, a DirectML software adapter, MNN another backend, an RKNN layer on the CPU (contracts/models/engines.json placement). Nothing runs. details: engine, device, actual (what the runtime reported), and for ONNX Runtime cpu_nodes and cpu_ops"),
-            [ErrorCode.EngineDeviceLost] = ("engine_device_lost", "the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the runtime's first line)"),
+            [ErrorCode.EngineDeviceLost] = ("engine_device_lost", "the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable, an Intel GPU reset under OpenVINO): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the line of the runtime's text that says so, else its first line)"),
+            [ErrorCode.EngineStalled] = ("engine_stalled", "an inference engine has not finished a run for much longer than its runs take: no result for PipelineConfig.engine_stall_after_s (default 30 s) or 20 times the measured time of a run, whichever is longer (a GPU driver hang, a device that stopped answering). The pipeline cancels the run once without waiting for it and ends its worker with this error in last_error (is_running false); the stuck run is left behind and no other engine is chosen; a new pipeline builds a new engine. details: stage, engine, seconds (how long the run has waited), limit_s. An engine that waits for its runtime itself (OpenVINO: start_async + wait_for) fails the run with this error after the same limit (floor 30 s), cancels it once on a thread of its own and stays failed: every later run of it fails the same (details: engine, device, model, seconds, limit_s)"),
         };
 
     /// <summary>The code's name as in errors.json ("camera_busy").</summary>

@@ -37,6 +37,13 @@ namespace Depz.Camera.Sdk
         Depth = NativeMethods.DEPZ_IMAGE_DEPTH,
         /// <summary>Metres, XYZ_F32.</summary>
         PointCloud = NativeMethods.DEPZ_IMAGE_POINT_CLOUD,
+        /// <summary>Inside a stage's Process only (Python: StageFrame.left): the whole canvas the stage
+        /// reads, BGR8 (the size its <see cref="StageGeometry"/> and <see cref="Stage.RequestedCanvas"/>
+        /// say); null elsewhere. Read only: <see cref="StageFrame.PutImage(ImageKind, ReadOnlySpan{byte}, int, int, PixelFormat, int)"/>
+        /// of this kind is refused.</summary>
+        CanvasLeft = NativeMethods.DEPZ_IMAGE_CANVAS_LEFT,
+        /// <summary>As <see cref="CanvasLeft"/>, the right eye's canvas (Python: StageFrame.right).</summary>
+        CanvasRight = NativeMethods.DEPZ_IMAGE_CANVAS_RIGHT,
     }
 
     /// <summary>One reference of a native frame, shared by the images handed out of it.</summary>
@@ -211,6 +218,33 @@ namespace Depz.Camera.Sdk
         }
     }
 
+    /// <summary>What the UVC payload headers of one frame say about its time (Python:
+    /// timing.uvc_meta.UvcFrameTime): raw camera clock values (ticks, u32) and host times (ns). The
+    /// exposure model turns it into a <see cref="FrameTiming"/>.</summary>
+    /// <param name="Sequence">The driver's buffer sequence number (counts frames, gaps = lost).</param>
+    /// <param name="BufferNs">The driver's buffer timestamp (host clock, ns).</param>
+    /// <param name="Headers">Payload headers recorded for the frame.</param>
+    /// <param name="Complete">False when the metadata buffer overflowed (the frame's last headers,
+    /// with its EOF, are missing).</param>
+    /// <param name="Pts">The PTS the frame's data carries; null when absent.</param>
+    /// <param name="FirstDataStc">STC of the first header carrying <paramref name="Pts"/> after headers
+    /// that carried another PTS; null when the buffer carries one PTS only.</param>
+    /// <param name="EofStc">STC of the header with the EOF flag (the frame's last data); null when absent.</param>
+    /// <param name="SyncStc">The STC of the frame's least late header (the sample the clock sync takes).</param>
+    /// <param name="SyncHostNs">Host time of that header, ns.</param>
+    public sealed record UvcFrameTime(long Sequence, long BufferNs, long Headers, bool Complete, long? Pts,
+        long? FirstDataStc, long? EofStc, long? SyncStc, long? SyncHostNs);
+
+    /// <summary>What a camera recorded itself about one frame of its sensor (Python:
+    /// CameraFrameRecord; contracts/frame-info: a DEPZ Odin with the firmware feature frame-info):
+    /// the exposure and the frame length in sensor lines.</summary>
+    /// <param name="Frame">The number of the stream's frame this record belongs to (the driver's
+    /// sequence, from 0 at the stream's start).</param>
+    /// <param name="Counter">The camera's frame counter of the record (unwrapped).</param>
+    /// <param name="ExposureLines">The exposure of that frame, sensor lines.</param>
+    /// <param name="FrameLengthLines">The frame length (VTS) of that frame, sensor lines.</param>
+    public sealed record CameraFrameRecord(long Frame, long Counter, long ExposureLines, long FrameLengthLines);
+
     /// <summary>A raw frame from a source: the camera's bytes and when it was taken (Python:
     /// RawFrame). Dispose it when done (its bytes are the native frame's).</summary>
     public sealed unsafe class RawFrame : IDisposable
@@ -227,7 +261,25 @@ namespace Depz.Camera.Sdk
             Sequence = i.sequence;
             SourceFrameIdx = i.source_frame_index < 0 ? (long?)null : i.source_frame_index;
             Timing = FrameTiming.Of(h);
+            static long? Tick(long v) => v < 0 ? null : v;
+            if (i.has_device_time != 0)
+                DeviceTime = new UvcFrameTime(i.device_time_sequence, i.device_time_buffer_ns, i.device_time_headers,
+                    i.device_time_complete != 0, Tick(i.device_time_pts), Tick(i.device_time_first_data_stc),
+                    Tick(i.device_time_eof_stc), Tick(i.device_time_sync_stc), Tick(i.device_time_sync_host_ns));
+            if (i.has_frame_record != 0)
+                FrameRecord = new CameraFrameRecord(i.frame_record_frame, i.frame_record_counter,
+                    i.frame_record_exposure_lines, i.frame_record_frame_length_lines);
         }
+
+        /// <summary>The raw camera-clock record the frame's timing was made from (the frame's UVC
+        /// payload headers summed up: Linux, a live camera with its metadata node, or a recording of
+        /// one); null when the system gave none (Python: RawFrame.device_time).</summary>
+        public UvcFrameTime? DeviceTime { get; }
+
+        /// <summary>The camera's own record this frame's exposure was taken from (a live DEPZ Odin
+        /// with frame records, or its recording); null when the exposure came from the controls
+        /// (Python: RawFrame.frame_record).</summary>
+        public CameraFrameRecord? FrameRecord { get; }
 
         /// <summary>Source-local time of the capture library, µs.</summary>
         public long PtsUs { get; }
@@ -270,10 +322,13 @@ namespace Depz.Camera.Sdk
         Right = NativeMethods.DEPZ_EYE_RIGHT,
     }
 
+    /// <summary>Pinhole intrinsics, pixels (Python: Intrinsics).</summary>
+    public sealed record Intrinsics(double Fx, double Fy, double Cx, double Cy);
+
     /// <summary>One frame out of the pipeline: its number, times and images, null for a
     /// stream it does not carry (Python: FramePacket). The images are zero-copy views of
     /// the native frame: valid until this packet is disposed.</summary>
-    public sealed unsafe class FramePacket : IDisposable
+    public sealed unsafe partial class FramePacket : IDisposable
     {
         private readonly FrameRef _f;
         private readonly depz_frame_info_t _i;
@@ -308,6 +363,12 @@ namespace Depz.Camera.Sdk
         /// <summary>When its rows were exposed.</summary>
         public FrameTiming? Timing { get; }
 
+        /// <summary>The pinhole intrinsics of this frame's images (the rectified eyes, disparity,
+        /// depth: the canvas they were rectified onto), pixels (Python: FramePacket.intrinsics);
+        /// null for a source without a calibration.</summary>
+        public Intrinsics? Intrinsics => _i.has_intrinsics != 0
+            ? new Intrinsics(_i.intrinsics_fx, _i.intrinsics_fy, _i.intrinsics_cx, _i.intrinsics_cy) : null;
+
         /// <summary>An image of this frame by kind; null when it does not carry it.</summary>
         public ImageView? Image(ImageKind kind) => ImageOf(_f, kind);
 
@@ -337,6 +398,10 @@ namespace Depz.Camera.Sdk
 
         /// <summary>The eye depth and the point cloud are in.</summary>
         public Eye Eye => _i.eye == NativeMethods.DEPZ_EYE_RIGHT ? Eye.Right : Eye.Left;
+
+        /// <summary>The rectified picture Depth and the point cloud line up with, the one to show next
+        /// to them: RectifiedRight when Eye is Right, else RectifiedLeft (Python: rectified_eye).</summary>
+        public ImageView? RectifiedEye => Eye == Eye.Right ? RectifiedRight : RectifiedLeft;
 
         /// <summary>Releases the frame's native reference (the images' Spans end with it).</summary>
         public void Dispose() => _f.Dispose();

@@ -40,9 +40,11 @@ namespace Depz.Camera.Sdk.Tests
         [InlineData("stereo_bm")]
         [InlineData("canvas_scaled_sgbm")]
         [InlineData("roi_disparity_offset_sgbm")]
-        [InlineData("latlon_kb4_sgbm")]
+        [InlineData("kb4_view_sgbm")]
         [InlineData("varius_v_turned_sgbm")]
         [InlineData("mono_source_rectify")]
+        [InlineData("stereo_single_eye_mode")]
+        [InlineData("odin_real_rectify")]
         public void A_classical_case_matches_the_reference(string name)
         {
             var manifest = Manifest();
@@ -85,6 +87,9 @@ namespace Depz.Camera.Sdk.Tests
             ErrorInfo? stopped = null;
             using (var pipe = new Pipeline(new MkvSource(clip, ReplayMode.EveryFrame, pacePlayback: false), stages, config))
             {
+                // a wide-angle case's view window (Python: pipeline.view), before the run
+                if (pipeOpts.TryGetValue("view", out var view) && view is Dictionary<string, object?> vw)
+                    pipe.Controls(ControlScope.View).SetMany(vw.ToDictionary(kv => kv.Key, kv => kv.Value!));
                 pipe.Start();
                 foreach (var p in pipe.Frames())
                     using (p)
@@ -93,7 +98,7 @@ namespace Depz.Camera.Sdk.Tests
                         if (!wanted.ContainsKey(idx)) continue;
                         seen[idx] = p.PtsUs;
                         var f = $"f{idx:000}_";
-                        Put(got, f + "raw_left", p.Left ?? (p.Right == null ? p.Image(ImageKind.Raw) : null));   // a mono source: its one eye
+                        Put(got, f + "raw_left", p.Left);   // a mono source: its one eye (B8)
                         Put(got, f + "raw_right", p.Right);
                         Put(got, f + "rectified_left", p.RectifiedLeft);
                         Put(got, f + "rectified_right", p.RectifiedRight);

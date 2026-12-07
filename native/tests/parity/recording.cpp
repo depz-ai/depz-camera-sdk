@@ -14,8 +14,11 @@
 //                   camera.json are the committed file's, byte for byte;
 //   - refused: schemas 3, 4, 5 are refused with the reference's code and details.
 // The migration (tiny_schema3.mkv rewritten) is depz-camera-tools': not ported.
+#include <depz/depth.h>
 #include <depz/depz.h>
+#include <depz/inference.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -497,6 +500,147 @@ void turned_replay(Check &c, const fs::path &path, const json &want, double tole
     }
   }
 }
+// The vectors' rerecorded: a recording WRITTEN BY A PIPELINE of the C ABI - the committed file
+// replayed (every frame, unpaced, recalibration off) through a pipeline without stages, or with a
+// monocular model (an own model) on the right eye of a stereo source, recorded from its first frame to
+// its end - and what the reader gets of the new file: its frames (payloads exactly the replayed ones),
+// one eye or two, the base calibration's cameras, the pipeline track (mono_eye) and the tracks.
+void rerecorded(Check &c, const fs::path &dir, const json &want) {
+  auto fail_on = [](depz_status s, const char *what) {
+    if (s != DEPZ_OK) throw std::runtime_error(std::string(what) + ": " + depz_status_name(s));
+  };
+  const std::string name = want.at("file");
+  const bool with_mono_model = want.at("stages").get<std::string>() != "none";
+  depz_context *ctx = nullptr;
+  fail_on(depz_context_create(nullptr, &ctx), "depz_context_create");
+  std::unique_ptr<depz_context, void (*)(depz_context *)> ctx_ref(ctx, depz_context_release);
+  depz_replay_options_t ro;
+  depz_replay_options_init(&ro);
+  ro.replay_mode = DEPZ_REPLAY_EVERY_FRAME;
+  ro.pace_playback = DEPZ_SWITCH_OFF;
+  depz_source *s = nullptr;
+  fail_on(depz_source_create_recording(ctx, (dir / name).string().c_str(), &ro, &s), "depz_source_create_recording");
+  std::unique_ptr<depz_source, void (*)(depz_source *)> src_ref(s, depz_source_release);
+  depz_stage *stage = nullptr;
+  if (with_mono_model) {  // its depth: the input's grey level (any map: the eye is what is recorded)
+    depz_model_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.slug = "rerecord-grey";
+    vt.mono = 1;
+    vt.outputs_depth = 1;
+    vt.input_width = 64;  // the clips' eye (the reference's engine: input shape 1 x 3 x 36 x 64)
+    vt.input_height = 36;
+    vt.infer = [](void *, const depz_image_t *left, const depz_image_t *, float *out, int32_t stride) {
+      for (int32_t y = 0; y < left->height; y++)
+        for (int32_t x = 0; x < left->width; x++)
+          reinterpret_cast<float *>(reinterpret_cast<char *>(out) + int64_t(y) * stride)[x] = 1.0f;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    depz_inference *inf = nullptr;
+    fail_on(depz_inference_create_custom(ctx, &vt, &inf), "depz_inference_create_custom");
+    const depz_status st = depz_depth_stage_create(inf, &stage);
+    depz_inference_release(inf);
+    fail_on(st, "depz_depth_stage_create");
+  }
+  std::unique_ptr<depz_stage, void (*)(depz_stage *)> stage_ref(stage, depz_stage_release);
+  depz_recal_config_t rc;
+  depz_recal_config_init(&rc);
+  rc.mode = DEPZ_RECAL_OFF;
+  depz_pipeline_config_t pc;
+  depz_pipeline_config_init(&pc);
+  pc.streams = DEPZ_STREAM_RECTIFIED | (with_mono_model ? DEPZ_STREAM_DEPTH : 0);
+  pc.recalibration = &rc;
+  pc.output_drop_policy = DEPZ_DROP_BLOCK;
+  if (with_mono_model) pc.mono_eye = DEPZ_EYE_RIGHT;
+  depz_pipeline *p = nullptr;
+  fail_on(depz_pipeline_create(s, stage ? &stage : nullptr, stage ? 1 : 0, &pc, &p), "depz_pipeline_create");
+  std::unique_ptr<depz_pipeline, void (*)(depz_pipeline *)> p_ref(p, depz_pipeline_release);
+  const fs::path out = fs::temp_directory_path() / ("depz-parity-" + std::to_string(::getpid()) + "-rerecorded-" + name);
+  fail_on(depz_pipeline_start(p, nullptr, nullptr), "depz_pipeline_start");
+  {
+    struct Stop {
+      depz_pipeline *p;
+      ~Stop() { depz_pipeline_stop(p); }
+    } stop{p};
+    fail_on(depz_replay_pause(p), "depz_replay_pause");
+    for (;;) {  // what was in flight before the pause
+      depz_frame *f = nullptr;
+      if (depz_pipeline_get(p, 300, &f) != DEPZ_OK || f == nullptr) break;
+      depz_frame_release(f);
+    }
+    fail_on(depz_recording_start(p, out.string().c_str(), nullptr), "depz_recording_start");
+    fail_on(depz_replay_seek_frame(p, 0), "depz_replay_seek_frame");
+    fail_on(depz_replay_resume(p), "depz_replay_resume");
+    for (;;) {
+      depz_replay_status_t rs{};
+      rs.struct_size = sizeof rs;
+      fail_on(depz_replay_status(p, &rs), "depz_replay_status");
+      if (rs.at_eof) break;
+      depz_frame *f = nullptr;
+      const depz_status g = depz_pipeline_get(p, 2000, &f);
+      if (f != nullptr) depz_frame_release(f);
+      if (g != DEPZ_OK && g != DEPZ_E_TIMEOUT && g != DEPZ_E_END_OF_STREAM) fail_on(g, "depz_pipeline_get");
+      if (g == DEPZ_E_TIMEOUT) {
+        rs = depz_replay_status_t{};
+        rs.struct_size = sizeof rs;
+        fail_on(depz_replay_status(p, &rs), "depz_replay_status");
+        if (!rs.at_eof) throw std::runtime_error(name + ": the pipeline gave no frame");
+      }
+    }
+    depz_recording_result_t result{};
+    result.struct_size = sizeof result;
+    fail_on(depz_recording_stop(p, &result), "depz_recording_stop");
+    if (result.has_error) throw std::runtime_error(name + ": the re-recording failed: " + result.error);
+  }
+  struct Remove {
+    fs::path path;
+    ~Remove() {
+      std::error_code ec;
+      fs::remove(path, ec);
+    }
+  } remove{out};
+  std::vector<std::string> fed;  // the committed file's payloads, as replayed
+  {
+    rec::Replay replayed((dir / name).string(), rec::ReplayOptions{false, false, false});
+    replayed.open();
+    while (auto f = replayed.grab(1000)) fed.push_back(sha256_hex(f->payload));
+  }
+  const json &w = want.at("written");
+  rec::Replay back(out.string(), rec::ReplayOptions{false, false, false});
+  const rec::ReplayInfo info = back.open();
+  json frames = json::array();
+  std::vector<std::string> written;
+  while (auto f = back.grab(1000)) {
+    written.push_back(sha256_hex(f->payload));
+    frames.push_back({{"source_frame_idx", f->source_frame_idx}, {"payload_sha256", written.back()}});
+  }
+  c.equal("is_mono", back.is_mono(), w.at("is_mono").get<bool>());
+  c.equal("width", static_cast<int64_t>(info.width), w.at("width").get<int64_t>());
+  c.equal("height", static_cast<int64_t>(info.height), w.at("height").get<int64_t>());
+  c.equal("mode_slug", back.mode_slug(), w.at("mode_slug").get<std::string>());
+  c.equal("fourcc", back.fourcc(), w.at("fourcc").get<std::string>());
+  c.equal("camera_serial", info.serial, w.at("camera_serial").get<std::string>());
+  if (const auto base = back.base_calibration(); c.truth("a base calibration", base != nullptr)) {
+    c.equal("base_calibration_is_stereo", base->is_stereo(), w.at("base_calibration_is_stereo").get<bool>());
+    const auto size = base->image_size();
+    c.truth("base_calibration_image_size", json{size[0], size[1]} == w.at("base_calibration_image_size"));
+  }
+  c.truth("pipeline " + to_json(back.recorded_pipeline()).dump() + ", the reference's " + w.at("pipeline").dump(),
+          to_json(back.recorded_pipeline()) == w.at("pipeline"));
+  json tracks = json::array();
+  {
+    rec::MkvReader mkv(out.string());
+    std::vector<std::string> titles;
+    for (const rec::MkvTrack &t : mkv.tracks())
+      if (t.kind == rec::TrackKind::subtitle) titles.push_back(t.title);
+    std::sort(titles.begin(), titles.end());
+    for (const auto &t : titles) tracks.push_back(t);
+  }
+  c.truth("tracks " + tracks.dump() + ", the reference's " + w.at("tracks").dump(), tracks == w.at("tracks"));
+  c.truth("frames: the reference's " + w.at("frames").dump(), frames == w.at("frames"));
+  c.equal("payloads_as_replayed", written == fed, w.at("payloads_as_replayed").get<bool>());
+}
+
 json recording_container_facts(const std::string &path, const json &volatile_tags) {
   rec::MkvReader mkv(path);
   return container_facts(mkv, volatile_tags);
@@ -685,6 +829,23 @@ Result run_recording(const fs::path &contracts) {
       } catch (const std::exception &e) {
         c.fail(std::string("not replayed: ") + e.what());
       }
+    }
+  }
+
+  // ---- recordings written by a pipeline (a one-eye one; a stereo source with a monocular model on its
+  // right eye: both eyes recorded, mono_eye in the pipeline track)
+  for (const json &t : doc.at("rerecorded")) {
+    const std::string name = t.at("file");
+    if (depz::geometry::geometry_hooks() == nullptr) {  // the pipeline's rectification needs the closed part
+      r.skipped++;
+      r.notes.push_back(name + " rerecorded: skipped (no calibration geometry: an open-only build)");
+      continue;
+    }
+    Check c(r, name + " rerecorded (" + t.at("stages").get<std::string>() + ")");
+    try {
+      rerecorded(c, dir, t);
+    } catch (const std::exception &e) {
+      c.fail(std::string("not rerecorded: ") + e.what());
     }
   }
 

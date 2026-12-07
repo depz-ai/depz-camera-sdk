@@ -176,6 +176,7 @@ bool close_all(Check &c, const std::string &what, const Seq &got, const json &wa
 
 // The open runners (tests/parity/*.cpp).
 Result run_camera_timing(const std::filesystem::path &contracts);
+Result run_usbfs(const std::filesystem::path &contracts);
 Result run_camera_models(const std::filesystem::path &contracts);
 Result run_calibration_api(const std::filesystem::path &contracts);
 Result run_cache_dir(const std::filesystem::path &contracts);
@@ -185,6 +186,7 @@ Result run_camera_family_modes(const std::filesystem::path &contracts);
 Result run_camera_family_controls(const std::filesystem::path &contracts);
 Result run_classical_depth(const std::filesystem::path &contracts);
 Result run_model_catalog(const std::filesystem::path &contracts);
+Result run_scale_fit(const std::filesystem::path &contracts);
 Result run_engine_slugs(const std::filesystem::path &contracts);
 Result run_controls(const std::filesystem::path &contracts);
 Result run_lens_models(const std::filesystem::path &contracts);

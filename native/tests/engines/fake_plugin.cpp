@@ -1,15 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // A stand-in engine plugin (tests/unit_engines.cpp): built several times, with
-// another plugin ABI or SDK version (FAKE_ABI, FAKE_SDK) for the refusal tests.
+// another plugin ABI or SDK version (FAKE_ABI, FAKE_SDK) for the refusal tests; FAKE_OLD: a
+// plugin of an engine pack of 0.3 (ABI 1: take_warning, no take_log).
+// Its open notes two records for the host's log (plugin_log.hpp): DEBUG and WARNING.
 // Its init loads the runtime the host names (by absolute path) and calls it (FAKE_LINKED:
 // linked to the runtime instead, as a C++-API plugin is);
 // its engines (onnx-cpu, onnx-cuda) copy their one input to their one output.
 #include <cstring>
+#include <string>
 
 #include <dlfcn.h>
 
 #include "engines/plugin_abi.h"
+#include "engines/plugin_log.hpp"
+
+#ifndef FAKE_ABI
+#define FAKE_ABI DEPZ_ENGINE_PLUGIN_ABI  // this SDK's
+#endif
 
 extern "C" {
 const int32_t depz_engine_plugin_abi = FAKE_ABI;
@@ -22,7 +30,9 @@ struct Echo {
   int64_t n = 4;
 };
 
-depz_status open_echo(void *, const char *, void **session) {
+depz_status open_echo(void *, const char *model, void **session) {
+  depz::engines::plugin_log::note(DEPZ_LOG_DEBUG, std::string("fake compiled ") + model + " for CPU");
+  depz::engines::plugin_log::note(DEPZ_LOG_WARNING, std::string("fake opened ") + model + " without its cache");
   *session = new Echo();
   return DEPZ_OK;
 }
@@ -81,5 +91,14 @@ DEPZ_ENGINE_PLUGIN_API depz_status depz_engine_plugin_engine(const char *slug, d
   std::memcpy(vt, &v, vt->struct_size < sizeof v ? vt->struct_size : sizeof v);
   return DEPZ_OK;
 }
+
+#if defined(FAKE_OLD)
+// 0.3's optional export (ABI 1): never called by this SDK, which refuses the plugin first.
+DEPZ_ENGINE_PLUGIN_API size_t depz_engine_plugin_take_warning(char *, size_t) { return 0; }
+#else
+DEPZ_ENGINE_PLUGIN_API size_t depz_engine_plugin_take_log(depz_log_level *level_out, char *out, size_t cap) {
+  return depz::engines::plugin_log::take(level_out, out, cap);
+}
+#endif
 
 }  // extern "C"

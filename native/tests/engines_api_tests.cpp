@@ -37,6 +37,7 @@
 #include <depz/inference.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstddef>
@@ -52,6 +53,7 @@
 #include <vector>
 
 #include <signal.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -745,6 +747,30 @@ void check_dynamic_output(const char *engine, const char *options) {
 }
 #endif
 
+TEST_CASE("an unknown engine slug: the contract's code (error_cases make_engine_unknown), nothing opened") {
+  // the contract's case; a build of the open tree alone has no contracts/: the case as it is there
+  std::string slug = "nosuch-cpu", code = "invalid_argument";
+  const char *env = std::getenv("DEPZ_CONTRACTS_DIR");
+  const fs::path dir = env && *env ? fs::path(env) : contracts_dir();
+  if (std::ifstream in(dir / "sdk" / "error_cases.json"); in.good()) {
+    const json doc = json::parse(in);
+    const json *c = nullptr;
+    for (const json &k : doc.at("cases"))
+      if (k.at("id") == "make_engine_unknown") c = &k;
+    REQUIRE(c != nullptr);
+    slug = c->at("args").at(0).get<std::string>();
+    code = c->at("code").get<std::string>();
+  } else {
+    MESSAGE("no contracts/ here: the case make_engine_unknown as written in error_cases.json");
+  }
+  depz_engine_session *s = reinterpret_cast<depz_engine_session *>(&s);  // must come back NULL
+  const depz_status st = depz_engine_open(slug.c_str(), "model.onnx", &s);
+  CHECK(std::string(depz_status_name(st)) == code);
+  CHECK(s == nullptr);
+  CHECK(depz_engine_open_with_options(slug.c_str(), "model.onnx", "{}", &s) == st);
+  CHECK(s == nullptr);
+}
+
 TEST_CASE("the fetcher's C functions: list, and an unknown pack") {
   const fs::path dir = g_home / "engines-list";
   depz_engines_options_t o;
@@ -935,12 +961,65 @@ TEST_CASE("onnx-cpu: the cpu pack installed, described (nothing loaded), probed 
   REQUIRE(depz_engine_probe("onnx-coreml", &coreml) == DEPZ_OK);
 #if defined(__APPLE__)
   CHECK_MESSAGE(coreml.usable == 1, coreml.unavailable_reason);
-  // it runs the model, with the CPU's outputs
-  REQUIRE_MESSAGE(depz_engine_open("onnx-coreml", model.c_str(), &s) == DEPZ_OK, last_message());
-  std::fill(logits.begin(), logits.end(), NAN);
-  REQUIRE_MESSAGE(depz_engine_session_run(s, in, 2, out, 2) == DEPZ_OK, last_message());
-  for (size_t i = 0; i < logits.size(); i++) CHECK(std::fabs(logits[i] - all_logits[i]) < 1e-3);
-  depz_engine_session_release(s);
+  // The toy model is not CoreML's whole (ONNX Runtime 1.24+, the only ones onnx-coreml takes:
+  // F-mac-07): the placement rule refuses the open, with ONNX Runtime's node-level words - no
+  // silent fallback to the CPU (the reference's test_engine_list_host accepts the same refusal).
+  s = nullptr;
+  CHECK(depz_engine_open("onnx-coreml", model.c_str(), &s) == DEPZ_E_ENGINE_WRONG_DEVICE);
+  CHECK(s == nullptr);  // no session
+  const std::string refused = last_message();
+  CHECK_MESSAGE(refused.find("CoreMLExecutionProvider does not run the whole model") != std::string::npos, refused);
+  CHECK_MESSAGE(refused.find("assigned to the default CPU EP") != std::string::npos, refused);
+  // A model CoreML runs whole (contracts/engines/onnx_coreml/, tools/native/make_engine_vectors_coreml.py:
+  // convolutions only): onnx-coreml opens it and computes onnx-cpu's output - the reference's in
+  // the vectors and this run's own - within tolerance.coreml (the golden REPRODUCTION).
+  {
+    const fs::path whole = contracts_dir() / "engines" / "onnx_coreml";
+    const json vec = json::parse(std::ifstream(whole / "vectors.json"));
+    const std::string whole_model = (whole / vec.at("model").at("file").get<std::string>()).string();
+    auto f32 = [&](const json &port) {
+      std::ifstream in(whole / port.at("file").get<std::string>(), std::ios::binary);
+      const std::string b((std::istreambuf_iterator<char>(in)), {});
+      std::vector<float> v(b.size() / 4);
+      std::memcpy(v.data(), b.data(), v.size() * 4);
+      return v;
+    };
+    const json &port = vec.at("outputs").at(0);
+    std::vector<float> wl = f32(vec.at("inputs").at(0)), wr = f32(vec.at("inputs").at(1));
+    const std::vector<float> want = f32(port);
+    REQUIRE(want.size() == 32 * 48);
+    REQUIRE(wl.size() == 3 * 32 * 48);
+    depz_tensor_t win[2] = {t4(wl.data(), wl.size(), {1, 3, 32, 48}), t4(wr.data(), wr.size(), {1, 3, 32, 48})};
+    auto run_whole = [&](const char *slug) {
+      std::vector<float> got(want.size(), NAN);
+      depz_engine_session *ws = nullptr;
+      REQUIRE_MESSAGE(depz_engine_open(slug, whole_model.c_str(), &ws) == DEPZ_OK, (std::string(slug) + ": " + last_message()));
+      depz_tensor_t wout = t4(got.data(), got.size(), {1, 1, 32, 48});
+      CHECK_MESSAGE(depz_engine_session_run(ws, win, 2, &wout, 1) == DEPZ_OK, (std::string(slug) + ": " + last_message()));
+      depz_engine_session_release(ws);
+      return got;
+    };
+    const std::vector<float> on_coreml = run_whole("onnx-coreml"), on_cpu = run_whole("onnx-cpu");
+    const double rtol = vec.at("tolerance").at("coreml").at("rtol"), atol = vec.at("tolerance").at("coreml").at("atol");
+    double to_ref = 0, to_cpu = 0, spread = 0;
+    size_t off = 0;
+    for (size_t i = 0; i < want.size(); i++) {
+      const double c = on_coreml[i], w = want[i], p = on_cpu[i];
+      const bool finite = std::isfinite(c) && std::isfinite(p);
+      if (!finite || std::fabs(c - w) > atol + rtol * std::fabs(w) || std::fabs(c - p) > atol + rtol * std::fabs(p)) off++;
+      if (finite) {
+        to_ref = std::max(to_ref, std::fabs(c - w));
+        to_cpu = std::max(to_cpu, std::fabs(c - p));
+      }
+      spread = std::max(spread, std::fabs(w - static_cast<double>(want[0])));
+    }
+    CHECK(spread > 0.01);  // the vectors are not a constant
+    std::ostringstream diff;
+    diff << off << " elements outside rtol = atol = " << atol << "; max |diff| to the reference " << to_ref
+         << ", to onnx-cpu " << to_cpu;
+    CHECK_MESSAGE(off == 0, diff.str());
+    MESSAGE("onnx-coreml on the whole-CoreML model: max |diff| to the reference " << to_ref << ", to onnx-cpu " << to_cpu);
+  }
 #else
   CHECK(coreml.usable == 0);
   // the reference's text (its describe_engines: registry._unavailable_reason)
@@ -1364,6 +1443,208 @@ TEST_CASE("onnx-cpu: a runtime that is not ONNX Runtime is installed but not usa
   CHECK(WIFEXITED(status));
   CHECK(WEXITSTATUS(status) == 0);
 }
+
+// One engine's description through a context's describe_engines, without doctest's
+// assertions (a child process runs outside a test case).
+depz_engine_info_t describe_slug(const char *slug) {
+  depz_engine_info_t found{};
+  depz_context *ctx = nullptr;
+  depz_config_t cfg;
+  depz_config_init(&cfg);
+  if (depz_context_create(&cfg, &ctx) != DEPZ_OK) return found;
+  depz_engine_list *l = nullptr;
+  if (depz_describe_engines(ctx, &l) == DEPZ_OK) {
+    size_t n = 0;
+    depz_engine_list_count(l, &n);
+    for (size_t i = 0; i < n; i++) {
+      depz_engine_info_t info{};
+      info.struct_size = sizeof info;
+      depz_engine_list_at(l, i, &info);
+      if (std::strcmp(info.slug, slug) == 0) found = info;
+    }
+    depz_engine_list_release(l);
+  }
+  depz_context_release(ctx);
+  return found;
+}
+
+// The installed ONNX Runtime library of the cpu pack in `dir` (its record's "library") and its
+// component folder (the one with the install's record, component ort-cpu).
+std::string read_all(const fs::path &p);
+std::pair<fs::path, fs::path> installed_ort(const fs::path &dir) {
+  std::error_code ec;
+  for (const auto &d : fs::directory_iterator(dir / "_runtimes", ec)) {
+    const json rec = json::parse(read_all(d.path() / ".depz-component.json"), nullptr, false);
+    if (!rec.is_discarded() && rec.is_object() && rec.value("name", "") == "ort-cpu" && rec.contains("library"))
+      return {d.path() / rec.at("library").get<std::string>(), d.path()};
+  }
+  return {};
+}
+
+std::string read_all(const fs::path &p) {
+  std::ifstream in(p, std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(in), {});
+}
+
+// Writes `bytes` over `p` and gives it the modification time `t`.
+void overwrite(const fs::path &p, const std::string &bytes, fs::file_time_type t) {
+  {
+    std::ofstream out(p, std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+  }
+  fs::last_write_time(p, t);
+}
+
+// F-arm-pi5-01. Run in a fresh process (exec of this program, DEPZ_TEST_DAMAGED_RUNTIME set to
+// "<dir>:<how>") on the cpu pack installed in <dir>:
+//   "cut"   its ONNX Runtime cut to 4 KiB (dlopen of it died with SIGBUS),
+//   "wrong" another file of the same size under its name (a copy made later: a new mtime).
+// Described and opened it is unavailable, "runtime damaged" with the install that repairs it, and
+// nothing is mapped; the install makes it again (available, its sha256 the record's).
+// The hash is computed once per (size, mtime), also across processes (the folder's
+// .depz-verified.json, which the install writes for what it unpacked), shown by a replacement
+// that keeps both - the cache's key:
+//   "cache-write" installs (the record written, its stamps and sha256), describes it, then puts
+//                 other bytes of the same size and the same mtime in its place;
+//   "cache-hit"   (the next process) describes it installed: the record served, no rehash;
+//   "cache-gone"  (the next) without the record: hashed again, "runtime damaged"; then repaired.
+int damaged_runtime_child(const std::string &arg) {
+  const fs::path dir = arg.substr(0, arg.rfind(':'));
+  const std::string how = arg.substr(arg.rfind(':') + 1);
+  auto fail = [](const std::string &what) {
+    std::fprintf(stderr, "damaged runtime: %s\n", what.c_str());
+    return 1;
+  };
+  const std::string e = dir.string();
+  depz_engines_options_t o;
+  depz_engines_options_init(&o);
+  o.engines_dir = e.c_str();
+  o.index_mirror = DEPZ_WHEEL_DIR;
+  if (how != "cache-hit" && how != "cache-gone" && depz_engines_install(&o, "cpu", nullptr, nullptr) != DEPZ_OK)
+    return fail("install: " + last_message());
+  const std::pair<fs::path, fs::path> found = installed_ort(dir);
+  const fs::path lib = found.first, comp = found.second;
+  if (lib.empty() || comp.empty()) return fail("no libonnxruntime under _runtimes");
+  const fs::path sidecar = comp / ".depz-verified.json";
+  if (depz_engine_add_search_path(e.c_str()) != DEPZ_OK) return fail("add_search_path");
+  auto is_damaged = [](const depz_engine_info_t &info) {
+    const std::string reason = info.unavailable_reason;
+    return info.available == 0 && info.installed == 0 &&
+           reason.rfind("runtime damaged (cut short or replaced since its install): depz engines install cpu "
+                        "installs it again - libonnxruntime", 0) == 0;
+  };
+  auto repaired = [&]() {
+    if (depz_engines_install(&o, "cpu", nullptr, nullptr) != DEPZ_OK) return fail("reinstall: " + last_message());
+    if (fs::file_size(lib) < 65536) return fail("not repaired");
+    const depz_engine_info_t again = describe_slug("onnx-cpu");
+    if (again.available != 1) return fail(std::string("repaired not available: ") + again.unavailable_reason);
+    size_t checked = 0;
+    if (depz_engines_verify(&o, &checked) != DEPZ_OK) return fail("verify after the repair");  // the record's sha256
+    return 0;
+  };
+  if (how == "cache-hit") {
+    const depz_engine_info_t info = describe_slug("onnx-cpu");
+    if (info.installed != 1 || std::string(info.unavailable_reason).find("runtime damaged") != std::string::npos)
+      return fail(std::string("rehashed: ") + info.unavailable_reason);
+    return 0;
+  }
+  if (how == "cache-gone") {
+    std::error_code ec;
+    if (!fs::remove(sidecar, ec)) return fail("no .depz-verified.json to remove");
+    if (!is_damaged(describe_slug("onnx-cpu"))) return fail("not hashed again without the record");
+    return repaired();
+  }
+  const std::string good = read_all(lib);
+  const auto t0 = fs::last_write_time(lib);
+  {  // the install recorded what it unpacked: its size, mtime (ns since the Unix epoch) and sha256
+    const json side = json::parse(read_all(sidecar), nullptr, false);
+    const json rec = json::parse(read_all(comp / ".depz-component.json"), nullptr, false);
+    const std::string rel = fs::relative(lib, comp).generic_string();
+    if (side.is_discarded() || rec.is_discarded() || !side.contains(rel) ||
+        side.at(rel).value("size", uintmax_t{0}) != good.size() ||
+        side.at(rel).value("sha256", std::string()) != rec.at("files").value(rel, std::string("?")))
+      return fail("no .depz-verified.json entry for " + rel + ": " + read_all(sidecar));
+    struct stat st{};
+    if (::stat(lib.c_str(), &st) != 0 ||
+        side.at(rel).value("mtime_ns", int64_t{0}) != int64_t{st.st_mtim.tv_sec} * 1000000000LL + st.st_mtim.tv_nsec)
+      return fail("the record's mtime_ns is not the file's: " + read_all(sidecar));
+  }
+  {  // intact: described available (the record served, nothing loaded)
+    const depz_engine_info_t info = describe_slug("onnx-cpu");
+    if (info.available != 1) return fail(std::string("intact not available: ") + info.unavailable_reason);
+  }
+  std::string other(good.rbegin(), good.rend());  // the same size, other bytes
+  if (how == "cache-write") {
+    overwrite(lib, other, t0);  // and the same mtime
+    return 0;
+  }
+  if (how == "cut") {
+    overwrite(lib, good.substr(0, 4096), t0 + std::chrono::seconds(1));
+  } else {
+    overwrite(lib, other, t0 + std::chrono::seconds(1));
+  }
+  const depz_engine_info_t info = describe_slug("onnx-cpu");
+  if (!is_damaged(info))
+    return fail("described: available " + std::to_string(info.available) + " installed " +
+                std::to_string(info.installed) + " reason " + info.unavailable_reason);
+  depz_engine_info_t probed{};
+  probed.struct_size = sizeof probed;
+  if (depz_engine_probe("onnx-cpu", &probed) != DEPZ_OK || probed.usable != 0) return fail("probe: usable");
+  const fs::path model = contracts_dir() / "engines" / "onnx_cpu" / "model.onnx";
+  depz_engine_session *s = nullptr;
+  if (depz_engine_open("onnx-cpu", model.string().c_str(), &s) != DEPZ_E_UNAVAILABLE) return fail("open not unavailable");
+  const json d = last_details();
+  if (d.value("reason", "") != "runtime damaged" || d.value("install", "") != "depz engines install cpu" ||
+      d.value("engine", "") != "onnx-cpu" || !d.contains("files"))
+    return fail("open details " + d.dump());
+  if (!mapped("libonnxruntime").empty()) return fail("a damaged runtime was mapped");
+  return repaired();
+}
+
+int run_damaged_child(const fs::path &dir, const std::string &how) {
+  std::fflush(nullptr);
+  const std::string arg = dir.string() + ":" + how;
+  const pid_t pid = fork();
+  if (pid == 0) {
+    setenv("DEPZ_TEST_DAMAGED_RUNTIME", arg.c_str(), 1);
+    execl(self_exe().c_str(), "engines_api_tests", static_cast<char *>(nullptr));
+    _exit(127);
+  }
+  int status = 0;
+  waitpid(pid, &status, 0);
+  return status;
+}
+
+TEST_CASE("onnx-cpu: a damaged runtime (cut short, another file of its size) is unavailable, never loaded; the install repairs it") {
+  std::string why;
+  if (!have_wheel(&why)) {
+    MESSAGE("skipped: " << why);
+    return;
+  }
+  for (const char *how : {"cut", "wrong"}) {
+    CAPTURE(std::string(how));
+    const int status = run_damaged_child(g_home / (std::string("damaged-") + how), how);
+    INFO("status " << status << (WIFSIGNALED(status) ? " (signal " + std::to_string(WTERMSIG(status)) + ")" : ""));
+    CHECK(WIFEXITED(status));
+    CHECK(WEXITSTATUS(status) == 0);
+  }
+}
+
+TEST_CASE("onnx-cpu: a runtime's hash is computed once per size and mtime, also by the next process") {
+  std::string why;
+  if (!have_wheel(&why)) {
+    MESSAGE("skipped: " << why);
+    return;
+  }
+  const fs::path dir = g_home / "damaged-cache";
+  for (const char *how : {"cache-write", "cache-hit", "cache-gone"}) {
+    CAPTURE(std::string(how));
+    const int status = run_damaged_child(dir, how);
+    INFO("status " << status << (WIFSIGNALED(status) ? " (signal " + std::to_string(WTERMSIG(status)) + ")" : ""));
+    REQUIRE(WIFEXITED(status));
+    REQUIRE(WEXITSTATUS(status) == 0);
+  }
+}
 #endif  // __linux__
 #endif
 
@@ -1664,6 +1945,17 @@ TEST_CASE("listed usable => created; refused by its probe => listed not usable, 
     REQUIRE_MESSAGE(fs::exists(model), model);
     depz_engine_session *s = nullptr;
     const depz_status st = depz_engine_open(slug.c_str(), model.c_str(), &s);
+#if defined(__APPLE__)
+    // onnx-coreml is usable here, but the toy model is not CoreML's whole: the placement rule
+    // refuses this model, with ONNX Runtime's node-level words (as the onnx-cpu case above)
+    if (slug == "onnx-coreml" && st == DEPZ_E_ENGINE_WRONG_DEVICE) {
+      const std::string refused = message();
+      CHECK_MESSAGE(refused.find("does not run the whole model") != std::string::npos, refused);
+      CHECK_MESSAGE(refused.find("assigned to the default CPU EP") != std::string::npos, refused);
+      MESSAGE(slug << ": usable, the toy model refused by the placement rule: " << refused);
+      continue;
+    }
+#endif
     CHECK_MESSAGE(st == DEPZ_OK, slug << ": listed available and probed usable, the create refused: " << message());
     if (st == DEPZ_OK) {
       opened++;
@@ -1676,6 +1968,7 @@ TEST_CASE("listed usable => created; refused by its probe => listed not usable, 
 int main(int argc, char **argv) {
 #if DEPZ_TEST_WITH_PRIVATE && defined(__linux__)
   if (const char *dir = std::getenv("DEPZ_TEST_NOT_ORT")) return not_ort_child(dir);
+  if (const char *arg = std::getenv("DEPZ_TEST_DAMAGED_RUNTIME")) return damaged_runtime_child(arg);
   if (const char *dir = std::getenv("DEPZ_TEST_OV_SIGNAL")) return ov_signal_child(dir);
 #endif
 #if DEPZ_TEST_WITH_MNN

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The camera's write lock (src/platform/camera_lock.hpp): the keys of
-// contracts/sdk/camera_lock_keys.json (the reference's depzcal._camlock.port_key),
+// contracts/sdk/camera_lock_keys.json (the reference's depz_camera_metadata_codec._camlock.port_key),
 // scans share and a writer excludes, a writer's bounded wait, a holder that dies
 // releases it (POSIX: a child killed while it holds it), the lock files' rules.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN

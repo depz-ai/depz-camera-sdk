@@ -24,6 +24,13 @@ std::string elf_version_with_prefix(const std::string &path, const std::string &
 // Whether a file starts with the ELF magic.
 bool is_elf_file(const std::string &path);
 
+// An ELF file cut short (an interrupted copy, a disk error): its header, its program headers,
+// its section headers or a loadable segment's bytes lie past the file's end, "" when it is
+// whole or not ELF (the platform's loader judges those), else what is missing ("the segments
+// end at 21 MB, the file has 4096 bytes"). glibc's dlopen maps such a file and dies with
+// SIGBUS on the missing pages: the loader asks this before it opens a runtime.
+std::string elf_cut_short(const std::string &path);
+
 // The version a dynamic symbol "<prefix><a>_<b>_<c>..." gives ("10.16.1.11" of
 // tensorrt_version_10_16_1_11 with prefix "tensorrt_version_": TensorRT), "" when none: the
 // file's .dynsym names, read with stdio, never loaded; remembered per path, size and mtime.

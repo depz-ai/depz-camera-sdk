@@ -2,7 +2,7 @@
 //
 // The camera's write lock: one writer per camera, and scans that keep out of
 // its way, across programs and users of one computer (contracts/sdk/porting.md,
-// "The camera write lock"; the reference: depzcal._camlock, whose files, keys
+// "The camera write lock"; the reference: depz_camera_metadata_codec._camlock, whose files, keys
 // and byte range these are, so a Python writer and a native scan meet).
 //
 // - key: "port-" + the USB port as the system names it (Linux: the sysfs name

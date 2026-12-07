@@ -6,6 +6,14 @@
 // Parity: contracts/controls.json "coercion" (family controls), exact.
 //
 // Internal: never installed.
+//
+// Linked into each module library that holds controls (libdepz, libdepz_inference,
+// libdepz_depth: depz_controls, cmake/DepzLibrary.cmake INTERNAL), so each has its own copy.
+// That is safe only as long as the copies stay hidden and hold nothing of their own: no
+// symbol of depz::controls is exported (ctest exports.<lib>.controls-hidden), and no static,
+// global or thread_local state may be added here or in controls.cpp (one library's copy
+// would not see what another's holds). What crosses the libraries is an Owner reached through
+// its virtual functions and the DepzError it throws (visible: common/visibility.hpp).
 #pragma once
 
 #include <cmath>

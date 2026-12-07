@@ -150,7 +150,7 @@ depz::sources::CameraScopeSource scope_source(depz_source &s) {
 // The checks of every call: a pipeline, a scope that is a depz_scope.
 depz_status scope_args(depz_pipeline *p, depz_scope sc) {
   if (p == nullptr) return null_argument("p");
-  if (sc < DEPZ_SCOPE_PIPELINE || sc > DEPZ_SCOPE_STAGE)
+  if (sc < DEPZ_SCOPE_PIPELINE || sc > DEPZ_SCOPE_VIEW)
     return fail(DEPZ_E_INVALID_ARGUMENT, "unknown control scope", ojson{{"scope", sc}}.dump());
   return DEPZ_OK;
 }
@@ -191,6 +191,7 @@ Route route_of(depz_scope sc) {
     case DEPZ_SCOPE_PIPELINE: return {"SetPipelineControlCommand", depz_pipeline::kCommandTimeoutFastS, true};
     case DEPZ_SCOPE_CALIBRATION: return {"SetCalibrationControlCommand", depz_pipeline::kCommandTimeoutSlowS, false};
     case DEPZ_SCOPE_STAGE: return {"SetStageControlCommand", depz_pipeline::kCommandTimeoutSlowS, true};
+    case DEPZ_SCOPE_VIEW: return {"SetViewControlsCommand", depz_pipeline::kCommandTimeoutSlowS, true};
     default: return {"SetScopedControlCommand", depz_pipeline::kCommandTimeoutFastS, false};  // inference, a filter
   }
 }
@@ -216,17 +217,54 @@ void calibration_rebuilt(depz_pipeline *p) {
   }
 }
 
+// The view window as it is (under ctlmu: the view scope's lock).
+depz::view::Request view_now(depz_pipeline *p) {
+  std::lock_guard<std::mutex> lock(p->ctlmu);
+  return p->view;
+}
+
+// After the view scope's controls changed (_handle_set_view_controls): the maps rebuilt
+// once, nothing else restarts (rebuild_geometry drops the frames in flight, made with the
+// old window). A window the calibration refuses: the old values back, rebuilt, its error.
+void view_rebuilt(depz_pipeline *p, const depz::view::Request &before) {
+  if (view_now(p) == before) return;
+  std::optional<depz::detail::DepzError> refused;
+  try {
+    // the canvas throws a window it refuses (geometry::Error as DepzError)
+    if (const depz_status s = depz::base::rebuild_geometry(p); s != DEPZ_OK) {
+      const StoredError e = StoredError::of_thread(s);
+      refused.emplace(e.code, e.message, e.details);
+    }
+  } catch (const depz::detail::DepzError &e) {
+    refused = e;
+  }
+  if (!refused) return;
+  {
+    std::lock_guard<std::mutex> lock(p->ctlmu);
+    p->view = before;
+  }
+  depz::base::rebuild_geometry(p);
+  throw *refused;
+}
+
+// What a change of scope sc needs after its values were stored (with no scope held: the
+// scope holds ctlmu, which the rebuild takes): a calibration's control the canvas built
+// again, the view's the maps.
+void after_change(depz_pipeline *p, depz_scope sc, const depz::view::Request &view_before) {
+  if (sc == DEPZ_SCOPE_CALIBRATION) calibration_rebuilt(p);
+  if (sc == DEPZ_SCOPE_VIEW) view_rebuilt(p, view_before);
+}
+
 // A stopped pipeline (stop is final: no start, no worker after it) rebuilds here; one never
-// started has no canvas yet (start builds it). Called with no scope held: the scope holds
-// ctlmu, which the rebuild takes.
-void rebuilt_if_stopped(depz_pipeline *p, depz_scope sc) {
-  if (sc != DEPZ_SCOPE_CALIBRATION) return;
+// started has no canvas yet (start builds it).
+void rebuilt_if_stopped(depz_pipeline *p, depz_scope sc, const depz::view::Request &view_before) {
+  if (sc != DEPZ_SCOPE_CALIBRATION && sc != DEPZ_SCOPE_VIEW) return;
   bool stopped = false;
   {
     std::lock_guard<std::mutex> lock(p->mutex);
     stopped = p->state == depz_pipeline::State::stopped;
   }
-  if (stopped) calibration_rebuilt(p);
+  if (stopped) after_change(p, sc, view_before);
 }
 
 // set(name, value) of a scope but the camera's: on a running pipeline's worker, else here.
@@ -242,6 +280,7 @@ depz_status scope_set(depz_pipeline *p, depz_scope sc, const char *slug, const c
     // p->mutex while its worker finishes a frame under ctlmu (a set racing stop waited for
     // the stop, the stop for the worker, the worker for the set's ctlmu: the worker detached)
     const bool running = is_running(p);
+    const depz::view::Request before = sc == DEPZ_SCOPE_VIEW ? view_now(p) : depz::view::Request{};
     {
       const auto scope = depz::base::scope_of(p, sc, slug);
       if (!running) {  // no worker to race with: here (the reference's _exec_command)
@@ -252,7 +291,7 @@ depz_status scope_set(depz_pipeline *p, depz_scope sc, const char *slug, const c
       }
     }
     if (here) {
-      rebuilt_if_stopped(p, sc);  // the scope (and its ctlmu) released
+      rebuilt_if_stopped(p, sc, before);  // the scope (and its ctlmu) released
       return DEPZ_OK;
     }
     // owned copies: a command still executing after its caller's timeout outlives the call
@@ -260,8 +299,9 @@ depz_status scope_set(depz_pipeline *p, depz_scope sc, const char *slug, const c
     const bool has_slug = slug != nullptr;
     using Held = std::conditional_t<std::is_same_v<Value, double>, double, std::string>;
     return depz::base::run_on_worker(p, r.command, r.timeout_s, [p, sc, s, has_slug, n, v = Held(value)] {
+      const depz::view::Request was = sc == DEPZ_SCOPE_VIEW ? view_now(p) : depz::view::Request{};
       put(*depz::base::scope_of(p, sc, has_slug ? s.c_str() : nullptr), n, v);
-      if (sc == DEPZ_SCOPE_CALIBRATION) calibration_rebuilt(p);
+      after_change(p, sc, was);
     });
   });
 }
@@ -371,11 +411,12 @@ depz_status scope_many(depz_pipeline *p, depz_scope sc, const char *slug, const 
     depz::base::scope_of(p, sc, slug);  // an unknown scope: not_found before anything is queued
     if (!is_running(p)) {
       std::vector<std::string> refused;
+      const depz::view::Request before = sc == DEPZ_SCOPE_VIEW ? view_now(p) : depz::view::Request{};
       {
         const auto scope = depz::base::scope_of(p, sc, slug);
         refused = scope_set_many(*scope, values);
       }
-      rebuilt_if_stopped(p, sc);
+      rebuilt_if_stopped(p, sc, before);
       return names_out(refused, refused_json, cap, needed);
     }
     std::vector<std::string> refused;
@@ -393,10 +434,12 @@ depz_status scope_many(depz_pipeline *p, depz_scope sc, const char *slug, const 
     const bool has_slug = slug != nullptr;
     auto out = std::make_shared<std::vector<std::string>>();  // outlives a call that timed out
     if (const depz_status st = depz::base::run_on_worker(
-            p, "SetControlsCommand", depz_pipeline::kCommandTimeoutSlowS,
+            p, sc == DEPZ_SCOPE_VIEW ? "SetViewControlsCommand" : "SetControlsCommand",
+            depz_pipeline::kCommandTimeoutSlowS,
             [out, p, sc, s, has_slug, values] {
+              const depz::view::Request was = sc == DEPZ_SCOPE_VIEW ? view_now(p) : depz::view::Request{};
               *out = scope_set_many(*depz::base::scope_of(p, sc, has_slug ? s.c_str() : nullptr), values);
-              if (sc == DEPZ_SCOPE_CALIBRATION) calibration_rebuilt(p);
+              after_change(p, sc, was);
             });
         st != DEPZ_OK)
       return st;

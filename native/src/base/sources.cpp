@@ -147,7 +147,12 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
   auto options = [&]() {
     depz::sources::CaptureOptions o;
     // found again by its serial at every open, and at every try of it (CameraSource.open; R10-20)
-    o.node = s.stand_in ? c.os_id : depz::sources::resolve_camera_os_id(c.serial, c.os_id, attached_camera_handles);
+    // a descriptor's camera is the descriptor's (its handle keeps it); one of the usbfs
+    // backend is found again by that backend's listing
+    o.node = s.stand_in || c.usb_hold
+                 ? c.os_id
+                 : depz::sources::resolve_camera_os_id(c.serial, c.os_id,
+                                                       [usbfs = c.usbfs] { return attached_camera_handles(usbfs); });
     o.t0_monotonic_ns = t0;
     o.frames_read_before = before[0];
     o.without_time_before = before[2];
@@ -185,7 +190,12 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
     controls.reset();
     controls = depz::sources::controls_or_none([&]() -> std::shared_ptr<depz::platform::CameraControls> {
       if (s.stand_in) return s.stand_in_open_controls ? s.stand_in_open_controls() : s.stand_in_controls;
-      return depz::platform::open_camera_controls(cap.options().node, c.serial);
+      // macOS: a handle that opened degraded is said once per open, as the reference's
+      // _DarwinCameraControls warns (log_events.json camera-controls-degraded)
+      return depz::platform::open_camera_controls(cap.options().node, c.serial, [&](const std::string &why) {
+        depz::detail::log(s.ctx.get(), DEPZ_LOG_WARNING, depz::detail::loggers::darwin,
+                          "native UVC controls unavailable: " + why);
+      });
     }, [&](const std::string &why) {
       // CameraSource.open's warning: capture goes on, the camera's controls are not there
       log(DEPZ_LOG_WARNING, "camera-controls open failed for " + cap.options().node +
@@ -195,7 +205,9 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
   };
   // Windows: tried again while the camera settles after a close (platform_open_retry)
   std::unique_ptr<depz::sources::CameraCapture> opened =
-      depz::sources::open_capture(options, depz::sources::platform_open_retry(), log, attach);
+      depz::sources::open_capture(options,
+                                  s.stand_in_open_retry ? *s.stand_in_open_retry : depz::sources::platform_open_retry(),
+                                  log, attach);
   std::unique_ptr<depz::sources::CameraCapture> previous;  // closed already: let go outside the lock
   {
     std::lock_guard<std::mutex> lock(s.capture_mu);
@@ -337,13 +349,18 @@ depz_status depz_source::take_own_calibration(bool at_grab) {
   if (s == DEPZ_E_NOT_FOUND) return DEPZ_OK;  // unchanged
   if (s != DEPZ_OK) return s;
   if (!cal) return DEPZ_OK;  // unchanged (the reference adopts a source's only when there is one)
-  // The eye layout is the open's while the source is open (the reference's pipeline takes
-  // is_mono once, at its making: pipeline.py:476, and has no rule for a calibration of the
-  // other layout later): one of the other layout fails that frame, nothing adopted.
-  if (at_grab && cal->is_stereo() != (info.is_stereo != 0))
-    return depz::detail::fail(DEPZ_E_INVALID_DATA,
-                              "a calibration of the other eye layout than the open source's (mono / stereo)",
-                              R"({"calibration": "is_stereo"})");
+  // The eye layout is the open's while the source is open: a calibration of the other layout
+  // is not adopted, and the pipeline's worker stops on it (the reference's
+  // _sync_calibration_to_source: calibration_malformed; porting.md "Its calibration").
+  if (at_grab && cal->is_stereo() != (info.is_stereo != 0)) {
+    const bool was = info.is_stereo != 0, now = cal->is_stereo();
+    return depz::detail::fail(DEPZ_E_CALIBRATION_MALFORMED,
+                              (std::string("the source's calibration changed its eye layout (") +
+                               (was ? "two eyes" : "one eye") + " -> " + (now ? "two eyes" : "one eye") + ")")
+                                  .c_str(),
+                              std::string("{\"calibration\": \"is_stereo\", \"was\": ") + (was ? "true" : "false") +
+                                  ", \"now\": " + (now ? "true" : "false") + "}");
+  }
   std::lock_guard<std::mutex> lock(own_mu);
   if (!own_cal_base) own_cal_base = cal;
   own_cal_active = std::move(cal);
@@ -405,6 +422,7 @@ bool depz_source::camera_stereo() const {
 }
 
 bool depz_source::keeps_correction_store() const {
+  if (camera && camera->read_only) return false;  // a usbfs camera: read only (no correction store)
   std::lock_guard<std::mutex> lock(base_mu);
   return correction_store;
 }
@@ -906,21 +924,30 @@ DEPZ_API void depz_source_release(depz_source *s) {
 
 namespace {
 
-// The source's replay, or a failure: not a recording (invalid_argument).
-depz_status replay_of(const depz_source *s, depz::recording::Replay **out) {
-  if (s == nullptr) return depz::detail::null_argument("s");
-  if (s->kind != depz_source::Kind::recording || !s->replay)
-    return fail(DEPZ_E_INVALID_ARGUMENT, "the source is not a recording");
-  *out = s->replay.get();
-  return DEPZ_OK;
+// The source's replay; nullptr with *status the failure: no source, or not a recording
+// (invalid_argument). The callers test the pointer itself, so that the compiler sees it is not
+// null where they use it (GCC 13 -O3 took a status test for a possibly-null pointer and warned
+// -Wstringop-overflow on Replay::loop()'s atomic load: F-arm-13).
+depz::recording::Replay *replay_of(const depz_source *s, depz_status *status) {
+  *status = DEPZ_OK;
+  if (s == nullptr) {
+    *status = depz::detail::null_argument("s");
+    return nullptr;
+  }
+  if (s->kind != depz_source::Kind::recording || !s->replay) {
+    *status = fail(DEPZ_E_INVALID_ARGUMENT, "the source is not a recording");
+    return nullptr;
+  }
+  return s->replay.get();
 }
 
 // A replay's control call: open (else invalid_state), then fn.
 template <class F>
 depz_status replay_call(depz_source *s, F &&fn) {
   return guarded([&]() -> depz_status {
-    depz::recording::Replay *r = nullptr;
-    if (depz_status bad = replay_of(s, &r)) return bad;
+    depz_status not_replay = DEPZ_OK;
+    depz::recording::Replay *r = replay_of(s, &not_replay);
+    if (r == nullptr) return not_replay;
     if (!r->is_open()) return fail(DEPZ_E_INVALID_STATE, "the recording is not open");
     fn(*r);
     return DEPZ_OK;
@@ -955,8 +982,9 @@ extern "C" {
 DEPZ_API depz_status depz_source_replay_info(const depz_source *s, depz_replay_info_t *out) {
   return guarded([&]() -> depz_status {
     if (depz_status bad = depz::detail::check_out(out)) return bad;
-    depz::recording::Replay *r = nullptr;
-    if (depz_status bad = replay_of(s, &r)) return bad;
+    depz_status not_replay = DEPZ_OK;
+    depz::recording::Replay *r = replay_of(s, &not_replay);
+    if (r == nullptr) return not_replay;
     depz_replay_info_t v{};
     v.struct_size = sizeof v;
     v.replay_mode = s->replay_mode;
@@ -972,6 +1000,7 @@ DEPZ_API depz_status depz_source_replay_info(const depz_source *s, depz_replay_i
     v.eye_rotation_deg = r->eye_rotation_deg();
     v.stream_width = r->stream_size().first;
     v.stream_height = r->stream_size().second;
+    v.is_mono = r->is_mono() ? 1 : 0;
     depz::detail::write_out(out, v);
     return DEPZ_OK;
   });
@@ -1021,8 +1050,9 @@ DEPZ_API depz_status depz_source_replay_step(depz_source *s, int32_t direction) 
 
 DEPZ_API depz_status depz_source_replay_set_loop(depz_source *s, int32_t loop) {
   return guarded([&]() -> depz_status {
-    depz::recording::Replay *r = nullptr;
-    if (depz_status bad = replay_of(s, &r)) return bad;
+    depz_status not_replay = DEPZ_OK;
+    depz::recording::Replay *r = replay_of(s, &not_replay);
+    if (r == nullptr) return not_replay;
     r->set_loop(loop != 0);  // read at the end of the file: also before open, also playing
     return DEPZ_OK;
   });

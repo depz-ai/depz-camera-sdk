@@ -20,7 +20,7 @@ The pieces, each importable from here:
     roi_canvas_size / snap_roi / plan_region / input_size_for_eye  the region of interest and
     RegionPlan / RegionStatus     (the plan and what it made of the rectangle)
                                   the model input for it (and for portrait eyes)
-    region_limits / calibration_supports_region
+    region_limits
                                   what a region editor snaps to (the sizes and an engine's
                                   smallest input: depz_camera_sdk_inference.ModelSupport
                                   region_sizes / min_input)
@@ -34,7 +34,7 @@ read on first use. Importing this package loads no engine runtime.
 """
 
 # The package's version (scripts/set_version.py writes it with the pyprojects').
-__version__ = "0.3.5"
+__version__ = "0.4.0"
 
 from . import filters as filters  # the public subpackage, as an attribute (re-exported)
 from . import models  # noqa: F401  (registers the catalog's depth models; build_inference builds them)
@@ -53,7 +53,6 @@ from .models.base import (
 from .region import (
     RegionPlan,
     RegionStatus,
-    calibration_supports_region,
     input_size_for_eye,
     plan_region,
     region_limits,
@@ -73,7 +72,7 @@ __all__ = [
     "SgbmInference", "StereoBMInference",
     # The region of interest
     "snap_roi", "plan_region", "input_size_for_eye",
-    "region_limits", "calibration_supports_region",
+    "region_limits",
     "RegionPlan", "RegionStatus",
 ]
 # The filter chain is the subpackage depz_camera_sdk_depth.filters (a public module of its own).

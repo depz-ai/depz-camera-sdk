@@ -30,6 +30,7 @@
 #include "common/closed.hpp"
 #include "geometry/calibration.hpp"
 #include "geometry/hooks.hpp"
+#include "geometry/view.hpp"
 #include "platform/camera_listing.hpp"
 #include "recording/replay.hpp"
 
@@ -77,6 +78,33 @@ depz_status no_canvas() {
   return fail(DEPZ_E_INVALID_STATE, "the calibration has no canvas (depz_calibration_with_canvas)");
 }
 
+// Where the rectified eye sits in c's canvas (depz_canvas_layout_t); false: c has no canvas.
+bool layout_of(const depz::geometry::Calibration &c, depz_canvas_layout_t &v) {
+  const depz::geometry::CanvasLayout *l = c.layout();
+  const depz::geometry::FixedMap *m = c.map(depz::geometry::Eye::left);
+  if (l == nullptr || m == nullptr) return false;
+  v = depz_canvas_layout_t{};
+  v.struct_size = sizeof v;
+  v.scale = l->scale;
+  v.valid_w = l->valid_w;
+  v.valid_h = l->valid_h;
+  v.pad_x = l->pad_x;
+  v.pad_y = l->pad_y;
+  v.eye_w = l->eye_w;
+  v.eye_h = l->eye_h;
+  v.frame_x = l->frame_x;
+  v.frame_y = l->frame_y;
+  v.frame_w = l->frame_w;
+  v.frame_h = l->frame_h;
+  v.right_shift_px = l->right_shift_px;
+  v.eye = l->eye == depz::geometry::Eye::right ? DEPZ_EYE_RIGHT : DEPZ_EYE_LEFT;
+  v.canvas_width = m->width;
+  v.canvas_height = m->height;
+  v.is_view = c.view_geometry() ? 1 : 0;
+  v.is_border_replicate = c.border() == depz::geometry::Border::replicate ? 1 : 0;
+  return true;
+}
+
 const depz::geometry::ControlInfo *find_control(const std::vector<depz::geometry::ControlInfo> &cs,
                                                 const char *name) {
   for (const auto &c : cs)
@@ -114,6 +142,47 @@ std::shared_ptr<const depz::geometry::Calibration> pipeline_base_calibration(dep
   return p->base_view.out;
 }
 
+std::shared_ptr<const depz::geometry::Calibration> pipeline_active_calibration(depz_pipeline *p) {
+  // Once a frame was placed: the calibration in force with the canvas on it (the reference's
+  // active_calibration carries _canvas_layout), while the canvas was built from that one.
+  // While the worker adopts the source's calibration (a recording's next calibration packet)
+  // and has not built the canvas on it yet: still the canvas's, the one the frames put out
+  // so far were placed with (the reference adopts and builds in one step). The calibration
+  // in force and the canvas are under two locks: read again when the calibration changed
+  // between them (a handful of times at most: the worker adopts once per frame).
+  std::shared_ptr<const depz::geometry::Calibration> out;
+  for (int tries = 0; tries < 8; tries++) {
+    const std::shared_ptr<const depz::geometry::Calibration> c = pipeline_calibration(p);
+    bool adopting = false;
+    {
+      std::lock_guard<std::mutex> lock(p->calmu);
+      adopting = p->adopting && p->adopting == p->in_force;  // not replaced since (the user's, a correction)
+    }
+    out = c;
+    {
+      std::lock_guard<std::mutex> lock(p->mmu);
+      if (adopting && p->canvas_cal)
+        out = p->canvas_cal;
+      else if (c && p->canvas_cal && p->canvas_from == c)
+        out = p->canvas_cal;
+    }
+    if (pipeline_calibration(p) == c) break;
+  }
+  return out;
+}
+
+void pipeline_active_calibration_fields(depz_pipeline *p, std::string &fit_mode,
+                                        std::optional<depz_canvas_layout_t> &layout) {
+  fit_mode.clear();
+  layout.reset();
+  const std::shared_ptr<const depz::geometry::Calibration> c = pipeline_active_calibration(p);
+  if (!c) return;
+  for (const auto &ctl : c->control_list())
+    if (ctl.name == "canvas_fit_mode") fit_mode = ctl.value_text;
+  depz_canvas_layout_t v{};
+  if (layout_of(*c, v)) layout = v;
+}
+
 std::shared_ptr<const depz::geometry::Calibration> pipeline_calibration(depz_pipeline *p) {
   std::shared_ptr<const depz::geometry::Calibration> c;
   {
@@ -140,7 +209,7 @@ std::shared_ptr<const depz::geometry::Calibration> pipeline_calibration(depz_pip
   return p->cal_view.out;
 }
 
-void sync_calibration_to_source(depz_pipeline *p) {
+void sync_calibration_to_source(depz_pipeline *p, bool placing) {
   {
     std::lock_guard<std::mutex> lock(p->qmu);
     if (p->replay_calibration_mode == "none") return;  // the pipeline keeps its own
@@ -166,6 +235,22 @@ void sync_calibration_to_source(depz_pipeline *p) {
     if (!p->last_source_cal) p->last_source_cal = p->source->base_calibration();
     if (target == p->last_source_cal) return;  // the same epoch (one object per packet)
   }
+  // The eye layout is the source's, fixed at the open: a calibration whose number of eyes
+  // differs mid-replay (a recording that does not follow the format) is not adopted - the
+  // pipeline stops on it (Python: _sync_calibration_to_source; porting.md "Its calibration").
+  {
+    const std::shared_ptr<const depz::geometry::Calibration> base = pipeline_base_calibration(p);
+    std::lock_guard<std::mutex> lock(p->calmu);
+    const std::shared_ptr<const depz::geometry::Calibration> &current = p->in_force ? p->in_force : base;
+    if (current && current->is_stereo() != target->is_stereo()) {
+      const bool was = current->is_stereo(), now = target->is_stereo();
+      throw DepzError(DEPZ_E_CALIBRATION_MALFORMED,
+                      std::string("the source's calibration changed its eye layout (") +
+                          (was ? "two eyes" : "one eye") + " -> " + (now ? "two eyes" : "one eye") + ")",
+                      std::string("{\"calibration\": \"is_stereo\", \"was\": ") + (was ? "true" : "false") +
+                          ", \"now\": " + (now ? "true" : "false") + "}");
+    }
+  }
   // A new epoch: adopted through the calibration's update (Python: target._to_dict(), then
   // _apply_update on the override), as the runtime patches are.
   nlohmann::ordered_json patch = nlohmann::ordered_json::parse(target->to_json());
@@ -181,34 +266,41 @@ void sync_calibration_to_source(depz_pipeline *p) {
     mode = p->replay_calibration_mode;
   }
   const std::shared_ptr<const depz::geometry::Calibration> base = pipeline_base_calibration(p);
-  std::lock_guard<std::mutex> lock(p->calmu);
-  const std::shared_ptr<const depz::geometry::Calibration> &current = p->in_force ? p->in_force : base;
-  if (!current) return;
-  if (mode == "exclude_controls") {
-    // the pipeline's control values stay (the user's preferences win)
-    for (const auto &c : current->control_list()) patch.erase(c.name);
-  }
-  std::unique_ptr<depz::geometry::Calibration> next = current->clone();
-  next->apply_update(patch.dump());
-  p->in_force = std::shared_ptr<const depz::geometry::Calibration>(std::move(next));
-  p->adopted_whole = mode == "all" && !cameras_kept ? p->in_force : nullptr;
-  p->adopted_index = index;
-  p->last_source_cal = std::move(target);
-  p->correction = correction;
-  if (mode == "all") {
-    // the packet's control values replace the pipeline's (the reference sets them on the
-    // override, where its controls live)
-    bool changed = false;
-    for (auto it = p->cal_controls.begin(); it != p->cal_controls.end();) {
-      if (patch.contains(it->first)) {
-        it = p->cal_controls.erase(it);
-        changed = true;
-      } else {
-        ++it;
-      }
+  {
+    std::lock_guard<std::mutex> lock(p->calmu);
+    const std::shared_ptr<const depz::geometry::Calibration> &current = p->in_force ? p->in_force : base;
+    if (!current) return;
+    if (mode == "exclude_controls") {
+      // the pipeline's control values stay (the user's preferences win)
+      for (const auto &c : current->control_list()) patch.erase(c.name);
     }
-    if (changed) p->cal_controls_version++;
+    std::unique_ptr<depz::geometry::Calibration> next = current->clone();
+    next->apply_update(patch.dump());
+    p->in_force = std::shared_ptr<const depz::geometry::Calibration>(std::move(next));
+    // in the same lock as in_force: no reader sees the new calibration before its canvas
+    if (placing) p->adopting = p->in_force;
+    p->adopted_whole = mode == "all" && !cameras_kept ? p->in_force : nullptr;
+    p->adopted_index = index;
+    p->last_source_cal = std::move(target);
+    p->correction = correction;
+    if (mode == "all") {
+      // the packet's control values replace the pipeline's (the reference sets them on the
+      // override, where its controls live)
+      bool changed = false;
+      for (auto it = p->cal_controls.begin(); it != p->cal_controls.end();) {
+        if (patch.contains(it->first)) {
+          it = p->cal_controls.erase(it);
+          changed = true;
+        } else {
+          ++it;
+        }
+      }
+      if (changed) p->cal_controls_version++;
+    }
   }
+#if DEPZ_BASE_TEST_SEAMS
+  if (placing && p->after_adoption) p->after_adoption();  // the test seam (objects.hpp)
+#endif
 }
 
 }  // namespace depz::detail
@@ -248,6 +340,10 @@ DEPZ_API depz_status depz_calibration_info(const depz_calibration *cal, depz_cal
     if (depz_status bad = depz::detail::copy_text(v.lens_model, c.lens_model(), "lens_model")) return bad;
     v.focal_native_px = c.focal_native_px();
     v.focal_canvas_px = c.layout() != nullptr ? c.focal_canvas_px() : kNaN;
+    // Python Calibration.range_factor_m(): focal * baseline / image width, None (NaN) unless
+    // stereo and above 0
+    const double rf = size[0] > 0 ? v.focal_native_px * v.baseline_m / size[0] : kNaN;
+    v.range_factor_m = v.is_stereo && rf > 0.0 ? rf : kNaN;
     depz::detail::write_out(out, v);
     return DEPZ_OK;
   });
@@ -441,8 +537,32 @@ DEPZ_API depz_status depz_calibration_with_canvas(const depz_calibration *cal, c
       }
       if (o.right_shift_px < 0)
         return fail(DEPZ_E_INVALID_ARGUMENT, "right_shift_px must not be negative");
+      // The view window (a wide-angle calibration; a pinhole one ignores it): view_set 0,
+      // or a struct_size before it, is the default window.
+      depz::view::Request view;
+      if (o.view_set != 0) {
+        const depz::view::Projection all[] = {depz::view::Projection::plane, depz::view::Projection::cylinder,
+                                              depz::view::Projection::sphere,
+                                              depz::view::Projection::stereographic};
+        if (o.view_projection != DEPZ_VIEW_AUTO) {
+          bool known = false;
+          for (auto p : all)
+            if (static_cast<int32_t>(p) == o.view_projection) {
+              view.projection = depz::view::projection_name(p);
+              known = true;
+            }
+          if (!known)
+            return fail(DEPZ_E_INVALID_ARGUMENT, "not a view projection",
+                        "{\"view_projection\": " + std::to_string(o.view_projection) + "}");
+        }
+        view.coverage = o.view_coverage;
+        view.azimuth_deg = o.view_azimuth_deg;
+        view.elevation_deg = o.view_elevation_deg;
+        view.check_and_clamp();
+      }
       auto c = cal->cal->clone();
-      c->prepare_canvas(eye_size, o.canvas_width, o.canvas_height, roi ? &*roi : nullptr, o.right_shift_px, *eye);
+      c->prepare_canvas(eye_size, o.canvas_width, o.canvas_height, roi ? &*roi : nullptr, o.right_shift_px, *eye,
+                        c->supports_view() ? &view : nullptr);
       return give(std::move(c), out);
     });
   });
@@ -453,29 +573,8 @@ DEPZ_API depz_status depz_calibration_canvas_layout(const depz_calibration *cal,
     return geometry_call([&]() -> depz_status {
       if (cal == nullptr) return null_argument("cal");
       if (depz_status bad = depz::detail::check_out(out)) return bad;
-      const auto &c = *cal->cal;
-      const depz::geometry::CanvasLayout *l = c.layout();
-      const depz::geometry::FixedMap *m = c.map(depz::geometry::Eye::left);
-      if (l == nullptr || m == nullptr) return no_canvas();
       depz_canvas_layout_t v{};
-      v.struct_size = sizeof v;
-      v.scale = l->scale;
-      v.valid_w = l->valid_w;
-      v.valid_h = l->valid_h;
-      v.pad_x = l->pad_x;
-      v.pad_y = l->pad_y;
-      v.eye_w = l->eye_w;
-      v.eye_h = l->eye_h;
-      v.frame_x = l->frame_x;
-      v.frame_y = l->frame_y;
-      v.frame_w = l->frame_w;
-      v.frame_h = l->frame_h;
-      v.right_shift_px = l->right_shift_px;
-      v.eye = l->eye == depz::geometry::Eye::right ? DEPZ_EYE_RIGHT : DEPZ_EYE_LEFT;
-      v.canvas_width = m->width;
-      v.canvas_height = m->height;
-      v.is_latlon = c.P_eye_canvas() ? 0 : 1;
-      v.is_border_replicate = c.border() == depz::geometry::Border::replicate ? 1 : 0;
+      if (!layout_of(*cal->cal, v)) return no_canvas();
       depz::detail::write_out(out, v);
       return DEPZ_OK;
     });
@@ -499,7 +598,7 @@ DEPZ_API depz_status depz_calibration_canvas_projection(const depz_calibration *
           return fail(DEPZ_E_INVALID_ARGUMENT, "a mono calibration has no right eye");
         P = c.P_canvas(*e);
       }
-      if (!P) return fail(DEPZ_E_UNAVAILABLE, "a latitude-longitude canvas has no projection");
+      if (!P) return fail(DEPZ_E_UNAVAILABLE, "a view window has no projection matrix (depz_calibration_view)");
       std::memcpy(out, P->data(), sizeof(double) * 12);
       return DEPZ_OK;
     });
@@ -597,13 +696,7 @@ DEPZ_API depz_status depz_pipeline_calibration(depz_pipeline *p, depz_calibratio
     if (out == nullptr) return depz::detail::null_argument("out");
     *out = nullptr;
     if (p == nullptr) return depz::detail::null_argument("p");
-    std::shared_ptr<const depz::geometry::Calibration> c = depz::detail::pipeline_calibration(p);
-    {
-      // Once a frame was placed: the calibration in force with the canvas on it (the reference's
-      // active_calibration carries _canvas_layout), while the canvas was built from that one.
-      std::lock_guard<std::mutex> lock(p->mmu);
-      if (c && p->canvas_cal && p->canvas_from == c) c = p->canvas_cal;
-    }
+    std::shared_ptr<const depz::geometry::Calibration> c = depz::detail::pipeline_active_calibration(p);
     if (!c)
       return fail(DEPZ_E_UNAVAILABLE,
                   "no calibration: its source has none (a program's own source), or the calibration "

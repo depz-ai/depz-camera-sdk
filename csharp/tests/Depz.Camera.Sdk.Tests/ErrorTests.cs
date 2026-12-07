@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Depz.Camera.Sdk.Interop;
 using Depz.Camera.Sdk.Native;
 using Xunit;
@@ -13,6 +14,66 @@ namespace Depz.Camera.Sdk.Tests
     /// of the C ABI, both ways across it.</summary>
     public class ErrorTests
     {
+        [Fact]
+        public void A_native_library_that_does_not_load_is_unavailable_and_names_the_cause()
+        {
+            // a file that is not a library stands for one whose dependency is missing (F-win-07/08)
+            var dir = Directory.CreateTempSubdirectory("depz-csharp-load").FullName;
+            var path = Path.Combine(dir, OperatingSystem.IsWindows() ? "depz.dll" : "libdepz.so.1");
+            File.WriteAllText(path, "not a library");
+            try
+            {
+                var e = NativeLoader.LoadFailure("depz", path, "the loader's message");
+                Assert.Equal(ErrorCode.Unavailable, e.Code);
+                Assert.Contains($"'depz' ({path}) cannot be loaded", e.Message);
+                Assert.Equal("native_load_failed", e.Details["reason"]);
+                Assert.Equal(path, e.Details["library"]);
+                Assert.True(e.Details.ContainsKey("cause"));
+                if (OperatingSystem.IsWindows()) Assert.True(e.Details.ContainsKey("vc_runtime_missing"));
+            }
+            finally { Directory.Delete(dir, true); }
+        }
+
+        /// <summary>Which cause a load failure names (VcRuntime, the Java port's keys), on every OS: the
+        /// runtime only when it is one (files missing, or an msvcp140 older than 14.40 in use), the
+        /// loader's own cause otherwise; the arm64 redistributable on arm64.</summary>
+        [Theory]
+        [InlineData("14.36.32532.0", "", "x64", "older msvcp140 (14.36.32532.0)", "vc_redist.x64")]
+        [InlineData("14.36.32532.0", "concrt140.dll", "x64", "concrt140.dll not found, and an older msvcp140", "vc_redist.x64")]
+        [InlineData("14.44.35211.0", "msvcp140_1.dll,concrt140.dll", "x64", "msvcp140_1.dll, concrt140.dll not found; install vc_redist.x64", "vc_redist.x64")]
+        [InlineData(null, "msvcp140.dll", "arm64", "msvcp140.dll not found; install vc_redist.arm64", "vc_redist.arm64.exe")]
+        [InlineData("14.44.35211.0", "", "x64", "LOADER CAUSE (the Visual C++ runtime is in place, msvcp140 14.44.35211.0", null)]
+        [InlineData(null, "", "arm64", "LOADER CAUSE (the Visual C++ runtime is in place;", null)]
+        [InlineData("bad", "", "x64", "LOADER CAUSE", null)]
+        public void A_load_failure_names_the_runtime_only_when_it_is_the_cause(
+            string? version, string missing, string arch, string says, string? redist)
+        {
+            var m = missing.Length == 0 ? Array.Empty<string>() : missing.Split(',');
+            var e = NativeLoader.LoadFailure("depz", @"C:\app\depz.dll", "LOADER CAUSE", new VcRuntime(version, m, arch));
+            Assert.Equal(ErrorCode.Unavailable, e.Code);
+            Assert.Contains(says, e.Message);
+            if (redist != null) Assert.Contains(redist, e.Message);
+            else Assert.DoesNotContain("vc_redist", e.Message);
+            if (arch == "arm64") Assert.DoesNotContain("vc_redist.x64", e.Message);
+            Assert.Equal(m, (List<string>)e.Details["vc_runtime_missing"]!);
+            Assert.Equal(version != null, e.Details.ContainsKey("msvcp140_version"));
+            Assert.Equal("LOADER CAUSE", e.Details["cause"]);
+        }
+
+        /// <summary>vcruntime140_1.dll (x64's FH4 handler) is looked for on x64 only: vc_redist.arm64 has no
+        /// ARM64 one, so an arm64 process would be told it is missing for ever.</summary>
+        [Fact]
+        public void The_runtime_files_looked_for_follow_the_architecture()
+        {
+            var x64 = VcRuntime.FilesFor("x64");
+            Assert.Contains("vcruntime140_1.dll", x64);
+            Assert.Contains("msvcp140.dll", x64);
+            var arm64 = VcRuntime.FilesFor("arm64");
+            Assert.DoesNotContain("vcruntime140_1.dll", arm64);
+            Assert.Equal(new[] { "msvcp140.dll", "msvcp140_1.dll", "concrt140.dll", "vcruntime140.dll" }, arm64);
+            Assert.Equal(arm64.Concat(new[] { "vcruntime140_1.dll" }), x64);
+        }
+
         [Fact]
         public void No_message_is_the_codes_meaning()
         {
@@ -72,6 +133,19 @@ namespace Depz.Camera.Sdk.Tests
             Assert.Equal("bad", e.Message);
             // depz.h, depz_error_set: details that are not a JSON object are kept as their text
             Assert.Equal("[1, 2]", e.Details["details"]);
+        }
+
+        [Fact]
+        public unsafe void A_message_longer_than_the_record_comes_whole()
+        {
+            // depz_error_t.message holds 255 bytes; depz_last_error_message gives the rest
+            var whole = new string('x', 300) + " \u00d7 copy /a/long/cache/path/models from another computer";
+            var m = Utf8.Bytes(whole);
+            fixed (byte* pm = m)
+                NativeMethods.depz_error_set((int)ErrorCode.DownloadFailed, pm, null);
+            var e = Status.Failure((int)ErrorCode.DownloadFailed);
+            Assert.Equal(whole, e.Message);
+            Assert.EndsWith("copy /a/long/cache/path/models from another computer", e.Message);
         }
 
         [Fact]

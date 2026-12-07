@@ -10,6 +10,8 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
+#include <optional>
 #include <set>
 #include <thread>
 
@@ -27,6 +29,7 @@
 #else
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -413,6 +416,7 @@ void Fetcher::add_gpu_files(const Component &c, const ComponentFile &f, const st
       if (k.is_string()) kept.insert(k.get<std::string>());
   record["gpu_sm"] = std::vector<std::string>(kept.begin(), kept.end());
   write_atomic(final_dir / kComponentRecord, record.dump(1) + "\n");
+  record_verified(final_dir);
   fs::remove_all(tmp, ec);
 }
 
@@ -467,6 +471,7 @@ void Fetcher::extract_component(const Component &c, const ComponentFile &f, cons
     return;
   }
   fs::rename(tmp, final_dir);
+  record_verified(final_dir);
 }
 
 void Fetcher::write_ref(const std::vector<std::string> &component_dirs) {
@@ -482,6 +487,181 @@ void Fetcher::write_ref(const std::vector<std::string> &component_dirs) {
   write_atomic(ref, j.dump(1) + "\n");
 }
 
+namespace {
+
+// F-arm-pi5-01: a file's stamp - its size and modification time in ns since the Unix epoch (the
+// reference's os.stat st_size / st_mtime_ns, so that the record serves both).
+bool file_stamp(const fs::path &p, uint64_t *size, int64_t *mtime_ns) {
+#if defined(_WIN32)
+  WIN32_FILE_ATTRIBUTE_DATA a;
+  if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &a) || (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+    return false;
+  *size = (static_cast<uint64_t>(a.nFileSizeHigh) << 32) | a.nFileSizeLow;
+  const uint64_t t = (static_cast<uint64_t>(a.ftLastWriteTime.dwHighDateTime) << 32) | a.ftLastWriteTime.dwLowDateTime;
+  *mtime_ns = (static_cast<int64_t>(t) - 116444736000000000LL) * 100;  // 100 ns since 1601 -> ns since 1970
+#else
+  struct stat st;
+  if (::stat(p.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
+  *size = static_cast<uint64_t>(st.st_size);
+#if defined(__APPLE__)
+  *mtime_ns = static_cast<int64_t>(st.st_mtimespec.tv_sec) * 1000000000LL + st.st_mtimespec.tv_nsec;
+#else
+  *mtime_ns = static_cast<int64_t>(st.st_mtim.tv_sec) * 1000000000LL + st.st_mtim.tv_nsec;
+#endif
+#endif
+  return true;
+}
+
+unsigned long this_process() {
+#if defined(_WIN32)
+  return static_cast<unsigned long>(GetCurrentProcessId());
+#else
+  return static_cast<unsigned long>(::getpid());
+#endif
+}
+
+struct Stamp {
+  uint64_t size = 0;
+  int64_t mtime_ns = 0;
+  bool operator==(const Stamp &o) const { return size == o.size && mtime_ns == o.mtime_ns; }
+};
+
+std::mutex &verified_mutex() {
+  static std::mutex m;
+  return m;
+}
+std::map<std::string, std::pair<Stamp, std::string>> &verified_hashes() {  // path -> (stamp, sha256)
+  static std::map<std::string, std::pair<Stamp, std::string>> m;
+  return m;
+}
+
+// A writer's temporary of kVerifiedRecord older than this is a crash's leftover (removed).
+constexpr auto kStaleTmp = std::chrono::hours(1);
+
+json read_verified(const fs::path &dir) {
+  std::ifstream in(dir / kVerifiedRecord);
+  if (!in) return json::object();
+  json j = json::parse(in, nullptr, false);
+  return j.is_object() ? j : json::object();
+}
+
+// Merges `entries` into the folder's kVerifiedRecord, atomically: written whole to a temporary,
+// renamed over it only when every byte was written. Best effort (a folder that cannot be written
+// keeps none). A temporary another writer left behind (a crash) and older than an hour goes.
+void write_verified(const fs::path &dir, const json &entries) {
+  std::error_code ec;
+  const std::string prefix = std::string(kVerifiedRecord) + ".";
+  const auto now = fs::file_time_type::clock::now();
+  for (const auto &e : fs::directory_iterator(dir, ec)) {
+    const std::string n = u8::str(e.path().filename());
+    if (n.rfind(prefix, 0) != 0 || n.size() < 4 || n.compare(n.size() - 4, 4, ".tmp") != 0) continue;
+    std::error_code ec2;
+    const auto t = fs::last_write_time(e.path(), ec2);
+    if (!ec2 && now - t > kStaleTmp) fs::remove(e.path(), ec2);
+  }
+  json merged = read_verified(dir);
+  merged.update(entries);
+  const fs::path tmp = dir / (prefix + std::to_string(this_process()) + ".tmp");
+  bool ok = false;
+  {
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    if (out) {
+      out << merged.dump(1) << "\n";
+      out.flush();
+      ok = out.good();
+      out.close();
+      ok = ok && !out.fail();
+    }
+  }
+  if (ok) fs::rename(tmp, dir / kVerifiedRecord, ec);
+  if (!ok || ec) fs::remove(tmp, ec);
+}
+
+}  // namespace
+
+std::vector<std::string> damaged_runtime_files(const fs::path &dir, const json &rec, const std::vector<std::string> &rels) {
+  std::vector<std::string> damaged;
+  if (!rec.contains("files") || !rec.at("files").is_object()) return damaged;
+  const json &files = rec.at("files");
+  std::vector<std::string> todo = rels;
+  if (todo.empty())
+    for (const auto &[rel, sha] : files.items()) todo.push_back(rel);
+  std::lock_guard<std::mutex> lock(verified_mutex());
+  std::optional<json> sidecar;  // read once, when a file is not known to this process
+  json fresh = json::object();
+  for (const std::string &rel : todo) {
+    if (!files.contains(rel) || !files.at(rel).is_string()) continue;
+    if (std::find(damaged.begin(), damaged.end(), rel) != damaged.end()) continue;
+    const std::string want = files.at(rel).get<std::string>();
+    const fs::path p = dir / u8::path(rel);
+    Stamp st;
+    if (!file_stamp(p, &st.size, &st.mtime_ns)) {
+      damaged.push_back(rel);
+      continue;
+    }
+    const std::string key = u8::str(p);
+    auto &cache = verified_hashes();
+    std::string got;
+    if (auto it = cache.find(key); it != cache.end() && it->second.first == st) got = it->second.second;
+    if (got.empty()) {
+      if (!sidecar) sidecar = read_verified(dir);
+      if (const auto it = sidecar->find(rel); it != sidecar->end() && it->is_object() &&
+          it->value("size", uint64_t{0}) == st.size && it->value("mtime_ns", int64_t{0}) == st.mtime_ns &&
+          it->value("sha256", std::string()) == want)
+        got = want;
+    }
+    if (got.empty()) {
+      try {
+        got = sha256_file(key);
+      } catch (const EngineError &) {
+        got = "?";  // unreadable: damaged
+      }
+      if (got == want) fresh[rel] = {{"size", st.size}, {"mtime_ns", st.mtime_ns}, {"sha256", got}};
+    }
+    cache[key] = {st, got};
+    if (got != want) damaged.push_back(rel);
+  }
+  if (!fresh.empty()) write_verified(dir, fresh);
+  std::sort(damaged.begin(), damaged.end());
+  return damaged;
+}
+
+void record_verified(const fs::path &dir) {
+  std::ifstream in(dir / kComponentRecord);
+  if (!in) return;
+  const json rec = json::parse(in, nullptr, false);
+  if (rec.is_discarded() || !rec.contains("files") || !rec.at("files").is_object()) return;
+  json entries = json::object();
+  std::lock_guard<std::mutex> lock(verified_mutex());
+  for (const auto &[rel, sha] : rec.at("files").items()) {
+    Stamp st;
+    if (!sha.is_string() || !file_stamp(dir / u8::path(rel), &st.size, &st.mtime_ns)) continue;
+    entries[rel] = {{"size", st.size}, {"mtime_ns", st.mtime_ns}, {"sha256", sha}};
+    verified_hashes()[u8::str(dir / u8::path(rel))] = {st, sha.get<std::string>()};
+  }
+  if (!entries.empty()) write_verified(dir, entries);
+}
+
+namespace {
+
+// F-arm-pi5-01 (the reference's packs.py place / _damaged_files): an installed component whose
+// file is not what its record says was unpacked (missing, cut short, replaced) is removed, so the
+// install makes it again; an intact one stays. Each file hashed once per stamp (damaged_runtime_files).
+void remove_if_damaged(const fs::path &dir) {
+  std::error_code ec;
+  if (!fs::exists(dir / kComponentRecord, ec)) return;
+  std::ifstream in(dir / kComponentRecord);
+  const json rec = json::parse(in, nullptr, false);
+  if (rec.is_discarded()) return;
+  if (damaged_runtime_files(dir, rec, {}).empty()) return;
+  fs::remove_all(dir, ec);
+  if (ec)
+    throw EngineError(DEPZ_E_IO_ERROR, "an installed runtime is damaged and its folder could not be removed",
+                      {{"folder", u8::str(dir)}, {"error", ec.message()}});
+}
+
+}  // namespace
+
 void Fetcher::install(const std::vector<std::string> &packs) {
   if (platform_ != host_platform())
     throw EngineError(DEPZ_E_INVALID_ARGUMENT, "install is for this host; `depz engines pack --platform` for another",
@@ -493,6 +673,7 @@ void Fetcher::install(const std::vector<std::string> &packs) {
     const std::string name = p.component->dir_name(*p.file);
     dirs.push_back(name);
     const std::vector<std::string> gpu = gpu_to_keep(*p.file);
+    remove_if_damaged(u8::path(dir_) / "_runtimes" / name);
     if (fs::exists(u8::path(dir_) / "_runtimes" / name / kComponentRecord)) {
       const auto missing = gpu_missing(*p.component, *p.file, gpu);
       if (missing.empty()) {
@@ -620,6 +801,7 @@ void Fetcher::install_from(const std::string &archive_path) {
     const std::string name = p->component->dir_name(*p->file);
     dirs.push_back(name);
     const std::vector<std::string> gpu = gpu_to_keep(*p->file);
+    remove_if_damaged(u8::path(dir_) / "_runtimes" / name);
     if (fs::exists(u8::path(dir_) / "_runtimes" / name / kComponentRecord)) {
       const auto missing = gpu_missing(*p->component, *p->file, gpu);
       if (missing.empty()) {

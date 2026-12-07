@@ -2,9 +2,12 @@
 #include "models/catalog.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <nlohmann/json.hpp>
+#include <string_view>
 
 #include "common/abi.hpp"
+#include "common/u8path.hpp"
 
 namespace depz::models {
 
@@ -51,6 +54,12 @@ CatalogModel from_json(const nlohmann::json &f) {
     throw detail::DepzError(DEPZ_E_INVALID_DATA, "the catalog's default_for is not stereo or mono",
                             "{\"default_for\": " + detail::json_string(default_for) + "}");
   detail::copy_text_or_throw(i.default_variant, text_or_empty(f, "default_variant"), "default_variant");
+  const std::string depth_output = text_or_empty(f, "depth_output");
+  if (depth_output == "metric") i.depth_output = DEPZ_DEPTH_OUTPUT_METRIC;
+  else if (depth_output == "relative_inverse") i.depth_output = DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE;
+  else
+    throw detail::DepzError(DEPZ_E_INVALID_DATA, "the catalog's depth_output is not metric or relative_inverse",
+                            "{\"depth_output\": " + detail::json_string(depth_output) + "}");
   for (const auto &v : f.at("variants")) {
     depz_model_variant_t x{};
     x.struct_size = sizeof x;
@@ -72,6 +81,15 @@ bool by_slug(const CatalogModel &a, const CatalogModel &b) {
   return std::string(a.info.slug) < std::string(b.info.slug);
 }
 
+// TESTS ONLY (contracts/sdk/c_api.md § 7): DEPZ_TEST_CATALOG_NO_MONO_DEFAULT set (not empty, not "0")
+// is a catalog whose families name no mono default (default_for "mono" read as none), so that a
+// program's path for a catalog without one runs (tools/live_scenario/run_standin.sh). Never set
+// in a program: not part of the SDK's interface.
+bool no_mono_default() {
+  const char *v = depz::u8::getenv("DEPZ_TEST_CATALOG_NO_MONO_DEFAULT");
+  return v != nullptr && *v != '\0' && std::string_view(v) != "0";
+}
+
 }  // namespace
 
 Catalog &Catalog::instance() {
@@ -82,6 +100,12 @@ Catalog &Catalog::instance() {
 Catalog::Catalog() {
   const auto doc = nlohmann::json::parse(kCatalog);
   for (const auto &f : doc.at("families")) builtin_.push_back(from_json(f));
+  if (no_mono_default())
+    for (auto &m : builtin_)
+      if (m.info.default_for == DEPZ_DEFAULT_FOR_MONO) {
+        m.info.default_for = DEPZ_DEFAULT_FOR_NONE;
+        std::memset(m.info.default_variant, 0, sizeof m.info.default_variant);
+      }
 }
 
 std::vector<CatalogModel> Catalog::list() const {

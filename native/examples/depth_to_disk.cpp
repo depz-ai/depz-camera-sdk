@@ -7,11 +7,16 @@
 //
 //   depth_to_disk_cpp OUT_DIR [SOURCE [FRAMES [MODEL [VARIANT [ENGINE]]]]]
 //
+// OUT_DIR: the folder for the files, made (with its parents) when it does not exist.
 // SOURCE: a recording (*.mkv), a camera serial, or "-" for the first usable camera.
-// MODEL / VARIANT default to the classical matcher "sgbm" / "360x640".
+// MODEL none or "": on a stereo source the classical matcher "sgbm" 360x640, on a mono
+// source (one eye: an Odin) the catalog's mono model at its default variant
+// (depz_model_default_mono). VARIANT default "360x640"; ENGINE default the SDK's choice;
+// "" for any of them: its default. Prints the model first.
 #include <depz/depz.hpp>
 
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <string>
 
@@ -51,11 +56,17 @@ int main(int argc, char **argv) {
     return 2;
   }
   const std::string out_dir = argv[1];
+  std::error_code mkdir_error;
+  std::filesystem::create_directories(out_dir, mkdir_error);
+  if (mkdir_error) {
+    std::fprintf(stderr, "%s: %s\n", out_dir.c_str(), mkdir_error.message().c_str());
+    return 1;
+  }
   const std::string source_arg = argc > 2 ? argv[2] : "-";
   const int frames = argc > 3 ? std::stoi(argv[3]) : 10;
-  const char *model = argc > 4 ? argv[4] : "sgbm";
-  const char *variant = argc > 5 ? argv[5] : "360x640";
-  const char *engine = argc > 6 ? argv[6] : nullptr;
+  const auto given = [&](int i) { return argc > i && argv[i][0] != '\0' ? std::string(argv[i]) : std::string(); };
+  std::string model = given(4), variant = given(5);  // "": by the source, below
+  const std::string engine = given(6);
   int written = 0;
   try {
     // The DEPZ_* variables (DEPZ_RECALIBRATION, DEPZ_CORRECTION_STORE, DEPZ_CALIBRATION_API,
@@ -71,7 +82,25 @@ int main(int argc, char **argv) {
     if (const depz_status s = depz_inference_configure(ctx.get(), &inference_settings))
       throw depz::DepzError::last(s);
     depz::Source source = open_source(ctx, source_arg);
-    depz::Inference inf = depz::Inference::create(ctx, model, variant, engine);
+    // No model given: one for the source's eyes. Open the source to know them (the pipeline's
+    // start keeps it open): two eyes take the classical matcher, one eye (a mono camera, an
+    // Odin; a recording of one) the catalog's mono model - a stereo matcher refuses one eye
+    // (model_needs_stereo).
+    if (model.empty()) {
+      source.open();
+      if (source.info().is_stereo != 0) {
+        model = "sgbm";
+      } else {
+        const depz::ModelDefault mono = depz::model_default(ctx, nullptr, /*mono=*/true);
+        if (mono.has_default == 0) throw depz::DepzError(depz::ErrorCode::NOT_FOUND, "no mono model in the catalog: give MODEL");
+        model = mono.family;
+        if (variant.empty()) variant = mono.variant;
+      }
+    }
+    if (variant.empty()) variant = "360x640";
+    std::printf("model %s %s on %s\n", model.c_str(), variant.c_str(), engine.empty() ? "-" : engine.c_str());
+    depz::Inference inf =
+        depz::Inference::create(ctx, model.c_str(), variant.c_str(), engine.empty() ? nullptr : engine.c_str());
     depz::StageHandle depth = depz::make_depth_stage(inf);
 
     depz::PipelineConfig pc = depz::pipeline_config();
@@ -82,7 +111,9 @@ int main(int argc, char **argv) {
     for (int i = 0; i < frames; i++) {
       depz::Frame f;
       try {
-        f = pipeline.next(10000);
+        // 60 s: a neural model's first frame carries its start (the engine's session built,
+        // the network's first run), which takes long on a small or busy CPU
+        f = pipeline.next(60000);
       } catch (const depz::DepzError &e) {
         if (e.code() == depz::ErrorCode::END_OF_STREAM) break;
         throw;

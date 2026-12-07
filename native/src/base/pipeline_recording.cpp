@@ -405,7 +405,8 @@ void follow_recorded_pipeline(depz_pipeline *p) {
       else if (v == "right") eye = DEPZ_EYE_RIGHT;
     }
   }
-  if (eye == p->followed_mono_eye) return;
+  if (eye == p->seen_recorded_mono_eye) return;
+  p->seen_recorded_mono_eye = eye;
   p->followed_mono_eye = eye;
   // the build takes it when a mono model runs on a stereo source (recorded_mono_eye >= 0
   // once built; the first build, on the first frame, takes it anyway)

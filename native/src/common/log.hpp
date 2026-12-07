@@ -29,10 +29,12 @@ inline constexpr const char *camera_source = "depz_camera_sdk.sources.camera_sou
 inline constexpr const char *camera_info = "depz_camera_sdk.cameras.camera_info";  // the scan (scan_cameras, find_camera)
 inline constexpr const char *flash_read = "depz_camera_sdk.cameras._flash_read";  // DEBUG: a page read again
 inline constexpr const char *mkv_source = "depz_camera_sdk.sources.mkv_source";
+inline constexpr const char *darwin = "depz_camera_sdk.platform.darwin";  // macOS: the camera's controls
 inline constexpr const char *pipeline = "depz_camera_sdk.pipeline.pipeline";
 inline constexpr const char *recalibration = "depz_camera_sdk.recalibration.controller";
 inline constexpr const char *correction_store = "depz_camera_sdk.cameras.correction_store";
 inline constexpr const char *model_file = "depz_camera_sdk_inference.model_file";
+inline constexpr const char *depth_stage = "depz_camera_sdk_depth.stage";  // the depth stage (depth-no-intrinsics)
 // An engine's channel (engines/base.py: one per engine kind, the reference's engine module logs on it).
 inline std::string engine(const std::string &kind) { return "depz_camera_sdk_inference.engines." + kind; }
 }  // namespace loggers

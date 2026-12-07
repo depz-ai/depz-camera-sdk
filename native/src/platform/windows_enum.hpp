@@ -32,7 +32,7 @@ struct UsbDeviceFacts {
   std::optional<std::string> usb_port;
 };
 
-// The port of a Windows USB device node (the reference's depzcal._camlock.windows_port): its
+// The port of a Windows USB device node (the reference's depz_camera_metadata_codec._camlock.windows_port): its
 // first DEVPKEY_Device_LocationPaths entry; without one, its parent's (the hub's) instance id,
 // "#" and its DEVPKEY_Device_LocationInfo ("?" for an unknown parent).
 std::string windows_port(const std::vector<std::string> &location_paths, const std::string &parent_id,

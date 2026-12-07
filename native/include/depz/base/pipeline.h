@@ -71,11 +71,21 @@ typedef struct {
   int32_t disparity_offset_px;   /* default 0 */
   depz_eye mono_eye;             /* the eye a mono model sees; default: left (a
                                     recording: the eye it recorded) */
-  double no_frames_after_s;      /* report no_frames after this; default 10; < 0: never
+  double no_frames_after_s;      /* a live source with no frame this long: no_frames in
+                                    last_error and the source reopened once; still none
+                                    this long after: given up on (a get with no limit
+                                    gives DEPZ_E_NO_FRAMES); default 10; < 0: never
                                     (Python None); 0 or NaN: refused */
   /* Appended (struct_size): the canvas when no stage asks for one (a pipeline without
      stages: rectified frames); 0, 0 (default): the eye's capture size. */
   int32_t canvas_width, canvas_height;
+  /* Appended (struct_size). A stage's run that has not finished this long, or 20 times
+     the measured time of a run if longer, ends the worker with DEPZ_E_ENGINE_STALLED
+     (details "stage", "engine", "seconds", "limit_s"; a hung GPU driver): the run is
+     cancelled without the caller waiting for it, last_error has it, the pipeline is no
+     longer running and a get gives it. Default 30; < 0: never (Python None); 0 or NaN:
+     refused. */
+  double engine_stall_after_s;
 } depz_pipeline_config_t;
 static inline void depz_pipeline_config_init(depz_pipeline_config_t *c) {
   memset(c, 0, sizeof *c);
@@ -90,6 +100,7 @@ static inline void depz_pipeline_config_init(depz_pipeline_config_t *c) {
   c->disparity_offset_px = 0;
   c->mono_eye = DEPZ_EYE_DEFAULT;
   c->no_frames_after_s = 10.0;
+  c->engine_stall_after_s = 30.0;
 }
 
 typedef struct depz_pipeline depz_pipeline;
@@ -109,7 +120,7 @@ typedef struct depz_stage depz_stage;
  * (contracts/sdk/pipeline_config_vectors.json): a roi outside depz_roi_t's rule; streams
  * bits of no stream; max_output_queue < 1; pipeline_depth < 0; output_drop_policy,
  * photo_mode or mono_eye out of its enum; no_frames_after_s 0 or NaN; a canvas side < 1
- * (0 x 0: none); disparity_offset_px < 0. Python: Pipeline(source, stages=[...]). */
+ * (0 x 0: none); disparity_offset_px < 0; engine_stall_after_s 0 or NaN. Python: Pipeline(source, stages=[...]). */
 DEPZ_API depz_status depz_pipeline_create(depz_source *s, depz_stage *const *stages, size_t n_stages,
                                           const depz_pipeline_config_t *cfg, depz_pipeline **out);
 
@@ -123,8 +134,14 @@ DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_fn prog
  * DEPZ_E_END_OF_STREAM (the pipeline keeps running: Python's get() gives None
  * with at_eof set). Not running (before start, after stop):
  * DEPZ_E_INVALID_STATE. The source failed (a camera gone): its failure's code,
- * once the frames before it are taken. One consumer only (with
- * depz_pipeline_wait_photo: see there). */
+ * once the frames before it are taken. A live source that delivers no frames
+ * (no_frames_after_s) is reopened once by the worker; a reopen that fails ends
+ * the worker with its failure. Still no frame no_frames_after_s after the
+ * reopen (or the reopen not finished in that time: a camera that sends
+ * nothing can block its open), the pipeline gives up on it: with no limit
+ * (-1) DEPZ_E_NO_FRAMES (details "seconds", "camera_resets") instead of
+ * waiting for ever, until a frame comes again; with a limit DEPZ_E_TIMEOUT as before. One consumer only
+ * (with depz_pipeline_wait_photo: see there). Python: get(). */
 DEPZ_API depz_status depz_pipeline_get(depz_pipeline *p, int32_t timeout_ms, depz_frame **out);
 
 /* Photo mode (depz_pipeline_config_t.photo_mode, the pipeline control
@@ -152,10 +169,29 @@ DEPZ_API depz_status depz_pipeline_request_photo(depz_pipeline *p);
 DEPZ_API depz_status depz_pipeline_wait_photo(depz_pipeline *p, int32_t timeout_ms, depz_frame **out);
 
 /* Closes the source and stops the SDK's threads of this pipeline. After it
- * returns no SDK thread touches the pipeline, its source or its stages. A
- * web copy of a correction not sent yet stays in memory (depth 1) and is
- * caught up from the camera at the next start. Frames still held stay valid. */
+ * returns no SDK thread touches the pipeline, its source or its stages: the
+ * stages' runs in flight end first. A model's run on its engine's threads is
+ * waited for; a run not started yet and a program's stage's run are cancelled;
+ * an own model's run is cancelled and not waited for (its callbacks may need
+ * the thread that calls stop; the model's own run thread cancels it when its
+ * wait returns). A web copy of a correction not sent yet stays in memory
+ * (depth 1) and is caught up from the camera at the next start. Frames still
+ * held stay valid. The SDK's threads are joined, not left to end later; the
+ * exceptions, as in the reference: a worker wedged in its source's grab (a
+ * camera that never returns a frame) or waiting for an engine's run is given
+ * up after 5 s - stop returns (a warning), the worker keeps the library loaded
+ * and ends on its own (the source closed when the grab comes back, the run
+ * waited for up to 60 s in all). A stop does not wait for a reopen whose open
+ * hangs (depz_pipeline_reset_camera_source, also the worker's automatic one:
+ * no_frames_after_s): it stops everything (the worker, a recording, the
+ * recalibration) save the source's close, which the reopen does when its open
+ * returns (a close under the open would race it); the last release still
+ * waits for that open. */
 DEPZ_API depz_status depz_pipeline_stop(depz_pipeline *p);
+/* The last reference's release stops a running pipeline (depz_pipeline_stop)
+ * and waits for a reset under way (depz_pipeline_reset_camera_source past its
+ * limit): when it returns, no thread of the pipeline runs (save a worker given
+ * up as above). */
 DEPZ_API void depz_pipeline_release(depz_pipeline *p);
 
 /* Closes the running pipeline's live source and opens it again in place (a
@@ -171,8 +207,11 @@ DEPZ_API void depz_pipeline_release(depz_pipeline *p);
  * state: frames again, or none). A call while a reset is under way (also one
  * past its limit) starts no second close and reopen: it waits, within its
  * own timeout_ms, for that one's end and gives its result. depz_pipeline_stop
- * waits for a reset under way to end; depz_pipeline_release is safe during
- * one (the reset holds the pipeline until it ends). *reopened (may be NULL):
+ * does not wait for a reset under way (the reset closes the source when its
+ * open returns: see there; the open runs without the pipeline's lock, so the
+ * pipeline's other calls answer meanwhile); the last reference's depz_pipeline_release does
+ * (bounded by the open's own time: no thread of the reset outlives the
+ * release). *reopened (may be NULL):
  * 1 when the source was opened again. Python: Pipeline.reset_camera_source()
  * (no limit). */
 DEPZ_API depz_status depz_pipeline_reset_camera_source(depz_pipeline *p, int32_t timeout_ms, int32_t *reopened);
@@ -181,6 +220,18 @@ DEPZ_API depz_status depz_pipeline_reset_camera_source(depz_pipeline *p, int32_t
  * out->code DEPZ_OK when none. Python: last_error. */
 DEPZ_API depz_status depz_pipeline_last_error(depz_pipeline *p, depz_error_t *out);
 
+/* What the depth a pipeline delivers is now. Python: PipelineInfo.depth_scale_kind,
+ * "metric" / "relative" / "user_scaled". */
+typedef int32_t depz_depth_scale_kind;
+enum {
+  DEPZ_DEPTH_SCALE_METRIC = 0,       /* metres: a stereo model, a metric monocular model (Metric3D
+                                        with the canvas's focal length), or no depth stage */
+  DEPZ_DEPTH_SCALE_RELATIVE = 1,     /* the right order, no metres: Depth Anything at its defaults,
+                                        Metric3D on a canvas without a focal length */
+  DEPZ_DEPTH_SCALE_USER_SCALED = 2   /* a monocular model whose depth_scale / depth_offset are not
+                                        their defaults (depz_depth_stage_fit_scale, or set) */
+};
+
 typedef struct {
   uint32_t struct_size;
   int32_t is_running;
@@ -188,7 +239,10 @@ typedef struct {
   char variant[48];              /* native only: the variant the model was built with (the
                                     reference's PipelineInfo has no variant yet) */
   char engine[48];               /* the engine it runs on */
-  int32_t input_width, input_height;
+  int32_t input_width, input_height;  /* the depth model's input, else the canvas's; before the
+                                    first canvas, the size it will have: a stage's request, the
+                                    configuration's canvas size, one eye of the open source, else
+                                    the active calibration's image size (Python: input_size) */
   uint32_t streams;              /* DEPZ_STREAM_* bits in force */
   int32_t has_roi;
   double roi_x, roi_y, roi_w, roi_h;  /* the region in force, when has_roi */
@@ -202,8 +256,59 @@ typedef struct {
    * ("SGBM (360x640)", "lite-any-stereo on onnx-cpu"); "" without a model. Python:
    * PipelineInfo.model_label; depz_inference_info_t.label). Cut to fit. */
   char model_label[128];
+  /* Appended (struct_size): 1 when the depth stage runs a monocular model on a source with
+   * two eyes, so the stage's control mono_eye chooses the eye it sees; 0 otherwise (a stereo
+   * model, or a source of one eye, where mono_eye is ignored). Python:
+   * PipelineInfo.mono_eye_applies. */
+  int32_t mono_eye_applies;
+  /* Appended (struct_size): what its depth is now (DEPZ_DEPTH_SCALE_*). Python:
+   * PipelineInfo.depth_scale_kind. */
+  depz_depth_scale_kind depth_scale_kind;
+  /* Appended (struct_size): the depth model's disparity ceiling, in its input's pixels
+   * (depz_inference_info_t.max_disparity_px); 0: none - a model without a fixed ceiling (a
+   * monocular one, a classical matcher), or no depth stage. Python:
+   * PipelineInfo.max_disparity_px (None: 0). */
+  double max_disparity_px;
+  /* Appended (struct_size): 1 when the depth model was verified with a disparity offset
+   * (depz_inference_info_t.disparity_offset_verified); 0 otherwise or without a depth
+   * stage. Python: PipelineInfo.disparity_offset_verified. */
+  int32_t disparity_offset_verified;
+  /* Appended (struct_size): how the rectified frame is fitted into the canvas: the
+   * calibration in force's control canvas_fit_mode ("fit-with-padding-middle", ...); "" for
+   * a pipeline whose source has no calibration yet. Python: PipelineInfo.canvas_fit_mode. */
+  char canvas_fit_mode[48];
+  /* Appended (struct_size): the filters of the depth stage's chain, in its order
+   * (depz_pipeline_filter_at); 0 without a depth stage. Python: len(PipelineInfo.filters). */
+  int32_t filter_count;
+  /* Appended (struct_size): where the rectified eye sits in the canvas: depz_canvas_layout_t's
+   * fields (as depz_calibration_canvas_layout gives them for depz_pipeline_calibration), when
+   * has_canvas_layout; 0 until the pipeline has placed its first frame (started), as
+   * has_canvas_intrinsics. Python: PipelineInfo.canvas_layout (None: 0). */
+  int32_t has_canvas_layout;
+  double canvas_layout_scale;
+  int32_t canvas_layout_valid_w, canvas_layout_valid_h;
+  int32_t canvas_layout_pad_x, canvas_layout_pad_y;
+  int32_t canvas_layout_eye_w, canvas_layout_eye_h;
+  int32_t canvas_layout_frame_x, canvas_layout_frame_y, canvas_layout_frame_w, canvas_layout_frame_h;
+  int32_t canvas_layout_right_shift_px;
+  depz_eye canvas_layout_eye;
+  int32_t canvas_layout_canvas_width, canvas_layout_canvas_height;
+  int32_t canvas_layout_is_view;
+  int32_t canvas_layout_is_border_replicate;
 } depz_pipeline_info_t;
 DEPZ_API depz_status depz_pipeline_info(depz_pipeline *p, depz_pipeline_info_t *out);
+
+/* One filter of a pipeline's depth stage's chain. Python: FilterInfo; its controls are
+ * the scope DEPZ_SCOPE_FILTER with the slug. */
+typedef struct {
+  uint32_t struct_size;
+  char slug[48];                 /* its id: "reliability", "speckle", ... */
+  char label[128];               /* a short English name (data; the slug when it has none) */
+  char operates_on[16];          /* "disparity" (before depth), "depth" (after) or "point_cloud" */
+} depz_pipeline_filter_t;
+/* Filter i of the chain (depz_pipeline_info_t.filter_count), as of the call. i out of
+ * range (also without a depth stage): DEPZ_E_INVALID_ARGUMENT. Python: PipelineInfo.filters[i]. */
+DEPZ_API depz_status depz_pipeline_filter_at(depz_pipeline *p, int32_t i, depz_pipeline_filter_t *out);
 DEPZ_API depz_status depz_pipeline_source_info(depz_pipeline *p, depz_source_info_t *out);
 
 /* Python: PipelineMetrics. */

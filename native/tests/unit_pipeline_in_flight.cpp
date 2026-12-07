@@ -26,6 +26,7 @@
 
 #include "base/async_stage.hpp"
 #include "base/objects.hpp"
+#include "inference/objects.hpp"
 
 namespace {
 
@@ -318,6 +319,9 @@ struct GatedDepthModel {
   // complete gives back this reference (a program's garbage collector freeing the
   // inference's last owner inside a callback of a run: on the run thread)
   std::atomic<depz_inference *> drop_in_complete{nullptr};
+  // wait blocks until the gate opens, whatever its timeout (a binding whose model's wait needs
+  // the thread that is calling stop: a main thread, a looper)
+  bool wait_ignores_timeout = false;
   std::atomic<int> releases{0};
 
   void release_up_to(int64_t n) {
@@ -353,6 +357,10 @@ struct GatedDepthModel {
       auto *m = static_cast<GatedDepthModel *>(u);
       auto *r = static_cast<Run *>(run);
       std::unique_lock<std::mutex> lock(m->mu);
+      if (m->wait_ignores_timeout) {
+        m->cv.wait(lock, [&] { return r->id < m->released; });
+        return static_cast<depz_status>(DEPZ_OK);
+      }
       return m->cv.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return r->id < m->released; })
                  ? static_cast<depz_status>(DEPZ_OK)
                  : static_cast<depz_status>(DEPZ_E_TIMEOUT);
@@ -464,13 +472,50 @@ TEST_CASE("frames in flight: a filter reset is done once, between two frames, in
 // The inference's last reference given back on its own run thread (inside a run's
 // complete: a program's garbage collector, as the Python binding's own model): it cannot
 // wait for that thread; the runs still end (each completed or cancelled once), then
-// release, on that thread - no std::terminate (a join of itself).
+// release, on that thread - no std::terminate (a join of itself). A pipeline's stop ends
+// its runs (B3), so the runs are the runner's own here, with no pipeline holding the model.
 TEST_CASE("frames in flight: an own model's inference may end inside its own run's complete") {
   depz_context *ctx = nullptr;
   REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
   {
+    GatedDepthModel model;
+    const depz_model_vtable_t vt = model.vtable();
+    depz_inference *inf = nullptr;
+    REQUIRE(depz_inference_create_custom(ctx, &vt, &inf) == DEPZ_OK);
+    REQUIRE(inf->runner != nullptr);
+    std::vector<uint8_t> bgr(size_t(8) * 4 * 3, 0);
+    depz_image_t img{};
+    img.struct_size = sizeof img;
+    img.width = 8;
+    img.height = 4;
+    img.stride_bytes = 8 * 3;
+    img.format = DEPZ_PIX_BGR8;
+    img.data = bgr.data();
+    std::vector<std::shared_ptr<depz::inference_async::Job>> jobs;
+    for (int i = 0; i < 3; i++) jobs.push_back(inf->runner->submit(&img, &img));
+    REQUIRE(model.submitted() == 3);
+    // the test's reference is the inference's last: given back inside the first run's complete
+    model.drop_in_complete = inf;
+    model.release_up_to(1000);
+    const auto until = Clock::now() + std::chrono::seconds(10);
+    while (model.releases == 0 && Clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    CHECK(model.releases == 1);
+    std::lock_guard<std::mutex> lock(model.mu);
+    CHECK(model.completes + model.cancels == 3);  // every run ended once, before release
+    CHECK(model.completes >= 1);
+  }
+  depz_context_release(ctx);
+}
+
+// stop with an own model's runs held at its gate (its wait keeps its timeout): each run is
+// aborted (Job::abort; the runner cancels it at its next wait), none waited for by stop, none
+// completed after it; every run ends once, then release.
+TEST_CASE("frames in flight: stop cancels an own model's runs held at its gate, once each") {
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+  {
     Source source;
-    source.n = 4;
+    source.n = 1000;
     GatedDepthModel model;
     const depz_model_vtable_t vt = model.vtable();
     depz_inference *inf = nullptr;
@@ -485,23 +530,86 @@ TEST_CASE("frames in flight: an own model's inference may end inside its own run
     depz_pipeline *p = nullptr;
     REQUIRE(depz_pipeline_create(src, &depth, 1, &c, &p) == DEPZ_OK);
     REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
-    {  // frames in flight, held at the gate (the run thread waits on the first)
+    {
       const auto until = Clock::now() + std::chrono::seconds(10);
       while (model.submitted() < 3 && Clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     REQUIRE(model.submitted() == 3);
-    // the pipeline and the stage go: the test's reference is the inference's last
-    depz_pipeline_stop(p);
+    const auto t0 = Clock::now();
+    CHECK(depz_pipeline_stop(p) == DEPZ_OK);
+    CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count() < 1000);
+    {  // the runner cancels each at its next wait
+      const auto until = Clock::now() + std::chrono::seconds(10);
+      for (;;) {
+        {
+          std::lock_guard<std::mutex> lock(model.mu);
+          if (model.cancels == 3 || Clock::now() >= until) break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      }
+    }
+    model.release_up_to(1000);  // the gate opens after the stop: nothing completes now
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    {
+      std::lock_guard<std::mutex> lock(model.mu);
+      CHECK(model.cancels == 3);
+      CHECK(model.completes == 0);
+    }
     depz_pipeline_release(p);
     depz_stage_release(depth);
     depz_source_release(src);
-    model.drop_in_complete = inf;
-    model.release_up_to(1000);
+    depz_inference_release(inf);
+    CHECK(model.releases == 1);
+    std::lock_guard<std::mutex> lock(model.mu);
+    CHECK(model.completes + model.cancels == 3);
+  }
+  depz_context_release(ctx);
+}
+
+// An own model's runs are the program's: stop cancels them and does not wait for them. A
+// binding serves the model's callbacks on one thread (Node's main thread, a sync context, the
+// main actor, a looper); stop called there while a run waits for that thread must not wait for
+// the run (it would hang until stop's grace ran out).
+TEST_CASE("frames in flight: stop does not wait for an own model's run held by its program") {
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+  {
+    Source source;
+    source.n = 1000;
+    GatedDepthModel model;
+    model.wait_ignores_timeout = true;
+    const depz_model_vtable_t vt = model.vtable();
+    depz_inference *inf = nullptr;
+    REQUIRE(depz_inference_create_custom(ctx, &vt, &inf) == DEPZ_OK);
+    depz_stage *depth = nullptr;
+    REQUIRE(depz_depth_stage_create(inf, &depth) == DEPZ_OK);
+    depz_source *src = source.make(ctx);
+    depz_pipeline_config_t c;
+    depz_pipeline_config_init(&c);
+    c.streams = DEPZ_STREAM_DEPTH;
+    c.pipeline_depth = 3;
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(src, &depth, 1, &c, &p) == DEPZ_OK);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    {
+      const auto until = Clock::now() + std::chrono::seconds(10);
+      while (model.submitted() < 3 && Clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    REQUIRE(model.submitted() == 3);
+    const auto t0 = Clock::now();
+    CHECK(depz_pipeline_stop(p) == DEPZ_OK);  // the run thread is inside the model's wait
+    CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count() < 1000);
+    model.release_up_to(1000);  // the program's thread is free again: its run ends
+    depz_pipeline_release(p);
+    depz_stage_release(depth);
+    depz_source_release(src);
+    depz_inference_release(inf);
     const auto until = Clock::now() + std::chrono::seconds(10);
     while (model.releases == 0 && Clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(2));
     CHECK(model.releases == 1);
     std::lock_guard<std::mutex> lock(model.mu);
-    CHECK(model.completes + model.cancels == 3);  // every run ended once, before release
+    CHECK(model.cancels == 3);    // the run whose wait returned after the stop: cancelled too
+    CHECK(model.completes == 0);  // nothing completes after the stop
   }
   depz_context_release(ctx);
 }
@@ -864,6 +972,17 @@ TEST_CASE("frames in flight: a calibration control's canvas is in force when set
   CHECK(none_of(got, before));  // the frames made with the old canvas were dropped
 }
 
+// Polls cond until it holds or 10 s have passed (a loaded machine schedules late).
+template <class F>
+bool until_true(F cond) {
+  const auto deadline = Clock::now() + std::chrono::seconds(10);
+  while (!cond()) {
+    if (Clock::now() > deadline) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  return true;
+}
+
 // A calibration control set racing stop(): either applied or refused (not running), never a
 // hang or a use of what stop released (the sanitizer build runs it).
 TEST_CASE("frames in flight: a calibration control set racing stop neither hangs nor crashes") {
@@ -887,7 +1006,10 @@ TEST_CASE("frames in flight: a calibration control set racing stop neither hangs
     const auto t0 = Clock::now();
     CHECK(depz_pipeline_stop(run.p) == DEPZ_OK);
     CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count() < 5000);
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));  // a few sets on the stopped pipeline too
+    // a few sets on the stopped pipeline too: waited for (a loaded machine may not have run
+    // the setter yet), with a deadline
+    const int at_stop = sets.load();
+    CHECK(until_true([&] { return sets.load() > at_stop + 2; }));
     go = false;
     setter.join();
     CHECK(sets > 0);
@@ -917,7 +1039,9 @@ TEST_CASE("frames in flight: a calibration control set racing start neither hang
     });
     std::this_thread::sleep_for(std::chrono::milliseconds(3 * round));
     REQUIRE(depz_pipeline_start(run.p, nullptr, nullptr) == DEPZ_OK);
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    // sets on the running pipeline: waited for, with a deadline (not a fixed 20 ms)
+    const int at_start = sets.load();
+    CHECK(until_true([&] { return sets.load() > at_start + 2; }));
     go = false;
     setter.join();
     CHECK(sets > 0);
@@ -933,3 +1057,136 @@ TEST_CASE("frames in flight: a calibration control set racing start neither hang
   }
 }
 #endif
+
+namespace {
+
+// A stage whose runs behave as an engine's (depz::inference_async::Job): a run goes on in its
+// own thread after its frame is dropped; a dropped frame's run that has not started never does
+// (cancel). `runs` run at a time, each `delay`.
+struct EngineLikeStage final : depz::base::AsyncStage {
+  struct Job {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool started = false, finished = false, cancelled = false;
+  };
+  int32_t runs = 2;
+  std::chrono::milliseconds delay{300};
+  std::mutex mu;
+  std::condition_variable cv;
+  int slots_used = 0;
+  std::atomic<int> started{0}, running{0}, ended{0}, threads{0};
+
+  struct Pending final : depz::base::StagePending {
+    std::shared_ptr<Job> job;
+    explicit Pending(std::shared_ptr<Job> j) : job(std::move(j)) {}
+    ~Pending() override { cancel(); }
+    void cancel() override {
+      std::lock_guard<std::mutex> lock(job->mu);
+      if (!job->started) job->cancelled = true;
+      job->cv.notify_all();
+    }
+    bool done() override {
+      std::lock_guard<std::mutex> lock(job->mu);
+      return job->finished;
+    }
+    bool wait(int64_t timeout_ms) override {
+      std::unique_lock<std::mutex> lock(job->mu);
+      return job->cv.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return job->finished; });
+    }
+    depz_status finish(depz_frame *) override { return DEPZ_OK; }
+  };
+
+  depz_status submit(depz_frame *, std::unique_ptr<depz::base::StagePending> *out) override {
+    auto job = std::make_shared<Job>();
+    threads++;
+    std::thread([this, job] {
+      {
+        std::unique_lock<std::mutex> lock(mu);
+        cv.wait(lock, [&] {
+          std::lock_guard<std::mutex> jl(job->mu);
+          return slots_used < runs || job->cancelled;
+        });
+        std::lock_guard<std::mutex> jl(job->mu);
+        if (job->cancelled) {  // dropped before its run: finished, never run
+          job->finished = true;
+          job->cv.notify_all();
+          threads--;
+          return;
+        }
+        job->started = true;
+        slots_used++;
+      }
+      started++;
+      running++;
+      std::this_thread::sleep_for(delay);  // the engine's run: not interrupted by a drop
+      running--;
+      ended++;
+      {
+        std::lock_guard<std::mutex> lock(mu);
+        slots_used--;
+      }
+      cv.notify_all();
+      std::lock_guard<std::mutex> jl(job->mu);
+      job->finished = true;
+      job->cv.notify_all();
+      threads--;
+    }).detach();
+    *out = std::make_unique<Pending>(job);
+    return DEPZ_OK;
+  }
+  int32_t parallel_runs() const override { return runs; }
+
+  depz_stage *make() {
+    depz_stage_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.name = "engine-like";
+    vt.streams = DEPZ_STREAM_DEPTH;
+    vt.user = this;
+    vt.process = [](void *, depz_frame *) { return static_cast<depz_status>(DEPZ_E_INTERNAL); };  // never: submit
+    depz_stage *st = nullptr;
+    REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
+    st->async = this;
+    return st;
+  }
+};
+
+}  // namespace
+
+// B3 (live-camera matrix): depz_pipeline_stop returned while a stage's run was still going on
+// its engine's thread, which then ended inside an engine the program released or tore down
+// at exit (onnxruntime's "Non-zero status code returned while running Softmax node" at exit).
+// The header's contract: after stop returns no SDK thread touches the pipeline, its source or
+// its stages. The runs started are waited for; those not started are cancelled.
+TEST_CASE("frames in flight: stop returns after the runs in flight ended; runs not started never start") {
+  Source source;
+  source.n = 1000;
+  EngineLikeStage stage;
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+  depz_source *src = source.make(ctx);
+  depz_stage *st = stage.make();
+  depz_pipeline_config_t c;
+  depz_pipeline_config_init(&c);
+  c.pipeline_depth = 4;  // two running, two waiting for a slot
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(src, &st, 1, &c, &p) == DEPZ_OK);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  const auto until = Clock::now() + std::chrono::seconds(5);
+  while (Clock::now() < until && (stage.running.load() < 2 || stage.threads.load() < 4))
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  REQUIRE(stage.running.load() == 2);
+  const auto t0 = Clock::now();
+  CHECK(depz_pipeline_stop(p) == DEPZ_OK);
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
+  CHECK(stage.running.load() == 0);                   // no run going on after stop
+  CHECK(stage.ended.load() == stage.started.load());  // every run started has ended
+  CHECK(ms < 2000);                                   // one run's time, not the queue's
+  const int started = stage.started.load();
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  CHECK(stage.started.load() == started);  // the cancelled ones never ran
+  depz_pipeline_release(p);
+  depz_stage_release(st);
+  depz_source_release(src);
+  depz_context_release(ctx);
+  while (stage.threads.load() > 0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+}

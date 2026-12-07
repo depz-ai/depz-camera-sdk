@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
+using System.Threading;
 using AOT;
 using Depz.Camera.Sdk.Interop;
 using Depz.Camera.Sdk.Native;
@@ -383,6 +385,38 @@ namespace Depz.Camera.Sdk
             }
         }
 
+        /// <summary>What the session runs as (the engine's precision, TensorRT's layers and level).
+        /// Python: InferenceEngine.engine_info().</summary>
+        public RunningEngineInfo EngineInfo()
+        {
+            depz_running_engine_info_t v;
+            v.struct_size = (uint)sizeof(depz_running_engine_info_t);
+            Status.Check(NativeMethods.depz_engine_session_running_info(_h, &v));
+            return RunningEngineInfo.Of(v) ?? throw new DepzException(ErrorCode.Internal, "an engine session without an engine");
+        }
+
+        private readonly Dictionary<int, (IReadOnlyList<Tensor>, IReadOnlyList<Tensor>)> _bound =
+            new Dictionary<int, (IReadOnlyList<Tensor>, IReadOnlyList<Tensor>)>();
+
+        /// <summary>Binds tensors to a slot (0 .. <see cref="ParallelRuns"/> - 1) once, for
+        /// <see cref="RunBound"/>: their memory stays the caller's and must stay valid (a
+        /// <see cref="Tensor.FromArray{T}"/> not disposed) while bound; a later bind of the slot
+        /// replaces it. No such slot: DepzException(InvalidArgument, details "slots").</summary>
+        public void Bind(int slot, IReadOnlyList<Tensor> inputs, IReadOnlyList<Tensor> outputs)
+        {
+            var ins = new depz_tensor_t[inputs.Count];
+            var outs = new depz_tensor_t[outputs.Count];
+            for (var i = 0; i < ins.Length; i++) ins[i] = inputs[i].Native();
+            for (var i = 0; i < outs.Length; i++) outs[i] = outputs[i].Native();
+            fixed (depz_tensor_t* pi = ins) fixed (depz_tensor_t* po = outs)
+                Status.Check(NativeMethods.depz_engine_session_bind(_h, slot, pi, (nuint)ins.Length, po, (nuint)outs.Length));
+            lock (_bound) _bound[slot] = (inputs, outputs);   // the tensors live as long as the binding
+        }
+
+        /// <summary>Runs a bound slot: no allocation. Slots run concurrently, one run per slot at a
+        /// time. A slot never bound: DepzException(InvalidState). Blocks.</summary>
+        public void RunBound(int slot) => Status.Check(NativeMethods.depz_engine_session_run_bound(_h, slot));
+
         /// <summary>One run. Blocks.</summary>
         public void Run(IReadOnlyList<Tensor> inputs, IReadOnlyList<Tensor> outputs)
         {
@@ -497,8 +531,14 @@ namespace Depz.Camera.Sdk
             vt.warmup = Callbacks.WarmupPtr;
             vt.set_intrinsics = Callbacks.SetIntrinsicsPtr;
             vt.infer = Callbacks.InferPtr;
+            // the asynchronous four: a pipeline's runs go to the model's own thread, so the
+            // pipeline's worker never waits in the program's code (stop returns at once)
+            vt.submit = Callbacks.SubmitPtr;
+            vt.wait = Callbacks.WaitPtr;
+            vt.complete = Callbacks.CompletePtr;
+            vt.cancel = Callbacks.CancelPtr;
             vt.release = Callbacks.ReleasePtr;
-            vt.user = UserPtr.Alloc(this);
+            vt.user = UserPtr.Alloc(new Runner(this));
             fixed (byte* ps = slug) fixed (byte* pv = variant) fixed (byte* pe = engine) fixed (byte* pl = label)
             {
                 vt.slug = ps;
@@ -525,18 +565,26 @@ namespace Depz.Camera.Sdk
             internal static readonly IntPtr SetIntrinsicsPtr = Marshal.GetFunctionPointerForDelegate(SetIntrinsicsFn);
             internal static readonly IntPtr InferPtr = Marshal.GetFunctionPointerForDelegate(InferFn);
             internal static readonly IntPtr ReleasePtr = Marshal.GetFunctionPointerForDelegate(ReleaseFn);
+            private static readonly NativeMethods.depz_model_vtable_t_submit SubmitFn = OnSubmit;
+            private static readonly NativeMethods.depz_model_vtable_t_wait WaitFn = OnWait;
+            private static readonly NativeMethods.depz_model_vtable_t_complete CompleteFn = OnComplete;
+            private static readonly NativeMethods.depz_model_vtable_t_cancel CancelFn = OnCancel;
+            internal static readonly IntPtr SubmitPtr = Marshal.GetFunctionPointerForDelegate(SubmitFn);
+            internal static readonly IntPtr WaitPtr = Marshal.GetFunctionPointerForDelegate(WaitFn);
+            internal static readonly IntPtr CompletePtr = Marshal.GetFunctionPointerForDelegate(CompleteFn);
+            internal static readonly IntPtr CancelPtr = Marshal.GetFunctionPointerForDelegate(CancelFn);
 
             [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_warmup))]
             private static int OnWarmup(void* user)
             {
-                try { UserPtr.Get<DepthInferenceBase>(user).Warmup(); return NativeMethods.DEPZ_OK; }
+                try { UserPtr.Get<Runner>(user).Warmup(); return NativeMethods.DEPZ_OK; }
                 catch (Exception ex) { return Status.FromException(ex); }
             }
 
             [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_set_intrinsics))]
             private static int OnSetIntrinsics(void* user, double fx, double fy, double cx, double cy)
             {
-                try { UserPtr.Get<DepthInferenceBase>(user).SetIntrinsics(fx, fy, cx, cy); return NativeMethods.DEPZ_OK; }
+                try { UserPtr.Get<Runner>(user).SetIntrinsics(fx, fy, cx, cy); return NativeMethods.DEPZ_OK; }
                 catch (Exception ex) { return Status.FromException(ex); }
             }
 
@@ -551,15 +599,195 @@ namespace Depz.Camera.Sdk
                     var r = right == null ? null : new ImageView(token, *right);
                     var stride = strideBytes / 4;
                     var span = new Span<float>(output, stride * (left->height - 1) + left->width);
-                    UserPtr.Get<DepthInferenceBase>(user).Infer(l, r, span, stride);
+                    UserPtr.Get<Runner>(user).InferNow(l, r, span, stride);
                     return NativeMethods.DEPZ_OK;
                 }
                 catch (Exception ex) { return Status.FromException(ex); }
                 finally { token.Handle.SetHandleAsInvalid(); }
             }
 
+            [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_submit))]
+            private static int OnSubmit(void* user, depz_image_t* left, depz_image_t* right, void** run)
+            {
+                try
+                {
+                    var r = UserPtr.Get<Runner>(user).Take(*left, right == null ? (depz_image_t?)null : *right);
+                    *run = UserPtr.Alloc(r);
+                    return NativeMethods.DEPZ_OK;
+                }
+                catch (Exception ex) { return Status.FromException(ex); }
+            }
+
+            [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_wait))]
+            private static int OnWait(void* user, void* run, int timeoutMs)
+            {
+                try
+                {
+                    var r = UserPtr.Get<Run>(run);
+                    if (!r.Done.Wait(Math.Max(0, timeoutMs))) return NativeMethods.DEPZ_E_TIMEOUT;
+                    return r.Error is null ? NativeMethods.DEPZ_OK : Status.FromException(r.Error);
+                }
+                catch (Exception ex) { return Status.FromException(ex); }
+            }
+
+            [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_complete))]
+            private static int OnComplete(void* user, void* run, float* output, int strideBytes)
+            {
+                try
+                {
+                    var r = UserPtr.Get<Run>(run);
+                    var stride = strideBytes / 4;
+                    for (var y = 0; y < r.Height; y++)
+                        new ReadOnlySpan<float>(r.Output, y * r.Width, r.Width).CopyTo(new Span<float>(output + (long)y * stride, r.Width));
+                    // complete follows a wait that saw Done set: the runner no longer touches it. (Not
+                    // in cancel: a cancelled run's call may still be going on, and sets Done after it.)
+                    r.Done.Dispose();
+                    return NativeMethods.DEPZ_OK;
+                }
+                catch (Exception ex) { return Status.FromException(ex); }
+                finally { UserPtr.Free(run); }
+            }
+
+            [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_cancel))]
+            private static void OnCancel(void* user, void* run)
+            {
+                try { UserPtr.Get<Run>(run).Cancelled = true; }
+                catch { /* a cancel cannot fail */ }
+                finally { UserPtr.Free(run); }
+            }
+
             [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_release))]
-            private static void OnRelease(void* user) => UserPtr.Free(user);
+            private static void OnRelease(void* user)
+            {
+                try { UserPtr.Get<Runner>(user).Close(); }
+                catch { /* release cannot fail */ }
+                finally { UserPtr.Free(user); }
+            }
+        }
+
+        /// <summary>One run of a pipeline: the canvases copied at submit (the library's end with
+        /// its complete or cancel, which never waits for the model), the model's output.</summary>
+        internal sealed class Run
+        {
+            internal readonly depz_image_t LeftImage;
+            internal readonly depz_image_t? RightImage;
+            internal readonly byte[] Left;
+            internal readonly byte[]? Right;
+            internal readonly int Width, Height;
+            internal readonly float[] Output;
+            internal readonly ManualResetEventSlim Done = new ManualResetEventSlim(false);
+            internal Exception? Error;
+            internal volatile bool Cancelled;
+
+            internal unsafe Run(depz_image_t left, depz_image_t? right)
+            {
+                LeftImage = left;
+                RightImage = right;
+                Left = Copy(left);
+                Right = right is { } r ? Copy(r) : null;
+                Width = left.width;
+                Height = left.height;
+                Output = new float[(long)Width * Height];
+            }
+
+            static unsafe byte[] Copy(depz_image_t img)
+            {
+                var row = new ImageView(null, img).Width * new ImageView(null, img).BytesPerPixel;
+                var n = img.height <= 0 ? 0 : (long)img.stride_bytes * (img.height - 1) + row;
+                var b = new byte[n];
+                new ReadOnlySpan<byte>(img.data, (int)n).CopyTo(b);
+                return b;
+            }
+        }
+
+        /// <summary>The model's calls in order on a thread of its own (an own model runs one call at
+        /// a time): the pipeline's runs, and the intrinsics set between them. A call that never
+        /// returns holds that thread only; the release ends it after the call returns (a background
+        /// thread: it never keeps the process alive).</summary>
+        internal sealed class Runner
+        {
+            private readonly DepthInferenceBase _model;
+            private readonly object _gate = new object();   // one model call at a time
+            private readonly BlockingCollection<Action> _queue = new BlockingCollection<Action>();
+            private readonly object _start = new object();   // the thread's start and what goes before or into its queue
+            private Thread? _thread;
+            // A SetIntrinsics queued behind runs (in order with them) returns before it is applied: if
+            // the model's SetIntrinsics throws then, the next run fails with that error (the call
+            // already returned). Before the first run it is applied at once and throws in the call.
+            private Exception? _intrinsicsError;
+
+            internal Runner(DepthInferenceBase model) { _model = model; }
+
+            internal void Warmup() { lock (_gate) _model.Warmup(); }
+
+            internal void SetIntrinsics(double fx, double fy, double cx, double cy)
+            {
+                // depz_inference_set_intrinsics may come from any thread: the check and the queueing
+                // under the start lock, so a run started meanwhile is not overtaken
+                lock (_start)
+                {
+                    if (_thread is null) { lock (_gate) _model.SetIntrinsics(fx, fy, cx, cy); return; }
+                    // in order with the runs: a run uses the intrinsics in force at its submit
+                    _queue.Add(() =>
+                    {
+                        try { lock (_gate) _model.SetIntrinsics(fx, fy, cx, cy); }
+                        catch (Exception ex) { _intrinsicsError = ex; }
+                    });
+                }
+            }
+
+            internal void InferNow(ImageView left, ImageView? right, Span<float> output, int stride)
+            {
+                lock (_gate) _model.Infer(left, right, output, stride);
+            }
+
+            internal Run Take(depz_image_t left, depz_image_t? right)
+            {
+                var run = new Run(left, right);
+                lock (_start)
+                {
+                    if (_thread is null)
+                    {
+                        _thread = new Thread(Loop) { IsBackground = true, Name = "depz-own-model" };
+                        _thread.Start();
+                    }
+                    _queue.Add(() => Execute(run));
+                }
+                return run;
+            }
+
+            unsafe void Execute(Run run)
+            {
+                try
+                {
+                    if (run.Cancelled) return;   // dropped before it started: the model is not called
+                    if (_intrinsicsError is { } e) { _intrinsicsError = null; throw e; }
+                    var token = new FrameRef(new depz_frame_handle(new IntPtr(-1), false), lent: true);
+                    try
+                    {
+                        fixed (byte* pl = run.Left)
+                        fixed (byte* pr = run.Right)
+                        {
+                            var li = run.LeftImage; li.data = pl;
+                            var l = new ImageView(token, li);
+                            ImageView? r = null;
+                            if (run.RightImage is { } ri0) { var ri = ri0; ri.data = pr; r = new ImageView(token, ri); }
+                            lock (_gate) _model.Infer(l, r, run.Output, run.Width);
+                        }
+                    }
+                    finally { token.Handle.SetHandleAsInvalid(); }
+                }
+                catch (Exception ex) { run.Error = ex; }
+                finally { run.Done.Set(); }
+            }
+
+            void Loop()
+            {
+                foreach (var work in _queue.GetConsumingEnumerable()) work();
+            }
+
+            /// <summary>The release: no more runs; the thread ends after the call it is in.</summary>
+            internal void Close() => _queue.CompleteAdding();
         }
     }
 }

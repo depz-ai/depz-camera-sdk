@@ -51,6 +51,10 @@ typedef struct {
   int32_t busy;                /* a triggered recalibration runs */
   double measure_ms;
   double interval_s;
+  /* Appended (struct_size): why the last correction could not be put in force (a
+   * log line: the failure's message, UTF-8, cut at a character to fit); "" when the
+   * last one was. Python: RecalibrationStatus.error (None for ""). */
+  char error[256];
 } depz_recal_status_t;
 DEPZ_API depz_status depz_recal_status(depz_pipeline *p, depz_recal_status_t *out);
 
@@ -69,8 +73,12 @@ DEPZ_API depz_status depz_recal_configure(depz_pipeline *p, const depz_recal_con
  * 1 when a correction was applied. */
 DEPZ_API depz_status depz_recal_trigger(depz_pipeline *p, int32_t wait_ms, int32_t *applied);
 
-/* Back to the camera's base calibration; forgets the stored correction (in
- * the camera when persist is on). Python: Recalibration.reset_correction(). */
+/* Reset correction: back to the camera's base calibration, in force at once,
+ * and stored as "no correction" in the camera (and its web copy when that is
+ * on) in every mode, whatever persist says: the old correction does not come
+ * back at the next start. The mode stays (continuous starts over from the base
+ * calibration). A recording: DEPZ_E_UNAVAILABLE, details {"source":
+ * "recording"}. Python: Recalibration.reset_correction(). */
 DEPZ_API depz_status depz_recal_reset(depz_pipeline *p, int32_t wait_ms);
 
 /* Sets the depth scale from one known distance: a point the pipeline gives

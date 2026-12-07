@@ -47,13 +47,13 @@ class Canvas {
   const std::shared_ptr<const geometry::Calibration> &source() const noexcept { return source_cal_; }
   std::shared_ptr<const geometry::Calibration> prepared() const noexcept { return cal_; }
   // The delivered images' intrinsics (Python: Intrinsics): the canvas projection with the
-  // principal point moved by the padding; NaN on a latitude-longitude canvas; none
+  // principal point moved by the padding; NaN on a view window (a wide-angle calibration); none
   // without a calibration.
   bool has_intrinsics() const noexcept { return has_intrinsics_; }
   const Intrinsics &intrinsics() const noexcept { return intrinsics_; }
   // The focal length of the canvas the stages get, pixels (the reference's
-  // _publish_model_geometry): the projection's fx; a stereo latitude-longitude canvas:
-  // its pixels per radian; none without a calibration.
+  // _publish_model_geometry): the projection's fx; none on a view window (recalibration
+  // works in the lens's own frame) and without a calibration.
   std::optional<double> model_focal() const noexcept;
 
   // Step 5 of the worker: the eyes the stages read (and both while the

@@ -17,7 +17,9 @@ enum {
   DEPZ_SCOPE_CAMERA = 4,
   DEPZ_SCOPE_FILTER = 5,         /* with the filter's slug */
   DEPZ_SCOPE_RECALIBRATION = 6,
-  DEPZ_SCOPE_STAGE = 7           /* with the stage's name */
+  DEPZ_SCOPE_STAGE = 7,          /* with the stage's name */
+  DEPZ_SCOPE_VIEW = 8            /* a wide-angle calibration's view window (base/view.h); a
+                                    pinhole calibration: DEPZ_E_NOT_FOUND */
 };
 
 typedef int32_t depz_control_type;
@@ -105,14 +107,22 @@ DEPZ_API depz_status depz_control_set_text(depz_pipeline *p, depz_scope sc,
  * ("[]": all were; section 4: buf, cap, needed). The camera's order is the one a
  * camera needs: the automatic switches first, then the rest in the camera's own
  * order, unknown names last; a control that already reads the value asked for is
- * not written again. */
+ * not written again.
+ * An action, not a getter: call once with a buffer sized from the input (the
+ * refused names are a subset of those given, or of the scope's list); a
+ * too-small buffer means the values were applied and the list is lost
+ * (DEPZ_E_INVALID_ARGUMENT, needed set); never call again to learn the size. */
 DEPZ_API depz_status depz_controls_set_many_json(depz_pipeline *p, depz_scope sc,
                                                  const char *filter_slug, const char *values_json,
                                                  char *refused_json, size_t cap, size_t *needed);
 /* Every control of the scope back to its default; the names not applied as with
  * depz_controls_set_many_json. The camera (UVC cameras keep their settings across
  * a replug): the automatic switches off first, then every other control to its
- * default, then the switches to theirs. */
+ * default, then the switches to theirs.
+ * An action, not a getter: call once with a buffer sized from the input (the
+ * refused names are a subset of those given, or of the scope's list); a
+ * too-small buffer means the values were applied and the list is lost
+ * (DEPZ_E_INVALID_ARGUMENT, needed set); never call again to learn the size. */
 DEPZ_API depz_status depz_controls_reset(depz_pipeline *p, depz_scope sc, const char *filter_slug,
                                          char *refused_json, size_t cap, size_t *needed);
 

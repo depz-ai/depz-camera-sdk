@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -20,6 +21,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <fcntl.h>
@@ -27,16 +29,20 @@
 #include <map>
 #include <optional>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include "engines/archive.hpp"
+#include "engines/cuda_search.hpp"
 #include "engines/elf_version.hpp"
 #include "engines/errors.hpp"
 #include "engines/fetcher.hpp"
 #include "engines/gpu_generations.hpp"
 #include "engines/loader.hpp"
 #include "engines/manifest.hpp"
+#include "engines/plugin_abi.h"
+#include "engines/plugin_name.hpp"
 #include "engines/sha256.hpp"
 #include "http_test_server.hpp"
 #include "net/http.hpp"
@@ -281,6 +287,17 @@ TEST_CASE("versions, globs, the host") {
   CHECK(host_platform() == "linux-x86_64");
 #endif
   CHECK_FALSE(running_glibc_version().empty());
+}
+
+TEST_CASE("the SDK's manifest: onnx-cuda is not offered on linux-aarch64, with the contract's reason") {
+  // engines.json engine_platform_unoffered (F-arm-08); the reference reads the same row.
+  const Manifest &m = Manifest::builtin();
+  const std::string *why = m.platform_unoffered_reason("onnx-cuda", "linux-aarch64");
+  REQUIRE(why != nullptr);
+  CHECK(why->rfind("onnx-cuda is not offered on linux-aarch64: ", 0) == 0);
+  CHECK(why->find("depz engines install") == std::string::npos);
+  CHECK(m.platform_unoffered_reason("onnx-cuda", "linux-x86_64") == nullptr);
+  CHECK(m.platform_unoffered_reason("onnx-cuda", "windows-amd64") == nullptr);
 }
 
 TEST_CASE("the SDK's manifest: every engine kind's options, as engines.json lists them") {
@@ -572,8 +589,10 @@ TEST_CASE("fetcher: per-GPU-generation files - the host's kept; an unknown one k
     return out;
   };
   // Named lists, not braced temporaries (GCC 15's -Wfree-nonheap-object false positive).
-  std::vector<std::string> only_120{kComponentRecord, "libfake.so.1", "res_ptx.so", "res_sm120.so"};
-  std::vector<std::string> both{kComponentRecord, "libfake.so.1", "res_ptx.so", "res_sm120.so", "res_sm86.so"};
+  // kVerifiedRecord: the install's record of what it unpacked (size, mtime, sha256 per file).
+  std::vector<std::string> only_120{kComponentRecord, kVerifiedRecord, "libfake.so.1", "res_ptx.so", "res_sm120.so"};
+  std::vector<std::string> both{kComponentRecord,     kVerifiedRecord, "libfake.so.1",
+                                "res_ptx.so",         "res_sm120.so",  "res_sm86.so"};
   std::sort(only_120.begin(), only_120.end());
   std::sort(both.begin(), both.end());
   const std::vector<std::string> sm120{"sm120"}, sm120_86{"sm120", "sm86"}, sm86{"sm86"}, sm75{"sm75"}, sm120_75{"sm120", "sm75"};
@@ -1538,6 +1557,275 @@ TEST_CASE("an engine that needs a newer runtime (engine_runtime_min): not availa
   }
 }
 
+// /etc/ld.so.cache in glibc's "glibc-ld.so.cache1.1" format under `root`: (name, path, flags).
+void write_ld_cache(const fs::path &root, const std::vector<std::tuple<std::string, std::string, int>> &entries) {
+  std::string strings;
+  std::vector<std::pair<uint32_t, uint32_t>> offsets;
+  const size_t head = 48 + 24 * entries.size();
+  for (const auto &[name, path, flags] : entries) {
+    const auto k = static_cast<uint32_t>(head + strings.size());
+    strings += name + '\0';
+    const auto v = static_cast<uint32_t>(head + strings.size());
+    strings += path + '\0';
+    offsets.push_back({k, v});
+  }
+  auto u32 = [](std::string &out, uint32_t x) { out.append(reinterpret_cast<const char *>(&x), 4); };
+  std::string data = "glibc-ld.so.cache1.1";
+  u32(data, static_cast<uint32_t>(entries.size()));
+  u32(data, static_cast<uint32_t>(strings.size()));
+  data.append(8, '\0');   // flags, padding, extension offset
+  data.append(12, '\0');  // unused
+  for (size_t i = 0; i < entries.size(); i++) {
+    u32(data, static_cast<uint32_t>(std::get<2>(entries[i])));
+    u32(data, offsets[i].first);
+    u32(data, offsets[i].second);
+    data.append(12, '\0');  // osversion, hwcap
+  }
+  write_file(root / "etc" / "ld.so.cache", data + strings);
+}
+
+int arch_flags() {
+#if defined(__x86_64__)
+  return 0x0303;
+#elif defined(__aarch64__)
+  return 0x0a03;
+#else
+  return 0x0003;
+#endif
+}
+
+// A library file at `path` under `root`; with `target` a link to that file name beside it.
+void fake_lib(const fs::path &root, const std::string &path, const std::string &target = "") {
+  const fs::path p = root / fs::path(path).relative_path();
+  if (target.empty()) {
+    write_file(p, "\x7f" "ELF");
+  } else {
+    write_file(p.parent_path() / target, "\x7f" "ELF");
+    fs::create_symlink(target, p);
+  }
+}
+
+TEST_CASE("a CUDA pack's engine: not available without the NVIDIA driver, nor a lean pack without the line's libraries") {
+  // F-win-17 / F-cloud-02 / F-cloud-06: onnx-cuda was described available on a host without a
+  // driver, with a driver older than its CUDA line, or with a lean cudaNN pack and no system
+  // cuBLAS / cuDNN, and refused when made. Describe finds them from files and loads nothing
+  // (a fake host root here); the reference's words (cuda_libs.installed_cuda_refusal).
+  TempDir w, site, root;
+  const Wheel wa = make_wheel(w.path, "1.2.3");
+  json j = json::parse(manifest_json({{"cuda12", "ort-a", "1.2.3", 0, {"onnx-cpu", "onnx-cuda"}, &wa}}));
+  j["packs"]["cuda12"]["cuda"] = 12;
+  j["cuda_lines"] = {{"lines", {{{"major", 12},
+                                 {"probe_libs", {{"linux", {"libdepz-no-such-cublasLt.so.12"}},
+                                                 {"windows", {"depz-no-such-cublasLt64_12.dll"}}}},
+                                  {"min_driver", {{"linux", {525, 60}}, {"windows", {580, 0}}}}}}}};
+  j["cuda_lines"]["default"] = 12;
+  const Manifest m = Manifest::parse(j.dump());
+  CHECK(m.cuda_probe_libs.at(12).at("linux").size() == 1);
+  CHECK(m.cuda_min_driver.at(12).at("linux") == "525.60");
+  CHECK(m.cuda_min_driver.at(12).at("windows") == "580.00");
+  CHECK(m.cuda_default == 12);
+  fs::copy_file(runtime_lib("1.2.3"), site.path / "libonnxruntime.so.1.2.3");
+  auto describe = [&] {
+    LoaderConfig c = loader_config(m, {plugins("good")});
+    c.host_root = root.str();
+    Loader l(c);
+    l.add_search_path(site.str());
+    return l.describe("onnx-cuda");
+  };
+  {
+    const EngineState s = describe();  // nothing in the root
+    CHECK(s.reason == "no NVIDIA driver: libcuda.so.1 not found");
+    CHECK(s.details.at("driver") == "libcuda.so.1");
+  }
+  // a driver older than the line, its version in the library's name
+  write_ld_cache(root.path, {{"libcuda.so.1", "/usr/lib/x86_64-linux-gnu/libcuda.so.1", arch_flags()}});
+  fake_lib(root.path, "/usr/lib/x86_64-linux-gnu/libcuda.so.1", "libcuda.so.520.61.05");
+  {
+    const EngineState s = describe();
+    CHECK(s.reason == "the NVIDIA driver is 520.61.05; CUDA 12 needs driver 525.60 or newer");
+    CHECK(s.details.at("driver_version") == "520.61.05");
+    CHECK(s.details.at("driver_min") == "525.60");
+  }
+  // /proc says a newer one: the lean pack's libraries are looked for next
+  write_file(root.path / "proc" / "driver" / "nvidia" / "version",
+             "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  580.65.06  Release Build  (dvs-builder@U22)\n");
+  {
+    const EngineState s = describe();
+    // the build's words (F-win-26): what brings them and NVIDIA's installers as the other way
+    CHECK(s.reason == "CUDA 12 runtime libraries not loadable: libdepz-no-such-cublasLt.so.12; install them with "
+                      "depz engines install cuda12-bundled, or install NVIDIA's CUDA 12 Toolkit and cuDNN 9 for "
+                      "CUDA 12 with their library folders on the loader's path (ldconfig or LD_LIBRARY_PATH)");
+    CHECK(s.reason == missing_runtime_message(12, {"libdepz-no-such-cublasLt.so.12"}, false,
+                                              "depz engines install cuda12-bundled", {}));
+    CHECK(s.details.at("missing") == json::array({"libdepz-no-such-cublasLt.so.12"}));
+    CHECK(s.details.at("install") == "depz engines install cuda12-bundled");
+    CHECK(s.details.at("unlisted") == json::array());
+  }
+  // already mapped: there
+  write_file(root.path / "proc" / "self" / "maps",
+             "7f00-7f10 r-xp 00000000 08:01 42 /site/nvidia/cublas/lib/libdepz-no-such-cublasLt.so.12.8.4.1\n");
+  CHECK(describe().reason.empty());
+}
+
+TEST_CASE("a CUDA pack's engine is checked on the CUDA line of the runtime found, not the pack's") {
+  // F-cloud-08: pip's onnxruntime-gpu 1.32 (a CUDA 13 build) is accepted by the lean cuda12
+  // pack's component (min 1.19, no below), and was checked as CUDA 12: "CUDA 12 runtime libraries
+  // not found" on a CUDA 13 host, available on a driver too old for CUDA 13. The onnx plugin
+  // takes the line from the version (cuda_line_of: first_ort_minor); describe does the same.
+  // Here the fake runtime 1.2.3 is "a CUDA 13 build" (line 13's first minor is 2).
+  TempDir w, site, root;
+  const Wheel wa = make_wheel(w.path, "1.2.3");
+  json j = json::parse(manifest_json({{"cuda12", "ort-a", "1.2.3", 0, {"onnx-cpu", "onnx-cuda"}, &wa}}));
+  j["packs"]["cuda12"]["cuda"] = 12;
+  // the lean pack of line 13 (NHC3 recheck nit: details "pack" names it, not cuda12)
+  j["packs"]["cuda13"] = j["packs"]["cuda12"];
+  j["packs"]["cuda13"]["cuda"] = 13;
+  j["packs"]["cuda13"]["engines"] = {"onnx-cpu"};
+  j["cuda_lines"] = {{"lines", {{{"major", 12}, {"first_ort_minor", 0},
+                                 {"probe_libs", {{"linux", {"libdepz-no-such-cublasLt.so.12"}},
+                                                 {"windows", {"depz-no-such-cublasLt64_12.dll"}}}},
+                                 {"min_driver", {{"linux", {525, 60}}, {"windows", {528, 33}}}}},
+                                {{"major", 13}, {"first_ort_minor", 2},
+                                 {"probe_libs", {{"linux", {"libdepz-no-such-cublasLt.so.13"}},
+                                                 {"windows", {"depz-no-such-cublasLt64_13.dll"}}}},
+                                 {"min_driver", {{"linux", {580, 65}}, {"windows", {580, 0}}}}}}}};
+  j["cuda_lines"]["default"] = 12;
+  const Manifest m = Manifest::parse(j.dump());
+  CHECK(m.cuda_first_ort_minor == std::map<int, int>{{12, 0}, {13, 2}});
+  fs::copy_file(runtime_lib("1.2.3"), site.path / "libonnxruntime.so.1.2.3");
+  auto describe = [&] {
+    LoaderConfig c = loader_config(m, {plugins("good")});
+    c.host_root = root.str();
+    Loader l(c);
+    l.add_search_path(site.str());
+    return l.describe("onnx-cuda");
+  };
+  write_ld_cache(root.path, {{"libcuda.so.1", "/usr/lib/x86_64-linux-gnu/libcuda.so.1", arch_flags()}});
+  fake_lib(root.path, "/usr/lib/x86_64-linux-gnu/libcuda.so.1", "libcuda.so.575.57.08");
+  {
+    // new enough for CUDA 12, not for the runtime's CUDA 13
+    const EngineState s = describe();
+    CHECK(s.reason == "the NVIDIA driver is 575.57.08; CUDA 13 needs driver 580.65 or newer");
+    CHECK(s.details.at("cuda") == 13);
+    CHECK(s.details.at("driver_min") == "580.65");
+    CHECK(s.details.at("pack") == "cuda13");
+  }
+  write_file(root.path / "proc" / "driver" / "nvidia" / "version",
+             "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  580.65.06  Release Build  (dvs-builder@U22)\n");
+  {
+    const EngineState s = describe();
+    CHECK(s.reason == missing_runtime_message(13, {"libdepz-no-such-cublasLt.so.13"}, false,
+                                              "depz engines install cuda13-bundled", {}));
+    CHECK(s.details.at("install") == "depz engines install cuda13-bundled");
+    CHECK(s.details.at("cuda") == 13);
+    CHECK(s.details.at("pack") == "cuda13");
+  }
+  write_file(root.path / "proc" / "self" / "maps",
+             "7f00-7f10 r-xp 00000000 08:01 42 /site/nvidia/cu13/lib/libdepz-no-such-cublasLt.so.13.0.2\n");
+  CHECK(describe().reason.empty());
+}
+
+TEST_CASE("the CUDA line of a runtime found: ONNX Runtime's version, TensorRT's folder or pip dist-info") {
+  const std::map<int, int> first{{12, 19}, {13, 27}};
+  auto onnx = [&](const std::string &version) {
+    ComponentLocation l;
+    l.version = version;
+    return runtime_cuda_line("onnx", l, first);
+  };
+  CHECK(onnx("1.22.0") == 12);
+  CHECK(onnx("1.26.9") == 12);
+  CHECK(onnx("1.27.0") == 13);
+  CHECK(onnx("1.32.0") == 13);
+  CHECK(onnx("1.18.1") == 0);  // older than every line: the pack's
+  CHECK(onnx("2.0.0") == 0);
+  CHECK(onnx("") == 0);
+  TempDir site, engines;
+  auto trt = [&](const fs::path &dir) {
+    ComponentLocation l;
+    l.dir = dir.string();
+    l.version = "10.16.1.11";
+    return runtime_cuda_line("tensorrt", l, first);
+  };
+  // a pack's component folder
+  fs::create_directories(engines.path / "_runtimes" / "tensorrt-cu13-10.16.1.11-0123456789abcdef");
+  CHECK(trt(engines.path / "_runtimes" / "tensorrt-cu13-10.16.1.11-0123456789abcdef") == 13);
+  CHECK(trt(engines.path / "_runtimes" / "tensorrt-cu13-10.16.1.11-0123456789abcdef" / "") == 13);
+  fs::create_directories(engines.path / "_runtimes" / "tensorrt-cu12-10.16.1.11-0123456789abcdef");
+  CHECK(trt(engines.path / "_runtimes" / "tensorrt-cu12-10.16.1.11-0123456789abcdef") == 12);
+  // pip: site-packages/tensorrt_libs, the line from the one tensorrt_cuNN_libs dist-info beside it
+  fs::create_directories(site.path / "tensorrt_libs");
+  CHECK(trt(site.path / "tensorrt_libs") == 0);
+  fs::create_directories(site.path / "tensorrt_cu13_bindings-10.16.1.11.dist-info");
+  CHECK(trt(site.path / "tensorrt_libs") == 0);  // the bindings do not hold the library
+  fs::create_directories(site.path / "tensorrt_cu13_libs-10.16.1.11.dist-info");
+  CHECK(trt(site.path / "tensorrt_libs") == 13);
+  fs::create_directories(site.path / "tensorrt_cu12_libs-10.16.1.11.dist-info");
+  CHECK(trt(site.path / "tensorrt_libs") == 0);  // two lines: it does not say
+  // another kind, or no folder
+  ComponentLocation none;
+  CHECK(runtime_cuda_line("tensorrt", none, first) == 0);
+  CHECK(runtime_cuda_line("openvino", none, first) == 0);
+}
+
+TEST_CASE("the installed level's NVIDIA files: ld.so.cache, /proc, the library's name, the default folders") {
+  TempDir root;
+  const std::string r = root.str();
+  CHECK(library_file("libcuda.so.1", r, "").empty());
+  CHECK(nvidia_driver_version("libcuda.so.1", r).empty());
+  // a cache that cannot be read: nothing, no throw
+  write_file(root.path / "etc" / "ld.so.cache", "not a cache");
+  CHECK(ld_cache_paths("libcuda.so.1", r).empty());
+  // a Jetson: tegra/ in the cache (ld.so.conf.d), libcuda.so.1 -> libcuda.so.1.1, no /proc;
+  // WSL alike (a plain file in /usr/lib/wsl/lib): found, version unknown, never refused
+  write_ld_cache(root.path, {{"libcuda.so.1", "/usr/lib/i386-linux-gnu/libcuda.so.1", 0x0003},
+                             {"libcuda.so.1", "/usr/lib/aarch64-linux-gnu/tegra/libcuda.so.1", arch_flags()},
+                             {"libcuda.so.1", "/usr/lib/wsl/lib/libcuda.so.1", arch_flags()}});
+  CHECK(ld_cache_paths("libcuda.so.1", r) ==
+        std::vector<std::string>{"/usr/lib/aarch64-linux-gnu/tegra/libcuda.so.1", "/usr/lib/wsl/lib/libcuda.so.1"});
+  fake_lib(root.path, "/usr/lib/aarch64-linux-gnu/tegra/libcuda.so.1", "libcuda.so.1.1");
+  CHECK(library_file("libcuda.so.1", r, "") == "/usr/lib/aarch64-linux-gnu/tegra/libcuda.so.1");
+  CHECK(nvidia_driver_version("/usr/lib/aarch64-linux-gnu/tegra/libcuda.so.1", r).empty());
+  fs::remove(root.path / "usr/lib/aarch64-linux-gnu/tegra/libcuda.so.1");
+  fake_lib(root.path, "/usr/lib/wsl/lib/libcuda.so.1");
+  CHECK(library_file("libcuda.so.1", r, "") == "/usr/lib/wsl/lib/libcuda.so.1");
+  CHECK(nvidia_driver_version("/usr/lib/wsl/lib/libcuda.so.1", r).empty());
+  CHECK(cuda_driver_version_refusal("", 13, "580.65").empty());
+  // the version from the library's name, then /proc over it
+  fake_lib(root.path, "/opt/drv/libcuda.so.1", "libcuda.so.575.57.08");
+  CHECK(nvidia_driver_version("/opt/drv/libcuda.so.1", r) == "575.57.08");
+  // a field too long for a version: unknown, never an exception out of describe
+  fake_lib(root.path, "/opt/drv2/libcuda.so.1", "libcuda.so.99999999999.1");
+  CHECK(nvidia_driver_version("/opt/drv2/libcuda.so.1", r).empty());
+  write_file(root.path / "proc" / "driver" / "nvidia" / "version",
+             "NVRM version: NVIDIA UNIX x86_64 Kernel Module  580.65.06  Sun Jul 27 07:09:00 UTC 2025\nGCC version: 12\n");
+  CHECK(nvidia_driver_version("/opt/drv/libcuda.so.1", r) == "580.65.06");
+  // LD_LIBRARY_PATH first, then the default folders
+  fake_lib(root.path, "/usr/lib/libcudnn.so.9");
+  CHECK(library_file("libcudnn.so.9", r, "") == "/usr/lib/libcudnn.so.9");
+  fake_lib(root.path, "/opt/cuda/lib64/libcudnn.so.9");
+  CHECK(library_file("libcudnn.so.9", r, "/nowhere:/opt/cuda/lib64") == "/opt/cuda/lib64/libcudnn.so.9");
+  // already mapped (a longer version of the name)
+  write_file(root.path / "proc" / "self" / "maps",
+             "7f00-7f10 r-xp 00000000 08:01 42 /site/nvidia/cublas/lib/libcublasLt.so.12.8.4.1\n7f10-7f20 rw-p 00000000 00:00 0\n");
+  CHECK(mapped_library("libcublasLt.so.12", r) == "/site/nvidia/cublas/lib/libcublasLt.so.12.8.4.1");
+  CHECK(library_file("libcublasLt.so.12", r, "") == "/site/nvidia/cublas/lib/libcublasLt.so.12.8.4.1");
+  CHECK(mapped_library("libcublas.so.12", r).empty());
+  // the line's floor
+  CHECK(cuda_driver_version_refusal("575.57.08", 13, "580.65") ==
+        "the NVIDIA driver is 575.57.08; CUDA 13 needs driver 580.65 or newer");
+  CHECK(cuda_driver_version_refusal("580.65.06", 13, "580.65").empty());
+  CHECK(cuda_driver_version_refusal("590.44.01", 13, "580.65").empty());
+  CHECK(cuda_driver_version_refusal("575.57.08", 13, "").empty());
+  // nvcuda.dll's file version
+  CHECK(windows_driver_version("32.0.15.7652") == "576.52");
+  CHECK(windows_driver_version("32.0.15.8088") == "580.88");
+  CHECK(windows_driver_version("31.0.15.5222") == "552.22");
+  CHECK(windows_driver_version("32.0.15").empty());
+  CHECK(windows_driver_version("32.0.x.7652").empty());
+  CHECK(windows_driver_version("6.14.10.9999").empty());
+  CHECK(windows_driver_version("").empty());
+}
+
 TEST_CASE("a pip folder's library whose bytes give no version: the version of the wheel whose RECORD has it") {
   // A Mach-O dylib or a DLL has no ELF version: the dist-info that lists the file with its hash
   // says the version (onnxruntime-1.2.5.dist-info), not the pinned one assumed from its name.
@@ -1660,6 +1948,35 @@ TEST_CASE("an engine left out on purpose (native_unpacked): described, unavailab
   CHECK_THROWS_AS(Manifest::parse(j.dump()), EngineError);
 }
 
+TEST_CASE("a left-out engine's reason names the packs of the platform (F-arm-15)") {
+  const Manifest &m = Manifest::builtin();
+  const std::string aarch64 = m.unpacked_reason_on("onnx-tensorrt", "linux-aarch64");
+  CHECK(aarch64.find("TensorRT runs as tensorrt-fp16 (the tensorrt11, tensorrt12 or tensorrt13 pack)") != std::string::npos);
+  const std::string x86 = m.unpacked_reason_on("onnx-tensorrt", "linux-x86_64");
+  CHECK(x86.find("(the tensorrt12 or tensorrt13 pack)") != std::string::npos);
+  CHECK(x86.find("tensorrt11") == std::string::npos);
+  CHECK(m.unpacked_reason_on("onnx-tensorrt", "windows-amd64").find("(the tensorrt12 or tensorrt13 pack)") != std::string::npos);
+  CHECK(m.unpacked_reason_on("onnx-tensorrt", "windows-arm64").find("(no pack for this platform)") != std::string::npos);
+  CHECK(m.unpacked_reason_on("onnx-tensorrt", "macos-arm64").find("(no pack for this platform)") != std::string::npos);
+  CHECK(m.unpacked_reason_on("onnx-cpu", "linux-x86_64").empty());
+  CHECK(m.unpacked_reason_on("onnx-azure", "linux-aarch64") == *m.unpacked_reason("onnx-azure"));  // no packs named
+  CHECK(m.packs_on("tensorrt-fp16", "linux-aarch64") == std::vector<std::string>{"tensorrt11", "tensorrt12", "tensorrt13"});
+  for (const char *platform : {"linux-aarch64", "linux-x86_64", "windows-amd64", "macos-arm64"}) {  // the loader describes it for its platform
+    LoaderConfig c = loader_config(m, {});
+    c.platform = platform;
+    Loader l(c);
+    CHECK(l.describe("onnx-tensorrt").reason == m.unpacked_reason_on("onnx-tensorrt", platform));
+  }
+  // a reason naming the packs of an engine no pack serves is refused
+  TempDir w;
+  const Wheel wa = make_wheel(w.path, "1.2.3");
+  json j = json::parse(manifest_json({{"cpu", "ort-a", "1.2.3", 0, {"onnx-cpu"}, &wa}}));
+  j["native_unpacked"] = {{"onnx-tensorrt", "left out ({packs:onnx-cpu})"}};
+  CHECK(Manifest::parse(j.dump()).unpacked_reason_on("onnx-tensorrt", host_platform()) == "left out (the cpu pack)");
+  j["native_unpacked"] = {{"onnx-tensorrt", "left out ({packs:tensorrt-fp16})"}};
+  CHECK_THROWS_AS(Manifest::parse(j.dump()), EngineError);
+}
+
 TEST_CASE("plugin ABI: a plugin of another ABI or SDK version is refused, with both versions") {
   TempDir w;
   const Wheel wheel = make_wheel(w.path, "1.2.3");
@@ -1668,15 +1985,34 @@ TEST_CASE("plugin ABI: a plugin of another ABI or SDK version is refused, with b
     Loader l(loader_config(m, {plugins("bad_abi")}));
     const EngineState s = l.describe("onnx-cpu");
     CHECK_FALSE(s.installed);
-    CHECK(s.reason == "the onnx engine plugin does not match this SDK");
+    CHECK(s.reason == "the onnx engine plugin does not match this SDK (plugin ABI 99, this SDK's " +
+                          std::to_string(DEPZ_ENGINE_PLUGIN_ABI) + ")");
     const auto &r = s.details.at("refused_plugins").at(0);
     CHECK(r.at("plugin_abi") == 99);
-    CHECK(r.at("wanted_plugin_abi") == 1);
+    CHECK(r.at("wanted_plugin_abi") == DEPZ_ENGINE_PLUGIN_ABI);
+  }
+  {
+    // A plugin of a 0.3 engine pack (ABI 1: take_warning, no take_log) is refused before any of
+    // its functions is called: unavailable, the reason and the details naming both versions.
+    CHECK(DEPZ_ENGINE_PLUGIN_ABI == 2);
+    Loader l(loader_config(m, {plugins("old_abi")}));
+    const EngineState s = l.describe("onnx-cpu");
+    CHECK_FALSE(s.installed);
+    CHECK(s.reason == "the onnx engine plugin does not match this SDK (plugin ABI 1, this SDK's 2)");
+    const auto &r = s.details.at("refused_plugins").at(0);
+    CHECK(r.at("plugin_abi") == 1);
+    CHECK(r.at("wanted_plugin_abi") == 2);
+    const EngineError e = expect_error([&] { l.engine("onnx-cpu"); });
+    CHECK(e.code() == DEPZ_E_UNAVAILABLE);
+    CHECK(std::string(e.what()) == "the onnx engine plugin does not match this SDK (plugin ABI 1, this SDK's 2)");
+    CHECK(e.details().at("refused_plugins").at(0).at("plugin_abi") == 1);
   }
   {
     Loader l(loader_config(m, {plugins("bad_sdk")}));
     const EngineState s = l.describe("onnx-cpu");
     CHECK_FALSE(s.installed);
+    CHECK(s.reason == std::string("the onnx engine plugin does not match this SDK (built for SDK 0.0.0-other, "
+                                  "this SDK is ") + DEPZ_SDK_VERSION + ")");
     const auto &r = s.details.at("refused_plugins").at(0);
     CHECK(r.at("sdk_version") == "0.0.0-other");
     CHECK(r.at("wanted_sdk_version") == DEPZ_SDK_VERSION);
@@ -1695,6 +2031,28 @@ TEST_CASE("plugin ABI: a plugin of another ABI or SDK version is refused, with b
   {
     Loader none(loader_config(m, {"/nonexistent"}));
     CHECK(none.describe("onnx-cpu").reason == "the onnx engine plugin is not part of this SDK build");
+  }
+  {
+    // A plugin file the system loader refuses (here not a library at all; a DLL whose dependency
+    // is missing, a .so of another architecture), alone: unavailable with the loader's error,
+    // never "does not match this SDK" and never a JSON error out of the lookup.
+    TempDir junk;
+    write_file(junk.path / depz::engines::plugin_file_name("onnx"), "not a shared library\n");
+    Loader l(loader_config(m, {junk.path.string()}));
+    const EngineState s = l.describe("onnx-cpu");
+    CHECK_FALSE(s.installed);
+    const auto &r = s.details.at("refused_plugins").at(0);
+    CHECK_FALSE(r.contains("why"));
+    const std::string err = r.at("loader_error").get<std::string>();
+    CHECK_FALSE(err.empty());
+    CHECK(s.reason == "the onnx engine plugin could not be loaded (" + err + ")");
+    const EngineError e = expect_error([&] { l.engine("onnx-cpu"); });
+    CHECK(e.code() == DEPZ_E_UNAVAILABLE);
+    CHECK(std::string(e.what()) == s.reason);
+    // with a mismatched plugin after it, the mismatch is named (the versions say more)
+    Loader both(loader_config(m, {junk.path.string()}, {plugins("old_abi")}));
+    CHECK(both.describe("onnx-cpu").reason ==
+          "the onnx engine plugin does not match this SDK (plugin ABI 1, this SDK's 2)");
   }
 }
 
@@ -1715,6 +2073,32 @@ TEST_CASE("a missing component: 'engine pack not installed' with the command, ne
   const EngineError e = expect_error([&] { l.engine("onnx-cpu"); });
   CHECK(e.code() == DEPZ_E_UNAVAILABLE);
   CHECK(std::string(e.what()) == "engine pack not installed: depz engines install cpu");
+}
+
+// The loader never caches "not installed" (Loader::probe: an install later in this process is
+// seen); the C bindings' install calls (C# DepzInference.InstallEngines) rely on it.
+TEST_CASE("a pack installed after a probe said 'not installed' serves in the same process") {
+  TempDir w, dir;
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  CHECK(in_child([&] {
+          Loader l(loader_config(m, {plugins("good")}));
+          l.add_search_path(dir.str());
+          if (l.probe("onnx-cpu").installed) return 2;
+          try {
+            l.engine("onnx-cpu");
+            return 3;
+          } catch (const EngineError &e) {
+            if (e.code() != DEPZ_E_UNAVAILABLE) return 4;
+          }
+          {
+            Fetcher f(fetcher(m, dir.str(), w.str()));
+            f.install({"cpu"});
+          }
+          const EngineState p = l.probe("onnx-cpu");
+          if (!p.installed || p.usable != 1) return 5;
+          return l.engine("onnx-cpu") ? 0 : 6;
+        }) == 0);
 }
 
 TEST_CASE("describe loads no runtime and maps nothing but the plugin; probe loads it, once") {
@@ -1757,6 +2141,34 @@ TEST_CASE("describe loads no runtime and maps nothing but the plugin; probe load
           ti.data = in, ti.size_bytes = sizeof in;
           to.data = out, to.size_bytes = sizeof out;
           if (e->vt.run(session, &ti, 1, &to, 1) != DEPZ_OK || out[3] != 4.0f) return 9;
+          e->vt.close(session);
+          return 0;
+        }) == 0);
+}
+
+// A plugin's records (depz_engine_plugin_take_log) reach the host with their levels, in order,
+// once each; the openvino plugin's DEBUG record of the devices it compiled for travels so.
+TEST_CASE("a plugin's records reach the host with their levels, once") {
+  TempDir w, dir;
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  {
+    Fetcher f(fetcher(m, dir.str(), w.str()));
+    f.install({"cpu"});
+  }
+  CHECK(in_child([&] {
+          Loader l(loader_config(m, {plugins("good")}));
+          l.add_search_path(dir.str());
+          auto e = l.engine("onnx-cpu");
+          if (!l.take_logs("onnx").empty()) return 2;  // nothing before an open
+          void *session = nullptr;
+          if (e->vt.open(e->vt.user, "model.onnx", &session) != DEPZ_OK) return 3;
+          const auto logs = l.take_logs("onnx");
+          if (logs.size() != 2) return 4;
+          if (logs[0].first != DEPZ_LOG_DEBUG || logs[0].second != "fake compiled model.onnx for CPU") return 5;
+          if (logs[1].first != DEPZ_LOG_WARNING || logs[1].second != "fake opened model.onnx without its cache") return 6;
+          if (!l.take_logs("onnx").empty()) return 7;  // taken once
+          if (!l.take_logs("tensorrt").empty()) return 8;  // another kind: none
           e->vt.close(session);
           return 0;
         }) == 0);
@@ -1917,7 +2329,14 @@ TEST_CASE("a bundled runtime: found only beside the SDK's plugins; install has n
     TempDir look;
     tar_extract((out.path / "a.tar").string(), look.str());
     CHECK_FALSE(fs::exists(look.path / "files"));
-    CHECK(f.verify() == 1);
+    // nothing in the engines folder: verify hashes the bundled runtime alone, as many as the list
+    // shows bundled and installed (the bindings' tests take their baseline from the list so)
+    size_t bundled_installed = 0;
+    for (const auto &pk : l.at("packs"))
+      for (const auto &c : pk.at("components"))
+        if (c.value("source", "") == "bundled" && c.value("installed", false)) bundled_installed++;
+    CHECK(bundled_installed == 1);
+    CHECK(f.verify() == bundled_installed);
   }
   CHECK(in_child([&] {
           // An installed copy elsewhere is not used: only the bundled one.
@@ -2040,6 +2459,92 @@ TEST_CASE("an ONNX Runtime build with no file for this platform: its engine says
           }
           return l.probe("onnx-cuda").usable == 0 ? 0 : 5;
         }) == 0);
+}
+
+TEST_CASE("a CUDA pack without a file for the platform: CUDA engines are not offered here") {
+  // F-arm-08: on linux-aarch64 the reason named a pack ("cuda12-bundled") instead of saying
+  // that CUDA engines do not exist for the platform.
+  TempDir dir, w;
+  const Wheel wa = make_wheel(w.path, "1.2.3"), wb = make_wheel(w.path, "1.3.0");
+  json j = json::parse(manifest_json({{"cpu", "ort-a", "1.2.3", 0, {"onnx-cpu"}, &wa},
+                                      {"gpu", "ort-b", "1.3.0", 1, {"onnx-cpu", "onnx-cuda"}, &wb}}));
+  j["packs"]["gpu"]["cuda"] = 12;
+  json rows = j["components"]["ort-b"]["platforms"];
+  j["components"]["ort-b"]["platforms"] = {{"plan9-mips", rows[host_platform()]}};
+  const Manifest m = Manifest::parse(j.dump());
+  for (const std::string &platform : {host_platform(), std::string("linux-aarch64")}) {
+    LoaderConfig c = loader_config(m, {plugins("good")});
+    c.platform = platform;
+    Loader l(c);
+    const EngineState cuda = l.describe("onnx-cuda");
+    CHECK_FALSE(cuda.installed);
+    // (a manifest without engine_platform_unoffered: on linux-aarch64 the real one's row says
+    // the contract's reason instead, the TEST_CASE below)
+    CHECK(cuda.reason == "CUDA engines are not offered on " + platform);
+  }
+}
+
+TEST_CASE("an engine not offered on this platform (engine_platform_unoffered): the contract's reason, no install hint") {
+  // onnx-cuda on linux-aarch64 (F-arm-08): the CUDA packs have no file there; describe, probe and
+  // open say the contract's reason (the reference's describe_engines says the same), flagged, with
+  // no command to run. On a platform it does not name, the pack's own reason stays.
+  TempDir w, dir;
+  const Wheel wa = make_wheel(w.path, "1.2.3"), wb = make_wheel(w.path, "1.3.0");
+  json j = json::parse(manifest_json({{"cpu", "ort-a", "1.2.3", 0, {"onnx-cpu"}, &wa},
+                                      {"gpu", "ort-b", "1.3.0", 1, {"onnx-cpu", "onnx-cuda"}, &wb}}));
+  json rows = j["components"]["ort-b"]["platforms"];
+  j["components"]["ort-b"]["platforms"] = {{"plan9-mips", rows[host_platform()]}};
+  const std::string why = "onnx-cuda is not offered here: test";
+  j["engine_platform_unoffered"] = {{"onnx-cuda", {{"platforms", {host_platform()}}, {"reason", why}}}};
+  const Manifest m = Manifest::parse(j.dump());
+  CHECK(*m.platform_unoffered_reason("onnx-cuda", host_platform()) == why);
+  CHECK(m.platform_unoffered_reason("onnx-cuda", "plan9-mips") == nullptr);
+  CHECK(m.platform_unoffered_reason("onnx-cpu", host_platform()) == nullptr);
+  {
+    Loader l(loader_config(m, {plugins("good")}));  // no ONNX Runtime installed
+    const EngineState s = l.describe("onnx-cuda");
+    CHECK_FALSE(s.installed);
+    CHECK(s.reason == why);
+    CHECK(s.details.at("engine_platform_unoffered") == true);
+    CHECK(s.details.at("platform") == host_platform());
+    CHECK_FALSE(s.details.contains("install"));
+    CHECK(l.describe("onnx-cpu").reason != why);
+  }
+  {
+    Fetcher f(fetcher(m, dir.str(), w.str()));
+    f.install({"cpu"});
+  }
+  CHECK(in_child([&] {
+          Loader l(loader_config(m, {plugins("good")}));
+          l.add_search_path(dir.str());
+          for (int loaded = 0; loaded < 2; loaded++) {  // before and after the CPU build is loaded
+            const EngineState cuda = l.describe("onnx-cuda");
+            if (cuda.reason != why || cuda.details.value("engine_platform_unoffered", false) != true) {
+              std::fprintf(stderr, "%s\n", cuda.reason.c_str());
+              return 2 + loaded;
+            }
+            if (loaded == 0 && l.probe("onnx-cpu").usable != 1) return 4;
+          }
+          const EngineState p = l.probe("onnx-cuda");
+          if (p.usable != 0 || p.reason != why) return 5;
+          try {
+            l.engine("onnx-cuda");
+            return 6;
+          } catch (const EngineError &e) {
+            if (e.code() != DEPZ_E_UNAVAILABLE || std::string(e.what()) != why) return 7;
+          }
+          return 0;
+        }) == 0);
+  {  // a platform the key does not name: the pack's reason
+    json k = j;
+    k["engine_platform_unoffered"]["onnx-cuda"]["platforms"] = {"plan9-arm"};
+    const Manifest elsewhere = Manifest::parse(k.dump());  // the loader keeps a reference to it
+    Loader l(loader_config(elsewhere, {plugins("good")}));
+    CHECK(l.describe("onnx-cuda").reason == "the gpu engine pack does not exist for " + host_platform());
+  }
+  // A platform where a pack serving the engine has every file cannot be named: that pack exists.
+  j["engine_platform_unoffered"]["onnx-cuda"]["platforms"] = {"plan9-mips"};
+  CHECK_THROWS_AS(Manifest::parse(j.dump()), EngineError);
 }
 
 // ---- a runtime's libraries as components of their own (CUDA, cuDNN) ------------------------
@@ -2466,20 +2971,34 @@ TEST_CASE("fetcher: DEPZ_ENGINE_INDEX is the mirror when the options name none; 
   TempDir w, dir, dir2, empty;
   const Wheel wheel = make_wheel(w.path, "1.2.3");
   const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
-  const char *before = std::getenv("DEPZ_ENGINE_INDEX");
-  const std::string saved = before ? before : "";
-  setenv("DEPZ_ENGINE_INDEX", w.str().c_str(), 1);  // a folder serving the pinned files by name
+  // a folder serving the pinned files by name; the earlier value back at scope exit, also when
+  // a CHECK below throws
+  struct IndexVar {
+    std::optional<std::string> old;
+    explicit IndexVar(const std::string &v) {
+      if (const char *o = std::getenv("DEPZ_ENGINE_INDEX")) old = o;
+      put(v.c_str());
+    }
+    ~IndexVar() { put(old ? old->c_str() : nullptr); }
+    static void put(const char *v) {
+#if defined(_WIN32)
+      _putenv_s("DEPZ_ENGINE_INDEX", v ? v : "");
+#else
+      if (v) setenv("DEPZ_ENGINE_INDEX", v, 1);
+      else unsetenv("DEPZ_ENGINE_INDEX");
+#endif
+    }
+  } index_var(w.str());
   {
     Fetcher f(fetcher(m, dir.str(), ""));
     f.install({"cpu"});
     CHECK(f.verify() == 1);
   }
   {
-    // an index_mirror of the options is used, not the variable: an empty folder fails
+    // an index_mirror of the options is used, not the variable: an empty folder has no file
     Fetcher g(fetcher(m, dir2.str(), empty.str()));
-    CHECK(expect_error([&] { g.install({"cpu"}); }).code() != DEPZ_OK);
+    CHECK(expect_error([&] { g.install({"cpu"}); }).code() == DEPZ_E_NOT_FOUND);  // the file is not there
   }
-  if (before) setenv("DEPZ_ENGINE_INDEX", saved.c_str(), 1); else unsetenv("DEPZ_ENGINE_INDEX");
 }
 
 TEST_CASE("download_retryable: the network and the server's state, never the request, the Range or a file://") {
@@ -2601,6 +3120,81 @@ TEST_CASE("fetcher: verify finds a changed file") {
   CHECK(e.details().at("mismatched").at(0).get<std::string>().find("libonnxruntime.so.1.2.3") != std::string::npos);
 }
 
+// F-arm-pi5-01: an installed ONNX Runtime cut short (an interrupted copy, a disk error) made
+// glibc's dlopen die with SIGBUS, while describe listed it as available. Now it is never opened,
+// by two guards: the files' SHA-256 its install recorded ("runtime damaged", the reference's
+// words; engines_api_tests checks them in full), and for a runtime whose record lists no hashes
+// (or one found outside _runtimes) an ELF whose segments or headers lie past its end
+// (elf_cut_short: "the installed <component> runtime is damaged (...)"). Either way the engine is
+// refused with a DepzError, nothing is mapped, and install puts the runtime back.
+TEST_CASE("an installed runtime cut short: never loaded, described as damaged, refused; install puts it back") {
+  TempDir w, dir;
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  Fetcher f(fetcher(m, dir.str(), w.str()));
+  f.install({"cpu"});
+  const fs::path cdir = dir.path / "_runtimes" / ("ort-test-1.2.3-" + wheel.sha.substr(0, 16));
+  const fs::path lib = cdir / "libonnxruntime.so.1.2.3";
+  CHECK(elf_cut_short(lib.string()).empty());  // whole as installed
+  const std::string bytes = read_file(lib);
+  REQUIRE(bytes.size() > 4096);
+  fs::resize_file(lib, 4096);
+  CHECK(elf_cut_short(lib.string()).find("the file has 4096 bytes") != std::string::npos);
+  CHECK(elf_cut_short(runtime_lib("1.2.3")).empty());
+  // the record without its hashes (an older install): the ELF guard
+  const std::string record = read_file(cdir / kComponentRecord);
+  json bare = json::parse(record);
+  REQUIRE(bare.contains("files"));
+  bare.erase("files");
+  write_file(cdir / kComponentRecord, bare.dump(1));
+  CHECK(in_child([&] {
+          Loader l(loader_config(m, {plugins("good")}));
+          l.add_search_path(dir.str());
+          for (const EngineState &s : {l.describe("onnx-cpu"), l.probe("onnx-cpu")}) {
+            if (!s.installed || s.usable == 1) return 2;
+            if (s.reason.rfind("the installed ort-test runtime is damaged (libonnxruntime.so.1.2.3: ", 0) != 0 ||
+                s.reason.find("): depz engines install cpu") == std::string::npos) {
+              std::fprintf(stderr, "reason: '%s'\n", s.reason.c_str());
+              return 3;
+            }
+            if (s.details.at("damaged_file") != lib.string() || s.details.at("install") != "depz engines install cpu") return 4;
+          }
+          const EngineError e = expect_error([&] { l.engine("onnx-cpu"); });
+          if (e.code() != DEPZ_E_UNAVAILABLE || std::string(e.what()).find("is damaged") == std::string::npos) return 5;
+          return mapped("libonnxruntime").empty() ? 0 : 6;  // never opened
+        }) == 0);
+  // the record as installed: its hashes find the file first
+  write_file(cdir / kComponentRecord, record);
+  CHECK(in_child([&] {
+          Loader l(loader_config(m, {plugins("good")}));
+          l.add_search_path(dir.str());
+          for (const EngineState &s : {l.describe("onnx-cpu"), l.probe("onnx-cpu")}) {
+            if (s.usable == 1) return 2;
+            if (s.reason.rfind("runtime damaged (cut short or replaced since its install): depz engines install cpu", 0) != 0) {
+              std::fprintf(stderr, "reason: '%s'\n", s.reason.c_str());
+              return 3;
+            }
+            if (s.details.value("reason", "") != "runtime damaged" || s.details.value("install", "") != "depz engines install cpu")
+              return 4;
+          }
+          const EngineError e = expect_error([&] { l.engine("onnx-cpu"); });
+          if (e.code() != DEPZ_E_UNAVAILABLE || std::string(e.what()).find("runtime damaged") == std::string::npos) return 5;
+          return mapped("libonnxruntime").empty() ? 0 : 6;  // never opened
+        }) == 0);
+  // install again: the damaged folder is put back, the file whole as the wheel's
+  Fetcher again(fetcher(m, dir.str(), w.str()));
+  again.install({"cpu"});
+  CHECK(again.stats().components_installed == 1);
+  CHECK(again.stats().components_present == 0);
+  CHECK(read_file(lib) == bytes);
+  Loader l(loader_config(m, {plugins("good")}));
+  l.add_search_path(dir.str());
+  const EngineState s = l.describe("onnx-cpu");
+  CHECK(s.installed);
+  CHECK(s.reason.find("damaged") == std::string::npos);
+  CHECK_FALSE(s.details.contains("damaged_file"));
+}
+
 TEST_CASE("fetcher: pack, then install --from into an empty directory, is the tree of a direct install") {
   TempDir w, direct, packed, from, tars;
   const Wheel wheel = make_wheel(w.path, "1.2.3");
@@ -2615,12 +3209,39 @@ TEST_CASE("fetcher: pack, then install --from into an empty directory, is the tr
   CHECK(f.stats().bytes_downloaded == 0);
   auto tree = [](const fs::path &root) {
     std::map<std::string, std::string> t;
+    // The verified record holds this machine's mtimes: it differs between two installs by design
+    // (checked on its own below).
     for (const auto &e : fs::recursive_directory_iterator(root / "_runtimes"))
-      if (e.is_regular_file()) t[fs::relative(e.path(), root).generic_string()] = sha256_file(e.path().string());
+      if (e.is_regular_file() && e.path().filename() != kVerifiedRecord)
+        t[fs::relative(e.path(), root).generic_string()] = sha256_file(e.path().string());
     t["_refs/sdk-a.json"] = read_file(root / "_refs" / "sdk-a.json");
     return t;
   };
   CHECK(tree(from.path) == tree(direct.path));
+  // Both installs wrote a verified record of every file they unpacked, matching the files as they are.
+  for (const fs::path &root : {direct.path, from.path}) {
+    size_t components = 0;
+    for (const auto &c : fs::directory_iterator(root / "_runtimes")) {
+      if (!c.is_directory()) continue;
+      components++;
+      const json rec = json::parse(read_file(c.path() / kComponentRecord));
+      REQUIRE_MESSAGE(fs::exists(c.path() / kVerifiedRecord), c.path().string());
+      const json ver = json::parse(read_file(c.path() / kVerifiedRecord));
+      CHECK(ver.size() == rec.at("files").size());
+      for (const auto &[rel, sha] : rec.at("files").items()) {
+        INFO(c.path().string(), " ", rel);
+        REQUIRE(ver.contains(rel));
+        const fs::path file = c.path() / rel;
+        struct stat st {};
+        REQUIRE(::stat(file.c_str(), &st) == 0);
+        CHECK(ver.at(rel).at("sha256").get<std::string>() == sha.get<std::string>());
+        CHECK(ver.at(rel).at("size").get<std::uint64_t>() == static_cast<std::uint64_t>(st.st_size));
+        CHECK(ver.at(rel).at("mtime_ns").get<std::int64_t>() ==
+              static_cast<std::int64_t>(st.st_mtim.tv_sec) * 1000000000LL + st.st_mtim.tv_nsec);
+      }
+    }
+    CHECK(components == 1);
+  }
   // The same files give the same archive (sorted, mtime 0, uid 0).
   const std::string again = (tars.path / "again.tar").string();
   Fetcher(fetcher(m, packed.str(), w.str())).pack({"cpu"}, again);

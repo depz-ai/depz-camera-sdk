@@ -21,6 +21,15 @@ struct StagePending {
   virtual bool done() = 0;
   // Waits up to timeout_ms; true when complete.
   virtual bool wait(int64_t timeout_ms) = 0;
+  // The pipeline stops: the work ends as soon as it can - not started, it never starts; under
+  // way, ended when its owner can end it (a program's or an own model's cancel), else it runs
+  // to its end (an engine's run) and the pipeline waits for it. No effect on work that is done.
+  virtual void cancel() {}
+  // After cancel: whether the stop waits for the work (an engine's run, which goes on in the
+  // SDK). false: the work is the program's (an own model's run, cancelled on the runner's thread
+  // when the model's wait returns): never waited for - its callbacks may need the very thread
+  // that called stop (a binding's main thread or looper).
+  virtual bool waited_at_stop() const { return true; }
   // Writes the stage's streams into the frame; the work's failure as a status
   // (depz_error_set's message on this thread).
   virtual depz_status finish(depz_frame *f) = 0;

@@ -3,7 +3,7 @@
 // The catalog's camera models through the C ABI (open, owner 2026-12-03): the
 // lookups by serial, USB product id and sku over the generated table
 // (src/cameras/camera_models.{hpp,cpp,inc}). Data only: no I/O, no context.
-// Python: depzcal.codec.CameraModel, camera_model_of_serial / _of_pid / _of_sku.
+// Python: depz_camera_metadata_codec.codec.CameraModel, camera_model_of_serial / _of_pid / _of_sku.
 #include <depz/depz.h>
 
 #include <limits>
@@ -32,7 +32,7 @@ depz_status fill(const depz::cameras::CameraModel *m, const char *what, const ch
   if (depz_status bad = depz::detail::copy_text(v.firmware_image, m->firmware_image, "firmware_image")) return bad;
   if (depz_status bad = depz::detail::copy_text(v.usb_pid, m->usb_pid, "usb_pid")) return bad;
   v.eye_rotation_deg = m->eye_rotation_deg;
-  v.is_mono = m->mono ? 1 : 0;
+  v.mono = m->mono ? 1 : 0;
   if (depz_status bad = depz::detail::copy_text(v.lens_class, m->lens_class, "lens_class")) return bad;
   v.baseline_m = m->baseline_m ? *m->baseline_m : std::numeric_limits<double>::quiet_NaN();
   if (depz_status bad = depz::detail::copy_text(v.name, m->name, "name")) return bad;

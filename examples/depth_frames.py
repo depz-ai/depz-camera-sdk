@@ -8,17 +8,28 @@ depth_frames.c, step for step. ``pip install "depz-camera-sdk[cpu]"``, then:
     python depth_frames.py [SERIAL]
     python depth_frames.py --recording clip.mkv --model sgbm --variant 360x640   # no camera
 
-A test runs it on a recording with a classical matcher (no camera, no download).
+No --model: MODEL / VARIANT on a source of two eyes, the catalog's mono model on a source of one
+(an Odin; ``default_model(mono=True)``): a stereo model refuses one eye. No --engine: ENGINE when
+this computer has it, else the one the SDK chooses; an engine named with --engine is used or
+refused, never replaced. A classical matcher (sgbm) runs on the CPU without an engine. A test runs
+it on a recording with a classical matcher (no camera, no download).
+
+"centre depth" is the median of the valid depths (finite, above 0) in the middle third of the
+image: a classical matcher leaves pixels it cannot match at 0, so one pixel may have none.
 """
 from __future__ import annotations
 
 import argparse
+import math
 import sys
+
+import numpy as np
 
 from depz_camera_sdk import (CameraSource, DepzError, ErrorCode, MkvSource, Pipeline,
                              PipelineConfig, Stream, find_camera, scan_cameras)
 from depz_camera_sdk_depth import DepthStage
-from depz_camera_sdk_inference import build_inference, download_model, is_model_cached, model_support
+from depz_camera_sdk_inference import (build_inference, default_model, describe_engines, download_model,
+                                       is_model_cached, list_models, model_support)
 
 MODEL = "lite-any-stereo"
 VARIANT = "v2-s-640x384"
@@ -30,13 +41,23 @@ def progress(stage: str, done: int, total: int) -> None:
     print(f"{stage}: {done}/{total}" if total > 0 else f"{stage}: {done}", file=sys.stderr)
 
 
+def centre_depth(depth) -> float:
+    """The median of the valid depths (finite, above 0) in the middle third of the image; NaN
+    when there is none (a classical matcher leaves unmatched pixels at 0)."""
+    h, w = depth.shape[:2]
+    centre = depth[h // 3:h - h // 3, w // 3:w - w // 3]
+    valid = centre[np.isfinite(centre) & (centre > 0)]
+    return float(np.median(valid)) if valid.size else math.nan
+
+
 def main(argv: "list[str] | None" = None) -> int:
     ap = argparse.ArgumentParser(allow_abbrev=False, description=__doc__.splitlines()[0])
     ap.add_argument("serial", nargs="?", help="the camera's serial (none: the first usable one)")
     ap.add_argument("--recording", help="replay this recording instead of a camera")
-    ap.add_argument("--model", default=MODEL)
-    ap.add_argument("--variant", default=VARIANT)
-    ap.add_argument("--engine", default=ENGINE, help="'' lets the SDK choose")
+    ap.add_argument("--model", help=f"none: {MODEL} on two eyes, the catalog's mono model on one")
+    ap.add_argument("--variant", help=f"none: the model's above ({VARIANT} for {MODEL})")
+    ap.add_argument("--engine", help=f"none: {ENGINE} when this computer has it, else the SDK's "
+                                     "choice; '' lets the SDK choose")
     ap.add_argument("-n", "--frames", type=int, default=100)
     args = ap.parse_args(argv)
 
@@ -50,16 +71,47 @@ def main(argv: "list[str] | None" = None) -> int:
             # One camera by serial (none given: the first usable one).
             source = CameraSource(find_camera(args.serial))
 
-        # The model, explicitly; the engine too, here.
-        engine = args.engine or None
-        if engine:
-            support = model_support(args.model, args.variant, engine)
-            if not support.ok:
-                print(f"{args.model} not offered on {engine}: {support.code}", file=sys.stderr)
+        # The model, explicitly; the engine too, here. None given: one for the source's eyes.
+        model, variant = args.model, args.variant
+        if model is None and source.is_mono:
+            mono = default_model(mono=True)
+            if mono is None:
+                print("no mono model in the catalog: give --model", file=sys.stderr)
                 return 1
-        if not is_model_cached(args.model, args.variant, engine=engine):
-            download_model(args.model, args.variant, engine=engine, progress=progress)
-        inference = build_inference(args.model, args.variant, engine=engine, progress=progress)
+            model, variant = mono[0], variant or mono[1]
+        elif model is None:
+            model = MODEL
+        variant = variant or VARIANT
+        # The engine: a classical matcher has none; one named is used or refused; none named:
+        # ENGINE when this computer has it, else the SDK's choice.
+        info = next((m for m in list_models() if m.slug == model), None)
+        engines = describe_engines()
+        available = [e.slug for e in engines if e.available]
+        if info is not None and not info.neural:
+            engine = None
+        elif args.engine is None:
+            engine = ENGINE if ENGINE in available else None
+        else:
+            engine = args.engine or None
+        print(f"model {model} {variant} on "
+              f"{engine or ('no engine (a classical matcher)' if info and not info.neural else '-')}")
+        if engine:
+            support = model_support(model, variant, engine)
+            if not support.ok:
+                print(f"{model} not offered on {engine}: {support.code}", file=sys.stderr)
+                return 1
+            here = next((e for e in engines if e.slug.lower() == support.engine.lower()), None)
+            if here is not None and not here.available:
+                print(f"{engine} is not available on this computer: {here.unavailable_reason}; "
+                      f"available: {', '.join(available) or 'none'} (--engine NAME, or --engine '' "
+                      "to let the SDK choose)", file=sys.stderr)
+                return 1
+        if not is_model_cached(model, variant, engine=engine):
+            download_model(model, variant, engine=engine, progress=progress)
+        inference = build_inference(model, variant, engine=engine, progress=progress)
+        running = inference.engine_info()                  # None: a classical matcher
+        if engine is None and running is not None:
+            print(f"engine {running.slug} (the SDK's choice)")
 
         # Depth only. Recalibration keeps its default: continuous, corrections stored in the
         # camera.
@@ -74,7 +126,7 @@ def main(argv: "list[str] | None" = None) -> int:
         for _ in range(args.frames):
             frame = pipeline.get(timeout=2.0)
             if frame is None:
-                if args.recording and not pipeline.is_running:
+                if pipeline.replay is not None and pipeline.replay.at_eof:
                     break                                   # the recording ended
                 err = pipeline.last_error                   # no_frames, capture_stopped, ...
                 print("no frame", err.code.value if err else "")
@@ -82,10 +134,9 @@ def main(argv: "list[str] | None" = None) -> int:
                     break
                 continue
             t = frame.timing
-            h, w = frame.depth.shape[:2]
             print(f"{frame.frame_number} mid={t.mid_exposure_ns if t else -1} "
                   f"+-{t.timestamp_uncertainty_ns if t else -1} ns "
-                  f"centre depth {float(frame.depth[h // 2, w // 2]):.3f} m")
+                  f"centre depth {centre_depth(frame.depth):.3f} m")
 
         rs = pipeline.recalibration.status()
         if rs.available:

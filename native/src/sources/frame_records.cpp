@@ -2,6 +2,7 @@
 //
 // FrameRecordPoller (frame_records.hpp). Python: cameras/frame_info.py FrameRecordPoller.
 #include "sources/frame_records.hpp"
+#include "common/thread_name.hpp"
 
 #include <chrono>
 #include <exception>
@@ -118,6 +119,7 @@ int64_t FrameRecordPoller::poll_once() {
 }
 
 void FrameRecordPoller::run() {
+  const depz::threads::Named thread_name(depz::threads::kFrameRecords);
   try {
     for (;;) {
       {

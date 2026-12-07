@@ -15,6 +15,7 @@
 #include "common/file64.hpp"
 #include "engines/errors.hpp"
 #include "common/u8path.hpp"
+#include "common/thread_name.hpp"
 
 #if !defined(_WIN32)
 #include <dlfcn.h>
@@ -101,6 +102,8 @@ constexpr int kOptUrl = 10002, kOptWriteFunction = 20011, kOptWriteData = 10001,
               kOptPostFields = 10015, kOptPostFieldSizeLarge = 30120, kOptHttpHeader = 10023,
               kOptTimeoutMs = 155, kOptConnectTimeoutMs = 156;
 constexpr CURLcode kCurlOperationTimedOut = 28;  // CURLE_OPERATION_TIMEDOUT
+// no connection made: CURLE_COULDNT_RESOLVE_PROXY, _COULDNT_RESOLVE_HOST, _COULDNT_CONNECT
+constexpr CURLcode kCurlCouldntResolveProxy = 5, kCurlCouldntResolveHost = 6, kCurlCouldntConnect = 7;
 constexpr int kInfoResponseCode = 0x200000 + 2;
 constexpr long kProtoHttp = 1, kProtoHttps = 2;
 constexpr long kGlobalDefault = 3;
@@ -254,9 +257,13 @@ void fetch_curl(const FetchRequest &req) {
   if (req.offset > 0 && (rc == kCurlRangeError || (rc == 0 && status == 200)))
     throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "the server does not resume downloads",
                       {{"url", req.url}, {"http_status", status}});
-  if (rc != 0)
-    throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "the download failed",
+  if (rc != 0) {
+    const bool no_connection = status == 0 && (rc == kCurlCouldntResolveProxy || rc == kCurlCouldntResolveHost ||
+                                               rc == kCurlCouldntConnect ||
+                                               (rc == kCurlOperationTimedOut && t.received == 0));
+    throw EngineError(DEPZ_E_DOWNLOAD_FAILED, no_connection ? no_connection_text(req.url) : "the download failed",
                       {{"url", req.url}, {"http_status", status}, {"error", error[0] ? error : c.easy_strerror(rc)}});
+  }
 }
 
 size_t on_answer(char *p, size_t size, size_t n, void *user) {
@@ -346,7 +353,9 @@ std::string narrow(const wchar_t *w, size_t n) {
 [[noreturn]] void failed(const FetchRequest &req, const std::string &url, DWORD err, long status = 0) {
   nlohmann::json d = {{"url", req.url}, {"http_status", status}, {"error", winhttp::error_text(err)}};
   if (url != req.url) d["redirected_to"] = url;
-  throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "the download failed", d);
+  const bool no_connection =
+      status == 0 && (err == ERROR_WINHTTP_NAME_NOT_RESOLVED || err == ERROR_WINHTTP_CANNOT_CONNECT);
+  throw EngineError(DEPZ_E_DOWNLOAD_FAILED, no_connection ? no_connection_text(url) : "the download failed", d);
 }
 
 std::string header(HINTERNET r, DWORD which) {
@@ -357,6 +366,22 @@ std::string header(HINTERNET r, DWORD which) {
   if (!WinHttpQueryHeaders(r, which, WINHTTP_HEADER_NAME_BY_INDEX, buf.data(), &size, WINHTTP_NO_HEADER_INDEX))
     return {};
   return narrow(buf.data(), size / sizeof(wchar_t));
+}
+
+// The environment's proxy on a request: its server, and its user and password when the
+// variable names them ("http://user:password@host:port"); 0, else the Windows error.
+DWORD set_env_proxy(HINTERNET r, const std::string &proxy) {
+  const winhttp::ProxyParts p = winhttp::proxy_parts(proxy);
+  std::wstring server = wide(p.server);
+  WINHTTP_PROXY_INFO info{WINHTTP_ACCESS_TYPE_NAMED_PROXY, server.data(), nullptr};
+  if (!WinHttpSetOption(r, WINHTTP_OPTION_PROXY, &info, sizeof info)) return GetLastError();
+  if (!p.user.empty()) {
+    std::wstring user = wide(p.user), password = wide(p.password);
+    if (!WinHttpSetOption(r, WINHTTP_OPTION_PROXY_USERNAME, user.data(), static_cast<DWORD>(user.size())) ||
+        !WinHttpSetOption(r, WINHTTP_OPTION_PROXY_PASSWORD, password.data(), static_cast<DWORD>(password.size())))
+      return GetLastError();
+  }
+  return 0;
 }
 
 // The proxy the environment names for this host (libcurl's variables), else "".
@@ -425,9 +450,7 @@ void fetch_winhttp(const FetchRequest &req) {
                                   WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0));
     if (!r.h) failed(req, url, GetLastError());
     if (!proxy.empty()) {
-      std::wstring wproxy = wide(proxy);
-      WINHTTP_PROXY_INFO info{WINHTTP_ACCESS_TYPE_NAMED_PROXY, wproxy.data(), nullptr};
-      if (!WinHttpSetOption(r.h, WINHTTP_OPTION_PROXY, &info, sizeof info)) failed(req, url, GetLastError());
+      if (const DWORD err = set_env_proxy(r.h, proxy)) failed(req, url, err);
     }
     // redirects are followed here, to https:// only; the certificate is always checked
     DWORD no_redirects = WINHTTP_DISABLE_REDIRECTS;
@@ -497,6 +520,7 @@ class Deadline {
  public:
   Deadline(Internet &r, std::chrono::steady_clock::time_point until) : r_(r), h_(r.h) {
     t_ = std::thread([this, until] {
+      const depz::threads::Named thread_name(depz::threads::kHttp);
       std::unique_lock<std::mutex> lock(m_);
       if (cv_.wait_until(lock, until, [this] { return done_; })) return;
       time_up_ = true;
@@ -550,9 +574,7 @@ class Deadline {
 // The environment's proxy on the request (fetch_winhttp's rule); its session is session(true).
 void env_proxy_on(HINTERNET r, const std::string &proxy) {
   if (proxy.empty()) return;
-  std::wstring wproxy = wide(proxy);
-  WINHTTP_PROXY_INFO info{WINHTTP_ACCESS_TYPE_NAMED_PROXY, wproxy.data(), nullptr};
-  if (!WinHttpSetOption(r, WINHTTP_OPTION_PROXY, &info, sizeof info)) not_answered(GetLastError());
+  if (const DWORD err = set_env_proxy(r, proxy)) not_answered(err);
 }
 
 Response request_winhttp(const Request &req) {
@@ -642,6 +664,19 @@ static std::string url_host(const std::string &url) {
   }
   for (char &c : host) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return host;
+}
+
+std::string no_connection_text(const std::string &url) {
+  const std::string host = url_host(url);
+  auto env = [](const char *a, const char *b) {
+    const char *v = u8::getenv(a);
+    if (v == nullptr || *v == 0) v = u8::getenv(b);
+    return std::string(v ? v : "");
+  };
+  std::string proxy = winhttp::env_proxy(url.rfind("https://", 0) == 0, host, env("https_proxy", "HTTPS_PROXY"),
+                                         env("http_proxy", "HTTP_PROXY"), env("no_proxy", "NO_PROXY"));
+  if (const size_t at = proxy.rfind('@'); at != std::string::npos) proxy.erase(0, at + 1);  // no user, password
+  return kNoConnection + host + (proxy.empty() ? std::string() : " (proxy " + proxy + ")");
 }
 
 // DEPZ_TEST_LOOPBACK_ONLY=1 (every native test's environment, as DEPZ_TEST_SYSFS_ROOT is a
@@ -796,6 +831,34 @@ std::string redirect_target(const std::string &from, const std::string &location
   if (q != std::string::npos) base.erase(q);
   base.erase(base.rfind('/') + 1);
   return base + loc;
+}
+
+ProxyParts proxy_parts(const std::string &proxy) {
+  ProxyParts out;
+  const size_t at = proxy.rfind('@');
+  if (at == std::string::npos) {
+    out.server = proxy;
+    return out;
+  }
+  out.server = proxy.substr(at + 1);
+  auto decoded = [](const std::string &v) {
+    std::string s;
+    for (size_t i = 0; i < v.size(); i++) {
+      if (v[i] == '%' && i + 2 < v.size() && std::isxdigit(static_cast<unsigned char>(v[i + 1])) &&
+          std::isxdigit(static_cast<unsigned char>(v[i + 2]))) {
+        s += static_cast<char>(std::stoi(v.substr(i + 1, 2), nullptr, 16));
+        i += 2;
+      } else {
+        s += v[i];
+      }
+    }
+    return s;
+  };
+  const std::string info = proxy.substr(0, at);
+  const size_t colon = info.find(':');
+  out.user = decoded(info.substr(0, colon));
+  if (colon != std::string::npos) out.password = decoded(info.substr(colon + 1));
+  return out;
 }
 
 std::string env_proxy(bool https, const std::string &host, const std::string &https_proxy,

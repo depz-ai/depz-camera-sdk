@@ -4,13 +4,14 @@
 `Depz.Camera.Sdk` is the C# binding of the DEPZ stereo camera SDK. It runs over the
 native SDK's C ABI (`libdepz`, `libdepz_inference`, `libdepz_depth`). The package
 carries those libraries for each platform. Cameras and the classical matcher (`sgbm`) need
-nothing else; a neural model also needs an engine pack, see [Engine packs](#engine-packs).
+nothing else; a neural model also needs an engine pack, which `DepzInference.InstallEngines`
+installs (see [Engine packs](#engine-packs)).
 
 | | |
 |---|---|
 | Frameworks | `netstandard2.1` (Unity 2021.2+, Mono) and `net8.0` |
 | Platforms | linux-x64, linux-arm64, win-x64, osx-arm64 (macOS 15 Sequoia or newer, Apple Silicon; macOS: preview, not fully verified in 0.3.0); win-arm64: planned, not in 0.3.0 (`installer/platforms.json` disables Windows ARM64, so the package carries no win-arm64 libraries) |
-| Windows runtime | the engines' runtimes (ONNX Runtime) need the Microsoft Visual C++ runtime 14.40 or newer in the process. The SDK itself also loads with an older one in versions after 0.3.4 (up to 0.3.4 `depz.dll` failed to load there: LoadLibrary error 1114, ERROR_DLL_INIT_FAILED, or the process ended while loading it). A process that loads an older copy first (a JDK that bundles msvcp140 14.36, such as Oracle JDK 22) gets `unavailable` from those engines ("LoadLibraryExW failed: 1114"). With a JDK, use one that bundles 14.40 or newer (Temurin 25 does): a JDK's own runtime is loaded before the system's, so installing the redistributable does not help there; otherwise install the current VC++ Redistributable (x64). |
+| Windows runtime | the engines' runtimes (ONNX Runtime) need the Microsoft Visual C++ runtime 14.40 or newer in the process. The SDK itself also loads with an older one in versions after 0.3.4 (up to 0.3.4 `depz.dll` failed to load there: LoadLibrary error 1114, ERROR_DLL_INIT_FAILED, or the process ended while loading it). A process that loads an older copy first (a JDK that bundles msvcp140 14.36, such as Oracle JDK 22) gets `unavailable` from those engines ("LoadLibraryExW failed: 1114"). With a JDK, use one that bundles 14.40 or newer (Temurin 25 does): a JDK's own runtime is loaded before the system's, so installing the redistributable does not replace its msvcp140; such a JDK's msvcp140 14.40 comes without msvcp140_1, which the onnx-cpu engine also needs and which is then loaded from the system: there `depz.dll` and openvino load, and onnx-cpu needs the VC++ Redistributable 14.40+ installed (without it the engine is refused as `unavailable`, `vc_runtime_missing` naming msvcp140_1.dll); otherwise install the current VC++ Redistributable (x64). |
 | Licence | the package: the DEPZ Camera Software License Agreement (`licenses/EULA`), as the native libraries under `runtimes/` carry closed parts; `licenses/` also holds the native SDK's LICENSE, NOTICE and `third_party/`. The C# sources themselves are Apache-2.0 (the public mirror) |
 
 ## Use
@@ -56,28 +57,40 @@ in the SDK's repository maps each C# name to its Python name, or says why it has
 ## Engine packs
 
 A neural model (such as `DepzInference.BuildInference("lite-any-stereo", "v2-s-640x384")`) runs
-on an engine whose runtime is installed once per machine. The package carries no installer for
-these packs yet (planned: a C# call), so today install them with the `depz` command of the
-native SDK archive of the same version, `depz-sdk-native-<version>-<platform>` (`.zip` on
-Windows, `.tar.gz` elsewhere), from the GitHub release of `depz-ai/depz-camera-sdk`.
+on an engine whose runtime is installed once per machine: an engine pack (`cpu`: ONNX Runtime on
+the CPU, and CoreML on macOS; `dml`: DirectML on Windows; `openvino`: Intel; `cuda12-bundled`:
+NVIDIA, a large download under NVIDIA's licence; the full list: `contracts/models/engines.json`).
+A program installs them itself:
 
-On Windows (PowerShell, in the unpacked archive):
+```csharp
+DepzInference.InstallEngines(new[] { "cpu" },
+    (stage, done, total) => { Console.WriteLine($"{stage} {done}/{total}"); return true; });
 
-<!-- doc-check: skip — PowerShell commands of the native archive's depz.exe (download engine packs): not run by the check -->
-```powershell
-.\bin\depz.exe engines install cpu                                # ONNX Runtime on the CPU
-.\bin\depz.exe engines install dml                                # DirectML (any GPU)
-.\bin\depz.exe engines install openvino                           # Intel
-.\bin\depz.exe engines install cuda12-bundled --accept-license nvidia   # NVIDIA (a large download)
+DepzInference.InstallEngines(new[] { "cuda12-bundled" }, null,
+    new EngineInstallOptions { AcceptLicenses = new[] { "nvidia" } });
 ```
 
-On Linux and macOS:
+- It downloads each pinned file (resuming an interrupted download), checks its sha256 and size
+  and unpacks it into the shared engines folder, under that folder's lock: another process
+  installing into the same folder is waited for, never an error, and that wait cannot be
+  cancelled (`progress` is not called meanwhile). A pack already installed is not downloaded
+  again. A model on the pack's engine can be built right after, in the same process.
+- `progress` is called with the `"download"` stage, the bytes done and the total; returning
+  `false` cancels the install (`ErrorCode.Aborted`; the partial download is kept and the next
+  call resumes it). An exception thrown in it is rethrown by `InstallEngines`.
+- `EngineInstallOptions`: `EnginesDir` (another folder; the library then finds the packs only
+  through `DepzInference.AddEngineSearchPath`), `IndexMirror` (a URL or folder serving the pinned
+  files by name), `AcceptLicenses`.
+- Errors are `DepzException`s: `InvalidArgument` (no pack, or a licence not accepted: details
+  `licence`), `NotFound` (no pack of that name: details `packs`), `UnsupportedPlatform`,
+  `DownloadFailed`, `IoError`.
+- Without network: `depz engines pack` (the `depz` command of the native SDK archive) writes the
+  packs' files into an archive on a machine that has network, and
+  `DepzInference.InstallEnginesFrom(archive)` installs from it.
 
-```sh
-bin/depz engines install cpu                                      # ONNX Runtime on the CPU
-bin/depz engines install openvino                                 # Intel
-bin/depz engines install cuda12-bundled --accept-license nvidia   # Linux, NVIDIA (a large download)
-```
+Without its pack, creating a model on that engine fails with `ErrorCode.Unavailable`, and the
+message names the call to make, such as
+`engine pack not installed: DepzInference.InstallEngines(new[] { "cpu" })`.
 
 The packs go to the shared engines folder, where the library finds them:
 
@@ -85,7 +98,8 @@ The packs go to the shared engines folder, where the library finds them:
 - Linux: `$XDG_DATA_HOME/depz/engines` when that is set, else `~/.local/share/depz/engines`
 - macOS: `~/Library/Application Support/depz/engines`
 
-Without its pack, creating a model on that engine fails with a `DepzException`.
+The native SDK archive's `depz engines install <pack>` installs the same packs into the same
+folder.
 
 ## Logs
 

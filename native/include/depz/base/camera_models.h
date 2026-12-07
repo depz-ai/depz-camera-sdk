@@ -10,7 +10,7 @@
 
 /* One camera model of the catalog (contracts/camera_models.json): what a valid
  * serial names. Data compiled into the library: no I/O, no context. Python:
- * CameraModel (mono is is_mono; former_skus: depz_camera_model_former_sku). */
+ * CameraModel (former_skus: depz_camera_model_former_sku). */
 typedef struct {
   uint32_t struct_size;
   char id[16];                   /* the catalog's variant id: "v_BC6C" */
@@ -21,7 +21,7 @@ typedef struct {
   char firmware_image[16];       /* the family's image, or "varius_v" */
   char usb_pid[8];               /* the model's USB product id: 4 lower-case hex digits */
   int32_t eye_rotation_deg;      /* 0, 90, -90 (a Varius V) */
-  int32_t is_mono;
+  int32_t mono;                  /* 1: one eye (an Odin), 0: stereo (Python: CameraModel.mono) */
   char lens_class[16];           /* "narrow" ... "panoptic" */
   double baseline_m;             /* the nominal baseline; NaN: mono, or none in the catalog */
   char name[128];                /* the catalog's full model name: "Stereo Camera Clarity ..." */
@@ -33,10 +33,10 @@ typedef struct {
  * camera_model_of_serial (None). */
 DEPZ_API depz_status depz_camera_model_of_serial(const char *serial, depz_camera_model_t *out);
 /* The model of a USB product id: 4 hexadecimal digits, any case ("E004").
- * None: DEPZ_E_NOT_FOUND. Python: depzcal.codec.camera_model_of_pid. */
+ * None: DEPZ_E_NOT_FOUND. Python: depz_camera_metadata_codec.codec.camera_model_of_pid. */
 DEPZ_API depz_status depz_camera_model_of_pid(const char *pid, depz_camera_model_t *out);
 /* The model of a catalog sku, of today or a former one. None: DEPZ_E_NOT_FOUND.
- * Python: depzcal.codec.camera_model_of_sku. */
+ * Python: depz_camera_metadata_codec.codec.camera_model_of_sku. */
 DEPZ_API depz_status depz_camera_model_of_sku(const char *sku, depz_camera_model_t *out);
 /* Former sku i of the model with this id. Text: section 4 (buf, cap, needed).
  * An id the catalog has not: DEPZ_E_NOT_FOUND; i >= former_sku_count:

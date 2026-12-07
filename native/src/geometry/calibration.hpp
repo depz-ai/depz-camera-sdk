@@ -4,8 +4,8 @@
 // the pipeline (open) and calibration / rectification (closed),
 // docs/architecture/boundary.md ("calibration and rectification"). The
 // closed part implements it for every lens model (OpenCV-5/8 on a pinhole
-// canvas; Kannala-Brandt, EUCM and mrcal's splined model on a
-// latitude-longitude canvas) and makes one from the SDK's calibration JSON
+// canvas; Kannala-Brandt, EUCM and mrcal's splined model on a view window,
+// view.hpp) and makes one from the SDK's calibration JSON
 // (contracts/calibration/sdk_json.md) through the geometry hooks
 // (geometry/hooks.hpp). The rectification and its vectors:
 // contracts/rectification/README.md.
@@ -29,6 +29,11 @@
 #include <vector>
 
 #include "common/visibility.hpp"
+
+namespace depz::view {
+struct Request;
+struct Geometry;
+}  // namespace depz::view
 
 namespace depz::geometry {
 
@@ -122,23 +127,29 @@ class Calibration {
   virtual void set_control_text(std::string_view name, std::string_view value) = 0;
 
   // ---- the canvas
+  // A wide-angle calibration (fisheye, EUCM, splined): its canvas is a view
+  // window (view.hpp); a region of interest is a part of the window (Python: _SUPPORTS_VIEW).
+  virtual bool supports_view() const = 0;
   // Ready to rectify the camera's frames onto a canvas_w x canvas_h canvas;
   // returns the canvas projection (3 x 4) of `eye`, none for a canvas without
-  // one (latitude-longitude). eye_size: one eye as the camera delivers it (none:
-  // the calibration's own).
+  // one (a view window). eye_size: one eye as the camera delivers it (none:
+  // the calibration's own). view: the window a wide-angle calibration shows
+  // (null: its default, the whole field); ignored by a pinhole one.
   virtual std::optional<Mat34> prepare_canvas(std::optional<std::array<int32_t, 2>> eye_size, int32_t canvas_w,
                                               int32_t canvas_h, const InferenceRoi *roi, int32_t right_shift_px,
-                                              Eye eye) = 0;
+                                              Eye eye, const view::Request *view = nullptr) = 0;
+  // The view window of the canvas (null: a pinhole canvas, or none yet).
+  virtual std::shared_ptr<const view::Geometry> view_geometry() const = 0;
   virtual const CanvasLayout *layout() const = 0;  // null before prepare_canvas
   // The canvas projection (3 x 4) of an eye / of the canvas's eye; none without a
-  // canvas, on a latitude-longitude canvas, or for the right eye of a mono calibration.
+  // canvas, on a view window, or for the right eye of a mono calibration.
   virtual std::optional<Mat34> P_canvas(Eye eye) const = 0;
   virtual std::optional<Mat34> P_eye_canvas() const = 0;
   virtual double focal_canvas_px() const = 0;
   virtual const FixedMap *map(Eye eye) const = 0;  // null: no such eye or no canvas yet
   virtual Border border() const = 0;
-  // Disparity (canvas px) -> depth (pinhole: z; latitude-longitude: the slant
-  // range), metres, float32 arithmetic as the reference's; w x h, row major.
+  // Disparity (canvas px) -> depth (pinhole: z; a view window: its depth kind, z on
+  // a plane, else the range), metres, float32 arithmetic as the reference's; w x h, row major.
   virtual void disparity_to_depth(const float *disparity, int32_t w, int32_t h, float *depth) const = 0;
   // Depth -> points (w x h x 3) in the rectified frame of the canvas eye.
   virtual void depth_to_point_cloud(const float *depth, int32_t w, int32_t h, float *points) const = 0;

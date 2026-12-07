@@ -11,8 +11,8 @@
 /* After the records they use (controls, eyes, images, regions: above). */
 
 /* The calibration's controls with their values in it: canvas_fit_mode, and
- * rectify_alpha (OpenCV) or horizontal_fov_rad, vertical_fov_rad,
- * mono_projection (the latitude-longitude models). Python: controls(),
+ * rectify_alpha (OpenCV). A wide-angle calibration's view window is the
+ * pipeline's (DEPZ_SCOPE_VIEW), not the calibration's. Python: controls(),
  * control_get, controls_to_dict. has_value and has_default as Python's None:
  * 1 for a control with its value / default (a calibration's controls have
  * both: each is declared with a default and seeded with it), else 0. */
@@ -44,8 +44,16 @@ typedef struct {
                                      rescaled to it); 0, 0: the calibration's image size */
   const depz_roi_t *roi;         /* a region of the rectified frame instead of all of it; NULL:
                                     the whole frame (a pinhole canvas only) */
-  int32_t right_shift_px;        /* the right eye's window this far to the left (stereo, pinhole) */
+  int32_t right_shift_px;        /* the right eye's window this far to the left (stereo) */
   depz_eye eye;                  /* the eye depth and points are in; default: left */
+  /* Appended (struct_size): the view window of a wide-angle calibration
+   * (base/view.h); ignored by a pinhole one. view_set 0 (or a struct_size that
+   * ends before it) is the default window, whatever the fields below hold: the
+   * whole field (coverage 1) straight ahead, projection auto. */
+  int32_t view_set;              /* 1: the fields below are the window asked for */
+  int32_t view_projection;       /* DEPZ_VIEW_AUTO (0) or a projection the camera takes */
+  double view_coverage;          /* 0 ... 1 (clamped): 0 a 40 degree diagonal, 1 the whole field */
+  double view_azimuth_deg, view_elevation_deg;
 } depz_canvas_options_t;
 static inline void depz_canvas_options_init(depz_canvas_options_t *o) {
   memset(o, 0, sizeof *o);
@@ -53,12 +61,19 @@ static inline void depz_canvas_options_init(depz_canvas_options_t *o) {
   o->roi = NULL;
   o->right_shift_px = 0;
   o->eye = DEPZ_EYE_DEFAULT;
+  o->view_set = 0;
+  o->view_projection = DEPZ_VIEW_AUTO;
+  o->view_coverage = 1.0;
+  o->view_azimuth_deg = 0.0;
+  o->view_elevation_deg = 0.0;
 }
 
 /* A new calibration ready to rectify onto a canvas: its maps, layout and
  * canvas projection. A roi outside depz_roi_t's rule (Python InferenceRoi's
  * message: contracts/sdk/pipeline_config_vectors.json), a canvas not > 0, a region larger than the canvas, a
- * region or a shift on a latitude-longitude canvas, the right eye of a mono
+ * region on a view window, a view number not finite or a projection the
+ * camera does not take (a sphere on a mono one, stereographic on a stereo
+ * one), the right eye of a mono
  * calibration or with a shift, eye sizes of another aspect ratio:
  * DEPZ_E_INVALID_ARGUMENT. opt NULL: DEPZ_E_INVALID_ARGUMENT (the canvas size
  * is required). Python: the canvas of a pipeline (Calibration._prepare_canvas). */
@@ -76,15 +91,15 @@ typedef struct {
   int32_t right_shift_px;
   depz_eye eye;                  /* DEPZ_EYE_LEFT or DEPZ_EYE_RIGHT */
   int32_t canvas_width, canvas_height;
-  int32_t is_latlon;             /* a latitude-longitude canvas (else pinhole) */
+  int32_t is_view;               /* a wide-angle calibration's view window (base/view.h; else pinhole) */
   int32_t is_border_replicate;   /* remap's border repeats the edge (else black) */
 } depz_canvas_layout_t;
 /* Without a canvas: DEPZ_E_INVALID_STATE. */
 DEPZ_API depz_status depz_calibration_canvas_layout(const depz_calibration *cal, depz_canvas_layout_t *out);
 
 /* The 3 x 4 projection (row major) of an eye on a pinhole canvas; DEPZ_EYE_DEFAULT:
- * the canvas's eye (the one depth and points are in). A latitude-longitude
- * canvas has none: DEPZ_E_UNAVAILABLE; without a canvas: DEPZ_E_INVALID_STATE;
+ * the canvas's eye (the one depth and points are in). A view window has
+ * none: DEPZ_E_UNAVAILABLE; without a canvas: DEPZ_E_INVALID_STATE;
  * the right eye of a mono calibration: DEPZ_E_INVALID_ARGUMENT. */
 DEPZ_API depz_status depz_calibration_canvas_projection(const depz_calibration *cal, depz_eye eye,
                                                         double out[12]);
@@ -106,10 +121,11 @@ DEPZ_API depz_status depz_calibration_rectify(const depz_calibration *cal, depz_
                                               void *out, int32_t out_stride_bytes);
 
 /* Disparity on the canvas (canvas px; float32, width x height, row by row)
- * to depth in metres: z = f * B / d on a pinhole canvas, the slant range on a
- * latitude-longitude one; 0 where d <= 0.1 px. Float32 arithmetic as the
+ * to depth in metres: z = f * B / d on a pinhole canvas; on a view window its
+ * depth kind (base/view.h: z on a plane, else the range; the true disparity,
+ * 0 outside its mask); 0 where d <= 0.1 px. Float32 arithmetic as the
  * reference. Into the caller's buffer. A mono calibration: DEPZ_E_UNAVAILABLE;
- * a latitude-longitude calibration without a canvas: DEPZ_E_INVALID_STATE.
+ * a wide-angle calibration without a canvas: DEPZ_E_INVALID_STATE.
  * Python: Calibration.disparity_to_depth. */
 DEPZ_API depz_status depz_calibration_disparity_to_depth(const depz_calibration *cal, const float *disparity,
                                                          int32_t width, int32_t height, float *depth);

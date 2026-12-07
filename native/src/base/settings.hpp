@@ -124,6 +124,15 @@ depz_status from_env(depz_config_t &c, GetEnv getenv) {
     }
     out.recalibration_held_terms = (DEPZ_TERM_PITCH | DEPZ_TERM_ROLL | DEPZ_TERM_YAW | DEPZ_TERM_TY) & ~allowed;
   }
+  if (const char *v = getenv("DEPZ_LINUX_BACKEND")) {
+    // any letter case; empty: unchanged (the reference's from_env sets it only when given)
+    const std::string backend = lower(strip(v));
+    if (backend == "v4l2") out.linux_backend = DEPZ_LINUX_BACKEND_V4L2;
+    else if (backend == "usbfs") out.linux_backend = DEPZ_LINUX_BACKEND_USBFS;
+    else if (!backend.empty())
+      return detail::fail(DEPZ_E_INVALID_ARGUMENT, "DEPZ_LINUX_BACKEND must name a backend (v4l2, usbfs)",
+                          "{\"variable\": \"DEPZ_LINUX_BACKEND\", \"value\": " + detail::json_string(backend) + "}");
+  }
   c = out;
   return DEPZ_OK;
 }

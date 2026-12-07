@@ -7,6 +7,9 @@
 # version script on GNU ld, the exact export list on ld64), the closed part's static library linked into it
 # when the build has the closed part.
 set(DEPZ_EXPORTS_MAP "${CMAKE_CURRENT_LIST_DIR}/depz_exports.map")
+if(ANDROID)  # libc++ compares typeinfos by address: the exception types' are exported there
+  set(DEPZ_EXPORTS_MAP "${CMAKE_CURRENT_LIST_DIR}/depz_exports_android.map")
+endif()
 get_filename_component(DEPZ_MODULE_HEADERS_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
 # The functions a module library exports: those its public header declares (include/depz/<h>)

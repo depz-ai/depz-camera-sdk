@@ -44,11 +44,58 @@ a new file.
   order. A frame's images are `ImageView`s over the native frame, with no copy. An `ImageView`
   keeps its frame alive; `withUnsafeBytes` gives the bytes in place, `bytes()` / `floats()` /
   `row(_:)` copy them.
+  A pipeline's handles (`controls(_:)`, `recording`, `replay`, `recalibration`) are values made
+  at each access that keep the pipeline while they live; the pipeline keeps none of them, so it
+  is freed when its last reference goes (no cycle).
 - **Threads**: `Calibration`, `CameraInfo`, `Inference`, `FramePacket`, `RawFrame` and
   `ImageView` are `Sendable` (the C ABI allows any thread on them and they never change);
   `Pipeline`, `MkvSource` and `CameraSource` have one consumer and are not `Sendable`.
 - **Settings**: `configure(Settings(...))` before the first call; the defaults come from the
-  `DEPZ_*` variables (`Settings.fromEnvironment()`).
+  `DEPZ_*` variables (`Settings.fromEnv()`).
+
+## Engine packs
+
+A neural model (such as `buildInference("lite-any-stereo", "v2-s-640x384")`) runs on an engine
+whose runtime is installed once per machine: an engine pack (`cpu`: ONNX Runtime on the CPU, and
+CoreML on macOS; `openvino`: Intel; `cuda12-bundled`: NVIDIA, a large download under NVIDIA's
+licence; the full list: `contracts/models/engines.json`). A program installs them itself:
+
+```swift
+try installEngines(["cpu"], progress: { stage, done, total in
+    print(stage, done, total)
+    return true                       // false cancels
+})
+try installEngines(["cuda12-bundled"], options: EngineInstallOptions(acceptLicenses: ["nvidia"]))
+```
+
+- It downloads each pinned file (resuming an interrupted download), checks its sha256 and size and
+  unpacks it into the shared engines folder, under that folder's lock. A pack already installed
+  is not downloaded again. A model on the pack's engine can be built right after, in the same
+  process.
+- `progress` gets the `"download"` stage, the bytes done of the current file and its total;
+  returning `false` cancels the install (`ErrorCode.aborted`; the partial download is kept and the
+  next call resumes it). A `DepzError` it throws cancels too and is what `installEngines` throws.
+- `EngineInstallOptions`: `enginesDir` (another folder; the library then finds the packs only
+  through `addEngineSearchPath(_:)`), `indexMirror` (a URL or folder serving the pinned files by
+  name), `acceptLicenses`.
+- Errors: `invalidArgument` (no pack, a name with a comma, a licence not accepted: details
+  `licence`), `notFound` (no pack of that name: details `packs`), `unsupportedPlatform`,
+  `downloadFailed`, `ioError`, `aborted` (progress returned false). Another install into the same
+  folder holds its lock: the call waits for it.
+- Without network: `packEngines(_:to:)` (or `depz engines pack` of the native SDK archive) writes
+  the packs' files into an archive on a machine that has network, and
+  `installEngines(fromArchive:)` installs from it. `listEnginePacks()`, `verifyEngines()` and
+  `pruneEngines()` are the rest of `depz engines`.
+
+Without its pack, building a model on that engine fails with `ErrorCode.unavailable`, and the
+message names the call to make, such as `engine pack not installed: installEngines(["cpu"])`
+(`details["install"]` keeps the command). `describeEngines()` lists every engine and whether it
+runs here (`available`, `unavailableReason`, `engineClass`); `probeEngine(_:)` loads one to be sure.
+
+The packs go to the shared engines folder, where the library finds them:
+
+- Linux: `$XDG_DATA_HOME/depz/engines` when that is set, else `~/.local/share/depz/engines`
+- macOS: `~/Library/Application Support/depz/engines`
 
 ## Examples
 
@@ -122,29 +169,32 @@ that differs by more than its case is listed here.
 | `DepzError(code, message, details)` | `DepzError(_:_:details:)`; `.code`, `.message`, `.details` (`[String: JSONValue]`) |
 | `ErrorCode.CAMERA_BUSY` (value `"camera_busy"`) | `ErrorCode.cameraBusy` (`.name == "camera_busy"`, `.rawValue == 7`, `.meaning`) |
 | `configure(settings)`, `current_settings()` | `configure(_:)`, `currentSettings()` |
-| `Settings.from_env()` | `Settings.fromEnvironment()` |
+| `Settings.from_env()` | `Settings.fromEnv()` |
+| `Settings.linux_backend` (`"v4l2"` / `"usbfs"`) | `Settings.linuxBackend` (`LinuxBackend.v4l2` / `.usbfs`) |
 | `get_cache_dir()` | `cacheDir()` |
 | `host_clock_ns()` | `hostClockNs()` |
 | `scan_cameras()`, `find_camera(serial)` | `scanCameras()`, `findCamera(_:)` |
+| `system_info(list_cameras=True).cameras` (`AttachedCamera`) | `listCameras()` (`AttachedCamera`) |
 | `CameraStatus.state` (`"usable"`, `"needs_update"`, `"unusable"`) | `CameraStatus.state` (`CameraState.usable / .needsUpdate / .unusable`) |
 | `CameraInfo.base_calibration` | `CameraInfo.baseCalibration()` |
 | `CameraInfo.modes`, `.mode` | `CameraInfo.modes()`, `.mode()` |
 | `CaptureMode.eye_w`, `.eye_h` | `CaptureMode.eyeWidth`, `.eyeHeight` |
 | `camera_model_of_serial(s)`, `_of_pid(p)`, `_of_sku(s)` | `cameraModel(ofSerial:)`, `cameraModel(ofPid:)`, `cameraModel(ofSku:)` |
-| `CameraModel.mono` | `CameraModel.mono` (C: `is_mono`) |
+| `CameraModel.mono` | `CameraModel.mono` |
 | `camera_family_modes(f)` | `cameraFamilyModes(_:)` |
 | a camera family's controls | `cameraFamilyControls(_:)` |
 | `Calibration.from_json(text)`, `.to_json()` | `Calibration.fromJSON(_:)`, `.toJSON()` |
 | `Calibration.rescaled(w, h)` | `Calibration.rescaled(width:height:)` |
 | `Calibration.control_set(name, value)` (the binding's: a new calibration) | `Calibration.settingControl(_:to:)` (a new calibration; this one is unchanged) |
 | `Calibration.controls` | `Calibration.controls()` |
-| `Calibration.range_factor_m()` | `Calibration.rangeFactorM` (nil unless stereo and above 0) |
+| `Calibration.range_factor_m()`, `.range_factor_m(rectify_alpha)` | `Calibration.rangeFactorM` (nil unless stereo and above 0), `.rangeFactorM(rectifyAlpha:)` |
 | `Calibration.image_size` | `Calibration.imageSize` (`(width:height:)`) |
 | `FrameSource`, `MkvSource(path, replay_mode=..., loop=..., pace_playback=...)` | `FrameSource` (a base class), `MkvSource(_:replayMode:loop:pacePlayback:)` |
 | `ReplayMode` `"realtime"`, `"every_frame"` | `ReplayMode.realtime`, `.everyFrame` |
 | `MkvSource.embedded_camera_info` | `MkvSource.embeddedCameraInfo()` (`JSONValue?`) |
 | `MkvSource.frame_count`, `fps`, ... | `MkvSource.replayInfo()` (`ReplayInfo`) |
 | `FrameSource.grab(timeout)` | `FrameSource.grab(timeout:)` (`Duration?`) |
+| `CameraSource.list_camera_controls()`, `MkvSource.list_camera_controls()` | `FrameSource.listCameraControls()` (`[Control]`; `CameraSource` and `MkvSource` inherit it) |
 | `CameraSource(camera, mode=..., eye_size=...)` | `CameraSource(_:modeSlug:eyeSize:)` |
 | `Pipeline(source, stages, config)` | `Pipeline(source:stages:config:)` |
 | `Pipeline.get(timeout)` | `Pipeline.get(timeout:)` (`Duration?`) |
@@ -152,9 +202,10 @@ that differs by more than its case is listed here.
 | `Pipeline.active_calibration` | `Pipeline.activeCalibration()` |
 | `Pipeline.source_info` | `Pipeline.sourceInfo()` |
 | `Pipeline.controls(scope)` (`"pipeline"`, `"inference"`, `"filter:<slug>"`, ...) | `Pipeline.controls(_:)` (`ControlScope.pipeline`, `.inference`, `.filter(slug)`, ...; `ControlScope("filter:<slug>")` from a name) |
-| `ControlSet.controls`, `.control_get(name)`, `.control_set(name, value)` | `ControlSet.all()`, `.get(_:)`, `.set(_:_:)` (`ControlValue.number / .text`) |
+| `ControlSet.controls`, `.control_get(name)`, `.control_set(name, value)`, `.set_many(values)`, `.reset()` | `ControlSet.all()`, `.get(_:)`, `.set(_:_:)` (`ControlValue.number / .text`), `.setMany(_:)` (in the order given; the names not applied), `.reset()` |
 | `Control.enum_values` | `Control.members` (`[EnumMember]`) |
-| `Pipeline.recording.start(path, options)` | `Pipeline.recording.start(_:cameraControls:)` |
+| `depz_camera_sdk_depth.filters` (a filter by its slug), `FILTER_SLUGS`, `FilterContext` | `Filter(_:)` (`apply(_:width:height:strideValues:)`, `controlGet` / `controlSet`, `setContext(_:)`), `filterSlugs()`, `FilterContext` |
+| `Pipeline.recording.start(path, options)` | `Pipeline.recording.start(_:options:)` (`RecordingOptions(cameraControls:)`) |
 | `Recording.capture_still(path, timeout=)` | `Recording.captureStill(_:timeout:)` |
 | `Pipeline.replay.seek(pts_us)`, `.seek(frame=)` | `Pipeline.replay?.seek(ptsUs:)`, `.seek(frame:)` |
 | `PipelineConfig(streams=[Stream.DEPTH, ...])` | `PipelineConfig(streams: [.depth, ...])` (`Streams`, an option set) |
@@ -167,6 +218,9 @@ that differs by more than its case is listed here.
 | `FramePacket.source_frame_idx`, `.pts_us`, `.right_shift_px` | `.sourceFrameIdx`, `.ptsUs`, `.rightShiftPx` |
 | NumPy images | `ImageView` (`withUnsafeBytes`, `bytes()`, `floats()`, `row(_:)`) |
 | `RawFrame.payload` | `RawFrame.payload()` (a copy) |
+| `RawFrame.device_time` (`UvcFrameTime`) | `RawFrame.deviceTime` (`UvcFrameTime`; nil: none) |
+| `RawFrame.frame_record` (`CameraFrameRecord`) | `RawFrame.frameRecord` (`CameraFrameRecord`; nil: the exposure came from the controls) |
+| `RecalibrationStatus.error` | `RecalibrationStatus.error` (nil: the last correction was put in force) |
 | `build_inference(slug, variant, engine=, input_size=)` | `buildInference(_:_:engine:inputSize:)` |
 | `download_model(slug, variant, engine=)` | `downloadModel(_:_:engine:)` |
 | the inference's `control_set(name, value)` | `Inference.setControl(_:_:)` |
@@ -175,8 +229,53 @@ that differs by more than its case is listed here.
 | `ModelSupport.region_sizes` `((h, w), ...)` | `ModelSupport.regionSizes` `[ModelSize]` (`height`, `width`) |
 | `input_size_support(model, engine)` | `inputSizeSupport(_:engine:)` |
 | `parse_engine_slug(slug)` | `parseEngineSlug(_:)` (`(kind:deviceOrEp:)`) |
+| `build_inference(..., engine_options={...})` | `buildInference(_:_:engine:inputSize:options:)` (`EngineOptions`: `numThreads`, `maxConcurrentRuns`, `cpus`, `extras`) |
+| `list_engines("all")`, `EngineInfo` | `describeEngines()`, `EngineInfo` (`engineClass`: `EngineClass`) |
+| the engine probe | `probeEngine(_:)` |
+| `InferenceBase.engine_info()` -> `RunningEngineInfo` | `Inference.engineInfo()` -> `RunningEngineInfo?` |
+| `is_model_cached(slug, variant, engine=)` | `isModelCached(_:_:engine:inputSize:)` |
+| `engine_cache_status(family, variant)`, `clear_engine_caches(kinds, family, variant)` | `engineCacheStatus(_:_:)`, `clearEngineCaches(kinds:family:variant:)` |
+| — (`depz engines install / list / pack / verify / prune`) | `installEngines(_:progress:options:)`, `installEngines(fromArchive:progress:options:)`, `listEnginePacks(options:)`, `packEngines(_:to:progress:options:)`, `verifyEngines(options:)`, `pruneEngines(options:)` (`EngineInstallOptions`) |
+| — (`depz_engine_add_search_path`) | `addEngineSearchPath(_:)` |
+| `Pipeline.recalibration.status()`, `.configure(c)`, `.trigger(wait=)`, `.reset_correction()`, `.set_reference_distance(t, m)`, `.history()`, `.samples()` | `Pipeline.recalibration.status()`, `.configure(_:)`, `.trigger(wait:)`, `.resetCorrection(wait:)`, `.setReferenceDistance(trueM:measuredM:wait:)`, `.history(since:)`, `.samples(since:)`, `.unverifiedReason(_:)` |
+| `Pipeline.apply_correction(Correction(pitch, roll, yaw, ty))` | `Pipeline.applyCorrection(Correction(pitch:roll:yaw:ty:))` |
+| `Correction.as_array()`, `Correction.from_array(a)`, `.vertical`, `.offset` | `Correction.asArray`, `Correction(fromArray:)`, `.vertical`, `.offset` |
+| `RecalibrationConfig(mode, profile, persist, web_copy, held_terms)` | `RecalibrationConfig(mode:persist:webCopy:heldTerms:profile:)` (`RecalibrationProfile.normal / .light`) |
+| `system_info().board`, `.recalibration_profile` | `boardInfo()` (`BoardInfo.board`, `.recalibrationProfile`) |
+| `CameraInfo.calibration_crc`, `.calibration_source` | `CameraInfo.calibrationCrc`, `.calibrationSource` (`CalibrationSource.name / .flash / .web`) |
+| `InferenceSettings(tensorrt_opt_level=, model_index=)`, `.from_env()` | `InferenceSettings(tensorrtOptLevel:modelIndex:)`, `.fromEnv()` |
+| `configure_inference(s)`, `current_inference_settings()` | `configureInference(_:)`, `currentInferenceSettings()` |
+| `Intrinsics(fx, fy, cx, cy)`, `FramePacket.intrinsics`, `PipelineInfo.canvas_intrinsics` | `Intrinsics(fx:fy:cx:cy:)`, `FramePacket.intrinsics`, `PipelineInfo.canvasIntrinsics` (nil: no calibration) |
+| `DepthInferenceBase` (`SLUG`, `INPUT_SIZE`, `MONO`, `OUTPUTS_DEPTH`, `MAX_DISPARITY_PX`, `LABEL`, `warmup`, `set_intrinsics`, `submit` + `postprocess`), `register_inference` | the protocol `DepthInferenceBase` (`slug`, `inputSize`, `mono`, `outputsDepth`, `maxDisparityPx`, `label`, `parallelRuns`, `warmup()`, `setIntrinsics(_:)`, `infer(left:right:width:height:)`), `.build()` -> `Inference` |
+| `InferenceBase.warmup()`, `.set_intrinsics(...)`, one run | `Inference.warmup()`, `.setIntrinsics(_:)`, `.infer(left:right:width:height:)` |
+| `InferenceEngine` (an engine of the registry: `input_shapes`, `submit`, `shutdown`) | the protocols `InferenceEngine` (`slug`, `kind`, `precisions`, `isAvailable()`, `open(modelPath:options:)`) and `InferenceEngineSession` (`inputs()`, `outputs()`, `run(_:)`, `close()`); `registerEngine(_:)`, `unregisterEngine(_:)` |
+| `make_engine(engine, model_path, options)` | `EngineSession(engine:modelPath:options:)`: `inputs()`, `outputs()`, `parallelRuns()`, `runningInfo()`, `run(_:)`, `run(_:into:)`, `bind(slot:inputs:outputs:)` (`BoundSlot`); `Tensor`, `TensorType` |
+| a `Stage` subclass (`name`, `streams`, `prepare(geometry)`, `process(frame)`, `info()`, `requested_canvas()`, `warmup()`, `_reset()`) | the protocol `OwnStage` (`name`, `streams`, `prepare(_:)`, `process(_:)`, `info()`, `requestedCanvas()`, `warmup()`, `reset()`) in a `CustomStage(_:)`; `Stage.info()` |
+| `StageGeometry`, `CanvasLayout`, `CanvasRequest(width, height, eyes, region, right_shift_px)` | `StageGeometry`, `CanvasLayout` (`validW`, `padX`, ..., `roi`), `CanvasRequest(width:height:eyes:region:rightShiftPx:)` |
+| a stage writing its frame | `FramePacket.putImage(_:bytes:width:height:format:)`, `.putImage(_:floats:width:height:format:)` |
+| `Pipeline.metrics()` (`PipelineMetrics`) | `Pipeline.metrics()` (`PipelineMetrics`) |
+| `Pipeline.request_photo()`, `.wait_photo(timeout)` | `Pipeline.requestPhoto()`, `.waitPhoto(timeout:)` |
+| `Pipeline.set_stream_enabled(stream, enabled, cascade=)` | `Pipeline.setStreamEnabled(_:_:cascade:)` -> `(applied, reason)`, `.setStreams(_:cascade:)` |
+| `DepthStage.set_region(roi)` | `Pipeline.setRoi(_:)`, `.clearRoi()` |
+| `PipelineInfo.model_label`, `.roi` | `PipelineInfo.modelLabel`, `.roi` |
+| `PipelineInfo.max_disparity_px`, `.disparity_offset_verified`, `.canvas_fit_mode`, `.filters` (`FilterInfo`), `.canvas_layout` | `PipelineInfo.maxDisparityPx` (nil: none), `.disparityOffsetVerified`, `.canvasFitMode`, `.filters` (`FilterInfo`: `slug`, `label`, `operatesOn: FilterDomain`), `.canvasLayout` (nil: before the first frame) |
+| `InferenceRoi.pixel_rect(frame_h)` | `InferenceRoi.pixelRect(frameH:)` |
+| `plan_region(roi, inference=, variant=, eye_size=, engine=, full_size=)` (`RegionPlan`, `RegionStatus`) | `planRegion(_:model:variant:eyeSize:engine:fullSize:)` (`RegionPlan`, `RegionStatus`, `FrameRect`) |
+| the canvas of a pipeline (`Calibration._prepare_canvas`), `CanvasLayout`, `Calibration.disparity_to_depth(d)`, `.depth_to_point_cloud(z)` | `Calibration.withCanvas(width:height:eyeSize:roi:rightShiftPx:eye:view:)`, `.canvasLayout()`, `.canvasProjection(_:)`, `.canvasMap(_:)`, `.rectify(_:width:height:eye:)`, `.disparityToDepth(_:width:height:)`, `.depthToPointCloud(_:width:height:)` |
+| `Pipeline.disparity_to_depth(d)` | `Pipeline.disparityToDepth(_:)` |
+| `ViewGeometry` (`window`, `mask`, `outline_left_px`, `eye_size`, `pixel_to_ray`, `ray_to_pixel`, `disparity_to_range`), `FramePacket.view`, `ViewRequest` | `ViewGeometry` (`window`: `ViewWindow`, `mask`, `outlineLeftPx`, `eyeSize`, `pixelToRay(_:_:)`, `rayToPixel(_:)` (nil: not reached), `disparityToRange(_:_:_:)`), `FramePacket.view` (nil: a pinhole canvas), `Calibration.view()`, `ViewRequest(coverage:azimuthDeg:elevationDeg:projection:)` |
+| `RecalibrationReason`, `RecalibrationUnavailable` | `RecalibrationReason`, `RecalibrationUnavailable` (generated from status.json); `RecalibrationStatus.reasonCode`, `.unavailableCode` |
+| `FrameSource.stats()`, `.get_pump_stats()`, `.t0_monotonic_ns`, `.t0_utc_ns` | `FrameSource.stats()` (`SourceStats`), `.pumpStats()`, `.t0MonotonicNs()`, `.t0UtcNs()` (nil: not known yet) |
+| `FrameSource.add_fanout(fn)`, `.remove_fanout(fn)` | `FrameSource.addFanout(_:)` -> `Fanout` (`.fansOut`), `.removeFanout(_:)` |
+| `FrameSource.decode_to_bgr(data)`, `.decode_to_gray(data, reduce)` | `FrameSource.decodeToBgr(_:)` (`ImageView?`), `.decodeToGray(_:reduce:)` (`GrayImage?`; nil: the bytes do not decode) |
+| `FrameSource.active_calibration`, `.is_mono`, `.is_seekable`, `.is_pausable` | `FrameSource.activeCalibration()`, `.isMono()`, `.isSeekable`, `.isPausable` |
+| `CameraSource.camera_controls` (get / set) | `FrameSource.cameraControls` (`SourceControls`: `all()`, `get(_:)`, `set(_:_:)`) |
+| `CameraSource(..., initial_controls=, exposure_poll_s=)`, `.frame_records_active` | `CameraSource(_:modeSlug:eyeSize:initialControls:exposurePollS:)`, `SourceInfo.frameRecordsActive` |
+| a `FrameSource` subclass (`open`, `grab`, `close`, `active_calibration`) | the protocol `OwnSource` (`open()`, `grab(timeoutMs:)` -> `SourceImage?`, `close()`, `calibration()`) in a `CustomFrameSource(_:)` |
+| `Pipeline.reset_camera_source()` | `Pipeline.resetCameraSource(timeout:)` |
+| `scan_cameras(web=)`, `find_camera(serial, web=)` | `scanCameras(web:)`, `findCamera(_:web:)` |
+| `CameraSpec.get_mode(slug)` | `cameraFamilyMode(_:_:)` |
+| `FrameTiming.time_source` | `FrameTiming.timeSource` (`TimeSource.deviceClock / .arrival`) |
 | — | `JSONValue` (Swift only: the JSON of details and of the C ABI's texts) |
 
-Not bound yet: recalibration, filters by name beyond their controls, a program's own sources,
-stages and engines, engine packs and caches, the canvas and rectification calls, photos and
-metrics.
+Not bound yet: filters by name beyond their controls.

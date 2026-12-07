@@ -32,6 +32,52 @@ extern "C" {
  * DepthStage(model). */
 DEPZ_DEPTH_API depz_status depz_depth_stage_create(depz_inference *inf, depz_stage **out);
 
+/* A point of known distance for the depth-scale fit: x, y pixel coordinates of the last
+ * result's depth map (DEPZ_IMAGE_DEPTH: the canvas's valid region; a point is in the pixel
+ * floor(x + 0.5), floor(y + 0.5)) and the true distance there along the model's depth,
+ * metres (> 0). Python: one (x, y, distance_m) of DepthStage.fit_depth_scale's points.
+ * An input struct in an array: the caller sets every element's struct_size to the sizeof
+ * of its own struct (the array's stride); elements of different struct_size, one too
+ * small for distance_m or above 4096: DEPZ_E_UNSUPPORTED_VERSION. */
+typedef struct {
+  uint32_t struct_size;
+  double x, y, distance_m;
+} depz_scale_point_t;
+
+/* The controls of a monocular model's depth scale (the inference's depth_scale and
+ * depth_offset: DEPZ_SCOPE_INFERENCE) as a fit or a reset set them. */
+typedef struct {
+  uint32_t struct_size;
+  double depth_scale, depth_offset;
+} depz_depth_scale_t;
+
+/* Makes a monocular model's depth metres from n known distances, on the depth map of the
+ * stage's last result (Python: DepthStage.fit_depth_scale): a relative model
+ * (DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE) gets depth_scale and depth_offset by least squares in
+ * inverse depth (2 points or more at different depths), a metric one a trim of depth_scale
+ * (1 point or more; the offset back to 0). Set as the model's controls, under its lock:
+ * between two of its runs (the frames in flight keep the values they were submitted with).
+ * Not recorded: a replay starts at the defaults. A pipeline running the stage reports
+ * depz_pipeline_info_t.depth_scale_kind DEPZ_DEPTH_SCALE_USER_SCALED. *out (may be NULL;
+ * struct_size set by the caller): the values set. Refused, nothing changed:
+ * DEPZ_E_INVALID_ARGUMENT with details.reason (contracts/errors.json) stereo_model (a stereo
+ * model: its depth is metres from the calibration), too_few_points, invalid_point (a
+ * coordinate not finite, a distance not > 0), point_outside, no_depth_at_point (the last
+ * three with details.point: the point's index), fit_out_of_range (details depth_scale,
+ * depth_offset); DEPZ_E_INVALID_STATE before the stage's first result; DEPZ_E_UNAVAILABLE
+ * for a model without the two controls (an own model that declares none, or whose two are not
+ * numbers with a default); DEPZ_E_INTERNAL when the model
+ * refuses a value (both put back; details.controls: the ones refused). stage not a depth stage, pts NULL with
+ * n > 0: DEPZ_E_INVALID_ARGUMENT. */
+DEPZ_DEPTH_API depz_status depz_depth_stage_fit_scale(depz_stage *stage, const depz_scale_point_t *pts, size_t n,
+                                                      depz_depth_scale_t *out);
+/* The model's depth_scale / depth_offset back to their defaults (depth_scale_kind back to
+ * metric / relative); *out (may be NULL) the values set. A stereo model:
+ * DEPZ_E_INVALID_ARGUMENT (details.reason stereo_model); a model without the two controls
+ * (an own model): DEPZ_E_UNAVAILABLE; a value the model refuses: DEPZ_E_INTERNAL (both put
+ * back). Python: DepthStage.reset_depth_scale. */
+DEPZ_DEPTH_API depz_status depz_depth_stage_reset_scale(depz_stage *stage, depz_depth_scale_t *out);
+
 /* The region of the depth stage while the pipeline runs (the config's roi;
  * clear_roi: the whole frame again). Python: DepthStage.set_region. A
  * running pipeline applies it on its worker between frames: the canvas and
@@ -50,12 +96,13 @@ DEPZ_DEPTH_API depz_status depz_pipeline_clear_roi(depz_pipeline *p);
 
 /* What a region plan made of the rectangle (Python: RegionStatus). FROZEN ids,
  * written between the markers from contracts/region/region_status.json. Every
- * status but DEPZ_REGION_SUPPORTED means the whole frame. */
+ * status but DEPZ_REGION_SUPPORTED means the whole frame. 1 is retired
+ * (refused_wide_angle, last produced by 0.3.4: a wide-angle calibration's
+ * region is a part of its view window since 0.4.0) and never reused. */
 typedef int32_t depz_region_status;
 enum depz_region_status_code {
   /* BEGIN region_status.json */
   DEPZ_REGION_SUPPORTED = 0,
-  DEPZ_REGION_REFUSED_WIDE_ANGLE = 1,
   DEPZ_REGION_NO_SMALLER_SIZE = 2,
   DEPZ_REGION_NO_INPUT_SIZE = 3
   /* END region_status.json */
@@ -72,9 +119,9 @@ typedef struct {
   int32_t has_rect;                /* 0 (default): the whole frame */
   double x, y, w, h;               /* the rectangle, fractions of the rectified frame */
   int32_t full_width, full_height; /* the whole frame's model input (the region's density);
-                                      0, 0 (default): the whole frame's own */
-  const char *lens_model;          /* the calibration's (depz_calibration_info_t.lens_model);
-                                      NULL (default): not checked */
+                                      0, 0 (default): the whole frame's own. Every calibration
+                                      shows a region (a wide-angle one: a part of its view
+                                      window); the lens_model that followed until 0.3.4 is gone */
 } depz_region_query_t;
 static inline void depz_region_query_init(depz_region_query_t *q) {
   memset(q, 0, sizeof *q);

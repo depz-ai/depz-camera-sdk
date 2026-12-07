@@ -7,8 +7,9 @@
 //
 // The opening rule (Python: _DarwinCameraControls.__init__): a serial given and
 // no such camera on USB raises camera_not_found (never bind to another camera);
-// any other failure to reach the device gives a degraded handle (get none, set
-// false), so the stream still runs and the correction is not kept in the camera.
+// an io_error is tried again after short pauses (kOpenRetryMs); any other
+// failure to reach the device gives a degraded handle (get none, set false), so
+// the stream still runs and the correction is not kept in the camera.
 //
 // The rule and the transfer are portable (unit-tested on every system with
 // stand-ins); open_darwin_controls itself is macOS only.
@@ -55,10 +56,22 @@ class UsbRequestTransfer final : public UvcTransfer {
   std::function<void()> release_;
 };
 
+// The pauses (ms) before open() is tried again after an io_error (Python:
+// darwin._OPEN_RETRY_S): another program holds the device for a moment (a
+// camera scan reads it for ~40 ms), and IOUSBHost lets one program open it at
+// a time. Without them a stream started during another process's scan ran with
+// a degraded handle, every control write refused (F-mac-19).
+inline constexpr int kOpenRetryMs[] = {50, 100, 200, 400, 800};
+
 // The opening rule above: open() reaches the device (throws DepzError when it
-// cannot); serial_given says whether a serial named the camera.
+// cannot; io_error: tried again after the kOpenRetryMs pauses, each given to
+// pause, by default a sleep); serial_given says whether a serial named the camera.
+// A degraded handle (no device reached) is told to degraded, once, with the last
+// failure's message (the reference's warning: log_events.json camera-controls-degraded).
 std::unique_ptr<CameraControls> uvc_controls_or_degraded(const std::function<std::unique_ptr<UvcTransfer>()> &open,
-                                                         bool serial_given);
+                                                         bool serial_given,
+                                                         const std::function<void(int ms)> &pause = {},
+                                                         const ControlsDegraded &degraded = {});
 
 #if defined(__APPLE__)
 // The control handle of the camera with this serial (the USB device whose
@@ -66,7 +79,8 @@ std::unique_ptr<CameraControls> uvc_controls_or_degraded(const std::function<std
 // AVFoundation "<index>:none") is not needed: the USB device is found by serial.
 // Throws DepzError camera_not_found when a serial is given and no such camera
 // is on USB; else never (a degraded handle).
-std::unique_ptr<CameraControls> open_darwin_controls(const std::string &os_id, const std::string &serial);
+std::unique_ptr<CameraControls> open_darwin_controls(const std::string &os_id, const std::string &serial,
+                                                     const ControlsDegraded &degraded = {});
 #endif
 
 }  // namespace depz::platform

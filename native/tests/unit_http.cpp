@@ -79,6 +79,23 @@ TEST_CASE("winhttp: the environment's proxy, by libcurl's rules (https_proxy / h
   CHECK(wh::env_proxy(true, "pypi.org", "", "", "") == "");
 }
 
+TEST_CASE("winhttp: a proxy's user and password go apart from its server (WinHTTP fails on a server with them)") {
+  const auto p = wh::proxy_parts(wh::env_proxy(true, "pypi.org", "http://someone:secret@127.0.0.1:3128/", "", ""));
+  CHECK(p.server == "127.0.0.1:3128");
+  CHECK(p.user == "someone");
+  CHECK(p.password == "secret");
+  const auto q = wh::proxy_parts("us%40er:p%3As%25s@proxy.lan:8080");  // percent-encoded, as in a URL
+  CHECK(q.server == "proxy.lan:8080");
+  CHECK(q.user == "us@er");
+  CHECK(q.password == "p:s%s");
+  const auto r = wh::proxy_parts("proxy.lan:8080");
+  CHECK(r.server == "proxy.lan:8080");
+  CHECK(r.user.empty());
+  CHECK(r.password.empty());
+  CHECK(wh::proxy_parts("only-user@h:1").user == "only-user");
+  CHECK(wh::proxy_parts("only-user@h:1").password.empty());
+}
+
 TEST_CASE("http: a URL of another scheme is invalid_argument, on every system") {
   depz::net::FetchRequest r;
   r.url = "ftp://example.invalid/x";

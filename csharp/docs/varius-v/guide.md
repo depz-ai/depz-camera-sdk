@@ -2,7 +2,7 @@
 <!-- GENERATED from the SDK's camera catalog. Do not edit. -->
 # DEPZ Varius V — guide
 
-A DEPZ Varius V is a Varius with its sensors mounted turned (+90°; firmware image `varius_v`). The SDK turns each eye back right after decoding, so a program gets upright eyes whose width and height are the mode's swapped; its calibration is for the turned eyes. Its family is the same: every mode, control and call of the [Varius](../varius/introduction.md) applies.
+A DEPZ Varius V is a Varius with its sensors mounted turned (-90°; firmware image `varius_v`). The SDK turns each eye back right after decoding, so a program gets upright eyes whose width and height are the mode's swapped; its calibration is for the turned eyes. Its family is the same: every mode, control and call of the [Varius](../varius/introduction.md) applies.
 
 ## Capture modes
 

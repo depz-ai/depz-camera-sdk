@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// depz: the native SDK's command line. Today one command, the engine fetcher
-// (contracts/sdk/porting.md, "Engines"), on the public C API (depz_engines_*):
+// depz: the native SDK's command line. The engine fetcher (contracts/sdk/porting.md,
+// "Engines"), on the public C API (depz_engines_*), and the SDK's version:
 //
+//   depz --version | depz version    (prints "depz <version>", exits 0)
 //   depz engines list    [options]
 //   depz engines install <pack>[,<pack>...] [options]
 //   depz engines install --from <archive> [options]
@@ -26,7 +27,8 @@ namespace {
 
 int usage(FILE *to) {
   std::fputs(
-      "usage: depz engines list    [--json]\n"
+      "usage: depz --version\n"
+      "       depz engines list    [--json]\n"
       "       depz engines install <pack>[,<pack>...]\n"
       "       depz engines install --from <archive>\n"
       "       depz engines verify\n"
@@ -84,6 +86,10 @@ std::string mb(uint64_t bytes) {
 int main(int argc, char **argv) {
   std::vector<std::string> args(argv + 1, argv + argc);
   if (args.empty() || args[0] == "-h" || args[0] == "--help") return usage(stdout);
+  if (args.size() == 1 && (args[0] == "--version" || args[0] == "version")) {
+    std::printf("depz %s\n", depz_version());
+    return 0;
+  }
   if (args[0] != "engines" || args.size() < 2) return usage(stderr);
   const std::string cmd = args[1];
   std::string engines_dir, mirror, platform, licences, ref_id, from, out;

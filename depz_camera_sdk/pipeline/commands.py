@@ -91,6 +91,17 @@ class _SetScopedControlCommand(_Command):
 
 
 @dataclass
+class _SetViewControlsCommand(_Command):
+    """Controls of the ``view`` scope (the view window of a wide-angle
+    calibration), several in one step: stored, then the rectification maps
+    rebuilt once (nothing else restarts). ``applied``: name → value applied;
+    ``refused``: the names not applied."""
+    values: dict = field(default_factory=dict)
+    applied: dict = field(default_factory=dict)
+    refused: list = field(default_factory=list)
+
+
+@dataclass
 class _SetStageControlCommand(_Command):
     """One control of a stage's own scope (``"stage:<name>"``): applied on
     the worker; when the stage's canvas request changes with it, the

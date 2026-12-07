@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Replays a recording through the depth pipeline and prints each frame's median depth.
 //   swift run ReplayDepth <recording.mkv> [model] [variant] [engine]
-// model / variant: a catalog model ("sgbm", "360x640" by default; "lightstereo",
-// "s-sceneflow-opt-256x512" with engine "onnx-cpu" needs the cpu engine pack: depz engines
-// install cpu). Offline: no calibration web, recalibration off.
+// model / variant: a catalog model ("lightstereo", "s-sceneflow-opt-256x512" with engine
+// "onnx-cpu" needs the cpu engine pack: depz engines install cpu). None (or ""): one for the
+// recording's eyes - two eyes "sgbm" "360x640", one eye (an Odin's) the catalog's mono model
+// (defaultModel(mono: true)): a stereo model refuses one eye. Prints the model first. Offline:
+// no calibration web, recalibration off.
 import DepzCameraSdk
 import Foundation
 
@@ -12,22 +14,28 @@ guard args.count >= 2 else {
     print("usage: ReplayDepth <recording.mkv> [model] [variant] [engine]")
     exit(2)
 }
-let model = args.count > 2 ? args[2] : "sgbm"
-let variant = args.count > 3 ? args[3] : "360x640"
-let engine = args.count > 4 ? args[4] : nil
+func arg(_ i: Int) -> String? { args.count > i && !args[i].isEmpty ? args[i] : nil }
+let engine = arg(4)
 
 // docs:begin settings
 configure(Settings(calibrationWeb: "", correctionStore: false, recalibration: .off))
 // docs:end settings
 do throws(DepzError) {
     // docs:begin replay
-    let inference = try buildInference(model, variant, engine: engine)
     let source = try MkvSource(args[1], replayMode: .everyFrame, pacePlayback: false)
+    // no model given: one for the recording's eyes (open it to know them; the pipeline keeps it open)
+    var model = arg(2), variant = arg(3)
+    if model == nil, !(try source.open().isStereo) {
+        guard let mono = try defaultModel(mono: true) else { throw DepzError(.notFound, "no mono model in the catalog: give a model") }
+        model = mono.family
+        variant = variant ?? mono.variant
+    }
+    let (family, size) = (model ?? "sgbm", variant ?? "360x640")
+    print("model \(family) \(size) on \(engine ?? "-")")
+    let inference = try buildInference(family, size, engine: engine)
     let pipeline = try Pipeline(source: source, stages: [DepthStage(inference)],
                                 config: PipelineConfig(streams: [.depth], outputDropPolicy: .block, noFramesAfterS: nil))
     try pipeline.start()
-    let info = try inference.info()
-    print("model \(info.model) \(info.variant) on \(info.engine.isEmpty ? "the CPU" : info.engine)")
     var frames = 0
     while let frame = try pipeline.get() {
         guard let depth = try frame.depth() else { continue }

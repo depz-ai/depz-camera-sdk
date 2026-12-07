@@ -131,6 +131,125 @@ namespace Depz.Camera.Sdk.Tests
             return null;
         }
 
+        // GPU 0's compute capability as the reference reads it from the NVIDIA driver (libcuda.so.1 /
+        // nvcuda.dll: cuInit, cuDeviceGet, cuDeviceGetAttribute 75 / 76): "sm_87"; "none" when no
+        // driver or GPU answers. The need gpu_arch:<arch> (README "needs"): the C ABI does not say it.
+        static readonly Lazy<string> GpuArch = new Lazy<string>(ReadGpuArch);
+
+        static unsafe string ReadGpuArch()
+        {
+            var name = OperatingSystem.IsWindows() ? "nvcuda.dll" : "libcuda.so.1";
+            if (!System.Runtime.InteropServices.NativeLibrary.TryLoad(name, out var lib)) return "none";
+            if (!System.Runtime.InteropServices.NativeLibrary.TryGetExport(lib, "cuInit", out var i)
+                || !System.Runtime.InteropServices.NativeLibrary.TryGetExport(lib, "cuDeviceGet", out var g)
+                || !System.Runtime.InteropServices.NativeLibrary.TryGetExport(lib, "cuDeviceGetAttribute", out var a))
+                return "none";
+            var init = (delegate* unmanaged<uint, int>)i;
+            var get = (delegate* unmanaged<int*, int, int>)g;
+            var attr = (delegate* unmanaged<int*, int, int, int>)a;
+            int dev = 0, major = 0, minor = 0;
+            if (init(0) != 0 || get(&dev, 0) != 0 || attr(&major, 75, dev) != 0 || attr(&minor, 76, dev) != 0 || major <= 0)
+                return "none";
+            return $"sm_{major}{minor}";
+        }
+
+        // A host value against a need's: "none" / "sm_87" that value, "!a,b" none of those (README "needs");
+        // a value this runner could not read ("unknown") meets none, a negated one included.
+        static bool HostValueMeets(string have, string want) =>
+            have != "unknown" &&
+            (want.StartsWith("!", StringComparison.Ordinal) ? !want.Substring(1).Split(',').Contains(have) : have == want);
+
+        // The installed TensorRT's major version as the SDK reports it (README "needs"): the
+        // runtime_version of an INSTALLED tensorrt-* engine of DescribeEngines ("11.4.1": "11";
+        // installed decides which file tensorrt-fp16 answers, whether or not a GPU runs it); "none"
+        // without one; "unknown" when its version does not read. The need tensorrt:<major>.
+        static string TensorrtMajorOf(string slug, bool installed, string? version)
+        {
+            if (!slug.StartsWith("tensorrt-", StringComparison.Ordinal) || !installed) return "none";
+            var head = (version ?? "").Split('.')[0];
+            return head.Length > 0 && head.All(char.IsAsciiDigit) && int.TryParse(head, out var n) && n > 0 ? head : "unknown";
+        }
+
+        static readonly Lazy<string> TensorrtMajor = new Lazy<string>(() =>
+        {
+            try
+            {
+                foreach (var e in DepzInference.DescribeEngines())
+                {
+                    var major = TensorrtMajorOf(e.Slug, e.Installed, e.RuntimeVersion);
+                    if (major != "none") return major;
+                }
+                return "none";
+            }
+            catch (DepzException) { return "unknown"; }
+        });
+
+        // The leading numbers of a version ("1.26.0.dev1" -> [1, 26, 0]; "garbage" -> []): compat.json
+        // runtime_below's rule (the SDK's models::runtime_applies).
+        static List<long> VersionNumbers(string? text)
+        {
+            var output = new List<long>();
+            foreach (var part in (text ?? "").Split('.'))
+            {
+                var k = 0;
+                while (k < part.Length && char.IsAsciiDigit(part[k])) k++;
+                if (k == 0) break;
+                output.Add(long.Parse(part.Substring(0, Math.Min(k, 18)), System.Globalization.CultureInfo.InvariantCulture));
+                if (k != part.Length) break;
+            }
+            return output;
+        }
+
+        // A known version (leading numbers) below the limit.
+        static bool RuntimeBelow(string? version, string limit)
+        {
+            var v = VersionNumbers(version);
+            var l = VersionNumbers(limit);
+            if (v.Count == 0) return false;
+            for (var i = 0; i < Math.Max(v.Count, l.Count); i++)
+            {
+                var a = i < v.Count ? v[i] : 0;
+                var b = i < l.Count ? l[i] : 0;
+                if (a != b) return a < b;
+            }
+            return false;
+        }
+
+        // The need runtime:<slug><<version> / runtime:<slug>!<<version> (README "needs"): the runtime
+        // version of an AVAILABLE engine of DescribeEngines (the SDK reads only those) below the version,
+        // or (!<) not.
+        static bool RuntimeNeedMet(string want)
+        {
+            var negated = want.Contains("!<", StringComparison.Ordinal);
+            var p = want.Split(negated ? "!<" : "<", 2);
+            var e = DepzInference.DescribeEngines().FirstOrDefault(x => x.Slug == p[0] && x.Available);
+            return RuntimeBelow(e?.RuntimeVersion, p[1]) != negated;
+        }
+
+        [Fact]
+        public void Runtime_below_is_compat_jsons_rule()
+        {
+            foreach (var (v, below) in new[] { ("1.26.0", true), ("1.27.9", true), ("1.26.0.dev20251201", true),
+                         ("1.26.9rc1", true), ("1.28.0", false), ("1.32.0", false), ("garbage", false), ("", false) })
+                Assert.Equal(below, RuntimeBelow(v, "1.28.0"));
+            Assert.False(RuntimeBelow(null, "1.28.0"));
+        }
+
+        [Fact]
+        public void A_host_value_that_did_not_read_meets_no_need()
+        {
+            foreach (var want in new[] { "sm_87", "!sm_87", "!sm_120,sm_87", "11", "!11", "none" })
+                Assert.False(HostValueMeets("unknown", want), want);
+            Assert.True(HostValueMeets("10", "!11"));
+            Assert.False(HostValueMeets("11", "!11"));
+            Assert.True(HostValueMeets("none", "!11"));
+            Assert.Equal("11", TensorrtMajorOf("tensorrt-fp16", true, "11.4.1"));
+            Assert.Equal("none", TensorrtMajorOf("tensorrt-fp16", false, ""));
+            Assert.Equal("none", TensorrtMajorOf("onnx-cpu", true, "1.22.0"));
+            Assert.Equal("unknown", TensorrtMajorOf("tensorrt-fp16", true, ""));
+            Assert.Equal("unknown", TensorrtMajorOf("tensorrt-fp16", true, "JetPack"));
+        }
+
         static void Need(string need, string? engine)
         {
             if (need == "closed") return;   // the native libraries of the tests carry the closed part
@@ -140,9 +259,25 @@ namespace Depz.Camera.Sdk.Tests
                 if ((Platform() ?? "none") != want) throw new Unmet($"needs {need}");
                 return;
             }
-            if (need == "board:none")
+            if (need.StartsWith("board:", StringComparison.Ordinal))
             {
-                if (DepzSdk.Board.Length != 0) throw new Unmet($"needs {need} (this is a {DepzSdk.Board})");
+                var board = DepzSdk.GetSystemInfo().Board ?? "none";
+                if (!HostValueMeets(board, need.Substring("board:".Length))) throw new Unmet($"needs {need} (this is {board})");
+                return;
+            }
+            if (need.StartsWith("gpu_arch:", StringComparison.Ordinal))
+            {
+                if (!HostValueMeets(GpuArch.Value, need.Substring("gpu_arch:".Length))) throw new Unmet($"needs {need} (GPU 0 is {GpuArch.Value})");
+                return;
+            }
+            if (need.StartsWith("tensorrt:", StringComparison.Ordinal))
+            {
+                if (!HostValueMeets(TensorrtMajor.Value, need.Substring("tensorrt:".Length))) throw new Unmet($"needs {need} (TensorRT {TensorrtMajor.Value})");
+                return;
+            }
+            if (need.StartsWith("runtime:", StringComparison.Ordinal))
+            {
+                if (!RuntimeNeedMet(need.Substring("runtime:".Length))) throw new Unmet($"needs {need}");
                 return;
             }
             if (need.StartsWith("engine:", StringComparison.Ordinal))
@@ -384,7 +519,7 @@ namespace Depz.Camera.Sdk.Tests
                     var c = (Calibration)on!;
                     return new Dictionary<string, object?>
                     {
-                        ["lens_model"] = c.LensModel, ["is_stereo"] = c.IsStereo,
+                        ["lens_model"] = c.LensModel.Value(), ["is_stereo"] = c.IsStereo,
                         ["image_size"] = new List<object?> { (long)c.ImageWidth, (long)c.ImageHeight },
                         ["baseline_m"] = c.BaselineM, ["focal_native_px"] = c.FocalNativePx,
                     };
@@ -449,6 +584,9 @@ namespace Depz.Camera.Sdk.Tests
                     _ = p.Info;   // the native pipeline is made on first use: Info makes it (depz_pipeline_create)
                     return p;
                 }
+                case "recalibration.reset":
+                    ((Pipeline)on!).Recalibration.ResetCorrection(TimeSpan.FromMilliseconds(I(args["timeout_ms"])));
+                    return null;
                 case "inference.build":
                     return scope.Own(DepzInference.BuildInference((string)args["slug"]!,
                         args["variant"] as string ?? throw new Unmet("inference.build without a variant: BuildInference takes a string"),
@@ -542,10 +680,28 @@ namespace Depz.Camera.Sdk.Tests
                     case "disparity_offset_px": cfg = cfg with { DisparityOffsetPx = I(v) }; break;
                     case "mono_eye": cfg = cfg with { MonoEye = I(v) == 0 ? null : (Eye)I(v) }; break;
                     case "no_frames_after_s": cfg = cfg with { NoFramesAfterS = Num(v) < 0 ? null : Num(v) }; break;
+                    case "engine_stall_after_s": cfg = cfg with { EngineStallAfterS = Num(v) < 0 ? null : Num(v) }; break;
                     case "canvas_size":
                     {
                         var hw = (List<object?>)v!;
                         cfg = cfg with { CanvasSize = I(hw[0]) == 0 && I(hw[1]) == 0 ? null : (I(hw[1]), I(hw[0])) };
+                        break;
+                    }
+                    case "recalibration":
+                    {
+                        // depz_recal_config_t's mode (0 auto: no RecalibrationConfig, the source's rule)
+                        foreach (var rk in ((Dictionary<string, object?>)v!).Keys)
+                            if (rk != "mode") throw new InvalidOperationException($"a recalibration key this runner does not know: {rk}");
+                        var mode = I(((Dictionary<string, object?>)v!).GetValueOrDefault("mode") ?? 0L);
+                        cfg = cfg with
+                        {
+                            Recalibration = mode switch
+                            {
+                                0 => null,
+                                1 or 2 or 3 => new RecalibrationConfig { Mode = (RecalibrationMode)mode },
+                                _ => throw new Unmet($"recalibration mode {mode}: not a RecalibrationMode"),
+                            },
+                        };
                         break;
                     }
                     default: throw new InvalidOperationException($"a config key this runner does not know: {kv.Key}");
@@ -602,6 +758,9 @@ namespace Depz.Camera.Sdk.Tests
                     var set = pipe.Controls(ControlScope.Inference);
                     foreach (var kv in controls) set.Set(kv.Key, kv.Value is bool b ? (b ? 1.0 : 0.0) : Num(kv.Value));
                 }
+                // a wide-angle case's view window (Python: pipeline.view), before the run
+                if (pl.TryGetValue("view", out var view) && view is Dictionary<string, object?> vw)
+                    pipe.Controls(ControlScope.View).SetMany(vw.ToDictionary(kv => kv.Key, kv => kv.Value!));
                 pipe.Start();
                 foreach (var p in pipe.Frames())
                     using (p)
@@ -610,7 +769,7 @@ namespace Depz.Camera.Sdk.Tests
                         if (!wanted.ContainsKey(idx)) continue;
                         seen[idx] = p.PtsUs;
                         var f = $"f{idx:000}_";
-                        Put(got, f + "raw_left", p.Left ?? (p.Right == null ? p.Image(ImageKind.Raw) : null));   // a mono source: its one eye
+                        Put(got, f + "raw_left", p.Left);   // a mono source: its one eye (B8)
                         Put(got, f + "raw_right", p.Right);
                         Put(got, f + "rectified_left", p.RectifiedLeft);
                         Put(got, f + "rectified_right", p.RectifiedRight);

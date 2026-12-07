@@ -201,6 +201,7 @@ class Replay {
   ReplayOptions opt_;
   ReplayLog log_;  // the header records (none: unset)
   bool record_read_ = false;                 // the record was read (by the constructor or an open)
+  std::string recorded_mode_;                // the CAPTURE_MODE tag, read with the record ("": none)
   std::optional<ojson> camera_;
   std::shared_ptr<const geometry::Calibration> base_;
   std::unique_ptr<MkvReader> reader_;

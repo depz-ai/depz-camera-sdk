@@ -19,6 +19,19 @@ On Linux aarch64 the SDK carries MNN 3.6.2 (depz-engines/mnn-3.6.2/libMNN.so, ou
 build of https://github.com/alibaba/MNN, unmodified), Copyright Alibaba Group,
 Apache License 2.0 (its LICENSE.txt beside it).
 
+On Windows the SDK carries, in bin/ beside depz.dll, the Microsoft Visual C++
+runtime DLLs its libraries import (msvcp140.dll, vcruntime140.dll,
+vcruntime140_1.dll, concrt140.dll, ...: Microsoft's redistributable files of the
+Visual Studio toolset that built them, unmodified), Copyright Microsoft
+Corporation. They are Microsoft's "Distributable Code", redistributed under the
+Microsoft Software License Terms of Visual Studio, app-local for the SDK's own
+libraries; they are not licensed under the DEPZ licences, and you may not modify,
+reverse engineer or separately redistribute them except as those terms allow.
+The terms: https://visualstudio.microsoft.com/license-terms/ ; the list of the
+redistributable files: https://learn.microsoft.com/visualstudio/releases/2022/redistribution
+A program may use the Microsoft Visual C++ Redistributable installed on the
+machine instead (https://aka.ms/vs/17/release/vc_redist.x64.exe).
+
 libdepz_inference contains miniz 3.0.2 (zip reading for `depz engines install`),
 Copyright 2013-2014 RAD Game Tools and Valve Software, Copyright 2010-2014 Rich
 Geldreich and Tenacious Software LLC, MIT licence:

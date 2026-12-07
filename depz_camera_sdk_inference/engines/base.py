@@ -473,31 +473,46 @@ class PooledEngine(InferenceEngine):
 
     def _run_error(self, e: Exception) -> DepzError:
         """A run's exception as the caller's error. One whose words say that the device under
-        the engine failed (engines.json placement.device_lost) is ``engine_device_lost``, and
-        the engine stays lost: every later run fails the same, nothing is re-created here (the
-        program makes a new engine when it chooses to)."""
+        the engine failed (engines.json placement.device_lost; the runtime's words may sit in a
+        DepzError's ``runtime_message`` or its ``__cause__``) is ``engine_device_lost``, and an
+        engine's own ``engine_stalled`` (a run it gave up waiting for) stays too: the engine is
+        lost, every later run fails the same, nothing is re-created here (the program makes a
+        new engine when it chooses to)."""
         from . import placement
-        lost = getattr(self, "_device_lost", None)
+        lost = self._lost_error()
         if lost is not None:
-            return DepzError(lost.code, lost.message, dict(lost.details))
+            return lost
         engine = self.slug or self._ENGINE_NAME
-        if not (isinstance(e, DepzError) and e.code is ErrorCode.ENGINE_DEVICE_LOST) and \
-                placement.device_lost(engine, str(e)):
-            err = placement.device_lost_error(engine, str(e), getattr(self, "model_path", None))
+        if isinstance(e, DepzError) and e.code in (ErrorCode.ENGINE_STALLED, ErrorCode.ENGINE_DEVICE_LOST):
+            self._lost = e
+            return DepzError(e.code, e.message, dict(e.details))
+        texts = [str(e)]
+        if isinstance(e, DepzError) and e.details.get("runtime_message"):
+            texts.append(str(e.details["runtime_message"]))
+        if e.__cause__ is not None:
+            texts.append(str(e.__cause__))
+        said = next((text for text in texts if placement.device_lost(engine, text)), None)
+        if said is not None:
+            err = placement.device_lost_error(engine, said, getattr(self, "model_path", None))
             err.__cause__ = e
-            self._device_lost = err
+            self._lost = err
             import logging
             logging.getLogger(f"depz_camera_sdk_inference.engines.{self._ENGINE_NAME}").error(
                 "%s: the device failed during a run; the engine is lost: %s", engine, err.details["cause"])
             return DepzError(err.code, err.message, dict(err.details))
         return _engine_error(e, self._ENGINE_NAME)
 
+    def _lost_error(self) -> "Optional[DepzError]":
+        """The error every run of a lost engine fails with (a fresh copy), or None."""
+        lost = getattr(self, "_lost", None)
+        return None if lost is None else DepzError(lost.code, lost.message, dict(lost.details))
+
     def submit(self, *blobs: np.ndarray) -> InferenceFuture:
-        lost = getattr(self, "_device_lost", None)
+        lost = self._lost_error()
         if lost is not None:
             # A lost engine runs nothing more: the same error at once.
             future = EventFuture()
-            future.set_error(DepzError(lost.code, lost.message, dict(lost.details)))
+            future.set_error(lost)
             return future
         expected = len(self.input_shapes)
         if len(blobs) != expected:
