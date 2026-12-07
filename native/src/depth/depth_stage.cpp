@@ -24,6 +24,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -44,6 +45,7 @@
 #include "filters/filter_controls.hpp"
 #include "filters/filters.hpp"
 #include "inference/objects.hpp"
+#include "models/catalog.hpp"
 
 namespace {
 
@@ -440,9 +442,28 @@ depz_status put(depz_frame *f, depz_image_kind kind, std::vector<float> &data, i
   return depz_frame_put_image(f, kind, &img);
 }
 
+// DEPZ_E_MODEL_NOT_OFFERED (details.code window_too_wide) when the frame's view window is wider than the
+// model is offered on: compat.json window_limits through the catalog (Python: _refuse_wide_window, the
+// same text as model_support(window=)'s reason).
+void refuse_wide_window(const DepthStage &st, const depz_frame *f) {
+  if (!f->view) return;
+  const depz::models::WindowLimit *l = depz::models::Catalog::instance().window_limit(st.info.model);
+  if (l == nullptr || l->projection != "sphere" || f->view->window.projection != depz::view::Projection::sphere ||
+      !(f->view->h_fov_deg > l->max_h_fov_deg))
+    return;
+  char tail[96];
+  std::snprintf(tail, sizeof tail, " (this window: sphere, %.0f degrees across)", f->view->h_fov_deg);
+  char details[192];
+  std::snprintf(details, sizeof details,
+                "{\"model\": \"%s\", \"code\": \"window_too_wide\", \"h_fov_deg\": %.17g, \"max_h_fov_deg\": %.17g}",
+                st.info.model, f->view->h_fov_deg, l->max_h_fov_deg);
+  throw DepzError(DEPZ_E_MODEL_NOT_OFFERED, l->reason + tail, details);
+}
+
 // The frame's canvases the model reads: a mono model's eye (mono_eye right: the right
 // eye's canvas), a stereo model's both.
 depz_status canvases(const DepthStage &st, depz_frame *f, depz_image_t &left, depz_image_t &right) {
+  refuse_wide_window(st, f);
   const bool stereo_model = !st.info.mono;
   left.struct_size = right.struct_size = sizeof(depz_image_t);
   const depz_image_kind first = !stereo_model && st.geometry.eye == DEPZ_EYE_RIGHT ? DEPZ_IMAGE_CANVAS_RIGHT

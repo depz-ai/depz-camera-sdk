@@ -418,6 +418,8 @@ TEST_CASE("frames in flight: a filter reset is done once, between two frames, in
     REQUIRE(depz_pipeline_create(src, &depth, 1, &c, &p) == DEPZ_OK);
     REQUIRE(depz_control_set_number(p, DEPZ_SCOPE_FILTER, "temporal_ema", "enabled", 1) == DEPZ_OK);
     REQUIRE(depz_control_set_number(p, DEPZ_SCOPE_FILTER, "temporal_ema", "alpha", 0.5) == DEPZ_OK);
+    // the model's map steps by one metre a frame: motion for the gate, the test checks the reset
+    REQUIRE(depz_control_set_number(p, DEPZ_SCOPE_FILTER, "temporal_ema", "motion_gate", 0) == DEPZ_OK);
     REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
 
     // (frame number, the map's first value)

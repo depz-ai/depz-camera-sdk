@@ -5574,7 +5574,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.0",
+          "value": "0.4.1",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -7124,6 +7124,12 @@
               "kind": "positional_or_keyword",
               "annotation": "Optional[tuple[int, int]]",
               "default": null
+            },
+            {
+              "name": "window",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[tuple[str, float]]",
+              "default": null
             }
           ],
           "returns": "depz_camera_sdk_inference.ModelSupport",
@@ -7136,7 +7142,7 @@
             "depz_camera_sdk_inference.model_support",
             "depz_camera_sdk_inference.engines.model_support"
           ],
-          "doc": "Whether ``engine`` may run ``family`` / ``variant`` (at\n``input_size`` ``(H, W)``, else the variant's own size), from\n``contracts/models/compat.json`` and the size data. Not ok: a\n``never`` entry (C-Fast-FoundationStereo on the Rockchip NPU and the\nIntel NPU, Depth Anything on TensorRT, Metric3D on the Intel NPU), a\nTensorRT precision below the lowest verified one (Metric3D on\n``tensorrt-fp16``), a size below the engine's ``min_input`` (the Intel\nNPU on small Lite Any Stereo inputs) or at one of its ``refused_from``\nsizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960\npx), or — on the Rockchip NPU — a size DEPZ did not build for this\nboard, or whose file was measured on such a board outside the\ntolerance (``contracts/models/artifacts.json``). OpenVINO device suffixes\n(``NPU.0``) are ignored; the slug is taken in any case (``openvino-npu``\nis ``openvino-NPU``), and one that is not an engine of the SDK is not\nok (``unknown_engine``). Says nothing about whether this host has the\nengine (:func:`~depz_camera_sdk_inference.describe_engines`). Pure — no download.\nOn TensorRT, :attr:`ModelSupport.precision` is the one verified on this\nhost's GPU arch, and a lower precision verified on other archs only\n(``tensorrt-fp16`` of C-Fast-FoundationStereo or LightStereo off an\nsm_120 GPU) is ok but not verified.\n\n``build_inference(..., engine=engine)`` raises\n``DepzError`` (``model_not_offered``) with :attr:`ModelSupport.reason` exactly\nwhen this is not ok. A ``family`` that is not a ``str`` is ``DepzError``\n``invalid_argument`` (details: ``family``, its repr)."
+          "doc": "Whether ``engine`` may run ``family`` / ``variant`` (at\n``input_size`` ``(H, W)``, else the variant's own size), from\n``contracts/models/compat.json`` and the size data. Not ok: a\n``never`` entry (C-Fast-FoundationStereo on the Rockchip NPU and the\nIntel NPU, Depth Anything on TensorRT, Metric3D on the Intel NPU), a\nTensorRT precision below the lowest verified one (Metric3D on\n``tensorrt-fp16``), a size below the engine's ``min_input`` (the Intel\nNPU on small Lite Any Stereo inputs) or at one of its ``refused_from``\nsizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960\npx), or — on the Rockchip NPU — a size DEPZ did not build for this\nboard, or whose file was measured on such a board outside the\ntolerance (``contracts/models/artifacts.json``), or - when ``window`` ``(projection, h_fov_deg)``\nnames the view window of a wide-angle camera - a model not offered on a window that wide\n(``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a sphere window above 120 degrees\nacross; code ``window_too_wide``). OpenVINO device suffixes\n(``NPU.0``) are ignored; the slug is taken in any case (``openvino-npu``\nis ``openvino-NPU``), and one that is not an engine of the SDK is not\nok (``unknown_engine``). Says nothing about whether this host has the\nengine (:func:`~depz_camera_sdk_inference.describe_engines`). Pure — no download.\nOn TensorRT, :attr:`ModelSupport.precision` is the one verified on this\nhost's GPU arch, and a lower precision verified on other archs only\n(``tensorrt-fp16`` of C-Fast-FoundationStereo or LightStereo off an\nsm_120 GPU) is ok but not verified.\n\n``build_inference(..., engine=engine)`` raises\n``DepzError`` (``model_not_offered``) with :attr:`ModelSupport.reason` exactly\nwhen this is not ok. A ``family`` that is not a ``str`` is ``DepzError``\n``invalid_argument`` (details: ``family``, its repr)."
         },
         {
           "name": "ModelSupport",
@@ -7254,7 +7260,7 @@
             {
               "name": "code",
               "type": "Optional[str]",
-              "doc": "None when ok, else why not: ``unknown_engine`` (the slug is not an\nengine of the SDK, in any case), ``no_prebuilt_file`` (MNN: DEPZ built\nno file of the model for it), ``not_offered`` (a ``never`` entry of\n``compat.json``), ``precision_not_verified`` (TensorRT below the\nverified precision), ``below_min_input`` (a side below the entry's\n``min_input``), ``input_too_large`` (a side at or above one of its\n``refused_from`` sizes), ``size_not_built`` / ``no_files_for_device``\n(the Rockchip NPU: no file DEPZ built for this size / for this board),\n``out_of_tolerance`` (the Rockchip NPU: the file of this size was\nmeasured on a board outside the tolerance)."
+              "doc": "None when ok, else why not: ``unknown_engine`` (the slug is not an\nengine of the SDK, in any case), ``no_prebuilt_file`` (MNN: DEPZ built\nno file of the model for it), ``not_offered`` (a ``never`` entry of\n``compat.json``), ``precision_not_verified`` (TensorRT below the\nverified precision), ``below_min_input`` (a side below the entry's\n``min_input``), ``input_too_large`` (a side at or above one of its\n``refused_from`` sizes), ``size_not_built`` / ``no_files_for_device``\n(the Rockchip NPU: no file DEPZ built for this size / for this board),\n``out_of_tolerance`` (the Rockchip NPU: the file of this size was\nmeasured on a board outside the tolerance), ``window_too_wide`` (asked\nwith a ``window``: the family is not offered on a view window this\nwide, ``compat.json`` ``window_limits``)."
             },
             {
               "name": "reason",
@@ -7449,7 +7455,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/_records.py",
-            "line": 170
+            "line": 172
           },
           "exported_as": [
             "depz_camera_sdk_inference.RunningEngineInfo",
@@ -7516,7 +7522,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 435
+            "line": 443
           },
           "exported_as": [
             "depz_camera_sdk_inference.default_model"
@@ -7585,7 +7591,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/_records.py",
-            "line": 196
+            "line": 198
           },
           "exported_as": [
             "depz_camera_sdk_inference.EngineCacheStatus",
@@ -8198,7 +8204,7 @@
           "module": "depz_camera_sdk_inference.engines",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 474
+            "line": 482
           },
           "exported_as": [
             "depz_camera_sdk_inference.engines.tensorrt_precision"
@@ -8214,7 +8220,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.0",
+          "value": "0.4.1",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -8254,7 +8260,7 @@
           "module": "depz_camera_sdk_depth",
           "source": {
             "file": "depz_camera_sdk_depth/stage.py",
-            "line": 96
+            "line": 115
           },
           "exported_as": [
             "depz_camera_sdk_depth.DepthStage"
@@ -11601,6 +11607,45 @@
               "doc": "Update one named runtime control and rebuild geometry. Same\nside-effect-on-control_set pattern as :class:`Filter` /\n:class:`~depz_camera_sdk_depth.DepthInferenceBase` — base impl coerces and stores, this\noverride layers on the geometry rebuild.\n\nSide-effect dispatch: :meth:`_compute_rectification` for numeric\ncontrols, canvas-state invalidation for ``canvas_fit_mode`` (caller\nrebuilds the remap separately, since canvas size also varies).\n\nSubclasses override only when they need special semantics\n(sentinels, cross-control constraints) — call ``super().control_set``\nfor the unaffected branches."
             },
             {
+              "name": "view_coverage",
+              "kind": "method",
+              "parameters": [
+                {
+                  "name": "self",
+                  "kind": "positional_or_keyword"
+                },
+                {
+                  "name": "h_fov_deg",
+                  "kind": "positional_or_keyword",
+                  "annotation": "float"
+                },
+                {
+                  "name": "width",
+                  "kind": "positional_or_keyword",
+                  "annotation": "int"
+                },
+                {
+                  "name": "height",
+                  "kind": "positional_or_keyword",
+                  "annotation": "int"
+                },
+                {
+                  "name": "azimuth_deg",
+                  "kind": "keyword_only",
+                  "annotation": "float",
+                  "default": 0.0
+                },
+                {
+                  "name": "elevation_deg",
+                  "kind": "keyword_only",
+                  "annotation": "float",
+                  "default": 0.0
+                }
+              ],
+              "returns": "Optional[float]",
+              "doc": "The ``coverage`` (0 to 1) of the view window that is ``h_fov_deg`` degrees across\n(through its centre, at ``azimuth_deg`` / ``elevation_deg``) on a canvas of\n``width`` x ``height``: the largest window not wider than that, in the default\nprojection. 1.0 when even the lens's whole field is not wider; ``None`` for a\npinhole calibration, which has no view window. Raises ``INVALID_ARGUMENT`` for an\nangle that is not a positive number or a canvas of no pixels."
+            },
+            {
               "name": "disparity_to_depth",
               "kind": "method",
               "parameters": [
@@ -12124,13 +12169,25 @@
               "kind": "positional_or_keyword",
               "annotation": "tuple[int, int]",
               "default": "(0, 0)"
+            },
+            {
+              "name": "azimuth_range_deg",
+              "kind": "positional_or_keyword",
+              "annotation": "tuple[float, float]",
+              "default": "(-180.0, 180.0)"
+            },
+            {
+              "name": "elevation_range_deg",
+              "kind": "positional_or_keyword",
+              "annotation": "tuple[float, float]",
+              "default": "(-180.0, 180.0)"
             }
           ],
           "returns": "None",
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/view.py",
-            "line": 656
+            "line": 739
           },
           "exported_as": [
             "depz_camera_sdk.ViewGeometry",
@@ -12241,6 +12298,18 @@
               "type": "'tuple[int, int]'",
               "default": "(0, 0)",
               "doc": "``(width, height)`` of the raw eye the outline is in."
+            },
+            {
+              "name": "azimuth_range_deg",
+              "type": "'tuple[float, float]'",
+              "default": "(-180.0, 180.0)",
+              "doc": "The azimuths the window's centre can be turned to, ``(lowest, highest)`` degrees:\nthe lens's common field at elevation 0 (a stereo pair's within\n±``max_azimuth_stereo_deg``). What an Azimuth slider spans."
+            },
+            {
+              "name": "elevation_range_deg",
+              "type": "'tuple[float, float]'",
+              "default": "(-180.0, 180.0)",
+              "doc": "The elevations the window's centre can be turned to, ``(lowest, highest)``\ndegrees: the lens's common field at azimuth 0. What an Elevation slider spans."
             }
           ],
           "members": [
@@ -14677,7 +14746,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.0",
+          "value": "0.4.1",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]

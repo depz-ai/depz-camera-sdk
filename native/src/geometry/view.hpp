@@ -69,6 +69,9 @@ struct LensField {
   double theta_min = 0, theta_max = 0, phi_min = 0, phi_max = 0;
   // The diagonal of coverage 1 (LensField.full_diagonal).
   double full_diagonal(int32_t width, int32_t height, bool stereo) const;
+  // Where a window's centre can be turned to, degrees: {azimuth lo, hi, elevation lo, hi}
+  // (a stereo pair's azimuths within +-kMaxAzimuthStereoDeg; LensField.turn_range_deg).
+  std::array<double, 4> turn_range_deg(bool stereo) const;
 };
 
 // A solved window (Python: Window).
@@ -138,6 +141,8 @@ struct Geometry {
   double baseline_m = 0;     // NaN: mono
   int32_t right_shift_px = 0;
   int32_t eye_w = 0, eye_h = 0;
+  // where the centre can be turned to, degrees (ViewGeometry.azimuth_range_deg / elevation_range_deg)
+  double azimuth_min_deg = -180, azimuth_max_deg = 180, elevation_min_deg = -180, elevation_max_deg = 180;
   std::vector<uint8_t> mask;                         // height x width, 1: every eye sees the pixel
   std::vector<std::array<float, 2>> outline_left_px;  // NaN where the left eye does not see it
   bool edge_warning() const noexcept;

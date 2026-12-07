@@ -2807,7 +2807,7 @@ no recommendation (:func:`describe_engines`).
 ### model_support
 
 ```python
-model_support(family: str, variant: Optional[str], engine: str, input_size: Optional[tuple[int, int]] = None) -> depz_camera_sdk_inference.ModelSupport
+model_support(family: str, variant: Optional[str], engine: str, input_size: Optional[tuple[int, int]] = None, window: Optional[tuple[str, float]] = None) -> depz_camera_sdk_inference.ModelSupport
 ```
 
 Whether ``engine`` may run ``family`` / ``variant`` (at
@@ -2821,7 +2821,10 @@ NPU on small Lite Any Stereo inputs) or at one of its ``refused_from``
 sizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960
 px), or — on the Rockchip NPU — a size DEPZ did not build for this
 board, or whose file was measured on such a board outside the
-tolerance (``contracts/models/artifacts.json``). OpenVINO device suffixes
+tolerance (``contracts/models/artifacts.json``), or - when ``window`` ``(projection, h_fov_deg)``
+names the view window of a wide-angle camera - a model not offered on a window that wide
+(``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a sphere window above 120 degrees
+across; code ``window_too_wide``). OpenVINO device suffixes
 (``NPU.0``) are ignored; the slug is taken in any case (``openvino-npu``
 is ``openvino-NPU``), and one that is not an engine of the SDK is not
 ok (``unknown_engine``). Says nothing about whether this host has the
@@ -5124,6 +5127,19 @@ Subclasses override only when they need special semantics
 (sentinels, cross-control constraints) — call ``super().control_set``
 for the unaffected branches.
 
+#### Calibration.view_coverage
+
+```python
+view_coverage(self, h_fov_deg: float, width: int, height: int, *, azimuth_deg: float = 0.0, elevation_deg: float = 0.0) -> Optional[float]
+```
+
+The ``coverage`` (0 to 1) of the view window that is ``h_fov_deg`` degrees across
+(through its centre, at ``azimuth_deg`` / ``elevation_deg``) on a canvas of
+``width`` x ``height``: the largest window not wider than that, in the default
+projection. 1.0 when even the lens's whole field is not wider; ``None`` for a
+pinhole calibration, which has no view window. Raises ``INVALID_ARGUMENT`` for an
+angle that is not a positive number or a canvas of no pixels.
+
 #### Calibration.disparity_to_depth
 
 ```python
@@ -5269,7 +5285,7 @@ Build from :meth:`to_dict` output; ``None`` stays ``None``.
 ### ViewGeometry
 
 ```python
-class ViewGeometry(projection: str, azimuth_deg: float, elevation_deg: float, coverage: float, width: int, height: int, h_fov_deg: float, v_fov_deg: float, d_fov_deg: float, px_per_deg: float, lens_px_per_deg: float, valid_fraction: float, edge_accuracy: Optional[float], depth_kind: str, is_stereo: bool, baseline_m: float, right_shift_px: int, mask: numpy.ndarray, window: depz_camera_sdk.calibration.view.Window, outline_left_px: numpy.ndarray, eye_size: 'tuple[int, int]' = (0, 0)) -> None
+class ViewGeometry(projection: str, azimuth_deg: float, elevation_deg: float, coverage: float, width: int, height: int, h_fov_deg: float, v_fov_deg: float, d_fov_deg: float, px_per_deg: float, lens_px_per_deg: float, valid_fraction: float, edge_accuracy: Optional[float], depth_kind: str, is_stereo: bool, baseline_m: float, right_shift_px: int, mask: numpy.ndarray, window: depz_camera_sdk.calibration.view.Window, outline_left_px: numpy.ndarray, eye_size: 'tuple[int, int]' = (0, 0), azimuth_range_deg: 'tuple[float, float]' = (-180.0, 180.0), elevation_range_deg: 'tuple[float, float]' = (-180.0, 180.0)) -> None
 ```
 
 The view window of a packet (:attr:`~depz_camera_sdk.FramePacket.view`)

@@ -357,6 +357,7 @@ depz_add_module(depz_depth
   DEPENDS depz_inference depz
   INTERNAL depz_controls depz_classical
   SOURCES
+    src/models/catalog.cpp   # the window limits (depth_stage.cpp); symbols of depz_inference are not exported
     src/depth/depth_closed.cpp
     src/depth/depth_stage.cpp
     src/filters/filters.cpp

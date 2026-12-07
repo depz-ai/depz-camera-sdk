@@ -415,6 +415,10 @@ int main(void) {
   printf(",\"frame_height\":%zu", offsetof(depz_view_geometry_t, frame_height));
   printf(",\"x0\":%zu", offsetof(depz_view_geometry_t, x0));
   printf(",\"y0\":%zu", offsetof(depz_view_geometry_t, y0));
+  printf(",\"azimuth_min_deg\":%zu", offsetof(depz_view_geometry_t, azimuth_min_deg));
+  printf(",\"azimuth_max_deg\":%zu", offsetof(depz_view_geometry_t, azimuth_max_deg));
+  printf(",\"elevation_min_deg\":%zu", offsetof(depz_view_geometry_t, elevation_min_deg));
+  printf(",\"elevation_max_deg\":%zu", offsetof(depz_view_geometry_t, elevation_max_deg));
   printf("}}");
   printf(",\"depz_canvas_options_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_canvas_options_t));
   printf("\"struct_size\":%zu", offsetof(depz_canvas_options_t, struct_size));

@@ -130,7 +130,9 @@ class ModelSupport:
     ``refused_from`` sizes), ``size_not_built`` / ``no_files_for_device``
     (the Rockchip NPU: no file DEPZ built for this size / for this board),
     ``out_of_tolerance`` (the Rockchip NPU: the file of this size was
-    measured on a board outside the tolerance)."""
+    measured on a board outside the tolerance), ``window_too_wide`` (asked
+    with a ``window``: the family is not offered on a view window this
+    wide, ``compat.json`` ``window_limits``)."""
     reason: Optional[str]
     """None when ok, else the sentence for people."""
     precision: Optional[str]

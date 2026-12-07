@@ -122,6 +122,16 @@ void Request::check_and_clamp() {
   coverage = std::min(1.0, std::max(0.0, coverage));
 }
 
+std::array<double, 4> LensField::turn_range_deg(bool stereo) const {
+  const double deg = 180.0 / kPi;
+  double lo = theta_min * deg, hi = theta_max * deg;
+  if (stereo) {
+    lo = std::max(lo, -kMaxAzimuthStereoDeg);
+    hi = std::min(hi, kMaxAzimuthStereoDeg);
+  }
+  return {lo, hi, phi_min * deg, phi_max * deg};
+}
+
 double LensField::full_diagonal(int32_t width, int32_t height, bool stereo) const {
   double h = 2.0 * std::max(std::abs(theta_min), std::abs(theta_max));
   if (stereo) {

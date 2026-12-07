@@ -214,6 +214,8 @@ class Edge final : public Filter {
 const ControlDef kTemporalEma[] = {
     bool_def("enabled", "Enable", false),
     {"alpha", "float", "α (lower = stronger smoothing, 1=off)", "", 0.05, 1.0, 0.05, 0.3},
+    {"motion_gate", "float", "Motion gate (relative change that restarts a pixel, 0=off)", "", 0.0, 1.0, 0.01,
+     0.1},
 };
 
 class TemporalEma final : public Filter {
@@ -236,13 +238,15 @@ class TemporalEma final : public Filter {
     }
     const float alpha = f32(value("alpha"));
     const float rest = 1.0f - alpha;  // (1.0 - alpha): float32 under NumPy 2
+    // the motion gate: a pixel that moved by more than gate * prev restarts (float32, as the reference)
+    const float gate = f32(value("motion_gate"));
     for (int32_t y = 0; y < h; y++) {
       float *row = reinterpret_cast<float *>(reinterpret_cast<char *>(data) + stride * y);
       for (int32_t x = 0; x < w; x++) {
         float &p = prev_->at(y, x);
         const float cur = row[x];
         if (!(cur > 0.0f)) continue;
-        if (p > 0.0f) {
+        if (p > 0.0f && !(gate > 0.0f && std::fabs(cur - p) > gate * p)) {
           const float a = alpha * cur;
           const float b = rest * p;
           row[x] = a + b;

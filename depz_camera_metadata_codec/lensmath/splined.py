@@ -277,34 +277,101 @@ def project(points, intrinsics, lens: SplinedLens, *, with_valid: bool = False):
     return q, valid.reshape(shape)
 
 
+# The damped Newton of :func:`unproject`: a step moves ``u`` by at most this much (max norm; about
+# 30° on the stereographic plane near the axis), and a step that makes the residual larger than
+# the point it started from is halved until it does not (it is taken from that point again).
+# A steep lens near its domain's edge (a Varius V eye: 50° -> x 720 px, 60° -> 776, 70° -> 2805)
+# sent full Newton steps from ``u = target`` into the extrapolation, where they diverged (NaN for
+# 1 % of the corners of a hand-held set) or settled on a root far behind the camera. Points whose
+# full steps already shrink the residual — every point of a usual lens — take the same steps as
+# before, so their rays are the same bits.
+UNPROJECT_MAX_STEP = 0.5
+_RESIDUAL_FLOOR = 1e-12          # a residual below this is rounding: never "worse"
+# A pixel the Newton from ``u = target`` does not solve is solved again by continuation from the
+# image's centre: the target moves from Δu(0) (where u = 0 is the root) to the pixel's in this
+# many stages, each solved from the last. Where the spline folds (a dense grid fitted to few
+# corners near the edge: two roots) this follows the root joined to the centre, the lens's.
+UNPROJECT_STAGES = 16
+
+
+def _damped_newton(u, target, cp, lens, iterations, tolerance):
+    """u + Δu(u) = target from ``u`` (both (n, 2)), damped (UNPROJECT_MAX_STEP, halving)."""
+    u = u.copy()
+    n = len(u)
+    done = np.zeros(n, dtype=bool)
+    u_from = u.copy()                       # the point the last step started from
+    last = np.zeros((n, 2))                 # that step (scaled by `scale`)
+    scale = np.ones(n)
+    r_from = np.full(n, np.inf)             # the residual at u_from
+    steps = np.zeros(n, dtype=np.int64)
+    halvings = np.zeros(n, dtype=np.int64)
+    for _ in range(2 * iterations):
+        d, ddx, ddy = _spline(u, cp, lens, jacobian=True)
+        r = u + d - target
+        with np.errstate(invalid="ignore"):
+            rn = np.max(np.abs(r), axis=-1)
+            worse = ~done & np.isfinite(r_from) & ~(rn <= r_from) & ~(rn <= _RESIDUAL_FLOOR)
+        if worse.any():                     # back to where the step started, half as far
+            halvings[worse] += 1
+            scale[worse] *= 0.5
+            u[worse] = u_from[worse] - scale[worse, None] * last[worse]
+            done |= worse & (halvings >= iterations)
+        go = ~done & ~worse
+        if go.any():
+            a, b = 1.0 + ddx[go, 0], ddy[go, 0]
+            c, e = ddx[go, 1], 1.0 + ddy[go, 1]
+            det = a * e - b * c
+            rg = r[go]
+            with np.errstate(divide="ignore", invalid="ignore"):
+                step = np.stack([(e * rg[:, 0] - b * rg[:, 1]) / det,
+                                 (a * rg[:, 1] - c * rg[:, 0]) / det], axis=-1)
+                size = np.max(np.abs(step), axis=-1)
+                big = size > UNPROJECT_MAX_STEP
+            if big.any():
+                step[big] *= (UNPROJECT_MAX_STEP / size[big])[:, None]
+            ug = u[go]
+            u_from[go], r_from[go], last[go], scale[go] = ug, rn[go], step, 1.0
+            ug = ug - step
+            u[go] = ug
+            steps[go] += 1
+            with np.errstate(invalid="ignore"):
+                settled = np.max(np.abs(step), axis=-1) <= tolerance * np.maximum(1.0, np.max(np.abs(ug), axis=-1))
+            idx = np.nonzero(go)[0]
+            done[idx[settled]] = True
+            done[idx[steps[idx] >= iterations]] = True
+        if done.all():
+            break
+    return u
+
+
+def _unsolved(u, target, cp, lens):
+    with np.errstate(invalid="ignore"):
+        return ~np.isfinite(u).all(axis=-1) | ~(np.max(np.abs(u + _spline(u, cp, lens) - target), axis=-1) <= 1e-9)
+
+
 def unproject(pixels, intrinsics, lens: SplinedLens, *, iterations: int = 40,
               tolerance: float = 1e-14):
     """Unit rays ``(…, 3)`` of the pixels ``(…, 2)``: Newton's method on
-    ``u + Δu(u) = ((qx - cx) / fx, (qy - cy) / fy)``, then the inverse
-    stereographic map ``(u, 1 - |u|² / 4)``, normalised. A pixel whose
-    iteration does not settle gives NaN."""
+    ``u + Δu(u) = ((qx - cx) / fx, (qy - cy) / fy)`` from ``u = target``, damped
+    (:data:`UNPROJECT_MAX_STEP`, a step that makes the residual larger is halved; ``iterations``
+    Newton steps and as many halvings at most); a pixel that does not settle so is solved again
+    by continuation from the centre (:data:`UNPROJECT_STAGES`). Then the inverse stereographic
+    map ``(u, 1 - |u|² / 4)``, normalised. A pixel whose iteration does not settle gives NaN."""
     q = np.asarray(pixels, dtype=np.float64)
     fx, fy, cx, cy, cp = _split(intrinsics, lens)
     flat = q.reshape(-1, 2)
     target = np.stack([(flat[:, 0] - cx) / fx, (flat[:, 1] - cy) / fy], axis=-1)
-    u = target.copy()
-    done = np.zeros(len(u), dtype=bool)
-    for _ in range(iterations):
-        d, ddx, ddy = _spline(u, cp, lens, jacobian=True)
-        r = u + d - target
-        a, b = 1.0 + ddx[:, 0], ddy[:, 0]
-        c, e = ddx[:, 1], 1.0 + ddy[:, 1]
-        det = a * e - b * c
-        with np.errstate(divide="ignore", invalid="ignore"):
-            step = np.stack([(e * r[:, 0] - b * r[:, 1]) / det,
-                             (a * r[:, 1] - c * r[:, 0]) / det], axis=-1)
-        step[done] = 0.0
-        u = u - step
-        done |= np.max(np.abs(step), axis=-1) <= tolerance * np.maximum(1.0, np.max(np.abs(u), axis=-1))
-        if done.all():
-            break
-    d = _spline(u, cp, lens)
-    bad = ~np.isfinite(u).all(axis=-1) | (np.max(np.abs(u + d - target), axis=-1) > 1e-9)
+    u = _damped_newton(target, target, cp, lens, iterations, tolerance)
+    bad = _unsolved(u, target, cp, lens)
+    if bad.any():
+        t = target[bad]
+        start = _spline(np.zeros_like(t), cp, lens)          # u = 0 solves u + Δu(u) = Δu(0)
+        v = np.zeros_like(t)
+        for k in range(1, UNPROJECT_STAGES + 1):
+            s = k / UNPROJECT_STAGES
+            v = _damped_newton(v, s * t + (1.0 - s) * start, cp, lens, iterations, tolerance)
+        u[bad] = v
+        bad = _unsolved(u, target, cp, lens)
     ray = np.concatenate([u, (1.0 - np.sum(u * u, axis=-1) / 4.0)[:, None]], axis=-1)
     ray /= np.linalg.norm(ray, axis=-1, keepdims=True)
     ray[bad] = np.nan

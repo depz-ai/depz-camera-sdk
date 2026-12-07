@@ -61,6 +61,10 @@ depz_view_geometry_t view_geometry_c(const depz::view::Geometry &g) {
   v.frame_height = w.frame_height;
   v.x0 = w.x0;
   v.y0 = w.y0;
+  v.azimuth_min_deg = g.azimuth_min_deg;
+  v.azimuth_max_deg = g.azimuth_max_deg;
+  v.elevation_min_deg = g.elevation_min_deg;
+  v.elevation_max_deg = g.elevation_max_deg;
   return v;
 }
 
@@ -190,6 +194,23 @@ DEPZ_API depz_status depz_calibration_view(const depz_calibration *cal, depz_vie
     std::shared_ptr<const Geometry> g;
     if (depz_status s = calibration_geometry(cal, g)) return s;
     return give_geometry(*g, out);
+  });
+}
+
+DEPZ_API depz_status depz_calibration_view_coverage(const depz_calibration *cal, double h_fov_deg, int32_t width,
+                                                    int32_t height, double azimuth_deg, double elevation_deg,
+                                                    double *coverage) {
+  return guarded([&]() -> depz_status {
+    if (cal == nullptr) return null_argument("cal");
+    if (coverage == nullptr) return null_argument("coverage");
+    if (!cal->cal->supports_view()) return fail(DEPZ_E_UNAVAILABLE, "a pinhole calibration has no view window");
+    if (width < 1 || height < 1) return fail(DEPZ_E_INVALID_ARGUMENT, "the canvas must be at least one pixel");
+    try {
+      *coverage = cal->cal->view_coverage(h_fov_deg, width, height, azimuth_deg, elevation_deg);
+    } catch (const depz::geometry::Error &e) {
+      return fail(e.code(), e.what());
+    }
+    return DEPZ_OK;
   });
 }
 

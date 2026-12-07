@@ -130,6 +130,13 @@ class Calibration {
   // A wide-angle calibration (fisheye, EUCM, splined): its canvas is a view
   // window (view.hpp); a region of interest is a part of the window (Python: _SUPPORTS_VIEW).
   virtual bool supports_view() const = 0;
+  // The coverage (0 to 1) of the view window h_fov_deg degrees across on a canvas_w x canvas_h
+  // canvas, at the given direction: the largest window not wider, in the default projection; 1
+  // when the whole field is not wider (Python: Calibration.view_coverage). A pinhole calibration:
+  // error DEPZ_E_UNAVAILABLE; h_fov_deg not a positive number, a canvas of no pixels:
+  // DEPZ_E_INVALID_ARGUMENT.
+  virtual double view_coverage(double h_fov_deg, int32_t canvas_w, int32_t canvas_h, double azimuth_deg,
+                               double elevation_deg) const = 0;
   // Ready to rectify the camera's frames onto a canvas_w x canvas_h canvas;
   // returns the canvas projection (3 x 4) of `eye`, none for a canvas without
   // one (a view window). eye_size: one eye as the camera delivers it (none:

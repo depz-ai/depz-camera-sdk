@@ -144,6 +144,12 @@ class TemporalEmaFilter(DepthFilter):
     `alpha` weights the current frame: ``out = α·cur + (1-α)·prev``.
     α=1 is "off" (current passes through). Both pixels must be valid
     (>0) to blend; otherwise the current pixel passes through.
+
+    Motion gate: a pixel whose depth moved by more than ``motion_gate`` of
+    its previous value (``|cur − prev| > motion_gate · prev``) is taken as
+    it is and restarts its average there, so a moving subject is not
+    smeared over its old place; noise below the gate is still averaged.
+    ``motion_gate`` 0 turns the gate off (every valid pair blends).
     """
 
     SLUG = "temporal_ema"
@@ -155,6 +161,10 @@ class TemporalEmaFilter(DepthFilter):
     enabled = BoolControl(default=False, label="Enable")
     alpha = FloatControl(default=0.3, min=0.05, max=1.0, step=0.05,
                       label="α (lower = stronger smoothing, 1=off)")
+    # 10 %: a head moving 3.5 cm at 35 cm restarts; a neural model's
+    # frame-to-frame jitter (a few % up to a few metres) is still smoothed.
+    motion_gate = FloatControl(default=0.1, min=0.0, max=1.0, step=0.01,
+                               label="Motion gate (relative change that restarts a pixel, 0=off)")
 
     def __init__(self) -> None:
         super().__init__()
@@ -186,6 +196,10 @@ class TemporalEmaFilter(DepthFilter):
         cur_v = depth > 0
         prev_v = prev > 0
         both = cur_v & prev_v
+        gate = np.float32(self.motion_gate)
+        if gate > 0:
+            # float32 throughout (the native filter computes the same)
+            both &= ~(np.abs(depth - prev) > gate * prev)
         out[both] = alpha * depth[both] + (1.0 - alpha) * prev[both]
         prev[cur_v] = out[cur_v]
         return out.astype(np.float32, copy=False)

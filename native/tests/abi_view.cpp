@@ -9,7 +9,9 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
+#include <depz/depth.h>
 #include <depz/depz.h>
+#include <depz/inference.h>
 
 #include <chrono>
 #include <cmath>
@@ -178,6 +180,30 @@ TEST_CASE("view: the C ABI's canvas options and refusals (contracts/view/view_ve
     depz_calibration_release(cal);
   }
 
+  for (const json &e : v["view_coverage"]) {  // depz_calibration_view_coverage (Calibration.view_coverage)
+    INFO(e.dump());
+    depz_calibration *cal = wires.cal(e["case"].get<std::string>());
+    double coverage = -1.0;
+    REQUIRE(depz_calibration_view_coverage(cal, e["h_fov_deg"].get<double>(), e["canvas"][0].get<int32_t>(),
+                                           e["canvas"][1].get<int32_t>(), e["azimuth_deg"].get<double>(),
+                                           e["elevation_deg"].get<double>(), &coverage) == DEPZ_OK);
+    CHECK(coverage == doctest::Approx(e["coverage"].get<double>()).epsilon(1e-9));
+    depz_calibration_release(cal);
+  }
+  {
+    depz_calibration *cal = wires.cal("kb4_stereo");
+    double coverage = 0.0;
+    CHECK(depz_calibration_view_coverage(cal, 0.0, 640, 384, 0.0, 0.0, &coverage) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_calibration_view_coverage(cal, 60.0, 0, 384, 0.0, 0.0, &coverage) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_calibration_view_coverage(cal, 60.0, 640, 384, std::nan(""), 0.0, &coverage) ==
+          DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_calibration_view_coverage(nullptr, 60.0, 640, 384, 0.0, 0.0, &coverage) == DEPZ_E_INVALID_ARGUMENT);
+    depz_calibration_release(cal);
+    cal = wires.cal("opencv8_stereo");
+    CHECK(depz_calibration_view_coverage(cal, 60.0, 640, 384, 0.0, 0.0, &coverage) == DEPZ_E_UNAVAILABLE);
+    depz_calibration_release(cal);
+  }
+
   for (const json &e : v["refusals"]) {
     const std::string c = e["c"].get<std::string>(), what = e["what"].get<std::string>();
     const depz_status want = status_of(e["code"].get<std::string>());
@@ -260,6 +286,12 @@ TEST_CASE("view: the window's formulas and figures on the vectors' cases (pixel_
       CHECK(g.edge_warning == (w["figures"]["edge_warning"].get<bool>() ? 1 : 0));
       CHECK(g.px_per_deg == doctest::Approx(w["figures"]["px_per_deg"].get<double>()).epsilon(1e-9));
       CHECK(g.valid_fraction == doctest::Approx(w["figures"]["valid_fraction"].get<double>()).epsilon(1e-3));
+      CHECK(g.azimuth_min_deg == doctest::Approx(w["figures"]["azimuth_range_deg"][0].get<double>()).epsilon(1e-9));
+      CHECK(g.azimuth_max_deg == doctest::Approx(w["figures"]["azimuth_range_deg"][1].get<double>()).epsilon(1e-9));
+      CHECK(g.elevation_min_deg ==
+            doctest::Approx(w["figures"]["elevation_range_deg"][0].get<double>()).epsilon(1e-9));
+      CHECK(g.elevation_max_deg ==
+            doctest::Approx(w["figures"]["elevation_range_deg"][1].get<double>()).epsilon(1e-9));
       CHECK(g.outline_points == w["outline_points"].get<size_t>());
       // the mask: its pixels in all and at the samples
       size_t needed = 0;
@@ -532,6 +564,53 @@ TEST_CASE("view: a pipeline's view scope (Python: controls('view'), FramePacket.
     g = frame_view_after(p);
     CHECK(g.projection == DEPZ_VIEW_SPHERE);
     CHECK(g.coverage == 1.0);
+    depz_pipeline_stop(p);
+    depz_pipeline_release(p);
+    depz_stage_release(stage);
+    depz_source_release(s);
+  }
+
+  SUBCASE("C-FFS on a sphere window wider than 120 degrees: model_not_offered, window too wide; a narrow one runs") {
+    OwnSource src;
+    src.calibration_json = wires.at("kb4_stereo").dump();
+    depz_source *s = src.make(ctx);
+    // a program's own model that goes by the catalog's slug (what the check goes by); it gives a flat depth
+    depz_model_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.slug = "c-fast-foundationstereo";
+    vt.outputs_depth = 1;
+    vt.infer = [](void *, const depz_image_t *, const depz_image_t *, float *out, int32_t stride) {
+      (void)out;
+      (void)stride;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    depz_inference *inf = nullptr;
+    REQUIRE(depz_inference_create_custom(ctx, &vt, &inf) == DEPZ_OK);
+    depz_stage *stage = nullptr;
+    REQUIRE(depz_depth_stage_create(inf, &stage) == DEPZ_OK);
+    depz_inference_release(inf);
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(s, &stage, 1, &cfg, &p) == DEPZ_OK);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    // the default window: the whole field of the fisheye pair, a sphere wider than 120 degrees
+    depz_error_t err{};
+    err.struct_size = sizeof err;
+    for (int i = 0; i < 200 && err.code != DEPZ_E_MODEL_NOT_OFFERED; i++) {
+      if (depz_pipeline_last_error(p, &err) != DEPZ_OK || err.code != DEPZ_E_MODEL_NOT_OFFERED)
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    CHECK(err.code == DEPZ_E_MODEL_NOT_OFFERED);
+    CHECK(std::string(err.message).find("120 degrees") != std::string::npos);
+    // a plane window of any width, and a narrow sphere, are offered: frames come
+    char refused[64] = {};
+    size_t n = 0;
+    REQUIRE(depz_controls_set_many_json(p, DEPZ_SCOPE_VIEW, nullptr, R"({"coverage": 0.25, "projection": "plane"})",
+                                        refused, sizeof refused, &n) == DEPZ_OK);
+    depz_frame *f = nullptr;
+    for (int i = 0; i < 200 && f == nullptr; i++)
+      if (depz_pipeline_get(p, 50, &f) != DEPZ_OK) f = nullptr;
+    CHECK(f != nullptr);
+    if (f != nullptr) depz_frame_release(f);
     depz_pipeline_stop(p);
     depz_pipeline_release(p);
     depz_stage_release(stage);

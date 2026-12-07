@@ -768,32 +768,100 @@ SplinedProjection splined_project(const Vec3 &p, const double *intr, const Splin
   return out;
 }
 
+namespace {
+
+// The reference's damped Newton (depz_camera_metadata_codec/lensmath/splined.py unproject, UNPROJECT_MAX_STEP):
+// a step moves u by at most kUnprojectMaxStep (max norm), and a step that leaves the residual
+// larger than where it started is halved and taken from there again (at most `iterations`
+// halvings); a residual under kResidualFloor is rounding and never "larger". A usual lens takes
+// the same full steps as before.
+constexpr double kUnprojectMaxStep = 0.5;
+constexpr double kResidualFloor = 1e-12;
+constexpr int kUnprojectStages = 16;
+
+// max(|a|, |b|), NaN when either is (numpy's max; std::max keeps a finite first argument)
+inline double max_abs2(double a, double b) {
+  if (std::isnan(a) || std::isnan(b)) return std::numeric_limits<double>::quiet_NaN();
+  return std::max(std::fabs(a), std::fabs(b));
+}
+
+// u + Δu(u) = target from u, damped (the reference's _damped_newton); u is updated in place
+void damped_newton(double u[2], const double target[2], const double *cp, const SplinedLens &lens, int iterations,
+                   double tolerance) {
+  double u_from[2] = {u[0], u[1]}, last[2] = {0.0, 0.0}, scale = 1.0;
+  double r_from = std::numeric_limits<double>::infinity();
+  int steps = 0, halvings = 0;
+  for (int it = 0; it < 2 * iterations; it++) {
+    double d[2], ddx[2], ddy[2];
+    spline(u, cp, lens, d, ddx, ddy);
+    const double r0 = u[0] + d[0] - target[0], r1 = u[1] + d[1] - target[1];
+    const double rn = max_abs2(r0, r1);
+    // NaN compares false: a NaN residual is "worse" (as numpy's ~(rn <= r_from))
+    const bool worse = std::isfinite(r_from) && !(rn <= r_from) && !(rn <= kResidualFloor);
+    if (worse) {
+      halvings++;
+      scale *= 0.5;
+      u[0] = u_from[0] - scale * last[0];
+      u[1] = u_from[1] - scale * last[1];
+      if (halvings >= iterations) return;
+      continue;
+    }
+    const double a = 1.0 + ddx[0], b = ddy[0], c = ddx[1], e = 1.0 + ddy[1];
+    const double det = a * e - b * c;
+    double step[2] = {(e * r0 - b * r1) / det, (a * r1 - c * r0) / det};
+    const double size = max_abs2(step[0], step[1]);
+    if (size > kUnprojectMaxStep) {
+      const double k = kUnprojectMaxStep / size;
+      step[0] *= k;
+      step[1] *= k;
+    }
+    u_from[0] = u[0];
+    u_from[1] = u[1];
+    r_from = rn;
+    last[0] = step[0];
+    last[1] = step[1];
+    scale = 1.0;
+    u[0] = u[0] - step[0];
+    u[1] = u[1] - step[1];
+    steps++;
+    if (max_abs2(step[0], step[1]) <= tolerance * std::max(1.0, max_abs2(u[0], u[1]))) return;
+    if (steps >= iterations) return;
+  }
+}
+
+// the reference's _unsolved: u is not finite or misses the target by more than 1e-9
+bool unsolved(const double u[2], const double target[2], const double *cp, const SplinedLens &lens) {
+  if (!std::isfinite(u[0]) || !std::isfinite(u[1])) return true;
+  double d[2];
+  spline(u, cp, lens, d, nullptr, nullptr);
+  return !(max_abs2(u[0] + d[0] - target[0], u[1] + d[1] - target[1]) <= 1e-9);
+}
+
+}  // namespace
+
 std::optional<Vec3> splined_unproject(const Vec2 &q, const double *intr, const SplinedLens &lens, int iterations,
                                       double tolerance) {
   const double fx = intr[0], fy = intr[1], cx = intr[2], cy = intr[3];
   const double *cp = intr + 4;
   const double target[2] = {(q[0] - cx) / fx, (q[1] - cy) / fy};
   double u[2] = {target[0], target[1]};
-  bool done = false;
-  for (int it = 0; it < iterations; it++) {
-    double d[2], ddx[2], ddy[2];
-    spline(u, cp, lens, d, ddx, ddy);
-    const double r0 = u[0] + d[0] - target[0], r1 = u[1] + d[1] - target[1];
-    const double a = 1.0 + ddx[0], b = ddy[0], c = ddx[1], e = 1.0 + ddy[1];
-    const double det = a * e - b * c;
-    double step[2] = {(e * r0 - b * r1) / det, (a * r1 - c * r0) / det};
-    if (done) step[0] = step[1] = 0.0;
-    u[0] = u[0] - step[0];
-    u[1] = u[1] - step[1];
-    done = done || std::max(std::fabs(step[0]), std::fabs(step[1])) <=
-                       tolerance * std::max(1.0, std::max(std::fabs(u[0]), std::fabs(u[1])));
-    if (done) break;
+  damped_newton(u, target, cp, lens, iterations, tolerance);
+  if (unsolved(u, target, cp, lens)) {
+    // continuation from the image's centre (the reference's UNPROJECT_STAGES): u = 0 solves
+    // u + Δu(u) = Δu(0); the target moves from there to the pixel's, each stage from the last
+    const double zero[2] = {0.0, 0.0};
+    double start[2];
+    spline(zero, cp, lens, start, nullptr, nullptr);
+    double v[2] = {0.0, 0.0};
+    for (int k = 1; k <= kUnprojectStages; k++) {
+      const double s = static_cast<double>(k) / kUnprojectStages;
+      const double t[2] = {s * target[0] + (1.0 - s) * start[0], s * target[1] + (1.0 - s) * start[1]};
+      damped_newton(v, t, cp, lens, iterations, tolerance);
+    }
+    u[0] = v[0];
+    u[1] = v[1];
+    if (unsolved(u, target, cp, lens)) return std::nullopt;
   }
-  double d[2];
-  spline(u, cp, lens, d, nullptr, nullptr);
-  const bool bad = !std::isfinite(u[0]) || !std::isfinite(u[1]) ||
-                   std::max(std::fabs(u[0] + d[0] - target[0]), std::fabs(u[1] + d[1] - target[1])) > 1e-9;
-  if (bad) return std::nullopt;
   const double z = 1.0 - (u[0] * u[0] + u[1] * u[1]) / 4.0;
   const double n = std::sqrt(u[0] * u[0] + u[1] * u[1] + z * z);
   return Vec3{u[0] / n, u[1] / n, z / n};

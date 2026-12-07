@@ -73,6 +73,12 @@ typedef struct {
    * (frame_height - 1) / 2 - y0); the outline is the whole window's. */
   int32_t frame_width, frame_height;
   int32_t x0, y0;
+  /* Appended (struct_size). Where the window's centre can be turned to, degrees: the
+   * lens's common field at elevation 0 (azimuths; a stereo pair's within +-89) and at
+   * azimuth 0 (elevations). What an Azimuth / Elevation slider spans. Python:
+   * ViewGeometry.azimuth_range_deg, elevation_range_deg. */
+  double azimuth_min_deg, azimuth_max_deg;
+  double elevation_min_deg, elevation_max_deg;
 } depz_view_geometry_t;
 
 /* The view window of a frame (the canvas it was rectified onto). A pinhole
@@ -98,6 +104,16 @@ DEPZ_API depz_status depz_calibration_view_mask(const depz_calibration *cal, uin
                                                 size_t *needed);
 DEPZ_API depz_status depz_calibration_view_outline(const depz_calibration *cal, float *buf, size_t cap,
                                                    size_t *needed);
+
+/* The coverage (0 ... 1, depz_view_geometry_t.coverage) of the view window that is h_fov_deg
+ * degrees across through its centre (> 0), at azimuth_deg / elevation_deg, on a canvas of
+ * width x height: the largest window not wider, in the default projection. *coverage is 1 when
+ * even the lens's whole field is not wider. A pinhole calibration: DEPZ_E_UNAVAILABLE; a width
+ * not a positive number, a direction not finite, a canvas of no pixels:
+ * DEPZ_E_INVALID_ARGUMENT. Needs no canvas. Python: Calibration.view_coverage. */
+DEPZ_API depz_status depz_calibration_view_coverage(const depz_calibration *cal, double h_fov_deg, int32_t width,
+                                                    int32_t height, double azimuth_deg, double elevation_deg,
+                                                    double *coverage);
 
 /* The window's formulas on a geometry (no handle, nothing allocated).
  * The unit ray (x, y, z) of canvas pixel (u, v), camera frame. Python:

@@ -2,7 +2,8 @@
 //
 // The lens models (contracts/calibration-storage): projection_vectors.json
 // (mrcal's splined model, cv2.fisheye), opencv_projection_vectors.json (cv2's
-// pinhole model: projectPoints, undistortPoints) and eucm_vectors.json.
+// pinhole model: projectPoints, undistortPoints), eucm_vectors.json, kb4_vectors.json and
+// splined_steep_vectors.json (a steep real splined lens: the damped Newton of splined_unproject).
 #include <cmath>
 
 #include "geometry/lens.hpp"
@@ -145,6 +146,23 @@ Result run_lens_models(const std::filesystem::path &contracts) {
         const auto [ray, ok] = lens::kb4_unproject(vec2(m["unproject_pixels"][i]), K, k);
         if (!c.equal("ray valid " + std::to_string(i), ok, m["rays_valid"][i].get<bool>()) || !ok) continue;
         close_all(c, "ray " + std::to_string(i), ray, m["rays"][i], trad, false, "kb4 unproject rad");
+      }
+    }
+  }
+  {
+    // a steep real splined lens (splined_steep_vectors.json, the reference's damped Newton)
+    const json v = load(root / "splined_steep_vectors.json");
+    const double trad = v["tolerance_rad"].get<double>();
+    const lens::SplinedLens l = lens::splined_lens_from_name(v["lensmodel"].get<std::string>());
+    for (const json &e : v["eyes"]) {
+      Check c(r, "splined steep " + e["eye"].get<std::string>());
+      const auto intr = flat(e["intrinsics"]);
+      for (size_t i = 0; i < e["unproject_pixels"].size(); i++) {
+        const auto ray = lens::splined_unproject(vec2(e["unproject_pixels"][i]), intr.data(), l);
+        if (!c.equal("ray valid " + std::to_string(i), ray.has_value(), e["rays_valid"][i].get<bool>()) ||
+            !ray)
+          continue;
+        close_all(c, "ray " + std::to_string(i), *ray, e["unproject_rays"][i], trad, false, "splined unproject rad");
       }
     }
   }
