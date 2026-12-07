@@ -56,6 +56,13 @@ struct ListedCamera {
 std::string resolve_camera_os_id(const std::string &serial, const std::string &bound,
                                  const std::function<std::vector<ListedCamera>()> &list);
 
+// The device handle of a camera opened by its USB port (depz_camera_on_usb_port;
+// CameraSource._resolve_os_id of such a camera): the capture device on the port now, as
+// find gives it (platform::video_device_on_port), found again at every open. Throws
+// DepzError camera_not_found ({"usb_port": ...}) when there is none.
+std::string resolve_port_os_id(const std::string &usb_port,
+                               const std::function<std::optional<std::string>()> &find);
+
 struct CaptureOptions {
   std::string node;          // the camera's os_id ("/dev/videoN", macOS "<index>:none")
   std::string serial;        // the camera's serial (macOS binds its USB device by it)

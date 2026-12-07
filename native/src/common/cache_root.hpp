@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -261,5 +262,18 @@ inline std::string cache_root_now(const char *cache_dir) {
 #endif
   return resolve_cache_root(in).value_or("");
 }
+
+// The root the closed view tables (no context of their own) keep their disk cache in: the reference's
+// get_cache_dir() is one per process (configure()), here the root of the context made last; before any
+// context, this process's default. "" where there is no root (no home folder): no disk cache.
+inline std::string process_root(const std::string *set = nullptr) {
+  static std::mutex mu;
+  static std::optional<std::string> root;
+  std::lock_guard<std::mutex> lock(mu);
+  if (set != nullptr) root = *set;
+  if (!root) root = cache_root_now(nullptr);
+  return *root;
+}
+inline void set_process_root(const std::string &root) { process_root(&root); }
 
 }  // namespace depz::cache

@@ -123,6 +123,28 @@ DEPZ_API depz_status depz_find_camera_with_options(depz_context *ctx, const char
 DEPZ_API depz_status depz_camera_from_usb_fd(depz_context *ctx, int32_t usb_fd, const depz_scan_options_t *options,
                                              depz_camera **out);
 
+/* The camera on the USB port usb_port, as a camera of the catalog's model
+ * camera_model_id (depz_camera_model_t.id: "v_BC6C"), whatever its firmware calls
+ * it: a camera with no DEPZ serial yet (a unit on its factory firmware) or no
+ * calibration yet (fresh from the flash), which depz_find_camera refuses. For the
+ * programs that make cameras: its frames only (depz_source_create_camera). The
+ * port as the system names the USB device (Linux: its sysfs name, "3-3.3";
+ * Windows: the first location path; macOS: the locationID "0x%08x"). Linux (the
+ * V4L2 backend) finds any UVC capture device on the port; elsewhere only a camera
+ * the library lists (a DEPZ camera, an old one). Nothing is read from or written
+ * into the camera (no stored correction). The model gives its capture modes,
+ * controls and the turn of its eyes: depz_camera_info gives serial "", the
+ * device's name, the model's camera_family, eye_rotation_deg and is_stereo, and no
+ * calibration (has_* 0); the camera has no base calibration (a pipeline cannot run
+ * on it). A source of it finds its device again by the port at every open. Errors:
+ * usb_port NULL, empty or white space only: DEPZ_E_INVALID_ARGUMENT (details:
+ * usb_port); camera_model_id NULL or no model of the catalog:
+ * DEPZ_E_INVALID_ARGUMENT (details: camera_model); no capture device on the port:
+ * DEPZ_E_CAMERA_NOT_FOUND (details: usb_port). Python: camera_on_usb_port(usb_port,
+ * camera_model): a CameraModel of the catalog, its id given here. */
+DEPZ_API depz_status depz_camera_on_usb_port(depz_context *ctx, const char *usb_port, const char *camera_model_id,
+                                             depz_camera **out);
+
 /* App-provided cameras (docs/architecture/app-usb-cameras.md): a program that
  * cannot list the system's cameras (an Android app) hands the context the usbfs
  * descriptors it opened. From then on depz_list_cameras, depz_scan_cameras and

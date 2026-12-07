@@ -142,7 +142,10 @@ const std::vector<Family> &families() {
        {}},
       // the view window of the wide-angle calibrations (closed: parity_view.cpp; the C ABI's
       // c_abi section: tests/abi_view.cpp)
-      {"view", "vectors", "N2", {{"view/view_vectors.json", {"cases", "c_abi"}}, {"view/view.json", {}}}, {}},
+      {"view", "vectors", "N2", {{"view/view_vectors.json", {"cases", "c_abi"}},
+        {"view/view.json", {}},
+        {"view/table_cache_vectors.json", {"table"}}},  // the tables on disk (parity_view.cpp, table_cache)
+       {}},
       {"camera-timing",
        "vectors",
        "N2",

@@ -1288,10 +1288,22 @@ TEST_CASE("replay control of an every-frame replay: pause, step, seek, the end, 
 
 TEST_CASE("replay control of a realtime replay: pause empties the slot, the end keeps its last frame") {
   Context c;
-  depz_source *s = replay(c.ctx, recording("tiny_mono.mkv"), DEPZ_REPLAY_REALTIME, DEPZ_SWITCH_OFF);
+  // Unpaced, the pump reads the file's three frames as fast as it can and parks at its end
+  // (paused, at_eof); a pause that comes after that finds no frame to drop and the grab says the
+  // end, not a timeout (F-lead-34: a loaded or ASan'd host lets the pump win the race between
+  // open and pause, "-2 == -1"). Looping from the start keeps the pump at its work, so the pause
+  // always lands on a running pump with a frame in its slot; the loop goes off once paused.
+  depz_replay_options_t o;
+  depz_replay_options_init(&o);
+  o.replay_mode = DEPZ_REPLAY_REALTIME;
+  o.pace_playback = DEPZ_SWITCH_OFF;
+  o.loop = DEPZ_SWITCH_ON;
+  depz_source *s = nullptr;
+  REQUIRE(depz_source_create_recording(c.ctx, recording("tiny_mono.mkv").c_str(), &o, &s) == DEPZ_OK);
   REQUIRE(depz_source_open(s) == DEPZ_OK);
   REQUIRE(depz_source_replay_pause(s) == DEPZ_OK);
   CHECK(grab_index(s) == -1);
+  REQUIRE(depz_source_replay_set_loop(s, 0) == DEPZ_OK);  // the end ends again, as the case below needs
   REQUIRE(depz_source_replay_seek_frame(s, 1) == DEPZ_OK);
   CHECK(grab_index(s, 2000) == 1);
   CHECK(grab_index(s) == -1);
@@ -1303,6 +1315,25 @@ TEST_CASE("replay control of a realtime replay: pause empties the slot, the end 
   const depz_replay_info_t r = replay_info(s);
   CHECK(r.at_eof == 1);
   CHECK(r.is_paused == 1);
+  depz_source_release(s);
+}
+
+TEST_CASE("a realtime replay paused after its pump reached the end: the slot is emptied, the grab says the end") {
+  // The order the flake above came out in (F-lead-34), made certain: wait for the end first.
+  Context c;
+  depz_source *s = replay(c.ctx, recording("tiny_mono.mkv"), DEPZ_REPLAY_REALTIME, DEPZ_SWITCH_OFF);
+  REQUIRE(depz_source_open(s) == DEPZ_OK);
+  for (int i = 0; i < 400 && replay_info(s).at_eof == 0; i++)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  REQUIRE(replay_info(s).at_eof == 1);  // the unpaced pump is at the end (paused by it)
+  REQUIRE(depz_source_replay_pause(s) == DEPZ_OK);  // drops the last frame, which was waiting
+  CHECK(grab_index(s) == -2);
+  const depz_replay_info_t r = replay_info(s);
+  CHECK(r.at_eof == 1);
+  CHECK(r.is_paused == 1);
+  REQUIRE(depz_source_replay_seek_frame(s, 1) == DEPZ_OK);  // a seek clears the end
+  CHECK(replay_info(s).at_eof == 0);
+  CHECK(grab_index(s, 2000) == 1);
   depz_source_release(s);
 }
 
@@ -6006,7 +6037,7 @@ const std::set<std::string> &known_names() {
                                           t::kPipeline.text,      t::kWarmup.text,        t::kReopen.text,
                                           t::kInference.text,     t::kRecalibration.text, t::kCorrectionUpload.text,
                                           t::kRecorder.text,      t::kHttp.text,          t::kEnded.text,
-                                          t::kUsb.text};
+                                          t::kUsb.text,           t::kViewTables.text};
   return k;
 }
 

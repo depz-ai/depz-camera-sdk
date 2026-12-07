@@ -386,6 +386,9 @@ struct depz_pipeline : depz::detail::Object {
   // A control the canvas depends on changed (disparity_offset_px, mono_eye: the depth
   // stage's); the worker builds the canvas again before the next frame. Under ctlmu.
   bool canvas_dirty = false;
+  // How many times the canvas was built (Canvas::build): what a test counts (a start builds
+  // it once, also over a stored correction).
+  std::atomic<uint64_t> canvas_builds{0};
   // the worker runs its commands (between two frames, run_commands): a calibration change
   // there rebuilds the canvas at once; one from inside a frame (a stage's call) at the next
   bool running_commands = false;
@@ -731,6 +734,9 @@ struct depz_camera : depz::detail::Object {
   bool usbfs = false;
   // Nothing is written into the camera (a usbfs camera: design 5a): no correction store.
   bool read_only = false;
+  // Opened by its USB port as a model the program named (depz_camera_on_usb_port): no serial,
+  // no calibration; its sources find the device on usb_port again at every open.
+  bool by_port = false;
 };
 
 // What depz_scan_cameras found: one entry per attached DEPZ camera.

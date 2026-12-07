@@ -269,6 +269,21 @@ TEST_CASE("a web sync that breaks at start still restores the stored correction"
   CHECK(storage(r.p) == "camera");
 }
 
+// Python: Pipeline._open_and_spawn puts the stored correction into the calibration (_recal._prepare)
+// before its first geometry: the canvas is built once, on the corrected calibration (the native
+// start built it, then the restore built it again: ~0.1-0.2 s of a camera's start).
+TEST_CASE("a stored correction is in force before the first canvas: a start builds the canvas once") {
+  Context c;
+  Rig rig;
+  rig.preload();
+  depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_OFF);
+  CHECK(p->canvas_builds.load() == 0);
+  Running r(p);
+  CHECK(p->canvas_builds.load() == 1);
+  CHECK(status(r.p).correction_pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
+  CHECK(right_rotation(active_calibration(r.p)) != right_rotation(calib_dict()));
+}
+
 // test_a_restore_deferred_by_a_busy_pipeline_is_tried_again: the web copy arrives while the
 // pipeline cannot take a patch (a photo being taken): it is put in force at a later round, not
 // lost. Mode "off" restores it too (it keeps the stored correction in force) but does not write

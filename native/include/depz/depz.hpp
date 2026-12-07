@@ -626,6 +626,17 @@ inline CameraInfo find_camera(const Context &ctx, const std::string &serial = ""
   return CameraInfo(c);
 }
 
+/* The camera on the USB port usb_port as a camera of the catalog's model camera_model_id
+ * ("v_BC6C"), whatever its firmware calls it: no serial, no calibration; a source of it finds
+ * the device on the port again at every open (depz_camera_on_usb_port). Python:
+ * camera_on_usb_port(usb_port, camera_model). */
+inline CameraInfo camera_on_usb_port(const Context &ctx, const std::string &usb_port,
+                                     const std::string &camera_model_id) {
+  depz_camera *c = nullptr;
+  detail::check(depz_camera_on_usb_port(ctx.get(), usb_port.c_str(), camera_model_id.c_str(), &c));
+  return CameraInfo(c);
+}
+
 /* The attached DEPZ cameras as the system lists them, none opened or read (no flash, no
  * web): name, serial, device, os_id, accessible (1, 0; -1: the system does not tell).
  * Whether the SDK can use one is scan_cameras's answer. Python: system_info(list_cameras=

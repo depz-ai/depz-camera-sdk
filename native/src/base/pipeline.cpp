@@ -10,6 +10,7 @@
 #include <depz/depz.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -1585,6 +1586,28 @@ depz_status open_and_prepare(depz_pipeline *p, depz_progress_fn progress, void *
     if (p->stop_requested.load()) return fail(DEPZ_E_ABORTED, "the pipeline was stopped during warmup");
     return warmup_error.code != DEPZ_OK ? warmup_error.raise() : DEPZ_OK;
   };
+  // Python: _warm_view_tables. A wide-angle calibration's direction tables (most of the
+  // canvas's first build: ~0.2 s) are made while the source opens, at the calibration's own
+  // eye size; the canvas then takes them from the table cache when the source delivers that
+  // size, and waits for them only then (another size: its own tables, the thread's lost).
+  std::thread tables;
+  std::array<int32_t, 2> tables_size{0, 0};
+  if (const auto cal = depz::detail::pipeline_calibration(p); cal && cal->supports_view()) {
+    tables_size = cal->image_size();
+    tables = std::thread([cal] {
+      const depz::threads::Named thread_name(depz::threads::kViewTables);
+      try {
+        cal->warm_view_tables();
+      } catch (...) {  // only a head start: the canvas makes them itself
+      }
+    });
+  }
+  struct JoinTables {
+    std::thread &t;
+    ~JoinTables() {
+      if (t.joinable()) t.join();
+    }
+  } join_tables{tables};
   depz_status s = depz_source_open(p->source.get());
   if (s != DEPZ_OK) {
     // A warmup that starves the host can fail the device's open: wait it out, try once more.
@@ -1597,6 +1620,15 @@ depz_status open_and_prepare(depz_pipeline *p, depz_progress_fn progress, void *
     // configuration (p->recal) kept. No worker runs yet.
     if (const auto *h = depz::closed::base_hooks(); h != nullptr && h->recal_session != nullptr)
       p->recal_session.reset(h->recal_session(p));
+  }
+  // Python: self._recal._prepare() before the first geometry: the camera's stored
+  // correction goes into the calibration now, so the canvas below is built once, on it
+  // (prepared after the canvas, the restore built it a second time: ~0.1-0.2 s of a start).
+  if (s == DEPZ_OK && p->recal_session) p->recal_session->prepare();
+  if (s == DEPZ_OK && tables.joinable()) {
+    const depz_source_info_t &si = p->source->info;
+    const std::array<int32_t, 2> eye{si.is_stereo != 0 ? si.width / 2 : si.width, si.height};
+    if (eye == tables_size) tables.join();  // the tables of this size are being made: not twice
   }
   if (s == DEPZ_OK) {
     s = guarded([&]() -> depz_status {  // _rebuild_calibration_geometry

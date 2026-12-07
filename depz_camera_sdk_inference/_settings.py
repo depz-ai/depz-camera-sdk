@@ -27,7 +27,8 @@ DEFAULT_TENSORRT_OPT_LEVEL = 1
 TENSORRT_OPT_LEVELS = range(0, 6)
 
 # The variables of this record (copied at import).
-VARIABLES = ("DEPZ_TENSORRT_OPT_LEVEL", "DEPZ_RKNN_RUNTIME", "DEPZ_MODEL_INDEX", "DEPZ_ENGINE_INDEX")
+VARIABLES = ("DEPZ_TENSORRT_OPT_LEVEL", "DEPZ_RKNN_RUNTIME", "DEPZ_LITERT_ACCELERATOR", "DEPZ_OPENCL_LIBRARY",
+             "DEPZ_MODEL_INDEX", "DEPZ_ENGINE_INDEX")
 
 
 def _setting(default, env: Optional[str], kind: str, meaning: str, *, c: bool = True):
@@ -67,6 +68,25 @@ class InferenceSettings:
     :func:`configure_inference` before that; a later change has no effect
     in the same process. Not in the C API's ``depz_inference_config_t``."""
 
+    litert_accelerator: Optional[str] = _setting(
+        None, "DEPZ_LITERT_ACCELERATOR", "path",
+        "the folder holding LiteRT's GPU accelerator as libLiteRtGpuAccelerator.so for the litert-gpu "
+        "engine; None: the engines folder's copy (install_engines(['litert'])). Python reference only",
+        c=False)
+    """The folder holding LiteRT's GPU accelerator (``libLiteRtGpuAccelerator.so``) for the
+    ``litert-gpu`` engine; ``None``: the engines folder's copy
+    (``install_engines(["litert"])``). Not in the C API's ``depz_inference_config_t``."""
+
+    opencl_library: Optional[str] = _setting(
+        None, "DEPZ_OPENCL_LIBRARY", "path",
+        "the OpenCL library the litert-gpu engine's accelerator opens; None: the system's libOpenCL, "
+        "then the GPU vendor paths of engines.json (litert-gpu-cl opencl_paths). Process-wide: the "
+        "accelerator opens it once, with the first litert-gpu engine. Python reference only",
+        c=False)
+    """The OpenCL library LiteRT's GPU accelerator opens (``litert-gpu``); ``None``: the
+    system's ``libOpenCL``, then the vendor paths of the component (the RK3588's Mali blob).
+    Process-wide: opened once, by the first ``litert-gpu`` engine. Not in the C API."""
+
     model_index: Optional[str] = _setting(
         None, "DEPZ_MODEL_INDEX", "url",
         "a mirror of the model files: a base URL (https:// or file://) serving each file at "
@@ -95,8 +115,9 @@ class InferenceSettings:
         if isinstance(level, bool) or not isinstance(level, int) or level not in TENSORRT_OPT_LEVELS:
             raise DepzError(ErrorCode.INVALID_ARGUMENT,
                 f"InferenceSettings.tensorrt_opt_level must be an integer 0-5, got {level!r}")
-        if self.rknn_runtime is not None:
-            object.__setattr__(self, "rknn_runtime", os.fspath(self.rknn_runtime) or None)
+        for name in ("rknn_runtime", "litert_accelerator", "opencl_library"):
+            if getattr(self, name) is not None:
+                object.__setattr__(self, name, os.fspath(getattr(self, name)) or None)
         if self.model_index is not None:
             if not isinstance(self.model_index, str):
                 raise DepzError(ErrorCode.INVALID_ARGUMENT,
@@ -122,6 +143,10 @@ class InferenceSettings:
             values["tensorrt_opt_level"] = max(0, min(5, level))
         if env.get("DEPZ_RKNN_RUNTIME", "").strip():
             values["rknn_runtime"] = env["DEPZ_RKNN_RUNTIME"].strip()
+        if env.get("DEPZ_LITERT_ACCELERATOR", "").strip():
+            values["litert_accelerator"] = env["DEPZ_LITERT_ACCELERATOR"].strip()
+        if env.get("DEPZ_OPENCL_LIBRARY", "").strip():
+            values["opencl_library"] = env["DEPZ_OPENCL_LIBRARY"].strip()
         if env.get("DEPZ_MODEL_INDEX", "").strip():
             values["model_index"] = env["DEPZ_MODEL_INDEX"].strip()
         if env.get("DEPZ_ENGINE_INDEX", "").strip():

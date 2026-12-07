@@ -157,6 +157,33 @@ def _rknn_refusal(family: str, variant: "Optional[str]",
         f"{size[1]}x{size[0]} is not built for the Rockchip NPU ({platform}).")
 
 
+def _litert_refusal(family: str, variant: "Optional[str]", engine_slug: str,
+                    input_size: "Optional[tuple[int, int]]") -> _Refusal:
+    """LiteRT's GPU must not run this: a family not offered there, a family DEPZ built no
+    file of, or a size it did not build (one ``.tflite`` file per size, ``artifacts.json``
+    engine ``litert``) or measured on a board outside the tolerance."""
+    why = _mb.refusal(family, engine_slug, variant)
+    if why:
+        return "not_offered", why
+    if _mb.family_neural(family) is not False and not _mb.prebuilt_artifacts(family, "any", "litert"):
+        return "no_files_for_device", (
+            f"No model files of this model are built for {engine_slug}: it runs only the models "
+            f"DEPZ built files for.")
+    size = input_size if input_size is not None else _variant_size(family, variant)
+    if size is None:
+        return None
+    if tuple(size) in _mb.prebuilt_sizes(family, "any", engine_slug):
+        return None
+    measured = _mb.board_accuracy(family, "any", size, "litert")
+    if measured is not None and not measured.get("within_tolerance", True):
+        return "out_of_tolerance", (
+            f"{size[1]}x{size[0]} is not offered on {engine_slug}: measured on a board "
+            f"({measured['board']}, {measured['date']}) its result is {measured['mean_px']} px on "
+            f"average from full precision, {measured['gt1px_pct']} % of pixels off by more than "
+            f"1 px - outside the tolerance. Use another size.")
+    return "size_not_built", f"{size[1]}x{size[0]} is not built for {engine_slug}."
+
+
 # Lower precision first: a model verified in a precision may run in that
 # one or a higher one.
 _PRECISION_ORDER = ("fp16", "fp32")
@@ -209,6 +236,8 @@ def _refusal(family: str, variant: "Optional[str]", engine_slug: str,
     kind = _mb.engine_kind(engine_slug)
     if kind == "rknn":
         return _rknn_refusal(family, variant, input_size)
+    if kind == "litert":
+        return _litert_refusal(family, variant, engine_slug, input_size)
     if kind == "tensorrt":
         return (_tensorrt_refusal(family, variant, engine_slug)
                 or _max_input_refusal(family, variant, engine_slug, input_size,
@@ -411,12 +440,16 @@ PIP_PACKAGE = "depz-camera-sdk"
 def install_command(pack: str) -> str:
     """The reference's way to install an engine pack: ``install_engines([pack])`` when the
     reference loads the pack's runtime from the engines folder (``engines.json``
-    ``python_runtimes``: a ``library``, RKNN2), else its pip extra (a Python package)."""
-    route = _mb._db.ENGINES["install_routes"][pack]
+    ``python_runtimes``: a ``library``, RKNN2), its pip extra and then ``install_engines``
+    for LiteRT (the Python package, and DEPZ's GPU accelerator from the folder), else its
+    pip extra (a Python package)."""
     from .._engine_packs import PACKS
+    route = _mb._db.ENGINES["install_routes"].get(pack) or {"extra": PACKS[pack]["extra"]}
     plugin = PACKS.get(pack, {}).get("plugin")
     if "library" in _mb._db.ENGINES.get("python_runtimes", {}).get(plugin, {}):
         return f"install_engines([{pack!r}])"
+    if plugin == "litert":                      # the pip package, and the GPU accelerator from the folder
+        return f"pip install '{PIP_PACKAGE}[{route['extra']}]', then install_engines([{pack!r}])"
     return f"pip install '{PIP_PACKAGE}[{route['extra']}]'"
 
 
@@ -436,7 +469,13 @@ def engine_install_hint(engine_slug: str, platform: "Optional[str]" = None) -> "
             continue
         if best is None or (size, name) < best:
             best = (size, name)
-    return None if best is None else install_command(best[1])
+    if best is None:
+        # A reference_only pack (engines.json packs_about: LiteRT) has no install route.
+        from .._engine_packs import PACKS
+        own = sorted(n for n, p in PACKS.items() if p.get("reference_only")
+                     and base in (e.lower() for e in p["engines"]))
+        return install_command(own[0]) if own else None
+    return install_command(best[1])
 
 
 def default_model(engine_slug: "Optional[str]" = None, *,

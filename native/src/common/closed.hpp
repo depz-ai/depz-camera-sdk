@@ -34,12 +34,17 @@ struct FrameRecords;  // sources/frame_records.hpp
 namespace depz::closed {
 
 // A pipeline's recalibration (closed: its controller and thread). The pipeline
-// creates it with itself (recal_session; none: unavailable), starts it once the
-// source is open and the stages are prepared, offers it every frame the source
-// gives (from the worker: never blocks) and stops it after the worker ended and
-// before the source closes; it stays for the status until the pipeline goes.
+// creates it with itself (recal_session; none: unavailable), prepares it once the
+// source is open and before the canvas is built (the stored correction goes straight
+// into the calibration, so the canvas is built once, on it), starts it once the
+// stages are prepared, offers it every frame the source gives (from the worker: never
+// blocks) and stops it after the worker ended and before the source closes; it stays
+// for the status until the pipeline goes.
 struct RecalSession {
   virtual ~RecalSession() = default;
+  // Python: Recalibration._prepare (Pipeline._open_and_spawn, between the source's open
+  // and the first geometry). Throws nothing; start() prepares when this did not run.
+  virtual void prepare() = 0;
   virtual void start() = 0;
   virtual void offer(const depz_frame &f) = 0;
   virtual void stop() = 0;

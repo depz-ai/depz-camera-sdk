@@ -18,6 +18,7 @@
 #include <nlohmann/json.hpp>
 
 #include "base/objects.hpp"
+#include "cameras/camera_models.hpp"
 #include "cameras/camera_specs.hpp"
 #include "cameras/name_rule.hpp"
 #include "cameras/resolve.hpp"
@@ -447,6 +448,57 @@ DEPZ_API depz_status depz_camera_from_usb_fd(depz_context *ctx, int32_t usb_fd, 
                     .c_str(),
                 json{{"platform", platform}}.dump());
 #endif
+  });
+}
+
+DEPZ_API depz_status depz_camera_on_usb_port(depz_context *ctx, const char *usb_port, const char *camera_model_id,
+                                             depz_camera **out) {
+  return guarded([&]() -> depz_status {
+    if (out == nullptr) return depz::detail::null_argument("out");
+    *out = nullptr;
+    if (ctx == nullptr) return depz::detail::null_argument("ctx");
+    const std::string port(trim(usb_port != nullptr ? usb_port : ""));
+    if (port.empty())
+      return fail(DEPZ_E_INVALID_ARGUMENT,
+                  ("usb_port must be a USB port's name (\"3-3.3\"), got " +
+                   json(usb_port != nullptr ? usb_port : "").dump()).c_str(),
+                  json{{"usb_port", usb_port != nullptr ? usb_port : ""}}.dump());
+    const depz::cameras::CameraModel *model = nullptr;
+    for (const depz::cameras::CameraModel &m : depz::cameras::camera_models())
+      if (camera_model_id != nullptr && m.id == camera_model_id) model = &m;
+    if (model == nullptr)
+      return fail(DEPZ_E_INVALID_ARGUMENT,
+                  ("camera_model must be a CameraModel of the catalog or its id (\"v_BC6C\"), got " +
+                   json(camera_model_id != nullptr ? camera_model_id : "").dump()).c_str(),
+                  json{{"camera_model", camera_model_id != nullptr ? camera_model_id : ""}}.dump());
+    const cam::FamilyData *spec = cam::spec_by_camera_family(model->camera_family);
+    if (spec == nullptr)
+      return fail(DEPZ_E_UNKNOWN_CAMERA_FAMILY, ("no camera spec for the family " + model->camera_family).c_str(),
+                  json{{"camera_family", model->camera_family}}.dump());
+    const bool usbfs = usbfs_backend(ctx);
+    const std::optional<depz::platform::PortDevice> found = depz::platform::video_device_on_port(port, usbfs);
+    if (!found)
+      return fail(DEPZ_E_CAMERA_NOT_FOUND, ("no capture device is on the USB port " + port).c_str(),
+                  json{{"usb_port", port}}.dump());
+    auto *c = new depz_camera();
+    Ref<depz_camera> camera = Ref<depz_camera>::adopt(c);
+    c->ctx = Ref<depz_context>::share(ctx);
+    c->web_allowed = false;  // nothing of the camera is read, from it or the web
+    c->name = found->name;
+    c->label = found->name;
+    c->os_id = found->os_id;
+    c->usb_port = port;
+    c->camera_family = model->camera_family;
+    c->eye_rotation_deg = model->eye_rotation_deg;
+    c->spec = spec;
+    c->usbfs = usbfs;
+    c->read_only = true;  // nothing is written into it (no stored correction)
+    c->by_port = true;
+    depz::detail::log(ctx, DEPZ_LOG_INFO, depz::detail::loggers::camera_info,
+                      "STEP ok: camera-on-port: usb_port=" + port + " os_id=" + c->os_id +
+                          " camera_model=" + model->id);
+    *out = camera.give();
+    return DEPZ_OK;
   });
 }
 

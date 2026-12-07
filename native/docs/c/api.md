@@ -12,7 +12,7 @@ declarations and doc-comments. Edit the doc-comments in the headers, not this fi
 - **Status codes**: [`depz_status`](#depz_status), [`depz_status_code`](#depz_status_code), [`depz_status_name`](#depz_status_name), [`depz_version`](#depz_version), [`depz_error_t`](#depz_error_t), [`depz_last_error`](#depz_last_error), [`depz_last_error_details`](#depz_last_error_details), [`depz_last_error_message`](#depz_last_error_message)
 - **Callbacks**: [`depz_progress_fn`](#depz_progress_fn), [`depz_log_level`](#depz_log_level), [`depz_log_fn`](#depz_log_fn)
 - **Context and configuration**: [`depz_switch`](#depz_switch), [`depz_recal_mode`](#depz_recal_mode), [`depz_linux_backend`](#depz_linux_backend), [`DEPZ_TERM_*`](#depz_term_), [`depz_config_t`](#depz_config_t), [`depz_config_init`](#depz_config_init), [`depz_config_from_env`](#depz_config_from_env), [`depz_context`](#depz_context), [`depz_context_create`](#depz_context_create), [`depz_context_release`](#depz_context_release), [`depz_context_cache_dir`](#depz_context_cache_dir), [`depz_host_clock_ns`](#depz_host_clock_ns), [`depz_recal_profile`](#depz_recal_profile), [`depz_board_info_t`](#depz_board_info_t), [`depz_board_info`](#depz_board_info)
-- **Cameras: identity is the serial**: [`depz_camera_state`](#depz_camera_state), [`depz_camera_status_t`](#depz_camera_status_t), [`depz_camera`](#depz_camera), [`depz_camera_list`](#depz_camera_list), [`depz_scan_options_t`](#depz_scan_options_t), [`depz_scan_options_init`](#depz_scan_options_init), [`depz_scan_cameras`](#depz_scan_cameras), [`depz_scan_cameras_with_options`](#depz_scan_cameras_with_options), [`depz_camera_list_count`](#depz_camera_list_count), [`depz_camera_list_status`](#depz_camera_list_status), [`depz_camera_list_camera`](#depz_camera_list_camera), [`depz_camera_list_release`](#depz_camera_list_release), [`depz_attached_camera_t`](#depz_attached_camera_t), [`depz_attached_list`](#depz_attached_list), [`depz_list_cameras`](#depz_list_cameras), [`depz_attached_list_count`](#depz_attached_list_count), [`depz_attached_list_at`](#depz_attached_list_at), [`depz_attached_list_release`](#depz_attached_list_release), [`depz_find_camera`](#depz_find_camera), [`depz_find_camera_with_options`](#depz_find_camera_with_options), [`depz_camera_from_usb_fd`](#depz_camera_from_usb_fd), [`depz_usb_device_add`](#depz_usb_device_add), [`depz_usb_device_remove`](#depz_usb_device_remove), [`depz_camera_event_kind`](#depz_camera_event_kind), [`depz_camera_event_t`](#depz_camera_event_t), [`depz_camera_event_wait`](#depz_camera_event_wait), [`depz_camera_release`](#depz_camera_release), [`depz_calibration_source`](#depz_calibration_source), [`depz_camera_info_t`](#depz_camera_info_t), [`depz_camera_info`](#depz_camera_info), [`depz_mode_t`](#depz_mode_t), [`depz_camera_mode_count`](#depz_camera_mode_count), [`depz_camera_mode_at`](#depz_camera_mode_at), [`depz_camera_family_modes_count`](#depz_camera_family_modes_count), [`depz_camera_family_mode_at`](#depz_camera_family_mode_at), [`depz_camera_family_mode`](#depz_camera_family_mode)
+- **Cameras: identity is the serial**: [`depz_camera_state`](#depz_camera_state), [`depz_camera_status_t`](#depz_camera_status_t), [`depz_camera`](#depz_camera), [`depz_camera_list`](#depz_camera_list), [`depz_scan_options_t`](#depz_scan_options_t), [`depz_scan_options_init`](#depz_scan_options_init), [`depz_scan_cameras`](#depz_scan_cameras), [`depz_scan_cameras_with_options`](#depz_scan_cameras_with_options), [`depz_camera_list_count`](#depz_camera_list_count), [`depz_camera_list_status`](#depz_camera_list_status), [`depz_camera_list_camera`](#depz_camera_list_camera), [`depz_camera_list_release`](#depz_camera_list_release), [`depz_attached_camera_t`](#depz_attached_camera_t), [`depz_attached_list`](#depz_attached_list), [`depz_list_cameras`](#depz_list_cameras), [`depz_attached_list_count`](#depz_attached_list_count), [`depz_attached_list_at`](#depz_attached_list_at), [`depz_attached_list_release`](#depz_attached_list_release), [`depz_find_camera`](#depz_find_camera), [`depz_find_camera_with_options`](#depz_find_camera_with_options), [`depz_camera_from_usb_fd`](#depz_camera_from_usb_fd), [`depz_camera_on_usb_port`](#depz_camera_on_usb_port), [`depz_usb_device_add`](#depz_usb_device_add), [`depz_usb_device_remove`](#depz_usb_device_remove), [`depz_camera_event_kind`](#depz_camera_event_kind), [`depz_camera_event_t`](#depz_camera_event_t), [`depz_camera_event_wait`](#depz_camera_event_wait), [`depz_camera_release`](#depz_camera_release), [`depz_calibration_source`](#depz_calibration_source), [`depz_camera_info_t`](#depz_camera_info_t), [`depz_camera_info`](#depz_camera_info), [`depz_mode_t`](#depz_mode_t), [`depz_camera_mode_count`](#depz_camera_mode_count), [`depz_camera_mode_at`](#depz_camera_mode_at), [`depz_camera_family_modes_count`](#depz_camera_family_modes_count), [`depz_camera_family_mode_at`](#depz_camera_family_mode_at), [`depz_camera_family_mode`](#depz_camera_family_mode)
 - **Camera models: the product catalog**: [`depz_camera_model_t`](#depz_camera_model_t), [`depz_camera_model_of_serial`](#depz_camera_model_of_serial), [`depz_camera_model_of_pid`](#depz_camera_model_of_pid), [`depz_camera_model_of_sku`](#depz_camera_model_of_sku), [`depz_camera_model_former_sku`](#depz_camera_model_former_sku)
 - **Calibration**: [`depz_calibration`](#depz_calibration), [`depz_camera_calibration`](#depz_camera_calibration), [`depz_calibration_info_t`](#depz_calibration_info_t), [`depz_calibration_info`](#depz_calibration_info), [`depz_calibration_to_json`](#depz_calibration_to_json), [`depz_calibration_release`](#depz_calibration_release), [`depz_calibration_from_json`](#depz_calibration_from_json), [`depz_calibration_rescaled`](#depz_calibration_rescaled)
 - **Frames: pulled, reference counted**: [`depz_frame`](#depz_frame), [`depz_pixel_format`](#depz_pixel_format), [`depz_image_kind`](#depz_image_kind), [`depz_image_t`](#depz_image_t), [`depz_eye`](#depz_eye), [`depz_frame_info_t`](#depz_frame_info_t), [`depz_frame_info`](#depz_frame_info), [`depz_clock_domain`](#depz_clock_domain), [`depz_time_source`](#depz_time_source), [`depz_frame_timing_t`](#depz_frame_timing_t), [`depz_frame_timing`](#depz_frame_timing), [`depz_frame_image`](#depz_frame_image), [`depz_frame_payload`](#depz_frame_payload), [`depz_frame_retain`](#depz_frame_retain), [`depz_frame_release`](#depz_frame_release)
@@ -689,6 +689,33 @@ DEPZ_E_INVALID_ARGUMENT (details: usb_fd); a USB device that is not a DEPZ
 camera: DEPZ_E_UNRECOGNISED_CAMERA; another system than Linux / Android:
 DEPZ_E_UNSUPPORTED_PLATFORM. options: as depz_find_camera_with_options (NULL:
 the defaults). Python: find_camera(usb_fd=...).
+
+### depz_camera_on_usb_port
+
+```c
+DEPZ_API depz_status depz_camera_on_usb_port(depz_context *ctx, const char *usb_port, const char *camera_model_id,
+                                             depz_camera **out);
+```
+
+The camera on the USB port usb_port, as a camera of the catalog's model
+camera_model_id (depz_camera_model_t.id: "v_BC6C"), whatever its firmware calls
+it: a camera with no DEPZ serial yet (a unit on its factory firmware) or no
+calibration yet (fresh from the flash), which depz_find_camera refuses. For the
+programs that make cameras: its frames only (depz_source_create_camera). The
+port as the system names the USB device (Linux: its sysfs name, "3-3.3";
+Windows: the first location path; macOS: the locationID "0x%08x"). Linux (the
+V4L2 backend) finds any UVC capture device on the port; elsewhere only a camera
+the library lists (a DEPZ camera, an old one). Nothing is read from or written
+into the camera (no stored correction). The model gives its capture modes,
+controls and the turn of its eyes: depz_camera_info gives serial "", the
+device's name, the model's camera_family, eye_rotation_deg and is_stereo, and no
+calibration (has\_\* 0); the camera has no base calibration (a pipeline cannot run
+on it). A source of it finds its device again by the port at every open. Errors:
+usb_port NULL, empty or white space only: DEPZ_E_INVALID_ARGUMENT (details:
+usb_port); camera_model_id NULL or no model of the catalog:
+DEPZ_E_INVALID_ARGUMENT (details: camera_model); no capture device on the port:
+DEPZ_E_CAMERA_NOT_FOUND (details: usb_port). Python: camera_on_usb_port(usb_port,
+camera_model): a CameraModel of the catalog, its id given here.
 
 ### depz_usb_device_add
 
@@ -4108,7 +4135,9 @@ typedef struct {
   /* Appended (struct_size). */
   int32_t hidden;                /* left out of what a host offers (engines.json "hidden"; Python:
                                     list_engines("available") leaves it out): built when asked for by
-                                    name, and the rule may still pick one that is not explicit_only */
+                                    name, and the rule may still pick one that is not explicit_only;
+                                    also one not available on a platform of its engines.json
+                                    "engine_platform_unoffered" row (OpenVINO on Android) */
   /* Appended (struct_size). */
   depz_engine_class_t engine_class;  /* DEPZ_ENGINE_CLASS_*: engines.json "engine_class" (an engine it
                                     does not name, a program's own: cpu) */

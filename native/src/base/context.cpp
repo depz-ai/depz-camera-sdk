@@ -70,6 +70,7 @@ DEPZ_API depz_status depz_context_create(const depz_config_t *cfg, depz_context 
     ctx->has_calibration_web = c.calibration_web != nullptr;
     ctx->calibration_web = depz::detail::text_or(c.calibration_web, "https://depz.ai");
     ctx->cache_root = depz::cache::cache_root_now(c.cache_dir);
+    depz::cache::set_process_root(ctx->cache_root);  // the view tables' disk cache (no context of their own)
     ctx->config.cache_dir = c.cache_dir ? ctx->cache_dir.c_str() : nullptr;
     ctx->config.calibration_web = ctx->calibration_web.c_str();
     *out = ctx;

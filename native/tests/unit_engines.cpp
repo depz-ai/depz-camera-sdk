@@ -300,6 +300,33 @@ TEST_CASE("the SDK's manifest: onnx-cuda is not offered on linux-aarch64, with t
   CHECK(m.platform_unoffered_reason("onnx-cuda", "windows-amd64") == nullptr);
 }
 
+TEST_CASE("the SDK's manifest: the engines that cannot exist on Android have a row, and say it there") {
+  // OpenVINO, TensorRT, DirectML and MIGraphX have no Android build (the viewer app showed
+  // "OpenVINO · CPU: Not installed", 2026-12-07): describe says the contract's reason, flagged,
+  // so depz_describe_engines marks the engine hidden; the reference reads the same rows.
+  const Manifest &m = Manifest::builtin();
+  for (const char *slug : {"openvino-GPU", "openvino-NPU", "openvino-CPU", "tensorrt-fp16", "tensorrt-fp32", "onnx-dml",
+                           "onnx-migraphx"})
+    for (const char *platform : {"android-arm64", "android-x86_64", "android-armv7"}) {
+      CAPTURE(slug);
+      CAPTURE(platform);
+      const std::string *why = m.platform_unoffered_reason(slug, platform);
+      REQUIRE(why != nullptr);
+      CHECK(why->rfind(slug, 0) == 0);
+      CHECK(why->find("Android") != std::string::npos);
+      CHECK(m.platform_unoffered_reason(slug, "linux-x86_64") == nullptr);
+    }
+  for (const char *slug : {"onnx-cpu", "mnn", "rknn-npu"}) CHECK(m.platform_unoffered_reason(slug, "android-arm64") == nullptr);
+  LoaderConfig c = loader_config(m, {plugins("good")});
+  c.platform = "android-arm64";
+  Loader l(c);
+  const EngineState ov = l.describe("openvino-CPU");
+  CHECK_FALSE(ov.installed);
+  CHECK(ov.reason == *m.platform_unoffered_reason("openvino-CPU", "android-arm64"));
+  CHECK(ov.details.value("engine_platform_unoffered", false) == true);
+  CHECK_FALSE(ov.details.contains("install"));
+}
+
 TEST_CASE("the SDK's manifest: every engine kind's options, as engines.json lists them") {
   // depz_engine_info_t.options: what build_inference(engine_options=...) takes per kind; the
   // reference checks the list against its engine classes (test_engine_options.py).
@@ -367,7 +394,8 @@ TEST_CASE("the SDK's manifest: the cpu pack, pinned for every platform it offers
     CHECK(a->sha256 == "09c0780ae8d734ef2774bdf498b624729a855e6f9a8e488a0e7398a4e7396032");
     CHECK(a->library == "libonnxruntime.so");
     CHECK(a->strip == std::string("jni/") + abi + "/");
-    CHECK(a->untested);
+    // arm64 ran on a real device (the viewer app on the Orange Pi 5B's Android 12, 2026-12-07)
+    CHECK(a->untested == (std::string(platform) != "android-arm64"));
     CHECK_FALSE(a->bundled());
   }
   const ComponentFile *linux64 = ort->for_platform("linux-x86_64");
@@ -398,7 +426,7 @@ TEST_CASE("the SDK's manifest: the cpu pack, pinned for every platform it offers
     const ComponentFile *f = lib->for_platform(p);
     REQUIRE(f != nullptr);
     CHECK_FALSE(f->bundled());
-    CHECK(f->untested);
+    CHECK(f->untested == (std::string(p) != "android-arm64"));  // arm64: run on a device (2026-12-07)
     CHECK(f->url.rfind("https://github.com/alibaba/MNN/releases/download/3.6.2/", 0) == 0);
   }
 }
@@ -750,7 +778,7 @@ TEST_CASE("a pip folder of a runtime named by a tag (libopenvino_c.so.2621): fou
   CHECK(l.find_component(c).dir == pinned.str());
 }
 
-TEST_CASE("the SDK's manifest: the rknn pack, Rockchip's librknnrt 2.5.0 for Linux aarch64 only") {
+TEST_CASE("the SDK's manifest: the rknn pack, Rockchip's librknnrt 2.5.0 for Linux aarch64 and Android arm64") {
   const Manifest &m = Manifest::builtin();
   const Pack *rknn = m.pack("rknn");
   REQUIRE(rknn != nullptr);
@@ -764,13 +792,23 @@ TEST_CASE("the SDK's manifest: the rknn pack, Rockchip's librknnrt 2.5.0 for Lin
   CHECK(rt->override_env == "DEPZ_RKNN_RUNTIME");
   CHECK(rt->licence_acceptance);
   CHECK(rt->licence_id == "rockchip");
-  CHECK(rt->platforms.size() == 1);
+  CHECK(rt->platforms.size() == 2);
   const ComponentFile *f = rt->for_platform("linux-aarch64");
   REQUIRE(f != nullptr);
   CHECK(f->format == "file");
   CHECK(f->sha256 == "4b6cc575bedf8952b13db4b1190fa3b3d2ac213f00be774ff6ccd19d651970c0");
   CHECK(f->size == 8189368);
   CHECK(f->system_paths.front() == "/usr/lib/librknnrt.so");
+  // Android: Rockchip's Android build of the same version, delivered by the app (bundled only when
+  // by default; DEPZ_BUNDLE_RKNNRT=0 leaves it out: engines.json rows_about)
+  const ComponentFile *a = rt->for_platform("android-arm64");
+  REQUIRE(a != nullptr);
+  CHECK(a->format == "file");
+  CHECK(a->sha256 == "7ec1f56dd3f19981283a225a348ece974664e3678c50d47b254b012e56bd5e21");
+  CHECK(a->size == 8908848);
+  CHECK(a->untested);
+  CHECK(a->system_paths.empty());
+  CHECK(rt->for_platform("android-x86_64") == nullptr);
 }
 
 TEST_CASE("a version written in a library's bytes (librknnrt) is read from its file, nothing loaded") {

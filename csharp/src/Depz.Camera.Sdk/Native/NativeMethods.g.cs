@@ -474,6 +474,8 @@ internal static unsafe partial class NativeMethods
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_camera_from_usb_fd(depz_context_handle ctx, int usb_fd, depz_scan_options_t* options, out depz_camera_handle @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_camera_on_usb_port(depz_context_handle ctx, byte* usb_port, byte* camera_model_id, out depz_camera_handle @out);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_usb_device_add(depz_context_handle ctx, int usb_fd, depz_attached_camera_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_usb_device_remove(depz_context_handle ctx, byte* serial, int* removed);

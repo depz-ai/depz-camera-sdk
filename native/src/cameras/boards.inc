@@ -3,5 +3,6 @@
 {"jetson", {"/etc/nv_tegra_release"}, {"jetson"}, {"nvidia,tegra"}, ""},
 {"rpi4", {}, {"raspberry pi 4", "raspberry pi 400", "raspberry pi compute module 4"}, {"brcm,bcm2711"}, "light"},
 {"rpi5", {}, {"raspberry pi 5", "raspberry pi 500", "raspberry pi compute module 5"}, {"brcm,bcm2712"}, ""},
+{"ventuno", {}, {"monaco monza"}, {"arduino,monza"}, ""},
 {"rk3588", {}, {}, {"rockchip,rk3588", "rockchip,rk3582"}, "normal"},
 {"rockchip", {}, {}, {"rockchip,rk3576", "rockchip,rk3568", "rockchip,rk3566", "rockchip,rk3562"}, ""},

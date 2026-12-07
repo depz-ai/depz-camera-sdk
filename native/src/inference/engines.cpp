@@ -66,7 +66,11 @@ depz_status pack_engine_info(const depz::engines::EngineState &s, depz_engine_in
   if (depz_status bad = depz::detail::copy_text(info.options, opts, "options")) return bad;
   // the engine's, not the device's: "onnx-azure.0" is onnx-azure (EngineInfo's rule)
   info.explicit_only = m.is_explicit_only(s.slug) ? 1 : 0;
-  info.hidden = m.is_hidden(s.slug) ? 1 : 0;
+  // hidden: the contract's list, and an engine that cannot exist on this platform
+  // (engine_platform_unoffered, said by the loader) when it is not available
+  info.hidden = (m.is_hidden(s.slug) || (!info.available && s.details.is_object() &&
+                                         s.details.value("engine_platform_unoffered", false)))
+                    ? 1 : 0;
   info.engine_class = m.class_of(s.slug);  // engines.json engine_class (EngineInfo.engine_class)
   return DEPZ_OK;
 }

@@ -18,7 +18,7 @@ Each camera family has its own pages next to this one:
 - **Depth**: [`__version__`](#__version__), [`DepthStage`](#depthstage), [`DepthInferenceBase`](#depthinferencebase), [`NeuralInferenceBase`](#neuralinferencebase), [`NeuralStereoInferenceBase`](#neuralstereoinferencebase), [`NeuralMonoInferenceBase`](#neuralmonoinferencebase), [`ClassicStereoInferenceBase`](#classicstereoinferencebase), [`StereoPairOutput`](#stereopairoutput), [`IMAGENET_BLOB_MEAN`](#imagenet_blob_mean), [`IMAGENET_BLOB_SCALE`](#imagenet_blob_scale), [`SgbmInference`](#sgbminference), [`StereoBMInference`](#stereobminference), [`plan_region`](#plan_region), [`input_size_for_eye`](#input_size_for_eye), [`region_limits`](#region_limits), [`RegionPlan`](#regionplan), [`RegionStatus`](#regionstatus)
 - **Calibration**: [`Calibration`](#calibration), [`CanvasLayout`](#canvaslayout), [`LensModel`](#lensmodel), [`InferenceRoi`](#inferenceroi), [`ViewGeometry`](#viewgeometry)
 - **Filters**: [`Filter`](#filter), [`FilterContext`](#filtercontext), [`DisparityFilter`](#disparityfilter), [`DepthFilter`](#depthfilter), [`PointCloudFilter`](#pointcloudfilter)
-- **Cameras**: [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`CameraStatus`](#camerastatus), [`CameraInfo`](#camerainfo), [`CalibrationSource`](#calibrationsource), [`camera_family_controls`](#camera_family_controls), [`camera_family_modes`](#camera_family_modes), [`add_usb_device`](#add_usb_device), [`remove_usb_device`](#remove_usb_device), [`wait_camera_event`](#wait_camera_event), [`CameraEvent`](#cameraevent), [`CameraEventKind`](#cameraeventkind), [`CaptureMode`](#capturemode), [`ModeGeometry`](#modegeometry), [`CameraState`](#camerastate)
+- **Cameras**: [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`CameraStatus`](#camerastatus), [`camera_on_usb_port`](#camera_on_usb_port), [`CameraInfo`](#camerainfo), [`CalibrationSource`](#calibrationsource), [`camera_family_controls`](#camera_family_controls), [`camera_family_modes`](#camera_family_modes), [`add_usb_device`](#add_usb_device), [`remove_usb_device`](#remove_usb_device), [`wait_camera_event`](#wait_camera_event), [`CameraEvent`](#cameraevent), [`CameraEventKind`](#cameraeventkind), [`CaptureMode`](#capturemode), [`ModeGeometry`](#modegeometry), [`CameraState`](#camerastate)
 - **Controls**: [`Control`](#control), [`IntControl`](#intcontrol), [`FloatControl`](#floatcontrol), [`BoolControl`](#boolcontrol), [`StrControl`](#strcontrol)
 - **Cache**: [`get_cache_dir`](#get_cache_dir)
 - **Depz_Camera_Sdk**: [`__version__`](#__version__), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial)
@@ -2174,7 +2174,7 @@ language refuses them (``contracts/recording/FORMAT.md``).
 ### InferenceSettings
 
 ```python
-class InferenceSettings(tensorrt_opt_level: int = 1, rknn_runtime: Optional[str] = None, model_index: Optional[str] = None, engine_index: Optional[str] = None) -> None
+class InferenceSettings(tensorrt_opt_level: int = 1, rknn_runtime: Optional[str] = None, litert_accelerator: Optional[str] = None, opencl_library: Optional[str] = None, model_index: Optional[str] = None, engine_index: Optional[str] = None) -> None
 ```
 
 Everything the engines would otherwise take from the environment.
@@ -5794,6 +5794,35 @@ class CameraStatus(serial: str, name: str, state: depz_camera_sdk.cameras.Camera
 One attached DEPZ camera and what it can be used for
 (:func:`scan_cameras`).
 
+### camera_on_usb_port
+
+```python
+camera_on_usb_port(usb_port: str, camera_model: depz_camera_metadata_codec._serial.CameraModel) -> depz_camera_sdk.CameraInfo
+```
+
+The camera on the USB port ``usb_port``, as a camera of the model
+``camera_model`` (a :class:`CameraModel` of the catalog), whatever its
+firmware calls it: a camera that has no DEPZ serial yet (a unit on its factory
+firmware) or no calibration yet (a unit fresh from the flash), which
+:func:`find_camera` refuses. For the programs that make cameras (the production
+program): its frames only.
+
+The port as the system names the USB device (Linux: its sysfs name, ``"3-3.3"``;
+Windows: the first location path; macOS: the locationID ``"0x%08x"``). On Linux
+(the V4L2 backend) any UVC capture device on the port is found; elsewhere only a
+camera the SDK lists (a DEPZ camera, an old one). Nothing is read from or written
+into the camera; the model gives its capture modes, controls and the turn of its
+eyes (a Varius V's).
+
+The :class:`CameraInfo` has no serial (``""``) and no calibration
+(``base_calibration`` ``None``: a :class:`Pipeline` cannot run on it, a
+:class:`CameraSource` can); its :attr:`~CameraInfo.camera_model` is the one named.
+A :class:`CameraSource` of it finds its device again by the port at every open (the
+system may have renumbered it). ``invalid_argument`` for a port that is not a
+non-empty text or a model the catalog has not (details ``camera_model``: its id);
+``camera_not_found`` (details
+``usb_port``) when no capture device is on the port.
+
 ### CameraInfo
 
 ```python
@@ -5811,8 +5840,10 @@ by :meth:`from_dict`); never mutate.
 #### CameraInfo.camera_model *(property)*
 
 The catalog's camera model the serial names (variant, sku, lens
-class, mono, eye rotation, nominal baseline); ``None`` for a serial
-that names none (a record of a recording made by an unknown unit).
+class, mono, eye rotation, nominal baseline); of a camera opened by
+its USB port (:func:`camera_on_usb_port`), the model the program
+named; ``None`` for a serial that names none (a record of a
+recording made by an unknown unit).
 
 #### CameraInfo.modes *(property)*
 

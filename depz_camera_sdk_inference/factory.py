@@ -233,8 +233,9 @@ def input_size_support(inference_slug: str,
         return "any", sizes
     engine = _resolve_engine(cls, _family_variant(cls), engine)
     if _engine_prebuilt(engine):
-        from .model_base import prebuilt_sizes, rknn_platform
-        return "listed", prebuilt_sizes(cls.SLUG, rknn_platform())
+        from .model_base import canonical_engine_slug, prebuilt_platform, prebuilt_sizes
+        slug = canonical_engine_slug(engine) or engine
+        return "listed", prebuilt_sizes(cls.SLUG, prebuilt_platform(slug), slug)
     if _free_size_file(cls) is not None and _engine_pins_shapes(engine):
         return "any", sizes
     return "listed", sizes
@@ -545,15 +546,16 @@ def _plan(inference_slug: str, variant_slug: str, engine_slug: Optional[str],
         # processor and the size (input_size, else the variant's own).
         # What is offered depends on the board's processor, so a host
         # without the engine is told so first, not "no file of this size".
-        from .model_base import artifact_for, rknn_platform
+        from .model_base import artifact_for, engine_kind, prebuilt_platform
         _refuse_unless_available(engine_slug)
         size = input_size or (tuple(variant.input_size) if variant.input_size else None)
         _refuse_unless_supported(cls, variant.slug, engine_slug, size)
-        platform = rknn_platform()
-        art = artifact_for(cls.SLUG, platform, size) if size else None
+        platform = prebuilt_platform(engine_slug)
+        art = artifact_for(cls.SLUG, platform, size, engine_kind(engine_slug)) if size else None
         if art is None:
             raise DepzError(ErrorCode.MODEL_NOT_OFFERED,
-                f"{cls.SLUG} has no file for {engine_slug} on {platform or 'this board'}"
+                f"{cls.SLUG} has no file for {engine_slug}"
+                + (f" on {platform or 'this board'}" if platform != "any" else "")
                 + (f" at {size[1]}x{size[0]}" if size else ""),
                 {"model": cls.SLUG, "variant": variant.slug, "engine": engine_slug,
                  "platform": platform, "input_size": list(size) if size else None})

@@ -130,6 +130,11 @@ class Calibration {
   // A wide-angle calibration (fisheye, EUCM, splined): its canvas is a view
   // window (view.hpp); a region of interest is a part of the window (Python: _SUPPORTS_VIEW).
   virtual bool supports_view() const = 0;
+  // A wide-angle calibration: its eyes' direction tables at its own image size made now
+  // (the canvas at that size then takes them from the table cache); a pinhole one: nothing.
+  // Python: WideAngleCalibration._view_tables_warmer. Any thread (the calibration is not
+  // changed); the pipeline runs it while the camera opens.
+  virtual void warm_view_tables() const {}
   // The coverage (0 to 1) of the view window h_fov_deg degrees across on a canvas_w x canvas_h
   // canvas, at the given direction: the largest window not wider, in the default projection; 1
   // when the whole field is not wider (Python: Calibration.view_coverage). A pinhole calibration:

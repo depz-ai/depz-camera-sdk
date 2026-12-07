@@ -68,8 +68,11 @@ class EngineInfo:
     """Left out of what a host offers (``list_engines("available")``, the
     dropdowns; ``engines.json`` ``hidden``), still built when asked for by
     name, and the rule may still pick one that is not ``explicit_only``
-    (``tensorrt-fp32`` for a model TensorRT runs in FP32 only). A list of
-    what to offer is the available engines that are not hidden."""
+    (``tensorrt-fp32`` for a model TensorRT runs in FP32 only). Also an
+    engine that is not available on a platform where it cannot exist
+    (``engines.json`` ``engine_platform_unoffered``: OpenVINO on Android),
+    so no list shows it as one to install. A list of what to offer is the
+    available engines that are not hidden."""
     engine_class: str = "cpu"
     """The engine's coarse hardware class: ``"cpu"``, ``"igpu"`` or ``"nvidia"``
     (``engines.json`` ``engine_class``; the classes and their ranks are its

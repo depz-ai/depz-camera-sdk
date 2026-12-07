@@ -5578,7 +5578,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.3",
+          "value": "0.4.4",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -5601,6 +5601,18 @@
               "default": null
             },
             {
+              "name": "litert_accelerator",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[str]",
+              "default": null
+            },
+            {
+              "name": "opencl_library",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[str]",
+              "default": null
+            },
+            {
               "name": "model_index",
               "kind": "positional_or_keyword",
               "annotation": "Optional[str]",
@@ -5617,7 +5629,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/_settings.py",
-            "line": 38
+            "line": 39
           },
           "exported_as": [
             "depz_camera_sdk_inference.InferenceSettings"
@@ -5635,6 +5647,18 @@
               "type": "Optional[str]",
               "default": null,
               "doc": "The RKNN2 runtime library the ``rknn-npu`` engine loads; ``None``:\nthe environment's ``librknnrt.so``, then the system's.\n\nProcess-wide: the library is loaded once (the first engine probe, e.g.\n:func:`~depz_camera_sdk_inference.describe_engines`, or the first\n``rknn-npu`` model) and stays loaded, so set it with\n:func:`configure_inference` before that; a later change has no effect\nin the same process. Not in the C API's ``depz_inference_config_t``."
+            },
+            {
+              "name": "litert_accelerator",
+              "type": "Optional[str]",
+              "default": null,
+              "doc": "The folder holding LiteRT's GPU accelerator (``libLiteRtGpuAccelerator.so``) for the\n``litert-gpu`` engine; ``None``: the engines folder's copy\n(``install_engines([\"litert\"])``). Not in the C API's ``depz_inference_config_t``."
+            },
+            {
+              "name": "opencl_library",
+              "type": "Optional[str]",
+              "default": null,
+              "doc": "The OpenCL library LiteRT's GPU accelerator opens (``litert-gpu``); ``None``: the\nsystem's ``libOpenCL``, then the vendor paths of the component (the RK3588's Mali blob).\nProcess-wide: opened once, by the first ``litert-gpu`` engine. Not in the C API."
             },
             {
               "name": "model_index",
@@ -5684,7 +5708,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/_settings.py",
-            "line": 165
+            "line": 190
           },
           "exported_as": [
             "depz_camera_sdk_inference.configure_inference"
@@ -5699,7 +5723,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/_settings.py",
-            "line": 154
+            "line": 179
           },
           "exported_as": [
             "depz_camera_sdk_inference.current_inference_settings"
@@ -5749,7 +5773,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 655
+            "line": 657
           },
           "exported_as": [
             "depz_camera_sdk_inference.build_inference"
@@ -5793,7 +5817,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 629
+            "line": 631
           },
           "exported_as": [
             "depz_camera_sdk_inference.download_model"
@@ -5831,7 +5855,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 390
+            "line": 391
           },
           "exported_as": [
             "depz_camera_sdk_inference.is_model_cached"
@@ -6896,7 +6920,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/registry.py",
-            "line": 691
+            "line": 707
           },
           "exported_as": [
             "depz_camera_sdk_inference.describe_engines",
@@ -6919,7 +6943,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/registry.py",
-            "line": 327
+            "line": 336
           },
           "exported_as": [
             "depz_camera_sdk_inference.list_engines",
@@ -7093,7 +7117,7 @@
               "name": "hidden",
               "type": "bool",
               "default": false,
-              "doc": "Left out of what a host offers (``list_engines(\"available\")``, the\ndropdowns; ``engines.json`` ``hidden``), still built when asked for by\nname, and the rule may still pick one that is not ``explicit_only``\n(``tensorrt-fp32`` for a model TensorRT runs in FP32 only). A list of\nwhat to offer is the available engines that are not hidden."
+              "doc": "Left out of what a host offers (``list_engines(\"available\")``, the\ndropdowns; ``engines.json`` ``hidden``), still built when asked for by\nname, and the rule may still pick one that is not ``explicit_only``\n(``tensorrt-fp32`` for a model TensorRT runs in FP32 only). Also an\nengine that is not available on a platform where it cannot exist\n(``engines.json`` ``engine_platform_unoffered``: OpenVINO on Android),\nso no list shows it as one to install. A list of what to offer is the\navailable engines that are not hidden."
             },
             {
               "name": "engine_class",
@@ -7140,7 +7164,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 242
+            "line": 271
           },
           "exported_as": [
             "depz_camera_sdk_inference.model_support",
@@ -7234,7 +7258,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/_records.py",
-            "line": 106
+            "line": 109
           },
           "exported_as": [
             "depz_camera_sdk_inference.ModelSupport",
@@ -7373,7 +7397,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/_records.py",
-            "line": 81
+            "line": 84
           },
           "exported_as": [
             "depz_camera_sdk_inference.RegionLimits",
@@ -7471,7 +7495,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/_records.py",
-            "line": 175
+            "line": 178
           },
           "exported_as": [
             "depz_camera_sdk_inference.RunningEngineInfo",
@@ -7538,7 +7562,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 442
+            "line": 481
           },
           "exported_as": [
             "depz_camera_sdk_inference.default_model"
@@ -7607,7 +7631,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/_records.py",
-            "line": 201
+            "line": 204
           },
           "exported_as": [
             "depz_camera_sdk_inference.EngineCacheStatus",
@@ -8172,7 +8196,7 @@
           "module": "depz_camera_sdk_inference.engines",
           "source": {
             "file": "depz_camera_sdk_inference/engines/registry.py",
-            "line": 803
+            "line": 820
           },
           "exported_as": [
             "depz_camera_sdk_inference.engines.make_engine"
@@ -8220,7 +8244,7 @@
           "module": "depz_camera_sdk_inference.engines",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 481
+            "line": 520
           },
           "exported_as": [
             "depz_camera_sdk_inference.engines.tensorrt_precision"
@@ -8236,7 +8260,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.3",
+          "value": "0.4.4",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -12203,7 +12227,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/view.py",
-            "line": 791
+            "line": 792
           },
           "exported_as": [
             "depz_camera_sdk.ViewGeometry",
@@ -13097,7 +13121,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 650
+            "line": 660
           },
           "exported_as": [
             "depz_camera_sdk.scan_cameras",
@@ -13132,7 +13156,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 669
+            "line": 679
           },
           "exported_as": [
             "depz_camera_sdk.find_camera",
@@ -13183,7 +13207,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 588
+            "line": 598
           },
           "exported_as": [
             "depz_camera_sdk.CameraStatus",
@@ -13226,6 +13250,33 @@
             }
           ],
           "members": []
+        },
+        {
+          "name": "camera_on_usb_port",
+          "kind": "function",
+          "parameters": [
+            {
+              "name": "usb_port",
+              "kind": "positional_or_keyword",
+              "annotation": "str"
+            },
+            {
+              "name": "camera_model",
+              "kind": "positional_or_keyword",
+              "annotation": "depz_camera_metadata_codec._serial.CameraModel"
+            }
+          ],
+          "returns": "depz_camera_sdk.CameraInfo",
+          "module": "depz_camera_sdk",
+          "source": {
+            "file": "depz_camera_sdk/cameras/camera_info.py",
+            "line": 737
+          },
+          "exported_as": [
+            "depz_camera_sdk.camera_on_usb_port",
+            "depz_camera_sdk.cameras.camera_on_usb_port"
+          ],
+          "doc": "The camera on the USB port ``usb_port``, as a camera of the model\n``camera_model`` (a :class:`CameraModel` of the catalog), whatever its\nfirmware calls it: a camera that has no DEPZ serial yet (a unit on its factory\nfirmware) or no calibration yet (a unit fresh from the flash), which\n:func:`find_camera` refuses. For the programs that make cameras (the production\nprogram): its frames only.\n\nThe port as the system names the USB device (Linux: its sysfs name, ``\"3-3.3\"``;\nWindows: the first location path; macOS: the locationID ``\"0x%08x\"``). On Linux\n(the V4L2 backend) any UVC capture device on the port is found; elsewhere only a\ncamera the SDK lists (a DEPZ camera, an old one). Nothing is read from or written\ninto the camera; the model gives its capture modes, controls and the turn of its\neyes (a Varius V's).\n\nThe :class:`CameraInfo` has no serial (``\"\"``) and no calibration\n(``base_calibration`` ``None``: a :class:`Pipeline` cannot run on it, a\n:class:`CameraSource` can); its :attr:`~CameraInfo.camera_model` is the one named.\nA :class:`CameraSource` of it finds its device again by the port at every open (the\nsystem may have renumbered it). ``invalid_argument`` for a port that is not a\nnon-empty text or a model the catalog has not (details ``camera_model``: its id);\n``camera_not_found`` (details\n``usb_port``) when no capture device is on the port."
         },
         {
           "name": "CameraInfo",
@@ -13275,6 +13326,12 @@
               "kind": "positional_or_keyword",
               "annotation": "Optional[depz_camera_sdk.platform.base.PlatformBackend]",
               "default": null
+            },
+            {
+              "name": "_camera_model",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[depz_camera_metadata_codec._serial.CameraModel]",
+              "default": null
             }
           ],
           "returns": "None",
@@ -13307,7 +13364,7 @@
             {
               "name": "base_calibration",
               "type": "depz_camera_sdk.Calibration",
-              "doc": "Built ``Calibration`` instance (rectification computed), decoded\nonce from what the camera's name, its flash record or the web holds —\nfrozen for the lifetime of this info object. A live\n:class:`CameraSource` hands this same instance out as both\n``base_calibration`` and ``active_calibration``."
+              "doc": "Built ``Calibration`` instance (rectification computed), decoded\nonce from what the camera's name, its flash record or the web holds —\nfrozen for the lifetime of this info object. A live\n:class:`CameraSource` hands this same instance out as both\n``base_calibration`` and ``active_calibration``. ``None`` for a camera\nopened by its USB port (:func:`camera_on_usb_port`)."
             }
           ],
           "members": [
@@ -13315,7 +13372,7 @@
               "name": "camera_model",
               "kind": "property",
               "returns": "Optional[depz_camera_metadata_codec._serial.CameraModel]",
-              "doc": "The catalog's camera model the serial names (variant, sku, lens\nclass, mono, eye rotation, nominal baseline); ``None`` for a serial\nthat names none (a record of a recording made by an unknown unit)."
+              "doc": "The catalog's camera model the serial names (variant, sku, lens\nclass, mono, eye rotation, nominal baseline); of a camera opened by\nits USB port (:func:`camera_on_usb_port`), the model the program\nnamed; ``None`` for a serial that names none (a record of a\nrecording made by an unknown unit)."
             },
             {
               "name": "modes",
@@ -13887,7 +13944,7 @@
           "module": "depz_camera_sdk.cameras",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 570
+            "line": 580
           },
           "exported_as": [
             "depz_camera_sdk.cameras.CameraState"
@@ -14907,7 +14964,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.3",
+          "value": "0.4.4",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]
@@ -15101,7 +15158,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/system.py",
-            "line": 151
+            "line": 181
           },
           "exported_as": [
             "depz_camera_sdk.system_info"

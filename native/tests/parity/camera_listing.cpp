@@ -106,6 +106,18 @@ Result run_camera_listing(const std::filesystem::path &contracts) {
       const fs::path root = fs::temp_directory_path() /
                             ("depz-parity-listing-" + std::to_string(::getpid()) + "-" + std::to_string(k++));
       got = list_linux_case(c.at("facts"), root);
+      if (c.contains("on_port")) {
+        // the capture device on each port, any name (camera_on_usb_port's lookup): the
+        // platform's reader over the same tree
+        Check pc(r, "camera-listing on_port " + what);
+        for (const json &want : c.at("on_port")) {
+          const std::string port = want.at("usb_port");
+          const std::optional<platform::UsbVideoDevice> d = platform::usb_video_device_on_port(port, root.string());
+          const json g = d ? json{{"os_id", d->os_id}, {"name", d->interface.value_or(d->product.value_or(""))}}
+                           : json(nullptr);
+          if (g != want.at("found")) pc.fail(port + ": " + g.dump() + " != " + want.at("found").dump());
+        }
+      }
       std::error_code ec;
       fs::remove_all(root, ec);
 #else

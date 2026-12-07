@@ -12,6 +12,7 @@ VIEW = {'projections': {'stereo': ['plane', 'cylinder', 'sphere'], 'mono': ['pla
  'edge_accuracy_warn': 0.5,
  'lut_step_deg': 0.25,
  'map_tolerance_px': 0.01,
+ 'table_version': 1,
  'controls': {'coverage': {'kind': 'float',
                            'default': 1.0,
                            'min': 0.0,

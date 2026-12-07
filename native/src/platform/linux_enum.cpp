@@ -64,7 +64,11 @@ std::optional<std::string> usb_device_dir(const std::string &os_id, const std::s
   return usb->string();
 }
 
-std::vector<UsbVideoDevice> list_usb_video_devices(const std::string &sysfs_root) {
+namespace {
+
+// Every capture node on a USB bus (sysfs "index" 0, or none), named or not, in the order
+// videoN (video2 before video10).
+std::vector<UsbVideoDevice> usb_capture_nodes(const std::string &sysfs_root) {
   const fs::path v4l = fs::path(sysfs_root) / "class" / "video4linux";
   std::vector<std::string> names;
   std::error_code ec;
@@ -93,10 +97,24 @@ std::vector<UsbVideoDevice> list_usb_video_devices(const std::string &sysfs_root
     d.vid = lower_id(sysfs_text(*usb / "idVendor"));
     d.pid = lower_id(sysfs_text(*usb / "idProduct"));
     d.usb_port = usb->filename().string();
-    if (!d.label()) continue;  // no name
     out.push_back(std::move(d));
   }
   return out;
+}
+
+}  // namespace
+
+std::vector<UsbVideoDevice> list_usb_video_devices(const std::string &sysfs_root) {
+  std::vector<UsbVideoDevice> out;
+  for (UsbVideoDevice &d : usb_capture_nodes(sysfs_root))
+    if (d.label()) out.push_back(std::move(d));  // a node without a name is not listed
+  return out;
+}
+
+std::optional<UsbVideoDevice> usb_video_device_on_port(const std::string &usb_port, const std::string &sysfs_root) {
+  for (UsbVideoDevice &d : usb_capture_nodes(sysfs_root))
+    if (d.usb_port && *d.usb_port == usb_port) return std::move(d);
+  return std::nullopt;
 }
 
 }  // namespace depz::platform

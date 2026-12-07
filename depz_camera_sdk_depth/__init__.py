@@ -34,7 +34,7 @@ read on first use. Importing this package loads no engine runtime.
 """
 
 # The package's version (scripts/set_version.py writes it with the pyprojects').
-__version__ = "0.4.3"
+__version__ = "0.4.4"
 
 from . import filters as filters  # the public subpackage, as an attribute (re-exported)
 from . import models  # noqa: F401  (registers the catalog's depth models; build_inference builds them)

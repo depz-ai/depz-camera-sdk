@@ -51,6 +51,7 @@ inline constexpr Name kUsb{"depz-usb"};            // a usbfs camera's transfers
 inline constexpr Name kReplay{"depz-replay"};        // a recording's realtime pump (Replay::pump)
 inline constexpr Name kPipeline{"depz-pipeline"};    // the pipeline's worker (run_worker)
 inline constexpr Name kWarmup{"depz-warmup"};        // the stages' warmup while start opens the source
+inline constexpr Name kViewTables{"depz-tables"};    // a wide-angle calibration's view tables while start opens the source
 inline constexpr Name kReopen{"depz-reopen"};        // a source reopened with a time limit
 inline constexpr Name kInference{"depz-infer"};      // a model's runner (built-in engine slots, an own model)
 inline constexpr Name kRecalibration{"depz-recal"};  // the recalibration's measurements

@@ -106,6 +106,7 @@ bool CanvasInputs::same(const CanvasInputs &o) const {
 }
 
 void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration> cal) {
+  p->canvas_builds++;
   const depz_source_info_t &si = p->source->info;
   stereo_ = si.is_stereo != 0;
   const int32_t eye_w = stereo_ ? si.width / 2 : si.width;

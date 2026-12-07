@@ -311,6 +311,15 @@ def _probe_engines_now() -> list[str]:
     except Exception:
         _LOGGER.debug("RKNN probe failed — no rknn-* engine", exc_info=True)
 
+    # LiteRT on a GPU through OpenCL (the 'litert' extra + pack; RK3588's Mali). Found from
+    # files: nothing is loaded until an engine is made.
+    try:
+        from .litert_engine import litert_available
+        if litert_available():
+            out.append("litert-gpu")
+    except Exception:
+        _LOGGER.debug("LiteRT probe failed — no litert engine", exc_info=True)
+
     # MNN on the CPU (the 'mnn' extra; ARM boards without an accelerator).
     try:
         from .mnn_engine import mnn_available
@@ -368,7 +377,7 @@ def list_engines(scope: str = "available") -> list[str]:
 
 
 _RUNTIME_NAME = {"onnx": "ONNX Runtime", "mnn": "MNN", "openvino": "OpenVINO",
-                 "tensorrt": "TensorRT"}
+                 "tensorrt": "TensorRT", "litert": "LiteRT"}
 
 
 _NVIDIA_ONNX = ("onnx-cuda", "onnx-tensorrt")
@@ -443,9 +452,13 @@ def _offered_by_ort(slug: str) -> bool:
 def _platform_unoffered_reason(slug: str, platform_name: "Optional[str]" = None) -> Optional[str]:
     """``engines.json`` ``engine_platform_unoffered``: the reason an engine is not offered on this
     host's platform (``platform_name``, else :func:`~.model_policy.host_platform`), or ``None``
-    (``onnx-cuda`` on ``linux-aarch64``: the CUDA extras and packs are for x86-64 only). Only for
-    an engine that is not available anyway: a working one is never refused by it."""
-    row = _db.ENGINES.get("engine_platform_unoffered", {}).get(slug.split(".", 1)[0].lower())
+    (``onnx-cuda`` on ``linux-aarch64``: the CUDA extras and packs are for x86-64 only; OpenVINO
+    on Android). Only for an engine that is not available anyway: a working one is never refused
+    by it, and such an engine is hidden (:func:`describe_engines`). The rows name engines in
+    their canonical spelling (``openvino-GPU``); a slug matches in any case."""
+    base = slug.split(".", 1)[0].lower()
+    row = next((r for name, r in _db.ENGINES.get("engine_platform_unoffered", {}).items()
+                if name.lower() == base), None)
     if row is None:
         return None
     if platform_name is None:
@@ -480,6 +493,9 @@ def _unavailable_reason(kind: str, slug: str, installed: bool, ort=None) -> str:
             return damaged_reason(damaged)
         return ("no Rockchip NPU runtime (librknnrt.so) on this host, or not a "
                 "supported Rockchip board")
+    if kind == "litert":
+        from .litert_engine import unavailable_reason
+        return unavailable_reason()
     name = _RUNTIME_NAME.get(kind, kind)
     if not installed:
         return f"{name} is not installed"
@@ -720,7 +736,8 @@ def describe_engines() -> "list[EngineInfo]":
             explicit_only=_is_explicit_only(slug),
             options=tuple(_engine_options_schema(slug)),
             installed=installed or available, usable=available,
-            runtime_version=version, untested=untested, hidden=_is_hidden(slug),
+            runtime_version=version, untested=untested,
+            hidden=_is_hidden(slug) or (not available and _platform_unoffered_reason(slug) is not None),
             engine_class=classify_engine(slug))
 
     return [info(slug, available) for slug, available in _listed_engines()]
@@ -838,7 +855,7 @@ def _construct(kind: str, tail: str, slug: str, model_path: str,
                kwargs: dict) -> "tuple[InferenceEngine, str]":
     """The engine of ``kind`` for ``model_path`` and its normalized device
     tail (see :func:`make_engine`)."""
-    if not tail and kind in ("openvino", "onnx", "tensorrt", "rknn"):
+    if not tail and kind in ("openvino", "onnx", "tensorrt", "rknn", "litert"):
         raise DepzError(ErrorCode.INVALID_ARGUMENT,
                         f"engine slug {slug!r} names no device: {kind} engines are '{kind}-<device>'",
                         {"engine": slug})
@@ -866,6 +883,14 @@ def _construct(kind: str, tail: str, slug: str, model_path: str,
                 f"unknown RKNN device in slug {slug!r}: expected 'rknn-npu'")
         _check_engine_options(kind, tail, RknnEngine, kwargs)
         engine = RknnEngine(model_path, **kwargs)
+    elif kind == "litert":
+        from .litert_engine import LiteRtEngine
+        tail = tail.lower()
+        if tail != "gpu":
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                f"unknown LiteRT device in slug {slug!r}: expected 'litert-gpu'")
+        _check_engine_options(kind, tail, LiteRtEngine, kwargs)
+        engine = LiteRtEngine(model_path, **kwargs)
     elif kind == "mnn":
         from .mnn_engine import MnnEngine
         if tail:

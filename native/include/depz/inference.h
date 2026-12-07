@@ -159,7 +159,9 @@ typedef struct {
   /* Appended (struct_size). */
   int32_t hidden;                /* left out of what a host offers (engines.json "hidden"; Python:
                                     list_engines("available") leaves it out): built when asked for by
-                                    name, and the rule may still pick one that is not explicit_only */
+                                    name, and the rule may still pick one that is not explicit_only;
+                                    also one not available on a platform of its engines.json
+                                    "engine_platform_unoffered" row (OpenVINO on Android) */
   /* Appended (struct_size). */
   depz_engine_class_t engine_class;  /* DEPZ_ENGINE_CLASS_*: engines.json "engine_class" (an engine it
                                     does not name, a program's own: cpu) */

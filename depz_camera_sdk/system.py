@@ -80,6 +80,36 @@ def read_device_tree(path: str) -> str:
         return ""
 
 
+# Android's system properties that name the processor (a Rockchip image: ro.board.platform
+# "rk3588"); an app may read them where it may not read the device tree (SELinux).
+ANDROID_SOC_PROPERTIES = ("ro.board.platform", "ro.soc.model", "ro.hardware")
+
+
+def android_rockchip_compatible(getprop=None) -> str:
+    """On Android, a device-tree ``compatible`` text for a Rockchip processor the system
+    properties name (``ANDROID_SOC_PROPERTIES``: ``ro.board.platform`` = ``rk3588`` gives
+    ``"rockchip,rk3588"``), the device tree's own words, for when an app cannot read the device
+    tree; ``""`` elsewhere or when no property names a Rockchip processor (``rk...``, ``rv...``).
+    ``getprop``: name -> value (tests); None: the system's ``getprop``. The native SDK reads the
+    same properties (rknn_android.hpp)."""
+    if getprop is None:
+        if sys.platform != "android":
+            return ""
+        import subprocess
+
+        def getprop(name: str) -> str:
+            try:
+                return subprocess.run(["/system/bin/getprop", name], capture_output=True, text=True,
+                                      timeout=5).stdout
+            except (OSError, subprocess.SubprocessError):
+                return ""
+    for name in ANDROID_SOC_PROPERTIES:
+        value = (getprop(name) or "").strip().lower()
+        if value.startswith(("rk", "rv")) and value.replace("_", "").isalnum():
+            return f"rockchip,{value}"
+    return ""
+
+
 def board_entry(model: Optional[str] = None,
                 compatible: Optional[str] = None) -> Optional[dict]:
     """The ``contracts/boards.json`` entry of this single-board computer, or None: the first

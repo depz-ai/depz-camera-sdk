@@ -101,9 +101,9 @@ Refusal rknn_refusal(const ModelBase &base, const std::string &family, const std
                               "): its file runs " + std::to_string(n) + " layer(s) on the board's CPU (" + ops +
                               "), not the NPU. Use another engine.");
   }
-  const std::vector<Size> sizes = base.prebuilt_sizes(family, platform);
+  const std::vector<Size> sizes = base.prebuilt_sizes(family, platform, "rknn-npu");
   if (std::find(sizes.begin(), sizes.end(), *size) != sizes.end()) return std::nullopt;
-  const std::optional<BoardMeasure> m = base.board_accuracy(family, platform, *size);
+  const std::optional<BoardMeasure> m = base.board_accuracy(family, platform, *size, "rknn");
   const std::string p = platform.value_or("None");
   if (m && !m->within_tolerance)
     return std::make_pair(std::string("out_of_tolerance"),
@@ -117,6 +117,30 @@ Refusal rknn_refusal(const ModelBase &base, const std::string &family, const std
                               (platform && !platform->empty() ? *platform : std::string("unknown processor")) + ").");
   return std::make_pair(std::string("size_not_built"),
                         size_text(*size) + " is not built for the Rockchip NPU (" + p + ").");
+}
+
+// model_policy._litert_refusal: LiteRT's GPU runs only the .tflite files DEPZ built, one per size
+// (artifacts.json engine "litert", platform "any").
+Refusal litert_refusal(const ModelBase &base, const std::string &family, const std::string *variant,
+                       const std::string &engine, std::optional<Size> input_size) {
+  if (auto why = refusal(base, family, engine, variant)) return std::make_pair(std::string("not_offered"), *why);
+  const std::optional<std::string> any("any");
+  if (base.family_neural(family) != std::optional<bool>(false) && !base.has_engine_artifact(family, engine))
+    return std::make_pair(std::string("no_files_for_device"),
+                          "No model files of this model are built for " + engine +
+                              ": it runs only the models DEPZ built files for.");
+  const std::optional<Size> size = size_or_variant(base, family, variant, input_size);
+  if (!size) return std::nullopt;
+  const std::vector<Size> sizes = base.prebuilt_sizes(family, any, engine);
+  if (std::find(sizes.begin(), sizes.end(), *size) != sizes.end()) return std::nullopt;
+  const std::optional<BoardMeasure> m = base.board_accuracy(family, any, *size, "litert");
+  if (m && !m->within_tolerance)
+    return std::make_pair(std::string("out_of_tolerance"),
+                          size_text(*size) + " is not offered on " + engine + ": measured on a board (" + m->board +
+                              ", " + m->date + ") its result is " + m->mean_px +
+                              " px on average from full precision, " + m->gt1px_pct +
+                              " % of pixels off by more than 1 px - outside the tolerance. Use another size.");
+  return std::make_pair(std::string("size_not_built"), size_text(*size) + " is not built for " + engine + ".");
 }
 
 const char *const kPrecisionOrder[] = {"fp16", "fp32"};  // lower precision first
@@ -171,6 +195,7 @@ Refusal refusal_of(const ModelBase &base, const std::string &family, const std::
                    const std::optional<std::string> &precision, const std::optional<std::string> &platform) {
   const std::string kind = engine_kind(engine);
   if (kind == "rknn") return rknn_refusal(base, family, variant, input_size, platform);
+  if (kind == "litert") return litert_refusal(base, family, variant, engine, input_size);
   if (kind == "tensorrt") {
     if (auto r = tensorrt_refusal(base, family, variant, engine)) return r;
     return max_input_refusal(base, family, variant, engine, input_size, lower(tail_of(engine)));

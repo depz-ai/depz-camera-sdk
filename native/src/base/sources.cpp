@@ -25,6 +25,7 @@
 #include "common/log.hpp"
 #include "geometry/calibration.hpp"
 #include "platform/camera_controls.hpp"
+#include "platform/camera_listing.hpp"
 #include "platform/stand_in_camera.hpp"
 #include "recording/replay.hpp"
 #include "sources/camera_capture.hpp"
@@ -149,10 +150,17 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
     // found again by its serial at every open, and at every try of it (CameraSource.open; R10-20)
     // a descriptor's camera is the descriptor's (its handle keeps it); one of the usbfs
     // backend is found again by that backend's listing
+    // a camera opened by its USB port (depz_camera_on_usb_port): the device on the port now
     o.node = s.stand_in || c.usb_hold
                  ? c.os_id
-                 : depz::sources::resolve_camera_os_id(c.serial, c.os_id,
-                                                       [usbfs = c.usbfs] { return attached_camera_handles(usbfs); });
+             : c.by_port ? depz::sources::resolve_port_os_id(
+                               c.usb_port.value_or(""),
+                               [usbfs = c.usbfs, port = c.usb_port.value_or("")]() -> std::optional<std::string> {
+                                 if (auto d = depz::platform::video_device_on_port(port, usbfs)) return d->os_id;
+                                 return std::nullopt;
+                               })
+                         : depz::sources::resolve_camera_os_id(
+                               c.serial, c.os_id, [usbfs = c.usbfs] { return attached_camera_handles(usbfs); });
     o.t0_monotonic_ns = t0;
     o.frames_read_before = before[0];
     o.without_time_before = before[2];

@@ -3767,6 +3767,123 @@ TEST_CASE("cameras: a stand-in camera is scanned and listed; its calibration hoo
 #endif
 
 #if defined(__linux__)
+// depz_camera_on_usb_port (Python: camera_on_usb_port; F-lead-35): a camera on its factory
+// firmware (no DEPZ name: depz_list_cameras skips it) found by its USB port in a sysfs tree of
+// the test's own, as the model named (its family, the turn of its eyes, no serial, no
+// calibration); its source finds the device on the port again at every open (renumbered: the
+// open goes to the new node; gone: camera_not_found with the port). The nodes do not exist, so
+// each open stops at the stream with camera_not_found naming the node it went to.
+TEST_CASE("cameras: a camera opened by its USB port as a model, found again by the port at every open") {
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() /
+                        ("depz-abi-port-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  REQUIRE(root.filename().string().rfind("depz-abi-port-", 0) == 0);
+  auto put = [](const fs::path &p, const std::string &text) {
+    fs::create_directories(p.parent_path());
+    std::ofstream(p) << text;
+  };
+  const fs::path usb = root / "devices" / "usb3" / "3-2";
+  put(usb / "idVendor", "1bcf\n");
+  put(usb / "idProduct", "2c99\n");
+  put(usb / "product", "SPCA Test Cam\n");
+  fs::create_directories(usb / "3-2:1.0");
+  auto node = [&](const std::string &name, const std::string &index) {
+    const fs::path v4l = root / "class" / "video4linux" / name;
+    put(v4l / "index", index + "\n");
+    fs::create_directory_symlink(usb / "3-2:1.0", v4l / "device");
+  };
+  node("video95", "1");  // its metadata node: never the one opened
+  node("video96", "0");
+  setenv("DEPZ_TEST_SYSFS_ROOT", root.string().c_str(), 1);
+  const char *blocked = std::getenv("DEPZ_TEST_NO_DEVICES");
+  const std::string blocked_was = blocked != nullptr ? blocked : "";
+  unsetenv("DEPZ_TEST_NO_DEVICES");  // the nodes of the tree do not exist: nothing real is opened
+  auto model_of = [](const char *serial) {
+    depz_camera_model_t m{};
+    m.struct_size = sizeof m;
+    REQUIRE(depz_camera_model_of_serial(serial, &m) == DEPZ_OK);
+    return m;
+  };
+  const depz_camera_model_t varius_v = model_of("GVX6L1PSJ4");
+  REQUIRE(varius_v.eye_rotation_deg != 0);
+  // a field of the last error's details: its text value ("" none)
+  auto detail = [](const std::string &key) -> std::string {
+    const std::string d = last_details();
+    const std::regex re("\"" + key + "\": ?\"([^\"]*)\"");
+    std::smatch m;
+    return std::regex_search(d, m, re) ? m[1].str() : "";
+  };
+  {
+    Context c;
+    depz_attached_list *l = nullptr;
+    REQUIRE(depz_list_cameras(c.ctx, &l) == DEPZ_OK);
+    size_t n = 9;
+    REQUIRE(depz_attached_list_count(l, &n) == DEPZ_OK);
+    CHECK(n == 0);  // no DEPZ name: not a listed camera
+    depz_attached_list_release(l);
+
+    depz_camera *cam = nullptr;
+    REQUIRE(depz_camera_on_usb_port(c.ctx, " 3-2 ", varius_v.id, &cam) == DEPZ_OK);
+    depz_camera_info_t info{};
+    info.struct_size = sizeof info;
+    REQUIRE(depz_camera_info(cam, &info) == DEPZ_OK);
+    CHECK(std::string(info.serial).empty());
+    CHECK(std::string(info.name) == "SPCA Test Cam");
+    CHECK(std::string(info.camera_family) == "varius");
+    CHECK(info.eye_rotation_deg == varius_v.eye_rotation_deg);
+    CHECK(info.is_stereo == 1);
+    CHECK((info.has_firmware | info.has_calibration_number | info.has_calibration_scheme) == 0);
+    CHECK(info.calibration_source == DEPZ_CALIBRATION_SOURCE_NONE);
+    size_t modes = 0;
+    REQUIRE(depz_camera_mode_count(cam, &modes) == DEPZ_OK);
+    CHECK(modes > 0);
+
+    depz_source *src = nullptr;
+    REQUIRE(depz_source_create_camera(cam, nullptr, 0, 0, &src) == DEPZ_OK);
+    auto open_went_to = [&]() -> std::string {
+      const depz_status st = depz_source_open(src);
+      if (st == DEPZ_OK) {
+        depz_source_close(src);
+        return "opened";
+      }
+      if (st != DEPZ_E_CAMERA_NOT_FOUND) return depz_status_name(st);
+      const std::string os_id = detail("os_id");
+      return !os_id.empty() ? os_id : "port:" + detail("usb_port");
+    };
+    CHECK(open_went_to() == "/dev/video96");
+    // renumbered: the node on the port now is the one opened
+    fs::remove(root / "class" / "video4linux" / "video96" / "device");
+    fs::remove_all(root / "class" / "video4linux" / "video96");
+    node("video99", "0");
+    CHECK(open_went_to() == "/dev/video99");
+    // gone from the port
+    fs::remove_all(root / "class" / "video4linux");
+    CHECK(open_went_to() == "port:3-2");
+    depz_source_release(src);
+    depz_camera_release(cam);
+
+    // refusals
+    cam = nullptr;
+    CHECK(depz_camera_on_usb_port(c.ctx, "3-9", varius_v.id, &cam) == DEPZ_E_CAMERA_NOT_FOUND);
+    CHECK(detail("usb_port") == "3-9");
+    CHECK(cam == nullptr);
+    CHECK(depz_camera_on_usb_port(c.ctx, "   ", varius_v.id, &cam) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(detail("usb_port") == "   ");
+    CHECK(depz_camera_on_usb_port(c.ctx, nullptr, varius_v.id, &cam) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_camera_on_usb_port(c.ctx, "3-2", "v_NONE", &cam) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(detail("camera_model") == "v_NONE");
+    CHECK(depz_camera_on_usb_port(c.ctx, "3-2", nullptr, &cam) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_camera_on_usb_port(nullptr, "3-2", varius_v.id, &cam) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_camera_on_usb_port(c.ctx, "3-2", varius_v.id, nullptr) == DEPZ_E_INVALID_ARGUMENT);
+  }
+  unsetenv("DEPZ_TEST_SYSFS_ROOT");
+  if (blocked != nullptr) setenv("DEPZ_TEST_NO_DEVICES", blocked_was.c_str(), 1);
+  std::error_code ec;
+  fs::remove_all(root, ec);
+}
+#endif
+
+#if defined(__linux__)
 // depz_config_t.linux_backend (Python: Settings.linux_backend): usbfs lists the cameras as the
 // usbfs backend does (sysfs's USB devices, os_id the /dev/bus/usb node; nothing opened), v4l2
 // (the default) by their video nodes; a value of no backend is refused at the context's making.

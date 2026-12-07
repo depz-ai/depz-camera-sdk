@@ -108,12 +108,15 @@ class ModelBase {
   virtual bool has_engine_artifact(const std::string &family, const std::string &engine) const = 0;
   // The variant's own input, nullopt when the family or the variant is unknown or pins none.
   virtual std::optional<Size> variant_size(const std::string &family, const std::string &variant) const = 0;
-  // model_base.prebuilt_sizes: the sizes a prebuilt file offered on the platform runs, smallest first.
-  virtual std::vector<Size> prebuilt_sizes(const std::string &family, const std::optional<std::string> &platform) const = 0;
-  // model_base.board_accuracy.
+  // model_base.prebuilt_sizes: the sizes a prebuilt file offered on the platform runs on the
+  // engine (a prebuilt-list engine: rknn-npu on the board's platform, litert-gpu on "any"),
+  // smallest first.
+  virtual std::vector<Size> prebuilt_sizes(const std::string &family, const std::optional<std::string> &platform,
+                                           const std::string &engine) const = 0;
+  // model_base.board_accuracy, of the files of an engine kind (rknn, litert).
   virtual std::optional<BoardMeasure> board_accuracy(const std::string &family,
                                                      const std::optional<std::string> &platform,
-                                                     const Size &size) const = 0;
+                                                     const Size &size, const std::string &engine_kind) const = 0;
   // model_base.rknn_cpu_ops: the operator types the prebuilt file of the size runs on the board's
   // CPU, by count (artifacts.json cpu_ops); empty when all run on the NPU or there is no file.
   virtual std::vector<std::pair<std::string, int64_t>> rknn_cpu_ops(const std::string &family,
@@ -172,12 +175,13 @@ class RuntimeView final : public ModelBase {
   std::optional<Size> variant_size(const std::string &family, const std::string &variant) const override {
     return base_.variant_size(family, variant);
   }
-  std::vector<Size> prebuilt_sizes(const std::string &family, const std::optional<std::string> &platform) const override {
-    return base_.prebuilt_sizes(family, platform);
+  std::vector<Size> prebuilt_sizes(const std::string &family, const std::optional<std::string> &platform,
+                                   const std::string &engine) const override {
+    return base_.prebuilt_sizes(family, platform, engine);
   }
   std::optional<BoardMeasure> board_accuracy(const std::string &family, const std::optional<std::string> &platform,
-                                             const Size &size) const override {
-    return base_.board_accuracy(family, platform, size);
+                                             const Size &size, const std::string &engine_kind) const override {
+    return base_.board_accuracy(family, platform, size, engine_kind);
   }
   std::vector<std::pair<std::string, int64_t>> rknn_cpu_ops(const std::string &family,
                                                             const std::optional<std::string> &platform,

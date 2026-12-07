@@ -450,6 +450,62 @@ TEST_CASE("R10-20: open finds the camera by its serial where it is now") {
   CHECK(resolve_camera_os_id("", "/dev/video3", list) == "/dev/video3");
 }
 
+// A camera opened by its USB port (depz_camera_on_usb_port): the device on the port now, at
+// every open; none there: camera_not_found with the port.
+TEST_CASE("resolve_port_os_id: the device on the port now, or camera_not_found") {
+  using depz::sources::resolve_port_os_id;
+  std::optional<std::string> on_port = "/dev/video4";
+  auto find = [&]() { return on_port; };
+  CHECK(resolve_port_os_id("3-2", find) == "/dev/video4");
+  on_port = "/dev/video8";  // renumbered
+  CHECK(resolve_port_os_id("3-2", find) == "/dev/video8");
+  on_port.reset();
+  try {
+    resolve_port_os_id("3-2", find);
+    FAIL("resolved");
+  } catch (const DepzError &e) {
+    CHECK(e.code() == DEPZ_E_CAMERA_NOT_FOUND);
+    CHECK(e.details() == "{\"usb_port\": \"3-2\"}");
+  }
+}
+
+// The platform's lookup of the device on a port over a sysfs tree (DEPZ_TEST_SYSFS_ROOT): any
+// capture node of the USB device of that name (a camera on its factory firmware: no DEPZ name),
+// its metadata node passed over, video2 before video10; none for another port.
+TEST_CASE("video_device_on_port: any capture node of the USB device on the port") {
+  namespace pf = depz::platform;
+  namespace sfs = std::filesystem;
+  const sfs::path root = sfs::temp_directory_path() / ("depz-unit-capture-port-" + std::to_string(::getpid()));
+  auto put = [](const sfs::path &p, const std::string &text) {
+    sfs::create_directories(p.parent_path());
+    std::ofstream(p) << text << "\n";
+  };
+  const sfs::path dev = root / "devices/usb3/3-2";
+  put(dev / "idVendor", "1bcf");
+  put(dev / "idProduct", "2c99");
+  put(dev / "product", "SPCA Test Cam");
+  put(dev / "3-2:1.0/interface", "USB Camera");
+  for (const auto &[name, index] : {std::pair<std::string, std::string>{"video10", "0"}, {"video3", "1"}, {"video4", "0"}}) {
+    put(root / "class/video4linux" / name / "index", index);
+    sfs::create_directory_symlink(dev / "3-2:1.0", root / "class/video4linux" / name / "device");
+  }
+  ::unsetenv("DEPZ_TEST_NO_DEVICES");
+  ::setenv("DEPZ_TEST_SYSFS_ROOT", root.c_str(), 1);
+  CHECK(pf::list_attached().empty());  // no DEPZ name
+  const auto d = pf::video_device_on_port("3-2");
+  REQUIRE(d.has_value());
+  CHECK(d->os_id == "/dev/video4");
+  CHECK(d->name == "USB Camera");
+  CHECK_FALSE(pf::video_device_on_port("3-3").has_value());
+  ::setenv("DEPZ_TEST_NO_DEVICES", "1", 1);  // a stand-in tree is still read
+  CHECK(pf::video_device_on_port("3-2").has_value());
+  ::unsetenv("DEPZ_TEST_SYSFS_ROOT");
+  CHECK_FALSE(pf::video_device_on_port("3-2").has_value());  // blocked: no real device
+  ::unsetenv("DEPZ_TEST_NO_DEVICES");
+  std::error_code ec;
+  sfs::remove_all(root, ec);
+}
+
 // DEPZ_TEST_NO_DEVICES (a test run outside the `hardware` tier, the root conftest.py's block for
 // the library's own opens): no real camera listed, every way to a device refused before the
 // system call (a node that exists or not: the same refusal), and a stand-in tree still listed.

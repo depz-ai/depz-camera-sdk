@@ -74,6 +74,13 @@ std::string resolve_camera_os_id(const std::string &serial, const std::string &b
                   "{\"serial\": " + depz::detail::json_string(serial) + "}");
 }
 
+std::string resolve_port_os_id(const std::string &usb_port,
+                               const std::function<std::optional<std::string>()> &find) {
+  if (std::optional<std::string> os_id = find()) return *os_id;
+  throw DepzError(DEPZ_E_CAMERA_NOT_FOUND, "no capture device is on the USB port " + usb_port,
+                  "{\"usb_port\": " + depz::detail::json_string(usb_port) + "}");
+}
+
 CameraCapture::CameraCapture(CaptureOptions o) : o_(std::move(o)), fanout_(o_.fanout) {}
 
 CameraCapture::~CameraCapture() { close(); }

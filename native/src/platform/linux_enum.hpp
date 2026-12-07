@@ -41,6 +41,12 @@ struct UsbVideoDevice {
 // before video10). sysfs_root: "/sys" (tests give a tree of their own).
 std::vector<UsbVideoDevice> list_usb_video_devices(const std::string &sysfs_root = "/sys");
 
+// The first capture node (as above, named or not: a camera on its factory firmware too) of
+// the USB device whose sysfs name is usb_port ("3-3.3"); none when there is none. Python:
+// LinuxBackend.video_device_on_port.
+std::optional<UsbVideoDevice> usb_video_device_on_port(const std::string &usb_port,
+                                                       const std::string &sysfs_root = "/sys");
+
 // The sysfs folder of the USB device behind a capture node ("/dev/videoN"):
 // the first ancestor of the node's device with an idVendor; none when the node
 // is not on a USB bus. (The closed flash read takes the camera's descriptors,

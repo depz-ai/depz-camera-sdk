@@ -252,4 +252,20 @@ std::vector<ListedCamera> list_attached(bool usbfs) {
 #endif
 }
 
+std::optional<PortDevice> video_device_on_port(const std::string &usb_port, bool usbfs) {
+#if defined(__linux__)
+  if (!usbfs && !stand_in_camera()) {
+    const char *root = depz::u8::getenv("DEPZ_TEST_SYSFS_ROOT");
+    const bool stand_in = root != nullptr && *root != '\0';
+    if (devices_blocked() && !stand_in) return std::nullopt;  // a test run: no real device
+    std::optional<UsbVideoDevice> d = usb_video_device_on_port(usb_port, stand_in ? root : "/sys");
+    if (!d) return std::nullopt;
+    return PortDevice{d->os_id, d->interface.value_or(d->product.value_or(""))};
+  }
+#endif
+  for (ListedCamera &c : list_attached(usbfs))
+    if (c.usb_port && *c.usb_port == usb_port) return PortDevice{std::move(c.os_id), std::move(c.name)};
+  return std::nullopt;
+}
+
 }  // namespace depz::platform

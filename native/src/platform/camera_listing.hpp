@@ -127,6 +127,17 @@ void refuse_if_devices_blocked(const std::string &what);
 // systems ignore it.
 std::vector<ListedCamera> list_attached(bool usbfs = false);
 
+// The capture device on the USB port usb_port now (depz_camera_on_usb_port; Python:
+// PlatformBackend.video_device_on_port): its os_id and name, or none. Linux (not usbfs): any
+// UVC capture node of the USB device of that sysfs name (usb_video_device_on_port; its name
+// the interface string, else the product string, else ""); elsewhere, and with usbfs, the
+// first of list_attached() on that port (its name). Nothing is opened. The test switches of
+// list_attached hold (DEPZ_TEST_STAND_IN_CAMERA, DEPZ_TEST_SYSFS_ROOT, DEPZ_TEST_NO_DEVICES).
+struct PortDevice {
+  std::string os_id, name;
+};
+std::optional<PortDevice> video_device_on_port(const std::string &usb_port, bool usbfs = false);
+
 // The public entry of a listed camera (depz_attached_camera_t), each text whole,
 // never cut: nullptr, or the name of the first field its value does not fit
 // (the C API makes that invalid_data). out: the library's own struct
