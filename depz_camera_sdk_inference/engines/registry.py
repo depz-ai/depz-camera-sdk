@@ -278,6 +278,14 @@ def _probe_engines_now() -> list[str]:
             # engine_runtime_min: not on this runtime; NVIDIA's: no driver / libraries here
             if _below_runtime_min(slug) is None and _nvidia_refusal(slug) is None:
                 out.append(slug)
+        # A provider that is a plugin library (onnxruntime-qnn): its library registered and its
+        # device of the contract's type there (the Snapdragon's GPU), on a runtime new enough.
+        from .onnx_engine import plugin_eps, plugin_refusal
+        for ep in plugin_eps():
+            slug = f"onnx-{ep}"
+            if _platform_unoffered_reason(slug) is None and _below_runtime_min(slug) is None \
+                    and plugin_refusal(ep) is None:
+                out.append(slug)
     except Exception:
         # onnxruntime absent or broken — the onnx-* family vanishes from
         # the engine dropdown; say why.
@@ -425,8 +433,9 @@ def _offered_by_ort(slug: str) -> bool:
     """Whether this host's ONNX Runtime has the provider of an onnx engine (False when it cannot
     be asked: the probe says why)."""
     try:
-        from .onnx_engine import list_available_eps
-        return slug.split("-", 1)[1] in list_available_eps()
+        from .onnx_engine import list_available_eps, plugin_eps
+        ep = slug.split("-", 1)[1]
+        return ep in list_available_eps() or ep in plugin_eps()
     except Exception:
         return False
 
@@ -483,6 +492,9 @@ def _unavailable_reason(kind: str, slug: str, installed: bool, ort=None) -> str:
         offered = _offered_by_ort(slug)
         if offered and (below := _below_runtime_min(slug)):
             return below    # offered, but this runtime is too old for it (engine_runtime_min)
+        from .onnx_engine import plugin_eps, plugin_refusal
+        if slug.split("-", 1)[1] in plugin_eps() and (why := plugin_refusal(slug.split("-", 1)[1])):
+            return why      # a plugin provider: its package, its registration or its device
         if slug in _NVIDIA_ONNX:
             if offered and (why := _nvidia_refusal(slug)):
                 return why

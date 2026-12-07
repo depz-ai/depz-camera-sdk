@@ -658,7 +658,7 @@ endforeach()
 # The vendored vendor headers are the ones their READMEs pin (sha256).
 if(DEPZ_WITH_PRIVATE)
   add_test(NAME unit.vendored
-    COMMAND ${CMAKE_COMMAND} -DDIR=${DEPZ_PRIVATE_DIR}/third_party/onnxruntime-1.19.2
+    COMMAND ${CMAKE_COMMAND} -DDIR=${DEPZ_PRIVATE_DIR}/third_party/onnxruntime-1.26.0
             -P ${CMAKE_CURRENT_SOURCE_DIR}/check_vendored.cmake)
   set_tests_properties(unit.vendored PROPERTIES LABELS unit)
   add_test(NAME unit.vendored_openvino

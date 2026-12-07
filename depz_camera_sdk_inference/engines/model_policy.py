@@ -231,7 +231,7 @@ def _verified_per_family(engine_slug: str) -> bool:
     """A family is verified on the engine only with a compat.json entry: its
     kind needs one (``verified_per_family``: TensorRT, MNN), or nobody has
     measured the engine yet (``verified_per_family_engines``: CoreML,
-    DirectML, MIGraphX, QNN)."""
+    DirectML, MIGraphX)."""
     kind = _mb.engine_kind(engine_slug)
     if engine_slug.split(".", 1)[0] in _mb._db.ENGINES.get("verified_per_family_engines", ()):
         return True

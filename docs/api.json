@@ -5578,7 +5578,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.2",
+          "value": "0.4.3",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -6896,7 +6896,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/registry.py",
-            "line": 679
+            "line": 691
           },
           "exported_as": [
             "depz_camera_sdk_inference.describe_engines",
@@ -6919,7 +6919,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/registry.py",
-            "line": 319
+            "line": 327
           },
           "exported_as": [
             "depz_camera_sdk_inference.list_engines",
@@ -8172,7 +8172,7 @@
           "module": "depz_camera_sdk_inference.engines",
           "source": {
             "file": "depz_camera_sdk_inference/engines/registry.py",
-            "line": 791
+            "line": 803
           },
           "exported_as": [
             "depz_camera_sdk_inference.engines.make_engine"
@@ -8236,7 +8236,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.2",
+          "value": "0.4.3",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -14907,7 +14907,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.2",
+          "value": "0.4.3",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]

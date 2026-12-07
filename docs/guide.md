@@ -896,7 +896,7 @@ strings** — `<backend>-<device>`:
 | Backend | Slugs | Hardware |
 |---|---|---|
 | OpenVINO | `openvino-CPU`, `openvino-GPU`, `openvino-NPU` | Intel CPU / GPU / NPU, AMD CPU |
-| ONNX Runtime | `onnx-cuda`, `onnx-dml`, `onnx-migraphx`, `onnx-coreml`, `onnx-qnn`, `onnx-cpu` | NVIDIA / AMD / Apple / Qualcomm, any CPU |
+| ONNX Runtime | `onnx-cuda`, `onnx-dml`, `onnx-migraphx`, `onnx-coreml`, `onnx-qnn-gpu`, `onnx-cpu` | NVIDIA / AMD / Apple / Qualcomm Adreno GPU (Windows on Snapdragon: Lite Any Stereo S and M up to 640x384), any CPU |
 | TensorRT (used directly) | `tensorrt-fp16`, `tensorrt-fp32` | NVIDIA Jetson (preview, not fully verified in 0.3.0); NVIDIA desktop GPUs with the `[tensorrt12]` / `[tensorrt13]` extra |
 | RKNN2 | `rknn-npu` | Rockchip NPU |
 
@@ -932,7 +932,7 @@ The SDK reports facts and makes no recommendation. `describe_engines()` lists
 every engine as an `EngineInfo` (`slug`, `kind`, `device`, `available`,
 `unavailable_reason`, `precisions`, `explicit_only`) in the fixed order of
 `contracts/models/engines.json` (`order`): TensorRT, CUDA, CoreML, the
-Intel GPU and NPU, DirectML, MIGraphX, QNN, the Rockchip NPU, the CPU.
+Intel GPU and NPU, DirectML, MIGraphX, QNN (the Snapdragon's GPU), the Rockchip NPU, the CPU.
 `model_support(family, variant, engine, input_size=None)` says whether
 an engine may run a model at a size (`ok`, or a `code` and a `reason`;
 the precision it is verified in; `verified`). `build_inference(...,

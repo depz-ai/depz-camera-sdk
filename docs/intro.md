@@ -25,7 +25,7 @@ Install `depz-camera-sdk`: it installs the three at one version.
   StereoBM block matchers, plus monocular depth (Depth Anything V2,
   Metric3D V2).
 - **Your hardware, your backend** — OpenVINO and ONNX Runtime engines with CPU,
-  CUDA, DirectML, CoreML, MIGraphX and QNN execution, TensorRT on NVIDIA
+  CUDA, DirectML, CoreML, MIGraphX and QNN (the Snapdragon's Adreno GPU) execution, TensorRT on NVIDIA
   desktop GPUs (on a Jetson: preview, not fully verified in 0.3.0), and RKNN2 on Rockchip NPUs; the model catalog downloads and caches weights on
   first use.
 - **Record & replay** — capture the raw camera stream to MKV and re-run the

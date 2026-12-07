@@ -71,7 +71,8 @@ PACKS = {'cpu': {'plugin': 'onnx', 'engines': ['onnx-cpu', 'onnx-coreml'], 'comp
  'migraphx': {'plugin': 'onnx',
               'engines': ['onnx-migraphx'],
               'components': ['ort-migraphx'],
-              'extra': 'migraphx'}}
+              'extra': 'migraphx'},
+ 'qnn': {'plugin': 'onnx', 'engines': ['onnx-qnn-gpu'], 'components': ['ort-cpu', 'qnn-ep'], 'extra': 'qnn'}}
 
 COMPONENTS = {'ort-cpu': {'kind': 'onnx',
              'ort_flavour': 'cpu',
@@ -131,7 +132,8 @@ COMPONENTS = {'ort-cpu': {'kind': 'onnx',
                                              'strip': 'onnxruntime/capi/',
                                              'library': 'onnxruntime.dll',
                                              'preload': ['onnxruntime.dll'],
-                                             'arch': 'arm64'},
+                                             'arch': 'arm64',
+                                             'serves': ['onnx-cpu', 'onnx-qnn-gpu']},
                            'android-arm64': {'url': 'https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.26.0/onnxruntime-android-1.26.0.aar',
                                              'sha256': '09c0780ae8d734ef2774bdf498b624729a855e6f9a8e488a0e7398a4e7396032',
                                              'size': 43596581,
@@ -1047,4 +1049,36 @@ COMPONENTS = {'ort-cpu': {'kind': 'onnx',
                                                  'preload': ['libonnxruntime.so.1.25.0'],
                                                  'arch': 'x86_64',
                                                  'glibc_min': '2.38',
-                                                 'untested': True}}}}
+                                                 'untested': True}}},
+ 'qnn-ep': {'kind': 'qnn',
+            'serves': ['onnx-qnn-gpu'],
+            'version': '2.8.0',
+            'runtime_versions': {'min': '2.8.0',
+                                 'max_tested': '2.8.0',
+                                 'below': '2.9',
+                                 'below_reason': 'onnxruntime-qnn 2.9 is not verified: the QNN GPU backend '
+                                                 'of a new release may compute differently (onnx-qnn-gpu is '
+                                                 'offered only for what was measured on 2.8)'},
+            'licence': {'id': 'MIT',
+                        'url': 'https://github.com/onnxruntime/onnxruntime-qnn/blob/main/LICENSE',
+                        'acceptance': False},
+            'about': "onnxruntime-qnn 2.x (Qualcomm's QNN execution provider as an ONNX Runtime plugin, "
+                     "Windows on Snapdragon): not an ONNX Runtime build - the pack's ONNX Runtime is "
+                     "ort-cpu's - but the plugin library onnxruntime_providers_qnn.dll, which the onnx "
+                     'plugin registers with that runtime (RegisterExecutionProviderLibrary, ONNX Runtime '
+                     '1.22+ C API), and the QNN GPU backend (QnnGpu.dll, QnnSystem.dll; the Adreno GPU). '
+                     'Preloaded as a library the runtime needs; the onnx plugin takes its folder from the '
+                     'loaded module. The wheel also holds the NPU (HTP) backend, not kept: the NPU computes '
+                     "Lite Any Stereo in FP16 out of tolerance (2026-12-07). The reference extra 'qnn' "
+                     'installs the same wheel.',
+            'platforms': {'windows-arm64': {'url': 'https://files.pythonhosted.org/packages/33/6c/e1bcbd4469e104d54e8ddafac06ee53e28353d2996ec92d1f879e1aae933/onnxruntime_qnn-2.8.0-cp312-cp312-win_arm64.whl',
+                                            'sha256': 'ab39a35a2691d7a4dfaaceca92990d59a5ef362c596c49ea317c4dd65c7bfe14',
+                                            'size': 63684910,
+                                            'disk_size': 19748976,
+                                            'files': ['onnxruntime_qnn/onnxruntime_providers_qnn.dll',
+                                                      'onnxruntime_qnn/QnnGpu.dll',
+                                                      'onnxruntime_qnn/QnnSystem.dll'],
+                                            'strip': 'onnxruntime_qnn/',
+                                            'library': 'onnxruntime_providers_qnn.dll',
+                                            'preload': ['onnxruntime_providers_qnn.dll'],
+                                            'arch': 'arm64'}}}}
