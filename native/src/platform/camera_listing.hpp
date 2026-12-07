@@ -76,7 +76,19 @@ struct ListedCamera {
   // VideoDeviceInfo.usb_port): the key of the camera's write lock
   // (platform/camera_lock.hpp); none where the backend gives none (then the serial).
   std::optional<std::string> usb_port;
+  // The program handed the library this camera's usbfs descriptor (depz_usb_device_add,
+  // platform/app_devices.hpp); listed after the system's cameras.
+  bool app_provided = false;
 };
+// A USB device as its descriptors' strings describe it, listed as the V4L2 / usbfs backends
+// list one (Python: platform.base.listed_device: camera_identity of both strings), or none
+// when it is no DEPZ camera (kind "unknown"). device = os_id.
+std::optional<ListedCamera> listed_usb_device(const std::optional<std::string> &interface,
+                                              const std::optional<std::string> &product,
+                                              const std::optional<std::string> &usb_serial,
+                                              const std::optional<std::string> &vid,
+                                              const std::optional<std::string> &pid, const std::string &os_id,
+                                              const std::optional<std::string> &port);
 
 // The USB device a capture device of this reported name belongs to, or none
 // when no device or more than one matches (never a guess). Python:

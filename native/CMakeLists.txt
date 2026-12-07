@@ -180,6 +180,10 @@ target_compile_definitions(depz_internal INTERFACE
 # The engines: the plugin loader, the fetcher, the HTTP stack (cmake/Engines.cmake);
 # before the closed part, whose engine plugins it builds (depz_add_engine_plugin).
 include(cmake/Engines.cmake)
+# Android: libcurl + mbedTLS linked into the HTTP stack (no libcurl on a device; A3)
+if(ANDROID)
+  include(cmake/AndroidCurl.cmake)
+endif()
 
 if(DEPZ_WITH_PRIVATE)
   add_subdirectory("${DEPZ_PRIVATE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/private")
@@ -233,6 +237,7 @@ add_library(depz_capture STATIC
   src/platform/camera_controls.cpp
   src/platform/capture_stream.cpp
   src/platform/avf_rules.cpp
+  src/platform/app_devices.cpp
   src/platform/camera_listing.cpp
   src/platform/camera_lock.cpp
   src/platform/stand_in_camera.cpp
@@ -253,6 +258,10 @@ add_library(depz_capture STATIC
 if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$")
   target_sources(depz_capture PRIVATE src/platform/linux_controls.cpp src/platform/linux_enum.cpp
                  src/platform/linux_v4l2.cpp src/platform/uvc_usb.cpp src/platform/usbfs.cpp)
+  # the usbfs backend's test seam (usbfs.hpp, usbfs::testing): in a build of the tests alone, as the
+  # recalibration's (make_dist.py verify refuses its mark in a shipped library)
+  set_property(SOURCE src/platform/usbfs.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+               DEPZ_USBFS_TEST_SEAM=$<BOOL:${DEPZ_BUILD_TESTS}>)
 elseif(APPLE)
   # macOS capture: AVFoundation (Objective-C++ with ARC), as FFmpeg's avfoundation demuxer.
   enable_language(OBJCXX)

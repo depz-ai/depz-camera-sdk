@@ -145,6 +145,13 @@ namespace Depz.Camera.Sdk
         public IReadOnlyList<(float X, float Y)> OutlineLeftPx { get; }
         /// <summary>The raw eye the outline is in.</summary>
         public (int Width, int Height) EyeSize => (_g.eye_w, _g.eye_h);
+        /// <summary>Where the window's centre can be turned to in azimuth, degrees (min, max): the lens's
+        /// common field at elevation 0 (a stereo pair's within +-89); what an Azimuth slider spans
+        /// (Python: azimuth_range_deg).</summary>
+        public (double Min, double Max) AzimuthRangeDeg => (_g.azimuth_min_deg, _g.azimuth_max_deg);
+        /// <summary>Where the window's centre can be turned to in elevation, degrees (min, max), at
+        /// azimuth 0 (Python: elevation_range_deg).</summary>
+        public (double Min, double Max) ElevationRangeDeg => (_g.elevation_min_deg, _g.elevation_max_deg);
 
         internal ViewGeometry(in depz_view_geometry_t g, byte[] mask, float[] outline)
         {
@@ -256,6 +263,23 @@ namespace Depz.Camera.Sdk
             return ViewGeometry.Of(g => NativeMethods.depz_calibration_view(c, g),
                 (b, n, k) => NativeMethods.depz_calibration_view_mask(c, b, n, k),
                 (b, n, k) => NativeMethods.depz_calibration_view_outline(c, b, n, k));
+        }
+
+        /// <summary>The coverage (0 to 1) of the view window that is <paramref name="hFovDeg"/> degrees
+        /// across through its centre (at <paramref name="azimuthDeg"/> / <paramref name="elevationDeg"/>)
+        /// on a canvas of width x height: the largest window not wider, in the default projection; 1 when
+        /// even the lens's whole field is not wider. Null on a pinhole calibration. Needs no canvas. An
+        /// angle that is not a positive number or a canvas of no pixels: DepzException(InvalidArgument)
+        /// (Python: Calibration.view_coverage).</summary>
+        public unsafe double? ViewCoverage(double hFovDeg, int width, int height, double azimuthDeg = 0.0,
+            double elevationDeg = 0.0)
+        {
+            double coverage;
+            var st = NativeMethods.depz_calibration_view_coverage(Handle, hFovDeg, width, height, azimuthDeg,
+                elevationDeg, &coverage);
+            if (st == NativeMethods.DEPZ_E_UNAVAILABLE) return null;
+            Status.Check(st);
+            return coverage;
         }
     }
 }

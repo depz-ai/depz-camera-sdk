@@ -95,10 +95,15 @@ class _SetViewControlsCommand(_Command):
     """Controls of the ``view`` scope (the view window of a wide-angle
     calibration), several in one step: stored, then the rectification maps
     rebuilt once (nothing else restarts). ``applied``: name → value applied;
-    ``refused``: the names not applied."""
+    ``refused``: the names not applied. ``state``: the maps of the new window,
+    built off the worker (``WideAngleCalibration._canvas_state``) for the
+    canvas ``inputs`` - installed as they are when they still fit, else the
+    worker builds them."""
     values: dict = field(default_factory=dict)
     applied: dict = field(default_factory=dict)
     refused: list = field(default_factory=list)
+    state: Any = None
+    inputs: Any = None
 
 
 @dataclass

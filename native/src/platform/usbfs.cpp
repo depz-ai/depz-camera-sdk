@@ -4,6 +4,10 @@
 // UvcUsbStream, UsbFrameClock, UvcUsbControls) and linux_usbfs.py (the backend).
 #include "platform/usbfs.hpp"
 
+#ifndef DEPZ_USBFS_TEST_SEAM
+#define DEPZ_USBFS_TEST_SEAM 0  // the test seam (usbfs.hpp, usbfs::testing): a build of the tests alone
+#endif
+
 #include <dirent.h>
 #include <fcntl.h>
 #include <linux/usbdevice_fs.h>
@@ -75,28 +79,6 @@ std::string lower(std::string s) {
   return s;
 }
 
-// A listed device as the V4L2 backend lists one (platform.base.listed_device: camera_identity of
-// both strings), or none when it is no DEPZ camera (kind "unknown").
-std::optional<ListedCamera> device_info(const std::optional<std::string> &interface,
-                                        const std::optional<std::string> &product,
-                                        const std::optional<std::string> &usb_serial,
-                                        const std::optional<std::string> &vid, const std::optional<std::string> &pid,
-                                        const std::string &os_id, const std::optional<std::string> &port) {
-  const auto ident = depz::cameras::camera_identity(vid, pid, interface, product, usb_serial);
-  if (ident.kind == "unknown") return std::nullopt;
-  ListedCamera c;
-  c.os_id = os_id;
-  c.device = os_id;
-  c.name = ident.display_name.value_or("");
-  c.serial = ident.serial.value_or("");
-  c.label = ident.name;
-  c.usb_serial = usb_serial;
-  c.vid = vid;
-  c.pid = pid;
-  c.usb_port = port;
-  return c;
-}
-
 std::string base_name(const std::string &path) {
   const size_t at = path.find_last_of('/');
   return at == std::string::npos ? path : path.substr(at + 1);
@@ -141,7 +123,23 @@ std::optional<std::string> sysfs_device_dir(int fd) {
   return std::string(real);
 }
 
+#if DEPZ_USBFS_TEST_SEAM
+namespace {
+std::atomic<testing::Lookup> stand_in_lookup{nullptr};
+}  // namespace
+
+void testing::set_lookup(Lookup lookup) { stand_in_lookup.store(lookup); }
+#endif
+
 Transport::Transport(int fd, std::string device_name) : fd_(fd), device_(std::move(device_name)) {}
+
+void Transport::refuse_stand_in(const char *what) const {
+#if DEPZ_USBFS_TEST_SEAM
+  if (stand_in_) throw UsbOsError(ENOSYS, std::string("usbfs test seam: a stand-in device has no ") + what);
+#else
+  (void)what;
+#endif
+}
 
 Transport::~Transport() { close(); }
 
@@ -154,6 +152,16 @@ std::unique_ptr<Transport> Transport::open(const std::string &node) {
 std::unique_ptr<Transport> Transport::from_fd(int fd) {
   const int dup = ::fcntl(fd, F_DUPFD_CLOEXEC, 0);
   if (dup < 0) throw UsbOsError(errno, errno_text(errno));
+#if DEPZ_USBFS_TEST_SEAM
+  if (const testing::Lookup lookup = stand_in_lookup.load()) {  // TESTS ONLY
+    std::string node;
+    if (std::shared_ptr<testing::Device> device = lookup(fd, node)) {
+      auto t = std::make_unique<Transport>(dup, node);
+      t->stand_in_ = std::move(device);
+      return t;
+    }
+  }
+#endif
   std::optional<std::string> node;
   try {
     node = device_node(dup);
@@ -180,6 +188,9 @@ void Transport::ioctl_or_throw(unsigned long request, void *arg, int *result) {
 
 Bytes Transport::descriptors() {
   if (fd_ < 0) throw UsbOsError(EBADF, "[Errno 9] the USB device is closed");
+#if DEPZ_USBFS_TEST_SEAM
+  if (stand_in_) return stand_in_->descriptors();
+#endif
   Bytes out;
   char chunk[65536];
   for (;;) {
@@ -194,6 +205,9 @@ Bytes Transport::descriptors() {
 }
 
 int Transport::speed() {
+#if DEPZ_USBFS_TEST_SEAM
+  if (stand_in_) return uvc::SPEED_HIGH;
+#endif
   int r = 0;
   ioctl_or_throw(USBDEVFS_GET_SPEED, nullptr, &r);
   return r;
@@ -201,6 +215,12 @@ int Transport::speed() {
 
 Bytes Transport::control(uint8_t request_type, uint8_t request, uint16_t value, uint16_t index, const Bytes &out,
                          uint16_t in_length, uint32_t timeout_ms) {
+#if DEPZ_USBFS_TEST_SEAM
+  if (stand_in_) {
+    if (fd_ < 0) throw UsbOsError(EBADF, "[Errno 9] the USB device is closed");
+    return stand_in_->control(request_type, request, value, index, out, in_length);
+  }
+#endif
   const bool in = request_type & 0x80;
   std::vector<unsigned char> buf(std::max<size_t>(1, in ? in_length : out.size()));
   if (!in) std::memcpy(buf.data(), out.data(), out.size());
@@ -219,6 +239,13 @@ Bytes Transport::control(uint8_t request_type, uint8_t request, uint16_t value, 
 }
 
 void Transport::claim_interface(int interface) {
+#if DEPZ_USBFS_TEST_SEAM
+  if (stand_in_) {
+    stand_in_->claim(interface);
+    claimed_.insert(interface);
+    return;
+  }
+#endif
   std::optional<std::string> driver;
   usbdevfs_getdriver gd{};
   gd.interface = static_cast<unsigned>(interface);
@@ -239,6 +266,12 @@ void Transport::claim_interface(int interface) {
 
 void Transport::release_interface(int interface) {
   claimed_.erase(interface);
+#if DEPZ_USBFS_TEST_SEAM
+  if (stand_in_) {
+    stand_in_->release(interface);
+    return;
+  }
+#endif
   unsigned i = static_cast<unsigned>(interface);
   std::optional<UsbOsError> failed;
   try {
@@ -261,6 +294,7 @@ void Transport::release_interface(int interface) {
 }
 
 void Transport::set_interface(int interface, int alt) {
+  refuse_stand_in("alternate settings");
   usbdevfs_setinterface si{};
   si.interface = static_cast<unsigned>(interface);
   si.altsetting = static_cast<unsigned>(alt);
@@ -268,6 +302,7 @@ void Transport::set_interface(int interface, int alt) {
 }
 
 void Transport::submit(Urb &urb) {
+  refuse_stand_in("stream");
   const size_t n = urb.iso ? urb.packet_lengths.size() : 0;
   urb.kernel.assign(sizeof(usbdevfs_urb) + n * sizeof(usbdevfs_iso_packet_desc), 0);
   urb.buffer.assign(static_cast<size_t>(std::max(1, urb.buffer_length())), 0);
@@ -338,6 +373,9 @@ void Transport::close() {
   const int fd = fd_;
   fd_ = -1;
   ::close(fd);  // the kernel cancels the URBs in flight
+#if DEPZ_USBFS_TEST_SEAM
+  if (stand_in_) stand_in_->closed();
+#endif
 }
 
 // ---- the shared camera handle ------------------------------------------------------
@@ -434,7 +472,7 @@ ListedCamera device_from_camera(UsbCamera &camera) {
   const std::optional<std::string> label = interface ? interface : product;
   std::optional<std::string> port;
   if (camera.sysfs_dir()) port = base_name(*camera.sysfs_dir());
-  auto info = device_info(interface, product, serial, u.vid, u.pid, camera.device(), port);
+  auto info = listed_usb_device(interface, product, serial, u.vid, u.pid, camera.device(), port);
   if (!info)
     throw DepzError(DEPZ_E_UNRECOGNISED_CAMERA,
                     "the USB device " + camera.device() + " (" + u.vid + ":" + u.pid + ", " +
@@ -535,8 +573,8 @@ std::vector<ListedCamera> list_sysfs(const std::string &root) {
     if (!digits(busnum) || !digits(devnum)) continue;
     char node[40];
     std::snprintf(node, sizeof node, "/dev/bus/usb/%03d/%03d", std::atoi(busnum.c_str()), std::atoi(devnum.c_str()));
-    auto info = device_info(interface, opt(text_of(dev + "/product")), opt(text_of(dev + "/serial")),
-                            opt(lower(text_of(dev + "/idVendor"))), opt(lower(text_of(dev + "/idProduct"))), node, name);
+    auto info = listed_usb_device(interface, opt(text_of(dev + "/product")), opt(text_of(dev + "/serial")),
+                                  opt(lower(text_of(dev + "/idVendor"))), opt(lower(text_of(dev + "/idProduct"))), node, name);
     if (info) {
       info->accessible = ::access(node, R_OK | W_OK) == 0;
       out.push_back(std::move(*info));

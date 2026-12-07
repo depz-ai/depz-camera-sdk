@@ -111,6 +111,14 @@ FetchContent_GetProperties(nlohmann_json SOURCE_DIR _depz_json_src)
 _depz_install_licence(nlohmann_json "${_depz_json_src}/LICENSE.MIT")
 FetchContent_GetProperties(miniz SOURCE_DIR _depz_miniz_src)
 _depz_install_licence(miniz "${_depz_miniz_src}/LICENSE")
+if(ANDROID)
+  # libcurl 8.23.0 (the curl licence) and mbedTLS 3.6.8 (Apache-2.0), linked in on Android only
+  # (cmake/AndroidCurl.cmake). Unmodified.
+  FetchContent_GetProperties(depz_curl SOURCE_DIR _depz_curl_src)
+  _depz_install_licence(curl "${_depz_curl_src}/COPYING")
+  FetchContent_GetProperties(depz_mbedtls SOURCE_DIR _depz_mbedtls_src)
+  _depz_install_licence(mbedtls "${_depz_mbedtls_src}/LICENSE")
+endif()
 if(DEPZ_WITH_PRIVATE)
   # Eigen 3.4.0 (MPL-2.0, header only; the closed recalibration). Unmodified; its source:
   # https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz (NOTICE).

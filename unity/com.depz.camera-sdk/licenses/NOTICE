@@ -37,6 +37,14 @@ Copyright 2013-2014 RAD Game Tools and Valve Software, Copyright 2010-2014 Rich
 Geldreich and Tenacious Software LLC, MIT licence:
 https://github.com/richgel999/miniz/blob/3.0.2/LICENSE
 
+On Android only, libdepz and libdepz_inference contain libcurl 8.23.0 (https
+downloads and the calibration web API), Copyright Daniel Stenberg and many
+contributors, the curl licence (third_party/curl/COPYING;
+https://curl.se/docs/copyright.html), and Mbed TLS 3.6.8, Copyright The Mbed TLS
+Contributors, Apache License 2.0 (third_party/mbedtls/LICENSE), both unmodified:
+https://curl.se/download/curl-8.23.0.tar.gz ,
+https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-3.6.8
+
 The onnx engine plugin (libdepz_engine_onnx, the closed part) is compiled against
 the ONNX Runtime 1.19.2 C API header, Copyright Microsoft Corporation, MIT licence
 (third_party/onnxruntime-1.19.2/LICENSE of the closed part). ONNX Runtime itself is

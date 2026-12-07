@@ -19,9 +19,31 @@
 
 #if !defined(_WIN32)
 #include <dlfcn.h>
+#include <sys/stat.h>
 #else
 // after windows.h (common/u8path.hpp)
 #include <winhttp.h>
+#endif
+
+#ifndef DEPZ_BUNDLED_CURL
+#define DEPZ_BUNDLED_CURL 0
+#endif
+
+#if DEPZ_BUNDLED_CURL
+// Android: libcurl + mbedTLS linked in, hidden (cmake/AndroidCurl.cmake; docs/architecture/
+// android-http.md). Declared here as the dlsym'd ones are typed below: no curl header.
+extern "C" {
+int curl_global_init(long);
+void *curl_easy_init(void);
+int curl_easy_setopt(void *, int, ...);
+int curl_easy_perform(void *);
+int curl_easy_getinfo(void *, int, ...);
+void curl_easy_cleanup(void *);
+const char *curl_easy_strerror(int);
+void *curl_version_info(int);
+void *curl_slist_append(void *, const char *);
+void curl_slist_free_all(void *);
+}
 #endif
 
 using depz::engines::EngineError;
@@ -100,7 +122,7 @@ constexpr int kOptUrl = 10002, kOptWriteFunction = 20011, kOptWriteData = 10001,
               kOptRedirProtocols = 182, kOptErrorBuffer = 10010, kOptConnectTimeout = 78,
               kOptLowSpeedLimit = 19, kOptLowSpeedTime = 20, kOptNoSignal = 99, kOptCustomRequest = 10036,
               kOptPostFields = 10015, kOptPostFieldSizeLarge = 30120, kOptHttpHeader = 10023,
-              kOptTimeoutMs = 155, kOptConnectTimeoutMs = 156;
+              kOptTimeoutMs = 155, kOptConnectTimeoutMs = 156, kOptCaPath = 10097, kOptCaInfo = 10065;
 constexpr CURLcode kCurlOperationTimedOut = 28;  // CURLE_OPERATION_TIMEDOUT
 // no connection made: CURLE_COULDNT_RESOLVE_PROXY, _COULDNT_RESOLVE_HOST, _COULDNT_CONNECT
 constexpr CURLcode kCurlCouldntResolveProxy = 5, kCurlCouldntResolveHost = 6, kCurlCouldntConnect = 7;
@@ -120,6 +142,7 @@ struct CurlVersionInfo {  // the first fields of curl_version_info_data (every a
 struct Curl {
   void *lib = nullptr;
   std::string why_not, version;
+  std::string ca_path;  // the bundled libcurl (Android): the platform's CA directory
   CURLcode (*global_init)(long) = nullptr;
   CURL *(*easy_init)() = nullptr;
   CURLcode (*easy_setopt)(CURL *, int, ...) = nullptr;
@@ -136,7 +159,21 @@ std::mutex g_curl_mutex;
 std::string g_soname_override;
 Curl *g_curl = nullptr;
 
+#if DEPZ_BUNDLED_CURL
+// The platform's certificate store, as a directory of one certificate per file: the updatable
+// Conscrypt APEX's (Android 14+) when it is there, else the system image's. User-added
+// certificates (/data/misc/user/0/cacerts-added) are never read: apps do not trust them by default.
+std::string android_ca_path() {
+  for (const char *dir : {"/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"}) {
+    struct stat st {};
+    if (::stat(dir, &st) == 0 && S_ISDIR(st.st_mode)) return dir;
+  }
+  return "";
+}
+#endif
+
 #if !defined(_WIN32)  // Windows: WinHTTP, not libcurl
+#if !DEPZ_BUNDLED_CURL
 const char *default_soname() {
 #if defined(__APPLE__)
   return "/usr/lib/libcurl.4.dylib";
@@ -144,6 +181,7 @@ const char *default_soname() {
   return "libcurl.so.4";
 #endif
 }
+#endif
 
 const char *kNoCurl =
     "https downloads need the system's libcurl, which is not installed: install it (Debian, Ubuntu, "
@@ -158,6 +196,29 @@ Curl &curl() {
   auto *c = new Curl();
 #if defined(_WIN32)
   c->why_not = "Windows: https downloads use WinHTTP, not libcurl";
+#elif DEPZ_BUNDLED_CURL
+  if (!g_soname_override.empty()) {  // the tests' "no libcurl here", as on the other systems
+    c->why_not = kNoCurl;
+  } else {
+    c->global_init = &curl_global_init;
+    c->easy_init = &curl_easy_init;
+    c->easy_setopt = &curl_easy_setopt;
+    c->easy_perform = &curl_easy_perform;
+    c->easy_getinfo = &curl_easy_getinfo;
+    c->easy_cleanup = &curl_easy_cleanup;
+    c->easy_strerror = &curl_easy_strerror;
+    c->version_info = reinterpret_cast<CurlVersionInfo *(*)(int)>(&curl_version_info);
+    c->slist_append = &curl_slist_append;
+    c->slist_free_all = &curl_slist_free_all;
+    CurlVersionInfo *v = c->version_info(0);
+    c->version = std::string(v && v->version ? v->version : "") + ", bundled (Android)";
+    c->ca_path = android_ca_path();
+    if (c->ca_path.empty())
+      c->why_not = "https needs the system's certificate store, which this device does not have "
+                   "(/apex/com.android.conscrypt/cacerts, /system/etc/security/cacerts)";
+    else if (c->global_init(kGlobalDefault) != 0)
+      c->why_not = "the bundled libcurl did not initialise";
+  }
 #else
   const std::string soname = g_soname_override.empty() ? default_soname() : g_soname_override;
   c->lib = dlopen(soname.c_str(), RTLD_NOW | RTLD_LOCAL);
@@ -190,6 +251,14 @@ Curl &curl() {
 }
 
 #if !defined(_WIN32)  // Windows: fetch_winhttp below
+// The bundled libcurl (Android) is given the platform's store, and only it (no CA file of the
+// build host's); the system's libcurl keeps its own. Verification is never turned off.
+void set_ca(Curl &c, CURL *h) {
+  if (c.ca_path.empty()) return;
+  c.easy_setopt(h, kOptCaInfo, static_cast<const char *>(nullptr));
+  c.easy_setopt(h, kOptCaPath, c.ca_path.c_str());
+}
+
 struct Transfer {
   const FetchRequest *req;
   uint64_t received = 0;
@@ -232,6 +301,7 @@ void fetch_curl(const FetchRequest &req) {
   c.easy_setopt(h, kOptUrl, req.url.c_str());
   c.easy_setopt(h, kOptProtocols, kProtoHttp | kProtoHttps);
   c.easy_setopt(h, kOptRedirProtocols, kProtoHttps);
+  set_ca(c, h);
   c.easy_setopt(h, kOptFollowLocation, 1L);
   c.easy_setopt(h, kOptFailOnError, 1L);
   c.easy_setopt(h, kOptNoSignal, 1L);
@@ -285,6 +355,7 @@ Response request_curl(const Request &req) {
   c.easy_setopt(h, kOptUrl, req.url.c_str());
   c.easy_setopt(h, kOptProtocols, kProtoHttp | kProtoHttps);
   c.easy_setopt(h, kOptRedirProtocols, kProtoHttps);
+  set_ca(c, h);
   c.easy_setopt(h, kOptFollowLocation, req.method == "GET" ? 1L : 0L);
   c.easy_setopt(h, kOptNoSignal, 1L);
   c.easy_setopt(h, kOptConnectTimeoutMs, ms);

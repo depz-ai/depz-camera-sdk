@@ -123,6 +123,19 @@ if(DEPZ_WITH_PRIVATE)
   # recording (a correction on a paused replay)
   set_tests_properties(abi.recalibration-hooks PROPERTIES LABELS abi TIMEOUT 900 RUN_SERIAL TRUE
     ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+
+  # App-provided cameras over a stand-in USB device (the usbfs backend's test seam,
+  # usbfs::testing; contracts/usbfs/vectors.json app_scan): linked as above, Linux only
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "${DEPZ_CONTRACTS_DIR}/usbfs/vectors.json")
+    add_executable(abi_app_cameras abi_app_cameras.cpp ${_depz_base_abs})
+    target_compile_definitions(abi_app_cameras PRIVATE DEPZ_BUILDING_DEPZ DEPZ_STATIC)
+    target_link_libraries(abi_app_cameras PRIVATE depz_headers depz::internal depz_capture depz_timing
+                          depz_classical depz_controls depz_private_base depz_private_recalibration
+                          depz_private_calibration depz_doctest depz_json depz_warnings)
+    add_test(NAME abi.app-cameras COMMAND abi_app_cameras)
+    set_tests_properties(abi.app-cameras PROPERTIES LABELS abi TIMEOUT 120
+                         ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+  endif()
   # ... which libdepz has in a build of the tests without exporting them, and no client names
   # (the SDK's public headers, the language SDKs); make_dist.py verify: a shipped one has none
   set(_depz_clients ${PROJECT_SOURCE_DIR}/include)
@@ -133,7 +146,7 @@ if(DEPZ_WITH_PRIVATE)
   endforeach()
   set(_depz_nm "")
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set(_depz_nm -DNM=${CMAKE_NM})
+    set(_depz_nm -DNM=${CMAKE_NM} -DUSBFS=1)
   endif()
   string(REPLACE ";" "|" _depz_clients_arg "${_depz_clients}")  # one argument (the script splits it)
   add_test(NAME exports.recal-test-seams
@@ -278,7 +291,7 @@ add_test(NAME unit.u8path COMMAND unit_u8path)
 set_tests_properties(unit.u8path PROPERTIES LABELS unit TIMEOUT 60)
 
 # The HTTP stack's decisions (src/net/http: statuses, sizes, redirects, WinHTTP's error
-# codes) on every system; with DEPZ_TEST_HTTPS=1 on Windows, WinHTTP against the network
+# codes) on every system; with DEPZ_TEST_HTTPS=1 on Windows and Android, WinHTTP / the bundled libcurl against the network
 # (reads only).
 add_executable(unit_http unit_http.cpp)
 target_link_libraries(unit_http PRIVATE depz_engines_core depz depz_doctest depz_json depz_warnings)

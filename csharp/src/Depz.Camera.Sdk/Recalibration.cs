@@ -45,6 +45,8 @@ namespace Depz.Camera.Sdk
         Drift = NativeMethods.DEPZ_RECAL_STATE_DRIFT,
         /// <summary>Poor, nothing pending: see Reason.</summary>
         Misaligned = NativeMethods.DEPZ_RECAL_STATE_MISALIGNED,
+        /// <summary>Too few or too weak matches to judge the alignment (Grade Unknown): no evidence of a misalignment.</summary>
+        NotEnoughData = NativeMethods.DEPZ_RECAL_STATE_NOT_ENOUGH_DATA,
     }
 
     /// <summary>The alignment's grade.</summary>

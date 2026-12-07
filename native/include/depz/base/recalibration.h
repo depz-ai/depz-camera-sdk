@@ -17,7 +17,9 @@ enum {
   DEPZ_RECAL_STATE_ALIGNED = 4,
   DEPZ_RECAL_STATE_ADJUSTING = 5,  /* a correction is pending and will be applied */
   DEPZ_RECAL_STATE_DRIFT = 6,      /* a correction is pending and waits for a trigger */
-  DEPZ_RECAL_STATE_MISALIGNED = 7  /* poor, nothing pending: see reason */
+  DEPZ_RECAL_STATE_MISALIGNED = 7, /* poor, nothing pending: see reason */
+  DEPZ_RECAL_STATE_NOT_ENOUGH_DATA = 8 /* too few or weak matches to judge (grade unknown): no evidence of a
+                                          misalignment */
 };
 
 typedef int32_t depz_recal_grade;

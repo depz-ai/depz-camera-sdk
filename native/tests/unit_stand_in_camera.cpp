@@ -401,9 +401,10 @@ TEST_CASE("a profile (tools/virtual_camera schema 2): the unit's controls as cap
     CHECK_FALSE(c->get(absent).has_value());
     CHECK_FALSE(c->set(absent, 0));
   }
-  // the measured rate of the mode: 24.6 fps, not 30
-  auto s = open_stand_in_stream(request(30, 64, 36, "MJPG"), *cam);
+  // the measured rate of the mode: 24.6 fps, not 30. t0 before the open: the stream paces its frames
+  // from its own start, so a t0 taken after the open lost that gap (196.9 ms for 5 x 40, ASan build)
   const auto t0 = std::chrono::steady_clock::now();
+  auto s = open_stand_in_stream(request(30, 64, 36, "MJPG"), *cam);
   for (int i = 0; i < 6; i++) (void)next_frame(*s);
   CHECK(std::chrono::steady_clock::now() - t0 >= std::chrono::milliseconds(5 * 40));
   // a profile that is not one: invalid_argument naming the stand-in's file

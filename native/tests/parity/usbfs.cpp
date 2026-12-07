@@ -6,11 +6,15 @@
 // replayed by a stand-in endpoint 0), the payloads into frames, the errors of a USB call,
 // the controls' requests. The flash read of the section flash_read is closed (the closed
 // part's runner of this family). Linux and Android only: the backend and the errno numbers
-// of the vectors are Linux's.
+// of the vectors are Linux's. The section app_devices (the set of cameras a program hands
+// over, platform/app_devices) is logic alone: it runs on every system.
 #include <cerrno>
+#include <memory>
 #include <string>
 
 #include "parity.hpp"
+#include "common/abi.hpp"
+#include "platform/app_devices.hpp"
 
 #if defined(__linux__)
 #include "cameras/name_rule.hpp"
@@ -19,6 +23,111 @@
 #endif
 
 namespace depz::parity {
+
+namespace {
+
+// app_devices: the reference's steps replayed on platform/app_devices with stand-in devices
+// (a handle whose release says "closed", an alive flag the step "gone" clears).
+void run_app_devices(const json &doc, Result &r) {
+  using depz::platform::AppDevices;
+  using depz::platform::ListedCamera;
+  struct Stand {
+    bool gone = false;
+  };
+  auto check = [&r](bool ok, const std::string &what) {
+    if (ok) {
+      r.passed++;
+    } else {
+      r.failed++;
+      r.failures.push_back(what);
+    }
+  };
+  const json &devices = doc.at("devices");
+  const std::string vid = doc.at("vid"), pid = doc.at("pid");
+  auto listed_of = [&](const std::string &device, const std::string &os_id) {
+    const json &d = devices.at(device);
+    auto text = [](const json &v) -> std::optional<std::string> {
+      const std::string t = v.get<std::string>();
+      return t.empty() ? std::nullopt : std::optional<std::string>(t);
+    };
+    return depz::platform::listed_usb_device(text(d.at("interface")), text(d.at("product")), text(d.at("usb_serial")),
+                                             vid, pid, os_id, std::nullopt);
+  };
+  auto camera_json = [](const ListedCamera &c) {
+    return json{{"name", c.name},
+                {"serial", c.serial},
+                {"device", c.device},
+                {"accessible", c.accessible ? json(*c.accessible) : json(nullptr)},
+                {"app_provided", c.app_provided}};
+  };
+  size_t dropped_total = 0;
+  AppDevices set([&](depz_log_level level, const std::string &msg) {
+    if (level == DEPZ_LOG_WARNING && msg.rfind("camera events: the queue is full", 0) == 0) dropped_total++;
+  });
+  std::map<std::string, std::vector<std::shared_ptr<Stand>>> stands;
+  std::map<std::string, std::vector<std::weak_ptr<Stand>>> handles;
+  auto add = [&](const std::string &device, const std::string &node) -> ListedCamera {
+    auto stand = std::make_shared<Stand>();
+    stands[node].push_back(stand);
+    handles[node].push_back(stand);
+    std::optional<ListedCamera> listed = listed_of(device, node);
+    std::shared_ptr<Stand> hold = stand;
+    stand.reset();
+    if (!listed)  // device_from_camera's refusal of a USB device that is no DEPZ camera
+      throw depz::detail::DepzError(DEPZ_E_UNRECOGNISED_CAMERA, "not a DEPZ camera", "{}");
+    std::weak_ptr<Stand> look = hold;
+    return set.add(std::move(*listed), std::move(hold), [look] {
+      auto s = look.lock();
+      return s && !s->gone;
+    });
+  };
+  for (const json &step : doc.at("steps")) {
+    const std::string op = step.at("op");
+    const std::string what = "app_devices " + step.dump();
+    json got = json::object();
+    try {
+      if (op == "add") {
+        got["result"] = camera_json(add(step.at("device"), step.at("node")));
+      } else if (op == "remove") {
+        got["result"] = set.remove(step.at("serial").get<std::string>());
+      } else if (op == "gone") {
+        for (auto &w : handles[step.at("node")])
+          if (auto s = w.lock()) s->gone = true;
+      } else if (op == "churn") {
+        const size_t before = set.dropped();
+        for (int i = 0; i < step.at("n").get<int>(); i++) {
+          add("A", "/dev/bus/usb/001/003");
+          set.remove("RRX6L1PSJ4");
+        }
+        got["dropped"] = set.dropped() - before;
+      } else if (op == "list") {
+        std::vector<ListedCamera> system;
+        for (const json &d : step.at("system")) system.push_back(*listed_of(d.at("device"), d.at("os_id")));
+        json listing = json::array();
+        for (const ListedCamera &c : depz::platform::merge_listing(std::move(system), set.listed()))
+          listing.push_back(
+              {{"name", c.name}, {"serial", c.serial}, {"device", c.os_id}, {"app_provided", c.app_provided}});
+        got["listing"] = listing;
+      }
+    } catch (const depz::detail::DepzError &e) {
+      got["error"] = depz_status_name(e.code());
+    }
+    // the stand-ins of this step are the set's alone now: closed when it let them go
+    for (auto &[node, list] : stands) list.clear();
+    json events = json::array();
+    while (auto e = set.wait(0))
+      events.push_back({{"kind", e->kind == DEPZ_CAMERA_EVENT_ATTACHED ? "attached" : "detached"}, {"serial", e->camera.serial}});
+    got["events"] = events;
+    if (op == "add") got["closed_after"] = handles[step.at("node")].back().expired();
+    json want = json::object();
+    for (const char *k : {"result", "error", "events", "closed_after", "listing", "dropped"})
+      if (step.contains(k)) want[k] = step.at(k);
+    check(got == want, what.substr(0, 160) + ": got " + got.dump().substr(0, 400));
+  }
+  check(set.dropped() == dropped_total, "app_devices: every dropped event is logged");
+}
+
+}  // namespace
 
 #if defined(__linux__)
 
@@ -274,6 +383,7 @@ Result run_usbfs(const std::filesystem::path &contracts) {
     const auto got = uvc::ae_v4l2_to_uvc(v);
     check(r, got && *got == want && uvc::ae_uvc_to_v4l2(want) == v, "auto_exposure " + it.key());
   }
+  run_app_devices(doc.at("app_devices"), r);
   return r;
 }
 
@@ -285,6 +395,7 @@ Result run_usbfs(const std::filesystem::path &contracts) {
   r.skipped = 1 + doc.at("alt_choice").size() + doc.at("negotiation").size() + doc.at("reassembly").size() +
               doc.at("errors").size() + doc.at("controls").size() + doc.at("auto_exposure").at("v4l2_to_uvc").size() + 2;
   r.notes.push_back("the usbfs backend is Linux's and Android's: skipped on this system");
+  run_app_devices(doc.at("app_devices"), r);
   return r;
 }
 

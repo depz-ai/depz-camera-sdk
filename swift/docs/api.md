@@ -3950,6 +3950,14 @@ public func view() throws(DepzError) -> ViewGeometry?
 
 The view window of a wide-angle calibration's canvas (`withCanvas(width:height:eyeSize:roi:rightShiftPx:eye:view:)`; fisheye, EUCM, splined); nil on a pinhole calibration. Without a canvas: `invalid_state`.
 
+#### Calibration.viewCoverage
+
+```swift
+public func viewCoverage(hFovDeg: Double, width: Int32, height: Int32, azimuthDeg: Double = 0, elevationDeg: Double = 0) throws(DepzError) -> Double?
+```
+
+The coverage (0 to 1) of the view window that is `hFovDeg` degrees across through its centre (at `azimuthDeg` / `elevationDeg`) on a canvas of `width` x `height`: the largest window not wider, in the default projection; 1 when even the lens's whole field is not wider. nil on a pinhole calibration. Needs no canvas. An angle that is not a positive number or a canvas of no pixels: `invalid_argument` (Python: Calibration.view_coverage).
+
 ## Controls (settings by name)
 
 ### ControlType
@@ -6139,6 +6147,7 @@ public enum RecalibrationState: Sendable, Equatable, Hashable {
     case adjusting
     case drift
     case misaligned
+    case notEnoughData
 }
 ```
 
@@ -6149,6 +6158,7 @@ What recalibration is doing (Python: RecalibrationState).
 - `adjusting`: A correction is pending and will be applied.
 - `drift`: A correction is pending and waits for a trigger.
 - `misaligned`: Poor, nothing pending: see `RecalibrationStatus/reason`.
+- `notEnoughData`: Too few or too weak matches to judge the alignment (grade unknown): no evidence of a misalignment.
 
 ### RecalibrationGrade
 
@@ -7717,6 +7727,22 @@ public let eyeSize: (width: Int32, height: Int32)
 ```
 
 The raw eye the outline is in.
+
+#### ViewGeometry.azimuthRangeDeg *(property)*
+
+```swift
+public let azimuthRangeDeg: (min: Double, max: Double)
+```
+
+Where the window's centre can be turned to in azimuth, degrees: the lens's common field at elevation 0 (a stereo pair's within +-89); what an Azimuth slider spans (Python: azimuth_range_deg).
+
+#### ViewGeometry.elevationRangeDeg *(property)*
+
+```swift
+public let elevationRangeDeg: (min: Double, max: Double)
+```
+
+Where the window's centre can be turned to in elevation, degrees, at azimuth 0 (Python: elevation_range_deg).
 
 #### ViewGeometry.pixelToRay
 

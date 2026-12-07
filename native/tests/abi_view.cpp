@@ -13,6 +13,7 @@
 #include <depz/depz.h>
 #include <depz/inference.h>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -570,7 +571,76 @@ TEST_CASE("view: a pipeline's view scope (Python: controls('view'), FramePacket.
     depz_source_release(s);
   }
 
-  SUBCASE("C-FFS on a sphere window wider than 120 degrees: model_not_offered, window too wide; a narrow one runs") {
+  SUBCASE("turning the window keeps the frames coming; calls from several threads: the latest wins") {
+    // Python: tests/test_view_change_flow.py - the maps of a new window are built on the
+    // caller's thread, the worker puts them in place between two frames
+    OwnSource src;
+    src.calibration_json = wires.at("kb4_stereo").dump();
+    depz_source *s = src.make(ctx);
+    GeometryStage gs;
+    depz_stage *stage = gs.make();
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(s, &stage, 1, &cfg, &p) == DEPZ_OK);
+    REQUIRE(depz_control_set_number(p, DEPZ_SCOPE_VIEW, nullptr, "coverage", 0.5) == DEPZ_OK);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    std::atomic<bool> stop{false};
+    std::atomic<int64_t> frames{0};
+    std::thread reader([&] {
+      while (!stop) {
+        depz_frame *f = nullptr;
+        if (depz_pipeline_get(p, 50, &f) == DEPZ_OK) {
+          frames++;
+          depz_frame_release(f);
+        }
+      }
+    });
+    auto rate = [&](double seconds) {
+      const int64_t a = frames.load();
+      std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
+      return static_cast<double>(frames.load() - a) / seconds;
+    };
+    const double before = rate(0.5);
+    // a drag: a new direction every 5 ms for half a second, the frames counted meanwhile
+    const int64_t at_drag = frames.load();
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 100; i++) {
+      char refused[64] = {};
+      size_t n = 0;
+      const std::string v = "{\"azimuth_deg\": " + std::to_string(-20.0 + 0.4 * i) + ", \"elevation_deg\": " +
+                            std::to_string(0.1 * i) + "}";
+      REQUIRE(depz_controls_set_many_json(p, DEPZ_SCOPE_VIEW, nullptr, v.c_str(), refused, sizeof refused, &n) ==
+              DEPZ_OK);
+      CHECK(std::string(refused) == "[]");
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    const double dragged = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const double during = static_cast<double>(frames.load() - at_drag) / dragged;
+    INFO("frames per second: " << before << " before, " << during << " while turning");
+    CHECK(during >= 0.5 * before);
+    // several threads at once, then the last call: its window
+    std::vector<std::thread> callers;
+    for (int k = 0; k < 4; k++)
+      callers.emplace_back([&, k] {
+        for (int i = 0; i < 20; i++)
+          CHECK(depz_control_set_number(p, DEPZ_SCOPE_VIEW, nullptr, "azimuth_deg", 5.0 * k + 0.1 * i) == DEPZ_OK);
+      });
+    for (auto &t : callers) t.join();
+    REQUIRE(depz_control_set_number(p, DEPZ_SCOPE_VIEW, nullptr, "azimuth_deg", 33.0) == DEPZ_OK);
+    stop = true;
+    reader.join();
+    const depz_view_geometry_t g = frame_view_after(p);
+    CHECK(g.azimuth_deg == doctest::Approx(33.0));
+    depz_control_t c{};
+    c.struct_size = sizeof c;
+    REQUIRE(depz_control_get(p, DEPZ_SCOPE_VIEW, nullptr, "azimuth_deg", &c) == DEPZ_OK);
+    CHECK(c.value == doctest::Approx(33.0));
+    depz_pipeline_stop(p);
+    depz_pipeline_release(p);
+    depz_stage_release(stage);
+    depz_source_release(s);
+  }
+
+  SUBCASE("C-FFS runs on a sphere window wider than 120 degrees: the window limit is advisory, never a refusal") {
     OwnSource src;
     src.calibration_json = wires.at("kb4_stereo").dump();
     depz_source *s = src.make(ctx);
@@ -592,25 +662,20 @@ TEST_CASE("view: a pipeline's view scope (Python: controls('view'), FramePacket.
     depz_pipeline *p = nullptr;
     REQUIRE(depz_pipeline_create(s, &stage, 1, &cfg, &p) == DEPZ_OK);
     REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
-    // the default window: the whole field of the fisheye pair, a sphere wider than 120 degrees
+    // the default window: the whole field of the fisheye pair, a sphere wider than 120 degrees (compat.json
+    // window_limits only warns: model_support(window=)'s warning, the viewer's mark); frames come, with depth
+    const depz_view_geometry_t g = frame_view_after(p);
+    CHECK(g.projection == DEPZ_VIEW_SPHERE);
+    CHECK(g.h_fov_deg > 120.0);
+    depz_frame *f = next_frame(p);
+    depz_image_t depth{};
+    depth.struct_size = sizeof depth;
+    CHECK(depz_frame_image(f, DEPZ_IMAGE_DEPTH, &depth) == DEPZ_OK);
+    depz_frame_release(f);
     depz_error_t err{};
     err.struct_size = sizeof err;
-    for (int i = 0; i < 200 && err.code != DEPZ_E_MODEL_NOT_OFFERED; i++) {
-      if (depz_pipeline_last_error(p, &err) != DEPZ_OK || err.code != DEPZ_E_MODEL_NOT_OFFERED)
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
-    CHECK(err.code == DEPZ_E_MODEL_NOT_OFFERED);
-    CHECK(std::string(err.message).find("120 degrees") != std::string::npos);
-    // a plane window of any width, and a narrow sphere, are offered: frames come
-    char refused[64] = {};
-    size_t n = 0;
-    REQUIRE(depz_controls_set_many_json(p, DEPZ_SCOPE_VIEW, nullptr, R"({"coverage": 0.25, "projection": "plane"})",
-                                        refused, sizeof refused, &n) == DEPZ_OK);
-    depz_frame *f = nullptr;
-    for (int i = 0; i < 200 && f == nullptr; i++)
-      if (depz_pipeline_get(p, 50, &f) != DEPZ_OK) f = nullptr;
-    CHECK(f != nullptr);
-    if (f != nullptr) depz_frame_release(f);
+    REQUIRE(depz_pipeline_last_error(p, &err) == DEPZ_OK);
+    CHECK(err.code == DEPZ_OK);
     depz_pipeline_stop(p);
     depz_pipeline_release(p);
     depz_stage_release(stage);

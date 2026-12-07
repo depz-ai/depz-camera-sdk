@@ -45,6 +45,10 @@
 static int setenv(const char *name, const char *value, int) { return _putenv_s(name, value); }
 static int unsetenv(const char *name) { return _putenv_s(name, ""); }
 #endif
+#if defined(__linux__)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -3603,6 +3607,55 @@ TEST_CASE("cameras: the listing without opening any") {
   }
   depz_attached_list_release(l);
   depz_attached_list_release(nullptr);
+}
+
+// App-provided cameras (docs/architecture/app-usb-cameras.md): the argument checks, the
+// platform, the event wait's timeout; the set itself is the parity family usbfs (app_devices).
+TEST_CASE("cameras: app-provided cameras: the checks, remove of none, an event wait that times out") {
+  Context c;
+  depz_attached_camera_t a{};
+  a.struct_size = sizeof a;
+  CHECK(depz_usb_device_add(nullptr, 3, &a) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_usb_device_add(c.ctx, 3, nullptr) == DEPZ_E_INVALID_ARGUMENT);
+  depz_attached_camera_t unsized{};
+  CHECK(depz_usb_device_add(c.ctx, 3, &unsized) == DEPZ_E_UNSUPPORTED_VERSION);
+#if defined(__linux__)
+  CHECK(depz_usb_device_add(c.ctx, -1, &a) == DEPZ_E_INVALID_ARGUMENT);
+  {
+    // a descriptor of another file: invalid_argument, and the caller's descriptor stays its own
+    std::string path = (std::filesystem::temp_directory_path() / "depz-abi-usbfd-XXXXXX").string();
+    const int fd = ::mkstemp(path.data());
+    REQUIRE(fd >= 0);
+    ::unlink(path.c_str());
+    CHECK(depz_usb_device_add(c.ctx, fd, &a) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(::fcntl(fd, F_GETFD) != -1);
+    ::close(fd);
+  }
+#else
+  CHECK(depz_usb_device_add(c.ctx, 3, &a) == DEPZ_E_UNSUPPORTED_PLATFORM);
+#endif
+  int32_t removed = 7;
+  CHECK(depz_usb_device_remove(c.ctx, nullptr, &removed) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_usb_device_remove(c.ctx, "RRX6L1PSJ4", nullptr) == DEPZ_E_INVALID_ARGUMENT);
+  REQUIRE(depz_usb_device_remove(c.ctx, "RRX6L1PSJ4", &removed) == DEPZ_OK);
+  CHECK(removed == 0);
+  depz_camera_event_t e{};
+  e.struct_size = sizeof e;
+  CHECK(depz_camera_event_wait(nullptr, 0, &e) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_camera_event_wait(c.ctx, -2, &e) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_camera_event_wait(c.ctx, 0, &e) == DEPZ_E_TIMEOUT);
+  const auto t0 = std::chrono::steady_clock::now();
+  CHECK(depz_camera_event_wait(c.ctx, 50, &e) == DEPZ_E_TIMEOUT);
+  CHECK(std::chrono::steady_clock::now() - t0 >= std::chrono::milliseconds(40));
+  depz_attached_list *l = nullptr;  // nothing added: the listing is the system's alone
+  REQUIRE(depz_list_cameras(c.ctx, &l) == DEPZ_OK);
+  size_t n = 0;
+  REQUIRE(depz_attached_list_count(l, &n) == DEPZ_OK);
+  for (size_t i = 0; i < n; i++) {
+    REQUIRE(depz_attached_list_at(l, i, &a) == DEPZ_OK);
+    CHECK(a.app_provided == 0);
+  }
+  depz_attached_list_release(l);
 }
 
 #if defined(__linux__)

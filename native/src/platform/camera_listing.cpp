@@ -183,6 +183,7 @@ const char *to_c(const ListedCamera &c, depz_attached_camera_t &out) {
   if (!copy_whole(out.device, sizeof out.device, c.device)) return "device";
   if (!copy_whole(out.os_id, sizeof out.os_id, c.os_id)) return "os_id";
   out.accessible = c.accessible ? (*c.accessible ? 1 : 0) : -1;
+  out.app_provided = c.app_provided ? 1 : 0;
   return nullptr;
 }
 
@@ -197,6 +198,27 @@ void refuse_if_devices_blocked(const std::string &what) {
                                 "tests outside `-m hardware` may not open a camera or USB device (" + what +
                                     "): DEPZ_TEST_NO_DEVICES is set (the root conftest.py's block)",
                                 "{}");
+}
+
+std::optional<ListedCamera> listed_usb_device(const std::optional<std::string> &interface,
+                                              const std::optional<std::string> &product,
+                                              const std::optional<std::string> &usb_serial,
+                                              const std::optional<std::string> &vid,
+                                              const std::optional<std::string> &pid, const std::string &os_id,
+                                              const std::optional<std::string> &port) {
+  const cam::CameraIdentity ident = cam::camera_identity(vid, pid, interface, product, usb_serial);
+  if (ident.kind == "unknown") return std::nullopt;
+  ListedCamera c;
+  c.os_id = os_id;
+  c.device = os_id;
+  c.name = ident.display_name.value_or("");
+  c.serial = ident.serial.value_or("");
+  c.label = ident.name;
+  c.usb_serial = usb_serial;
+  c.vid = vid;
+  c.pid = pid;
+  c.usb_port = port;
+  return c;
 }
 
 std::vector<ListedCamera> list_attached(bool usbfs) {

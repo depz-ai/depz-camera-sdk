@@ -43,6 +43,11 @@ struct Resolved {
 // The calibration step: none, or its refusal.
 using ReadCalibration = std::function<std::optional<Refusal>()>;
 
+// The refusals of the device itself, by its identity alone (the reference's refuse_unusable):
+// old firmware (legacy_camera), another DEPZ form (unrecognised_camera), a serial that is not
+// valid or another product id than its variant's (invalid_serial); none for a camera of today.
+std::optional<Refusal> refuse_identity(const DeviceFacts &d);
+
 // refuse_unusable + resolve_camera of the reference, in its order: old firmware,
 // another DEPZ form, a serial that is not valid, a scheme the SDK cannot read,
 // the calibration (read_calibration; a build without the closed part has none:

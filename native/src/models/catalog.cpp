@@ -100,9 +100,6 @@ Catalog &Catalog::instance() {
 Catalog::Catalog() {
   const auto doc = nlohmann::json::parse(kCatalog);
   for (const auto &f : doc.at("families")) builtin_.push_back(from_json(f));
-  for (const auto &w : doc.at("window_limits"))
-    window_limits_.push_back({text_or_empty(w, "family"), text_or_empty(w, "projection"),
-                              number_or_zero(w, "max_h_fov_deg"), text_or_empty(w, "reason")});
   if (no_mono_default())
     for (auto &m : builtin_)
       if (m.info.default_for == DEPZ_DEFAULT_FOR_MONO) {
@@ -135,12 +132,6 @@ bool Catalog::builtin(const std::string &slug, depz_model_info_t *out) const {
       return true;
     }
   return false;
-}
-
-const WindowLimit *Catalog::window_limit(const std::string &family) const {
-  for (const auto &l : window_limits_)  // read-only after construction
-    if (l.family == family) return &l;
-  return nullptr;
 }
 
 void Catalog::add_own(CatalogModel m) {

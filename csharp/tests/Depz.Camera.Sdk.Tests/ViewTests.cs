@@ -245,6 +245,48 @@ namespace Depz.Camera.Sdk.Tests
         }
 
         [Fact]
+        public void View_coverage_and_the_turn_ranges()
+        {
+            // c_abi "view_coverage" (Calibration.ViewCoverage) and the figures' ranges (ViewGeometry.AzimuthRangeDeg)
+            var bad = new List<string>();
+            var n = 0;
+            foreach (var e in Vectors.GetProperty("c_abi").GetProperty("view_coverage").EnumerateArray())
+            {
+                using var cal = CalibrationOf(e);
+                var cv = e.GetProperty("canvas");
+                var got = cal.ViewCoverage(Num(Get(e, "h_fov_deg")), cv[0].GetInt32(), cv[1].GetInt32(),
+                    Num(Get(e, "azimuth_deg")), Num(Get(e, "elevation_deg")));
+                var what = $"{e.GetProperty("case").GetString()} {Num(Get(e, "h_fov_deg"))}";
+                if (got is not double g || !Near(Num(Get(e, "coverage")), g, 1e-9)) bad.Add($"{what}: coverage {got}");
+                if (CodeOf(() => cal.ViewCoverage(0.0, 640, 384)) != ErrorCode.InvalidArgument) bad.Add($"{what}: width 0");
+                if (CodeOf(() => cal.ViewCoverage(60.0, 0, 384)) != ErrorCode.InvalidArgument) bad.Add($"{what}: canvas of no pixels");
+                if (CodeOf(() => cal.ViewCoverage(60.0, 640, 384, double.NaN)) != ErrorCode.InvalidArgument) bad.Add($"{what}: direction not finite");
+                n++;
+            }
+            Assert.True(n > 0);
+            foreach (var cs in Vectors.GetProperty("cases").EnumerateArray())
+            {
+                using var cal = CalibrationOf(cs);
+                foreach (var w in cs.GetProperty("windows").EnumerateArray())
+                {
+                    var what = $"{cs.GetProperty("case").GetString()}: {w.GetProperty("what").GetString()}";
+                    var q = w.GetProperty("request");
+                    var (cw, ch) = CanvasOf(w)!.Value;
+                    using var k = cal.WithCanvas(cw, ch, rightShiftPx: w.GetProperty("right_shift_px").GetInt32(),
+                        view: new ViewRequest(Num(Get(q, "coverage")), Num(Get(q, "azimuth_deg")), Num(Get(q, "elevation_deg")),
+                            q.GetProperty("projection").GetString()!));
+                    var g = k.View()!;
+                    var fig = w.GetProperty("figures");
+                    var az = fig.GetProperty("azimuth_range_deg");
+                    var el = fig.GetProperty("elevation_range_deg");
+                    if (!Near(Num(az[0]), g.AzimuthRangeDeg.Min, 1e-9) || !Near(Num(az[1]), g.AzimuthRangeDeg.Max, 1e-9)) bad.Add($"{what}: azimuth range {g.AzimuthRangeDeg}");
+                    if (!Near(Num(el[0]), g.ElevationRangeDeg.Min, 1e-9) || !Near(Num(el[1]), g.ElevationRangeDeg.Max, 1e-9)) bad.Add($"{what}: elevation range {g.ElevationRangeDeg}");
+                }
+            }
+            Assert.True(bad.Count == 0, string.Join("\n", bad));
+        }
+
+        [Fact]
         public void A_pinhole_pipelines_frames_have_no_view_and_no_view_scope()
         {
             // c_abi refusals "depz_frame_view" (FramePacket.View is null) and the view scope (not_found)

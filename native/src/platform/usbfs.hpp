@@ -62,6 +62,31 @@ std::optional<std::string> device_node(int fd);
 // not show it (a container, Android's SELinux).
 std::optional<std::string> sysfs_device_dir(int fd);
 
+namespace testing {
+
+// TESTS ONLY (tests/abi_app_cameras.cpp, a program that links libdepz's code itself): a
+// stand-in for the USB device behind a descriptor that is no usbfs node, as the reference's
+// tests hand add_usb_device a fake transport (tools/usbfs/fake.py). Its code is in a build of
+// the tests alone (DEPZ_USBFS_TEST_SEAM, on with DEPZ_BUILD_TESTS; its mark "usbfs test seam: "
+// is what tools/native/make_dist.py verify refuses in a shipped library): elsewhere set_lookup
+// is not defined and every descriptor goes to the kernel.
+class Device {
+ public:
+  virtual ~Device() = default;
+  // As the kernel's: uvc::UsbOsError with an errno (ENODEV: unplugged).
+  virtual Bytes descriptors() = 0;
+  virtual Bytes control(uint8_t request_type, uint8_t request, uint16_t value, uint16_t index, const Bytes &out,
+                        uint16_t in_length) = 0;
+  virtual void claim(int interface) = 0;  // as the kernel's claim (the driver's detach aside)
+  virtual void release(int interface) = 0;
+  virtual void closed() {}  // a transport on it was closed
+};
+// The stand-in behind descriptor fd and its node, or nullptr (the kernel's device).
+using Lookup = std::shared_ptr<Device> (*)(int fd, std::string &node);
+void set_lookup(Lookup lookup);
+
+}  // namespace testing
+
 // A USB device through its usbfs descriptor (owned: closed with the transport). Every
 // call throws uvc::UsbOsError with the system's errno.
 class Transport final : public uvc::Endpoint0 {
@@ -97,7 +122,9 @@ class Transport final : public uvc::Endpoint0 {
 
  private:
   void ioctl_or_throw(unsigned long request, void *arg, int *result = nullptr);
+  void refuse_stand_in(const char *what) const;  // the stream's calls: a stand-in has none
   int fd_;
+  std::shared_ptr<testing::Device> stand_in_;  // TESTS ONLY (testing::set_lookup); null in a shipped build
   std::string device_;
   std::set<int> claimed_, detached_;
 };

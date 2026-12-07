@@ -167,17 +167,17 @@ const std::vector<ctl::ControlDef> &view_definitions() {
 // Under the pipeline's ctlmu (the canvas is built under it with p->view).
 class ViewOwner : public ctl::Owner {
  public:
-  explicit ViewOwner(depz_pipeline *p) : p_(p) {}
+  explicit ViewOwner(depz::view::Request &r) : r_(r) {}
   std::span<const ctl::ControlDef> definitions() const override { return view_definitions(); }
   std::optional<ctl::Value> get(const ctl::ControlDef &c) const override {
-    const depz::view::Request &r = p_->view;
+    const depz::view::Request &r = r_;
     if (c.name == "coverage") return ctl::Value::of(r.coverage);
     if (c.name == "azimuth_deg") return ctl::Value::of(r.azimuth_deg);
     if (c.name == "elevation_deg") return ctl::Value::of(r.elevation_deg);
     return ctl::Value::of(r.projection);
   }
   void store(const ctl::ControlDef &c, const ctl::Value &v) override {
-    depz::view::Request &r = p_->view;
+    depz::view::Request &r = r_;
     if (c.name == "coverage") r.coverage = v.number;
     else if (c.name == "azimuth_deg") r.azimuth_deg = v.number;
     else if (c.name == "elevation_deg") r.elevation_deg = v.number;
@@ -186,13 +186,13 @@ class ViewOwner : public ctl::Owner {
   std::string owner_name() const override { return "view"; }
 
  private:
-  depz_pipeline *p_;
+  depz::view::Request &r_;
 };
 
 class ViewScope : public OwnerScope<std::unique_lock<std::mutex>> {
  public:
   explicit ViewScope(depz_pipeline *p)
-      : ViewScope(std::make_unique<ViewOwner>(p), std::unique_lock<std::mutex>(p->ctlmu)) {}
+      : ViewScope(std::make_unique<ViewOwner>(p->view), std::unique_lock<std::mutex>(p->ctlmu)) {}
 
  private:
   ViewScope(std::unique_ptr<ViewOwner> o, std::unique_lock<std::mutex> lock)
@@ -300,6 +300,12 @@ std::string scope_name(depz_scope sc) {
 }
 
 }  // namespace
+
+void view_put(depz::view::Request &r, std::string_view name, const depz::controls::Value &v) {
+  ViewOwner o(r);
+  if (v.is_text) o.set(name, std::string_view(v.text));
+  else o.set(name, v.number);
+}
 
 std::unique_ptr<Scope> scope_of(depz_pipeline *p, depz_scope sc, const char *slug) {
   const std::string_view name = slug ? slug : "";

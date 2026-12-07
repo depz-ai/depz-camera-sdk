@@ -131,8 +131,8 @@ pip install "depz-camera-sdk[openvino,dml]"       # + AMD GPU on Windows (any DX
 pip install "depz-camera-sdk[openvino,migraphx]"  # + AMD GPU on Linux (system ROCm + MIGraphX)
 pip install "depz-camera-sdk[cpu]"                # Linux ARM64 / macOS baseline
 pip install "depz-camera-sdk[cpu,rknn]"           # Rockchip boards: + the NPU (RKNN2 runtime)
-pip install "depz-camera-sdk[openvino,cuda12-bundled,tensorrt12]"  # + NVIDIA TensorRT: 3-4x faster (multi-GB download; Python 3.10-3.13)
-pip install "depz-camera-sdk[openvino,cuda13-bundled,tensorrt13]"  # the same on the CUDA 13 line (Python 3.11-3.13)
+pip install "depz-camera-sdk[openvino,cuda12-bundled,tensorrt12]"  # + NVIDIA TensorRT: 3-4x faster (multi-GB download)
+pip install "depz-camera-sdk[openvino,cuda13-bundled,tensorrt13]"  # the same on the CUDA 13 line (Python 3.11+)
 ```
 
 (The quotes matter in zsh, the default macOS shell, where bare `[...]`
@@ -143,7 +143,11 @@ NVIDIA has two CUDA lines; an environment is on exactly one of them.
 10-series and newer, driver 525.60+ on Linux / 527.41+ on Windows.
 `cuda13*` (ONNX Runtime 1.28–1.32) needs a GTX 16-series / RTX 20-series or
 newer GPU, driver 580+ and Python 3.11+. `-bundled` ships the CUDA + cuDNN
-libraries (~1.5 GB); without it you provide that CUDA's Toolkit and cuDNN 9.
+libraries (~1.5 GB); without it you provide that CUDA's Toolkit and cuDNN 9,
+found where the system loader looks (Linux: ldconfig or `LD_LIBRARY_PATH`;
+Windows: `PATH` - NVIDIA's cuDNN installer adds none of its folders, so add its
+`bin\<CUDA version>` folder yourself; until then `describe_engines()` gives
+onnx-cuda unavailable with a reason that names the folders it found).
 The SDK reads the line off the installed ONNX Runtime — there is nothing to
 configure. To switch lines, recreate the environment.
 
@@ -1070,8 +1074,8 @@ quieter GPU, less power — at the price of a large install and a build
 step the first time each model is used.
 
 ```bash
-pip install "depz-camera-sdk[openvino,cuda12-bundled,tensorrt12]"   # CUDA 12 line (Python 3.10-3.13)
-pip install "depz-camera-sdk[openvino,cuda13-bundled,tensorrt13]"   # CUDA 13 line (Python 3.11-3.13)
+pip install "depz-camera-sdk[openvino,cuda12-bundled,tensorrt12]"   # CUDA 12 line
+pip install "depz-camera-sdk[openvino,cuda13-bundled,tensorrt13]"   # CUDA 13 line (Python 3.11+)
 ```
 
 - **Install the TensorRT extra of the same CUDA line as the CUDA
@@ -1083,8 +1087,10 @@ pip install "depz-camera-sdk[openvino,cuda13-bundled,tensorrt13]"   # CUDA 13 li
   other generations afterwards (about 1.5 GB stays); a pip install
   keeps everything.
 - **GPU.** RTX 20-series / GTX 16-series or newer.
-- **Python.** TensorRT 10 has no Python 3.14 build; on 3.14 the extras
-  install nothing (the SDK then runs NVIDIA models on `onnx-cuda`).
+- **Python.** The extras install TensorRT's libraries alone (the SDK talks
+  to them itself, not through TensorRT's Python bindings), so they work on
+  every Python the SDK supports; `tensorrt13` needs Python 3.11+, like
+  `cuda13*`.
 - **Which model may run where** is decided per model family in
   `contracts/models/compat.json`, from measurements (`model_support`
   reads it):

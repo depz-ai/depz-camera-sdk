@@ -32,7 +32,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/pipeline.py",
-            "line": 304
+            "line": 316
           },
           "exported_as": [
             "depz_camera_sdk.Pipeline",
@@ -1055,7 +1055,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 825
+            "line": 834
           },
           "exported_as": [
             "depz_camera_sdk.PipelineConfig",
@@ -1214,7 +1214,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 950
+            "line": 959
           },
           "exported_as": [
             "depz_camera_sdk.PipelineInfo",
@@ -1334,7 +1334,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 937
+            "line": 946
           },
           "exported_as": [
             "depz_camera_sdk.FilterInfo",
@@ -1386,7 +1386,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1012
+            "line": 1021
           },
           "exported_as": [
             "depz_camera_sdk.ErrorInfo",
@@ -1429,7 +1429,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 778
+            "line": 787
           },
           "exported_as": [
             "depz_camera_sdk.Stream",
@@ -1822,7 +1822,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1026
+            "line": 1035
           },
           "exported_as": [
             "depz_camera_sdk.RecordingOptions",
@@ -2444,7 +2444,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 491
+            "line": 493
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationConfig",
@@ -2750,7 +2750,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 636
+            "line": 638
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationStatus",
@@ -2781,12 +2781,12 @@
             {
               "name": "state",
               "type": "depz_camera_sdk.pipeline.RecalibrationState",
-              "doc": "One word for what is going on: ``unavailable``, ``off``,\n``starting`` (no measurement yet), ``no_texture`` (the scene gives too\nfew matched points), ``aligned`` (within tolerance), ``adjusting`` (a\ncorrection is pending and will be applied), ``drift`` (a correction is\npending and waits for a trigger) or ``misaligned`` (the grade is poor\nand nothing is pending: the error is not significant yet, lies in a\nterm whose auto-correction is off, or is too large to correct —\n:attr:`reason` says which)."
+              "doc": "One word for what is going on: ``unavailable``, ``off``,\n``starting`` (no measurement yet), ``no_texture`` (the scene gives too\nfew matched points), ``aligned`` (within tolerance), ``adjusting`` (a\ncorrection is pending and will be applied), ``drift`` (a correction is\npending and waits for a trigger), ``misaligned`` (the measurement shows\na misalignment the model does not tolerate and nothing is pending: it\nlies in a term whose auto-correction is off, or is too large to correct\n— :attr:`reason` says which) or ``not_enough_data`` (the matches are too\nfew or too weak to judge: the error they show is within their\nuncertainty, :attr:`reason` ``within_tolerance`` / ``not_significant`` /\n``nothing_significant``; typical of a still camera in a bare scene;\nnever called poor)."
             },
             {
               "name": "grade",
               "type": "depz_camera_sdk.pipeline.RecalibrationGrade",
-              "doc": "Quality of the calibration in use: ``good``, ``fair``, ``poor`` or\n``unknown``. Judged against what the active depth model tolerates."
+              "doc": "Quality of the calibration in use: ``good``, ``fair``, ``poor`` or\n``unknown``. Judged against what the active depth model tolerates.\n``unknown`` also with :attr:`state` ``not_enough_data``: the\nmeasurement cannot judge (its numbers stay in :attr:`misalignment_px`\nand :attr:`uncertainty_px`)."
             },
             {
               "name": "reason",
@@ -2954,7 +2954,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 563
+            "line": 565
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationEvent",
@@ -3053,7 +3053,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 430
+            "line": 432
           },
           "exported_as": [
             "depz_camera_sdk.Correction",
@@ -3381,6 +3381,10 @@
             {
               "name": "MISALIGNED",
               "value": "misaligned"
+            },
+            {
+              "name": "NOT_ENOUGH_DATA",
+              "value": "not_enough_data"
             }
           ],
           "members": []
@@ -3400,7 +3404,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 387
+            "line": 389
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationGrade"
@@ -3441,7 +3445,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 397
+            "line": 399
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationReason"
@@ -3534,7 +3538,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 420
+            "line": 422
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationUnavailable"
@@ -3592,7 +3596,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 609
+            "line": 611
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationSample"
@@ -5574,7 +5578,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.1",
+          "value": "0.4.2",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -7142,7 +7146,7 @@
             "depz_camera_sdk_inference.model_support",
             "depz_camera_sdk_inference.engines.model_support"
           ],
-          "doc": "Whether ``engine`` may run ``family`` / ``variant`` (at\n``input_size`` ``(H, W)``, else the variant's own size), from\n``contracts/models/compat.json`` and the size data. Not ok: a\n``never`` entry (C-Fast-FoundationStereo on the Rockchip NPU and the\nIntel NPU, Depth Anything on TensorRT, Metric3D on the Intel NPU), a\nTensorRT precision below the lowest verified one (Metric3D on\n``tensorrt-fp16``), a size below the engine's ``min_input`` (the Intel\nNPU on small Lite Any Stereo inputs) or at one of its ``refused_from``\nsizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960\npx), or — on the Rockchip NPU — a size DEPZ did not build for this\nboard, or whose file was measured on such a board outside the\ntolerance (``contracts/models/artifacts.json``), or - when ``window`` ``(projection, h_fov_deg)``\nnames the view window of a wide-angle camera - a model not offered on a window that wide\n(``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a sphere window above 120 degrees\nacross; code ``window_too_wide``). OpenVINO device suffixes\n(``NPU.0``) are ignored; the slug is taken in any case (``openvino-npu``\nis ``openvino-NPU``), and one that is not an engine of the SDK is not\nok (``unknown_engine``). Says nothing about whether this host has the\nengine (:func:`~depz_camera_sdk_inference.describe_engines`). Pure — no download.\nOn TensorRT, :attr:`ModelSupport.precision` is the one verified on this\nhost's GPU arch, and a lower precision verified on other archs only\n(``tensorrt-fp16`` of C-Fast-FoundationStereo or LightStereo off an\nsm_120 GPU) is ok but not verified.\n\n``build_inference(..., engine=engine)`` raises\n``DepzError`` (``model_not_offered``) with :attr:`ModelSupport.reason` exactly\nwhen this is not ok. A ``family`` that is not a ``str`` is ``DepzError``\n``invalid_argument`` (details: ``family``, its repr)."
+          "doc": "Whether ``engine`` may run ``family`` / ``variant`` (at\n``input_size`` ``(H, W)``, else the variant's own size), from\n``contracts/models/compat.json`` and the size data. Not ok: a\n``never`` entry (C-Fast-FoundationStereo on the Rockchip NPU and the\nIntel NPU, Depth Anything on TensorRT, Metric3D on the Intel NPU), a\nTensorRT precision below the lowest verified one (Metric3D on\n``tensorrt-fp16``), a size below the engine's ``min_input`` (the Intel\nNPU on small Lite Any Stereo inputs) or at one of its ``refused_from``\nsizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960\npx), or — on the Rockchip NPU — a size DEPZ did not build for this\nboard, or whose file was measured on such a board outside the\ntolerance (``contracts/models/artifacts.json``). ``window`` ``(projection, h_fov_deg)``, the\nview window of a wide-angle camera, never makes it not ok: on a window wider than the family is\naccurate on (``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a sphere window above\n120 degrees across) :attr:`ModelSupport.warning` says so. OpenVINO device suffixes\n(``NPU.0``) are ignored; the slug is taken in any case (``openvino-npu``\nis ``openvino-NPU``), and one that is not an engine of the SDK is not\nok (``unknown_engine``). Says nothing about whether this host has the\nengine (:func:`~depz_camera_sdk_inference.describe_engines`). Pure — no download.\nOn TensorRT, :attr:`ModelSupport.precision` is the one verified on this\nhost's GPU arch, and a lower precision verified on other archs only\n(``tensorrt-fp16`` of C-Fast-FoundationStereo or LightStereo off an\nsm_120 GPU) is ok but not verified.\n\n``build_inference(..., engine=engine)`` raises\n``DepzError`` (``model_not_offered``) with :attr:`ModelSupport.reason` exactly\nwhen this is not ok. A ``family`` that is not a ``str`` is ``DepzError``\n``invalid_argument`` (details: ``family``, its repr)."
         },
         {
           "name": "ModelSupport",
@@ -7218,6 +7222,12 @@
               "kind": "positional_or_keyword",
               "annotation": "Optional[tuple[int, int]]",
               "default": null
+            },
+            {
+              "name": "warning",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[str]",
+              "default": null
             }
           ],
           "returns": "None",
@@ -7260,7 +7270,7 @@
             {
               "name": "code",
               "type": "Optional[str]",
-              "doc": "None when ok, else why not: ``unknown_engine`` (the slug is not an\nengine of the SDK, in any case), ``no_prebuilt_file`` (MNN: DEPZ built\nno file of the model for it), ``not_offered`` (a ``never`` entry of\n``compat.json``), ``precision_not_verified`` (TensorRT below the\nverified precision), ``below_min_input`` (a side below the entry's\n``min_input``), ``input_too_large`` (a side at or above one of its\n``refused_from`` sizes), ``size_not_built`` / ``no_files_for_device``\n(the Rockchip NPU: no file DEPZ built for this size / for this board),\n``out_of_tolerance`` (the Rockchip NPU: the file of this size was\nmeasured on a board outside the tolerance), ``window_too_wide`` (asked\nwith a ``window``: the family is not offered on a view window this\nwide, ``compat.json`` ``window_limits``)."
+              "doc": "None when ok, else why not: ``unknown_engine`` (the slug is not an\nengine of the SDK, in any case), ``no_prebuilt_file`` (MNN: DEPZ built\nno file of the model for it), ``not_offered`` (a ``never`` entry of\n``compat.json``), ``precision_not_verified`` (TensorRT below the\nverified precision), ``below_min_input`` (a side below the entry's\n``min_input``), ``input_too_large`` (a side at or above one of its\n``refused_from`` sizes), ``size_not_built`` / ``no_files_for_device``\n(the Rockchip NPU: no file DEPZ built for this size / for this board),\n``out_of_tolerance`` (the Rockchip NPU: the file of this size was\nmeasured on a board outside the tolerance)."
             },
             {
               "name": "reason",
@@ -7301,6 +7311,12 @@
               "type": "Optional[tuple[int, int]]",
               "default": null,
               "doc": "The smallest input ``(H, W)`` the engine computes the model correctly at\n(``compat.json`` ``min_input`` of the entry that decides the model on the engine:\nthe Intel NPU on Lite Any Stereo); an input with a side below it is refused\n(``below_min_input``). None: no such floor. A region editor snaps to it."
+            },
+            {
+              "name": "warning",
+              "type": "Optional[str]",
+              "default": null,
+              "doc": "Advice that does not stop the model, for people: asked with a ``window`` that is wider than\nthe family is accurate on (``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a\nsphere window above 120 degrees across), the sentence saying so; else None. Independent of\n:attr:`ok`: the model runs on any window."
             }
           ],
           "members": []
@@ -7455,7 +7471,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/_records.py",
-            "line": 172
+            "line": 175
           },
           "exported_as": [
             "depz_camera_sdk_inference.RunningEngineInfo",
@@ -7522,7 +7538,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 443
+            "line": 442
           },
           "exported_as": [
             "depz_camera_sdk_inference.default_model"
@@ -7591,7 +7607,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/_records.py",
-            "line": 198
+            "line": 201
           },
           "exported_as": [
             "depz_camera_sdk_inference.EngineCacheStatus",
@@ -8204,7 +8220,7 @@
           "module": "depz_camera_sdk_inference.engines",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 482
+            "line": 481
           },
           "exported_as": [
             "depz_camera_sdk_inference.engines.tensorrt_precision"
@@ -8220,7 +8236,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.1",
+          "value": "0.4.2",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -8260,7 +8276,7 @@
           "module": "depz_camera_sdk_depth",
           "source": {
             "file": "depz_camera_sdk_depth/stage.py",
-            "line": 115
+            "line": 96
           },
           "exported_as": [
             "depz_camera_sdk_depth.DepthStage"
@@ -12187,7 +12203,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/view.py",
-            "line": 739
+            "line": 791
           },
           "exported_as": [
             "depz_camera_sdk.ViewGeometry",
@@ -13081,13 +13097,13 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 642
+            "line": 650
           },
           "exported_as": [
             "depz_camera_sdk.scan_cameras",
             "depz_camera_sdk.cameras.scan_cameras"
           ],
-          "doc": "Every attached DEPZ camera with what it can be used for, in the\norder the system lists them: usable ones carry their resolved\n:class:`CameraInfo` (:attr:`CameraStatus.camera`), the others the\nerror code and text of the reason (an old camera:\n:attr:`CameraState.NEEDS_UPDATE`). Reads every camera (its name, flash\nrecord, and the web when ``web`` is not ``False``/``None``): call it\nwhen the list is needed, it caches nothing. Never raises for one\ncamera that cannot be used."
+          "doc": "Every attached DEPZ camera with what it can be used for, in the\norder the system lists them, then the cameras the program added\n(:func:`add_usb_device`) in the order they were added: usable ones carry their resolved\n:class:`CameraInfo` (:attr:`CameraStatus.camera`), the others the\nerror code and text of the reason (an old camera:\n:attr:`CameraState.NEEDS_UPDATE`). Reads every camera (its name, flash\nrecord, and the web when ``web`` is not ``False``/``None``): call it\nwhen the list is needed, it caches nothing. Never raises for one\ncamera that cannot be used."
         },
         {
           "name": "find_camera",
@@ -13116,7 +13132,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 660
+            "line": 669
           },
           "exported_as": [
             "depz_camera_sdk.find_camera",
@@ -13481,6 +13497,151 @@
             "depz_camera_sdk.cameras.camera_family_modes"
           ],
           "doc": "The capture modes the SDK offers for a camera family (width, height,\nfps, fourcc, the default one, mono or stereo) — what\n:attr:`CameraInfo.modes` has, without a camera attached. ``()`` for an\nunknown family."
+        },
+        {
+          "name": "add_usb_device",
+          "kind": "function",
+          "parameters": [
+            {
+              "name": "usb_fd",
+              "kind": "positional_or_keyword",
+              "annotation": "int"
+            }
+          ],
+          "returns": "depz_camera_sdk.AttachedCamera",
+          "module": "depz_camera_sdk",
+          "source": {
+            "file": "depz_camera_sdk/cameras/app_devices.py",
+            "line": 257
+          },
+          "exported_as": [
+            "depz_camera_sdk.add_usb_device",
+            "depz_camera_sdk.cameras.add_usb_device"
+          ],
+          "doc": "Hand the SDK a usbfs descriptor the program opened (Android:\n``UsbDeviceConnection.getFileDescriptor()``; Linux:\n``os.open(\"/dev/bus/usb/BBB/DDD\", os.O_RDWR)``), so that\n:func:`~depz_camera_sdk.scan_cameras`, :func:`~depz_camera_sdk.find_camera` and\n:func:`~depz_camera_sdk.system_info` list the camera behind it (after the\nsystem's cameras). The SDK keeps a duplicate (``F_DUPFD_CLOEXEC``); the caller\nmay close its own at once. The camera is read through usbfs, read only: nothing\nis written into it, no stored correction is read or written.\n\nReturns the camera as the listing shows it (its name and serial from its\ndescriptors; nothing else of it is read), with\n:attr:`~depz_camera_sdk.AttachedCamera.app_provided` set. The same device added\nagain replaces the earlier duplicate (one entry, no second event); the same\nserial at another node replaces the earlier entry (DETACHED, then ATTACHED). An\nold camera (``legacy_camera``) is added: :func:`~depz_camera_sdk.scan_cameras`\nsays it needs an update.\n\nRaises :class:`~depz_camera_sdk.DepzError`, each time keeping no descriptor:\n``invalid_argument`` (not an open usbfs descriptor; ``details[\"usb_fd\"]``),\n``unrecognised_camera`` (a USB device that is not a DEPZ camera, or one whose\nserial cannot be read), ``invalid_serial`` (a DEPZ camera whose serial is not\na valid one), ``camera_permission_denied`` (the descriptor gives no access),\n``camera_not_found`` (the device is gone), ``unsupported_platform`` (not Linux\nor Android)."
+        },
+        {
+          "name": "remove_usb_device",
+          "kind": "function",
+          "parameters": [
+            {
+              "name": "camera",
+              "kind": "positional_or_keyword",
+              "annotation": "Union[str, depz_camera_sdk.AttachedCamera]"
+            }
+          ],
+          "returns": "bool",
+          "module": "depz_camera_sdk",
+          "source": {
+            "file": "depz_camera_sdk/cameras/app_devices.py",
+            "line": 292
+          },
+          "exported_as": [
+            "depz_camera_sdk.remove_usb_device",
+            "depz_camera_sdk.cameras.remove_usb_device"
+          ],
+          "doc": "Forget an app-provided camera: its serial (letter case ignored) or the\n:class:`~depz_camera_sdk.AttachedCamera` :func:`add_usb_device` returned.\n``False`` when no such camera was added. Gives a DETACHED event. Cameras\nalready resolved from it (:class:`~depz_camera_sdk.CameraInfo`, their sources)\nkeep the descriptor until they are released."
+        },
+        {
+          "name": "wait_camera_event",
+          "kind": "function",
+          "parameters": [
+            {
+              "name": "timeout",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[float]",
+              "default": null
+            }
+          ],
+          "returns": "Optional[depz_camera_sdk.CameraEvent]",
+          "module": "depz_camera_sdk",
+          "source": {
+            "file": "depz_camera_sdk/cameras/app_devices.py",
+            "line": 301
+          },
+          "exported_as": [
+            "depz_camera_sdk.wait_camera_event",
+            "depz_camera_sdk.cameras.wait_camera_event"
+          ],
+          "doc": "The next camera event of this process (:class:`CameraEvent`), or ``None``\nwhen none came within ``timeout`` seconds (``None``: wait without a limit).\nEach event is given once: one consumer at a time. While it waits, the\napp-provided cameras that are gone are noticed within 1 s. Events cover the\napp-provided cameras (:func:`add_usb_device`); the system's cameras are polled\nwith :func:`~depz_camera_sdk.scan_cameras`."
+        },
+        {
+          "name": "CameraEvent",
+          "kind": "class",
+          "bases": [],
+          "parameters": [
+            {
+              "name": "kind",
+              "kind": "positional_or_keyword",
+              "annotation": "depz_camera_sdk.CameraEventKind"
+            },
+            {
+              "name": "camera",
+              "kind": "positional_or_keyword",
+              "annotation": "depz_camera_sdk.AttachedCamera"
+            }
+          ],
+          "returns": "None",
+          "module": "depz_camera_sdk",
+          "source": {
+            "file": "depz_camera_sdk/cameras/app_devices.py",
+            "line": 66
+          },
+          "exported_as": [
+            "depz_camera_sdk.CameraEvent",
+            "depz_camera_sdk.cameras.CameraEvent"
+          ],
+          "doc": "A camera that came or went (:func:`wait_camera_event`).",
+          "dataclass_fields": [
+            {
+              "name": "kind",
+              "type": "CameraEventKind",
+              "doc": ":class:`CameraEventKind`: attached or detached."
+            },
+            {
+              "name": "camera",
+              "type": "AttachedCamera",
+              "doc": "The camera as the listing shows (showed) it; its serial is always set."
+            }
+          ],
+          "members": []
+        },
+        {
+          "name": "CameraEventKind",
+          "kind": "class",
+          "bases": [
+            "builtins.str",
+            "enum.Enum"
+          ],
+          "parameters": [
+            {
+              "name": "values",
+              "kind": "var_positional"
+            }
+          ],
+          "module": "depz_camera_sdk",
+          "source": {
+            "file": "depz_camera_sdk/cameras/app_devices.py",
+            "line": 57
+          },
+          "exported_as": [
+            "depz_camera_sdk.CameraEventKind",
+            "depz_camera_sdk.cameras.CameraEventKind"
+          ],
+          "doc": "What happened to a camera (:attr:`CameraEvent.kind`; a ``str``).",
+          "enum_members": [
+            {
+              "name": "ATTACHED",
+              "value": "attached",
+              "doc": "The camera entered the set of cameras the SDK lists."
+            },
+            {
+              "name": "DETACHED",
+              "value": "detached",
+              "doc": "The camera left it (removed, replaced, or unplugged)."
+            }
+          ],
+          "members": []
         },
         {
           "name": "CaptureMode",
@@ -14746,7 +14907,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.1",
+          "value": "0.4.2",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]
@@ -14940,7 +15101,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/system.py",
-            "line": 142
+            "line": 151
           },
           "exported_as": [
             "depz_camera_sdk.system_info"
@@ -14988,7 +15149,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/system.py",
-            "line": 45
+            "line": 48
           },
           "exported_as": [
             "depz_camera_sdk.SystemInfo"
@@ -15024,7 +15185,7 @@
               "name": "cameras",
               "type": "'Optional[tuple[AttachedCamera, ...]]'",
               "default": null,
-              "doc": "The DEPZ cameras the system lists, in its order (nothing is opened); None when not\nasked (``system_info(list_cameras=False)``, the default) or when the list cannot be read."
+              "doc": "The DEPZ cameras the system lists, in its order, then those the program added\n(:func:`add_usb_device`) in the order they were added (nothing is opened); None when not\nasked (``system_info(list_cameras=False)``, the default) or when the list cannot be read."
             }
           ],
           "members": []
@@ -15053,6 +15214,12 @@
               "name": "accessible",
               "kind": "positional_or_keyword",
               "annotation": "Optional[bool]"
+            },
+            {
+              "name": "app_provided",
+              "kind": "positional_or_keyword",
+              "annotation": "bool",
+              "default": false
             }
           ],
           "returns": "None",
@@ -15084,7 +15251,13 @@
             {
               "name": "accessible",
               "type": "Optional[bool]",
-              "doc": "Linux: this user may open the device (read and write); None where the system does not\ntell without opening it."
+              "doc": "Linux: this user may open the device (read and write); None where the system does not\ntell without opening it. True for a camera the program added (:attr:`app_provided`)."
+            },
+            {
+              "name": "app_provided",
+              "type": "bool",
+              "default": false,
+              "doc": "The program handed the SDK this camera's descriptor (:func:`add_usb_device`); it is\nlisted after the system's cameras and read through usbfs, read only."
             }
           ],
           "members": []
@@ -15621,7 +15794,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/recalibration/controller.py",
-            "line": 140
+            "line": 144
           },
           "exported_as": [
             "depz_camera_sdk.Recalibration",

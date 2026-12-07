@@ -13,6 +13,9 @@
 #include <string_view>
 #include <vector>
 
+#include "common/controls.hpp"
+#include "geometry/view.hpp"
+
 struct depz_pipeline;
 
 namespace depz::base {
@@ -45,5 +48,9 @@ class Scope {
 // still to come (recalibration); DEPZ_E_INVALID_ARGUMENT for a scope that is no
 // depz_scope. Not for DEPZ_SCOPE_CAMERA.
 std::unique_ptr<Scope> scope_of(depz_pipeline *p, depz_scope sc, const char *slug);
+
+// The view scope's set on a window that is not the pipeline's (a view set's target, built off
+// the worker): coerced as the scope's controls coerce; throws as its set does.
+void view_put(depz::view::Request &r, std::string_view name, const depz::controls::Value &v);
 
 }  // namespace depz::base

@@ -70,11 +70,12 @@ DEPZ_API depz_status depz_camera_list_status(const depz_camera_list *l, size_t i
 DEPZ_API depz_status depz_camera_list_camera(const depz_camera_list *l, size_t i, depz_camera **out);
 DEPZ_API void depz_camera_list_release(depz_camera_list *l);
 
-/* The attached DEPZ cameras as the system lists them, found WITHOUT opening or
- * reading any (no flash, no web): enumeration and USB descriptors alone. Whether
- * the SDK can use one is depz_scan_cameras's answer. Python:
- * system_info(list_cameras=True).cameras (AttachedCamera). A system the library
- * cannot list yet gives an empty list. */
+/* The attached DEPZ cameras as the system lists them, then the cameras the
+ * program added (depz_usb_device_add) in the order they were added, found
+ * WITHOUT opening or reading any (no flash, no web): enumeration and USB
+ * descriptors alone. Whether the SDK can use one is depz_scan_cameras's answer.
+ * Python: system_info(list_cameras=True).cameras (AttachedCamera). A system the
+ * library cannot list yet gives an empty list. */
 typedef struct {
   uint32_t struct_size;
   char name[384];                /* as its USB descriptor gives it ("DEPZ Minima"); "" none */
@@ -86,7 +87,10 @@ typedef struct {
                                     "<index>\x1f<n-th of the name>\x1f<name>"; macOS
                                     "<index>:none") */
   int32_t accessible;            /* Linux: this user may open it (1) or not (0);
-                                    -1 where the system does not tell without opening */
+                                    -1 where the system does not tell without opening;
+                                    1 for a camera the program added */
+  int32_t app_provided;          /* 1: the program handed the library this camera's usbfs
+                                    descriptor (depz_usb_device_add); 0: the system lists it */
 } depz_attached_camera_t;
 typedef struct depz_attached_list depz_attached_list;
 DEPZ_API depz_status depz_list_cameras(depz_context *ctx, depz_attached_list **out);
@@ -118,6 +122,63 @@ DEPZ_API depz_status depz_find_camera_with_options(depz_context *ctx, const char
  * the defaults). Python: find_camera(usb_fd=...). */
 DEPZ_API depz_status depz_camera_from_usb_fd(depz_context *ctx, int32_t usb_fd, const depz_scan_options_t *options,
                                              depz_camera **out);
+
+/* App-provided cameras (docs/architecture/app-usb-cameras.md): a program that
+ * cannot list the system's cameras (an Android app) hands the context the usbfs
+ * descriptors it opened. From then on depz_list_cameras, depz_scan_cameras and
+ * depz_find_camera list them after the system's cameras, in the order they were
+ * added, and read them through usbfs, read only (as depz_camera_from_usb_fd). A
+ * camera is named by its serial: a device whose serial cannot be read is never
+ * added. The context keeps a duplicate of usb_fd (F_DUPFD_CLOEXEC; the caller may
+ * close its own at once). One device per serial: the same device added again
+ * replaces the earlier duplicate (no event); the same serial at another device
+ * node replaces the earlier entry (DETACHED, then ATTACHED). An old camera
+ * (legacy_camera) is added: depz_scan_cameras says it needs an update. out: the
+ * camera as depz_list_cameras shows it (app_provided 1). Errors, each keeping no
+ * descriptor: DEPZ_E_INVALID_ARGUMENT (not an open usbfs descriptor; details:
+ * usb_fd), DEPZ_E_UNRECOGNISED_CAMERA (not a DEPZ camera, or no serial to read),
+ * DEPZ_E_INVALID_SERIAL, DEPZ_E_CAMERA_PERMISSION_DENIED, DEPZ_E_CAMERA_NOT_FOUND
+ * (the device is gone), DEPZ_E_UNSUPPORTED_PLATFORM (not Linux or Android).
+ * Python: add_usb_device(usb_fd). */
+DEPZ_API depz_status depz_usb_device_add(depz_context *ctx, int32_t usb_fd, depz_attached_camera_t *out);
+/* Forget an app-provided camera by its serial (letter case ignored): *removed 1,
+ * and a DETACHED event; 0 when no such camera was added. Cameras already resolved
+ * from it keep the descriptor until they are released. Python:
+ * remove_usb_device(serial or AttachedCamera). */
+DEPZ_API depz_status depz_usb_device_remove(depz_context *ctx, const char *serial, int32_t *removed);
+
+/* A camera that came or went. Python: CameraEventKind (its value: "attached",
+ * "detached"). */
+typedef int32_t depz_camera_event_kind;
+enum {
+  DEPZ_CAMERA_EVENT_ATTACHED = 1,  /* it entered the set of cameras the library lists */
+  DEPZ_CAMERA_EVENT_DETACHED = 2   /* it left it: removed, replaced, or unplugged */
+};
+/* Python: CameraEvent. camera_*: the camera as depz_list_cameras shows (showed) it,
+ * depz_attached_camera_t's fields flattened (a struct embeds no other: c_api.md
+ * section 3); camera_serial is always set. */
+typedef struct {
+  uint32_t struct_size;
+  depz_camera_event_kind kind;
+  char camera_name[384];
+  char camera_serial[64];
+  char camera_device[384];
+  char camera_os_id[416];
+  int32_t camera_accessible;
+  int32_t camera_app_provided;
+} depz_camera_event_t;
+/* The context's next camera event, waiting up to wait_ms (-1: no limit; 0: only
+ * what is queued). Nothing within the time: DEPZ_E_TIMEOUT. Pull: the library
+ * never calls the program (c_api.md section 5.2). Each event is given once: one
+ * consumer at a time. While it waits, the app-provided cameras that are gone (the
+ * descriptor answers ENODEV) are noticed within 1 s; they are also noticed at the
+ * next list or scan. At most 64 events wait; beyond that the oldest are dropped
+ * (a warning on
+ * depz_camera_sdk.cameras.app_devices says how many). Events cover the
+ * app-provided cameras; the system's cameras are polled with
+ * depz_scan_cameras. Python: wait_camera_event(timeout), None where this gives
+ * DEPZ_E_TIMEOUT. */
+DEPZ_API depz_status depz_camera_event_wait(depz_context *ctx, int32_t wait_ms, depz_camera_event_t *out);
 
 DEPZ_API void depz_camera_release(depz_camera *c);
 

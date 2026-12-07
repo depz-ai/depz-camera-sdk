@@ -84,6 +84,27 @@ std::optional<double> Canvas::model_focal() const noexcept {
   return std::nullopt;
 }
 
+void prebuild_view(ViewPrebuilt &pre) {
+  const CanvasInputs &in = pre.inputs;
+  try {
+    geometry::InferenceRoi roi;
+    if (in.has_region) roi = roi_of(in.region);
+    pre.prepared = std::shared_ptr<geometry::Calibration>(pre.source->clone());
+    pre.P = pre.prepared->prepare_canvas(std::array<int32_t, 2>{in.eye_w, in.eye_h}, in.w, in.h,
+                                         in.has_region ? &roi : nullptr, in.shift, in.eye, &in.view);
+  } catch (const geometry::Error &e) {
+    throw DepzError(e.code(), e.what());
+  }
+}
+
+bool CanvasInputs::same(const CanvasInputs &o) const {
+  return source == o.source && eye_w == o.eye_w && eye_h == o.eye_h && w == o.w && h == o.h &&
+         has_region == o.has_region &&
+         (!has_region || (region.x == o.region.x && region.y == o.region.y && region.w == o.region.w &&
+                          region.h == o.region.h && region.frame_width == o.region.frame_width)) &&
+         shift == o.shift && eye == o.eye && view == o.view;
+}
+
 void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration> cal) {
   const depz_source_info_t &si = p->source->info;
   stereo_ = si.is_stereo != 0;
@@ -190,6 +211,7 @@ void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration
   g.eye = eye == geometry::Eye::right ? DEPZ_EYE_RIGHT : DEPZ_EYE_LEFT;
   source_cal_ = cal;
   cal_.reset();
+  inputs_.reset();
   has_intrinsics_ = false;
   if (!cal) {
     // A program's own source (or an open-only build): no calibration, the eyes as captured.
@@ -200,16 +222,36 @@ void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration
     geometry_ = g;
     return;
   }
-  std::shared_ptr<geometry::Calibration> own(cal->clone());
+  std::shared_ptr<geometry::Calibration> own;
   std::optional<geometry::Mat34> P;
   try {
     geometry::InferenceRoi roi;
     if (region != nullptr) roi = roi_of(*region);
     // a wide-angle calibration: the view scope's window; a region is a part of it (under ctlmu)
     depz::view::Request view = p->view;
-    if (own->supports_view()) view.check_and_clamp();
-    P = own->prepare_canvas(std::array<int32_t, 2>{eye_w, eye_h}, w, h, region != nullptr ? &roi : nullptr, shift,
-                            eye, own->supports_view() ? &view : nullptr);
+    if (cal->supports_view()) view.check_and_clamp();
+    CanvasInputs in;
+    in.source = cal.get();
+    in.eye_w = eye_w;
+    in.eye_h = eye_h;
+    in.w = w;
+    in.h = h;
+    in.has_region = region != nullptr;
+    if (region != nullptr) in.region = *region;
+    in.shift = shift;
+    in.eye = eye;
+    in.view = view;
+    const std::shared_ptr<const ViewPrebuilt> pre = p->view_prebuilt;
+    if (pre && pre->prepared && pre->inputs.same(in)) {
+      own = pre->prepared;  // a view set built these maps off the worker (Python: _canvas_state)
+      P = pre->P;
+      p->view_prebuilt.reset();
+    } else {
+      own = std::shared_ptr<geometry::Calibration>(cal->clone());
+      P = own->prepare_canvas(std::array<int32_t, 2>{eye_w, eye_h}, w, h, region != nullptr ? &roi : nullptr, shift,
+                              eye, own->supports_view() ? &view : nullptr);
+    }
+    inputs_ = in;
   } catch (const geometry::Error &e) {
     throw DepzError(e.code(), e.what());
   }

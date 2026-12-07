@@ -382,13 +382,15 @@ class RecalibrationState(_Coded):
     ADJUSTING = ("adjusting", "a correction is pending and will be applied")
     DRIFT = ("drift", "a correction is pending and waits for a trigger")
     MISALIGNED = ("misaligned", "the grade is poor and nothing is pending (see reason)")
+    NOT_ENOUGH_DATA = ("not_enough_data", "the matches are too few or too weak to judge the alignment: "
+                       "no evidence of a misalignment")
 
 
 class RecalibrationGrade(_Coded):
     """Quality of the calibration in use, against what the active depth
     model tolerates (:attr:`RecalibrationStatus.grade`)."""
 
-    UNKNOWN = ("unknown", "not measured")
+    UNKNOWN = ("unknown", "not measured, or the measurement cannot judge (state not_enough_data)")
     GOOD = ("good", "within what the model tolerates")
     FAIR = ("fair", "costs the model a little")
     POOR = ("poor", "costs the model noticeably")
@@ -659,14 +661,21 @@ class RecalibrationStatus:
     ``starting`` (no measurement yet), ``no_texture`` (the scene gives too
     few matched points), ``aligned`` (within tolerance), ``adjusting`` (a
     correction is pending and will be applied), ``drift`` (a correction is
-    pending and waits for a trigger) or ``misaligned`` (the grade is poor
-    and nothing is pending: the error is not significant yet, lies in a
-    term whose auto-correction is off, or is too large to correct —
-    :attr:`reason` says which)."""
+    pending and waits for a trigger), ``misaligned`` (the measurement shows
+    a misalignment the model does not tolerate and nothing is pending: it
+    lies in a term whose auto-correction is off, or is too large to correct
+    — :attr:`reason` says which) or ``not_enough_data`` (the matches are too
+    few or too weak to judge: the error they show is within their
+    uncertainty, :attr:`reason` ``within_tolerance`` / ``not_significant`` /
+    ``nothing_significant``; typical of a still camera in a bare scene;
+    never called poor)."""
 
     grade: RecalibrationGrade
     """Quality of the calibration in use: ``good``, ``fair``, ``poor`` or
-    ``unknown``. Judged against what the active depth model tolerates."""
+    ``unknown``. Judged against what the active depth model tolerates.
+    ``unknown`` also with :attr:`state` ``not_enough_data``: the
+    measurement cannot judge (its numbers stay in :attr:`misalignment_px`
+    and :attr:`uncertainty_px`)."""
 
     reason: Optional[RecalibrationReason]
     """What the tracker decided at the last measurement, as a code

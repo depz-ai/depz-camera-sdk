@@ -10,10 +10,15 @@
 #include <depz/depz.h>
 #include <depz/inference.h>
 
+#include <memory>
 #include <mutex>
 #include <string>
 
 #include "common/abi.hpp"
+
+namespace depz::platform {
+class AppDevices;  // platform/app_devices.hpp
+}
 
 struct depz_context : depz::detail::Object {
   depz_config_t config{};  // its strings point into the members below
@@ -26,6 +31,11 @@ struct depz_context : depz::detail::Object {
   mutable std::mutex inference_mutex;
   depz_inference_config_t inference{};
   std::string model_index;
+
+  // The cameras the program handed over (depz_usb_device_add), made at the first add; under
+  // app_devices_mutex.
+  mutable std::mutex app_devices_mutex;
+  std::shared_ptr<depz::platform::AppDevices> app_devices;
 
   depz_context() { depz_inference_config_init(&inference); }
 

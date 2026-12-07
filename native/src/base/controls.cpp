@@ -19,7 +19,9 @@
 #include <type_traits>
 #include <vector>
 
+#include "base/canvas.hpp"
 #include "base/control_scopes.hpp"
+#include "base/in_flight.hpp"
 #include "base/objects.hpp"
 #include "base/pipeline_recording.hpp"
 #include "cameras/camera_specs.hpp"
@@ -247,6 +249,106 @@ void view_rebuilt(depz_pipeline *p, const depz::view::Request &before) {
   throw *refused;
 }
 
+// Python: Pipeline._set_view - the view controls of a running pipeline whose canvas is a
+// view window: the new window's maps are built here, on the caller's thread (the frames keep
+// coming meanwhile), and the worker only puts them in place between two frames, after the
+// frames in flight are finished with the window they were made with (none dropped). Calls
+// faster than the builds are coalesced: one that a later call overtook while it waited for
+// the build returns at once, its values merged into the later window (the latest wins). The
+// values are checked first (an unknown name, a value a control refuses: `strict` throws, else
+// the name is refused); a window the calibration refuses throws and keeps the old one.
+std::vector<std::string> view_set_running(depz_pipeline *p,
+                                          const std::vector<std::pair<std::string, depz::controls::Value>> &values,
+                                          bool strict) {
+  std::vector<std::string> refused;
+  std::vector<std::pair<std::string, depz::controls::Value>> ok;
+  {
+    depz::view::Request scratch = view_now(p);
+    for (const auto &[n, v] : values) {
+      try {
+        depz::base::view_put(scratch, n, v);
+        ok.emplace_back(n, v);
+      } catch (const depz::detail::DepzError &) {
+        if (strict) throw;
+        refused.push_back(n);
+      }
+    }
+  }
+  uint64_t mine = 0;
+  {
+    std::lock_guard<std::mutex> lock(p->view_ask_mu);
+    mine = ++p->view_seq;
+    for (const auto &[n, v] : ok) {
+      auto it = std::find_if(p->view_wanted.begin(), p->view_wanted.end(), [&](const auto &e) { return e.first == n; });
+      if (it != p->view_wanted.end()) p->view_wanted.erase(it);
+      p->view_wanted.emplace_back(n, v);
+    }
+  }
+  std::lock_guard<std::mutex> build(p->view_build_mu);  // one build at a time
+  std::vector<std::pair<std::string, depz::controls::Value>> wanted;
+  {
+    std::lock_guard<std::mutex> lock(p->view_ask_mu);
+    if (p->view_seq != mine) return refused;  // a later call takes these values along
+    wanted.swap(p->view_wanted);
+  }
+  // the canvas in force: what the new window's maps are built for
+  auto pre = std::make_shared<depz::base::ViewPrebuilt>();
+  {
+    std::lock_guard<std::mutex> lock(p->ctlmu);
+    depz::view::Request target = p->view;
+    for (const auto &[n, v] : wanted) depz::base::view_put(target, n, v);
+    if (p->canvas && p->canvas->source() && p->canvas->inputs() && p->canvas->source()->supports_view()) {
+      pre->inputs = *p->canvas->inputs();
+      pre->source = p->canvas->source();
+      target.check_and_clamp();
+      pre->inputs.view = target;
+    } else {
+      pre.reset();
+    }
+  }
+  if (pre) depz::base::prebuild_view(*pre);  // throws a refused window: the one in force stays
+  const std::shared_ptr<const depz::base::ViewPrebuilt> ready = pre;
+  if (const depz_status st = depz::base::run_on_worker(
+          p, "SetViewControlsCommand", depz_pipeline::kCommandTimeoutSlowS,
+          [p, wanted, ready] {
+            const depz::view::Request was = view_now(p);
+            {
+              const auto scope = depz::base::scope_of(p, DEPZ_SCOPE_VIEW, nullptr);
+              for (const auto &[n, v] : wanted) {
+                if (v.is_text) scope->set_text(n, v.text);
+                else scope->set_number(n, v.number);
+              }
+            }
+            if (view_now(p) == was) return;
+            depz::base::complete_in_flight(p);  // finished with their own window
+            {
+              std::lock_guard<std::mutex> lock(p->ctlmu);
+              p->view_prebuilt = ready;
+            }
+            try {
+              view_rebuilt(p, was);  // the canvas takes the maps built above when they still fit
+            } catch (...) {
+              std::lock_guard<std::mutex> lock(p->ctlmu);
+              p->view_prebuilt.reset();
+              throw;
+            }
+            std::lock_guard<std::mutex> lock(p->ctlmu);
+            p->view_prebuilt.reset();
+          });
+      st != DEPZ_OK) {
+    const StoredError e = StoredError::of_thread(st);
+    throw depz::detail::DepzError(e.code, e.message, e.details);
+  }
+  return refused;
+}
+
+// A running pipeline's view window can be changed off the worker (view_set_running).
+bool view_off_worker(depz_pipeline *p, depz_scope sc, bool running) {
+  if (sc != DEPZ_SCOPE_VIEW || !running) return false;
+  std::lock_guard<std::mutex> lock(p->ctlmu);
+  return p->canvas && p->canvas->source() && p->canvas->inputs() && p->canvas->source()->supports_view();
+}
+
 // What a change of scope sc needs after its values were stored (with no scope held: the
 // scope holds ctlmu, which the rebuild takes): a calibration's control the canvas built
 // again, the view's the maps.
@@ -280,6 +382,13 @@ depz_status scope_set(depz_pipeline *p, depz_scope sc, const char *slug, const c
     // p->mutex while its worker finishes a frame under ctlmu (a set racing stop waited for
     // the stop, the stop for the worker, the worker for the set's ctlmu: the worker detached)
     const bool running = is_running(p);
+    if (view_off_worker(p, sc, running)) {
+      std::vector<std::pair<std::string, depz::controls::Value>> one;
+      if constexpr (std::is_same_v<Value, double>) one.emplace_back(name, depz::controls::Value::of(value));
+      else one.emplace_back(name, depz::controls::Value::of(std::string(value)));
+      view_set_running(p, one, true);
+      return DEPZ_OK;
+    }
     const depz::view::Request before = sc == DEPZ_SCOPE_VIEW ? view_now(p) : depz::view::Request{};
     {
       const auto scope = depz::base::scope_of(p, sc, slug);
@@ -428,6 +537,17 @@ depz_status scope_many(depz_pipeline *p, depz_scope sc, const char *slug, const 
         else if (v.is_string()) s = scope_set(p, sc, slug, n.c_str(), std::string_view(v.get_ref<const std::string &>()));
         if (s != DEPZ_OK) refused.push_back(n);
       }
+      return names_out(refused, refused_json, cap, needed);
+    }
+    if (view_off_worker(p, sc, true)) {
+      std::vector<std::pair<std::string, depz::controls::Value>> asked;
+      for (const auto &[n, v] : values.items()) {
+        if (v.is_boolean()) refused.push_back(n);
+        else if (v.is_number()) asked.emplace_back(n, depz::controls::Value::of(v.get<double>()));
+        else if (v.is_string()) asked.emplace_back(n, depz::controls::Value::of(v.get<std::string>()));
+        else refused.push_back(n);
+      }
+      for (const std::string &n : view_set_running(p, asked, false)) refused.push_back(n);
       return names_out(refused, refused_json, cap, needed);
     }
     const std::string s = slug != nullptr ? slug : "";

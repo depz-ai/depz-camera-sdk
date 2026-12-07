@@ -85,6 +85,8 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_CAMERA_NEEDS_UPDATE = 1;
     internal const int DEPZ_CAMERA_UNUSABLE = 2;
     internal const int DEPZ_CAMERA_BUSY = 3;
+    internal const int DEPZ_CAMERA_EVENT_ATTACHED = 1;
+    internal const int DEPZ_CAMERA_EVENT_DETACHED = 2;
     internal const int DEPZ_CALIBRATION_SOURCE_NONE = 0;
     internal const int DEPZ_CALIBRATION_SOURCE_NAME = 1;
     internal const int DEPZ_CALIBRATION_SOURCE_FLASH = 2;
@@ -153,6 +155,7 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_RECAL_STATE_ADJUSTING = 5;
     internal const int DEPZ_RECAL_STATE_DRIFT = 6;
     internal const int DEPZ_RECAL_STATE_MISALIGNED = 7;
+    internal const int DEPZ_RECAL_STATE_NOT_ENOUGH_DATA = 8;
     internal const int DEPZ_GRADE_UNKNOWN = 0;
     internal const int DEPZ_GRADE_GOOD = 1;
     internal const int DEPZ_GRADE_FAIR = 2;
@@ -470,6 +473,12 @@ internal static unsafe partial class NativeMethods
     internal static extern int depz_find_camera_with_options(depz_context_handle ctx, byte* serial, depz_scan_options_t* options, out depz_camera_handle @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_camera_from_usb_fd(depz_context_handle ctx, int usb_fd, depz_scan_options_t* options, out depz_camera_handle @out);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_usb_device_add(depz_context_handle ctx, int usb_fd, depz_attached_camera_t* @out);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_usb_device_remove(depz_context_handle ctx, byte* serial, int* removed);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_camera_event_wait(depz_context_handle ctx, int wait_ms, depz_camera_event_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern void depz_camera_release(IntPtr c);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -968,6 +977,20 @@ internal unsafe struct depz_attached_camera_t
     public fixed byte device[384];
     public fixed byte os_id[416];
     public int accessible;
+    public int app_provided;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct depz_camera_event_t
+{
+    public uint struct_size;
+    public int kind;
+    public fixed byte camera_name[384];
+    public fixed byte camera_serial[64];
+    public fixed byte camera_device[384];
+    public fixed byte camera_os_id[416];
+    public int camera_accessible;
+    public int camera_app_provided;
 }
 
 [StructLayout(LayoutKind.Sequential)]

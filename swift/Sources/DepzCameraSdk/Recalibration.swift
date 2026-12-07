@@ -93,6 +93,8 @@ public enum RecalibrationState: Sendable, Equatable, Hashable {
     case drift
     /// Poor, nothing pending: see ``RecalibrationStatus/reason``.
     case misaligned
+    /// Too few or too weak matches to judge the alignment (grade unknown): no evidence of a misalignment.
+    case notEnoughData
 
     init(native s: depz_recal_state) {
         switch Int(s) {
@@ -103,6 +105,7 @@ public enum RecalibrationState: Sendable, Equatable, Hashable {
         case Int(DEPZ_RECAL_STATE_ADJUSTING): self = .adjusting
         case Int(DEPZ_RECAL_STATE_DRIFT): self = .drift
         case Int(DEPZ_RECAL_STATE_MISALIGNED): self = .misaligned
+        case Int(DEPZ_RECAL_STATE_NOT_ENOUGH_DATA): self = .notEnoughData
         default: self = .unavailable
         }
     }

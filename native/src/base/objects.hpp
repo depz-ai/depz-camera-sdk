@@ -39,6 +39,7 @@ class Calibration;
 }
 namespace depz::base {
 class Canvas;
+struct ViewPrebuilt;
 // The pinhole intrinsics of the images a pipeline delivers (Python: Intrinsics; C: the
 // flattened intrinsics_* of depz_frame_info_t, canvas_intrinsics_* of depz_pipeline_info_t).
 struct Intrinsics {
@@ -411,6 +412,15 @@ struct depz_pipeline : depz::detail::Object {
   // The view scope's window (a wide-angle calibration's; Python: _ViewControls): kept
   // across calibration changes; the canvas is built with it. Under ctlmu.
   depz::view::Request view;
+  // A window's maps built off the worker by a view set (controls.cpp; Python: Pipeline._set_view):
+  // Canvas::build takes them instead of preparing the calibration when they are of what it
+  // builds. Under ctlmu.
+  std::shared_ptr<const depz::base::ViewPrebuilt> view_prebuilt;
+  // View sets of a running pipeline: the values asked for and not yet built (merged, the
+  // latest wins) and the calls' count, under view_ask_mu; one build at a time (view_build_mu).
+  std::mutex view_ask_mu, view_build_mu;
+  uint64_t view_seq = 0;
+  std::vector<std::pair<std::string, depz::controls::Value>> view_wanted;
   State state = State::created;
   std::atomic<uint32_t> streams{0};
 

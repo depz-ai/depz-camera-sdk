@@ -48,6 +48,17 @@ int main(void) {
   printf(",\"device\":%zu", offsetof(depz_attached_camera_t, device));
   printf(",\"os_id\":%zu", offsetof(depz_attached_camera_t, os_id));
   printf(",\"accessible\":%zu", offsetof(depz_attached_camera_t, accessible));
+  printf(",\"app_provided\":%zu", offsetof(depz_attached_camera_t, app_provided));
+  printf("}}");
+  printf(",\"depz_camera_event_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_camera_event_t));
+  printf("\"struct_size\":%zu", offsetof(depz_camera_event_t, struct_size));
+  printf(",\"kind\":%zu", offsetof(depz_camera_event_t, kind));
+  printf(",\"camera_name\":%zu", offsetof(depz_camera_event_t, camera_name));
+  printf(",\"camera_serial\":%zu", offsetof(depz_camera_event_t, camera_serial));
+  printf(",\"camera_device\":%zu", offsetof(depz_camera_event_t, camera_device));
+  printf(",\"camera_os_id\":%zu", offsetof(depz_camera_event_t, camera_os_id));
+  printf(",\"camera_accessible\":%zu", offsetof(depz_camera_event_t, camera_accessible));
+  printf(",\"camera_app_provided\":%zu", offsetof(depz_camera_event_t, camera_app_provided));
   printf("}}");
   printf(",\"depz_camera_info_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_camera_info_t));
   printf("\"struct_size\":%zu", offsetof(depz_camera_info_t, struct_size));

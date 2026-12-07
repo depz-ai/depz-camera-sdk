@@ -4040,6 +4040,7 @@ public enum RecalibrationState
     Adjusting = 5,
     Drift = 6,
     Misaligned = 7,
+    NotEnoughData = 8,
 }
 ```
 
@@ -4053,6 +4054,7 @@ Recalibration's state (contracts/recalibration/status.json).
 - `Adjusting`: A correction is pending and will be applied.
 - `Drift`: A correction is pending and waits for a trigger.
 - `Misaligned`: Poor, nothing pending: see Reason.
+- `NotEnoughData`: Too few or too weak matches to judge the alignment (Grade Unknown): no evidence of a misalignment.
 
 ### RecalibrationGrade
 
@@ -5604,6 +5606,22 @@ public (int Width, int Height) EyeSize { get; }
 
 The raw eye the outline is in.
 
+#### ViewGeometry.AzimuthRangeDeg *(property)*
+
+```csharp
+public (double Min, double Max) AzimuthRangeDeg { get; }
+```
+
+Where the window's centre can be turned to in azimuth, degrees (min, max): the lens's common field at elevation 0 (a stereo pair's within +-89); what an Azimuth slider spans (Python: azimuth_range_deg).
+
+#### ViewGeometry.ElevationRangeDeg *(property)*
+
+```csharp
+public (double Min, double Max) ElevationRangeDeg { get; }
+```
+
+Where the window's centre can be turned to in elevation, degrees (min, max), at azimuth 0 (Python: elevation_range_deg).
+
 #### ViewGeometry.PixelToRay
 
 ```csharp
@@ -5655,3 +5673,11 @@ public unsafe ViewGeometry? View()
 ```
 
 The view window of a wide-angle calibration's canvas (`WithCanvas`; fisheye, EUCM, splined); null on a pinhole calibration. Without a canvas: DepzException(InvalidState).
+
+#### Calibration.ViewCoverage
+
+```csharp
+public unsafe double? ViewCoverage(double hFovDeg, int width, int height, double azimuthDeg = 0.0, double elevationDeg = 0.0)
+```
+
+The coverage (0 to 1) of the view window that is `hFovDeg` degrees across through its centre (at `azimuthDeg` / `elevationDeg`) on a canvas of width x height: the largest window not wider, in the default projection; 1 when even the lens's whole field is not wider. Null on a pinhole calibration. Needs no canvas. An angle that is not a positive number or a canvas of no pixels: DepzException(InvalidArgument) (Python: Calibration.view_coverage).

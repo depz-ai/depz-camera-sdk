@@ -514,7 +514,9 @@ class ControlOwner:
         if control.step is not None and control.step > 0:
             snapped = ControlOwner._snap_to_grid(v, control.step, control.min, control.max, control)
             if _coerce_changed(v, snapped):
-                _LOGGER.warning(
+                # debug: a slider or a drag sends values between the steps all the time (a view
+                # window turned by the mouse: two lines every 110 ms)
+                _LOGGER.debug(
                     "control %r: value %r off the %s-step grid — snapped to %r",
                     control.name, v, control.step, snapped)
             v = snapped

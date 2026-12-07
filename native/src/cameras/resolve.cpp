@@ -18,7 +18,7 @@ json opt(const OptText &t) { return t ? json(*t) : json(nullptr); }
 
 }  // namespace
 
-std::optional<Refusal> resolve_device(const DeviceFacts &d, const ReadCalibration &read_calibration, Resolved &out) {
+std::optional<Refusal> refuse_identity(const DeviceFacts &d) {
   const CameraIdentity v = camera_identity(d.vid, d.pid, std::nullopt, d.label, d.usb_serial);
   if (v.kind == "legacy") {
     const std::string serial = v.serial.value_or("");
@@ -44,6 +44,11 @@ std::optional<Refusal> resolve_device(const DeviceFacts &d, const ReadCalibratio
                        .dump(),
                    serial};
   }
+  return std::nullopt;
+}
+
+std::optional<Refusal> resolve_device(const DeviceFacts &d, const ReadCalibration &read_calibration, Resolved &out) {
+  if (auto refused = refuse_identity(d)) return refused;
   const std::optional<int> fmt = record_format(d.label, d.usb_serial);
   if (fmt && !is_usable_scheme(*fmt))
     return Refusal{DEPZ_E_UNSUPPORTED_SCHEME,

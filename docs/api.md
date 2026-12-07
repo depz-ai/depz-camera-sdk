@@ -18,7 +18,7 @@ Each camera family has its own pages next to this one:
 - **Depth**: [`__version__`](#__version__), [`DepthStage`](#depthstage), [`DepthInferenceBase`](#depthinferencebase), [`NeuralInferenceBase`](#neuralinferencebase), [`NeuralStereoInferenceBase`](#neuralstereoinferencebase), [`NeuralMonoInferenceBase`](#neuralmonoinferencebase), [`ClassicStereoInferenceBase`](#classicstereoinferencebase), [`StereoPairOutput`](#stereopairoutput), [`IMAGENET_BLOB_MEAN`](#imagenet_blob_mean), [`IMAGENET_BLOB_SCALE`](#imagenet_blob_scale), [`SgbmInference`](#sgbminference), [`StereoBMInference`](#stereobminference), [`plan_region`](#plan_region), [`input_size_for_eye`](#input_size_for_eye), [`region_limits`](#region_limits), [`RegionPlan`](#regionplan), [`RegionStatus`](#regionstatus)
 - **Calibration**: [`Calibration`](#calibration), [`CanvasLayout`](#canvaslayout), [`LensModel`](#lensmodel), [`InferenceRoi`](#inferenceroi), [`ViewGeometry`](#viewgeometry)
 - **Filters**: [`Filter`](#filter), [`FilterContext`](#filtercontext), [`DisparityFilter`](#disparityfilter), [`DepthFilter`](#depthfilter), [`PointCloudFilter`](#pointcloudfilter)
-- **Cameras**: [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`CameraStatus`](#camerastatus), [`CameraInfo`](#camerainfo), [`CalibrationSource`](#calibrationsource), [`camera_family_controls`](#camera_family_controls), [`camera_family_modes`](#camera_family_modes), [`CaptureMode`](#capturemode), [`ModeGeometry`](#modegeometry), [`CameraState`](#camerastate)
+- **Cameras**: [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`CameraStatus`](#camerastatus), [`CameraInfo`](#camerainfo), [`CalibrationSource`](#calibrationsource), [`camera_family_controls`](#camera_family_controls), [`camera_family_modes`](#camera_family_modes), [`add_usb_device`](#add_usb_device), [`remove_usb_device`](#remove_usb_device), [`wait_camera_event`](#wait_camera_event), [`CameraEvent`](#cameraevent), [`CameraEventKind`](#cameraeventkind), [`CaptureMode`](#capturemode), [`ModeGeometry`](#modegeometry), [`CameraState`](#camerastate)
 - **Controls**: [`Control`](#control), [`IntControl`](#intcontrol), [`FloatControl`](#floatcontrol), [`BoolControl`](#boolcontrol), [`StrControl`](#strcontrol)
 - **Cache**: [`get_cache_dir`](#get_cache_dir)
 - **Depz_Camera_Sdk**: [`__version__`](#__version__), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial)
@@ -2821,10 +2821,10 @@ NPU on small Lite Any Stereo inputs) or at one of its ``refused_from``
 sizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960
 px), or — on the Rockchip NPU — a size DEPZ did not build for this
 board, or whose file was measured on such a board outside the
-tolerance (``contracts/models/artifacts.json``), or - when ``window`` ``(projection, h_fov_deg)``
-names the view window of a wide-angle camera - a model not offered on a window that wide
-(``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a sphere window above 120 degrees
-across; code ``window_too_wide``). OpenVINO device suffixes
+tolerance (``contracts/models/artifacts.json``). ``window`` ``(projection, h_fov_deg)``, the
+view window of a wide-angle camera, never makes it not ok: on a window wider than the family is
+accurate on (``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a sphere window above
+120 degrees across) :attr:`ModelSupport.warning` says so. OpenVINO device suffixes
 (``NPU.0``) are ignored; the slug is taken in any case (``openvino-npu``
 is ``openvino-NPU``), and one that is not an engine of the SDK is not
 ok (``unknown_engine``). Says nothing about whether this host has the
@@ -2842,7 +2842,7 @@ when this is not ok. A ``family`` that is not a ``str`` is ``DepzError``
 ### ModelSupport
 
 ```python
-class ModelSupport(family: str, variant: Optional[str], engine: str, input_size: Optional[tuple[int, int]], ok: bool, code: Optional[str], reason: Optional[str], precision: Optional[str], verified: bool = True, region_kind: str = 'any', region_sizes: tuple[tuple[int, int], ...] = (), region_limits: depz_camera_sdk_inference.RegionLimits = <factory>, min_input: Optional[tuple[int, int]] = None) -> None
+class ModelSupport(family: str, variant: Optional[str], engine: str, input_size: Optional[tuple[int, int]], ok: bool, code: Optional[str], reason: Optional[str], precision: Optional[str], verified: bool = True, region_kind: str = 'any', region_sizes: tuple[tuple[int, int], ...] = (), region_limits: depz_camera_sdk_inference.RegionLimits = <factory>, min_input: Optional[tuple[int, int]] = None, warning: Optional[str] = None) -> None
 ```
 
 Whether an engine may run a model at a size: the answer of
@@ -5735,7 +5735,8 @@ scan_cameras(web: Union[depz_camera_metadata_codec.io.WebClient, NoneType, bool]
 ```
 
 Every attached DEPZ camera with what it can be used for, in the
-order the system lists them: usable ones carry their resolved
+order the system lists them, then the cameras the program added
+(:func:`add_usb_device`) in the order they were added: usable ones carry their resolved
 :class:`CameraInfo` (:attr:`CameraStatus.camera`), the others the
 error code and text of the reason (an old camera:
 :attr:`CameraState.NEEDS_UPDATE`). Reads every camera (its name, flash
@@ -5925,6 +5926,78 @@ The capture modes the SDK offers for a camera family (width, height,
 fps, fourcc, the default one, mono or stereo) — what
 :attr:`CameraInfo.modes` has, without a camera attached. ``()`` for an
 unknown family.
+
+### add_usb_device
+
+```python
+add_usb_device(usb_fd: int) -> depz_camera_sdk.AttachedCamera
+```
+
+Hand the SDK a usbfs descriptor the program opened (Android:
+``UsbDeviceConnection.getFileDescriptor()``; Linux:
+``os.open("/dev/bus/usb/BBB/DDD", os.O_RDWR)``), so that
+:func:`~depz_camera_sdk.scan_cameras`, :func:`~depz_camera_sdk.find_camera` and
+:func:`~depz_camera_sdk.system_info` list the camera behind it (after the
+system's cameras). The SDK keeps a duplicate (``F_DUPFD_CLOEXEC``); the caller
+may close its own at once. The camera is read through usbfs, read only: nothing
+is written into it, no stored correction is read or written.
+
+Returns the camera as the listing shows it (its name and serial from its
+descriptors; nothing else of it is read), with
+:attr:`~depz_camera_sdk.AttachedCamera.app_provided` set. The same device added
+again replaces the earlier duplicate (one entry, no second event); the same
+serial at another node replaces the earlier entry (DETACHED, then ATTACHED). An
+old camera (``legacy_camera``) is added: :func:`~depz_camera_sdk.scan_cameras`
+says it needs an update.
+
+Raises :class:`~depz_camera_sdk.DepzError`, each time keeping no descriptor:
+``invalid_argument`` (not an open usbfs descriptor; ``details["usb_fd"]``),
+``unrecognised_camera`` (a USB device that is not a DEPZ camera, or one whose
+serial cannot be read), ``invalid_serial`` (a DEPZ camera whose serial is not
+a valid one), ``camera_permission_denied`` (the descriptor gives no access),
+``camera_not_found`` (the device is gone), ``unsupported_platform`` (not Linux
+or Android).
+
+### remove_usb_device
+
+```python
+remove_usb_device(camera: Union[str, depz_camera_sdk.AttachedCamera]) -> bool
+```
+
+Forget an app-provided camera: its serial (letter case ignored) or the
+:class:`~depz_camera_sdk.AttachedCamera` :func:`add_usb_device` returned.
+``False`` when no such camera was added. Gives a DETACHED event. Cameras
+already resolved from it (:class:`~depz_camera_sdk.CameraInfo`, their sources)
+keep the descriptor until they are released.
+
+### wait_camera_event
+
+```python
+wait_camera_event(timeout: Optional[float] = None) -> Optional[depz_camera_sdk.CameraEvent]
+```
+
+The next camera event of this process (:class:`CameraEvent`), or ``None``
+when none came within ``timeout`` seconds (``None``: wait without a limit).
+Each event is given once: one consumer at a time. While it waits, the
+app-provided cameras that are gone are noticed within 1 s. Events cover the
+app-provided cameras (:func:`add_usb_device`); the system's cameras are polled
+with :func:`~depz_camera_sdk.scan_cameras`.
+
+### CameraEvent
+
+```python
+class CameraEvent(kind: depz_camera_sdk.CameraEventKind, camera: depz_camera_sdk.AttachedCamera) -> None
+```
+
+A camera that came or went (:func:`wait_camera_event`).
+
+### CameraEventKind
+
+```python
+class CameraEventKind(*values)
+```
+
+What happened to a camera (:attr:`CameraEvent.kind`; a ``str``).
 
 ### CaptureMode
 
@@ -6211,7 +6284,7 @@ Facts about this computer (:func:`system_info`), read at the time of the call.
 ### AttachedCamera
 
 ```python
-class AttachedCamera(name: str, serial: str, device: str, accessible: Optional[bool]) -> None
+class AttachedCamera(name: str, serial: str, device: str, accessible: Optional[bool], app_provided: bool = False) -> None
 ```
 
 A DEPZ camera the system lists (:func:`system_info` with ``list_cameras=True``), found

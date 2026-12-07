@@ -43,7 +43,7 @@ generated reference.
 
 # The package's version (scripts/set_version.py writes it with the pyprojects';
 # a literal, so a source checkout and a compiled wheel say the same).
-__version__ = "0.4.1"
+__version__ = "0.4.2"
 
 # Flattened multi-module extensions: must be wired BEFORE any subpackage
 # import so member modules resolve from their fat .so when one is present
@@ -82,10 +82,15 @@ from .cameras import (
     camera_model_of_serial,
     CameraStatus,
     CameraInfo,
+    CameraEvent,
+    CameraEventKind,
+    add_usb_device,
     camera_family_controls,
     camera_family_modes,
     find_camera,
+    remove_usb_device,
     scan_cameras,
+    wait_camera_event,
 )
 from .system import AttachedCamera, SystemInfo, system_info
 from .pipeline import (
@@ -149,6 +154,8 @@ __all__ = [
     # Camera discovery: every attached camera with its state; one by serial
     "scan_cameras", "find_camera", "CameraStatus",
     "CameraInfo", "CalibrationSource", "camera_family_controls", "camera_family_modes",
+    # Cameras the program hands over (usbfs descriptors: Android) and camera events
+    "add_usb_device", "remove_usb_device", "wait_camera_event", "CameraEvent", "CameraEventKind",
     # The camera models of the DEPZ catalog (what a valid serial names)
     "CameraModel", "camera_model_of_serial",
     # Errors: one exception type with a stable code (contracts/errors.json)

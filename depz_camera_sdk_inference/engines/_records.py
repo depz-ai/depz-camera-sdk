@@ -130,9 +130,7 @@ class ModelSupport:
     ``refused_from`` sizes), ``size_not_built`` / ``no_files_for_device``
     (the Rockchip NPU: no file DEPZ built for this size / for this board),
     ``out_of_tolerance`` (the Rockchip NPU: the file of this size was
-    measured on a board outside the tolerance), ``window_too_wide`` (asked
-    with a ``window``: the family is not offered on a view window this
-    wide, ``compat.json`` ``window_limits``)."""
+    measured on a board outside the tolerance)."""
     reason: Optional[str]
     """None when ok, else the sentence for people."""
     precision: Optional[str]
@@ -167,6 +165,11 @@ class ModelSupport:
     (``compat.json`` ``min_input`` of the entry that decides the model on the engine:
     the Intel NPU on Lite Any Stereo); an input with a side below it is refused
     (``below_min_input``). None: no such floor. A region editor snaps to it."""
+    warning: Optional[str] = None
+    """Advice that does not stop the model, for people: asked with a ``window`` that is wider than
+    the family is accurate on (``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a
+    sphere window above 120 degrees across), the sentence saying so; else None. Independent of
+    :attr:`ok`: the model runs on any window."""
 
 
 @dataclass(frozen=True, slots=True)

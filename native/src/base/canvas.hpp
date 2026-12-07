@@ -32,8 +32,38 @@ namespace depz::base {
 // canvas in force stay. libdepz_depth reaches it through depz_internal_image_ops.
 depz_status set_region(depz_pipeline *p, const depz_roi_t *roi);
 
+// What a canvas is built for, besides the stages' geometry: the calibration, the eye size,
+// the canvas, the region, the disparity shift, the eye, the view window (clamped).
+struct CanvasInputs {
+  const geometry::Calibration *source = nullptr;
+  int32_t eye_w = 0, eye_h = 0, w = 0, h = 0;
+  bool has_region = false;
+  depz_roi_t region{};
+  int32_t shift = 0;
+  geometry::Eye eye = geometry::Eye::left;
+  depz::view::Request view;
+  bool same(const CanvasInputs &o) const;
+};
+
+// A view window's maps built off the worker (controls.cpp, Python: Pipeline._set_view): the
+// calibration prepared for `inputs` and its projection. Canvas::build takes them when it
+// builds for the same inputs (the expensive part of a window change: the maps).
+struct ViewPrebuilt {
+  CanvasInputs inputs;
+  std::shared_ptr<const geometry::Calibration> source;  // keeps inputs.source alive
+  std::shared_ptr<geometry::Calibration> prepared;
+  std::optional<geometry::Mat34> P;
+};
+
+// pre.prepared and pre.P made from pre.source for pre.inputs (off the worker: a clone is
+// prepared; the calibration in force is only read). Throws detail::DepzError (a window the
+// calibration refuses).
+void prebuild_view(ViewPrebuilt &pre);
+
 class Canvas {
  public:
+  // The inputs of the last build (none before one, or without a calibration).
+  const std::optional<CanvasInputs> &inputs() const noexcept { return inputs_; }
   // Merges the stages' requests and builds the canvas for `cal` (none: no
   // rectification, the eyes as captured). Fills geometry(). Throws
   // detail::DepzError (a stage's requested_canvas failing: its status) or
@@ -74,6 +104,7 @@ class Canvas {
   static void restore_views(depz_frame &f) noexcept;
 
  private:
+  std::optional<CanvasInputs> inputs_;
   std::shared_ptr<const geometry::Calibration> source_cal_;  // what the canvas was built from
   std::shared_ptr<geometry::Calibration> cal_;                // its prepared copy
   depz_stage_geometry_t geometry_{};

@@ -11,6 +11,7 @@
 // Also the base module's table of closed entry points.
 #include <depz/depz.h>
 
+#include <cstring>
 #include <mutex>
 #include <set>
 
@@ -24,6 +25,7 @@
 #include "common/closed.hpp"
 #include "common/log.hpp"
 #include "common/u8path.hpp"
+#include "platform/app_devices.hpp"
 #include "platform/camera_listing.hpp"
 #include "platform/camera_lock.hpp"
 #include "platform/stand_in_camera.hpp"
@@ -51,6 +53,7 @@ struct Device {
   std::string os_id, name, serial, label;
   cam::OptText usb_serial, vid, pid;
   std::optional<std::string> usb_port;  // the write lock's key (platform/camera_lock.hpp)
+  std::shared_ptr<void> usb_hold;       // an app-provided camera's handle (its descriptor's duplicate)
 };
 
 // The DEPZ cameras among the attached devices, in the system's order (Python:
@@ -80,12 +83,42 @@ bool usbfs_backend(const depz_context *ctx) {
   return ctx != nullptr && ctx->config.linux_backend == DEPZ_LINUX_BACKEND_USBFS;
 }
 
-std::vector<Device> list_cameras(const depz_context *ctx = nullptr, bool usbfs = false) {
+// The context's app-provided cameras (depz_usb_device_add), made when create; else none
+// before the first add.
+std::shared_ptr<depz::platform::AppDevices> app_devices(depz_context *ctx, bool create) {
+  if (ctx == nullptr) return nullptr;
+  std::lock_guard<std::mutex> g(ctx->app_devices_mutex);
+  if (!ctx->app_devices && create)
+    ctx->app_devices = std::make_shared<depz::platform::AppDevices>([ctx](depz_log_level level, const std::string &msg) {
+      depz::detail::log(ctx, level, depz::detail::loggers::app_devices, msg);
+    });
+  return ctx->app_devices;
+}
+
+// The system's cameras, then the app-provided ones (each with its handle); a camera both
+// listed and added appears once, as added (platform/app_devices.hpp).
+std::vector<depz::platform::AppDevices::Held> listed_with_apps(depz_context *ctx, bool usbfs,
+                                                               std::vector<depz::platform::ListedCamera> &out) {
+  std::vector<depz::platform::ListedCamera> system = depz::platform::list_attached(usbfs || usbfs_backend(ctx));
+  for (const depz::platform::ListedCamera &c : system) warn_if_stand_in(ctx, c.os_id, c.serial);
+  std::vector<depz::platform::AppDevices::Held> apps;
+  if (auto set = app_devices(ctx, false)) apps = set->listed();
+  out = depz::platform::merge_listing(std::move(system), apps);
+  return apps;
+}
+
+std::vector<Device> list_cameras(depz_context *ctx = nullptr, bool usbfs = false) {
+  std::vector<depz::platform::ListedCamera> listed;
+  const std::vector<depz::platform::AppDevices::Held> apps = listed_with_apps(ctx, usbfs, listed);
   std::vector<Device> out;
-  for (depz::platform::ListedCamera &c : depz::platform::list_attached(usbfs || usbfs_backend(ctx))) {
-    warn_if_stand_in(ctx, c.os_id, c.serial);
+  for (depz::platform::ListedCamera &c : listed) {
+    std::shared_ptr<void> hold;
+    if (c.app_provided)
+      for (const depz::platform::AppDevices::Held &a : apps)
+        if (a.listed.os_id == c.os_id) hold = a.hold;
     out.push_back({std::move(c.os_id), std::move(c.name), std::move(c.serial), std::move(c.label),
-                   std::move(c.usb_serial), std::move(c.vid), std::move(c.pid), std::move(c.usb_port)});
+                   std::move(c.usb_serial), std::move(c.vid), std::move(c.pid), std::move(c.usb_port),
+                   std::move(hold)});
   }
   return out;
 }
@@ -200,7 +233,7 @@ bool is_being_written(const std::string &details) {
 // settles (a flash read the system refused for a moment; the reference's scan_cameras).
 std::optional<Refusal> resolve_settled(depz_context *ctx, const Device &d, bool web, Ref<depz_camera> &out) {
   return depz::sources::settle<std::optional<Refusal>>(
-      depz::sources::platform_find_retry(), [&] { return resolve(ctx, d, web, out); },
+      depz::sources::platform_find_retry(), [&] { return resolve(ctx, d, web, out, d.usb_hold); },
       [](const std::optional<Refusal> &r) {
         return r && r->code != DEPZ_E_CAMERA_NOT_FOUND && depz::sources::settling_refusal(r->code, r->details);
       });
@@ -221,6 +254,34 @@ std::string_view trim(std::string_view s) {
   while (!s.empty() && (s.front() == ' ' || (s.front() >= '\t' && s.front() <= '\r'))) s.remove_prefix(1);
   while (!s.empty() && (s.back() == ' ' || (s.back() >= '\t' && s.back() <= '\r'))) s.remove_suffix(1);
   return s;
+}
+
+// An attached camera into its C struct; a field that does not fit: DEPZ_E_INVALID_DATA.
+depz_status attached_to_c(const depz::platform::ListedCamera &c, depz_attached_camera_t &a) {
+  if (const char *field = depz::platform::to_c(c, a)) {
+    const std::string_view f(field);
+    const std::string &v = f == "name" ? c.name : f == "serial" ? c.serial : f == "device" ? c.device : c.os_id;
+    const size_t cap = f == "name"     ? sizeof a.name
+                       : f == "serial" ? sizeof a.serial
+                       : f == "device" ? sizeof a.device
+                                       : sizeof a.os_id;
+    return depz::detail::does_not_fit(field, cap, v.size() + 1);
+  }
+  return DEPZ_OK;
+}
+
+// Where usbfs descriptors are not the system's: Python's sys.platform.
+[[maybe_unused]] depz_status not_usbfs_platform(const char *what) {
+#if defined(_WIN32)
+  const char *platform = "win32";
+#elif defined(__APPLE__)
+  const char *platform = "darwin";
+#else
+  const char *platform = "unknown";
+#endif
+  return fail(DEPZ_E_UNSUPPORTED_PLATFORM,
+              (std::string(what) + " is Linux's and Android's (usbfs), not " + platform + "'s").c_str(),
+              json{{"platform", platform}}.dump());
 }
 
 // depz_scan_options_t of a call: NULL is the defaults (the web as the settings allow).
@@ -318,7 +379,7 @@ DEPZ_API depz_status depz_find_camera_with_options(depz_context *ctx, const char
             Found r;
             for (const Device &d : list_cameras(ctx)) {
               if (!same_serial(d.serial, want)) continue;
-              r.refused = resolve(ctx, d, web, r.camera);
+              r.refused = resolve(ctx, d, web, r.camera, d.usb_hold);
               return r;
             }
             r.refused = Refusal{DEPZ_E_CAMERA_NOT_FOUND,
@@ -366,7 +427,7 @@ DEPZ_API depz_status depz_camera_from_usb_fd(depz_context *ctx, int32_t usb_fd, 
     depz::platform::ListedCamera listed;
     std::shared_ptr<depz::platform::usbfs::UsbCamera> held = depz::platform::usbfs::bind_fd(usb_fd, listed);
     const Device d{listed.os_id, listed.name, listed.serial, listed.label, listed.usb_serial,
-                   listed.vid,   listed.pid,  listed.usb_port};
+                   listed.vid,   listed.pid,  listed.usb_port, nullptr};
     Ref<depz_camera> camera;
     if (auto r = resolve(ctx, d, web, camera, held)) return raise(*r);
     *out = camera.give();
@@ -389,16 +450,84 @@ DEPZ_API depz_status depz_camera_from_usb_fd(depz_context *ctx, int32_t usb_fd, 
   });
 }
 
+DEPZ_API depz_status depz_usb_device_add(depz_context *ctx, int32_t usb_fd, depz_attached_camera_t *out) {
+  return guarded([&]() -> depz_status {
+    if (ctx == nullptr) return depz::detail::null_argument("ctx");
+    if (depz_status bad = depz::detail::check_out(out)) return bad;
+#if defined(__linux__)
+    if (usb_fd < 0)
+      return fail(DEPZ_E_INVALID_ARGUMENT,
+                  ("usb_fd must be an open file descriptor (an int >= 0), got " + std::to_string(usb_fd)).c_str(),
+                  json{{"usb_fd", std::to_string(usb_fd)}}.dump());
+    depz::platform::ListedCamera listed;
+    std::shared_ptr<depz::platform::usbfs::UsbCamera> held = depz::platform::usbfs::bind_fd(usb_fd, listed);
+    std::weak_ptr<depz::platform::usbfs::UsbCamera> look = held;
+    auto alive = [look]() -> bool {  // false once the device answers ENODEV
+      std::shared_ptr<depz::platform::usbfs::UsbCamera> cam = look.lock();
+      if (!cam) return false;
+      try {
+        std::lock_guard<std::recursive_mutex> g(cam->lock());
+        cam->transport().descriptors();
+        return true;
+      } catch (const std::exception &) {
+        return false;
+      }
+    };
+    const depz::platform::ListedCamera shown =
+        app_devices(ctx, true)->add(std::move(listed), std::move(held), std::move(alive));
+    depz_attached_camera_t a{};
+    if (depz_status bad = attached_to_c(shown, a)) return bad;
+    depz::detail::write_out(out, a);
+    return DEPZ_OK;
+#else
+    (void)usb_fd;
+    return not_usbfs_platform("depz_usb_device_add");
+#endif
+  });
+}
+
+DEPZ_API depz_status depz_usb_device_remove(depz_context *ctx, const char *serial, int32_t *removed) {
+  return guarded([&]() -> depz_status {
+    if (removed == nullptr) return depz::detail::null_argument("removed");
+    *removed = 0;
+    if (ctx == nullptr) return depz::detail::null_argument("ctx");
+    if (serial == nullptr) return depz::detail::null_argument("serial");
+    if (auto set = app_devices(ctx, false)) *removed = set->remove(serial) ? 1 : 0;
+    return DEPZ_OK;
+  });
+}
+
+DEPZ_API depz_status depz_camera_event_wait(depz_context *ctx, int32_t wait_ms, depz_camera_event_t *out) {
+  return guarded([&]() -> depz_status {
+    if (ctx == nullptr) return depz::detail::null_argument("ctx");
+    if (depz_status bad = depz::detail::check_out(out)) return bad;
+    if (wait_ms < -1)
+      return fail(DEPZ_E_INVALID_ARGUMENT, "wait_ms is -1 (no limit) or >= 0", json{{"wait_ms", wait_ms}}.dump());
+    const std::optional<depz::platform::CameraEvent> e = app_devices(ctx, true)->wait(wait_ms);
+    if (!e) return fail(DEPZ_E_TIMEOUT, "no camera event within the time", json{{"wait_ms", wait_ms}}.dump());
+    depz_attached_camera_t a{};
+    if (depz_status bad = attached_to_c(e->camera, a)) return bad;
+    depz_camera_event_t v{};
+    v.struct_size = sizeof v;
+    v.kind = e->kind;
+    std::memcpy(v.camera_name, a.name, sizeof v.camera_name);
+    std::memcpy(v.camera_serial, a.serial, sizeof v.camera_serial);
+    std::memcpy(v.camera_device, a.device, sizeof v.camera_device);
+    std::memcpy(v.camera_os_id, a.os_id, sizeof v.camera_os_id);
+    v.camera_accessible = a.accessible;
+    v.camera_app_provided = a.app_provided;
+    depz::detail::write_out(out, v);
+    return DEPZ_OK;
+  });
+}
+
 DEPZ_API depz_status depz_list_cameras(depz_context *ctx, depz_attached_list **out) {
   return guarded([&]() -> depz_status {
     if (out == nullptr) return depz::detail::null_argument("out");
     *out = nullptr;
     if (ctx == nullptr) return depz::detail::null_argument("ctx");
     auto list = Ref<depz_attached_list>::adopt(new depz_attached_list());
-    for (depz::platform::ListedCamera &c : depz::platform::list_attached(usbfs_backend(ctx))) {
-      warn_if_stand_in(ctx, c.os_id, c.serial);
-      list->entries.push_back(c);
-    }
+    listed_with_apps(ctx, false, list->entries);
     *out = list.give();
     return DEPZ_OK;
   });
@@ -418,19 +547,8 @@ DEPZ_API depz_status depz_attached_list_at(const depz_attached_list *l, size_t i
     if (l == nullptr) return depz::detail::null_argument("l");
     if (depz_status bad = depz::detail::check_out(out)) return bad;
     if (i >= l->entries.size()) return fail(DEPZ_E_INVALID_ARGUMENT, "no such entry", json{{"index", i}}.dump());
-    const depz::platform::ListedCamera &c = l->entries[i];
     depz_attached_camera_t a{};
-    if (const char *field = depz::platform::to_c(c, a)) {
-      const std::string &v = std::string_view(field) == "name"     ? c.name
-                             : std::string_view(field) == "serial" ? c.serial
-                             : std::string_view(field) == "device" ? c.device
-                                                                   : c.os_id;
-      const size_t cap = std::string_view(field) == "name"     ? sizeof a.name
-                         : std::string_view(field) == "serial" ? sizeof a.serial
-                         : std::string_view(field) == "device" ? sizeof a.device
-                                                               : sizeof a.os_id;
-      return depz::detail::does_not_fit(field, cap, v.size() + 1);
-    }
+    if (depz_status bad = attached_to_c(l->entries[i], a)) return bad;
     depz::detail::write_out(out, a);
     return DEPZ_OK;
   });

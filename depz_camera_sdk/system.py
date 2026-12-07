@@ -39,7 +39,10 @@ class AttachedCamera:
     the DirectShow name; macOS: the AVFoundation index)."""
     accessible: Optional[bool]
     """Linux: this user may open the device (read and write); None where the system does not
-    tell without opening it."""
+    tell without opening it. True for a camera the program added (:attr:`app_provided`)."""
+    app_provided: bool = False
+    """The program handed the SDK this camera's descriptor (:func:`add_usb_device`); it is
+    listed after the system's cameras and read through usbfs, read only."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,7 +64,8 @@ class SystemInfo:
     """The recalibration load profile this computer runs by default (the board's
     ``recalibration_profile``: ``"light"`` on a Raspberry Pi 4; ``"normal"`` elsewhere)."""
     cameras: "Optional[tuple[AttachedCamera, ...]]" = None
-    """The DEPZ cameras the system lists, in its order (nothing is opened); None when not
+    """The DEPZ cameras the system lists, in its order, then those the program added
+    (:func:`add_usb_device`) in the order they were added (nothing is opened); None when not
     asked (``system_info(list_cameras=False)``, the default) or when the list cannot be read."""
 
 
@@ -121,10 +125,15 @@ def _safe(fn, default):
 
 
 def _attached_cameras() -> "tuple[AttachedCamera, ...]":
+    from .cameras.app_devices import listed_devices
     from .platform import current_backend
     backend = current_backend()
     out = []
-    for d in backend.list_cameras():
+    for d, own in listed_devices(backend.list_cameras()):
+        if own is not None:
+            out.append(AttachedCamera(name=d.name or "", serial=d.serial or "", device=d.os_id,
+                                      accessible=True, app_provided=True))
+            continue
         accessible = None
         if sys.platform in ("linux", "android") and d.os_id.startswith("/dev/"):
             accessible = os.access(d.os_id, os.R_OK | os.W_OK)

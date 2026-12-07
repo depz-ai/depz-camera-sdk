@@ -151,6 +151,11 @@ public struct ViewGeometry: Sendable {
     public let outlineLeftPx: [(x: Float, y: Float)]
     /// The raw eye the outline is in.
     public let eyeSize: (width: Int32, height: Int32)
+    /// Where the window's centre can be turned to in azimuth, degrees: the lens's common field at
+    /// elevation 0 (a stereo pair's within +-89); what an Azimuth slider spans (Python: azimuth_range_deg).
+    public let azimuthRangeDeg: (min: Double, max: Double)
+    /// Where the window's centre can be turned to in elevation, degrees, at azimuth 0 (Python: elevation_range_deg).
+    public let elevationRangeDeg: (min: Double, max: Double)
 
     let g: depz_view_geometry_t
 
@@ -185,6 +190,8 @@ public struct ViewGeometry: Sendable {
                             vRad: g.v_rad, frameWidth: g.frame_width, frameHeight: g.frame_height, x0: g.x0, y0: g.y0)
         outlineLeftPx = stride(from: 0, to: outline.count - 1, by: 2).map { (x: outline[$0], y: outline[$0 + 1]) }
         eyeSize = (g.eye_w, g.eye_h)
+        azimuthRangeDeg = (g.azimuth_min_deg, g.azimuth_max_deg)
+        elevationRangeDeg = (g.elevation_min_deg, g.elevation_max_deg)
     }
 
     /// The unit ray (x, y, z) of canvas pixel (u, v), camera frame (Python: pixel_to_ray).
@@ -284,5 +291,19 @@ extension Calibration {
         return try viewOf(geometry: { depz_calibration_view(c, $0) },
                           mask: { depz_calibration_view_mask(c, $0, $1, $2) },
                           outline: { depz_calibration_view_outline(c, $0, $1, $2) })
+    }
+
+    /// The coverage (0 to 1) of the view window that is `hFovDeg` degrees across through its centre
+    /// (at `azimuthDeg` / `elevationDeg`) on a canvas of `width` x `height`: the largest window not
+    /// wider, in the default projection; 1 when even the lens's whole field is not wider. nil on a
+    /// pinhole calibration. Needs no canvas. An angle that is not a positive number or a canvas of
+    /// no pixels: `invalid_argument` (Python: Calibration.view_coverage).
+    public func viewCoverage(hFovDeg: Double, width: Int32, height: Int32, azimuthDeg: Double = 0,
+                             elevationDeg: Double = 0) throws(DepzError) -> Double? {
+        var coverage = 0.0
+        let st = depz_calibration_view_coverage(raw, hFovDeg, width, height, azimuthDeg, elevationDeg, &coverage)
+        if st == ErrorCode.unavailable.rawValue { return nil }
+        try check(st)
+        return coverage
     }
 }

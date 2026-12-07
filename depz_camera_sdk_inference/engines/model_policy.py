@@ -253,10 +253,10 @@ def model_support(family: str, variant: "Optional[str]", engine: str,
     sizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960
     px), or — on the Rockchip NPU — a size DEPZ did not build for this
     board, or whose file was measured on such a board outside the
-    tolerance (``contracts/models/artifacts.json``), or - when ``window`` ``(projection, h_fov_deg)``
-    names the view window of a wide-angle camera - a model not offered on a window that wide
-    (``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a sphere window above 120 degrees
-    across; code ``window_too_wide``). OpenVINO device suffixes
+    tolerance (``contracts/models/artifacts.json``). ``window`` ``(projection, h_fov_deg)``, the
+    view window of a wide-angle camera, never makes it not ok: on a window wider than the family is
+    accurate on (``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a sphere window above
+    120 degrees across) :attr:`ModelSupport.warning` says so. OpenVINO device suffixes
     (``NPU.0``) are ignored; the slug is taken in any case (``openvino-npu``
     is ``openvino-NPU``), and one that is not an engine of the SDK is not
     ok (``unknown_engine``). Says nothing about whether this host has the
@@ -298,10 +298,8 @@ def model_support(family: str, variant: "Optional[str]", engine: str,
             from ..factory import _mnn_precision
             precision = _mnn_precision(family, variant, input_size=size)
     refused = _refusal(family, variant, engine, size, precision) if (family and engine) else None
-    if refused is None and window is not None and family:
-        why = _mb.window_refusal(family, str(window[0]), float(window[1]))
-        if why:
-            refused = ("window_too_wide", why)
+    warning = (_mb.window_warning(family, str(window[0]), float(window[1]))
+               if window is not None and family else None)
     verified = True
     if engine and _verified_per_family(engine):
         e = _mb.compat_entry(family, engine, variant)
@@ -318,7 +316,8 @@ def model_support(family: str, variant: "Optional[str]", engine: str,
                         ok=refused is None, code=code, reason=reason,
                         precision=precision, verified=verified,
                         region_kind=region_kind, region_sizes=region_sizes,
-                        min_input=_mb.min_input(family, engine, variant) if (family and engine) else None)
+                        min_input=_mb.min_input(family, engine, variant) if (family and engine) else None,
+                        warning=warning)
 
 
 def _region_sizes(sizes, full_size: "tuple[int, int]") -> "tuple[tuple[int, int], ...]":

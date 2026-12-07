@@ -125,6 +125,42 @@ if(NOT _depz_mnn_on)
   return()
 endif()
 
+# Android arm64-v8a: alibaba's official Android build, as engines.json's mnn row android-arm64
+# names it (the release zip, pinned by its SHA-256: libMNN.so and libMNN_Express.so, the expression
+# API the plugin uses being a library of its own there), with the headers of the pinned source
+# archive (the zip has none): a prefix DEPZ_MNN_DIR-shaped, in the build folder. Nothing is built.
+# The app bundles the libraries (the row's 'delivery': 'app'); the loader preloads them.
+if(ANDROID AND NOT DEPZ_MNN_DIR)
+  if(NOT ANDROID_ABI STREQUAL "arm64-v8a")
+    message(FATAL_ERROR "DEPZ_WITH_MNN: alibaba's Android build serves arm64-v8a (and armeabi-v7a), not ${ANDROID_ABI}")
+  endif()
+  file(READ "${DEPZ_CONTRACTS_DIR}/models/engines.json" _depz_engines_json)
+  string(JSON _depz_mnn_zip_url GET "${_depz_engines_json}" components mnn platforms android-arm64 url)
+  string(JSON _depz_mnn_zip_sha GET "${_depz_engines_json}" components mnn platforms android-arm64 sha256)
+  string(JSON _depz_mnn_zip_strip GET "${_depz_engines_json}" components mnn platforms android-arm64 strip)
+  include(FetchContent)
+  include(${CMAKE_CURRENT_LIST_DIR}/DepzFetch.cmake)
+  depz_fetch_archive(depz_mnn_src OUT _depz_mnn_src_archive
+    URL "https://github.com/alibaba/MNN/archive/refs/tags/${DEPZ_MNN_VERSION}.tar.gz" SHA256 ${DEPZ_MNN_SHA256})
+  depz_fetch_archive(depz_mnn_android OUT _depz_mnn_zip URL "${_depz_mnn_zip_url}" SHA256 ${_depz_mnn_zip_sha})
+  set(_depz_mnn_android "${CMAKE_BINARY_DIR}/_deps/mnn-${DEPZ_MNN_VERSION}-android-arm64")
+  if(NOT EXISTS "${_depz_mnn_android}/lib/libMNN_Express.so")
+    set(_depz_x "${CMAKE_BINARY_DIR}/_deps/mnn-android-x")
+    file(REMOVE_RECURSE "${_depz_x}" "${_depz_mnn_android}")
+    file(ARCHIVE_EXTRACT INPUT "${_depz_mnn_src_archive}" DESTINATION "${_depz_x}/src" PATTERNS "*/include/MNN/*")
+    file(ARCHIVE_EXTRACT INPUT "${_depz_mnn_zip}" DESTINATION "${_depz_x}/zip"
+         PATTERNS "${_depz_mnn_zip_strip}libMNN.so" "${_depz_mnn_zip_strip}libMNN_Express.so")
+    file(GLOB _depz_inc LIST_DIRECTORIES true "${_depz_x}/src/*/include")
+    file(MAKE_DIRECTORY "${_depz_mnn_android}/lib")
+    file(COPY "${_depz_inc}/" DESTINATION "${_depz_mnn_android}/include")
+    file(COPY "${_depz_x}/zip/${_depz_mnn_zip_strip}libMNN.so" "${_depz_x}/zip/${_depz_mnn_zip_strip}libMNN_Express.so"
+         DESTINATION "${_depz_mnn_android}/lib")
+    file(REMOVE_RECURSE "${_depz_x}")
+  endif()
+  set(DEPZ_MNN_DIR "${_depz_mnn_android}")
+  message(STATUS "MNN ${DEPZ_MNN_VERSION}: alibaba's Android build (${_depz_mnn_zip_url})")
+endif()
+
 # DEPZ_MNN_TEST_BUILD: build MNN on another Linux host too (the x86-64 dev PC), for the
 # mnn plugin's tests only (engine-level parity, the loader); there is no mnn pack for
 # such a host and nothing of that build ships.
@@ -210,4 +246,10 @@ find_library(DEPZ_MNN_LIBRARY NAMES MNN PATHS "${_depz_mnn_prefix}/lib" NO_DEFAU
 add_library(depz_mnn INTERFACE)
 target_include_directories(depz_mnn SYSTEM INTERFACE "${_depz_mnn_prefix}/include")
 target_link_libraries(depz_mnn INTERFACE "${DEPZ_MNN_LIBRARY}")
+# alibaba's Android build has the expression API (MNN/expr, the plugin's Module) in a library of its own
+find_library(DEPZ_MNN_EXPRESS_LIBRARY NAMES MNN_Express PATHS "${_depz_mnn_prefix}/lib" NO_DEFAULT_PATH NO_CACHE
+             NO_CMAKE_FIND_ROOT_PATH)
+if(DEPZ_MNN_EXPRESS_LIBRARY)
+  target_link_libraries(depz_mnn INTERFACE "${DEPZ_MNN_EXPRESS_LIBRARY}")
+endif()
 message(STATUS "MNN ${DEPZ_MNN_VERSION}: ${DEPZ_MNN_LIBRARY}")

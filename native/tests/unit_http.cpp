@@ -2,7 +2,8 @@
 //
 // The HTTP stack (src/net/http): what the WinHTTP client decides from a
 // response (statuses, sizes, redirects, error codes), on every system; with
-// DEPZ_TEST_HTTPS=1 on Windows, the WinHTTP client against the network (reads
+// DEPZ_TEST_HTTPS=1 on Windows and Android, the WinHTTP client / the bundled libcurl + mbedTLS
+// against the network (reads
 // only: a public calibration of a test camera from the website, a PyPI file in
 // two parts, a certificate the system does not trust, a name that does not
 // resolve). Nothing is written anywhere.
@@ -10,7 +11,10 @@
 #include <doctest/doctest.h>
 
 #include <cstdlib>
+#include <mutex>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -108,7 +112,7 @@ TEST_CASE("http: a URL of another scheme is invalid_argument, on every system") 
   }
 }
 
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__ANDROID__)
 namespace {
 bool live() {
   const char *v = std::getenv("DEPZ_TEST_HTTPS");
@@ -143,11 +147,18 @@ EngineError failure(const std::string &url, uint64_t offset = 0) {
 }
 }  // namespace
 
-TEST_CASE("Windows, the network (DEPZ_TEST_HTTPS=1): WinHTTP reads, refuses, resumes") {
+TEST_CASE("Windows and Android, the network (DEPZ_TEST_HTTPS=1): WinHTTP / the bundled libcurl reads, refuses, resumes") {
   if (!live()) return;
   std::string why;
+#if defined(_WIN32)
   CHECK(depz::net::libcurl_version(&why).empty());
   CHECK(why.find("WinHTTP") != std::string::npos);
+#else
+  // the libcurl linked in (cmake/AndroidCurl.cmake), on the platform's certificate store
+  const std::string version = depz::net::libcurl_version(&why);
+  CHECK(why.empty());
+  CHECK(version == "8.23.0, bundled (Android)");
+#endif
 
   // a public calibration of a test camera (the website's read API; nothing is written)
   const std::string cal = get("https://depz.ai/api/calibration/v2/cameras/RN8P7C9IN2/calibrations/1");
@@ -192,7 +203,11 @@ TEST_CASE("Windows, the network (DEPZ_TEST_HTTPS=1): WinHTTP reads, refuses, res
   CHECK(e.details().at("error").get<std::string>().find("certificate") != std::string::npos);
   e = failure("https://depz-test-no-such-host.invalid/x");
   MESSAGE("no such host: " << e.details().dump());
+#if defined(_WIN32)
   CHECK(e.details().at("error").get<std::string>().rfind("ERROR_WINHTTP_NAME_NOT_RESOLVED", 0) == 0);
+#else
+  CHECK(e.details().at("error").get<std::string>().find("resolve") != std::string::npos);
+#endif
 
   // stopped by the sink: aborted
   depz::net::FetchRequest r;
@@ -204,5 +219,46 @@ TEST_CASE("Windows, the network (DEPZ_TEST_HTTPS=1): WinHTTP reads, refuses, res
   } catch (const EngineError &x) {
     CHECK(x.code() == DEPZ_E_ABORTED);
   }
+}
+
+TEST_CASE("Windows and Android, the network (DEPZ_TEST_HTTPS=1): HTTPS from 8 threads at once") {
+  // the SDK's downloads, web reads and uploads run on threads of their own: 8 threads x 4 reads
+  // (a PyPI file and the site's calibration, alternately), every one whole and right
+  if (!live()) return;
+  const std::string whl = "https://files.pythonhosted.org/packages/d9/5a/e7c31adbe875f2abbb91bd84cf2dc52d792b5a01506781dbcf25c91daf11/"
+                          "six-1.16.0-py2.py3-none-any.whl";
+  const std::string cal = "https://depz.ai/api/calibration/v2/cameras/RN8P7C9IN2/calibrations/1";
+  std::mutex m;
+  std::vector<std::string> errors;
+  int whole = 0;
+  std::vector<std::thread> threads;
+  for (int t = 0; t < 8; t++) {
+    threads.emplace_back([&, t] {
+      for (int i = 0; i < 4; i++) {
+        const bool wheel = (t + i) % 2 == 0;
+        std::string why;
+        try {
+          const std::string got = get(wheel ? whl : cal);
+          if (wheel) {
+            depz::engines::Sha256 h;
+            h.update(got.data(), got.size());
+            if (h.hex() != "8abb2f1d86890a2dfb989f9a77cfcfd3e47c2a354b01111771326f8aa26e0254") why = "the wheel's sha256 differs";
+          } else if (nlohmann::json::parse(got).at("serial") != "RN8P7C9IN2") {
+            why = "another calibration";
+          }
+        } catch (const std::exception &e) {
+          why = e.what();
+          if (const auto *x = dynamic_cast<const EngineError *>(&e)) why += " " + x->details().dump();
+        }
+        std::lock_guard<std::mutex> lock(m);
+        if (why.empty()) whole++;
+        else errors.push_back("thread " + std::to_string(t) + " read " + std::to_string(i) + ": " + why);
+      }
+    });
+  }
+  for (auto &th : threads) th.join();
+  for (const auto &e : errors) MESSAGE(e);
+  CHECK(errors.empty());
+  CHECK(whole == 32);
 }
 #endif
