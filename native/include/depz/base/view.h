@@ -115,6 +115,16 @@ DEPZ_API depz_status depz_calibration_view_coverage(const depz_calibration *cal,
                                                     int32_t height, double azimuth_deg, double elevation_deg,
                                                     double *coverage);
 
+/* The view window's direction (*azimuth_deg, *elevation_deg: depz_canvas_options_t's view
+ * angles) pointed at what the raw pixel (x, y) of `eye` sees (DEPZ_EYE_DEFAULT: the left): the
+ * inverse of the lens model, for every wide-angle lens model; both NaN where it sees nothing.
+ * Needs no canvas. x or y not finite, not an eye, the right eye of a mono calibration:
+ * DEPZ_E_INVALID_ARGUMENT; a pinhole calibration: DEPZ_E_UNAVAILABLE. Python:
+ * Calibration.view_direction_of_raw. */
+DEPZ_API depz_status depz_calibration_view_direction_of_raw(const depz_calibration *cal, double x, double y,
+                                                            depz_eye eye, double *azimuth_deg,
+                                                            double *elevation_deg);
+
 /* The window's formulas on a geometry (no handle, nothing allocated).
  * The unit ray (x, y, z) of canvas pixel (u, v), camera frame. Python:
  * ViewGeometry.pixel_to_ray. */

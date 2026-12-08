@@ -44,7 +44,7 @@ generated reference.
 
 # The package's version (scripts/set_version.py writes it with the pyprojects';
 # a literal, so a source checkout and a compiled wheel say the same).
-__version__ = "0.4.5"
+__version__ = "0.4.6"
 
 # Flattened multi-module extensions: must be wired BEFORE any subpackage
 # import so member modules resolve from their fat .so when one is present

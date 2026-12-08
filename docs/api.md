@@ -5140,6 +5140,20 @@ projection. 1.0 when even the lens's whole field is not wider; ``None`` for a
 pinhole calibration, which has no view window. Raises ``INVALID_ARGUMENT`` for an
 angle that is not a positive number or a canvas of no pixels.
 
+#### Calibration.view_direction_of_raw
+
+```python
+view_direction_of_raw(self, x: float, y: float, *, eye: str = 'left') -> Optional[tuple[float, float]]
+```
+
+``(azimuth_deg, elevation_deg)`` of the view window pointed at what the raw
+pixel ``(x, y)`` of ``eye`` (``"left"`` or ``"right"``) sees: the inverse of the lens
+model (NaN, NaN where it sees nothing). What a click on the raw frame turns the
+window to (:class:`~depz_camera_sdk.ViewRequest`'s ``azimuth_deg`` /
+``elevation_deg``). ``None`` for a pinhole calibration, which has no view window.
+Raises ``INVALID_ARGUMENT`` for a coordinate that is not a finite number, an eye
+that is neither, or the right eye of a mono calibration.
+
 #### Calibration.disparity_to_depth
 
 ```python

@@ -142,6 +142,11 @@ class Calibration {
   // DEPZ_E_INVALID_ARGUMENT.
   virtual double view_coverage(double h_fov_deg, int32_t canvas_w, int32_t canvas_h, double azimuth_deg,
                                double elevation_deg) const = 0;
+  // (azimuth_deg, elevation_deg) of the view window pointed at what the raw pixel (x, y) of `eye`
+  // sees: the inverse of the lens model; NaN, NaN where it sees nothing (Python:
+  // Calibration.view_direction_of_raw). A pinhole calibration: error DEPZ_E_UNAVAILABLE; the
+  // right eye of a mono calibration: DEPZ_E_INVALID_ARGUMENT.
+  virtual std::array<double, 2> view_direction_of_raw(double x, double y, Eye eye) const = 0;
   // Ready to rectify the camera's frames onto a canvas_w x canvas_h canvas;
   // returns the canvas projection (3 x 4) of `eye`, none for a canvas without
   // one (a view window). eye_size: one eye as the camera delivers it (none:

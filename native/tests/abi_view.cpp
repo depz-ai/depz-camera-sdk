@@ -205,6 +205,52 @@ TEST_CASE("view: the C ABI's canvas options and refusals (contracts/view/view_ve
     depz_calibration_release(cal);
   }
 
+  for (const json &c : v["view_direction_of_raw"]) {  // depz_calibration_view_direction_of_raw
+    INFO(c["case"].get<std::string>());
+    depz_calibration *cal = nullptr;
+    if (c.contains("wire"))
+      REQUIRE(depz_calibration_from_json(c["wire"].dump().c_str(), &cal) == DEPZ_OK);
+    else
+      cal = wires.cal(c["case"].get<std::string>());
+    for (const json &e : c["points"]) {
+      INFO(e.dump());
+      const depz_eye eye = e["eye"] == "right" ? DEPZ_EYE_RIGHT : DEPZ_EYE_LEFT;
+      double az = 0.0, el = 0.0;
+      REQUIRE(depz_calibration_view_direction_of_raw(cal, e["x"].get<double>(), e["y"].get<double>(), eye, &az,
+                                                     &el) == DEPZ_OK);
+      if (e["azimuth_deg"].is_null()) {
+        CHECK(std::isnan(az));
+        CHECK(std::isnan(el));
+      } else {
+        CHECK(az == doctest::Approx(e["azimuth_deg"].get<double>()).epsilon(1e-7));
+        CHECK(el == doctest::Approx(e["elevation_deg"].get<double>()).epsilon(1e-7));
+      }
+    }
+    depz_calibration_release(cal);
+  }
+  {
+    depz_calibration *cal = wires.cal("splined_stereo");
+    double az = 0.0, el = 0.0;
+    CHECK(depz_calibration_view_direction_of_raw(cal, 10.0, 10.0, DEPZ_EYE_DEFAULT, &az, &el) == DEPZ_OK);
+    CHECK(depz_calibration_view_direction_of_raw(cal, std::nan(""), 10.0, DEPZ_EYE_LEFT, &az, &el) ==
+          DEPZ_E_INVALID_ARGUMENT);
+    const double inf = std::numeric_limits<double>::infinity();
+    CHECK(depz_calibration_view_direction_of_raw(cal, 10.0, inf, DEPZ_EYE_LEFT, &az, &el) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_calibration_view_direction_of_raw(cal, 10.0, 10.0, 7, &az, &el) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_calibration_view_direction_of_raw(cal, 10.0, 10.0, DEPZ_EYE_LEFT, nullptr, &el) ==
+          DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_calibration_view_direction_of_raw(nullptr, 10.0, 10.0, DEPZ_EYE_LEFT, &az, &el) ==
+          DEPZ_E_INVALID_ARGUMENT);
+    depz_calibration_release(cal);
+    cal = wires.cal("splined_mono");
+    CHECK(depz_calibration_view_direction_of_raw(cal, 10.0, 10.0, DEPZ_EYE_RIGHT, &az, &el) ==
+          DEPZ_E_INVALID_ARGUMENT);
+    depz_calibration_release(cal);
+    cal = wires.cal("opencv8_stereo");
+    CHECK(depz_calibration_view_direction_of_raw(cal, 10.0, 10.0, DEPZ_EYE_LEFT, &az, &el) == DEPZ_E_UNAVAILABLE);
+    depz_calibration_release(cal);
+  }
+
   for (const json &e : v["refusals"]) {
     const std::string c = e["c"].get<std::string>(), what = e["what"].get<std::string>();
     const depz_status want = status_of(e["code"].get<std::string>());

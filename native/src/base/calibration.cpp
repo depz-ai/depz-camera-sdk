@@ -605,6 +605,30 @@ DEPZ_API depz_status depz_calibration_canvas_projection(const depz_calibration *
   });
 }
 
+DEPZ_API depz_status depz_calibration_view_direction_of_raw(const depz_calibration *cal, double x, double y,
+                                                            depz_eye eye, double *azimuth_deg,
+                                                            double *elevation_deg) {
+  return depz::detail::guarded([&]() -> depz_status {
+    return geometry_call([&]() -> depz_status {
+      if (cal == nullptr) return null_argument("cal");
+      if (azimuth_deg == nullptr) return null_argument("azimuth_deg");
+      if (elevation_deg == nullptr) return null_argument("elevation_deg");
+      if (!std::isfinite(x)) return fail(DEPZ_E_INVALID_ARGUMENT, "x must be a finite number");
+      if (!std::isfinite(y)) return fail(DEPZ_E_INVALID_ARGUMENT, "y must be a finite number");
+      const auto e = eye_of(eye);
+      if (!e) return bad_eye(eye);
+      const auto &c = *cal->cal;
+      if (*e == depz::geometry::Eye::right && !c.is_stereo())
+        return fail(DEPZ_E_INVALID_ARGUMENT, "a mono calibration has no right eye");
+      if (!c.supports_view()) return fail(DEPZ_E_UNAVAILABLE, "a pinhole calibration has no view window");
+      const std::array<double, 2> d = c.view_direction_of_raw(x, y, *e);
+      *azimuth_deg = d[0];
+      *elevation_deg = d[1];
+      return DEPZ_OK;
+    });
+  });
+}
+
 DEPZ_API depz_status depz_calibration_canvas_map(const depz_calibration *cal, depz_eye eye, int16_t *xy,
                                                  uint16_t *index, size_t pixels) {
   return depz::detail::guarded([&]() -> depz_status {

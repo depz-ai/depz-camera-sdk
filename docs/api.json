@@ -5578,7 +5578,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.5",
+          "value": "0.4.6",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8260,7 +8260,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.5",
+          "value": "0.4.6",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -11513,7 +11513,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/base.py",
-            "line": 308
+            "line": 309
           },
           "exported_as": [
             "depz_camera_sdk.Calibration",
@@ -11686,6 +11686,34 @@
               "doc": "The ``coverage`` (0 to 1) of the view window that is ``h_fov_deg`` degrees across\n(through its centre, at ``azimuth_deg`` / ``elevation_deg``) on a canvas of\n``width`` x ``height``: the largest window not wider than that, in the default\nprojection. 1.0 when even the lens's whole field is not wider; ``None`` for a\npinhole calibration, which has no view window. Raises ``INVALID_ARGUMENT`` for an\nangle that is not a positive number or a canvas of no pixels."
             },
             {
+              "name": "view_direction_of_raw",
+              "kind": "method",
+              "parameters": [
+                {
+                  "name": "self",
+                  "kind": "positional_or_keyword"
+                },
+                {
+                  "name": "x",
+                  "kind": "positional_or_keyword",
+                  "annotation": "float"
+                },
+                {
+                  "name": "y",
+                  "kind": "positional_or_keyword",
+                  "annotation": "float"
+                },
+                {
+                  "name": "eye",
+                  "kind": "keyword_only",
+                  "annotation": "str",
+                  "default": "left"
+                }
+              ],
+              "returns": "Optional[tuple[float, float]]",
+              "doc": "``(azimuth_deg, elevation_deg)`` of the view window pointed at what the raw\npixel ``(x, y)`` of ``eye`` (``\"left\"`` or ``\"right\"``) sees: the inverse of the lens\nmodel (NaN, NaN where it sees nothing). What a click on the raw frame turns the\nwindow to (:class:`~depz_camera_sdk.ViewRequest`'s ``azimuth_deg`` /\n``elevation_deg``). ``None`` for a pinhole calibration, which has no view window.\nRaises ``INVALID_ARGUMENT`` for a coordinate that is not a finite number, an eye\nthat is neither, or the right eye of a mono calibration."
+            },
+            {
               "name": "disparity_to_depth",
               "kind": "method",
               "parameters": [
@@ -11846,7 +11874,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/base.py",
-            "line": 100
+            "line": 101
           },
           "exported_as": [
             "depz_camera_sdk.CanvasLayout",
@@ -11951,7 +11979,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/base.py",
-            "line": 244
+            "line": 245
           },
           "exported_as": [
             "depz_camera_sdk.LensModel",
@@ -12022,7 +12050,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/base.py",
-            "line": 177
+            "line": 178
           },
           "exported_as": [
             "depz_camera_sdk.InferenceRoi",
@@ -12227,7 +12255,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/view.py",
-            "line": 792
+            "line": 794
           },
           "exported_as": [
             "depz_camera_sdk.ViewGeometry",
@@ -14964,7 +14992,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.5",
+          "value": "0.4.6",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]

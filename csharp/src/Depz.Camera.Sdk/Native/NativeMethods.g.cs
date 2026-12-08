@@ -690,6 +690,8 @@ internal static unsafe partial class NativeMethods
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_calibration_view_coverage(depz_calibration_handle cal, double h_fov_deg, int width, int height, double azimuth_deg, double elevation_deg, double* coverage);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_calibration_view_direction_of_raw(depz_calibration_handle cal, double x, double y, int eye, double* azimuth_deg, double* elevation_deg);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_view_pixel_to_ray(depz_view_geometry_t* g, double u, double v, double* ray);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_view_ray_to_pixel(depz_view_geometry_t* g, double* ray, double* u, double* v, int* reached);
