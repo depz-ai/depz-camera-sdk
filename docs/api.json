@@ -5578,7 +5578,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.4",
+          "value": "0.4.5",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -5708,7 +5708,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/_settings.py",
-            "line": 190
+            "line": 193
           },
           "exported_as": [
             "depz_camera_sdk_inference.configure_inference"
@@ -5723,7 +5723,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/_settings.py",
-            "line": 179
+            "line": 182
           },
           "exported_as": [
             "depz_camera_sdk_inference.current_inference_settings"
@@ -7562,7 +7562,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 481
+            "line": 475
           },
           "exported_as": [
             "depz_camera_sdk_inference.default_model"
@@ -8244,7 +8244,7 @@
           "module": "depz_camera_sdk_inference.engines",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 520
+            "line": 514
           },
           "exported_as": [
             "depz_camera_sdk_inference.engines.tensorrt_precision"
@@ -8260,7 +8260,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.4",
+          "value": "0.4.5",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -14964,7 +14964,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.4",
+          "value": "0.4.5",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]

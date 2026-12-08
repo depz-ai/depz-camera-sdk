@@ -444,7 +444,7 @@ def install_command(pack: str) -> str:
     for LiteRT (the Python package, and DEPZ's GPU accelerator from the folder), else its
     pip extra (a Python package)."""
     from .._engine_packs import PACKS
-    route = _mb._db.ENGINES["install_routes"].get(pack) or {"extra": PACKS[pack]["extra"]}
+    route = _mb._db.ENGINES["install_routes"][pack]
     plugin = PACKS.get(pack, {}).get("plugin")
     if "library" in _mb._db.ENGINES.get("python_runtimes", {}).get(plugin, {}):
         return f"install_engines([{pack!r}])"
@@ -469,13 +469,7 @@ def engine_install_hint(engine_slug: str, platform: "Optional[str]" = None) -> "
             continue
         if best is None or (size, name) < best:
             best = (size, name)
-    if best is None:
-        # A reference_only pack (engines.json packs_about: LiteRT) has no install route.
-        from .._engine_packs import PACKS
-        own = sorted(n for n, p in PACKS.items() if p.get("reference_only")
-                     and base in (e.lower() for e in p["engines"]))
-        return install_command(own[0]) if own else None
-    return install_command(best[1])
+    return None if best is None else install_command(best[1])
 
 
 def default_model(engine_slug: "Optional[str]" = None, *,

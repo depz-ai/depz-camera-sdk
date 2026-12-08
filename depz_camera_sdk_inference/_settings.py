@@ -71,7 +71,9 @@ class InferenceSettings:
     litert_accelerator: Optional[str] = _setting(
         None, "DEPZ_LITERT_ACCELERATOR", "path",
         "the folder holding LiteRT's GPU accelerator as libLiteRtGpuAccelerator.so for the litert-gpu "
-        "engine; None: the engines folder's copy (install_engines(['litert'])). Python reference only",
+        "engine; None: the engines folder's copy (install_engines(['litert'])). Python reference (the "
+        "native SDK reads DEPZ_LITERT_ACCELERATOR itself, process-wide: that folder, or file, in place "
+        "of the litert pack's accelerator)",
         c=False)
     """The folder holding LiteRT's GPU accelerator (``libLiteRtGpuAccelerator.so``) for the
     ``litert-gpu`` engine; ``None``: the engines folder's copy
@@ -81,7 +83,8 @@ class InferenceSettings:
         None, "DEPZ_OPENCL_LIBRARY", "path",
         "the OpenCL library the litert-gpu engine's accelerator opens; None: the system's libOpenCL, "
         "then the GPU vendor paths of engines.json (litert-gpu-cl opencl_paths). Process-wide: the "
-        "accelerator opens it once, with the first litert-gpu engine. Python reference only",
+        "accelerator opens it once, with the first litert-gpu engine. Python reference (the native "
+        "litert plugin reads DEPZ_OPENCL_LIBRARY itself, also process-wide)",
         c=False)
     """The OpenCL library LiteRT's GPU accelerator opens (``litert-gpu``); ``None``: the
     system's ``libOpenCL``, then the vendor paths of the component (the RK3588's Mali blob).

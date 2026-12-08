@@ -371,6 +371,15 @@ const std::vector<Family> &families() {
         {"engines/rknn_npu/model.rknn", {}},
         {"engines/rknn_npu/model.json", {}}},
        {}},
+      // the litert plugin against the reference's LiteRtEngine on an RK3588's Mali GPU (closed: the plugin)
+      {"engines-litert-gpu",
+       "vectors",
+       "N5",
+       {{"engines/litert_gpu/vectors.json", {"outputs"}},
+        {"engines/litert_gpu/*.f32", {}},
+        {"engines/litert_gpu/model.tflite", {}},
+        {"engines/litert_gpu/model.json", {}}},
+       {}},
       // the mnn plugin against the reference's MnnEngine, on the reference's conversion (closed: the plugin)
       {"engines-mnn",
        "vectors",
@@ -753,7 +762,7 @@ bool closed_family(const std::string &name) {
                                                  "rectification", "region", "recalibration", "recording-live",
                                                  "engines-onnx-cpu", "engines-openvino",
                                                  "engines-onnx-cuda", "engines-onnx-coreml",
-                                                 "engines-rknn-npu", "engines-tensorrt",
+                                                 "engines-rknn-npu", "engines-litert-gpu", "engines-tensorrt",
                                                  "engines-mnn", "engines-dynamic-output", "model-support", "engine-info",
                                                  "neural-depth", "neural-depth-onnx-cpu",
                                                  "inference-controls", "golden", "region-runtime"};

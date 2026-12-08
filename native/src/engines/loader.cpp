@@ -542,13 +542,19 @@ ComponentLocation Loader::find_component(const Component &c) const {
     l.untested = compare_versions(l.version, c.max_tested) > 0 || (pf && pf->untested);
     return true;
   };
-  // A single file the process names (DEPZ_RKNN_RUNTIME): that one, or nothing (the reference's rule).
-  if (const std::string file = override_file(c); !file.empty()) {
+  // A single file the process names (DEPZ_RKNN_RUNTIME), or the folder holding the row's library
+  // (DEPZ_LITERT_ACCELERATOR): that one, or nothing (the reference's rule).
+  if (std::string file = override_file(c); !file.empty()) {
     ComponentLocation l;
     std::error_code ec;
+    if (pf && !pf->library.empty() && fs::is_directory(u8::path(file), ec)) file = u8::str(u8::path(file) / pf->library);
     if (!fs::is_regular_file(u8::path(file), ec)) return l;
     l.library = u8::str(fs::absolute(u8::path(file)).lexically_normal());
     l.version = file_version(c, l.library);
+    // A runtime whose files name no version (no definition, marker or symbol: LiteRT's GPU
+    // accelerator): the pinned one, as for a file of the pinned name in a search folder.
+    if (l.version.empty() && c.version_definition.empty() && c.version_marker.empty() && c.version_symbol.empty())
+      l.version = c.version_of(pf);
     if (!accept(l)) return refused;
     l.dir = u8::str(u8::path(l.library).parent_path());
     l.preload = {l.library};
@@ -604,7 +610,13 @@ ComponentLocation Loader::find_component(const Component &c) const {
         if (!fs::is_regular_file(u8::path(l.library), ec)) continue;
         bool complete = true;
         std::vector<std::string> rels = {rec.value("library", "")};
-        for (const auto &p : rec.value("preload", json::array())) {
+        // The files to preload: the record's; a record that names none, the manifest row's (a
+        // component installed before its row named them, as LiteRT's GPU accelerator before the
+        // litert plugin; the bytes are the archive's either way).
+        json preloads = rec.value("preload", json::array());
+        if (preloads.empty() && pf)
+          for (const auto &p : pf->preload) preloads.push_back(p);
+        for (const auto &p : preloads) {
           const fs::path pp = e.path() / p.get<std::string>();
           complete = complete && fs::is_regular_file(pp, ec);
           l.preload.push_back(u8::str(pp));

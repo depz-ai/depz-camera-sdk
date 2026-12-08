@@ -75,9 +75,8 @@ PACKS = {'cpu': {'plugin': 'onnx', 'engines': ['onnx-cpu', 'onnx-coreml'], 'comp
  'qnn': {'plugin': 'onnx', 'engines': ['onnx-qnn-gpu'], 'components': ['ort-cpu', 'qnn-ep'], 'extra': 'qnn'},
  'litert': {'plugin': 'litert',
             'engines': ['litert-gpu'],
-            'components': ['litert-gpu-cl'],
-            'extra': 'litert',
-            'reference_only': True}}
+            'components': ['litert-gpu-cl', 'litert-runtime'],
+            'extra': 'litert'}}
 
 COMPONENTS = {'ort-cpu': {'kind': 'onnx',
              'ort_flavour': 'cpu',
@@ -756,7 +755,46 @@ COMPONENTS = {'ort-cpu': {'kind': 'onnx',
                                             'delivery': 'app',
                                             'app_bundle_flag': 'DEPZ_BUNDLE_RKNNRT',
                                             'untested': True}}},
- 'litert-gpu-cl': {'kind': 'litert',
+ 'litert-runtime': {'kind': 'litert',
+                    'serves': ['litert-gpu'],
+                    'version': '2.4.1',
+                    'runtime_versions': {'min': '2.4.1', 'max_tested': '2.4.1'},
+                    'licence': {'id': 'Apache-2.0',
+                                'url': 'https://github.com/google-ai-edge/LiteRT/blob/v2.4.1/LICENSE',
+                                'acceptance': False},
+                    'about': "Google's LiteRT runtime (libLiteRt.so, the CompiledModel C API the native "
+                             "litert plugin reaches with dlsym; nothing of it is linked), from Google's "
+                             "ai-edge-litert wheel (the same build the Python reference's 'litert' extra "
+                             'installs; its library is the same for every Python version). Its version is '
+                             "the wheel's: the file names none. It loads the GPU accelerator (component "
+                             'litert-gpu-cl) from the folder the plugin gives the environment '
+                             '(kLiteRtEnvOptionTagRuntimeLibraryDir). Android arm64: the libLiteRt.so of '
+                             "Google's Maven AAR com.google.ai.edge.litert:litert of the same version "
+                             "(Google Maven, dl.google.com), bundled by the app; 'notices': the AAR's "
+                             "members that go into the app's third-party notices (its LICENSE and "
+                             'THIRD_PARTY_NOTICE.txt, the licences of what the library carries).',
+                    'platforms': {'linux-aarch64': {'url': 'https://files.pythonhosted.org/packages/c5/cd/d2ce2c64fefb4bdd0fad2c4fe86562bc447ffd58103aaf5ff9dd6fe17b2b/ai_edge_litert-2.4.1-cp312-cp312-manylinux_2_27_aarch64.whl',
+                                                    'sha256': '27e7758ff1f233a38f45919bd1f628f6ff34ca43b4ff9e513f31a0e7f114f2e6',
+                                                    'size': 16583673,
+                                                    'disk_size': 6565072,
+                                                    'files': ['ai_edge_litert/libLiteRt.so'],
+                                                    'strip': 'ai_edge_litert/',
+                                                    'library': 'libLiteRt.so',
+                                                    'preload': ['libLiteRt.so'],
+                                                    'arch': 'aarch64',
+                                                    'glibc_min': '2.27'},
+                                  'android-arm64': {'url': 'https://dl.google.com/android/maven2/com/google/ai/edge/litert/litert/2.4.1/litert-2.4.1.aar',
+                                                    'sha256': '0d49ab9546289cba4fd3124fcb4fdec000b782735e666bed4941968e26e73373',
+                                                    'size': 8120238,
+                                                    'disk_size': 5935696,
+                                                    'files': ['jni/arm64-v8a/libLiteRt.so'],
+                                                    'strip': 'jni/arm64-v8a/',
+                                                    'library': 'libLiteRt.so',
+                                                    'preload': ['libLiteRt.so'],
+                                                    'notices': ['LICENSE', 'THIRD_PARTY_NOTICE.txt'],
+                                                    'arch': 'arm64',
+                                                    'delivery': 'app'}}},
+ 'litert-gpu-cl': {'kind': 'litert-accelerator',
                    'serves': ['litert-gpu'],
                    'version': '2.4.1',
                    'override_env': 'DEPZ_LITERT_ACCELERATOR',
@@ -773,7 +811,17 @@ COMPONENTS = {'ort-cpu': {'kind': 'onnx',
                             "libLiteRtGpuAccelerator.so (the runtime's GPU accelerator name, looked for in "
                             "the environment's runtime_path). Uploaded to the model registry (slug "
                             'litert_gpu_opencl_2.4.1_depz1_linux_aarch64). The OpenCL library itself is the '
-                            "board's: 'opencl_paths' are looked at after the loader's own names.",
+                            "board's: 'opencl_paths' are looked at after the loader's own names. The native "
+                            'SDK preloads it (a library the litert-runtime needs, kind litert-accelerator) '
+                            'and its litert plugin gives the runtime its folder; DEPZ_LITERT_ACCELERATOR '
+                            "names that folder (or the file) on both sides. Android arm64: Google's own GPU "
+                            'accelerator, libLiteRtClGlAccelerator.so of the Maven AAR '
+                            'com.google.ai.edge.litert:litert-gpu of the same version (ML Drift with its '
+                            'OpenCL and OpenGL ES backends; the plugin asks for the OpenCL backend only), '
+                            "bundled by the app beside libLiteRt.so; it opens the device's OpenCL itself "
+                            "(libOpenCL.so, libOpenCL-pixel.so, libOpenCL-car.so, libGLES_mali.so: Android's "
+                            "vendor libraries an app may load), so 'opencl_paths' and DEPZ_OPENCL_LIBRARY "
+                            "are Linux's only.",
                    'opencl_paths': ['/usr/lib/aarch64-linux-gnu/libmali-x11/libOpenCL.so.1',
                                     '/usr/lib/aarch64-linux-gnu/libmali-wayland/libOpenCL.so.1',
                                     '/usr/lib/aarch64-linux-gnu/libmali-gbm/libOpenCL.so.1',
@@ -787,8 +835,20 @@ COMPONENTS = {'ort-cpu': {'kind': 'onnx',
                                                    'disk_size': 7228309,
                                                    'files': ['libLiteRtGpuAccelerator.so', 'LICENSE'],
                                                    'library': 'libLiteRtGpuAccelerator.so',
+                                                   'preload': ['libLiteRtGpuAccelerator.so'],
                                                    'arch': 'aarch64',
-                                                   'glibc_min': '2.27'}}},
+                                                   'glibc_min': '2.27'},
+                                 'android-arm64': {'url': 'https://dl.google.com/android/maven2/com/google/ai/edge/litert/litert-gpu/2.4.1/litert-gpu-2.4.1.aar',
+                                                   'sha256': '6364a5376c5e5634730dd3b937fc15826e3942ef5ceb7587be2a8b4b06fe6481',
+                                                   'size': 4958957,
+                                                   'disk_size': 3415408,
+                                                   'files': ['jni/arm64-v8a/libLiteRtClGlAccelerator.so'],
+                                                   'strip': 'jni/arm64-v8a/',
+                                                   'library': 'libLiteRtClGlAccelerator.so',
+                                                   'preload': ['libLiteRtClGlAccelerator.so'],
+                                                   'notices': ['LICENSE', 'THIRD_PARTY_NOTICE.txt'],
+                                                   'arch': 'arm64',
+                                                   'delivery': 'app'}}},
  'mnn': {'kind': 'mnn',
          'serves': ['mnn'],
          'version': '3.6.2',

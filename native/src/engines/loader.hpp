@@ -208,8 +208,8 @@ class Loader {
   // The vendor components this process has loaded: name -> folder (the tests).
   std::map<std::string, std::string> loaded_components() const;
 
-  // Finds a component (dir "" when not there): the file its override_env names when set
-  // (that one only); else the search folders, in order; else the manifest's system_paths.
+  // Finds a component (dir "" when not there): the file its override_env names when set, or
+  // the row's library in the folder it names (that one only); else the search folders, in order; else the manifest's system_paths.
   ComponentLocation find_component(const Component &c) const;
 
  private:

@@ -459,7 +459,7 @@ endif()
 # tests/run_parity.py (make test-native).
 set(DEPZ_PARITY_FAMILIES errors calibration-storage lens-models camera-protocol camera-models camera-listing camera-family-modes camera-family-controls camera-resolve camera-lock-keys settings cache-dir metrics
   calibration-sdk-json calibration-api rectification view camera-timing usbfs frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 region error-cases conformance
-  pipeline-description controls classical-depth model-support model-catalog engine-slugs engine-info runtime-version engine-placement engines-onnx-cpu engines-onnx-coreml engines-openvino engines-onnx-cuda engines-rknn-npu
+  pipeline-description controls classical-depth model-support model-catalog engine-slugs engine-info runtime-version engine-placement engines-onnx-cpu engines-onnx-coreml engines-openvino engines-onnx-cuda engines-rknn-npu engines-litert-gpu
   engines-mnn engines-tensorrt engines-dynamic-output filters filters-ceiling postprocess scale-fit stage-failure photo pipeline-config canvas pipeline-corrections neural-depth neural-depth-onnx-cpu inference-controls pipeline-info recalibration-reset golden region-runtime data c-api not-ported)
 string(REPLACE ";" "," _depz_parity_list "${DEPZ_PARITY_FAMILIES}")
 add_test(NAME parity.unit COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --expect-families ${_depz_parity_list}
@@ -630,7 +630,7 @@ target_compile_definitions(engines_api_tests PRIVATE
   DEPZ_BUILT_ONNX_PLUGIN="$<$<TARGET_EXISTS:depz_engine_onnx>:$<TARGET_FILE_NAME:depz_engine_onnx>>"
 )
 target_include_directories(engines_api_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
-foreach(plugin depz_engine_onnx depz_engine_openvino depz_engine_rknn depz_engine_mnn depz_engine_tensorrt depz_engine_tensorrt11)
+foreach(plugin depz_engine_onnx depz_engine_openvino depz_engine_rknn depz_engine_litert depz_engine_mnn depz_engine_tensorrt depz_engine_tensorrt11)
   if(TARGET ${plugin})
     add_dependencies(engines_api_tests ${plugin})
   endif()
@@ -647,7 +647,7 @@ add_test(NAME unit.engines_cuda_search COMMAND unit_engines_cuda_search)
 set_tests_properties(unit.engines_cuda_search PROPERTIES LABELS unit TIMEOUT 60)
 
 # An engine plugin exports exactly its plugin interface (cmake/depz_engine_plugin.map).
-foreach(plugin depz_engine_onnx depz_engine_openvino depz_engine_rknn depz_engine_mnn depz_engine_tensorrt depz_engine_tensorrt11)
+foreach(plugin depz_engine_onnx depz_engine_openvino depz_engine_rknn depz_engine_litert depz_engine_mnn depz_engine_tensorrt depz_engine_tensorrt11)
   if(_depz_symbols_tool AND TARGET ${plugin})
     add_test(NAME exports.${plugin}
       COMMAND ${CMAKE_COMMAND} -DLIB=$<TARGET_FILE:${plugin}> ${_depz_symbols_tool}

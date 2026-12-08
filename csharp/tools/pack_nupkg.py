@@ -70,7 +70,7 @@ def nonblocking_platforms(registry: Path = REGISTRY) -> "set[str]":
     their archive is there, left out (with a note) when their leg built none."""
     data = json.loads(registry.read_text(encoding="utf-8"))
     return {k for k, v in data.items() if not k.startswith("_") and isinstance(v, dict)
-            and v.get("enabled") and v.get("nonblocking")}
+            and v.get("kind") != "app" and v.get("enabled") and v.get("nonblocking")}
 LIBS = ("depz", "depz_inference", "depz_depth")
 DOCS = PurePosixPath("share/doc/depz")
 LICENCE_FILES = ("EULA", "LICENSE", "NOTICE")

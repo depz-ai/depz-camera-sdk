@@ -446,6 +446,38 @@ TEST_CASE("rknn-npu: describing it maps no librknnrt; off a Linux aarch64 host i
 #endif
 }
 
+TEST_CASE("litert-gpu: describing it maps no LiteRT; off a Linux aarch64 host it says the platform") {
+  const auto before = mapped("libLiteRt");
+  const depz_engine_info_t info = find_engine("litert-gpu");
+  REQUIRE(std::string(info.slug) == "litert-gpu");
+  CHECK(std::string(info.kind) == "litert");
+  CHECK(info.usable == -1);
+#if !DEPZ_TEST_WITH_PRIVATE || !defined(__linux__)
+  // The litert plugin is built on Linux and Android arm64 only (the closed part's CMakeLists.txt); elsewhere the
+  // platform's own reason may come first (engine_platform_unoffered).
+  CHECK(info.available == 0);
+#elif !defined(__aarch64__)
+  // engines.json engine_platform_unoffered: the platform's reason, not the pack's
+  CHECK(info.installed == 0);
+  CHECK(info.available == 0);
+  CHECK(std::string(info.unavailable_reason).rfind("litert-gpu is offered on linux-aarch64 (", 0) == 0);
+#else
+  // A board: installed when the litert pack (runtime + accelerator) is.
+  if (info.installed) CHECK(std::string(info.runtime_version).size() > 0);
+#endif
+  CHECK(mapped("libLiteRt") == before);  // nothing of LiteRT loaded by describing it
+#if DEPZ_TEST_WITH_PRIVATE && defined(__linux__) && defined(__aarch64__)
+  depz_engine_info_t p{};
+  p.struct_size = sizeof p;
+  REQUIRE(depz_engine_probe("litert-gpu", &p) == DEPZ_OK);
+  MESSAGE("litert-gpu probe: usable ", p.usable, " ", p.unavailable_reason, " runtime ", p.runtime_version);
+  if (p.usable == 1) {
+    CHECK(mapped("libLiteRt.so").size() == 1);
+    CHECK(mapped("libLiteRtGpuAccelerator.so").size() == 1);
+  }
+#endif
+}
+
 TEST_CASE("a program's own engine runs with no pack installed, plainly and through a bound slot") {
   depz_engine_vtable_t vt{};
   vt.struct_size = sizeof vt;

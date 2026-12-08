@@ -64,7 +64,7 @@ endif()
 install(TARGETS depz_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 # every plugin target, with the separate builds of a kind (engines.json plugin_build: tensorrt11,
 # JetPack 7.2.2's TensorRT 11): make_dist leaves out those no pack of the platform loads
-foreach(kind onnx tensorrt tensorrt11 openvino rknn mnn)
+foreach(kind onnx tensorrt tensorrt11 openvino rknn litert mnn)
   if(TARGET depz_engine_${kind})
     install(TARGETS depz_engine_${kind}
       LIBRARY DESTINATION ${DEPZ_INSTALL_PLUGINDIR}
