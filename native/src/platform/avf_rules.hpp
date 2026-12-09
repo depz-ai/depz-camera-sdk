@@ -133,6 +133,23 @@ struct UsbFacts {
 std::string macos_port(int64_t location_id);
 std::vector<UsbFacts> depz_usb_devices(const std::vector<RegistryDevice> &registry, const std::string &depz_vid);
 
+// The USB port (macos_port) a USB camera's AVCaptureDevice.uniqueID carries: macOS's
+// UVC driver writes it as "0x" + the locationID (8 hex digits) + the vendor and
+// product ids (4 each), "0x142000001bcf2c99"; none for another form (a built-in,
+// Continuity or virtual camera). Python: darwin._port_of_unique_id.
+std::optional<std::string> port_of_unique_id(const std::string &unique_id);
+
+// The capture device on the USB port usb_port (compared without letter case), of
+// devices: each (uniqueID, localizedName) in FFmpeg's numbering (number_devices:
+// the video devices, then the muxed ones): its os_id (os_id_of its index) and its
+// name; none when none is. Python: DarwinBackend.video_device_on_port (which finds
+// FFmpeg's index by the name; the library opens a device by its index).
+struct DeviceOnPort {
+  std::string os_id, name;
+};
+std::optional<DeviceOnPort> device_on_port(const std::vector<std::pair<std::string, std::string>> &devices,
+                                           const std::string &usb_port);
+
 // The USB device the camera controls and the extension unit talk to (Python:
 // darwin._UvcTransport._find_depz_service): of the IOUSBHostDevice nodes in
 // registry order, each with the serial its product string parses to (none: not

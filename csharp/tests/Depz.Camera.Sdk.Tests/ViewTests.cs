@@ -245,6 +245,36 @@ namespace Depz.Camera.Sdk.Tests
         }
 
         [Fact]
+        public void View_direction_of_raw()
+        {
+            // c_abi "view_direction_of_raw" (Calibration.ViewDirectionOfRaw): per calibration, raw pixels of an eye
+            var bad = new List<string>();
+            var n = 0;
+            foreach (var c in Vectors.GetProperty("c_abi").GetProperty("view_direction_of_raw").EnumerateArray())
+            {
+                using var cal = CalibrationOf(c);
+                foreach (var e in c.GetProperty("points").EnumerateArray())
+                {
+                    var eye = e.GetProperty("eye").GetString() == "right" ? Eye.Right : Eye.Left;
+                    var what = $"{c.GetProperty("case").GetString()} {e.GetRawText()}";
+                    var got = cal.ViewDirectionOfRaw(Num(Get(e, "x")), Num(Get(e, "y")), eye);
+                    if (got is null) { bad.Add($"{what}: null"); continue; }
+                    var (az, el) = got.Value;
+                    double wa = Num(Get(e, "azimuth_deg")), we = Num(Get(e, "elevation_deg"));
+                    if (double.IsNaN(wa) ? !(double.IsNaN(az) && double.IsNaN(el)) : !(Near(wa, az, 1e-7) && Near(we, el, 1e-7)))
+                        bad.Add($"{what}: got {az}, {el}");
+                    n++;
+                }
+                if (CodeOf(() => cal.ViewDirectionOfRaw(double.NaN, 10.0)) != ErrorCode.InvalidArgument)
+                    bad.Add($"{c.GetProperty("case").GetString()}: x NaN");
+            }
+            Assert.True(bad.Count == 0, string.Join("\n", bad));
+            Assert.True(n > 0);
+            using var pinhole = Calibration.FromJson(Wires["opencv8_stereo"]);
+            Assert.Null(pinhole.ViewDirectionOfRaw(10.0, 10.0));
+        }
+
+        [Fact]
         public void View_coverage_and_the_turn_ranges()
         {
             // c_abi "view_coverage" (Calibration.ViewCoverage) and the figures' ranges (ViewGeometry.AzimuthRangeDeg)

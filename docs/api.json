@@ -1055,7 +1055,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 834
+            "line": 836
           },
           "exported_as": [
             "depz_camera_sdk.PipelineConfig",
@@ -1214,7 +1214,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 959
+            "line": 961
           },
           "exported_as": [
             "depz_camera_sdk.PipelineInfo",
@@ -1334,7 +1334,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 946
+            "line": 948
           },
           "exported_as": [
             "depz_camera_sdk.FilterInfo",
@@ -1386,7 +1386,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1021
+            "line": 1023
           },
           "exported_as": [
             "depz_camera_sdk.ErrorInfo",
@@ -1429,7 +1429,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 787
+            "line": 789
           },
           "exported_as": [
             "depz_camera_sdk.Stream",
@@ -1822,7 +1822,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1035
+            "line": 1037
           },
           "exported_as": [
             "depz_camera_sdk.RecordingOptions",
@@ -2444,7 +2444,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 493
+            "line": 495
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationConfig",
@@ -2750,7 +2750,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 638
+            "line": 640
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationStatus",
@@ -2954,7 +2954,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 565
+            "line": 567
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationEvent",
@@ -3053,7 +3053,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 432
+            "line": 434
           },
           "exported_as": [
             "depz_camera_sdk.Correction",
@@ -3519,6 +3519,10 @@
             {
               "name": "FRAME_SIZE",
               "value": "frame_size"
+            },
+            {
+              "name": "EYES_SWAPPED",
+              "value": "eyes_swapped"
             }
           ],
           "members": []
@@ -3538,7 +3542,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 422
+            "line": 424
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationUnavailable"
@@ -3596,7 +3600,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 611
+            "line": 613
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationSample"
@@ -5578,7 +5582,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.6",
+          "value": "0.4.7",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8260,7 +8264,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.6",
+          "value": "0.4.7",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -13304,7 +13308,7 @@
             "depz_camera_sdk.camera_on_usb_port",
             "depz_camera_sdk.cameras.camera_on_usb_port"
           ],
-          "doc": "The camera on the USB port ``usb_port``, as a camera of the model\n``camera_model`` (a :class:`CameraModel` of the catalog), whatever its\nfirmware calls it: a camera that has no DEPZ serial yet (a unit on its factory\nfirmware) or no calibration yet (a unit fresh from the flash), which\n:func:`find_camera` refuses. For the programs that make cameras (the production\nprogram): its frames only.\n\nThe port as the system names the USB device (Linux: its sysfs name, ``\"3-3.3\"``;\nWindows: the first location path; macOS: the locationID ``\"0x%08x\"``). On Linux\n(the V4L2 backend) any UVC capture device on the port is found; elsewhere only a\ncamera the SDK lists (a DEPZ camera, an old one). Nothing is read from or written\ninto the camera; the model gives its capture modes, controls and the turn of its\neyes (a Varius V's).\n\nThe :class:`CameraInfo` has no serial (``\"\"``) and no calibration\n(``base_calibration`` ``None``: a :class:`Pipeline` cannot run on it, a\n:class:`CameraSource` can); its :attr:`~CameraInfo.camera_model` is the one named.\nA :class:`CameraSource` of it finds its device again by the port at every open (the\nsystem may have renumbered it). ``invalid_argument`` for a port that is not a\nnon-empty text or a model the catalog has not (details ``camera_model``: its id);\n``camera_not_found`` (details\n``usb_port``) when no capture device is on the port."
+          "doc": "The camera on the USB port ``usb_port``, as a camera of the model\n``camera_model`` (a :class:`CameraModel` of the catalog), whatever its\nfirmware calls it: a camera that has no DEPZ serial yet (a unit on its factory\nfirmware) or no calibration yet (a unit fresh from the flash), which\n:func:`find_camera` refuses. For the programs that make cameras (the production\nprogram): its frames only.\n\nThe port as the system names the USB device (Linux: its sysfs name, ``\"3-3.3\"``;\nWindows: the first location path,\n``\"PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(3)\"``; macOS: the locationID ``\"0x%08x\"``).\nAny capture device on the port is found (Linux: a UVC capture node of the USB\ndevice; Windows: a DirectShow video input of it; macOS: an AVFoundation device\nwhose uniqueID carries the locationID), whatever its firmware calls it; Linux's\nusbfs backend only finds a camera the SDK lists (a DEPZ camera, an old one). Nothing is read from or written\ninto the camera; the model gives its capture modes, controls and the turn of its\neyes (a Varius V's).\n\nThe :class:`CameraInfo` has no serial (``\"\"``) and no calibration\n(``base_calibration`` ``None``: a :class:`Pipeline` cannot run on it, a\n:class:`CameraSource` can); its :attr:`~CameraInfo.camera_model` is the one named.\nA :class:`CameraSource` of it finds its device again by the port at every open (the\nsystem may have renumbered it). ``invalid_argument`` for a port that is not a\nnon-empty text or a model the catalog has not (details ``camera_model``: its id);\n``camera_not_found`` (details\n``usb_port``) when no capture device is on the port."
         },
         {
           "name": "CameraInfo",
@@ -14992,7 +14996,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.6",
+          "value": "0.4.7",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]

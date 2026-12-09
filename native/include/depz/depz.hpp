@@ -489,6 +489,17 @@ class Calibration : public detail::Handle<depz_calibration, depz_calibration_rel
     detail::check(s);
     return true;
   }
+  /* {azimuth_deg, elevation_deg} of the view window pointed at what the raw pixel (x, y) of eye
+   * sees (both NaN where it sees nothing); nullopt for a pinhole calibration. Python:
+   * Calibration.view_direction_of_raw. */
+  std::optional<std::pair<double, double>> view_direction_of_raw(double x, double y,
+                                                                 depz_eye eye = DEPZ_EYE_DEFAULT) const {
+    double az = 0.0, el = 0.0;
+    const depz_status s = depz_calibration_view_direction_of_raw(get(), x, y, eye, &az, &el);
+    if (s == DEPZ_E_UNAVAILABLE) return std::nullopt;
+    detail::check(s);
+    return std::make_pair(az, el);
+  }
   /* The fixed-point maps of an eye: xy (2 per pixel), index (1 per pixel). */
   void canvas_map(depz_eye eye, std::vector<int16_t> &xy, std::vector<uint16_t> &index) const {
     const depz_canvas_layout_t l = canvas_layout();

@@ -1,9 +1,18 @@
 # DEPZ Camera SDK
 
-SDK and browser viewer for [DEPZ](https://depz.ai) stereo depth cameras:
-capture, recording and replay, calibration and rectification, and depth
-inference (OpenVINO / ONNX Runtime / TensorRT engines: CPU, Intel iGPU/NPU,
-NVIDIA CUDA, AMD, DirectML, CoreML).
+SDK and browser viewer for [DEPZ](https://depz.ai) stereo and mono depth cameras
+(Minima, Clarity, Varius, Varius V; the mono Odin and Odin Mini since 0.4.0):
+capture, recording and replay, calibration and rectification (and a view window on
+wide-angle lenses), and depth inference on the hardware you have: OpenVINO (Intel CPU,
+iGPU, NPU), ONNX Runtime (CPU, NVIDIA CUDA, AMD MIGraphX, DirectML, CoreML, the Qualcomm
+Adreno GPU through QNN), TensorRT (NVIDIA desktop GPUs and Jetson), RKNN2 (Rockchip NPU),
+MNN (ARM CPUs) and LiteRT (ARM GPUs).
+
+Python, C, C++, C# and Unity, Rust, Java, TypeScript / Node.js; the viewer for Windows,
+Linux, macOS and Android.
+
+- [Install](#install) · [Boards](#boards) · [Android app](#android-app) ·
+  [What is in this repository](#what-is-in-this-repository) · [License](#license)
 
 - **Docs:** [depz.ai/developers/depth-cameras/docs](https://depz.ai/developers/depth-cameras/docs)
   · for LLMs/agents: [depz.ai/llms-full.txt](https://depz.ai/llms-full.txt)
@@ -15,26 +24,47 @@ NVIDIA CUDA, AMD, DirectML, CoreML).
 Viewer, no Python knowledge needed (installs into a private environment):
 
 ```powershell
-# Windows x64 (normal PowerShell window, not "Run as Administrator")
+# Windows 10+ x64 and Windows 11 ARM64 (normal PowerShell window, not "Run as Administrator")
 irm https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-Windows.ps1 | iex
 ```
 
 ```sh
 # Linux x86_64
 curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-Ubuntu-x86_64.sh | sh
-# Linux ARM64 (aarch64; NVIDIA Jetson: preview, not fully verified in 0.3.0)
+# Linux ARM64 (aarch64: desktops, Raspberry Pi 4 / 5, Rockchip boards, Arduino VENTUNO Q,
+# NVIDIA Jetson; the board is detected)
 curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-Ubuntu-aarch64.sh | sh
-# macOS 15 Sequoia or newer, Apple Silicon (preview, not fully verified in 0.3.0;
-# Intel Macs are not supported)
+# macOS 15 Sequoia or newer, Apple Silicon (a preview; Intel Macs are not supported)
 curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-macOS.sh | sh
 ```
 
 Developers, from PyPI (pick the extra of your hardware):
 
 ```bash
-pip install "depz-camera-sdk[openvino]"       # the SDK
+pip install "depz-camera-sdk[openvino]"       # the SDK (Windows / Linux x86_64)
 pip install "depz-camera-viewer[openvino]"    # the SDK and the browser viewer
+pip install "depz-camera-sdk[openvino,cuda12-bundled]"   # + an NVIDIA GPU (CUDA 12, self-contained)
+pip install "depz-camera-sdk[cpu]"            # ARM64 (Linux, Windows) and macOS; Linux ARM64 includes MNN
+pip install "depz-camera-sdk[cpu,rknn]"       # Rockchip boards: + the NPU
+pip install "depz-camera-sdk[cpu,qnn]"        # Windows on Snapdragon: + the Adreno GPU
 ```
+
+All extras (DirectML, MIGraphX, CUDA 13, TensorRT, ...): the
+[install selector](https://depz.ai/developers/depth-cameras/sdk) and the
+[guide](https://depz.ai/developers/depth-cameras/docs/guide#installation).
+
+**Windows 11 ARM64** (since 0.4.0) with `pip`: a native ARM64 Python 3.11 or newer; PyPI has
+no `opencv-python-headless` 4.x for win_arm64, so install the
+`opencv_python_headless-…-win_arm64.whl` from the
+[release](https://github.com/depz-ai/depz-camera-sdk/releases/latest) first. On a Snapdragon,
+`[cpu,qnn]` (the installer: `--hardware qnn`) runs Lite Any Stereo S and M on the Adreno GPU,
+about 25 times faster than its CPU; the Snapdragon NPU is not used.
+
+**C, C++:** `depz-sdk-native-<version>-<platform>` on the release, for `linux-x86_64`,
+`linux-aarch64`, `windows-amd64`, `windows-arm64` and `macos-arm64`.
+**C#:** `dotnet add package Depz.Camera.Sdk`. **Unity:** see `unity/` below.
+**Rust:** `cargo add depz-camera-sdk`. **TypeScript / Node.js:** `npm install @depz/camera-sdk`.
+**Java:** Maven Central `io.github.depz-ai:depz-camera-sdk` (0.3.5 until January 2027).
 
 `depz-camera-sdk` installs the SDK's three packages at one version:
 `depz-camera-sdk-base` (cameras, calibration, the pipeline),
@@ -42,13 +72,37 @@ pip install "depz-camera-viewer[openvino]"    # the SDK and the browser viewer
 (the depth stage). **Upgrading from 0.2.x:** run `pip uninstall -y depz-camera-sdk`
 first (a `pip install -U` over 0.2.x removes files of the new packages).
 
+## Boards
+
+The Linux ARM64 installer detects the board (or `--device jetson|rpi4|rpi5|ventuno|rk3588|rockchip`):
+
+| Board | Depth runs on | Notes |
+|---|---|---|
+| NVIDIA Jetson (JetPack 6, 7) | the GPU, TensorRT FP16 through JetPack's system TensorRT | a preview; the first start of a model and size builds its TensorRT plan (minutes, once) |
+| Rockchip RK3588 / RK3576 / RK3568 / RK3566 / RK3562 | the NPU (RKNN2); on an RK3588 also the Mali GPU (LiteRT) | the vendor kernel with the rknpu driver, librknnrt 2.5.0+ |
+| Raspberry Pi 5 | the CPU, MNN (FP16 by default) | Lite Any Stereo S 320x192 about 54 ms per frame |
+| Raspberry Pi 4 | the CPU, MNN | Lite Any Stereo S 320x192 about 2.7 depth frames per second |
+| Arduino VENTUNO Q (Ubuntu 24.04) | the CPU, MNN | Lite Any Stereo S 320x192 about 113 ms per frame; the NPU is not offered |
+
+Boards are not re-checked at every release.
+
+## Android app
+
+The viewer for Android 12 or newer (a preview, since 0.4.5), for a camera on USB OTG: the signed
+APKs on the [release](https://github.com/depz-ai/depz-camera-sdk/releases/latest),
+`depz-camera-viewer-<version>-android-arm64-v8a.apk` (phones) and `-x86_64.apk` (the emulator),
+each with its `.sha256`. Certificate SHA-256
+`C8:E3:30:C9:2C:CF:3C:BA:F4:E9:EB:2B:88:86:AA:6A:4B:06:12:C5:8E:3F:90:92:86:AA:61:75:E0:B0:CE:02`.
+
 ## What is in this repository
 
 | Path | Contents |
 |---|---|
-| [Releases](https://github.com/depz-ai/depz-camera-sdk/releases) | Wheels for Linux, Windows and macOS, the end-user installers, the release manifest |
+| [Releases](https://github.com/depz-ai/depz-camera-sdk/releases) | Wheels for Linux, Windows (x64, ARM64) and macOS, the end-user installers, the C / C++ archives, the NuGet and Unity packages, the Android APKs, the release manifest |
 | `depz_camera_sdk/`, `depz_camera_sdk_inference/`, `depz_camera_sdk_depth/` | Read-only mirror of the Python SDK's open source: the extension surface you subclass and read (controls, filters, engine and model interfaces and registries, data types, the package API) |
 | `depz_camera_metadata_codec/` | The open part of the metadata codec (`depz-camera-metadata-codec`): the lens projections (`lensmath/`: Kannala-Brandt, EUCM, mrcal's splined model) and the camera catalog |
+| `csharp/` | The C# binding's sources (`Depz.Camera.Sdk`, Apache-2.0) |
+| `swift/` | The Swift binding's sources (macOS, Apache-2.0) |
 | `examples/` | Python examples: `depth_frames.py` (find a camera, run a depth model, read frames with their timing, the recalibration status) |
 | `native/` | The open part of the native SDK (C++20 inside, a C ABI outside); its own `README.md` says what is ported |
 | `unity/` | The Unity package `com.depz.camera-sdk` as released, native libraries included (final releases): add `https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v<version>` in Unity's Package Manager. A release candidate's package is the `.tgz` on its release |

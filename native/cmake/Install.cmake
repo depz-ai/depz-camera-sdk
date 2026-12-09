@@ -10,7 +10,7 @@
 #   include/depz/                 depz.h (its parts in base/), inference.h, depth.h, depz.hpp
 #   lib/cmake/depz/               find_package(depz): depz::depz, depz::depz_inference, depz::depz_depth
 #   lib/pkgconfig/                depz.pc, depz-inference.pc, depz-depth.pc
-#   share/doc/depz/               LICENSE, NOTICE, third_party/ (the licences of what is linked in), docs
+#   share/doc/depz/               LICENSE, NOTICE, THIRD_PARTY_NOTICES-models.txt, third_party/ (the licences of what is linked in), docs
 #   share/depz/examples/          the examples with a CMake project and a pkg-config Makefile
 #
 # RPATHs (cmake/DepzLibrary.cmake, cmake/Engines.cmake, here): the libraries $ORIGIN, the
@@ -74,6 +74,9 @@ endforeach()
 
 # ---- licences and notices ----------------------------------------------------------
 install(FILES LICENSE NOTICE DESTINATION ${DEPZ_INSTALL_DOCDIR})
+# The notices of the models the SDK downloads and runs (generated from contracts/models/notices.json
+# by tools/notices/make_model_notices.py).
+install(FILES THIRD_PARTY_NOTICES-models.txt DESTINATION ${DEPZ_INSTALL_DOCDIR})
 # The C and C++ docs (intro, guide, the generated API reference, the camera-family pages).
 install(DIRECTORY docs/c docs/cpp DESTINATION ${DEPZ_INSTALL_DOCDIR})
 # The licences of the third-party code linked into the libraries (NOTICE lists them).

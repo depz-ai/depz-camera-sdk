@@ -561,6 +561,48 @@ class AsyncModel : public depz::Model {
 
 }  // namespace
 
+TEST_CASE("calibration: view_direction_of_raw is the C call (contracts/view/view_vectors.json c_abi)") {
+  const char *dir = std::getenv("DEPZ_CONTRACTS_DIR");
+  if (!with_private() || dir == nullptr) {
+    MESSAGE("skipped: no calibration codec or no DEPZ_CONTRACTS_DIR");
+    return;
+  }
+  std::ifstream wf(std::string(dir) + "/calibration/sdk_json_vectors.json"), vf(std::string(dir) + "/view/view_vectors.json");
+  REQUIRE(wf.good());
+  REQUIRE(vf.good());
+  const nlohmann::json wires = nlohmann::json::parse(wf), v = nlohmann::json::parse(vf);
+  auto wire_of = [&](const std::string &name) {
+    for (const auto &c : wires.at("cases"))
+      if (c.at("case") == name) return c.at("wire").dump();
+    FAIL("no wire for " << name);
+    return std::string();
+  };
+  int n = 0;
+  for (const auto &c : v.at("c_abi").at("view_direction_of_raw")) {
+    const std::string name = c.at("case").get<std::string>();
+    INFO(name);
+    const depz::Calibration cal =
+        depz::Calibration::from_json(c.contains("wire") ? c.at("wire").dump() : wire_of(name));
+    for (const auto &e : c.at("points")) {
+      INFO(e.dump());
+      const auto got = cal.view_direction_of_raw(e.at("x").get<double>(), e.at("y").get<double>(),
+                                                 e.at("eye") == "right" ? DEPZ_EYE_RIGHT : DEPZ_EYE_LEFT);
+      REQUIRE(got.has_value());
+      if (e.at("azimuth_deg").is_null()) {
+        CHECK(std::isnan(got->first));
+        CHECK(std::isnan(got->second));
+      } else {
+        CHECK(got->first == doctest::Approx(e.at("azimuth_deg").get<double>()).epsilon(1e-7));
+        CHECK(got->second == doctest::Approx(e.at("elevation_deg").get<double>()).epsilon(1e-7));
+      }
+      n++;
+    }
+    CHECK(code_of([&] { (void)cal.view_direction_of_raw(std::nan(""), 10.0); }) == depz::ErrorCode::INVALID_ARGUMENT);
+  }
+  CHECK(n > 0);
+  CHECK(!depz::Calibration::from_json(wire_of("opencv8_stereo")).view_direction_of_raw(10.0, 10.0).has_value());
+}
+
 TEST_CASE("models: a model's asynchronous runs (submit / wait / complete / cancel) in frame order") {
   AsyncModel::Counts counts;
   {

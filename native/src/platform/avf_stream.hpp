@@ -30,6 +30,10 @@ avf::Access camera_authorization(double wait_s = avf::kAccessWaitS);
 // (avf::number_devices). Opens no device.
 std::vector<std::pair<int, std::string>> avf_video_devices();
 
+// The same devices' (uniqueID, localizedName), in the same order (index = position):
+// avf::device_on_port's input. Opens no device.
+std::vector<std::pair<std::string, std::string>> avf_video_device_ids();
+
 // The stream of a mode. Opening: the permission (camera_permission_denied), the
 // device by its index (camera_busy when there is none), the format of the mode
 // (mode_not_offered), the session started, the first sample (it decides MJPG

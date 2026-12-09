@@ -262,6 +262,22 @@ std::optional<PortDevice> video_device_on_port(const std::string &usb_port, bool
     if (!d) return std::nullopt;
     return PortDevice{d->os_id, d->interface.value_or(d->product.value_or(""))};
   }
+#elif defined(_WIN32)
+  (void)usbfs;
+  if (!stand_in_camera()) {  // any DirectShow video input of the USB device on the port
+    if (devices_blocked()) return std::nullopt;  // a test run: no real device
+    std::optional<win::InputOnPort> f = win::input_on_port(win::video_inputs(), usb_port, win::usb_port_of_node);
+    if (!f) return std::nullopt;
+    return PortDevice{std::move(f->os_id), std::move(f->name)};
+  }
+#elif defined(__APPLE__)
+  (void)usbfs;
+  if (!stand_in_camera()) {  // any AVFoundation device whose uniqueID carries the port
+    if (devices_blocked()) return std::nullopt;  // a test run: no real device
+    std::optional<avf::DeviceOnPort> f = avf::device_on_port(avf_video_device_ids(), usb_port);
+    if (!f) return std::nullopt;
+    return PortDevice{std::move(f->os_id), std::move(f->name)};
+  }
 #endif
   for (ListedCamera &c : list_attached(usbfs))
     if (c.usb_port && *c.usb_port == usb_port) return PortDevice{std::move(c.os_id), std::move(c.name)};

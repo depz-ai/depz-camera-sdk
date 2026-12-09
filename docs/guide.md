@@ -106,11 +106,12 @@ inference, hand both to a pipeline.
 
 The SDK ships on PyPI as three packages — `depz-camera-sdk-base`,
 `depz-camera-sdk-inference` and `depz-camera-sdk-depth`, always of the same
-version, and `depz-camera-sdk`, which installs the three — for Windows 10+ x64, Linux x86_64
+version, and `depz-camera-sdk`, which installs the three — for Windows 10+ x64, Windows 11
+ARM64 (since 0.4.0), Linux x86_64
 and ARM64 (aarch64) with glibc 2.28+ (desktops: Ubuntu 24.04 or newer, supported and tested;
 22.04 may work, not tested; boards: JetPack 6, ubuntu-rockchip 22.04, Raspberry Pi OS
-Bookworm), and macOS 15 Sequoia or newer on Apple Silicon (macOS:
-preview, not fully verified in 0.3.0), for any Python ≥ 3.10
+Bookworm, Ubuntu 24.04 on the Arduino VENTUNO Q), and macOS 15 Sequoia or newer on Apple
+Silicon (macOS: a preview, published as it is), for any Python ≥ 3.10 (Windows ARM64: 3.11 or newer)
 (wheels for Python 3.10 and 3.11, and one stable-ABI wheel for 3.12 and newer). Install
 `depz-camera-sdk`; `depz-camera-sdk-base` alone is the SDK without
 models and engines. A bare install is
@@ -129,8 +130,9 @@ pip install "depz-camera-sdk[openvino,cuda13-bundled]" # + NVIDIA GPU, CUDA 13, 
 pip install "depz-camera-sdk[openvino,cuda13]"    # + NVIDIA GPU, you provide the CUDA 13 runtime
 pip install "depz-camera-sdk[openvino,dml]"       # + AMD GPU on Windows (any DX12 GPU)
 pip install "depz-camera-sdk[openvino,migraphx]"  # + AMD GPU on Linux (system ROCm + MIGraphX)
-pip install "depz-camera-sdk[cpu]"                # Linux ARM64 / macOS baseline
+pip install "depz-camera-sdk[cpu]"                # Linux ARM64 / Windows ARM64 / macOS baseline (Linux ARM64: MNN included)
 pip install "depz-camera-sdk[cpu,rknn]"           # Rockchip boards: + the NPU (RKNN2 runtime)
+pip install "depz-camera-sdk[cpu,qnn]"            # Windows on Snapdragon: + the Adreno GPU (QNN)
 pip install "depz-camera-sdk[openvino,cuda12-bundled,tensorrt12]"  # + NVIDIA TensorRT: 3-4x faster (multi-GB download)
 pip install "depz-camera-sdk[openvino,cuda13-bundled,tensorrt13]"  # the same on the CUDA 13 line (Python 3.11+)
 ```
@@ -152,18 +154,30 @@ The SDK reads the line off the installed ONNX Runtime — there is nothing to
 configure. To switch lines, recreate the environment.
 
 Two ARM64 board families have their own accelerator and their own
-section below: [NVIDIA Jetson](#nvidia-jetson-tensorrt) (preview, not
-fully verified in 0.3.0: JetPack 6 and 7, GPU through TensorRT — `[cpu]` in
+section below: [NVIDIA Jetson](#nvidia-jetson-tensorrt) (a preview: JetPack 6 and 7, GPU
+through TensorRT — `[cpu]` in
 an environment that can see JetPack's packages) and [Rockchip](#rockchip-npu-rknn) (NPU through RKNN2 —
-`[cpu,rknn]`).
+`[cpu,rknn]`). The Raspberry Pi 4 and 5 and the Arduino VENTUNO Q have no accelerator the SDK
+uses: `[cpu]`, and depth runs on the CPU with MNN (their default engine). Measured with Lite
+Any Stereo S at 320x192, the boards' default model: a Pi 4 about 2.7 depth frames per second;
+a Pi 5 54 ms per frame (MNN in FP16, the Pi 5's default; ONNX Runtime FP32 133 ms); a VENTUNO Q
+112.6 ms (MNN FP32, 8.9 depth frames per second).
 
 On macOS there is no CUDA/DirectML/OpenVINO: `[cpu]` installs the stock
 ONNX Runtime wheel, which on Apple Silicon includes the CoreML EP
 (GPU/ANE) — and everything else in this guide (live capture, recording,
 replay, all inferences) is meant to work the same as on Linux and Windows
-(macOS: preview, not fully verified in 0.3.0).
+(macOS: a preview, published as it is; its tests do not gate a release).
 
-Windows ARM64: not shipped in 0.3.0 (no wheels or installer; planned).
+Windows 11 ARM64 (since 0.4.0): a native ARM64 Python 3.11 or newer (ONNX Runtime has no
+win_arm64 wheel for 3.10). PyPI has no `opencv-python-headless` 4.x for win_arm64: install
+the `opencv_python_headless-…-win_arm64.whl` that the
+[GitHub release](https://github.com/depz-ai/depz-camera-sdk/releases/latest) carries first,
+then `[cpu]`. On a Snapdragon (X Elite and the like), `[cpu,qnn]` (since 0.4.3) adds
+`onnx-qnn-gpu`: Lite Any Stereo S and M up to 640x384 on the Adreno GPU through ONNX
+Runtime's QNN provider, the same depth as the CPU and about 25 times faster; every other model
+runs on `onnx-cpu`. The Snapdragon NPU is not used: it computes these networks in FP16, out of
+tolerance. The viewer's installer does all of this by itself (`--hardware qnn`).
 
 ### Windows: USB power saving
 
@@ -890,15 +904,17 @@ they cannot be written.)
 
 ### Inference engines
 
-Four backends with the same async interface, identified by **slug
+Six backends with the same async interface, identified by **slug
 strings** — `<backend>-<device>`:
 
 | Backend | Slugs | Hardware |
 |---|---|---|
 | OpenVINO | `openvino-CPU`, `openvino-GPU`, `openvino-NPU` | Intel CPU / GPU / NPU, AMD CPU |
 | ONNX Runtime | `onnx-cuda`, `onnx-dml`, `onnx-migraphx`, `onnx-coreml`, `onnx-qnn-gpu`, `onnx-cpu` | NVIDIA / AMD / Apple / Qualcomm Adreno GPU (Windows on Snapdragon: Lite Any Stereo S and M up to 640x384), any CPU |
-| TensorRT (used directly) | `tensorrt-fp16`, `tensorrt-fp32` | NVIDIA Jetson (preview, not fully verified in 0.3.0); NVIDIA desktop GPUs with the `[tensorrt12]` / `[tensorrt13]` extra |
+| TensorRT (used directly) | `tensorrt-fp16`, `tensorrt-fp32` | NVIDIA Jetson (JetPack's system TensorRT; a preview); NVIDIA desktop GPUs with the `[tensorrt12]` / `[tensorrt13]` extra |
 | RKNN2 | `rknn-npu` | Rockchip NPU |
+| MNN | `mnn` | ARM64 Linux CPUs: the default on the Raspberry Pi 4 / 5 and the Arduino VENTUNO Q |
+| LiteRT | `litert-gpu` | ARM GPUs through OpenCL: the Mali GPU of a Rockchip RK3588 board (Linux ARM64: `install_engines(["litert"])` installs its runtime) and the Adreno or Mali GPU of an Android phone (since 0.4.5) |
 
 ```python
 import depz_camera_sdk_inference as dz
@@ -1022,7 +1038,7 @@ on-disk cache.
 
 ### NVIDIA Jetson (TensorRT)
 
-**Preview, not fully verified in 0.3.0.** The installed (client) SDK runs
+**A preview** (published as it is; a Jetson does not gate a release). The installed (client) SDK runs
 `tensorrt-fp16` through JetPack's system TensorRT (`libnvinfer.so.10`, no
 Python package needed; measured on a Jetson AGX Orin with JetPack 6), and the
 installer checks for it; a Jetson's default model on TensorRT is Lite Any
@@ -1616,7 +1632,10 @@ with Pipeline(src, [DepthStage(inference, region=plan.region)]) as pipe:
   window loses its left side. In strips thinner than 96 rows M is no
   better than S.
 
-A fisheye calibration does not support regions.
+On a wide-angle camera (a `kb4` fisheye, `eucm` or `splined` calibration) a region is a part of
+its [view window](#wide-angle-cameras-the-view-window) (since 0.4.0): a rectangle of the
+window's rectified image, the window solved for its whole frame at the region's density, so
+moving the window moves the region with it.
 
 ### Depth quality: range and unreliable pixels
 

@@ -10,9 +10,8 @@ Python SDK's.
 
 It ships in the same archive as the C SDK, `depz-sdk-native-<version>-<platform>.tar.gz`
 (`.zip` on Windows) on the GitHub Release: Linux x86_64 and ARM64 (glibc 2.28 or newer;
-NVIDIA Jetson: preview, not fully verified in 0.3.0), Windows x64 and macOS 15 Sequoia or newer
-on Apple Silicon (preview, not fully verified in 0.3.0). Windows ARM64: nothing ships for it in
-0.3.0 (planned). The archive's layout, platforms and licences: the
+NVIDIA Jetson: a preview), Windows x64, Windows 11 ARM64 (since 0.4.0) and macOS 15 Sequoia or
+newer on Apple Silicon (a preview). The archive's layout, platforms and licences: the
 [C SDK's introduction](../c/intro.md); on macOS, after unpacking a browser download, remove
 the quarantine attribute first, as [it says](../c/intro.md#get-it).
 

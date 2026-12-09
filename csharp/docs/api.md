@@ -4097,6 +4097,7 @@ public enum RecalibrationReason
     CorrectionDue,
     ApplyDeferred,
     FrameSize,
+    EyesSwapped,
 }
 ```
 
@@ -4119,6 +4120,7 @@ What the tracker decided at the last measurement (Python: RecalibrationReason; c
 - `CorrectionDue`: "correction_due": a correction is due: recalibrate to apply it.
 - `ApplyDeferred`: "apply_deferred": the correction could not be applied yet.
 - `FrameSize`: "frame_size": the frame's aspect ratio differs from the calibration's.
+- `EyesSwapped`: "eyes_swapped": the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored.
 
 ### RecalibrationUnavailable
 
@@ -5681,3 +5683,11 @@ public unsafe double? ViewCoverage(double hFovDeg, int width, int height, double
 ```
 
 The coverage (0 to 1) of the view window that is `hFovDeg` degrees across through its centre (at `azimuthDeg` / `elevationDeg`) on a canvas of width x height: the largest window not wider, in the default projection; 1 when even the lens's whole field is not wider. Null on a pinhole calibration. Needs no canvas. An angle that is not a positive number or a canvas of no pixels: DepzException(InvalidArgument) (Python: Calibration.view_coverage).
+
+#### Calibration.ViewDirectionOfRaw
+
+```csharp
+public unsafe (double AzimuthDeg, double ElevationDeg)? ViewDirectionOfRaw(double x, double y, Eye eye = Eye.Left)
+```
+
+The direction (azimuth, elevation, degrees: `ViewRequest`'s angles) of the view window pointed at what the raw pixel (`x`, `y`) of `eye` sees: the inverse of the lens model; both NaN where it sees nothing. Null on a pinhole calibration. Needs no canvas. A coordinate that is not finite, an eye that is neither, the right eye of a mono calibration: DepzException(InvalidArgument) (Python: Calibration.view_direction_of_raw).

@@ -304,6 +304,14 @@
             angle that is not a positive number or a canvas of no pixels: DepzException(InvalidArgument)
             (Python: Calibration.view_coverage).</summary>
         </member>
+        <member name="M:Depz.Camera.Sdk.Calibration.ViewDirectionOfRaw(System.Double,System.Double,Depz.Camera.Sdk.Eye)">
+            <summary>The direction (azimuth, elevation, degrees: <see cref="T:Depz.Camera.Sdk.ViewRequest"/>'s angles) of the view
+            window pointed at what the raw pixel (<paramref name="x"/>, <paramref name="y"/>) of
+            <paramref name="eye"/> sees: the inverse of the lens model; both NaN where it sees nothing. Null on a
+            pinhole calibration. Needs no canvas. A coordinate that is not finite, an eye that is neither, the
+            right eye of a mono calibration: DepzException(InvalidArgument) (Python:
+            Calibration.view_direction_of_raw).</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.CameraModel">
             <summary>One camera model of the DEPZ product catalog (contracts/camera_models.json): what a
             valid serial names. Data compiled into the library: no I/O (Python: CameraModel).</summary>
@@ -2521,6 +2529,9 @@
         </member>
         <member name="F:Depz.Camera.Sdk.RecalibrationReason.FrameSize">
             <summary>"frame_size": the frame's aspect ratio differs from the calibration's.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationReason.EyesSwapped">
+            <summary>"eyes_swapped": the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.RecalibrationUnavailable">
             <summary>Why recalibration is unavailable (Python: RecalibrationUnavailable;

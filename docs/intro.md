@@ -11,22 +11,25 @@ catalog and the inference engines) and `depz-camera-sdk-depth`
 (`depz_camera_sdk_depth`: the depth models and the pipeline's depth stage).
 Install `depz-camera-sdk`: it installs the three at one version.
 
-- **Cross-platform** — Windows 10+ x64, Linux x86_64 and ARM64 (aarch64,
-  glibc 2.28+; desktops: Ubuntu 24.04 or newer; boards: JetPack 6, ubuntu-rockchip 22.04,
-  Raspberry Pi OS Bookworm), and macOS 15 Sequoia or newer on Apple Silicon, shipped as
-  pre-built wheels for Python 3.10 or newer.
-  macOS on Apple Silicon and the NVIDIA Jetson are a preview, not fully verified in 0.3.0;
-  Windows ARM64 is not shipped in 0.3.0 (planned).
-  On ARM64 boards: Rockchip (RK3588, RK3576, RK3568, RK3566, RK3562, …, NPU through RKNN2);
-  NVIDIA Jetson: preview, not fully verified in 0.3.0 (TensorRT FP16 through JetPack's system
-  TensorRT, measured on a Jetson AGX Orin with JetPack 6; the CPU without it).
-- **Neural & classical stereo** — Lite Any Stereo,
+- **Cross-platform** — Windows 10+ x64, Windows 11 ARM64 (since 0.4.0), Linux x86_64 and
+  ARM64 (aarch64, glibc 2.28+; desktops: Ubuntu 24.04 or newer; boards: JetPack 6,
+  ubuntu-rockchip 22.04, Raspberry Pi OS Bookworm, Ubuntu 24.04 on the Arduino VENTUNO Q), and
+  macOS 15 Sequoia or newer on Apple Silicon, shipped as pre-built wheels for Python 3.10 or
+  newer (Windows ARM64: 3.11 or newer). macOS and the NVIDIA Jetson are a preview: published as
+  they are, not re-checked at every release.
+  On ARM64 boards: NVIDIA Jetson (the GPU: TensorRT FP16 through JetPack's system TensorRT,
+  measured on a Jetson AGX Orin with JetPack 6), Rockchip (RK3588, RK3576, RK3568, RK3566,
+  RK3562, …: the NPU through RKNN2, or the Mali GPU through LiteRT), Raspberry Pi 4 and 5 and
+  the Arduino VENTUNO Q (the CPU, with MNN). On Windows on Snapdragon the Adreno GPU runs
+  Lite Any Stereo through ONNX Runtime's QNN provider (`[cpu,qnn]`, since 0.4.3).
+- **Neural & classical stereo, and mono** — Lite Any Stereo,
   C-Fast-FoundationStereo, LightStereo and CREStereo ONNX nets, OpenCV SGBM /
   StereoBM block matchers, plus monocular depth (Depth Anything V2,
-  Metric3D V2).
+  Metric3D V2) — also for the mono DEPZ Odin and Odin Mini cameras (since 0.4.0).
 - **Your hardware, your backend** — OpenVINO and ONNX Runtime engines with CPU,
   CUDA, DirectML, CoreML, MIGraphX and QNN (the Snapdragon's Adreno GPU) execution, TensorRT on NVIDIA
-  desktop GPUs (on a Jetson: preview, not fully verified in 0.3.0), and RKNN2 on Rockchip NPUs; the model catalog downloads and caches weights on
+  desktop GPUs and the Jetson, RKNN2 on Rockchip NPUs, MNN on ARM CPUs and LiteRT on ARM GPUs
+  (Linux ARM64 boards and Android); the model catalog downloads and caches weights on
   first use.
 - **Record & replay** — capture the raw camera stream to MKV and re-run the
   exact same frames through any pipeline configuration later.
@@ -39,13 +42,20 @@ Debian / Ubuntu and Homebrew Pythons refuse a system-wide `pip install`:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate   # Windows: python -m venv .venv; .venv\Scripts\Activate.ps1
 pip install "depz-camera-sdk[openvino]"   # Windows / Linux x86_64 default (Intel & AMD CPU, Intel iGPU/NPU)
-pip install "depz-camera-sdk[cpu]"        # macOS (preview in 0.3.0; CoreML on Apple Silicon) and Linux ARM64
+pip install "depz-camera-sdk[cpu]"        # macOS (preview; CoreML on Apple Silicon), Windows ARM64, Linux ARM64 (MNN included: Raspberry Pi, VENTUNO Q)
 pip install "depz-camera-sdk[cpu,rknn]"   # Rockchip boards — adds the NPU (RKNN2)
+pip install "depz-camera-sdk[cpu,qnn]"    # Windows on Snapdragon — adds the Adreno GPU (QNN)
 ```
 
-Windows ARM64: not shipped in 0.3.0 (no wheels or installer; planned).
+Windows 11 ARM64 (since 0.4.0): a native ARM64 Python 3.11 or newer. PyPI has no
+`opencv-python-headless` 4.x for win_arm64: install the
+`opencv_python_headless-…-win_arm64.whl` that the
+[GitHub release](https://github.com/depz-ai/depz-camera-sdk/releases/latest) carries first, then
+`[cpu]` (or `[cpu,qnn]` on a Snapdragon: Lite Any Stereo S and M up to 640x384 on the Adreno
+GPU, about 25 times faster than its CPU; the Snapdragon NPU is not used, its FP16 arithmetic
+is out of tolerance). The viewer's installer does all of this by itself.
 
-NVIDIA Jetson: preview, not fully verified in 0.3.0. `"depz-camera-sdk[cpu]"`
+NVIDIA Jetson (preview). `"depz-camera-sdk[cpu]"`
 runs `tensorrt-fp16` there through JetPack's system TensorRT (`libnvinfer.so.10`;
 no Python package and no `--system-site-packages` needed), with `onnx-cpu`
 beside it; the board's default model on TensorRT is Lite Any Stereo S at
@@ -78,7 +88,7 @@ Just want the viewer app, no Python? One command installs it into a private
 environment ([more platforms & details](guide.md#installation)):
 
 ```sh
-# macOS 15 Sequoia or newer, Apple Silicon (preview, not fully verified in 0.3.0)
+# macOS 15 Sequoia or newer, Apple Silicon (preview)
 curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-macOS.sh | sh -s -- --add-to-path
 ```
 

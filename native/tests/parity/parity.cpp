@@ -410,6 +410,9 @@ const std::vector<Family> &families() {
        {{"cameras.json", {}},
         {"models.json", {}},
         {"models/*.json", {}},
+        // the upstream licence texts of the models (notices.json; the About / Licences screen and
+        // THIRD_PARTY_NOTICES-models.txt): text, no vectors
+        {"models/licences/*.txt", {}},
         // the boards' identity and recalibration profile (sp2: system_info; no vectors yet)
         {"boards.json", {}},
         {"calibration/lens_models.json", {}},

@@ -15,37 +15,34 @@ The rules of the interface (ownership, threads, errors, versions,
 extensions) are in `contracts/sdk/c_api.md` of the SDK's development
 repository; the decisions of the port in `contracts/sdk/porting.md`.
 
-**State: the milestones N2 (timing and geometry), N3 (capture, recordings, the
-pipeline), N4 (recalibration), N5a-c (the engine plugins, the engines onnx-cpu,
-openvino, onnx with CUDA, TensorRT, rknn and mnn, model support) and N6a
-(classical depth), each recorded in `contracts/sdk/porting.md`; what is
-listed below is what N2 and N3 brought.** Every function of the headers exists.
-The extension points work (an own source, stage, engine and model, run by the
-pipeline). Ported: the errors (the reference's `DepzError`), the settings
-(`depz_config_from_env`), frame timing with the camera families' timing model
-and the camera-clock sync, the lens models' maths (EUCM, mrcal's splined
-stereographic, Kannala-Brandt, OpenCV's pinhole model, the wide-angle
-view window, and the OpenCV routines the reference's geometry calls, reproduced),
-the frame-info ring, the catalog's camera models and the serial rule, depth
-from disparity and the point cloud, the recording format of schema 6
-(reading, replaying and writing a recording, bit-exact on the contract's
-vectors), the pipeline's worker thread, output queue, metrics and streams,
-the recordings of a pipeline (`depz_recording_*`), the calibration handle
-(its controls, canvas, maps, rectifying, depth and points over the closed
-geometry), the catalog's lookups (`depz_camera_model_of_*`), the context's
-cache root (`depz_context_cache_dir`),
-Linux capture (V4L2 with the camera clock of the UVC metadata node), and
-finding cameras (`depz_scan_cameras`, `depz_find_camera`: the attached
-devices from Linux's sysfs, the DEPZ name rule, the camera specifications as
-data) with their live source (`depz_source_create_camera`), the classical
-matchers SGBM and StereoBM (OpenCV's, with the reference's controls and
-output; internal until the depth stage is wired) and the depth stage's
-disparity rules; in the closed part, the calibration reader with the flash
-read, the calibration and rectification. Without the closed part a camera
-opens without a calibration.
-Everything else returns `DEPZ_E_NOT_IMPLEMENTED`. The parts that are closed
-(camera drivers, calibration, rectification, recalibration, the catalog's
-models) return `DEPZ_E_UNAVAILABLE` in a build of this open tree alone.
+**State (0.4.x): the native SDK is the SDK that ships.** The C / C++ archives, the
+client Python wheels (`depz-camera-sdk`), the C#, Unity, Rust, Java, TypeScript, Swift and
+Android bindings and the viewer all run on these libraries; each port milestone is recorded in
+`contracts/sdk/porting.md`. In the libraries:
+
+- **Cameras**: finding and opening them (`depz_scan_cameras`, `depz_find_camera`,
+  `depz_camera_on_usb_port`), live capture on Linux (V4L2, or the SDK's own UVC code over
+  usbfs), Windows (Media Foundation), macOS (AVFoundation) and Android (the USB file
+  descriptor of `UsbManager`), the camera clock of the UVC metadata, controls, the stand-in
+  camera for tests.
+- **Calibration and geometry**: the lens models (OpenCV's pinhole, Kannala-Brandt, EUCM,
+  mrcal's splined stereographic), rectification, the wide-angle view window with its regions,
+  `depz_calibration_view_direction_of_raw`, the stereo and mono (Odin) camera models, depth
+  from disparity and the point cloud.
+- **Recordings**: reading, replaying and writing the recording format of schema 6, the
+  pipeline's own recordings.
+- **The pipeline**: its worker, output queue, streams, metrics, photo mode, the standard
+  filters, the region of interest, recalibration with the correction stored in the camera.
+- **Inference**: the model catalog and downloads, the engine plugins (`libdepz_engine_*`:
+  onnx with CPU, CUDA 12 / 13, DirectML, MIGraphX, CoreML and QNN; openvino; tensorrt and
+  tensorrt11; rknn; mnn; litert), installed as engine packs (`depz engines install ...`);
+  classical (SGBM, StereoBM), stereo and monocular neural depth.
+- **Extension points**: an own source, stage, engine and model, run by the pipeline.
+
+Every function of the headers exists. The parts that are closed (camera drivers,
+calibration, rectification, recalibration, the catalog's models) live in the private part of
+the build and return `DEPZ_E_UNAVAILABLE` in a build of this open tree alone; without the
+closed part a camera opens without a calibration.
 
 ## Build
 

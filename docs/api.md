@@ -5822,9 +5822,12 @@ firmware) or no calibration yet (a unit fresh from the flash), which
 program): its frames only.
 
 The port as the system names the USB device (Linux: its sysfs name, ``"3-3.3"``;
-Windows: the first location path; macOS: the locationID ``"0x%08x"``). On Linux
-(the V4L2 backend) any UVC capture device on the port is found; elsewhere only a
-camera the SDK lists (a DEPZ camera, an old one). Nothing is read from or written
+Windows: the first location path,
+``"PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(3)"``; macOS: the locationID ``"0x%08x"``).
+Any capture device on the port is found (Linux: a UVC capture node of the USB
+device; Windows: a DirectShow video input of it; macOS: an AVFoundation device
+whose uniqueID carries the locationID), whatever its firmware calls it; Linux's
+usbfs backend only finds a camera the SDK lists (a DEPZ camera, an old one). Nothing is read from or written
 into the camera; the model gives its capture modes, controls and the turn of its
 eyes (a Varius V's).
 

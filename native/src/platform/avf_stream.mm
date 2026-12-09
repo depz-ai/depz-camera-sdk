@@ -178,6 +178,15 @@ std::vector<std::pair<int, std::string>> avf_video_devices() {
   }
 }
 
+std::vector<std::pair<std::string, std::string>> avf_video_device_ids() {
+  @autoreleasepool {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (AVCaptureDevice *d in devices_of(AVMediaTypeVideo)) out.emplace_back(text(d.uniqueID), text(d.localizedName));
+    for (AVCaptureDevice *d in devices_of(AVMediaTypeMuxed)) out.emplace_back(text(d.uniqueID), text(d.localizedName));
+    return out;
+  }
+}
+
 struct AvfStream::Impl {
   avf::LatestSlot<Sample> slot;
   AVCaptureSession *session = nil;

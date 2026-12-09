@@ -128,6 +128,26 @@ std::string macos_port(int64_t location_id) {
   return buf;
 }
 
+std::optional<std::string> port_of_unique_id(const std::string &unique_id) {
+  if (unique_id.size() != 18 || unique_id[0] != '0' || (unique_id[1] != 'x' && unique_id[1] != 'X'))
+    return std::nullopt;
+  for (size_t i = 2; i < unique_id.size(); i++)
+    if (!std::isxdigit(static_cast<unsigned char>(unique_id[i]))) return std::nullopt;
+  return macos_port(static_cast<int64_t>(std::strtoull(unique_id.substr(2, 8).c_str(), nullptr, 16)));
+}
+
+std::optional<DeviceOnPort> device_on_port(const std::vector<std::pair<std::string, std::string>> &devices,
+                                           const std::string &usb_port) {
+  std::string want;
+  for (char c : usb_port)
+    if (!std::isspace(static_cast<unsigned char>(c))) want += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  for (size_t i = 0; i < devices.size(); i++) {
+    const std::optional<std::string> port = port_of_unique_id(devices[i].first);
+    if (port && *port == want) return DeviceOnPort{os_id_of(static_cast<int>(i)), devices[i].second};
+  }
+  return std::nullopt;
+}
+
 std::vector<UsbFacts> depz_usb_devices(const std::vector<RegistryDevice> &registry, const std::string &depz_vid) {
   std::vector<UsbFacts> out;
   for (const RegistryDevice &d : registry) {

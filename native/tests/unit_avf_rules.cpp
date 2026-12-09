@@ -28,6 +28,27 @@ TEST_CASE("device numbering: video devices, then muxed ones after them") {
   CHECK(avf::number_devices({}, {"m"}).at(0).first == 0);
 }
 
+TEST_CASE("the USB port a uniqueID carries, and the device on a port") {
+  using depz::platform::avf::device_on_port;
+  using depz::platform::avf::port_of_unique_id;
+  CHECK(port_of_unique_id("0x142000001bcf2c99") == std::optional<std::string>("0x14200000"));
+  CHECK(port_of_unique_id("0X01100000046D0825") == std::optional<std::string>("0x01100000"));
+  CHECK_FALSE(port_of_unique_id("47B4B64B70674B9CAD2BAE273A71F4B5"));  // a built-in camera
+  CHECK_FALSE(port_of_unique_id("0x14200000"));
+  CHECK_FALSE(port_of_unique_id("0x142000001bcf2c9g"));
+  const std::vector<std::pair<std::string, std::string>> devices = {
+      {"47B4B64B70674B9CAD2BAE273A71F4B5", "FaceTime HD Camera"},
+      {"0x142000001bcf2c99", "USB 2.0 Camera"},
+      {"0x143000001bcf2c99", "USB 2.0 Camera"},
+  };
+  const auto f = device_on_port(devices, "0x14300000");
+  REQUIRE(f);
+  CHECK(f->os_id == "2:none");
+  CHECK(f->name == "USB 2.0 Camera");
+  CHECK(device_on_port(devices, " 0x14200000 ")->os_id == "1:none");
+  CHECK_FALSE(device_on_port(devices, "0x14100000"));
+}
+
 TEST_CASE("os_id: <index>:none and back, as FFmpeg reads the video part") {
   CHECK(avf::os_id_of(3) == "3:none");
   CHECK(avf::index_of("3:none") == 3);

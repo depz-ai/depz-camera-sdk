@@ -489,6 +489,16 @@ bool canvas_projection(depz_eye eye, double out[12]) const;
 
 The eye's canvas projection (3 x 4, row major); false for a view window.
 
+#### Calibration.view_direction_of_raw
+
+```cpp
+std::optional<std::pair<double, double>> view_direction_of_raw(double x, double y, depz_eye eye = DEPZ_EYE_DEFAULT) const;
+```
+
+{azimuth_deg, elevation_deg} of the view window pointed at what the raw pixel (x, y) of eye
+sees (both NaN where it sees nothing); nullopt for a pinhole calibration. Python:
+Calibration.view_direction_of_raw.
+
 #### Calibration.canvas_map
 
 ```cpp

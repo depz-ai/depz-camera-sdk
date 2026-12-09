@@ -38,6 +38,8 @@ public enum RecalibrationReason: String, Sendable, CaseIterable, CustomStringCon
     case applyDeferred = "apply_deferred"
     /// the frame's aspect ratio differs from the calibration's
     case frameSize = "frame_size"
+    /// the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored
+    case eyesSwapped = "eyes_swapped"
 
     /// What the code means (status.json).
     public var meaning: String {
@@ -59,6 +61,7 @@ public enum RecalibrationReason: String, Sendable, CaseIterable, CustomStringCon
         case .correctionDue: return "a correction is due: recalibrate to apply it"
         case .applyDeferred: return "the correction could not be applied yet"
         case .frameSize: return "the frame's aspect ratio differs from the calibration's"
+        case .eyesSwapped: return "the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored"
         }
     }
 

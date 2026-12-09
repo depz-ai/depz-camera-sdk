@@ -10,7 +10,7 @@ platform: nothing else to install. Its names follow the Python SDK's, one by one
 | | |
 |---|---|
 | Frameworks | `netstandard2.1` (Unity 2021.2+, Mono) and `net8.0` (trimmable, NativeAOT-compatible) |
-| Platforms | linux-x64, linux-arm64, win-x64, osx-arm64 (macOS 15 Sequoia or newer, Apple Silicon: preview, not fully verified in 0.3.0). Windows ARM64: not in 0.3.0 (planned) |
+| Platforms | linux-x64, linux-arm64, win-x64, win-arm64 (Windows 11 on ARM64, since 0.4.0), osx-arm64 (macOS 15 Sequoia or newer, Apple Silicon: a preview) |
 | Licence | the package is under the DEPZ Camera Software License Agreement (`licenses/EULA`): its native libraries carry closed parts and work with DEPZ cameras. The C# sources are Apache-2.0 |
 
 ## Install

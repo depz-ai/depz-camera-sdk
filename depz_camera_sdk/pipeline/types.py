@@ -417,6 +417,8 @@ class RecalibrationReason(_Coded):
     CORRECTION_DUE = ("correction_due", "a correction is due: recalibrate to apply it")
     APPLY_DEFERRED = ("apply_deferred", "the correction could not be applied yet")
     FRAME_SIZE = ("frame_size", "the frame's aspect ratio differs from the calibration's")
+    EYES_SWAPPED = ("eyes_swapped", "the camera gives its eyes in swapped halves of the frame "
+                    "(its firmware): nothing is corrected or stored")
 
 
 class RecalibrationUnavailable(_Coded):

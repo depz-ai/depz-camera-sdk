@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "common/abi.hpp"
 #include "platform/windows_enum.hpp"
@@ -77,6 +78,46 @@ TEST_CASE("a USB device's facts: the DEPZ vendor id only; a serial Windows made 
   CHECK_FALSE(made_up->usb_serial);
   CHECK_FALSE(made_up->name);
   CHECK_FALSE(win::usb_device_facts("USB\\VID_046D&PID_0825\\ABC", std::string("Webcam")));
+}
+
+TEST_CASE("a DirectShow DevicePath gives its device node's instance id") {
+  using depz::platform::win::instance_id_of_device_path;
+  CHECK(instance_id_of_device_path(
+            "\\\\?\\usb#vid_046d&pid_0825&mi_00#7&2a5e9f3&0&0000#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\\global") ==
+        std::optional<std::string>("USB\\VID_046D&PID_0825&MI_00\\7&2A5E9F3&0&0000"));
+  CHECK(instance_id_of_device_path("\\\\?\\usb#vid_1bcf&pid_2c99#an69v7skt7#{e5323777-f976-4f5b-9b55-b94699c46e44}") ==
+        std::optional<std::string>("USB\\VID_1BCF&PID_2C99\\AN69V7SKT7"));
+  CHECK_FALSE(instance_id_of_device_path(""));                               // a virtual camera
+  CHECK_FALSE(instance_id_of_device_path("usb#vid_1bcf&pid_2c99#x#{g}"));     // no \\?\ prefix
+  CHECK_FALSE(instance_id_of_device_path("\\\\?\\usb#vid_1bcf&pid_2c99#x"));  // no interface class
+  CHECK_FALSE(instance_id_of_device_path("\\\\?\\usb#vid_1bcf#{g}"));         // two parts
+}
+
+TEST_CASE("the video input on a USB port: any name, its os_id as the listing's") {
+  using depz::platform::win::input_on_port;
+  using depz::platform::win::VideoInput;
+  const std::string factory = "\\\\?\\usb#vid_1bcf&pid_2c99&mi_00#7&1&0&0000#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\\global";
+  const std::string webcam = "\\\\?\\usb#vid_046d&pid_0825&mi_00#7&2&0&0000#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\\global";
+  const std::vector<VideoInput> inputs = {
+      {"OBS Virtual Camera", ""},
+      {"USB 2.0 Camera", webcam},
+      {"USB 2.0 Camera", factory},
+  };
+  std::vector<std::string> asked;
+  const auto port_of = [&](const std::string &node) -> std::optional<std::string> {
+    asked.push_back(node);
+    if (node == "USB\\VID_1BCF&PID_2C99&MI_00\\7&1&0&0000")
+      return std::string("PCIROOT(0)#PCI(0102)#PCI(0000)#USBROOT(0)#USB(13)");
+    if (node == "USB\\VID_046D&PID_0825&MI_00\\7&2&0&0000") return std::string("PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(3)");
+    return std::nullopt;
+  };
+  const auto f = input_on_port(inputs, " pciroot(0)#pci(0102)#pci(0000)#usbroot(0)#usb(13) ", port_of);
+  REQUIRE(f);
+  CHECK(f->os_id == depz::platform::win::encode_os_id(2, 1, "USB 2.0 Camera"));  // the second of its name
+  CHECK(f->name == "USB 2.0 Camera");
+  CHECK(asked.size() == 2);  // the virtual camera has no device node to ask
+  CHECK_FALSE(input_on_port(inputs, "PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(4)", port_of));
+  CHECK_FALSE(input_on_port({}, "PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(3)", port_of));
 }
 
 TEST_CASE("os_id: the reference's three parts; anything else is invalid_argument") {
@@ -211,6 +252,29 @@ std::string live_expect() {
   return e ? e : "";
 }
 }  // namespace
+
+TEST_CASE("Windows: every attached USB video input is found again by its port (read only)") {
+#if defined(_WIN32)
+  const auto inputs = win::video_inputs();
+  int found = 0;
+  for (size_t i = 0; i < inputs.size(); i++) {
+    const auto node = win::instance_id_of_device_path(inputs[i].device_path);
+    const auto port = node ? win::usb_port_of_node(*node) : std::nullopt;
+    MESSAGE("input " << i << " '" << inputs[i].friendly_name << "' node " << node.value_or("-") << " port "
+                     << port.value_or("-"));
+    if (!port) continue;
+    const auto back = win::input_on_port(inputs, *port, win::usb_port_of_node);
+    REQUIRE(back);
+    const auto id = win::decode_os_id(back->os_id);
+    CHECK(id.enum_index <= static_cast<int>(i));  // this input, or an earlier one of the same USB device
+    CHECK(win::usb_port_of_node(*win::instance_id_of_device_path(inputs[static_cast<size_t>(id.enum_index)].device_path)) ==
+          port);
+    found++;
+  }
+  MESSAGE(found << " of " << inputs.size() << " inputs on a USB port");
+  CHECK_FALSE(win::input_on_port(inputs, "PCIROOT(0)#PCI(9999)#USBROOT(0)#USB(99)", win::usb_port_of_node));
+#endif
+}
 
 TEST_CASE("Windows: privacy off - camera_permission_denied, reason windows_privacy (DEPZ_TEST_CAMERA_WINDOWS_EXPECT)") {
   if (!std::getenv("DEPZ_TEST_CAMERA_WINDOWS_MODE") || live_expect() != "permission") return;

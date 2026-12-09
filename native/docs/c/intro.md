@@ -20,12 +20,12 @@ One archive per platform on the GitHub Release,
 | Platform | Archive | Runs on |
 |---|---|---|
 | Linux x86_64 | `linux-x86_64` | glibc 2.28 or newer: Ubuntu 20.04+, Debian 11+, RHEL 8+ |
-| Linux ARM64 | `linux-aarch64` | glibc 2.28 or newer: Raspberry Pi OS 11+, Rockchip boards; NVIDIA Jetson: preview, not fully verified in 0.3.0 |
+| Linux ARM64 | `linux-aarch64` | glibc 2.28 or newer: Raspberry Pi OS 11+, Rockchip boards, Arduino VENTUNO Q; NVIDIA Jetson (a preview) |
 | Windows x64 | `windows-amd64` | Windows 10 or newer (the Visual C++ runtime is in the archive) |
-| macOS | `macos-arm64` | macOS 15 Sequoia or newer, Apple Silicon: preview, not fully verified in 0.3.0; Intel Macs are not supported |
+| Windows ARM64 | `windows-arm64` | Windows 11 on ARM64 (since 0.4.0) |
+| macOS | `macos-arm64` | macOS 15 Sequoia or newer, Apple Silicon (a preview); Intel Macs are not supported |
 
-Windows ARM64: nothing ships for it in 0.3.0 (planned). The archive works wherever it is
-unpacked: each library finds the others beside it.
+The archive works wherever it is unpacked: each library finds the others beside it.
 
 macOS: the archive is not notarized. Downloaded with a browser, it carries the quarantine
 attribute, `tar` passes it on to every file, and then `bin/depz` and every program linking

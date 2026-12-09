@@ -101,6 +101,8 @@ namespace Depz.Camera.Sdk
         ApplyDeferred,
         /// <summary>"frame_size": the frame's aspect ratio differs from the calibration's.</summary>
         FrameSize,
+        /// <summary>"eyes_swapped": the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored.</summary>
+        EyesSwapped,
     }
 
     /// <summary>Why recalibration is unavailable (Python: RecalibrationUnavailable;
@@ -137,6 +139,7 @@ namespace Depz.Camera.Sdk
             RecalibrationReason.CorrectionDue => "correction_due",
             RecalibrationReason.ApplyDeferred => "apply_deferred",
             RecalibrationReason.FrameSize => "frame_size",
+            RecalibrationReason.EyesSwapped => "eyes_swapped",
             _ => throw new ArgumentOutOfRangeException(nameof(r)),
         };
 
@@ -199,6 +202,7 @@ namespace Depz.Camera.Sdk
             "correction_due" => RecalibrationReason.CorrectionDue,
             "apply_deferred" => RecalibrationReason.ApplyDeferred,
             "frame_size" => RecalibrationReason.FrameSize,
+            "eyes_swapped" => RecalibrationReason.EyesSwapped,
             _ => throw new DepzException(ErrorCode.Internal, $"a recalibration reason the binding does not know: {code}",
                 new Dictionary<string, object?> { ["reason"] = code }),
         };

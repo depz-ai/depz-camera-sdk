@@ -306,4 +306,18 @@ extension Calibration {
         try check(st)
         return coverage
     }
+
+    /// `(azimuthDeg, elevationDeg)` of the view window pointed at what the raw pixel (`x`, `y`) of
+    /// `eye` (nil: left) sees: the inverse of the lens model; both NaN where it sees nothing. nil on
+    /// a pinhole calibration. Needs no canvas. A coordinate that is not finite or the right eye of a
+    /// mono calibration: `invalid_argument` (Python: Calibration.view_direction_of_raw).
+    public func viewDirectionOfRaw(x: Double, y: Double, eye: Eye? = nil) throws(DepzError)
+        -> (azimuthDeg: Double, elevationDeg: Double)? {
+        var az = 0.0, el = 0.0
+        let st = depz_calibration_view_direction_of_raw(raw, x, y, depz_eye(eye?.rawValue ?? Int32(DEPZ_EYE_DEFAULT)),
+                                                        &az, &el)
+        if st == ErrorCode.unavailable.rawValue { return nil }
+        try check(st)
+        return (az, el)
+    }
 }

@@ -167,6 +167,65 @@ std::string windows_port(const std::vector<std::string> &location_paths, const s
   return (parent_id.empty() ? std::string("?") : parent_id) + "#" + location;
 }
 
+std::optional<std::string> instance_id_of_device_path(const std::string &device_path) {
+  if (device_path.size() < 4 || device_path[0] != '\\' || device_path[1] != '\\' ||
+      (device_path[2] != '?' && device_path[2] != '.') || device_path[3] != '\\')
+    return std::nullopt;
+  const std::string body = device_path.substr(4);
+  const size_t cut = body.find("#{");
+  if (cut == std::string::npos || cut == 0) return std::nullopt;
+  std::vector<std::string> parts;
+  size_t start = 0;
+  for (;;) {
+    const size_t hash = body.find('#', start);
+    if (hash == std::string::npos || hash >= cut) {
+      parts.push_back(body.substr(start, cut - start));
+      break;
+    }
+    parts.push_back(body.substr(start, hash - start));
+    start = hash + 1;
+  }
+  if (parts.size() < 3) return std::nullopt;
+  std::string out;
+  for (const std::string &p : parts) {
+    if (p.empty()) return std::nullopt;
+    if (!out.empty()) out += '\\';
+    out += p;
+  }
+  for (char &c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  return out;
+}
+
+namespace {
+std::string upper(std::string s) {
+  for (char &c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  return s;
+}
+std::string trimmed(const std::string &s) {
+  const size_t a = s.find_first_not_of(" \t\r\n");
+  if (a == std::string::npos) return std::string();
+  return s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
+}
+}  // namespace
+
+std::optional<InputOnPort> input_on_port(const std::vector<VideoInput> &inputs, const std::string &usb_port,
+                                         const std::function<std::optional<std::string>(const std::string &)> &port_of) {
+  const std::string want = upper(trimmed(usb_port));
+  std::vector<std::string> seen;  // the names so far: the n-th input of a name
+  for (size_t position = 0; position < inputs.size(); position++) {
+    const VideoInput &v = inputs[position];
+    int name_index = 0;
+    for (const std::string &n : seen) name_index += n == v.friendly_name ? 1 : 0;
+    seen.push_back(v.friendly_name);
+    const std::optional<std::string> node = instance_id_of_device_path(v.device_path);
+    if (!node) continue;
+    const std::optional<std::string> port = port_of(*node);
+    if (port && upper(*port) == want)
+      return InputOnPort{encode_os_id(static_cast<int>(position), name_index, v.friendly_name), v.friendly_name};
+  }
+  return std::nullopt;
+}
+
 std::string encode_os_id(int enum_index, int name_index, const std::string &friendly_name) {
   return std::to_string(enum_index) + "\x1f" + std::to_string(name_index) + "\x1f" + friendly_name;
 }
@@ -382,6 +441,24 @@ std::optional<std::string> usb_port_of(const std::string &device_id) {
 
 }  // namespace
 
+std::optional<std::string> usb_port_of_node(const std::string &instance_id) {
+  const std::u16string id16 = utf16_of(instance_id);
+  const std::wstring wid(id16.begin(), id16.end());
+  DEVINST inst = 0;
+  if (CM_Locate_DevNodeW(&inst, const_cast<wchar_t *>(wid.c_str()), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS)
+    return std::nullopt;
+  for (int level = 0; level < 4; level++) {
+    wchar_t id[MAX_DEVICE_ID_LEN + 1] = {0};
+    if (CM_Get_Device_IDW(inst, id, MAX_DEVICE_ID_LEN, 0) != CR_SUCCESS) return std::nullopt;
+    const std::string node = utf8_of(u16(id, wcslen(id)));
+    if (parse_usb_instance_id(node)) return usb_port_of(node);
+    DEVINST parent = 0;
+    if (CM_Get_Parent(&parent, inst, 0) != CR_SUCCESS) return std::nullopt;
+    inst = parent;
+  }
+  return std::nullopt;
+}
+
 std::vector<UsbDeviceFacts> depz_usb_devices() {
   std::vector<UsbDeviceFacts> out;
   for (const std::string &id : parse_multi_sz(device_ids_usb())) {
@@ -398,6 +475,7 @@ std::vector<UsbDeviceFacts> depz_usb_devices() {
 
 std::vector<VideoInput> video_inputs() { return {}; }
 std::vector<UsbDeviceFacts> depz_usb_devices() { return {}; }
+std::optional<std::string> usb_port_of_node(const std::string &) { return std::nullopt; }
 
 #endif
 

@@ -130,8 +130,11 @@ std::vector<ListedCamera> list_attached(bool usbfs = false);
 // The capture device on the USB port usb_port now (depz_camera_on_usb_port; Python:
 // PlatformBackend.video_device_on_port): its os_id and name, or none. Linux (not usbfs): any
 // UVC capture node of the USB device of that sysfs name (usb_video_device_on_port; its name
-// the interface string, else the product string, else ""); elsewhere, and with usbfs, the
-// first of list_attached() on that port (its name). Nothing is opened. The test switches of
+// the interface string, else the product string, else ""); Windows any DirectShow video
+// input of the USB device on that port (win::input_on_port; its FriendlyName); macOS any
+// AVFoundation device whose uniqueID carries that locationID (avf::device_on_port; its
+// localizedName); with usbfs, and with the stand-in camera, the first of list_attached() on
+// that port (its name). Nothing is opened. The test switches of
 // list_attached hold (DEPZ_TEST_STAND_IN_CAMERA, DEPZ_TEST_SYSFS_ROOT, DEPZ_TEST_NO_DEVICES).
 struct PortDevice {
   std::string os_id, name;

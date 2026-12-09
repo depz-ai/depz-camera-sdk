@@ -3958,6 +3958,14 @@ public func viewCoverage(hFovDeg: Double, width: Int32, height: Int32, azimuthDe
 
 The coverage (0 to 1) of the view window that is `hFovDeg` degrees across through its centre (at `azimuthDeg` / `elevationDeg`) on a canvas of `width` x `height`: the largest window not wider, in the default projection; 1 when even the lens's whole field is not wider. nil on a pinhole calibration. Needs no canvas. An angle that is not a positive number or a canvas of no pixels: `invalid_argument` (Python: Calibration.view_coverage).
 
+#### Calibration.viewDirectionOfRaw
+
+```swift
+public func viewDirectionOfRaw(x: Double, y: Double, eye: Eye? = nil) throws(DepzError)
+```
+
+`(azimuthDeg, elevationDeg)` of the view window pointed at what the raw pixel (`x`, `y`) of `eye` (nil: left) sees: the inverse of the lens model; both NaN where it sees nothing. nil on a pinhole calibration. Needs no canvas. A coordinate that is not finite or the right eye of a mono calibration: `invalid_argument` (Python: Calibration.view_direction_of_raw).
+
 ## Controls (settings by name)
 
 ### ControlType
@@ -6628,7 +6636,8 @@ public enum RecalibrationReason: String, Sendable, CaseIterable, CustomStringCon
     case heldTerm = "held_term" /// a correction is due: recalibrate to apply it
     case correctionDue = "correction_due" /// the correction could not be applied yet
     case applyDeferred = "apply_deferred" /// the frame's aspect ratio differs from the calibration's
-    case frameSize = "frame_size"
+    case frameSize = "frame_size" /// the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored
+    case eyesSwapped = "eyes_swapped"
 }
 ```
 
@@ -6651,6 +6660,7 @@ What the tracker decided: `RecalibrationStatus/reason` as a type (Python: Recali
 - `correctionDue`: a correction is due: recalibrate to apply it
 - `applyDeferred`: the correction could not be applied yet
 - `frameSize`: the frame's aspect ratio differs from the calibration's
+- `eyesSwapped`: the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored
 
 #### RecalibrationReason.meaning *(property)*
 

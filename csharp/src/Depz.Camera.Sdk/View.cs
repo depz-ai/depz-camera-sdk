@@ -281,5 +281,21 @@ namespace Depz.Camera.Sdk
             Status.Check(st);
             return coverage;
         }
+
+        /// <summary>The direction (azimuth, elevation, degrees: <see cref="ViewRequest"/>'s angles) of the view
+        /// window pointed at what the raw pixel (<paramref name="x"/>, <paramref name="y"/>) of
+        /// <paramref name="eye"/> sees: the inverse of the lens model; both NaN where it sees nothing. Null on a
+        /// pinhole calibration. Needs no canvas. A coordinate that is not finite, an eye that is neither, the
+        /// right eye of a mono calibration: DepzException(InvalidArgument) (Python:
+        /// Calibration.view_direction_of_raw).</summary>
+        public unsafe (double AzimuthDeg, double ElevationDeg)? ViewDirectionOfRaw(double x, double y,
+            Eye eye = Eye.Left)
+        {
+            double az, el;
+            var st = NativeMethods.depz_calibration_view_direction_of_raw(Handle, x, y, (int)eye, &az, &el);
+            if (st == NativeMethods.DEPZ_E_UNAVAILABLE) return null;
+            Status.Check(st);
+            return (az, el);
+        }
     }
 }

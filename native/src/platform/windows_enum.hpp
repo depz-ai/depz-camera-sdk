@@ -15,6 +15,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -64,6 +65,24 @@ std::optional<UsbInstanceId> parse_usb_instance_id(const std::string &id);
 constexpr uint32_t kDevpropTypeString = 0x12;
 std::optional<std::string> devprop_string(uint32_t prop_type, const std::u16string &raw);
 
+// The instance id of the device node behind a device interface's symbolic link
+// (a DirectShow DevicePath, "\\?\usb#vid_046d&pid_0825&mi_00#7&2a5e9f3&0&0000#{guid}\global"
+// -> "USB\VID_046D&PID_0825&MI_00\7&2A5E9F3&0&0000", capitals as Windows spells instance
+// ids); none for a path of another form ("" of a virtual camera). The reference's
+// _instance_id_of_device_path.
+std::optional<std::string> instance_id_of_device_path(const std::string &device_path);
+
+// The first video input (inputs in the enumerator's order) whose USB device is on the
+// port usb_port (compared without letter case), whatever its FriendlyName: its os_id
+// (encode_os_id, as the listing would give it) and its FriendlyName; none when none is.
+// port_of: the USB port of a device node by its instance id (usb_port_of_node; none:
+// unknown). The reference's _input_on_port.
+struct InputOnPort {
+  std::string os_id, name;
+};
+std::optional<InputOnPort> input_on_port(const std::vector<VideoInput> &inputs, const std::string &usb_port,
+                                         const std::function<std::optional<std::string>(const std::string &)> &port_of);
+
 // The facts of one listed device id with its description (or none): the
 // reference's per-device step of _usb_devices. none: not a DEPZ USB device node.
 std::optional<UsbDeviceFacts> usb_device_facts(const std::string &instance_id, const std::optional<std::string> &description);
@@ -97,6 +116,12 @@ std::vector<VideoInput> video_inputs();
 // the device list cannot be read (the caller fails open: no USB facts); a
 // device whose description cannot be read is listed without a name.
 std::vector<UsbDeviceFacts> depz_usb_devices();
+
+// The USB port (windows_port) of the USB device the device node instance_id is, or
+// is a part of (a capture interface "..&MI_00\.." of a composite device: the USB
+// device node among its parents, within four levels); none when there is none or it
+// cannot be found. The reference's _usb_port_of_node. Elsewhere: none.
+std::optional<std::string> usb_port_of_node(const std::string &instance_id);
 
 // This machine's listing facts: video_inputs() and depz_usb_devices(), the USB
 // part failing open (none when the device list cannot be read), as the
