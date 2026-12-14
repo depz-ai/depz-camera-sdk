@@ -18,7 +18,9 @@ add_executable(abi_view abi_view.cpp)
 target_link_libraries(abi_view PRIVATE depz_depth depz_doctest depz_json depz_warnings)
 target_compile_definitions(abi_view PRIVATE DEPZ_TEST_WITH_PRIVATE=$<BOOL:${DEPZ_WITH_PRIVATE}>)
 add_test(NAME abi.view COMMAND abi_view)
-set_tests_properties(abi.view PROPERTIES LABELS abi TIMEOUT 300
+# RUN_SERIAL: it compares frame rates (while the window turns vs before), which other tests
+# running beside it on a few cores bend (run 49014481611: 0.5x missed under ctest -j 4)
+set_tests_properties(abi.view PROPERTIES LABELS abi TIMEOUT 300 RUN_SERIAL TRUE
   ENVIRONMENT "DEPZ_CONTRACTS_DIR=$<$<BOOL:${DEPZ_CONTRACTS_DIR}>:${DEPZ_CONTRACTS_DIR}>")
 
 # depz.hpp's C++ wrappers (cameras, calibration, models, engines, controls, recalibration):
@@ -460,7 +462,7 @@ endif()
 set(DEPZ_PARITY_FAMILIES errors calibration-storage lens-models camera-protocol camera-models camera-listing camera-family-modes camera-family-controls camera-resolve camera-lock-keys settings cache-dir metrics
   calibration-sdk-json calibration-api rectification view camera-timing usbfs frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 region error-cases conformance
   pipeline-description controls classical-depth model-support model-catalog engine-slugs engine-info runtime-version engine-placement engines-onnx-cpu engines-onnx-coreml engines-openvino engines-onnx-cuda engines-rknn-npu engines-litert-gpu
-  engines-mnn engines-tensorrt engines-dynamic-output filters filters-ceiling postprocess scale-fit stage-failure photo pipeline-config canvas pipeline-corrections neural-depth neural-depth-onnx-cpu inference-controls pipeline-info recalibration-reset golden region-runtime data c-api not-ported)
+  engines-mnn engines-tensorrt engines-dynamic-output filters filters-ceiling postprocess scale-fit stage-failure photo pipeline-config canvas pipeline-corrections neural-depth neural-depth-onnx-cpu inference-controls pipeline-info recalibration-reset recalibration-stored-correction golden region-runtime data c-api not-ported)
 string(REPLACE ";" "," _depz_parity_list "${DEPZ_PARITY_FAMILIES}")
 add_test(NAME parity.unit COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --expect-families ${_depz_parity_list}
   -tce=families)

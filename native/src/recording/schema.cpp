@@ -20,8 +20,10 @@ const std::map<std::string, std::vector<std::string>> &track_keys() {
   static const std::map<std::string, std::vector<std::string>> keys = [] {
     std::map<std::string, std::vector<std::string>> k;
     k["calibration"] = {"cause", "calibration", "correction", "event"};
-    k["recalibration"] = {"config",         "state",  "reason",   "grade",          "misalignment_px",
-                          "uncertainty_px", "points", "coverage", "scale_verified", "px_basis"};
+    k["recalibration"] = {"config",   "state",             "reason",                  "shape_grade",
+                          "row_misalignment_px",         "row_uncertainty_px",      "distance",
+                          "distance_shift_px",           "distance_uncertainty_px", "points",
+                          "coverage", "px_basis"};
     k["camera_controls"] = {};
     k["pipeline"] = {"mono_eye"};
     std::vector<std::string> ft = {"sequence"};

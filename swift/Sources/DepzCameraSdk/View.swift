@@ -156,6 +156,13 @@ public struct ViewGeometry: Sendable {
     public let azimuthRangeDeg: (min: Double, max: Double)
     /// Where the window's centre can be turned to in elevation, degrees, at azimuth 0 (Python: elevation_range_deg).
     public let elevationRangeDeg: (min: Double, max: Double)
+    /// The smallest off-axis angle (degrees, over the eyes) at which a lens model of the calibration
+    /// turns back (a fit extrapolated past the corners its calibration saw); nil when none does within
+    /// 179.5 degrees (Python: model_reach_deg).
+    public let modelReachDeg: Double?
+    /// The window shows directions past `modelReachDeg` in that eye: its picture there is not mapped
+    /// by the lens model (a viewer warns; Python: past_model_reach).
+    public let pastModelReach: Bool
 
     let g: depz_view_geometry_t
 
@@ -192,6 +199,8 @@ public struct ViewGeometry: Sendable {
         eyeSize = (g.eye_w, g.eye_h)
         azimuthRangeDeg = (g.azimuth_min_deg, g.azimuth_max_deg)
         elevationRangeDeg = (g.elevation_min_deg, g.elevation_max_deg)
+        modelReachDeg = g.model_reach_deg.isNaN ? nil : g.model_reach_deg
+        pastModelReach = g.past_model_reach != 0
     }
 
     /// The unit ray (x, y, z) of canvas pixel (u, v), camera frame (Python: pixel_to_ray).

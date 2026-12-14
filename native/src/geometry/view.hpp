@@ -19,6 +19,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -143,6 +144,11 @@ struct Geometry {
   int32_t eye_w = 0, eye_h = 0;
   // where the centre can be turned to, degrees (ViewGeometry.azimuth_range_deg / elevation_range_deg)
   double azimuth_min_deg = -180, azimuth_max_deg = 180, elevation_min_deg = -180, elevation_max_deg = 180;
+  // the smallest off-axis angle (degrees, over the eyes) where a lens model turns back, NaN: none;
+  // whether the window shows directions past it in that eye (ViewGeometry.model_reach_deg,
+  // past_model_reach)
+  double model_reach_deg = std::numeric_limits<double>::quiet_NaN();
+  bool past_model_reach = false;
   std::vector<uint8_t> mask;                         // height x width, 1: every eye sees the pixel
   std::vector<std::array<float, 2>> outline_left_px;  // NaN where the left eye does not see it
   bool edge_warning() const noexcept;

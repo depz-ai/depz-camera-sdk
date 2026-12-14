@@ -16,7 +16,7 @@ comments in the sources, not this file.
 - **Frames**: [`PixelFormat`](#pixelformat), [`ImageKind`](#imagekind), [`ImageView`](#imageview), [`FrameTiming`](#frametiming), [`UvcFrameTime`](#uvcframetime), [`CameraFrameRecord`](#cameraframerecord), [`RawFrame`](#rawframe), [`Eye`](#eye), [`Intrinsics`](#intrinsics), [`FramePacket`](#framepacket), [`InferenceRoi`](#inferenceroi)
 - **Cameras**: [`CameraState`](#camerastate), [`AttachedCamera`](#attachedcamera), [`SystemInfo`](#systeminfo), [`CameraStatus`](#camerastatus), [`ModeGeometry`](#modegeometry), [`CaptureMode`](#capturemode), [`LensModel`](#lensmodel), [`LensModelExtensions`](#lensmodelextensions), [`CalibrationSource`](#calibrationsource), [`CameraInfo`](#camerainfo), [`Calibration`](#calibration), [`CameraModel`](#cameramodel)
 - **Controls**: [`ControlScope`](#controlscope), [`ControlType`](#controltype), [`EnumMember`](#enummember), [`Control`](#control), [`ControlSet`](#controlset)
-- **Online recalibration**: [`RecalibrationMode`](#recalibrationmode), [`RecalibrationProfile`](#recalibrationprofile), [`RecalibrationState`](#recalibrationstate), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationReason`](#recalibrationreason), [`RecalibrationUnavailable`](#recalibrationunavailable), [`RecalibrationCodeExtensions`](#recalibrationcodeextensions), [`RecalibrationConfig`](#recalibrationconfig), [`Correction`](#correction), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEventKind`](#recalibrationeventkind), [`RecalibrationEvent`](#recalibrationevent), [`RecalibrationSample`](#recalibrationsample), [`Recalibration`](#recalibration)
+- **Online recalibration**: [`RecalibrationMode`](#recalibrationmode), [`RecalibrationProfile`](#recalibrationprofile), [`RecalibrationState`](#recalibrationstate), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationDistance`](#recalibrationdistance), [`RecalibrationReason`](#recalibrationreason), [`RecalibrationUnavailable`](#recalibrationunavailable), [`RecalibrationCodeExtensions`](#recalibrationcodeextensions), [`RecalibrationConfig`](#recalibrationconfig), [`Correction`](#correction), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEventKind`](#recalibrationeventkind), [`RecalibrationEvent`](#recalibrationevent), [`RecalibrationSample`](#recalibrationsample), [`Recalibration`](#recalibration)
 - **Settings and entry points (DepzSdk)**: [`CorrectionTerms`](#correctionterms), [`LinuxBackend`](#linuxbackend), [`Settings`](#settings), [`DepzSdk`](#depzsdk)
 - **Logging**: [`LogLevel`](#loglevel)
 - **Errors**: [`DepzException`](#depzexception), [`ErrorCode`](#errorcode), [`ErrorCodeExtensions`](#errorcodeextensions)
@@ -4075,6 +4075,23 @@ The alignment's grade.
 - `Fair`: Fair.
 - `Poor`: Poor.
 
+### RecalibrationDistance
+
+```csharp
+public enum RecalibrationDistance
+{
+    Unverified = 0,
+    Verified = 1,
+    Shifted = 2,
+}
+```
+
+What the depth scale rests on (Python: RecalibrationDistance). A stereo pair shows its rows plainly and its depth scale hardly at all, so this is no grade.
+
+- `Unverified`: Nothing checks the depth scale: the factory's, a stored one, or the tracker's own.
+- `Verified`: The depth scale was set from a known distance in this run.
+- `Shifted`: The tracker sees the depth scale off by more than its bar, and it is not corrected.
+
 ### RecalibrationReason
 
 ```csharp
@@ -4098,6 +4115,7 @@ public enum RecalibrationReason
     ApplyDeferred,
     FrameSize,
     EyesSwapped,
+    LowResolution,
 }
 ```
 
@@ -4121,6 +4139,7 @@ What the tracker decided at the last measurement (Python: RecalibrationReason; c
 - `ApplyDeferred`: "apply_deferred": the correction could not be applied yet.
 - `FrameSize`: "frame_size": the frame's aspect ratio differs from the calibration's.
 - `EyesSwapped`: "eyes_swapped": the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored.
+- `LowResolution`: "low_resolution": the frame is too small to measure on (less than 640 px per eye): nothing is measured or corrected, the correction in force stays.
 
 ### RecalibrationUnavailable
 
@@ -4196,10 +4215,10 @@ The mode.
 #### RecalibrationConfig.Profile *(property)*
 
 ```csharp
-public RecalibrationProfile Profile { get; init; } = RecalibrationProfile.Normal
+public RecalibrationProfile? Profile { get; init; }
 ```
 
-The profile.
+The profile; null: this computer's (light on a Raspberry Pi 4, else normal; DEPZ_PROFILE_DEFAULT).
 
 #### RecalibrationConfig.Persist *(property)*
 
@@ -4313,29 +4332,61 @@ public RecalibrationState State { get; init; }
 
 The state.
 
-#### RecalibrationStatus.Grade *(property)*
+#### RecalibrationStatus.ShapeGrade *(property)*
 
 ```csharp
-public RecalibrationGrade Grade { get; init; }
+public RecalibrationGrade ShapeGrade { get; init; }
 ```
 
-The grade.
+The shape: how well the rows of the two eyes meet, judged against what the active depth model tolerates. Rows that are off cost the depth its surfaces, at every distance. Unknown also with `RecalibrationState.NotEnoughData`: the measurement cannot judge. It says nothing of the depth scale: that is `Distance`.
 
-#### RecalibrationStatus.MisalignmentPx *(property)*
+#### RecalibrationStatus.RowMisalignmentPx *(property)*
 
 ```csharp
-public double MisalignmentPx { get; init; }
+public double RowMisalignmentPx { get; init; }
 ```
 
-NaN until measured.
+How far the rows of the two eyes miss each other under the calibration in use (rms over the image), in pixels of the depth model's input; NaN until measured. `ShapeGrade` is given for this number with two of its sigmas.
 
-#### RecalibrationStatus.UncertaintyPx *(property)*
+#### RecalibrationStatus.RowUncertaintyPx *(property)*
 
 ```csharp
-public double UncertaintyPx { get; init; }
+public double RowUncertaintyPx { get; init; }
 ```
 
-NaN until measured.
+One-sigma uncertainty of `RowMisalignmentPx`; NaN until measured.
+
+#### RecalibrationStatus.Distance *(property)*
+
+```csharp
+public RecalibrationDistance Distance { get; init; }
+```
+
+The distance: what the depth scale rests on. `RecalibrationDistance.Verified`: a known distance given in this run; `RecalibrationDistance.Shifted`: the tracker sees a disparity offset beyond its bar (0.5 px of a 640-wide image) that is not corrected (`DistanceShiftPx`); `RecalibrationDistance.Unverified`: neither. There is no grade: only a known distance verifies it.
+
+#### RecalibrationStatus.DistanceShiftPx *(property)*
+
+```csharp
+public double DistanceShiftPx { get; init; }
+```
+
+How far the depth scale is seen off: the disparity offset the tracker sees against the calibration in use and has not corrected (signed), in pixels of the depth model's input at the image centre. NaN (none) while it sees none it can vouch for. NaN is no proof of a right scale (`Distance`).
+
+#### RecalibrationStatus.DistanceUncertaintyPx *(property)*
+
+```csharp
+public double DistanceUncertaintyPx { get; init; }
+```
+
+One-sigma uncertainty of `DistanceShiftPx`; NaN with it.
+
+#### RecalibrationStatus.DistanceErrorPerM *(property)*
+
+```csharp
+public double DistanceErrorPerM { get; init; }
+```
+
+`DistanceShiftPx` as what it does to the distances: the share of its distance a point near the image centre is off by, for every metre the depth gives it (signed: positive, the depth reads too far). 0.02 is 2 % at 1 m, 10 % at 5 m. NaN with `DistanceShiftPx`.
 
 #### RecalibrationStatus.Points *(property)*
 
@@ -4384,14 +4435,6 @@ public Correction Correction { get; init; } = new Correction(0, 0, 0, 0)
 ```
 
 The correction in force, term by term.
-
-#### RecalibrationStatus.ScaleVerified *(property)*
-
-```csharp
-public bool ScaleVerified { get; init; }
-```
-
-The depth scale was checked.
 
 #### RecalibrationStatus.Reason *(property)*
 
@@ -4499,10 +4542,10 @@ One change recalibration made (Python: RecalibrationEvent).
 ### RecalibrationSample
 
 ```csharp
-public sealed record RecalibrationSample(double Time, double MisalignmentPx, double UncertaintyPx, RecalibrationGrade Grade, int Points, double Coverage)
+public sealed record RecalibrationSample(double Time, double RowMisalignmentPx, double RowUncertaintyPx, RecalibrationGrade ShapeGrade, double DistanceShiftPx, int Points, double Coverage)
 ```
 
-One measurement of recalibration (Python: RecalibrationSample): Time, wall clock, seconds since the epoch; MisalignmentPx and UncertaintyPx as `RecalibrationStatus`'s at that time (its one-sigma uncertainty); Grade; Points, the matched points the estimate rested on; Coverage, the share of the image (0..1) that held them.
+One measurement of recalibration (Python: RecalibrationSample): Time, wall clock, seconds since the epoch; RowMisalignmentPx and RowUncertaintyPx as `RecalibrationStatus`'s at that time (its one-sigma uncertainty); ShapeGrade, the grade given for it (never Unknown); DistanceShiftPx, as the status's at that time (NaN: no offset seen); Points, the matched points the estimate rested on; Coverage, the share of the image (0..1) that held them.
 
 ### Recalibration
 
@@ -4797,6 +4840,30 @@ public static unsafe CameraInfo FindCamera(string? serial = null, bool web = tru
 ```
 
 The attached camera with this serial (letter case ignored); null: the first usable one. None: DepzException(camera_not_found). web: as `ScanCameras`. Python: find_camera(serial, web=...).
+
+#### DepzSdk.CameraCalibration
+
+```csharp
+public static Calibration CameraCalibration(string? serial = null, bool corrected = true)
+```
+
+The calibration of the attached camera with this serial (null: the first usable one), without starting a pipeline. corrected (the default): the base calibration with the camera's stored correction in force - what a pipeline started on the camera rectifies with before its first measurement; a camera with no stored correction is no error: the base calibration. corrected false: the base calibration. Only reads. Throws what `FindCamera` throws. Python: camera_calibration(serial, corrected).
+
+#### DepzSdk.StoredCorrection
+
+```csharp
+public static unsafe Correction? StoredCorrection(string? serial = null)
+```
+
+The correction stored for the attached camera with this serial (null: the first usable one), without a pipeline: the one a started pipeline puts in force (radians), or null when there is none - controls never written, a stored zero (what `ClearCorrection` stores), no valid correction for this base in the camera nor on the web, one too large to be real; also a mono camera, a lens model without recalibration, a camera read through usbfs, the correction store off. Only reads. Python: stored_correction(serial).
+
+#### DepzSdk.ClearCorrection
+
+```csharp
+public static void ClearCorrection(string? serial = null)
+```
+
+Erases the correction stored for the attached camera with this serial (null: the first usable one), without a pipeline: "no correction" stored exactly as a reset stores it (the camera's storage controls during a short stream of its own, and its web copy). Throws camera_busy, unavailable (Details reason "mono", "lens_model", "no_store", "no_place"), io_error, and what `FindCamera` throws. Python: clear_correction(serial).
 
 #### DepzSdk.CameraFamilyModes
 
@@ -5623,6 +5690,22 @@ public (double Min, double Max) ElevationRangeDeg { get; }
 ```
 
 Where the window's centre can be turned to in elevation, degrees (min, max), at azimuth 0 (Python: elevation_range_deg).
+
+#### ViewGeometry.ModelReachDeg *(property)*
+
+```csharp
+public double? ModelReachDeg { get; }
+```
+
+The smallest off-axis angle (degrees, over the eyes) at which a lens model of the calibration turns back (a fit extrapolated past the corners its calibration saw); null when none does within 179.5 degrees (Python: model_reach_deg).
+
+#### ViewGeometry.PastModelReach *(property)*
+
+```csharp
+public bool PastModelReach { get; }
+```
+
+The window shows directions past `ModelReachDeg` in that eye: its picture there is not mapped by the lens model (a viewer warns; Python: past_model_reach).
 
 #### ViewGeometry.PixelToRay
 

@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "common/c_number.hpp"
+#include "common/pynum.hpp"
 
 namespace depz::lens {
 
@@ -921,6 +922,95 @@ void to_fixed_direct(const std::vector<Vec2> &pts, int32_t w, int32_t h, geometr
     out.xy[2 * i + 1] = static_cast<int16_t>(iv >> 5);
     out.index[i] = static_cast<uint16_t>((iv & 31) * 32 + (iu & 31));
   }
+}
+
+// ---- projection_reach (depz_camera_metadata_codec/lensmath/reach.py) ------------------------
+
+ProjectionReach projection_reach(const ProjectRays &project, const Mat3 &K, int32_t width, int32_t height,
+                                 double max_angle_deg) {
+  const double fx = K[0], fy = K[4], cx = K[2], cy = K[5];
+  const double w = width, h = height;
+  const double per = 2.0 * (w - 1) + 2.0 * (h - 1);
+  std::vector<Vec2> pts;
+  for (int i = 0; i < kReachDirections; i++) {  // clockwise from (0, 0)
+    const double s = static_cast<double>(i) * per / kReachDirections;
+    if (s < w - 1)
+      pts.push_back({s, 0.0});
+    else if (s < w - 1 + h - 1)
+      pts.push_back({w - 1.0, s - (w - 1)});
+    else if (s < 2 * (w - 1) + h - 1)
+      pts.push_back({w - 1 - (s - (w - 1 + h - 1)), h - 1.0});
+    else
+      pts.push_back({0.0, h - 1 - (s - (2 * (w - 1) + h - 1))});
+  }
+  pts.push_back({0.0, 0.0});
+  pts.push_back({w - 1.0, 0.0});
+  pts.push_back({0.0, h - 1.0});
+  pts.push_back({w - 1.0, h - 1.0});
+  // np.radians(np.linspace(0.01, max_angle_deg, REACH_STEPS))
+  std::vector<double> th(kReachSteps);
+  const double start = 0.01, step = (max_angle_deg - start) / (kReachSteps - 1);
+  for (int i = 0; i < kReachSteps; i++) {
+    const double deg = i == kReachSteps - 1 ? max_angle_deg : static_cast<double>(i) * step + start;
+    th[static_cast<size_t>(i)] = deg * (std::numbers::pi / 180.0);
+  }
+  std::vector<double> sin_th(th.size()), cos_th(th.size());
+  for (size_t i = 0; i < th.size(); i++) {
+    sin_th[i] = std::sin(th[i]);
+    cos_th[i] = std::cos(th[i]);
+  }
+  auto degrees = [](double rad) { return rad * (180.0 / std::numbers::pi); };
+  ProjectionReach out;
+  std::vector<Vec3> rays(th.size());
+  std::vector<Vec2> q;
+  std::vector<double> r;
+  for (const Vec2 &t : pts) {
+    double d0 = t[0] - cx, d1 = t[1] - cy;
+    const double dist = std::hypot(d0, d1);
+    if (dist < 1.0) continue;
+    d0 /= dist;
+    d1 /= dist;
+    double n0 = d0 / fx, n1 = d1 / fy;
+    const double nn = std::hypot(n0, n1);
+    n0 /= nn;
+    n1 /= nn;
+    for (size_t i = 0; i < th.size(); i++) rays[i] = {sin_th[i] * n0, sin_th[i] * n1, cos_th[i]};
+    q.assign(rays.size(), Vec2{kNaN, kNaN});
+    project(rays, q);
+    r.clear();
+    for (size_t i = 0; i < q.size(); i++) {
+      const double v = (q[i][0] - cx) * d0 + (q[i][1] - cy) * d1;
+      if (!std::isfinite(v)) break;  // past the model's reach (no pixel): it ends there
+      r.push_back(v);
+    }
+    size_t turn = r.size();
+    for (size_t i = 0; i + 1 < r.size(); i++)
+      if (r[i + 1] - r[i] <= 0.0) {
+        turn = i;
+        break;
+      }
+    if (turn == r.size() || !(r[turn] < dist)) continue;
+    const double share = std::max(0.0, r[turn] / dist);
+    const Vec2 px{cx + r[turn] * d0, cy + r[turn] * d1};
+    out.turns_px.push_back(px);
+    const double deg = degrees(th[turn]);
+    out.first_turn_deg = out.first_turn_deg ? std::min(*out.first_turn_deg, deg) : deg;
+    if (share < out.reach) {
+      out.reach = share;
+      out.toward_px = Vec2{py::round_digits(t[0], 1), py::round_digits(t[1], 1)};
+      out.angle_deg = deg;
+      out.turn_px = Vec2{py::round_digits(px[0], 1), py::round_digits(px[1], 1)};
+    }
+  }
+  out.folded = out.reach < 1.0;
+  return out;
+}
+
+double opencv_reach(const Mat3 &K, const Dist8 &D, int32_t width, int32_t height) {
+  const ProjectRays project = [&](const std::vector<Vec3> &rays, std::vector<Vec2> &pixels) {
+    for (size_t i = 0; i < rays.size(); i++) pixels[i] = opencv_project(rays[i], K, D);
+  };
+  return projection_reach(project, K, width, height).reach;
 }
 
 }  // namespace depz::lens

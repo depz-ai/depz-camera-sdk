@@ -86,6 +86,16 @@ struct CameraRecord {
 // resolves a camera: src/base/cameras.cpp), calibration, recalibration.
 struct BaseHooks {
   depz_status (*camera_calibration)(const depz_camera *, depz_calibration **);
+  // A camera's stored correction without a pipeline (stored_correction.cpp; Python:
+  // stored_correction, camera_calibration(corrected=True), clear_correction).
+  depz_status (*camera_stored_correction)(const depz_camera *, int32_t *, double *);
+  depz_status (*camera_corrected_calibration)(const depz_camera *, depz_calibration **);
+  depz_status (*camera_clear_correction)(depz_camera *);
+  // TESTS ONLY: the record of the stand-in camera's base calibration (its file's
+  // "base_record", src/platform/stand_in_camera.hpp), as the closed part keeps one read
+  // from a camera; throws std::invalid_argument for text that is not a JSON object.
+  // No C function.
+  std::shared_ptr<const CameraRecord> (*camera_record_of_json)(const std::string &json);
   RecalSession *(*recal_session)(depz_pipeline *);  // throws nothing; nullptr: none
   depz_status (*recal_status)(depz_pipeline *, depz_recal_status_t *);
   depz_status (*recal_unverified_reason)(depz_pipeline *, uint32_t, char *, size_t);

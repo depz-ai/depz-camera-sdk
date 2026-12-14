@@ -32,9 +32,12 @@ TEST_CASE("continuous mode aligns the eyes of a program's camera") {
   CHECK(reached([&] { return status(p).state == DEPZ_RECAL_STATE_ALIGNED; }));
   const depz_recal_status_t st = status(p);
   CHECK(std::abs(std::abs(st.vertical_px) - ROWS_OFF) < 0.3);
-  CHECK(st.grade == DEPZ_GRADE_GOOD);
+  // the shape and the distance, told apart: rows that were off are the shape; nothing was said of the distance
+  CHECK(st.shape_grade == DEPZ_GRADE_GOOD);
+  CHECK(std::isfinite(st.row_misalignment_px));
+  CHECK(std::isfinite(st.row_uncertainty_px));
   CHECK(std::string(st.storage) == "none");
-  CHECK(st.scale_verified == 0);
+  CHECK(st.distance == DEPZ_DISTANCE_UNVERIFIED);
   const auto h = history(p);
   REQUIRE(!h.empty());
   CHECK(h.front().kind == DEPZ_RECAL_EVENT_AUTO);
@@ -60,6 +63,43 @@ TEST_CASE("recal status: an old caller's struct is written only up to its size")
   REQUIRE(depz_recal_status(p, &now) == DEPZ_OK);
   CHECK(std::string(now.error).empty());  // none yet: ""
   depz_pipeline_release(p);
+}
+
+// The shape and the distance of the status (RecalibrationStatus.shape_grade, row_misalignment_px,
+// row_uncertainty_px, distance, distance_shift_px, distance_uncertainty_px, distance_error_per_m): written
+// whatever the caller's struct held, after a measurement and before any.
+TEST_CASE("recal status: the shape and the distance are written, measured or not") {
+  Context c;
+  depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_CONTINUOUS);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  CHECK(reached([&] { return status(p).state == DEPZ_RECAL_STATE_ALIGNED; }));  // measured
+  depz_pipeline_stop(p);
+  depz_recal_status_t now;
+  std::memset(&now, 0xAB, sizeof now);
+  now.struct_size = sizeof now;
+  REQUIRE(depz_recal_status(p, &now) == DEPZ_OK);
+  CHECK(now.struct_size == sizeof now);
+  CHECK(now.available == 1);
+  // this camera's rows were off, nothing else: a shape with its numbers, and nothing said of the distance
+  CHECK(now.shape_grade != DEPZ_GRADE_UNKNOWN);
+  CHECK(std::isfinite(now.row_misalignment_px));
+  CHECK(std::isfinite(now.row_uncertainty_px));
+  CHECK(now.distance == DEPZ_DISTANCE_UNVERIFIED);
+  CHECK(std::string(now.error).empty());  // no failure: ""
+  depz_pipeline_release(p);
+  // before any measurement (a pipeline not started): unknown, NaN, unverified - written, not left as given
+  depz_pipeline *q = pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0);
+  std::memset(&now, 0xAB, sizeof now);
+  now.struct_size = sizeof now;
+  REQUIRE(depz_recal_status(q, &now) == DEPZ_OK);
+  CHECK(now.shape_grade == DEPZ_GRADE_UNKNOWN);
+  CHECK(now.distance == DEPZ_DISTANCE_UNVERIFIED);
+  CHECK(std::isnan(now.row_misalignment_px));
+  CHECK(std::isnan(now.row_uncertainty_px));
+  CHECK(std::isnan(now.distance_shift_px));
+  CHECK(std::isnan(now.distance_uncertainty_px));
+  CHECK(std::isnan(now.distance_error_per_m));
+  depz_pipeline_release(q);
 }
 
 // test_trigger_without_wait_and_with_nothing_to_fix
@@ -95,8 +135,12 @@ TEST_CASE("off only watches until switched on") {
   depz_recal_status_t st = status(p);
   CHECK(st.state == DEPZ_RECAL_STATE_OFF);
   CHECK(st.corrections_applied == 0);
-  CHECK(st.misalignment_px > 2.5);  // above the contract's warning (2.0)
-  CHECK(st.grade == DEPZ_GRADE_POOR);
+  // rows that are off are the shape, and no matter of distance
+  // (test_rows_that_are_off_are_the_shape_and_no_matter_of_distance)
+  CHECK(st.shape_grade == DEPZ_GRADE_POOR);
+  CHECK(std::isfinite(st.row_misalignment_px));
+  CHECK(st.row_misalignment_px > 2.5);  // above the contract's warning (2.0)
+  CHECK(st.distance == DEPZ_DISTANCE_UNVERIFIED);
   CHECK(st.interval_s >= 10.0);  // the normal profile's off_interval_s
   CHECK(right_rotation(active_calibration(p)) == right_rotation(calib_dict()));  // untouched
   set_mode(p, DEPZ_RECAL_CONTINUOUS);
@@ -105,6 +149,95 @@ TEST_CASE("off only watches until switched on") {
     const depz_recal_status_t s = status(p);
     return s.corrections_applied >= 1 && s.state == DEPZ_RECAL_STATE_ALIGNED;
   }));
+  depz_pipeline_stop(p);
+  depz_pipeline_release(p);
+}
+
+// The fake camera in a mode half as large: 320 x 180 px per eye (2 x 2 means of its frame), its
+// calibration the same.
+static depz_source *small_camera_source(depz_context *ctx, int rows_off) {
+  const std::vector<uint8_t> full = side_by_side(rows_off);
+  const size_t full_stride = static_cast<size_t>(EYE_W) * 2 * 3;
+  auto *cam = new Camera{};
+  cam->pixels.resize(static_cast<size_t>(EYE_W) * (EYE_H / 2) * 3);
+  for (int y = 0; y < EYE_H / 2; ++y)
+    for (int x = 0; x < EYE_W; ++x)
+      for (int ch = 0; ch < 3; ++ch) {
+        const size_t at = static_cast<size_t>(2 * y) * full_stride + static_cast<size_t>(2 * x) * 3 + ch;
+        const int sum = full[at] + full[at + 3] + full[at + full_stride] + full[at + full_stride + 3];
+        cam->pixels[(static_cast<size_t>(y) * EYE_W + x) * 3 + ch] = static_cast<uint8_t>((sum + 2) / 4);
+      }
+  depz_source_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.user = cam;
+  vt.open = [](void *, depz_source_info_t *info) {
+    info->width = EYE_W;  // both eyes
+    info->height = EYE_H / 2;
+    info->fps = 30.0;
+    info->is_live = 1;
+    info->is_stereo = 1;
+    std::snprintf(info->name, sizeof info->name, "%s", "Fake");
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  vt.grab = [](void *user, int32_t, depz_image_t *img, int64_t *pts) {
+    auto *c = static_cast<Camera *>(user);
+    std::this_thread::sleep_for(std::chrono::milliseconds(33));
+    img->data = c->pixels.data();
+    img->width = EYE_W;
+    img->height = EYE_H / 2;
+    img->stride_bytes = EYE_W * 3;
+    img->format = DEPZ_PIX_BGR8;
+    *pts = ++c->frame * 33333;
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  vt.release = [](void *user) { delete static_cast<Camera *>(user); };
+  depz_source *s = nullptr;
+  REQUIRE(depz_source_create_custom(ctx, &vt, &s) == DEPZ_OK);
+  s->own_calibration = depz::detail::own_calibration_of(Camera::calibration, vt.user);
+  return s;
+}
+
+// test_a_frame_too_small_is_not_measured_on, on a program's camera (no correction store): eyes
+// of 320 px. A frame whose eyes are smaller than 640 px (the reference's
+// recalibration.MEASURE_EYE_WIDTH) is not measured on: nothing is corrected - not on a trigger
+// either - and the status says why (reason "low_resolution", state not_enough_data).
+TEST_CASE("a frame too small is not measured on") {
+  Context c;
+  depz_source *s = small_camera_source(c.ctx, ROWS_OFF);
+  depz_recal_config_t rc;
+  depz_recal_config_init(&rc);
+  rc.mode = DEPZ_RECAL_CONTINUOUS;
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.recalibration = &rc;
+  cfg.canvas_width = EYE_W / 2;
+  cfg.canvas_height = EYE_H / 2;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, nullptr, 0, &cfg, &p) == DEPZ_OK);
+  depz_source_release(s);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  CHECK(reached([&] { return status(p).measurements >= 3; }));
+  depz_recal_status_t st = status(p);
+  CHECK(st.available == 1);
+  CHECK(std::string(st.code).empty());
+  CHECK(st.state == DEPZ_RECAL_STATE_NOT_ENOUGH_DATA);
+  CHECK(std::string(st.reason) == "low_resolution");
+  CHECK(st.shape_grade == DEPZ_GRADE_UNKNOWN);
+  CHECK(std::isnan(st.row_misalignment_px));
+  CHECK(std::isnan(st.row_uncertainty_px));
+  CHECK(st.distance == DEPZ_DISTANCE_UNVERIFIED);
+  CHECK(std::isnan(st.distance_shift_px));
+  CHECK(st.points == 0);
+  CHECK(st.corrections_applied == 0);
+  int32_t applied = 7;
+  REQUIRE(depz_recal_trigger(p, 120000, &applied) == DEPZ_OK);  // a trigger measures nothing either
+  CHECK(applied == 0);
+  st = status(p);
+  CHECK(std::string(st.reason) == "low_resolution");
+  CHECK(st.state == DEPZ_RECAL_STATE_NOT_ENOUGH_DATA);
+  CHECK(st.corrections_applied == 0);
+  CHECK(history(p).empty());
+  CHECK(right_rotation(active_calibration(p)) == right_rotation(calib_dict()));  // as far off as it was: left as it is
   depz_pipeline_stop(p);
   depz_pipeline_release(p);
 }
@@ -137,7 +270,7 @@ TEST_CASE("a region of interest does not tighten the thresholds") {
     CHECK(reached([&] { return status(p).measurements >= 7; }));
     const depz_recal_status_t s = status(p);
     CHECK(s.corrections_applied == 0);
-    CHECK(s.grade == DEPZ_GRADE_GOOD);
+    CHECK(s.shape_grade == DEPZ_GRADE_GOOD);
     depz_pipeline_stop(p);
     depz_pipeline_release(p);
   }
@@ -161,6 +294,47 @@ TEST_CASE("replacing the calibration of a stopped pipeline") {
   CHECK(right_rotation(active_calibration(p)) == before_start);
   CHECK(status(p).correction_pitch == 0.0);  // recalibration corrects the replaced one, from nothing
   depz_pipeline_stop(p);
+  depz_pipeline_release(p);
+}
+
+// RecalibrationSample: a measurement's shape and distance at its time, the points behind them. A caller's
+// struct is written whole, and one that ends before coverage gets nothing past its size.
+TEST_CASE("recal samples: the shape and the distance of a measurement, and struct_size is honoured") {
+  Context c;
+  depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_MANUAL);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  int32_t applied = 0;
+  REQUIRE(depz_recal_trigger(p, 120000, &applied) == DEPZ_OK);
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_recal_samples *sm = nullptr;
+  REQUIRE(depz_recal_samples_get(p, 0.0, &sm) == DEPZ_OK);
+  size_t n = 0;
+  REQUIRE(depz_recal_samples_count(sm, &n) == DEPZ_OK);
+  REQUIRE(n >= 1);
+  depz_recal_sample_t now;
+  std::memset(&now, 0xAB, sizeof now);
+  now.struct_size = sizeof now;
+  REQUIRE(depz_recal_samples_at(sm, 0, &now) == DEPZ_OK);
+  CHECK(now.time > 0.0);
+  CHECK(now.shape_grade != DEPZ_GRADE_UNKNOWN);  // only measurements with an estimate are kept
+  CHECK(std::isfinite(now.row_misalignment_px));
+  CHECK(std::isfinite(now.row_uncertainty_px));
+  CHECK(now.points > 0);
+  CHECK(now.coverage > 0.0);
+  // a caller whose struct ends before coverage: written up to its size, nothing past it
+  depz_recal_sample_t old;
+  std::memset(&old, 0xAB, sizeof old);
+  old.struct_size = static_cast<uint32_t>(offsetof(depz_recal_sample_t, coverage));
+  REQUIRE(depz_recal_samples_at(sm, 0, &old) == DEPZ_OK);
+  CHECK(old.time == now.time);
+  CHECK(old.row_misalignment_px == now.row_misalignment_px);
+  CHECK(old.row_uncertainty_px == now.row_uncertainty_px);
+  CHECK(old.shape_grade == now.shape_grade);
+  CHECK(old.points == now.points);
+  const auto *b = reinterpret_cast<const unsigned char *>(&old);
+  CHECK(std::all_of(b + offsetof(depz_recal_sample_t, coverage), b + sizeof old,
+                    [](unsigned char x) { return x == 0xAB; }));
+  depz_recal_samples_release(sm);
   depz_pipeline_release(p);
 }
 

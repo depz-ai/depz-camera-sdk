@@ -23,6 +23,8 @@ The pieces, each importable from here:
     PipelineConfig / PipelineInfo how it runs / what it runs (info())
     CameraSource / MkvSource      live camera / recording replay
     scan_cameras() / find_camera(serial)      attached cameras with their state / one by serial
+    camera_calibration(serial, corrected)     a camera's calibration (its stored correction in force), no pipeline
+    stored_correction(serial) / clear_correction(serial)   that stored correction, read / erased
     camera_on_usb_port(port, model)           a camera by its USB port (no serial or calibration yet)
     system_info()                             this computer: its board, OS, attached cameras
     Calibration, Control (one record for every control) and its typed descriptors
@@ -44,7 +46,7 @@ generated reference.
 
 # The package's version (scripts/set_version.py writes it with the pyprojects';
 # a literal, so a source checkout and a compiled wheel say the same).
-__version__ = "0.4.7"
+__version__ = "0.5.0"
 
 # Flattened multi-module extensions: must be wired BEFORE any subpackage
 # import so member modules resolve from their fat .so when one is present
@@ -88,10 +90,13 @@ from .cameras import (
     add_usb_device,
     camera_family_controls,
     camera_family_modes,
+    camera_calibration,
     camera_on_usb_port,
+    clear_correction,
     find_camera,
     remove_usb_device,
     scan_cameras,
+    stored_correction,
     wait_camera_event,
 )
 from .system import AttachedCamera, SystemInfo, system_info
@@ -155,6 +160,8 @@ __all__ = [
     "configure_logging", "enable_default_logging",
     # Camera discovery: every attached camera with its state; one by serial
     "scan_cameras", "find_camera", "CameraStatus",
+    # a camera's calibration and the correction it stores, without a pipeline
+    "camera_calibration", "stored_correction", "clear_correction",
     # a camera by its USB port as a model the program names (a unit without a serial or a calibration yet)
     "camera_on_usb_port",
     "CameraInfo", "CalibrationSource", "camera_family_controls", "camera_family_modes",

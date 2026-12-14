@@ -281,6 +281,52 @@ public func findCamera(_ serial: String? = nil, web: Bool = true) throws(DepzErr
     return try CameraInfo(owning: raw)
 }
 
+/// The calibration of the attached camera with this serial (nil: the first usable one), without
+/// starting a pipeline. `corrected` (the default): the base calibration with the camera's stored
+/// correction in force - the calibration a pipeline started on the camera rectifies with before its
+/// first measurement; no stored correction (see `storedCorrection`) is no error: the base
+/// calibration. `corrected` false: the base calibration. Only reads. Errors: `findCamera`'s
+/// (Python: camera_calibration).
+public func cameraCalibration(serial: String? = nil, corrected: Bool = true) throws(DepzError) -> Calibration {
+    let camera = try findCamera(serial)
+    if !corrected { return try camera.baseCalibration() }
+    var out: OpaquePointer?
+    try check(depz_camera_corrected_calibration(camera.raw, &out))
+    return try Calibration(owning: out)
+}
+
+/// The correction stored for the attached camera with this serial (nil: the first usable one),
+/// without a pipeline: the correction (radians) a started pipeline puts in force, or nil. Read as a
+/// pipeline reads it: the camera's storage controls, the web copy only when they hold no valid
+/// correction for this base. nil ("no correction"): never written, a stored zero (what
+/// `clearCorrection` and a reset store), nothing valid in the camera nor on the web, a correction
+/// too large to be real; also a camera that keeps none (mono, a lens model without
+/// recalibration, usbfs, the correction store off). Only reads. Errors: `findCamera`'s
+/// (Python: stored_correction).
+public func storedCorrection(serial: String? = nil) throws(DepzError) -> Correction? {
+    let camera = try findCamera(serial)
+    var stored: Int32 = 0
+    var t: (Double, Double, Double, Double) = (0, 0, 0, 0)
+    let st = withUnsafeMutableBytes(of: &t) { buf in
+        depz_camera_stored_correction(camera.raw, &stored, buf.baseAddress!.assumingMemoryBound(to: Double.self))
+    }
+    try check(st)
+    if stored == 0 { return nil }
+    return Correction(pitch: t.0, roll: t.1, yaw: t.2, ty: t.3)
+}
+
+/// Erases the correction stored for the attached camera with this serial (nil: the first usable
+/// one), without a pipeline: stores "no correction" exactly as a reset of recalibration stores it
+/// (the camera's storage controls during a short stream of its own, and its web copy, waited for
+/// a few seconds). A camera that holds none is cleared all the same. Errors: `findCamera`'s;
+/// `camera_busy`; `unavailable` where nothing can be stored (details reason "mono",
+/// "lens_model", "no_store", "no_place"); `io_error` when the camera did not take the write
+/// (Python: clear_correction).
+public func clearCorrection(serial: String? = nil) throws(DepzError) {
+    let camera = try findCamera(serial)
+    try check(depz_camera_clear_correction(camera.raw))
+}
+
 /// One camera model of the product catalog (Python: CameraModel).
 public struct CameraModel: Sendable, Equatable {
     /// The catalog's variant id: "v_BC6C".

@@ -65,12 +65,13 @@ OPTIONAL = {"windows-arm64"}   # built, not run-tested (cross-compiled on the x6
 REGISTRY = REPO / "installer" / "platforms.json"
 
 
-def nonblocking_platforms(registry: Path = REGISTRY) -> "set[str]":
-    """The platforms installer/platforms.json marks nonblocking (0.3.0: macos-arm64): packed when
-    their archive is there, left out (with a note) when their leg built none."""
+def absentable_platforms(registry: Path = REGISTRY) -> "set[str]":
+    """The platforms installer/platforms.json marks nonblocking (macos-arm64) or optional (macOS,
+    Windows ARM64, Linux ARM64: built only when the release run asks for them): packed when their
+    archive is there, left out (with a note) when the run built none."""
     data = json.loads(registry.read_text(encoding="utf-8"))
     return {k for k, v in data.items() if not k.startswith("_") and isinstance(v, dict)
-            and v.get("kind") != "app" and v.get("enabled") and v.get("nonblocking")}
+            and v.get("kind") != "app" and v.get("enabled") and (v.get("nonblocking") or v.get("optional"))}
 LIBS = ("depz", "depz_inference", "depz_depth")
 DOCS = PurePosixPath("share/doc/depz")
 LICENCE_FILES = ("EULA", "LICENSE", "NOTICE")
@@ -298,10 +299,10 @@ def main(argv: "list[str] | None" = None) -> int:
             if m["version"] != args.version:
                 raise SystemExit(f"{p.name}: version {m['version']}, packing {args.version}")
             archives[m["platform"]] = p
-    nonblocking = nonblocking_platforms()
-    for pl in sorted(nonblocking - set(archives)):
-        print(f"{PLATFORMS[pl]}: no archive of {pl} (a nonblocking platform: left out of the package)")
-    missing = [pl for pl in PLATFORMS if pl not in archives and pl not in OPTIONAL and pl not in nonblocking]
+    absentable = absentable_platforms()
+    for pl in sorted(absentable - set(archives)):
+        print(f"{PLATFORMS[pl]}: no archive of {pl} (a nonblocking or optional platform: left out of the package)")
+    missing = [pl for pl in PLATFORMS if pl not in archives and pl not in OPTIONAL and pl not in absentable]
     if missing and not args.allow_missing:
         raise SystemExit(f"no archive for {', '.join(missing)} in {args.archives}")
     if not archives:

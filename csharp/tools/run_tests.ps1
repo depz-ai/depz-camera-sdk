@@ -106,8 +106,8 @@ function RunTest([string]$name) {
   Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
 }
 
-# the main run leaves out the stand-in camera's class (it needs its own process: below)
-$filter = if ($args.Count -eq 0) { @('--filter', 'Category!=StandIn') } else { @() }
+# the main run leaves out the stand-in camera's classes (each needs its own process: below)
+$filter = if ($args.Count -eq 0) { @('--filter', 'Category!=StandIn&Category!=StoredCorrection') } else { @() }
 RunTest main "$here\tests\Depz.Camera.Sdk.Tests\Depz.Camera.Sdk.Tests.csproj" -c Release "-p:DepzNativeDir=$native" --logger "console;verbosity=normal" @filter @args
 # the stand-in camera's class (StandInCameraTests), in a process started with
 # DEPZ_TEST_STAND_IN_CAMERA (TESTS ONLY, the native src/platform/stand_in_camera.hpp)
@@ -121,6 +121,19 @@ if ($args.Count -eq 0) {
     RunTest stand-in "$here\tests\Depz.Camera.Sdk.Tests\Depz.Camera.Sdk.Tests.csproj" -c Release "-p:DepzNativeDir=$native" --no-build --logger "console;verbosity=normal" --filter "Category=StandIn"
   } finally {
     $env:DEPZ_TEST_STAND_IN_CAMERA, $env:DEPZ_TEST_NO_DEVICES, $env:DEPZ_VECTOR_SEEN = $saved
+  }
+}
+# a camera's stored correction without a pipeline (StoredCorrectionTests): the stand-in camera of
+# a file the class rewrites per case, in a process of its own
+if ($args.Count -eq 0) {
+  $stored = Join-Path $out 'stored_correction.json'
+  Set-Content -Encoding ascii $stored ('{"recording": "' + $mkv + '"}')
+  $saved = @($env:DEPZ_TEST_STAND_IN_CAMERA, $env:DEPZ_TEST_NO_DEVICES)
+  $env:DEPZ_TEST_STAND_IN_CAMERA = $stored; $env:DEPZ_TEST_NO_DEVICES = '1'
+  try {
+    RunTest stored-correction "$here\tests\Depz.Camera.Sdk.Tests\Depz.Camera.Sdk.Tests.csproj" -c Release "-p:DepzNativeDir=$native" --no-build --logger "console;verbosity=normal" --filter "Category=StoredCorrection"
+  } finally {
+    $env:DEPZ_TEST_STAND_IN_CAMERA, $env:DEPZ_TEST_NO_DEVICES = $saved
   }
 }
 

@@ -1380,7 +1380,10 @@ pipe = Pipeline(CameraSource(find_camera()),
                 [DepthStage(build_inference("lite-any-stereo", "v2-s-640x384"))])  # live camera: continuous, stored
 r = pipe.recalibration
 st = r.status()
-st.grade, st.misalignment_px                  # RecalibrationGrade.GOOD, 0.12 (pixels of the model input)
+st.shape_grade, st.row_misalignment_px        # the shape - how well the rows of the two eyes meet:
+                                              # RecalibrationGrade.GOOD, 0.12 (pixels of the model input)
+st.distance, st.distance_shift_px             # the distance - what the depth scale rests on, and how far
+                                              # the tracker sees it off: RecalibrationDistance.UNVERIFIED, None
 
 from dataclasses import replace
 r.configure(replace(r.config, mode=RecalibrationMode.MANUAL))   # measure, correct only on a trigger

@@ -1,10 +1,10 @@
 {
   "name": "com.depz.camera-sdk",
-  "version": "0.4.7",
+  "version": "0.5.0",
   "displayName": "DEPZ Camera SDK",
   "description": "The DEPZ stereo camera SDK for Unity: cameras, recordings and live depth. The C# binding (Depz.Camera.Sdk, the NuGet package's netstandard2.1 assembly) with the native libraries for Windows x64, Linux x64 and macOS on Apple Silicon. Mono and IL2CPP.",
   "unity": "2021.3",
-  "documentationUrl": "https://depz.ai",
+  "documentationUrl": "https://depz.ai/developers/depth-cameras/docs?utm_source=unity&utm_medium=package&utm_campaign=camera-sdk&utm_content=documentation",
   "license": "SEE LICENSE IN licenses/EULA",
   "keywords": [
     "depz",
@@ -15,7 +15,7 @@
   ],
   "author": {
     "name": "DEPZ",
-    "url": "https://depz.ai"
+    "url": "https://depz.ai/developers/depth-cameras/sdk?utm_source=unity&utm_medium=package&utm_campaign=camera-sdk&utm_content=author"
   },
   "samples": [
     {

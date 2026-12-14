@@ -430,6 +430,8 @@ int main(void) {
   printf(",\"azimuth_max_deg\":%zu", offsetof(depz_view_geometry_t, azimuth_max_deg));
   printf(",\"elevation_min_deg\":%zu", offsetof(depz_view_geometry_t, elevation_min_deg));
   printf(",\"elevation_max_deg\":%zu", offsetof(depz_view_geometry_t, elevation_max_deg));
+  printf(",\"model_reach_deg\":%zu", offsetof(depz_view_geometry_t, model_reach_deg));
+  printf(",\"past_model_reach\":%zu", offsetof(depz_view_geometry_t, past_model_reach));
   printf("}}");
   printf(",\"depz_canvas_options_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_canvas_options_t));
   printf("\"struct_size\":%zu", offsetof(depz_canvas_options_t, struct_size));
@@ -473,9 +475,13 @@ int main(void) {
   printf(",\"mode\":%zu", offsetof(depz_recal_status_t, mode));
   printf(",\"profile\":%zu", offsetof(depz_recal_status_t, profile));
   printf(",\"state\":%zu", offsetof(depz_recal_status_t, state));
-  printf(",\"grade\":%zu", offsetof(depz_recal_status_t, grade));
-  printf(",\"misalignment_px\":%zu", offsetof(depz_recal_status_t, misalignment_px));
-  printf(",\"uncertainty_px\":%zu", offsetof(depz_recal_status_t, uncertainty_px));
+  printf(",\"shape_grade\":%zu", offsetof(depz_recal_status_t, shape_grade));
+  printf(",\"row_misalignment_px\":%zu", offsetof(depz_recal_status_t, row_misalignment_px));
+  printf(",\"row_uncertainty_px\":%zu", offsetof(depz_recal_status_t, row_uncertainty_px));
+  printf(",\"distance\":%zu", offsetof(depz_recal_status_t, distance));
+  printf(",\"distance_shift_px\":%zu", offsetof(depz_recal_status_t, distance_shift_px));
+  printf(",\"distance_uncertainty_px\":%zu", offsetof(depz_recal_status_t, distance_uncertainty_px));
+  printf(",\"distance_error_per_m\":%zu", offsetof(depz_recal_status_t, distance_error_per_m));
   printf(",\"points\":%zu", offsetof(depz_recal_status_t, points));
   printf(",\"coverage\":%zu", offsetof(depz_recal_status_t, coverage));
   printf(",\"vertical_px\":%zu", offsetof(depz_recal_status_t, vertical_px));
@@ -485,7 +491,6 @@ int main(void) {
   printf(",\"correction_roll\":%zu", offsetof(depz_recal_status_t, correction_roll));
   printf(",\"correction_yaw\":%zu", offsetof(depz_recal_status_t, correction_yaw));
   printf(",\"correction_ty\":%zu", offsetof(depz_recal_status_t, correction_ty));
-  printf(",\"scale_verified\":%zu", offsetof(depz_recal_status_t, scale_verified));
   printf(",\"reason\":%zu", offsetof(depz_recal_status_t, reason));
   printf(",\"unverified_terms\":%zu", offsetof(depz_recal_status_t, unverified_terms));
   printf(",\"storage\":%zu", offsetof(depz_recal_status_t, storage));
@@ -513,9 +518,10 @@ int main(void) {
   printf(",\"depz_recal_sample_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_recal_sample_t));
   printf("\"struct_size\":%zu", offsetof(depz_recal_sample_t, struct_size));
   printf(",\"time\":%zu", offsetof(depz_recal_sample_t, time));
-  printf(",\"misalignment_px\":%zu", offsetof(depz_recal_sample_t, misalignment_px));
-  printf(",\"uncertainty_px\":%zu", offsetof(depz_recal_sample_t, uncertainty_px));
-  printf(",\"grade\":%zu", offsetof(depz_recal_sample_t, grade));
+  printf(",\"row_misalignment_px\":%zu", offsetof(depz_recal_sample_t, row_misalignment_px));
+  printf(",\"row_uncertainty_px\":%zu", offsetof(depz_recal_sample_t, row_uncertainty_px));
+  printf(",\"shape_grade\":%zu", offsetof(depz_recal_sample_t, shape_grade));
+  printf(",\"distance_shift_px\":%zu", offsetof(depz_recal_sample_t, distance_shift_px));
   printf(",\"points\":%zu", offsetof(depz_recal_sample_t, points));
   printf(",\"coverage\":%zu", offsetof(depz_recal_sample_t, coverage));
   printf("}}");

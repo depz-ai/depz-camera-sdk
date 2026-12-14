@@ -429,6 +429,24 @@ bool depz_source::camera_stereo() const {
   return !cal || cal->is_stereo();
 }
 
+std::shared_ptr<depz::platform::CameraControls> open_own_camera_controls(const depz_camera &c) {
+  if (depz::platform::is_stand_in(c.os_id)) {  // TESTS ONLY: the stand-in's, as its source's open takes it
+    const std::optional<depz::platform::StandInCamera> st = depz::platform::stand_in_camera();
+    if (!st || st->listed.serial != c.serial)
+      throw depz::detail::DepzError(DEPZ_E_CAMERA_NOT_FOUND, "camera " + c.serial + " is not attached",
+                                    nlohmann::json{{"serial", c.serial}}.dump());
+    return depz::platform::open_stand_in_controls(*st, c.camera_family);
+  }
+  const std::string os_id =
+      c.usb_hold ? c.os_id
+                 : depz::sources::resolve_camera_os_id(c.serial, c.os_id,
+                                                       [usbfs = c.usbfs] { return attached_camera_handles(usbfs); });
+  return depz::platform::open_camera_controls(os_id, c.serial, [&](const std::string &why) {
+    depz::detail::log(c.ctx.get(), DEPZ_LOG_WARNING, depz::detail::loggers::darwin,
+                      "native UVC controls unavailable: " + why);
+  });
+}
+
 bool depz_source::keeps_correction_store() const {
   if (camera && camera->read_only) return false;  // a usbfs camera: read only (no correction store)
   std::lock_guard<std::mutex> lock(base_mu);

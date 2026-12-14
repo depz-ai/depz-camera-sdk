@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -124,6 +125,31 @@ struct SplinedProjection {
 SplinedProjection splined_project(const Vec3 &p, const double *intrinsics, const SplinedLens &lens);
 std::optional<Vec3> splined_unproject(const Vec2 &q, const double *intrinsics, const SplinedLens &lens,
                                       int iterations = 40, double tolerance = 1e-14);
+
+// ---- how far a projection maps outward before it turns back (a fold) ------------------
+// Python: depz_camera_metadata_codec.lensmath.reach (REACH_DIRECTIONS, REACH_STEPS, projection_reach);
+// contracts/rectification/rectification_vectors.json opencv_reach, contracts/view/view_vectors.json
+// projection_reach.
+constexpr int kReachDirections = 64;
+constexpr int kReachSteps = 2000;
+struct ProjectionReach {
+  double reach = 1.0;  // the smallest share of the way to the border a direction maps outward (1: no fold)
+  bool folded = false;
+  std::optional<Vec2> toward_px;  // the border point of the worst direction (rounded to 0.1 px)
+  std::optional<double> angle_deg;  // where it turns there
+  std::optional<Vec2> turn_px;      // the pixel where it turns there (rounded to 0.1 px)
+  std::vector<Vec2> turns_px;       // the pixel where it turns, of every direction that does
+  std::optional<double> first_turn_deg;  // the smallest off-axis angle at which any direction turns
+};
+// rays (camera frame) -> pixels, NaN where the model does not reach; pixels sized as rays.
+using ProjectRays = std::function<void(const std::vector<Vec3> &rays, std::vector<Vec2> &pixels)>;
+// Along rays from the axis towards kReachDirections points spread along the image's border (and
+// its 4 corners), up to max_angle_deg off the axis: how far the projected pixel moves outward.
+ProjectionReach projection_reach(const ProjectRays &project, const Mat3 &K, int32_t width, int32_t height,
+                                 double max_angle_deg = 89.9);
+// projection_reach of an OpenCV eye (opencv_project) up to 89.9 degrees: its reach
+// (Python: calibration/opencv_basic.py opencv_reach).
+double opencv_reach(const Mat3 &K, const Dist8 &D, int32_t width, int32_t height);
 
 // ---- the canvas -------------------------------------------------------------------
 // The rectified basis of a wide-angle stereo pair (contracts/view/README.md section 1;

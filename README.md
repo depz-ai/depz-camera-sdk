@@ -1,6 +1,6 @@
 # DEPZ Camera SDK
 
-SDK and browser viewer for [DEPZ](https://depz.ai) stereo and mono depth cameras
+SDK and browser viewer for [DEPZ](https://depz.ai/developers/depth-cameras/sdk?utm_source=github&utm_medium=readme&utm_campaign=camera-sdk&utm_content=intro) stereo and mono depth cameras
 (Minima, Clarity, Varius, Varius V; the mono Odin and Odin Mini since 0.4.0):
 capture, recording and replay, calibration and rectification (and a view window on
 wide-angle lenses), and depth inference on the hardware you have: OpenVINO (Intel CPU,
@@ -14,8 +14,8 @@ Linux, macOS and Android.
 - [Install](#install) · [Boards](#boards) · [Android app](#android-app) ·
   [What is in this repository](#what-is-in-this-repository) · [License](#license)
 
-- **Docs:** [depz.ai/developers/depth-cameras/docs](https://depz.ai/developers/depth-cameras/docs)
-  · for LLMs/agents: [depz.ai/llms-full.txt](https://depz.ai/llms-full.txt)
+- **Docs:** [depz.ai/developers/depth-cameras/docs](https://depz.ai/developers/depth-cameras/docs?utm_source=github&utm_medium=readme&utm_campaign=camera-sdk&utm_content=docs)
+  · for LLMs/agents: [depz.ai/llms-full.txt](https://depz.ai/llms-full.txt?utm_source=github&utm_medium=readme&utm_campaign=camera-sdk&utm_content=llms)
 - **Releases:** [wheels + one-command installers](https://github.com/depz-ai/depz-camera-sdk/releases/latest)
 - **Issues:** bug reports and questions are welcome right here.
 
@@ -50,8 +50,8 @@ pip install "depz-camera-sdk[cpu,qnn]"        # Windows on Snapdragon: + the Adr
 ```
 
 All extras (DirectML, MIGraphX, CUDA 13, TensorRT, ...): the
-[install selector](https://depz.ai/developers/depth-cameras/sdk) and the
-[guide](https://depz.ai/developers/depth-cameras/docs/guide#installation).
+[install selector](https://depz.ai/developers/depth-cameras/sdk?utm_source=github&utm_medium=readme&utm_campaign=camera-sdk&utm_content=selector) and the
+[guide](https://depz.ai/developers/depth-cameras/docs/guide?utm_source=github&utm_medium=readme&utm_campaign=camera-sdk&utm_content=guide#installation).
 
 **Windows 11 ARM64** (since 0.4.0) with `pip`: a native ARM64 Python 3.11 or newer; PyPI has
 no `opencv-python-headless` 4.x for win_arm64, so install the

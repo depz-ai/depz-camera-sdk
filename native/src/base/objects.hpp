@@ -761,6 +761,13 @@ struct depz_camera_list : depz::detail::Object {
 // usbfs: as the usbfs backend lists them (a camera of that backend: depz_camera.usbfs).
 std::vector<depz::sources::ListedCamera> attached_camera_handles(bool usbfs);
 
+// A control handle of the camera's own, no stream (the reference's backend.open_controls(
+// info._os_id, info.serial): stored_correction's read): the camera found again by its serial
+// as a source's open finds it; the stand-in camera's own handle. Throws DepzError
+// camera_not_found when the camera is gone, and the platform's open_camera_controls errors;
+// nullptr: a camera without controls (the stand-in's "controls": false). src/base/sources.cpp.
+std::shared_ptr<depz::platform::CameraControls> open_own_camera_controls(const depz_camera &c);
+
 namespace depz::base {
 // Runs fn on p's worker between two frames as Python's Pipeline._submit (pipeline.cpp):
 // command is the reference's command class (SeekCommand, SetScopedControlCommand, ...),

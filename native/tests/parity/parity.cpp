@@ -138,7 +138,7 @@ const std::vector<Family> &families() {
       {"rectification",
        "vectors",
        "N2",
-       {{"rectification/rectification_vectors.json", {"pinhole_stereo", "pinhole_mono"}}},
+       {{"rectification/rectification_vectors.json", {"pinhole_stereo", "pinhole_mono", "opencv_reach"}}},
        {}},
       // the view window of the wide-angle calibrations (closed: parity_view.cpp; the C ABI's
       // c_abi section: tests/abi_view.cpp)
@@ -188,6 +188,7 @@ const std::vector<Family> &families() {
        "vectors",
        "N4",
        {{"recalibration/estimator_vectors.json", {"geometries", "fits", "reservoir", "tracker", "status"}},
+        {"recalibration/recorded_vectors.json", {"tracker"}},
         {"recalibration/matcher_vectors.json", {"cases"}},
         {"recalibration/matcher/*.jpg", {}}},
        {}},
@@ -404,6 +405,11 @@ const std::vector<Family> &families() {
       // recording's refusal. The live cases need a camera's correction store, which a test build
       // stages through the closed part's seams: checked by ctests, not this harness (pending_why)
       {"recalibration-reset", "vectors", "N4", {{"recalibration/reset_vectors.json", {"live"}}}, {}},
+      // A camera's stored correction without a pipeline (stored_correction / camera_calibration /
+      // clear_correction): the camera's correction store staged through the closed part's seams and
+      // the stand-in camera; checked by the ctest abi.recalibration-hooks, not this harness
+      {"recalibration-stored-correction", "vectors", "N4",
+       {{"recalibration/stored_correction_vectors.json", {"cases", "clear"}}}, {}},
       {"data",
        "data",
        "N1-N5",
@@ -439,7 +445,9 @@ const std::vector<Family> &families() {
         // the reference's Python API as the client Python binding's tests check it (get_inference's
         // classes, Recalibration.samples() on a replay): no native runner
         {"model-catalog/inference_classes.json", {}},
-        {"recalibration/replay_samples.json", {}}},
+        {"recalibration/replay_samples.json", {}},
+        // RecalibrationConfig's defaults: checked by the reference's and the ports' own tests
+        {"recalibration/config_defaults.json", {}}},
        {}},
       {"c-api", "api", "N0", {{"sdk/include/**", {}}, {"sdk/examples/**", {}}, {"sdk/bindings/**", {}}}, {}},
       {"not-ported",
@@ -450,6 +458,8 @@ const std::vector<Family> &families() {
         {"viewer/**", {}},
         {"installer/**", {}},
         {"calibration/acceptance.json", {}},
+        // the table of every link to depz.ai in the repository (scripts/check_site_links.py)
+        {"site_links.json", {}},
         {"REFERENCE_ENV.json", {}}},
        {}},
   };
@@ -749,6 +759,9 @@ std::string pending_why(const std::string &name) {
   if (name == "recalibration-reset")
     return "checked by the ctests abi.recalibration-hooks (the live cases, through the closed part's store "
            "seams) and abi.recording (a recording's refusal)";
+  if (name == "recalibration-stored-correction")
+    return "checked by the ctest abi.recalibration-hooks (the closed part's store seams and the stand-in "
+           "camera) and the bindings' stand-in camera tests";
   if (name == "error-cases")
     return "checked through the client binding by test_client_surface.py (tools/sdk_error_cases.py) and the "
            "conformance suite's errors.json";

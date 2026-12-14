@@ -6,7 +6,9 @@ recalibration and for the tools' calibration solver (``depz_camera_tools.calibra
 - :mod:`depz_camera_metadata_codec.lensmath.eucm`: the Enhanced Unified Camera Model: projection, Jacobians,
   closed-form unprojection;
 - :mod:`depz_camera_metadata_codec.lensmath.splined`: mrcal's splined stereographic model: projection, its
-  Jacobians and spline basis, unprojection.
+  Jacobians and spline basis, unprojection;
+- :mod:`depz_camera_metadata_codec.lensmath.reach`: how far a projection maps outward before it
+  turns back (a fold), for any of them.
 
 Open (docs/architecture/boundary.md: native ``geometry/lens``; the owner, 2026-12-03): shipped
 as source in the codec's wheel and mirrored to the public repository, while the codec's reading

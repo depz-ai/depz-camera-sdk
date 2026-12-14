@@ -17,6 +17,7 @@
 
 #include <depz/depth.h>
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -561,6 +562,26 @@ class CameraInfo : public detail::Handle<depz_camera, depz_camera_release> {
     detail::check(depz_camera_calibration(get(), &c));
     return Calibration(c);
   }
+  /* The base calibration with the camera's stored correction in force: what a pipeline
+   * started on it rectifies with before its first measurement; no stored correction: the
+   * base calibration (depz_camera_corrected_calibration). */
+  Calibration corrected_calibration() const {
+    depz_calibration *c = nullptr;
+    detail::check(depz_camera_corrected_calibration(get(), &c));
+    return Calibration(c);
+  }
+  /* The camera's stored correction [pitch, roll, yaw, ty] radians; nullopt: none
+   * (depz_camera_stored_correction). */
+  std::optional<std::array<double, 4>> stored_correction() const {
+    int32_t stored = 0;
+    std::array<double, 4> t{};
+    detail::check(depz_camera_stored_correction(get(), &stored, t.data()));
+    if (stored == 0) return std::nullopt;
+    return t;
+  }
+  /* Erases the camera's stored correction: "no correction" stored as a reset stores it
+   * (depz_camera_clear_correction). */
+  void clear_correction() const { detail::check(depz_camera_clear_correction(get())); }
   /* Its live source (Python: CameraSource(camera_info, mode=...)). mode_slug nullptr: the
    * default mode; eye_w, eye_h 0, 0: the camera's rule. Opens nothing. */
   Source source(const char *mode_slug = nullptr, int32_t eye_w = 0, int32_t eye_h = 0) const;
@@ -635,6 +656,29 @@ inline CameraInfo find_camera(const Context &ctx, const std::string &serial = ""
     detail::check(depz_find_camera_with_options(ctx.get(), s, &o, &c));
   }
   return CameraInfo(c);
+}
+
+/* The calibration of the attached camera with this serial ("" the first usable one), without
+ * a pipeline: corrected (the default) the base calibration with the camera's stored
+ * correction in force, as a started pipeline rectifies before its first measurement (none
+ * stored: the base calibration); not corrected the base calibration. Python:
+ * camera_calibration(serial, corrected). */
+inline Calibration camera_calibration(const Context &ctx, const std::string &serial = "", bool corrected = true) {
+  const CameraInfo cam = find_camera(ctx, serial);
+  return corrected ? cam.corrected_calibration() : cam.base_calibration();
+}
+
+/* The correction stored for the attached camera with this serial ("" the first usable one),
+ * [pitch, roll, yaw, ty] radians, without a pipeline; nullopt: none. Python:
+ * stored_correction(serial). */
+inline std::optional<std::array<double, 4>> stored_correction(const Context &ctx, const std::string &serial = "") {
+  return find_camera(ctx, serial).stored_correction();
+}
+
+/* Erases the correction stored for the attached camera with this serial ("" the first usable
+ * one), without a pipeline, as a reset stores "no correction". Python: clear_correction(serial). */
+inline void clear_correction(const Context &ctx, const std::string &serial = "") {
+  find_camera(ctx, serial).clear_correction();
 }
 
 /* The camera on the USB port usb_port as a camera of the catalog's model camera_model_id

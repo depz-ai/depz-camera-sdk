@@ -865,6 +865,13 @@ TEST_CASE("recalibration of a program's own source: no calibration, unavailable 
     CHECK(st.available == 0);
     CHECK(std::string(st.code) == "mono");
     CHECK(st.state == DEPZ_RECAL_STATE_UNAVAILABLE);
+    CHECK(st.shape_grade == DEPZ_GRADE_UNKNOWN);  // nothing is said of the shape or of the distance
+    CHECK(std::isnan(st.row_misalignment_px));
+    CHECK(std::isnan(st.row_uncertainty_px));
+    CHECK(st.distance == DEPZ_DISTANCE_UNVERIFIED);
+    CHECK(std::isnan(st.distance_shift_px));
+    CHECK(std::isnan(st.distance_uncertainty_px));
+    CHECK(std::isnan(st.distance_error_per_m));
   } else {
     CHECK(depz_recal_status(p, &st) == DEPZ_E_UNAVAILABLE);
   }
@@ -3236,7 +3243,8 @@ TEST_CASE("closed entry points") {
       {"depz_pipeline_set_calibration", depz_pipeline_set_calibration(nullptr, nullptr)},
       {"depz_pipeline_apply_correction", depz_pipeline_apply_correction(nullptr, 0.0, 0.0, 0.0, 0.0)},
   };
-  // One per hook of src/common/closed.hpp: BaseHooks 13 (camera_calibration below;
+  // One per hook of src/common/closed.hpp: BaseHooks 18 (camera_calibration and the stored
+  // correction's three below; camera_record_of_json, the stand-in's, and frame_records: no C function;
   // recal_session, the pipeline's, and calibration_controls, the calibration scope's: no C
   // function), InferenceHooks 10 (all below: the model base's three, inference_create
   // (_with_options) of N6b, the files of a download and the engine caches of N8c, the input
@@ -3292,6 +3300,16 @@ TEST_CASE("closed entry points") {
   // the camera's calibration: the closed part's (a camera's argument checked)
   CHECK(depz_camera_calibration(nullptr, nullptr) ==
         (DEPZ_TEST_WITH_PRIVATE ? DEPZ_E_INVALID_ARGUMENT : DEPZ_E_UNAVAILABLE));
+  // a camera's stored correction without a pipeline: the closed part's (its arguments checked)
+  {
+    int32_t stored = 0;
+    double terms[4];
+    depz_calibration *corrected = nullptr;
+    const depz_status want = DEPZ_TEST_WITH_PRIVATE ? DEPZ_E_INVALID_ARGUMENT : DEPZ_E_UNAVAILABLE;
+    CHECK(depz_camera_stored_correction(nullptr, &stored, terms) == want);
+    CHECK(depz_camera_corrected_calibration(nullptr, &corrected) == want);
+    CHECK(depz_camera_clear_correction(nullptr) == want);
+  }
   depz_pipeline_set_roi(nullptr, nullptr);
   const std::string details = last_details();
   if (DEPZ_TEST_WITH_PRIVATE) {

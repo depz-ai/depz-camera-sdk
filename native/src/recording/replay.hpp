@@ -188,6 +188,7 @@ class Replay {
   void moved(bool bypass);                   // not under mu_: drop the slot, wake the pump (+ the bypass)
   void seek_frame_locked(size_t idx);        // under mu_
   bool wait_due(const Due &due);
+  void paced_out_locked(const Due &due);  // under mu_: the frame went out; late, it re-anchors
   int64_t clock_now() const;
   void clock_sleep(int64_t ns) const;
   ReplayFrame to_frame(size_t index);

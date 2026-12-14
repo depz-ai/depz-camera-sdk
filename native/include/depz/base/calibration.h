@@ -16,6 +16,49 @@ typedef struct depz_calibration depz_calibration;
 
 DEPZ_API depz_status depz_camera_calibration(const depz_camera *c, depz_calibration **out);
 
+/* A camera's stored correction, without a pipeline (Python: stored_correction(serial)):
+ * the correction (four angles, radians: terms = pitch, roll, yaw, ty, the order of
+ * depz_pipeline_apply_correction) that a pipeline started on the camera puts in force
+ * before its first measurement; *stored 1 with terms set, or 0 with terms all 0 when
+ * there is none. Read as a pipeline reads it: the camera's storage controls through a
+ * control handle of its own (no stream), the web copy only when they hold no valid
+ * correction for this base calibration. None ("no correction"): controls never written
+ * (the state after a flash), a stored zero correction (what depz_camera_clear_correction
+ * and depz_recal_reset store), controls that hold no valid correction for this base
+ * (unreadable, a check that fails, another calibration's, an unknown layout) and no web
+ * copy of one either, a correction too large to be real (a pipeline does not restore it);
+ * also a camera that has none: a mono camera, a lens model without recalibration, a
+ * camera read through usbfs (depz_camera_from_usb_fd), no calibration,
+ * depz_config_t.correction_store off. Only reads. DEPZ_E_CAMERA_NOT_FOUND when the
+ * control handle finds the camera gone; any other failure of the read is no correction
+ * (as for the pipeline). DEPZ_E_INVALID_ARGUMENT for a NULL argument. */
+DEPZ_API depz_status depz_camera_stored_correction(const depz_camera *c, int32_t *stored, double terms[4]);
+
+/* The camera's calibration with its stored correction in force, without a pipeline
+ * (Python: camera_calibration(serial, corrected=True), the default): the calibration a
+ * pipeline started on the camera rectifies with before its first measurement - the base
+ * calibration with depz_camera_stored_correction's correction applied as the pipeline
+ * applies it. No stored correction is no error: the base calibration (as
+ * depz_camera_calibration). Only reads. Errors: depz_camera_stored_correction's,
+ * depz_camera_calibration's. */
+DEPZ_API depz_status depz_camera_corrected_calibration(const depz_camera *c, depz_calibration **out);
+
+/* Erases the camera's stored correction, without a pipeline (Python:
+ * clear_correction(serial)): stores "no correction" exactly as depz_recal_reset stores
+ * it - the zero correction written into the camera's storage controls during a short
+ * stream of its own (the camera saves them when a stream closes) and its web copy
+ * (waited for a few seconds; a web failure does not fail the call, the next pipeline
+ * start makes it up). Afterwards depz_camera_stored_correction gives none and
+ * depz_camera_corrected_calibration the base calibration. A camera that holds none is
+ * cleared all the same. Errors: what opening the camera's source gives
+ * (DEPZ_E_CAMERA_NOT_FOUND, DEPZ_E_CAMERA_BUSY while another program streams it, ...);
+ * DEPZ_E_CAMERA_BUSY when another program holds its write lock; DEPZ_E_UNAVAILABLE where
+ * nothing can be stored (details {"reason": "mono" | "lens_model" | "no_store" (a camera
+ * read through usbfs, depz_config_t.correction_store off) | "no_place", "serial"});
+ * DEPZ_E_IO_ERROR when the camera did not take the write (reason "camera_refused",
+ * "camera_write_failed"); DEPZ_E_INVALID_ARGUMENT for a NULL c. */
+DEPZ_API depz_status depz_camera_clear_correction(depz_camera *c);
+
 typedef struct {
   uint32_t struct_size;
   int32_t is_stereo;

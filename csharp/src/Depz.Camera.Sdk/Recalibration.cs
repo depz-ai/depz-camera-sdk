@@ -62,6 +62,18 @@ namespace Depz.Camera.Sdk
         Poor = NativeMethods.DEPZ_GRADE_POOR,
     }
 
+    /// <summary>What the depth scale rests on (Python: RecalibrationDistance). A stereo pair shows
+    /// its rows plainly and its depth scale hardly at all, so this is no grade.</summary>
+    public enum RecalibrationDistance
+    {
+        /// <summary>Nothing checks the depth scale: the factory's, a stored one, or the tracker's own.</summary>
+        Unverified = NativeMethods.DEPZ_DISTANCE_UNVERIFIED,
+        /// <summary>The depth scale was set from a known distance in this run.</summary>
+        Verified = NativeMethods.DEPZ_DISTANCE_VERIFIED,
+        /// <summary>The tracker sees the depth scale off by more than its bar, and it is not corrected.</summary>
+        Shifted = NativeMethods.DEPZ_DISTANCE_SHIFTED,
+    }
+
     /// <summary>What the tracker decided at the last measurement (Python: RecalibrationReason;
     /// contracts/recalibration/status.json "reason"). Its word and meaning:
     /// <see cref="RecalibrationCodeExtensions"/>.</summary>
@@ -103,6 +115,8 @@ namespace Depz.Camera.Sdk
         FrameSize,
         /// <summary>"eyes_swapped": the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored.</summary>
         EyesSwapped,
+        /// <summary>"low_resolution": the frame is too small to measure on (less than 640 px per eye): nothing is measured or corrected, the correction in force stays.</summary>
+        LowResolution,
     }
 
     /// <summary>Why recalibration is unavailable (Python: RecalibrationUnavailable;
@@ -140,6 +154,7 @@ namespace Depz.Camera.Sdk
             RecalibrationReason.ApplyDeferred => "apply_deferred",
             RecalibrationReason.FrameSize => "frame_size",
             RecalibrationReason.EyesSwapped => "eyes_swapped",
+            RecalibrationReason.LowResolution => "low_resolution",
             _ => throw new ArgumentOutOfRangeException(nameof(r)),
         };
 
@@ -163,6 +178,8 @@ namespace Depz.Camera.Sdk
             RecalibrationReason.CorrectionDue => "a correction is due: recalibrate to apply it",
             RecalibrationReason.ApplyDeferred => "the correction could not be applied yet",
             RecalibrationReason.FrameSize => "the frame's aspect ratio differs from the calibration's",
+            RecalibrationReason.EyesSwapped => "the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored",
+            RecalibrationReason.LowResolution => "the frame is too small to measure on (less than 640 px per eye): nothing is measured or corrected, the correction in force stays",
             _ => throw new ArgumentOutOfRangeException(nameof(r)),
         };
 
@@ -203,6 +220,7 @@ namespace Depz.Camera.Sdk
             "apply_deferred" => RecalibrationReason.ApplyDeferred,
             "frame_size" => RecalibrationReason.FrameSize,
             "eyes_swapped" => RecalibrationReason.EyesSwapped,
+            "low_resolution" => RecalibrationReason.LowResolution,
             _ => throw new DepzException(ErrorCode.Internal, $"a recalibration reason the binding does not know: {code}",
                 new Dictionary<string, object?> { ["reason"] = code }),
         };
@@ -222,8 +240,8 @@ namespace Depz.Camera.Sdk
     {
         /// <summary>The mode.</summary>
         public RecalibrationMode Mode { get; init; } = RecalibrationMode.Continuous;
-        /// <summary>The profile.</summary>
-        public RecalibrationProfile Profile { get; init; } = RecalibrationProfile.Normal;
+        /// <summary>The profile; null: this computer's (light on a Raspberry Pi 4, else normal; DEPZ_PROFILE_DEFAULT).</summary>
+        public RecalibrationProfile? Profile { get; init; }
         /// <summary>The correction is written to the camera.</summary>
         public bool Persist { get; init; } = true;
         /// <summary>With Persist: a copy of the correction on the web.</summary>
@@ -241,7 +259,7 @@ namespace Depz.Camera.Sdk
             depz_recal_config_t c;
             unsafe { NativeMethods.depz_recal_config_init(&c); }
             c.mode = (int)Mode;
-            c.profile = (int)Profile;
+            c.profile = Profile.HasValue ? (int)Profile.Value : NativeMethods.DEPZ_PROFILE_DEFAULT;
             c.persist = Persist ? NativeMethods.DEPZ_SWITCH_ON : NativeMethods.DEPZ_SWITCH_OFF;
             c.web_copy = WebCopy ? NativeMethods.DEPZ_SWITCH_ON : NativeMethods.DEPZ_SWITCH_OFF;
             c.held_terms = (uint)HeldTerms;
@@ -280,12 +298,32 @@ namespace Depz.Camera.Sdk
         public RecalibrationProfile Profile { get; init; }
         /// <summary>The state.</summary>
         public RecalibrationState State { get; init; }
-        /// <summary>The grade.</summary>
-        public RecalibrationGrade Grade { get; init; }
-        /// <summary>NaN until measured.</summary>
-        public double MisalignmentPx { get; init; }
-        /// <summary>NaN until measured.</summary>
-        public double UncertaintyPx { get; init; }
+        /// <summary>The shape: how well the rows of the two eyes meet, judged against what the active depth model
+        /// tolerates. Rows that are off cost the depth its surfaces, at every distance. Unknown also with
+        /// <see cref="RecalibrationState.NotEnoughData"/>: the measurement cannot judge. It says nothing of the depth
+        /// scale: that is <see cref="Distance"/>.</summary>
+        public RecalibrationGrade ShapeGrade { get; init; }
+        /// <summary>How far the rows of the two eyes miss each other under the calibration in use (rms over the image),
+        /// in pixels of the depth model's input; NaN until measured. <see cref="ShapeGrade"/> is given for this number
+        /// with two of its sigmas.</summary>
+        public double RowMisalignmentPx { get; init; }
+        /// <summary>One-sigma uncertainty of <see cref="RowMisalignmentPx"/>; NaN until measured.</summary>
+        public double RowUncertaintyPx { get; init; }
+        /// <summary>The distance: what the depth scale rests on. <see cref="RecalibrationDistance.Verified"/>: a known
+        /// distance given in this run; <see cref="RecalibrationDistance.Shifted"/>: the tracker sees a disparity offset
+        /// beyond its bar (0.5 px of a 640-wide image) that is not corrected (<see cref="DistanceShiftPx"/>);
+        /// <see cref="RecalibrationDistance.Unverified"/>: neither. There is no grade: only a known distance verifies it.</summary>
+        public RecalibrationDistance Distance { get; init; }
+        /// <summary>How far the depth scale is seen off: the disparity offset the tracker sees against the calibration in
+        /// use and has not corrected (signed), in pixels of the depth model's input at the image centre. NaN (none)
+        /// while it sees none it can vouch for. NaN is no proof of a right scale (<see cref="Distance"/>).</summary>
+        public double DistanceShiftPx { get; init; }
+        /// <summary>One-sigma uncertainty of <see cref="DistanceShiftPx"/>; NaN with it.</summary>
+        public double DistanceUncertaintyPx { get; init; }
+        /// <summary><see cref="DistanceShiftPx"/> as what it does to the distances: the share of its distance a point near
+        /// the image centre is off by, for every metre the depth gives it (signed: positive, the depth reads too far).
+        /// 0.02 is 2 % at 1 m, 10 % at 5 m. NaN with <see cref="DistanceShiftPx"/>.</summary>
+        public double DistanceErrorPerM { get; init; }
         /// <summary>Matched points.</summary>
         public int Points { get; init; }
         /// <summary>0..1.</summary>
@@ -298,8 +336,6 @@ namespace Depz.Camera.Sdk
         public double OffsetPx { get; init; }
         /// <summary>The correction in force, term by term.</summary>
         public Correction Correction { get; init; } = new Correction(0, 0, 0, 0);
-        /// <summary>The depth scale was checked.</summary>
-        public bool ScaleVerified { get; init; }
         /// <summary>What the tracker decided at the last measurement (status.json "reason"); null when
         /// unavailable.</summary>
         public RecalibrationReason? Reason { get; init; }
@@ -345,11 +381,12 @@ namespace Depz.Camera.Sdk
         double VerticalPx, double RollDeg, double OffsetPx, Correction Correction);
 
     /// <summary>One measurement of recalibration (Python: RecalibrationSample): Time, wall clock,
-    /// seconds since the epoch; MisalignmentPx and UncertaintyPx as <see cref="RecalibrationStatus"/>'s at
-    /// that time (its one-sigma uncertainty); Grade; Points, the matched points the estimate rested on;
+    /// seconds since the epoch; RowMisalignmentPx and RowUncertaintyPx as <see cref="RecalibrationStatus"/>'s at
+    /// that time (its one-sigma uncertainty); ShapeGrade, the grade given for it (never Unknown); DistanceShiftPx, as the
+    /// status's at that time (NaN: no offset seen); Points, the matched points the estimate rested on;
     /// Coverage, the share of the image (0..1) that held them.</summary>
-    public sealed record RecalibrationSample(double Time, double MisalignmentPx, double UncertaintyPx,
-        RecalibrationGrade Grade, int Points, double Coverage);
+    public sealed record RecalibrationSample(double Time, double RowMisalignmentPx, double RowUncertaintyPx,
+        RecalibrationGrade ShapeGrade, double DistanceShiftPx, int Points, double Coverage);
 
     /// <summary>Online recalibration of a pipeline (Python: pipeline.recalibration).</summary>
     public sealed class Recalibration
@@ -376,11 +413,14 @@ namespace Depz.Camera.Sdk
                 Available = s.available != 0, Code = RecalibrationCodeExtensions.UnavailableOf(Utf8.Read(s.code, 24)),
                 Mode = (RecalibrationMode)s.mode,
                 Profile = (RecalibrationProfile)s.profile, State = (RecalibrationState)s.state,
-                Grade = (RecalibrationGrade)s.grade, MisalignmentPx = s.misalignment_px, UncertaintyPx = s.uncertainty_px,
+                ShapeGrade = (RecalibrationGrade)s.shape_grade, RowMisalignmentPx = s.row_misalignment_px,
+                RowUncertaintyPx = s.row_uncertainty_px, Distance = (RecalibrationDistance)s.distance,
+                DistanceShiftPx = s.distance_shift_px, DistanceUncertaintyPx = s.distance_uncertainty_px,
+                DistanceErrorPerM = s.distance_error_per_m,
                 Points = s.points, Coverage = s.coverage, VerticalPx = s.vertical_px, RollDeg = s.roll_deg,
                 OffsetPx = s.offset_px,
                 Correction = new Correction(s.correction_pitch, s.correction_roll, s.correction_yaw, s.correction_ty),
-                ScaleVerified = s.scale_verified != 0, Reason = RecalibrationCodeExtensions.ReasonOf(Utf8.Read(s.reason, 32)),
+                Reason = RecalibrationCodeExtensions.ReasonOf(Utf8.Read(s.reason, 32)),
                 UnverifiedTerms = (CorrectionTerms)s.unverified_terms, UnverifiedReasons = unverified, Storage = Utf8.Read(s.storage, 48),
                 Measurements = s.measurements, CorrectionsApplied = s.corrections_applied, Busy = s.busy != 0,
                 MeasureMs = s.measure_ms, IntervalS = s.interval_s,
@@ -450,8 +490,8 @@ namespace Depz.Camera.Sdk
                     depz_recal_sample_t e;
                     e.struct_size = (uint)sizeof(depz_recal_sample_t);
                     Interop.Status.Check(NativeMethods.depz_recal_samples_at(h, i, &e));
-                    list.Add(new RecalibrationSample(e.time, e.misalignment_px, e.uncertainty_px, (RecalibrationGrade)e.grade,
-                        e.points, e.coverage));
+                    list.Add(new RecalibrationSample(e.time, e.row_misalignment_px, e.row_uncertainty_px,
+                        (RecalibrationGrade)e.shape_grade, e.distance_shift_px, e.points, e.coverage));
                 }
                 return list;
             }

@@ -14,7 +14,7 @@ declarations and doc-comments. Edit the doc-comments in the headers, not this fi
 - **Context and configuration**: [`depz_switch`](#depz_switch), [`depz_recal_mode`](#depz_recal_mode), [`depz_linux_backend`](#depz_linux_backend), [`DEPZ_TERM_*`](#depz_term_), [`depz_config_t`](#depz_config_t), [`depz_config_init`](#depz_config_init), [`depz_config_from_env`](#depz_config_from_env), [`depz_context`](#depz_context), [`depz_context_create`](#depz_context_create), [`depz_context_release`](#depz_context_release), [`depz_context_cache_dir`](#depz_context_cache_dir), [`depz_host_clock_ns`](#depz_host_clock_ns), [`depz_recal_profile`](#depz_recal_profile), [`depz_board_info_t`](#depz_board_info_t), [`depz_board_info`](#depz_board_info)
 - **Cameras: identity is the serial**: [`depz_camera_state`](#depz_camera_state), [`depz_camera_status_t`](#depz_camera_status_t), [`depz_camera`](#depz_camera), [`depz_camera_list`](#depz_camera_list), [`depz_scan_options_t`](#depz_scan_options_t), [`depz_scan_options_init`](#depz_scan_options_init), [`depz_scan_cameras`](#depz_scan_cameras), [`depz_scan_cameras_with_options`](#depz_scan_cameras_with_options), [`depz_camera_list_count`](#depz_camera_list_count), [`depz_camera_list_status`](#depz_camera_list_status), [`depz_camera_list_camera`](#depz_camera_list_camera), [`depz_camera_list_release`](#depz_camera_list_release), [`depz_attached_camera_t`](#depz_attached_camera_t), [`depz_attached_list`](#depz_attached_list), [`depz_list_cameras`](#depz_list_cameras), [`depz_attached_list_count`](#depz_attached_list_count), [`depz_attached_list_at`](#depz_attached_list_at), [`depz_attached_list_release`](#depz_attached_list_release), [`depz_find_camera`](#depz_find_camera), [`depz_find_camera_with_options`](#depz_find_camera_with_options), [`depz_camera_from_usb_fd`](#depz_camera_from_usb_fd), [`depz_camera_on_usb_port`](#depz_camera_on_usb_port), [`depz_usb_device_add`](#depz_usb_device_add), [`depz_usb_device_remove`](#depz_usb_device_remove), [`depz_camera_event_kind`](#depz_camera_event_kind), [`depz_camera_event_t`](#depz_camera_event_t), [`depz_camera_event_wait`](#depz_camera_event_wait), [`depz_camera_release`](#depz_camera_release), [`depz_calibration_source`](#depz_calibration_source), [`depz_camera_info_t`](#depz_camera_info_t), [`depz_camera_info`](#depz_camera_info), [`depz_mode_t`](#depz_mode_t), [`depz_camera_mode_count`](#depz_camera_mode_count), [`depz_camera_mode_at`](#depz_camera_mode_at), [`depz_camera_family_modes_count`](#depz_camera_family_modes_count), [`depz_camera_family_mode_at`](#depz_camera_family_mode_at), [`depz_camera_family_mode`](#depz_camera_family_mode)
 - **Camera models: the product catalog**: [`depz_camera_model_t`](#depz_camera_model_t), [`depz_camera_model_of_serial`](#depz_camera_model_of_serial), [`depz_camera_model_of_pid`](#depz_camera_model_of_pid), [`depz_camera_model_of_sku`](#depz_camera_model_of_sku), [`depz_camera_model_former_sku`](#depz_camera_model_former_sku)
-- **Calibration**: [`depz_calibration`](#depz_calibration), [`depz_camera_calibration`](#depz_camera_calibration), [`depz_calibration_info_t`](#depz_calibration_info_t), [`depz_calibration_info`](#depz_calibration_info), [`depz_calibration_to_json`](#depz_calibration_to_json), [`depz_calibration_release`](#depz_calibration_release), [`depz_calibration_from_json`](#depz_calibration_from_json), [`depz_calibration_rescaled`](#depz_calibration_rescaled)
+- **Calibration**: [`depz_calibration`](#depz_calibration), [`depz_camera_calibration`](#depz_camera_calibration), [`depz_camera_stored_correction`](#depz_camera_stored_correction), [`depz_camera_corrected_calibration`](#depz_camera_corrected_calibration), [`depz_camera_clear_correction`](#depz_camera_clear_correction), [`depz_calibration_info_t`](#depz_calibration_info_t), [`depz_calibration_info`](#depz_calibration_info), [`depz_calibration_to_json`](#depz_calibration_to_json), [`depz_calibration_release`](#depz_calibration_release), [`depz_calibration_from_json`](#depz_calibration_from_json), [`depz_calibration_rescaled`](#depz_calibration_rescaled)
 - **Frames: pulled, reference counted**: [`depz_frame`](#depz_frame), [`depz_pixel_format`](#depz_pixel_format), [`depz_image_kind`](#depz_image_kind), [`depz_image_t`](#depz_image_t), [`depz_eye`](#depz_eye), [`depz_frame_info_t`](#depz_frame_info_t), [`depz_frame_info`](#depz_frame_info), [`depz_clock_domain`](#depz_clock_domain), [`depz_time_source`](#depz_time_source), [`depz_frame_timing_t`](#depz_frame_timing_t), [`depz_frame_timing`](#depz_frame_timing), [`depz_frame_image`](#depz_frame_image), [`depz_frame_payload`](#depz_frame_payload), [`depz_frame_retain`](#depz_frame_retain), [`depz_frame_release`](#depz_frame_release)
 - **Sources**: [`depz_source`](#depz_source), [`depz_source_create_camera`](#depz_source_create_camera), [`depz_source_set_base_calibration`](#depz_source_set_base_calibration), [`depz_replay_mode`](#depz_replay_mode), [`depz_replay_options_t`](#depz_replay_options_t), [`depz_replay_options_init`](#depz_replay_options_init), [`depz_source_create_recording`](#depz_source_create_recording), [`depz_source_open`](#depz_source_open), [`depz_source_grab`](#depz_source_grab), [`depz_source_close`](#depz_source_close), [`depz_source_release`](#depz_source_release), [`depz_source_info_t`](#depz_source_info_t), [`depz_source_info`](#depz_source_info), [`depz_source_anchors_t`](#depz_source_anchors_t), [`depz_source_stats_t`](#depz_source_stats_t), [`depz_source_stats`](#depz_source_stats), [`depz_source_pump_stats`](#depz_source_pump_stats), [`depz_source_anchors`](#depz_source_anchors), [`depz_source_fanout_fn`](#depz_source_fanout_fn), [`depz_source_add_fanout`](#depz_source_add_fanout), [`depz_source_remove_fanout`](#depz_source_remove_fanout), [`depz_source_decode_bgr`](#depz_source_decode_bgr), [`depz_source_decode_gray`](#depz_source_decode_gray)
 - **Pipeline**: [`DEPZ_STREAM_*`](#depz_stream_), [`depz_drop_policy`](#depz_drop_policy), [`depz_roi_t`](#depz_roi_t), [`DEPZ_PROFILE_*`](#depz_profile_), [`depz_recal_config_t`](#depz_recal_config_t), [`depz_recal_config_init`](#depz_recal_config_init), [`depz_pipeline_config_t`](#depz_pipeline_config_t), [`depz_pipeline_config_init`](#depz_pipeline_config_init), [`depz_pipeline`](#depz_pipeline), [`depz_stage`](#depz_stage), [`depz_pipeline_create`](#depz_pipeline_create), [`depz_pipeline_start`](#depz_pipeline_start), [`depz_pipeline_get`](#depz_pipeline_get), [`depz_pipeline_request_photo`](#depz_pipeline_request_photo), [`depz_pipeline_wait_photo`](#depz_pipeline_wait_photo), [`depz_pipeline_stop`](#depz_pipeline_stop), [`depz_pipeline_release`](#depz_pipeline_release), [`depz_pipeline_reset_camera_source`](#depz_pipeline_reset_camera_source), [`depz_pipeline_last_error`](#depz_pipeline_last_error), [`depz_depth_scale_kind`](#depz_depth_scale_kind), [`depz_pipeline_info_t`](#depz_pipeline_info_t), [`depz_pipeline_info`](#depz_pipeline_info), [`depz_pipeline_filter_t`](#depz_pipeline_filter_t), [`depz_pipeline_filter_at`](#depz_pipeline_filter_at), [`depz_pipeline_source_info`](#depz_pipeline_source_info), [`depz_pipeline_metrics_t`](#depz_pipeline_metrics_t), [`depz_pipeline_metrics`](#depz_pipeline_metrics), [`depz_pipeline_set_streams`](#depz_pipeline_set_streams), [`depz_pipeline_calibration`](#depz_pipeline_calibration), [`depz_pipeline_set_calibration`](#depz_pipeline_set_calibration), [`depz_pipeline_apply_correction`](#depz_pipeline_apply_correction)
@@ -23,7 +23,7 @@ declarations and doc-comments. Edit the doc-comments in the headers, not this fi
 - **Controls**: [`depz_scope`](#depz_scope), [`depz_control_type`](#depz_control_type), [`depz_control_t`](#depz_control_t), [`depz_enum_member_t`](#depz_enum_member_t), [`depz_camera_family_controls_count`](#depz_camera_family_controls_count), [`depz_camera_family_control_at`](#depz_camera_family_control_at), [`depz_camera_family_control_enum_member`](#depz_camera_family_control_enum_member), [`depz_controls_count`](#depz_controls_count), [`depz_controls_at`](#depz_controls_at), [`depz_control_get`](#depz_control_get), [`depz_control_enum_member`](#depz_control_enum_member), [`depz_control_set_number`](#depz_control_set_number), [`depz_control_set_text`](#depz_control_set_text), [`depz_controls_set_many_json`](#depz_controls_set_many_json), [`depz_controls_reset`](#depz_controls_reset), [`depz_source_controls_count`](#depz_source_controls_count), [`depz_source_controls_at`](#depz_source_controls_at), [`depz_source_control_get`](#depz_source_control_get), [`depz_source_control_set_number`](#depz_source_control_set_number), [`depz_source_set_initial_controls_json`](#depz_source_set_initial_controls_json), [`depz_source_set_exposure_poll_ns`](#depz_source_set_exposure_poll_ns)
 - **The view window of a wide-angle camera**: [`DEPZ_VIEW_*`](#depz_view_), [`DEPZ_VIEW_DEPTH_*`](#depz_view_depth_), [`depz_view_geometry_t`](#depz_view_geometry_t), [`depz_frame_view`](#depz_frame_view), [`depz_frame_view_mask`](#depz_frame_view_mask), [`depz_frame_view_outline`](#depz_frame_view_outline), [`depz_calibration_view`](#depz_calibration_view), [`depz_calibration_view_mask`](#depz_calibration_view_mask), [`depz_calibration_view_outline`](#depz_calibration_view_outline), [`depz_calibration_view_coverage`](#depz_calibration_view_coverage), [`depz_calibration_view_direction_of_raw`](#depz_calibration_view_direction_of_raw), [`depz_view_pixel_to_ray`](#depz_view_pixel_to_ray), [`depz_view_ray_to_pixel`](#depz_view_ray_to_pixel), [`depz_view_disparity_to_range`](#depz_view_disparity_to_range)
 - **Calibration: controls and the canvas**: [`depz_calibration_control_count`](#depz_calibration_control_count), [`depz_calibration_control_at`](#depz_calibration_control_at), [`depz_calibration_control_enum_member`](#depz_calibration_control_enum_member), [`depz_calibration_with_control_number`](#depz_calibration_with_control_number), [`depz_calibration_with_control_text`](#depz_calibration_with_control_text), [`depz_canvas_options_t`](#depz_canvas_options_t), [`depz_canvas_options_init`](#depz_canvas_options_init), [`depz_calibration_with_canvas`](#depz_calibration_with_canvas), [`depz_canvas_layout_t`](#depz_canvas_layout_t), [`depz_calibration_canvas_layout`](#depz_calibration_canvas_layout), [`depz_calibration_canvas_projection`](#depz_calibration_canvas_projection), [`depz_calibration_canvas_map`](#depz_calibration_canvas_map), [`depz_calibration_rectify`](#depz_calibration_rectify), [`depz_calibration_disparity_to_depth`](#depz_calibration_disparity_to_depth), [`depz_calibration_depth_to_point_cloud`](#depz_calibration_depth_to_point_cloud)
-- **Recalibration**: [`depz_recal_state`](#depz_recal_state), [`depz_recal_grade`](#depz_recal_grade), [`depz_recal_status_t`](#depz_recal_status_t), [`depz_recal_status`](#depz_recal_status), [`depz_recal_unverified_reason`](#depz_recal_unverified_reason), [`depz_recal_configure`](#depz_recal_configure), [`depz_recal_trigger`](#depz_recal_trigger), [`depz_recal_reset`](#depz_recal_reset), [`depz_recal_set_reference_distance`](#depz_recal_set_reference_distance), [`depz_recal_event_kind`](#depz_recal_event_kind), [`depz_recal_event_t`](#depz_recal_event_t), [`depz_recal_history`](#depz_recal_history), [`depz_recal_history_get`](#depz_recal_history_get), [`depz_recal_history_count`](#depz_recal_history_count), [`depz_recal_history_at`](#depz_recal_history_at), [`depz_recal_history_release`](#depz_recal_history_release), [`depz_recal_sample_t`](#depz_recal_sample_t), [`depz_recal_samples`](#depz_recal_samples), [`depz_recal_samples_get`](#depz_recal_samples_get), [`depz_recal_samples_count`](#depz_recal_samples_count), [`depz_recal_samples_at`](#depz_recal_samples_at), [`depz_recal_samples_release`](#depz_recal_samples_release)
+- **Recalibration**: [`depz_recal_state`](#depz_recal_state), [`depz_recal_grade`](#depz_recal_grade), [`depz_recal_distance`](#depz_recal_distance), [`depz_recal_status_t`](#depz_recal_status_t), [`depz_recal_status`](#depz_recal_status), [`depz_recal_unverified_reason`](#depz_recal_unverified_reason), [`depz_recal_configure`](#depz_recal_configure), [`depz_recal_trigger`](#depz_recal_trigger), [`depz_recal_reset`](#depz_recal_reset), [`depz_recal_set_reference_distance`](#depz_recal_set_reference_distance), [`depz_recal_event_kind`](#depz_recal_event_kind), [`depz_recal_event_t`](#depz_recal_event_t), [`depz_recal_history`](#depz_recal_history), [`depz_recal_history_get`](#depz_recal_history_get), [`depz_recal_history_count`](#depz_recal_history_count), [`depz_recal_history_at`](#depz_recal_history_at), [`depz_recal_history_release`](#depz_recal_history_release), [`depz_recal_sample_t`](#depz_recal_sample_t), [`depz_recal_samples`](#depz_recal_samples), [`depz_recal_samples_get`](#depz_recal_samples_get), [`depz_recal_samples_count`](#depz_recal_samples_count), [`depz_recal_samples_at`](#depz_recal_samples_at), [`depz_recal_samples_release`](#depz_recal_samples_release)
 - **Extensions**: [`depz_error_set`](#depz_error_set), [`depz_frame_put_image`](#depz_frame_put_image), [`depz_source_vtable_t`](#depz_source_vtable_t), [`depz_source_create_custom`](#depz_source_create_custom), [`depz_decode_options_t`](#depz_decode_options_t), [`depz_decode_options_init`](#depz_decode_options_init), [`depz_decode_bgr`](#depz_decode_bgr), [`depz_stage_geometry_t`](#depz_stage_geometry_t), [`DEPZ_CANVAS_EYE_*`](#depz_canvas_eye_), [`depz_canvas_request_t`](#depz_canvas_request_t), [`depz_stage_vtable_t`](#depz_stage_vtable_t), [`depz_stage_create`](#depz_stage_create), [`depz_stage_release`](#depz_stage_release), [`depz_stage_info`](#depz_stage_info)
 - **Settings (`depz/inference.h`)**: [`depz_inference_config_t`](#depz_inference_config_t), [`depz_inference_config_init`](#depz_inference_config_init), [`depz_inference_config_from_env`](#depz_inference_config_from_env), [`depz_inference_configure`](#depz_inference_configure)
 - **Models and engines (`depz/inference.h`)**: [`depz_default_for`](#depz_default_for), [`depz_depth_output`](#depz_depth_output), [`depz_model_info_t`](#depz_model_info_t), [`depz_model_count`](#depz_model_count), [`depz_model_at`](#depz_model_at), [`depz_model_variant_t`](#depz_model_variant_t), [`depz_model_variant_at`](#depz_model_variant_at), [`depz_engine_class_t`](#depz_engine_class_t), [`depz_engine_class_code`](#depz_engine_class_code), [`depz_engine_info_t`](#depz_engine_info_t), [`depz_engine_list`](#depz_engine_list), [`depz_describe_engines`](#depz_describe_engines), [`depz_engine_list_count`](#depz_engine_list_count), [`depz_engine_list_at`](#depz_engine_list_at), [`depz_engine_list_release`](#depz_engine_list_release)
@@ -1015,6 +1015,64 @@ control, a canvas) makes a new calibration. Python: Calibration.
 ```c
 DEPZ_API depz_status depz_camera_calibration(const depz_camera *c, depz_calibration **out);
 ```
+
+### depz_camera_stored_correction
+
+```c
+DEPZ_API depz_status depz_camera_stored_correction(const depz_camera *c, int32_t *stored, double terms[4]);
+```
+
+A camera's stored correction, without a pipeline (Python: stored_correction(serial)):
+the correction (four angles, radians: terms = pitch, roll, yaw, ty, the order of
+depz_pipeline_apply_correction) that a pipeline started on the camera puts in force
+before its first measurement; \*stored 1 with terms set, or 0 with terms all 0 when
+there is none. Read as a pipeline reads it: the camera's storage controls through a
+control handle of its own (no stream), the web copy only when they hold no valid
+correction for this base calibration. None ("no correction"): controls never written
+(the state after a flash), a stored zero correction (what depz_camera_clear_correction
+and depz_recal_reset store), controls that hold no valid correction for this base
+(unreadable, a check that fails, another calibration's, an unknown layout) and no web
+copy of one either, a correction too large to be real (a pipeline does not restore it);
+also a camera that has none: a mono camera, a lens model without recalibration, a
+camera read through usbfs (depz_camera_from_usb_fd), no calibration,
+depz_config_t.correction_store off. Only reads. DEPZ_E_CAMERA_NOT_FOUND when the
+control handle finds the camera gone; any other failure of the read is no correction
+(as for the pipeline). DEPZ_E_INVALID_ARGUMENT for a NULL argument.
+
+### depz_camera_corrected_calibration
+
+```c
+DEPZ_API depz_status depz_camera_corrected_calibration(const depz_camera *c, depz_calibration **out);
+```
+
+The camera's calibration with its stored correction in force, without a pipeline
+(Python: camera_calibration(serial, corrected=True), the default): the calibration a
+pipeline started on the camera rectifies with before its first measurement - the base
+calibration with depz_camera_stored_correction's correction applied as the pipeline
+applies it. No stored correction is no error: the base calibration (as
+depz_camera_calibration). Only reads. Errors: depz_camera_stored_correction's,
+depz_camera_calibration's.
+
+### depz_camera_clear_correction
+
+```c
+DEPZ_API depz_status depz_camera_clear_correction(depz_camera *c);
+```
+
+Erases the camera's stored correction, without a pipeline (Python:
+clear_correction(serial)): stores "no correction" exactly as depz_recal_reset stores
+it - the zero correction written into the camera's storage controls during a short
+stream of its own (the camera saves them when a stream closes) and its web copy
+(waited for a few seconds; a web failure does not fail the call, the next pipeline
+start makes it up). Afterwards depz_camera_stored_correction gives none and
+depz_camera_corrected_calibration the base calibration. A camera that holds none is
+cleared all the same. Errors: what opening the camera's source gives
+(DEPZ_E_CAMERA_NOT_FOUND, DEPZ_E_CAMERA_BUSY while another program streams it, ...);
+DEPZ_E_CAMERA_BUSY when another program holds its write lock; DEPZ_E_UNAVAILABLE where
+nothing can be stored (details {"reason": "mono" | "lens_model" | "no_store" (a camera
+read through usbfs, depz_config_t.correction_store off) | "no_place", "serial"});
+DEPZ_E_IO_ERROR when the camera did not take the write (reason "camera_refused",
+"camera_write_failed"); DEPZ_E_INVALID_ARGUMENT for a NULL c.
 
 ### depz_calibration_info_t
 
@@ -2943,6 +3001,14 @@ typedef struct {
    * ViewGeometry.azimuth_range_deg, elevation_range_deg. */
   double azimuth_min_deg, azimuth_max_deg;
   double elevation_min_deg, elevation_max_deg;
+  /* Appended (struct_size). The smallest off-axis angle (degrees, over the eyes) at which a lens
+   * model of the calibration turns back (maps further directions to pixels nearer the centre: a
+   * fit extrapolated past the corners its calibration saw); NaN when none does within 179.5
+   * degrees. past_model_reach 1: the window shows directions past it in that eye (its picture
+   * there is not mapped by the lens model; a viewer warns). Python: ViewGeometry.model_reach_deg
+   * (None: NaN), past_model_reach. */
+  double model_reach_deg;
+  int32_t past_model_reach;
 } depz_view_geometry_t;
 ```
 
@@ -3298,8 +3364,8 @@ enum {
   DEPZ_RECAL_STATE_ADJUSTING = 5,  /* a correction is pending and will be applied */
   DEPZ_RECAL_STATE_DRIFT = 6,      /* a correction is pending and waits for a trigger */
   DEPZ_RECAL_STATE_MISALIGNED = 7, /* poor, nothing pending: see reason */
-  DEPZ_RECAL_STATE_NOT_ENOUGH_DATA = 8 /* too few or weak matches to judge (grade unknown): no evidence of a
-                                          misalignment */
+  DEPZ_RECAL_STATE_NOT_ENOUGH_DATA = 8 /* too few or weak matches to judge (shape_grade unknown): no evidence
+                                          of a misalignment */
 };
 ```
 
@@ -3309,6 +3375,20 @@ enum {
 typedef int32_t depz_recal_grade;
 enum { DEPZ_GRADE_UNKNOWN = 0, DEPZ_GRADE_GOOD = 1, DEPZ_GRADE_FAIR = 2, DEPZ_GRADE_POOR = 3 };
 ```
+
+### depz_recal_distance
+
+```c
+typedef int32_t depz_recal_distance;
+enum {
+  DEPZ_DISTANCE_UNVERIFIED = 0, /* nothing checks it: the factory's, a stored one, or the tracker's own */
+  DEPZ_DISTANCE_VERIFIED = 1,   /* set from a known distance in this run */
+  DEPZ_DISTANCE_SHIFTED = 2     /* the tracker sees it off by more than its bar, and it is not corrected */
+};
+```
+
+What the depth scale rests on (Python: RecalibrationDistance). No grade: a
+stereo pair shows its rows plainly and its depth scale hardly at all.
 
 ### depz_recal_status_t
 
@@ -3320,9 +3400,25 @@ typedef struct {
   depz_recal_mode mode;           /* the mode in force (never DEPZ_RECAL_AUTO) */
   depz_recal_profile profile;     /* the profile in force (never DEPZ_PROFILE_DEFAULT) */
   depz_recal_state state;
-  depz_recal_grade grade;
-  double misalignment_px;         /* NaN until measured */
-  double uncertainty_px;          /* NaN until measured */
+  /* The two things a calibration can be wrong in, told apart. The shape: how
+   * well the rows of the two eyes meet - shape_grade, given for
+   * row_misalignment_px (rms over the image, model pixels) with two of its
+   * sigmas (row_uncertainty_px); NaN until measured. The distance: what the
+   * depth scale rests on, and how far the tracker sees it off -
+   * distance_shift_px, the disparity offset it sees and has not corrected
+   * (signed: what offset_px would change by; model pixels at the image centre),
+   * with its sigma; NaN while it sees none it can vouch for (which is no proof
+   * of a right scale). distance_error_per_m: the same as what it does to the
+   * distances - the share of its distance a point near the image centre is off
+   * by, for every metre the depth gives it (positive: the depth reads too far;
+   * 0.02 is 2 % at 1 m and 10 % at 5 m); NaN with distance_shift_px. */
+  depz_recal_grade shape_grade;
+  double row_misalignment_px;
+  double row_uncertainty_px;
+  depz_recal_distance distance;
+  double distance_shift_px;
+  double distance_uncertainty_px;
+  double distance_error_per_m;
   int32_t points;
   double coverage;                /* 0..1 */
   double vertical_px, roll_deg, offset_px;  /* the correction in force, in model pixels / degrees */
@@ -3330,7 +3426,6 @@ typedef struct {
    * the right eye and its move up or down (as an angle of the baseline),
    * radians; all 0 on the base calibration. Extrinsics only. */
   double correction_pitch, correction_roll, correction_yaw, correction_ty;
-  int32_t scale_verified;
   char reason[32];                /* status.json "reason" code; "" when unavailable */
   uint32_t unverified_terms;      /* DEPZ_TERM_* bits the matches could not vouch for */
   char storage[48];               /* status.json "storage" value, or "not stored: <code>" */
@@ -3487,16 +3582,17 @@ See [`depz_recal_history`](#depz_recal_history).
 typedef struct {
   uint32_t struct_size;
   double time;                  /* wall clock, seconds since the epoch */
-  double misalignment_px;       /* as depz_recal_status_t's at that time */
-  double uncertainty_px;        /* its one-sigma uncertainty */
-  depz_recal_grade grade;
+  double row_misalignment_px;   /* as depz_recal_status_t's at that time, */
+  double row_uncertainty_px;    /* its one-sigma uncertainty */
+  depz_recal_grade shape_grade; /* and the grade given for it */
+  double distance_shift_px;     /* as depz_recal_status_t's at that time; NaN: no disparity offset seen */
   int32_t points;               /* matched points the estimate rested on */
   double coverage;              /* share of the image (0..1) that held matched points */
 } depz_recal_sample_t;
 ```
 
-One measurement of the alignment (only those with an estimate: the grade is
-never DEPZ_GRADE_UNKNOWN). Python: RecalibrationSample.
+One measurement of the alignment (only those with an estimate: the grade
+is never DEPZ_GRADE_UNKNOWN). Python: RecalibrationSample.
 
 ### depz_recal_samples
 

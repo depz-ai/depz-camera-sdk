@@ -309,6 +309,7 @@ std::shared_ptr<ControlMemory> memory_of(const StandInCamera &cam, const std::st
     m->held["focus_absolute"] = Held{0, 65535, {}, 0};
     m->held["zoom_absolute"] = Held{0, 65535, {}, 0};
     m->held["focus_auto"] = Held{0, 1, {}, 1};  // on, as after power-up, until a writer turns it off
+    for (const auto &[name, value] : cam.storage) m->held[name].value = value;  // what its flash holds
   }
   return m;
 }
@@ -397,9 +398,23 @@ std::optional<StandInCamera> stand_in_camera() {
     if (!doc["controls"].is_boolean()) refuse(file, "\"controls\" is not true or false");
     s.controls = doc["controls"].get<bool>();
   }
+  if (doc.contains("base_record")) {
+    if (!doc["base_record"].is_object()) refuse(file, "\"base_record\" is not an object");
+    s.base_record_json = doc["base_record"].dump();
+  }
   if (doc.contains("ptz")) {
     if (!doc["ptz"].is_boolean()) refuse(file, "\"ptz\" is not true or false");
     s.ptz = doc["ptz"].get<bool>();
+  }
+  if (doc.contains("storage")) {
+    const json &st = doc["storage"];
+    if (!s.ptz || !st.is_object()) refuse(file, "\"storage\" is not an object of a camera with \"ptz\": true");
+    for (const auto &[k, v] : st.items()) {
+      if (k != "pan_absolute" && k != "tilt_absolute" && k != "focus_absolute" && k != "zoom_absolute")
+        refuse(file, "no storage control \"" + k + "\" (pan_absolute, tilt_absolute, focus_absolute, zoom_absolute)");
+      if (!v.is_number_integer()) refuse(file, "\"storage\": \"" + k + "\" is not an integer");
+      s.storage[k] = v.get<int64_t>();
+    }
   }
   if (doc.contains("profile")) {
     if (!doc["profile"].is_string()) refuse(file, "\"profile\" is not a path");

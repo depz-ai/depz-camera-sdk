@@ -30,7 +30,7 @@
          sources stay Apache-2.0 (their SPDX lines, the public mirror). -->
     <PackageLicenseFile Condition="'$(DepzLicenseDir)' != ''">licenses/EULA</PackageLicenseFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageProjectUrl>https://depz.ai</PackageProjectUrl>
+    <PackageProjectUrl>https://depz.ai/developers/depth-cameras/sdk?utm_source=nuget&amp;utm_medium=package&amp;utm_campaign=camera-sdk</PackageProjectUrl>
     <RepositoryUrl>https://github.com/depz-ai/depz-camera-sdk</RepositoryUrl>
   </PropertyGroup>
 

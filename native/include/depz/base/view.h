@@ -79,6 +79,14 @@ typedef struct {
    * ViewGeometry.azimuth_range_deg, elevation_range_deg. */
   double azimuth_min_deg, azimuth_max_deg;
   double elevation_min_deg, elevation_max_deg;
+  /* Appended (struct_size). The smallest off-axis angle (degrees, over the eyes) at which a lens
+   * model of the calibration turns back (maps further directions to pixels nearer the centre: a
+   * fit extrapolated past the corners its calibration saw); NaN when none does within 179.5
+   * degrees. past_model_reach 1: the window shows directions past it in that eye (its picture
+   * there is not mapped by the lens model; a viewer warns). Python: ViewGeometry.model_reach_deg
+   * (None: NaN), past_model_reach. */
+  double model_reach_deg;
+  int32_t past_model_reach;
 } depz_view_geometry_t;
 
 /* The view window of a frame (the canvas it was rectified onto). A pinhole

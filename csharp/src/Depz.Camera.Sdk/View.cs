@@ -152,6 +152,13 @@ namespace Depz.Camera.Sdk
         /// <summary>Where the window's centre can be turned to in elevation, degrees (min, max), at
         /// azimuth 0 (Python: elevation_range_deg).</summary>
         public (double Min, double Max) ElevationRangeDeg => (_g.elevation_min_deg, _g.elevation_max_deg);
+        /// <summary>The smallest off-axis angle (degrees, over the eyes) at which a lens model of the
+        /// calibration turns back (a fit extrapolated past the corners its calibration saw); null when
+        /// none does within 179.5 degrees (Python: model_reach_deg).</summary>
+        public double? ModelReachDeg => double.IsNaN(_g.model_reach_deg) ? null : _g.model_reach_deg;
+        /// <summary>The window shows directions past <see cref="ModelReachDeg"/> in that eye: its picture
+        /// there is not mapped by the lens model (a viewer warns; Python: past_model_reach).</summary>
+        public bool PastModelReach => _g.past_model_reach != 0;
 
         internal ViewGeometry(in depz_view_geometry_t g, byte[] mask, float[] outline)
         {

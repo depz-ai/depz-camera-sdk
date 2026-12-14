@@ -324,6 +324,19 @@ DEPZ_API depz_status depz_camera_calibration(const depz_camera *c, depz_calibrat
   });
 }
 
+// A camera's stored correction without a pipeline: the closed part's (its correction store).
+DEPZ_API depz_status depz_camera_stored_correction(const depz_camera *c, int32_t *stored, double terms[4]) {
+  DEPZ_CLOSED_CALL(base_hooks(), camera_stored_correction, c, stored, terms);
+}
+
+DEPZ_API depz_status depz_camera_corrected_calibration(const depz_camera *c, depz_calibration **out) {
+  DEPZ_CLOSED_CALL(base_hooks(), camera_corrected_calibration, c, out);
+}
+
+DEPZ_API depz_status depz_camera_clear_correction(depz_camera *c) {
+  DEPZ_CLOSED_CALL(base_hooks(), camera_clear_correction, c);
+}
+
 DEPZ_API depz_status depz_calibration_info(const depz_calibration *cal, depz_calibration_info_t *out) {
   return guarded([&]() -> depz_status {
     if (cal == nullptr) return depz::detail::null_argument("cal");

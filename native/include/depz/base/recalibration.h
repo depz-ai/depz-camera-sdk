@@ -18,12 +18,21 @@ enum {
   DEPZ_RECAL_STATE_ADJUSTING = 5,  /* a correction is pending and will be applied */
   DEPZ_RECAL_STATE_DRIFT = 6,      /* a correction is pending and waits for a trigger */
   DEPZ_RECAL_STATE_MISALIGNED = 7, /* poor, nothing pending: see reason */
-  DEPZ_RECAL_STATE_NOT_ENOUGH_DATA = 8 /* too few or weak matches to judge (grade unknown): no evidence of a
-                                          misalignment */
+  DEPZ_RECAL_STATE_NOT_ENOUGH_DATA = 8 /* too few or weak matches to judge (shape_grade unknown): no evidence
+                                          of a misalignment */
 };
 
 typedef int32_t depz_recal_grade;
 enum { DEPZ_GRADE_UNKNOWN = 0, DEPZ_GRADE_GOOD = 1, DEPZ_GRADE_FAIR = 2, DEPZ_GRADE_POOR = 3 };
+
+/* What the depth scale rests on (Python: RecalibrationDistance). No grade: a
+ * stereo pair shows its rows plainly and its depth scale hardly at all. */
+typedef int32_t depz_recal_distance;
+enum {
+  DEPZ_DISTANCE_UNVERIFIED = 0, /* nothing checks it: the factory's, a stored one, or the tracker's own */
+  DEPZ_DISTANCE_VERIFIED = 1,   /* set from a known distance in this run */
+  DEPZ_DISTANCE_SHIFTED = 2     /* the tracker sees it off by more than its bar, and it is not corrected */
+};
 
 /* Python: RecalibrationStatus. The code vocabularies (reason, storage,
  * unverified terms) are those of contracts/recalibration/status.json. */
@@ -34,9 +43,25 @@ typedef struct {
   depz_recal_mode mode;           /* the mode in force (never DEPZ_RECAL_AUTO) */
   depz_recal_profile profile;     /* the profile in force (never DEPZ_PROFILE_DEFAULT) */
   depz_recal_state state;
-  depz_recal_grade grade;
-  double misalignment_px;         /* NaN until measured */
-  double uncertainty_px;          /* NaN until measured */
+  /* The two things a calibration can be wrong in, told apart. The shape: how
+   * well the rows of the two eyes meet - shape_grade, given for
+   * row_misalignment_px (rms over the image, model pixels) with two of its
+   * sigmas (row_uncertainty_px); NaN until measured. The distance: what the
+   * depth scale rests on, and how far the tracker sees it off -
+   * distance_shift_px, the disparity offset it sees and has not corrected
+   * (signed: what offset_px would change by; model pixels at the image centre),
+   * with its sigma; NaN while it sees none it can vouch for (which is no proof
+   * of a right scale). distance_error_per_m: the same as what it does to the
+   * distances - the share of its distance a point near the image centre is off
+   * by, for every metre the depth gives it (positive: the depth reads too far;
+   * 0.02 is 2 % at 1 m and 10 % at 5 m); NaN with distance_shift_px. */
+  depz_recal_grade shape_grade;
+  double row_misalignment_px;
+  double row_uncertainty_px;
+  depz_recal_distance distance;
+  double distance_shift_px;
+  double distance_uncertainty_px;
+  double distance_error_per_m;
   int32_t points;
   double coverage;                /* 0..1 */
   double vertical_px, roll_deg, offset_px;  /* the correction in force, in model pixels / degrees */
@@ -44,7 +69,6 @@ typedef struct {
    * the right eye and its move up or down (as an angle of the baseline),
    * radians; all 0 on the base calibration. Extrinsics only. */
   double correction_pitch, correction_roll, correction_yaw, correction_ty;
-  int32_t scale_verified;
   char reason[32];                /* status.json "reason" code; "" when unavailable */
   uint32_t unverified_terms;      /* DEPZ_TERM_* bits the matches could not vouch for */
   char storage[48];               /* status.json "storage" value, or "not stored: <code>" */
@@ -117,14 +141,15 @@ DEPZ_API depz_status depz_recal_history_at(const depz_recal_history *h, size_t i
                                            depz_recal_event_t *out);
 DEPZ_API void depz_recal_history_release(depz_recal_history *h);
 
-/* One measurement of the alignment (only those with an estimate: the grade is
- * never DEPZ_GRADE_UNKNOWN). Python: RecalibrationSample. */
+/* One measurement of the alignment (only those with an estimate: the grade
+ * is never DEPZ_GRADE_UNKNOWN). Python: RecalibrationSample. */
 typedef struct {
   uint32_t struct_size;
   double time;                  /* wall clock, seconds since the epoch */
-  double misalignment_px;       /* as depz_recal_status_t's at that time */
-  double uncertainty_px;        /* its one-sigma uncertainty */
-  depz_recal_grade grade;
+  double row_misalignment_px;   /* as depz_recal_status_t's at that time, */
+  double row_uncertainty_px;    /* its one-sigma uncertainty */
+  depz_recal_grade shape_grade; /* and the grade given for it */
+  double distance_shift_px;     /* as depz_recal_status_t's at that time; NaN: no disparity offset seen */
   int32_t points;               /* matched points the estimate rested on */
   double coverage;              /* share of the image (0..1) that held matched points */
 } depz_recal_sample_t;

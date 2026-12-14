@@ -2474,6 +2474,19 @@
         <member name="F:Depz.Camera.Sdk.RecalibrationGrade.Poor">
             <summary>Poor.</summary>
         </member>
+        <member name="T:Depz.Camera.Sdk.RecalibrationDistance">
+            <summary>What the depth scale rests on (Python: RecalibrationDistance). A stereo pair shows
+            its rows plainly and its depth scale hardly at all, so this is no grade.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationDistance.Unverified">
+            <summary>Nothing checks the depth scale: the factory's, a stored one, or the tracker's own.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationDistance.Verified">
+            <summary>The depth scale was set from a known distance in this run.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationDistance.Shifted">
+            <summary>The tracker sees the depth scale off by more than its bar, and it is not corrected.</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.RecalibrationReason">
             <summary>What the tracker decided at the last measurement (Python: RecalibrationReason;
             contracts/recalibration/status.json "reason"). Its word and meaning:
@@ -2533,6 +2546,9 @@
         <member name="F:Depz.Camera.Sdk.RecalibrationReason.EyesSwapped">
             <summary>"eyes_swapped": the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored.</summary>
         </member>
+        <member name="F:Depz.Camera.Sdk.RecalibrationReason.LowResolution">
+            <summary>"low_resolution": the frame is too small to measure on (less than 640 px per eye): nothing is measured or corrected, the correction in force stays.</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.RecalibrationUnavailable">
             <summary>Why recalibration is unavailable (Python: RecalibrationUnavailable;
             contracts/recalibration/status.json "unavailable").</summary>
@@ -2566,7 +2582,7 @@
             <summary>The mode.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.RecalibrationConfig.Profile">
-            <summary>The profile.</summary>
+            <summary>The profile; null: this computer's (light on a Raspberry Pi 4, else normal; DEPZ_PROFILE_DEFAULT).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.RecalibrationConfig.Persist">
             <summary>The correction is written to the camera.</summary>
@@ -2614,14 +2630,38 @@
         <member name="P:Depz.Camera.Sdk.RecalibrationStatus.State">
             <summary>The state.</summary>
         </member>
-        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Grade">
-            <summary>The grade.</summary>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.ShapeGrade">
+            <summary>The shape: how well the rows of the two eyes meet, judged against what the active depth model
+            tolerates. Rows that are off cost the depth its surfaces, at every distance. Unknown also with
+            <see cref="F:Depz.Camera.Sdk.RecalibrationState.NotEnoughData"/>: the measurement cannot judge. It says nothing of the depth
+            scale: that is <see cref="P:Depz.Camera.Sdk.RecalibrationStatus.Distance"/>.</summary>
         </member>
-        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.MisalignmentPx">
-            <summary>NaN until measured.</summary>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.RowMisalignmentPx">
+            <summary>How far the rows of the two eyes miss each other under the calibration in use (rms over the image),
+            in pixels of the depth model's input; NaN until measured. <see cref="P:Depz.Camera.Sdk.RecalibrationStatus.ShapeGrade"/> is given for this number
+            with two of its sigmas.</summary>
         </member>
-        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.UncertaintyPx">
-            <summary>NaN until measured.</summary>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.RowUncertaintyPx">
+            <summary>One-sigma uncertainty of <see cref="P:Depz.Camera.Sdk.RecalibrationStatus.RowMisalignmentPx"/>; NaN until measured.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Distance">
+            <summary>The distance: what the depth scale rests on. <see cref="F:Depz.Camera.Sdk.RecalibrationDistance.Verified"/>: a known
+            distance given in this run; <see cref="F:Depz.Camera.Sdk.RecalibrationDistance.Shifted"/>: the tracker sees a disparity offset
+            beyond its bar (0.5 px of a 640-wide image) that is not corrected (<see cref="P:Depz.Camera.Sdk.RecalibrationStatus.DistanceShiftPx"/>);
+            <see cref="F:Depz.Camera.Sdk.RecalibrationDistance.Unverified"/>: neither. There is no grade: only a known distance verifies it.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.DistanceShiftPx">
+            <summary>How far the depth scale is seen off: the disparity offset the tracker sees against the calibration in
+            use and has not corrected (signed), in pixels of the depth model's input at the image centre. NaN (none)
+            while it sees none it can vouch for. NaN is no proof of a right scale (<see cref="P:Depz.Camera.Sdk.RecalibrationStatus.Distance"/>).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.DistanceUncertaintyPx">
+            <summary>One-sigma uncertainty of <see cref="P:Depz.Camera.Sdk.RecalibrationStatus.DistanceShiftPx"/>; NaN with it.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.DistanceErrorPerM">
+            <summary><see cref="P:Depz.Camera.Sdk.RecalibrationStatus.DistanceShiftPx"/> as what it does to the distances: the share of its distance a point near
+            the image centre is off by, for every metre the depth gives it (signed: positive, the depth reads too far).
+            0.02 is 2 % at 1 m, 10 % at 5 m. NaN with <see cref="P:Depz.Camera.Sdk.RecalibrationStatus.DistanceShiftPx"/>.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Points">
             <summary>Matched points.</summary>
@@ -2640,9 +2680,6 @@
         </member>
         <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Correction">
             <summary>The correction in force, term by term.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.ScaleVerified">
-            <summary>The depth scale was checked.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Reason">
             <summary>What the tracker decided at the last measurement (status.json "reason"); null when
@@ -2703,14 +2740,16 @@
         </member>
         <member name="T:Depz.Camera.Sdk.RecalibrationSample">
             <summary>One measurement of recalibration (Python: RecalibrationSample): Time, wall clock,
-            seconds since the epoch; MisalignmentPx and UncertaintyPx as <see cref="T:Depz.Camera.Sdk.RecalibrationStatus"/>'s at
-            that time (its one-sigma uncertainty); Grade; Points, the matched points the estimate rested on;
+            seconds since the epoch; RowMisalignmentPx and RowUncertaintyPx as <see cref="T:Depz.Camera.Sdk.RecalibrationStatus"/>'s at
+            that time (its one-sigma uncertainty); ShapeGrade, the grade given for it (never Unknown); DistanceShiftPx, as the
+            status's at that time (NaN: no offset seen); Points, the matched points the estimate rested on;
             Coverage, the share of the image (0..1) that held them.</summary>
         </member>
-        <member name="M:Depz.Camera.Sdk.RecalibrationSample.#ctor(System.Double,System.Double,System.Double,Depz.Camera.Sdk.RecalibrationGrade,System.Int32,System.Double)">
+        <member name="M:Depz.Camera.Sdk.RecalibrationSample.#ctor(System.Double,System.Double,System.Double,Depz.Camera.Sdk.RecalibrationGrade,System.Double,System.Int32,System.Double)">
             <summary>One measurement of recalibration (Python: RecalibrationSample): Time, wall clock,
-            seconds since the epoch; MisalignmentPx and UncertaintyPx as <see cref="T:Depz.Camera.Sdk.RecalibrationStatus"/>'s at
-            that time (its one-sigma uncertainty); Grade; Points, the matched points the estimate rested on;
+            seconds since the epoch; RowMisalignmentPx and RowUncertaintyPx as <see cref="T:Depz.Camera.Sdk.RecalibrationStatus"/>'s at
+            that time (its one-sigma uncertainty); ShapeGrade, the grade given for it (never Unknown); DistanceShiftPx, as the
+            status's at that time (NaN: no offset seen); Points, the matched points the estimate rested on;
             Coverage, the share of the image (0..1) that held them.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.Recalibration">
@@ -2863,6 +2902,29 @@
             <summary>The attached camera with this serial (letter case ignored); null: the first
             usable one. None: DepzException(camera_not_found). web: as <see cref="M:Depz.Camera.Sdk.DepzSdk.ScanCameras(System.Boolean)"/>.
             Python: find_camera(serial, web=...).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzSdk.CameraCalibration(System.String,System.Boolean)">
+            <summary>The calibration of the attached camera with this serial (null: the first usable one),
+            without starting a pipeline. corrected (the default): the base calibration with the camera's
+            stored correction in force - what a pipeline started on the camera rectifies with before its
+            first measurement; a camera with no stored correction is no error: the base calibration.
+            corrected false: the base calibration. Only reads. Throws what <see cref="M:Depz.Camera.Sdk.DepzSdk.FindCamera(System.String,System.Boolean)"/>
+            throws. Python: camera_calibration(serial, corrected).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzSdk.StoredCorrection(System.String)">
+            <summary>The correction stored for the attached camera with this serial (null: the first
+            usable one), without a pipeline: the one a started pipeline puts in force (radians), or null
+            when there is none - controls never written, a stored zero (what <see cref="M:Depz.Camera.Sdk.DepzSdk.ClearCorrection(System.String)"/>
+            stores), no valid correction for this base in the camera nor on the web, one too large to be
+            real; also a mono camera, a lens model without recalibration, a camera read through usbfs, the
+            correction store off. Only reads. Python: stored_correction(serial).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzSdk.ClearCorrection(System.String)">
+            <summary>Erases the correction stored for the attached camera with this serial (null: the
+            first usable one), without a pipeline: "no correction" stored exactly as a reset stores it (the
+            camera's storage controls during a short stream of its own, and its web copy). Throws
+            camera_busy, unavailable (Details reason "mono", "lens_model", "no_store", "no_place"),
+            io_error, and what <see cref="M:Depz.Camera.Sdk.DepzSdk.FindCamera(System.String,System.Boolean)"/> throws. Python: clear_correction(serial).</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.DepzSdk.CameraFamilyModes(System.String)">
             <summary>The capture modes a camera family offers, without a camera attached: what
@@ -3681,6 +3743,15 @@
         <member name="P:Depz.Camera.Sdk.ViewGeometry.ElevationRangeDeg">
             <summary>Where the window's centre can be turned to in elevation, degrees (min, max), at
             azimuth 0 (Python: elevation_range_deg).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ViewGeometry.ModelReachDeg">
+            <summary>The smallest off-axis angle (degrees, over the eyes) at which a lens model of the
+            calibration turns back (a fit extrapolated past the corners its calibration saw); null when
+            none does within 179.5 degrees (Python: model_reach_deg).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ViewGeometry.PastModelReach">
+            <summary>The window shows directions past <see cref="P:Depz.Camera.Sdk.ViewGeometry.ModelReachDeg"/> in that eye: its picture
+            there is not mapped by the lens model (a viewer warns; Python: past_model_reach).</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.ViewGeometry.PixelToRay(System.Double,System.Double)">
             <summary>The unit ray (x, y, z) of canvas pixel (u, v), camera frame (Python: pixel_to_ray).</summary>

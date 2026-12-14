@@ -210,6 +210,10 @@ std::optional<Refusal> resolve(depz_context *ctx, const Device &d, bool web, Ref
         const StoredError e = StoredError::of_thread(s);
         return Refusal{e.code, e.message, e.details, c->serial};
       }
+      // its base record (the file's "base_record"): what the closed part keeps of a camera's read
+      if (const auto *hooks = base_hooks(); hooks != nullptr && hooks->camera_record_of_json != nullptr &&
+                                            !st->base_record_json.empty())
+        cal->record = hooks->camera_record_of_json(st->base_record_json);
       c->base = Ref<depz_calibration>::adopt(cal);
       return std::nullopt;
     };

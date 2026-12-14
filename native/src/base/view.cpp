@@ -65,6 +65,8 @@ depz_view_geometry_t view_geometry_c(const depz::view::Geometry &g) {
   v.azimuth_max_deg = g.azimuth_max_deg;
   v.elevation_min_deg = g.elevation_min_deg;
   v.elevation_max_deg = g.elevation_max_deg;
+  v.model_reach_deg = g.model_reach_deg;
+  v.past_model_reach = g.past_model_reach ? 1 : 0;
   return v;
 }
 

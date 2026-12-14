@@ -5,4 +5,5 @@
 {"rpi5", {}, {"raspberry pi 5", "raspberry pi 500", "raspberry pi compute module 5"}, {"brcm,bcm2712"}, ""},
 {"ventuno", {}, {"monaco monza"}, {"arduino,monza"}, ""},
 {"rk3588", {}, {}, {"rockchip,rk3588", "rockchip,rk3582"}, "normal"},
-{"rockchip", {}, {}, {"rockchip,rk3576", "rockchip,rk3568", "rockchip,rk3566", "rockchip,rk3562"}, ""},
+{"rk3576", {}, {}, {"rockchip,rk3576"}, "normal"},
+{"rockchip", {}, {}, {"rockchip,rk3568", "rockchip,rk3566", "rockchip,rk3562"}, ""},

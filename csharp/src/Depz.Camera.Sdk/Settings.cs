@@ -238,7 +238,47 @@ namespace Depz.Camera.Sdk
             return new CameraInfo(cam);
         }
 
-        private static unsafe depz_scan_options_t ScanOptions(bool web)
+        /// <summary>The calibration of the attached camera with this serial (null: the first usable one),
+        /// without starting a pipeline. corrected (the default): the base calibration with the camera's
+        /// stored correction in force - what a pipeline started on the camera rectifies with before its
+        /// first measurement; a camera with no stored correction is no error: the base calibration.
+        /// corrected false: the base calibration. Only reads. Throws what <see cref="FindCamera"/>
+        /// throws. Python: camera_calibration(serial, corrected).</summary>
+        public static Calibration CameraCalibration(string? serial = null, bool corrected = true)
+        {
+            using var cam = FindCamera(serial);
+            if (!corrected) return cam.BaseCalibration;
+            Status.Check(NativeMethods.depz_camera_corrected_calibration(cam.Handle, out var cal));
+            return new Calibration(cal);
+        }
+
+        /// <summary>The correction stored for the attached camera with this serial (null: the first
+        /// usable one), without a pipeline: the one a started pipeline puts in force (radians), or null
+        /// when there is none - controls never written, a stored zero (what <see cref="ClearCorrection"/>
+        /// stores), no valid correction for this base in the camera nor on the web, one too large to be
+        /// real; also a mono camera, a lens model without recalibration, a camera read through usbfs, the
+        /// correction store off. Only reads. Python: stored_correction(serial).</summary>
+        public static unsafe Correction? StoredCorrection(string? serial = null)
+        {
+            using var cam = FindCamera(serial);
+            int stored;
+            double* t = stackalloc double[4];
+            Status.Check(NativeMethods.depz_camera_stored_correction(cam.Handle, &stored, t));
+            return stored == 0 ? null : new Correction(t[0], t[1], t[2], t[3]);
+        }
+
+        /// <summary>Erases the correction stored for the attached camera with this serial (null: the
+        /// first usable one), without a pipeline: "no correction" stored exactly as a reset stores it (the
+        /// camera's storage controls during a short stream of its own, and its web copy). Throws
+        /// camera_busy, unavailable (Details reason "mono", "lens_model", "no_store", "no_place"),
+        /// io_error, and what <see cref="FindCamera"/> throws. Python: clear_correction(serial).</summary>
+        public static void ClearCorrection(string? serial = null)
+        {
+            using var cam = FindCamera(serial);
+            Status.Check(NativeMethods.depz_camera_clear_correction(cam.Handle));
+        }
+
+                private static unsafe depz_scan_options_t ScanOptions(bool web)
         {
             depz_scan_options_t o;
             NativeMethods.depz_scan_options_init(&o);

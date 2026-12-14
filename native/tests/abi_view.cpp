@@ -339,6 +339,12 @@ TEST_CASE("view: the window's formulas and figures on the vectors' cases (pixel_
             doctest::Approx(w["figures"]["elevation_range_deg"][0].get<double>()).epsilon(1e-9));
       CHECK(g.elevation_max_deg ==
             doctest::Approx(w["figures"]["elevation_range_deg"][1].get<double>()).epsilon(1e-9));
+      // the fold guard: where a lens model turns back (NaN: none) and whether the window goes past it
+      if (w["figures"]["model_reach_deg"].is_null())
+        CHECK(std::isnan(g.model_reach_deg));
+      else
+        CHECK(g.model_reach_deg == doctest::Approx(w["figures"]["model_reach_deg"].get<double>()).epsilon(1e-9));
+      CHECK(g.past_model_reach == (w["figures"]["past_model_reach"].get<bool>() ? 1 : 0));
       CHECK(g.outline_points == w["outline_points"].get<size_t>());
       // the mask: its pixels in all and at the samples
       size_t needed = 0;

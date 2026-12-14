@@ -381,19 +381,31 @@ class RecalibrationState(_Coded):
     ALIGNED = ("aligned", "within tolerance")
     ADJUSTING = ("adjusting", "a correction is pending and will be applied")
     DRIFT = ("drift", "a correction is pending and waits for a trigger")
-    MISALIGNED = ("misaligned", "the grade is poor and nothing is pending (see reason)")
+    MISALIGNED = ("misaligned", "the alignment is poor and nothing is pending (see reason)")
     NOT_ENOUGH_DATA = ("not_enough_data", "the matches are too few or too weak to judge the alignment: "
                        "no evidence of a misalignment")
 
 
 class RecalibrationGrade(_Coded):
-    """Quality of the calibration in use, against what the active depth
-    model tolerates (:attr:`RecalibrationStatus.grade`)."""
+    """How well the rows of the two eyes meet under the calibration in use,
+    against what the active depth model tolerates
+    (:attr:`RecalibrationStatus.shape_grade`)."""
 
     UNKNOWN = ("unknown", "not measured, or the measurement cannot judge (state not_enough_data)")
     GOOD = ("good", "within what the model tolerates")
     FAIR = ("fair", "costs the model a little")
     POOR = ("poor", "costs the model noticeably")
+
+
+class RecalibrationDistance(_Coded):
+    """What is known of the depth scale - of the distances the depth is in
+    (:attr:`RecalibrationStatus.distance`). A stereo pair shows its rows
+    plainly and its depth scale hardly at all, so this is no grade: it
+    says what the scale rests on."""
+
+    UNVERIFIED = ("unverified", "nothing checks the depth scale: the factory's, a stored one, or the tracker's own")
+    VERIFIED = ("verified", "the depth scale was set from a known distance in this run")
+    SHIFTED = ("shifted", "the tracker sees the depth scale off by more than its bar, and it is not corrected")
 
 
 class RecalibrationReason(_Coded):
@@ -419,6 +431,8 @@ class RecalibrationReason(_Coded):
     FRAME_SIZE = ("frame_size", "the frame's aspect ratio differs from the calibration's")
     EYES_SWAPPED = ("eyes_swapped", "the camera gives its eyes in swapped halves of the frame "
                     "(its firmware): nothing is corrected or stored")
+    LOW_RESOLUTION = ("low_resolution", "the frame is too small to measure on (less than 640 px per eye): "
+                      "nothing is measured or corrected, the correction in force stays")
 
 
 class RecalibrationUnavailable(_Coded):
@@ -578,9 +592,9 @@ class RecalibrationEvent:
     up on the frames after it, taken back and never stored)."""
 
     before_px: Optional[float]
-    """Misalignment before the change (rows and disparity offset, as
-    :attr:`RecalibrationStatus.misalignment_px`), in pixels of the depth
-    model's input; ``None`` when it was not measured."""
+    """Misalignment before the change (the rows and the disparity offset
+    it corrects, taken together), in pixels of the depth model's input;
+    ``None`` when it was not measured."""
 
     after_px: Optional[float]
     """Row misalignment expected after the change (the uncertainty of the
@@ -616,15 +630,19 @@ class RecalibrationSample:
     time: float
     """Wall-clock time of the measurement, seconds since the epoch."""
 
-    misalignment_px: float
-    """As :attr:`RecalibrationStatus.misalignment_px` at that time."""
+    row_misalignment_px: float
+    """As :attr:`RecalibrationStatus.row_misalignment_px` at that time."""
 
-    uncertainty_px: float
+    row_uncertainty_px: float
     """Its one-sigma uncertainty."""
 
-    grade: RecalibrationGrade
-    """The grade given (never ``unknown``: only measurements with an
+    shape_grade: RecalibrationGrade
+    """The grade given for it (never ``unknown``: only measurements with an
     estimate are kept)."""
+
+    distance_shift_px: Optional[float]
+    """As :attr:`RecalibrationStatus.distance_shift_px` at that time
+    (``None``: no offset seen)."""
 
     points: int
     """Matched points the estimate rested on."""
@@ -672,12 +690,15 @@ class RecalibrationStatus:
     ``nothing_significant``; typical of a still camera in a bare scene;
     never called poor)."""
 
-    grade: RecalibrationGrade
-    """Quality of the calibration in use: ``good``, ``fair``, ``poor`` or
-    ``unknown``. Judged against what the active depth model tolerates.
-    ``unknown`` also with :attr:`state` ``not_enough_data``: the
-    measurement cannot judge (its numbers stay in :attr:`misalignment_px`
-    and :attr:`uncertainty_px`)."""
+    shape_grade: RecalibrationGrade
+    """The shape: how well the rows of the two eyes meet - ``good``,
+    ``fair``, ``poor`` or ``unknown``, judged against what the active depth
+    model tolerates. Rows that are off cost the depth its surfaces (holes,
+    noise, bent planes), at every distance. ``unknown`` also with
+    :attr:`state` ``not_enough_data``: the measurement cannot judge (its
+    numbers stay in :attr:`row_misalignment_px` and
+    :attr:`row_uncertainty_px`). It says nothing of the depth scale: that
+    is :attr:`distance`."""
 
     reason: Optional[RecalibrationReason]
     """What the tracker decided at the last measurement, as a code
@@ -687,15 +708,52 @@ class RecalibrationStatus:
     … ``None`` when unavailable. :attr:`RecalibrationReason.meaning` is an
     English phrase for logs."""
 
-    misalignment_px: Optional[float]
-    """How far the calibration in use is from what the tracker measures:
-    the row misalignment between the eyes (rms over the image) and the
-    disparity offset, taken together, in pixels of the depth model's input;
-    ``None`` until measured. It includes deformations the tracker sees but
-    has not confirmed long enough to correct."""
+    row_misalignment_px: Optional[float]
+    """How far the rows of the two eyes miss each other under the
+    calibration in use (rms over the image), in pixels of the depth model's
+    input; ``None`` until measured. :attr:`shape_grade` is given for this
+    number with two of its sigmas. It includes deformations the tracker
+    sees but has not confirmed long enough to correct."""
 
-    uncertainty_px: Optional[float]
-    """One-sigma uncertainty of :attr:`misalignment_px`."""
+    row_uncertainty_px: Optional[float]
+    """One-sigma uncertainty of :attr:`row_misalignment_px`."""
+
+    distance: RecalibrationDistance
+    """The distance: what the depth scale rests on. ``verified`` - a known
+    distance given in this run (:meth:`Recalibration.set_reference_distance`;
+    not stored in the camera); ``shifted`` - the tracker sees a disparity
+    offset beyond its bar (0.5 px of a 640-wide image) that is not
+    corrected (:attr:`distance_shift_px`): a yaw waiting for more views or
+    for a trigger, or only watched; ``unverified`` - neither: the factory
+    scale, one restored from the camera, or one the tracker estimated
+    itself. A scale that is off costs nothing in the picture of the depth
+    and everything in its numbers, more with distance; and what a stereo
+    pair shows of it is faint (a lens moved over its sensor leaves no trace
+    in the rows at all), so there is no grade: only a known distance
+    verifies it."""
+
+    distance_shift_px: Optional[float]
+    """How far the depth scale is seen off: the disparity offset the
+    tracker sees against the calibration in use and has not corrected
+    (signed: what :attr:`offset_px` would change by), in pixels of the
+    depth model's input at the image centre. ``None`` while it sees none it
+    can vouch for: nothing significant, a yaw the matches cannot show
+    (:attr:`unverified_terms` says why), or one the user holds on a known
+    distance. An offset of ``s`` pixels puts a point of disparity ``d``
+    pixels off by about ``s / d`` of its distance: the error grows with the
+    distance (:attr:`distance_error_per_m`). ``None`` is no proof of a right
+    scale (:attr:`distance`)."""
+
+    distance_uncertainty_px: Optional[float]
+    """One-sigma uncertainty of :attr:`distance_shift_px` (``None`` with
+    it)."""
+
+    distance_error_per_m: Optional[float]
+    """:attr:`distance_shift_px` as what it does to the distances: the
+    share of its distance a point near the image centre is off by, for
+    every metre the depth gives it (signed: positive - the depth reads too
+    far). 0.02 is 2 % at 1 m, 10 % at 5 m and 20 % at 10 m. ``None`` with
+    :attr:`distance_shift_px`."""
 
     points: int
     """Matched points the estimate rests on."""
@@ -718,13 +776,6 @@ class RecalibrationStatus:
     correction: Correction
     """The correction in force, term by term; all zero on the base
     calibration. Extrinsics only — the intrinsics are never changed."""
-
-    scale_verified: bool
-    """True while the depth scale rests on a known distance given in this
-    run (:meth:`Recalibration.set_reference_distance`; not stored in the
-    camera). False means it is the factory scale, one restored from the
-    camera, or one the tracker estimated itself — a small yaw between the
-    eyes barely shows in a stereo pair."""
 
     measurements: int
     """Stereo pairs measured since start."""
@@ -750,8 +801,8 @@ class RecalibrationStatus:
 
     unverified_terms: dict = field(default_factory=dict)
     """Terms of the correction the matches could not vouch for, with why:
-    ``{"yaw": "camera_still", "ty": "not_covered"}``. The grade and
-    :attr:`misalignment_px` cover the other terms only, so ``"good"``
+    ``{"yaw": "camera_still", "ty": "not_covered"}``. The shape's grade and
+    :attr:`row_misalignment_px` cover the other terms only, so ``"good"``
     with terms listed here means "the rows are aligned; these were not
     checked". Codes: ``camera_still`` (the camera has not moved: one view
     cannot show them), ``too_early`` (not watched long enough yet),

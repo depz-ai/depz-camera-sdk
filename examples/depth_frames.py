@@ -140,8 +140,9 @@ def main(argv: "list[str] | None" = None) -> int:
 
         rs = pipeline.recalibration.status()
         if rs.available:
-            print(f"recalibration state={rs.state.value} grade={rs.grade.value} "
-                  f"{rs.misalignment_px} px +- {rs.uncertainty_px} "
+            print(f"recalibration state={rs.state.value} shape={rs.shape_grade.value} "
+                  f"(rows off by {rs.row_misalignment_px} px +- {rs.row_uncertainty_px}) "
+                  f"distance={rs.distance.value} (shift {rs.distance_shift_px} px) "
                   f"reason={rs.reason.value if rs.reason else None} storage={rs.storage}")
     finally:
         pipeline.stop()                 # closes the camera, stops the SDK's threads

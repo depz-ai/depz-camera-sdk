@@ -613,27 +613,34 @@ void Replay::clock_sleep(int64_t ns) const {
 }
 
 // Sleeps until the frame is due (in slices of at most 50 ms); false when a seek moved the
-// replay meanwhile (the generation changed) or it stops. Woken late (the sleep overslept:
-// a loaded host, a throttled container), the frame goes out late, so it is the new anchor,
-// as a frame that arrives late is (Python: _maybe_pace): on the old one the next frame would
-// be due at once, back to back with this one, and a reader that keeps up would lose this one
-// to drop-to-latest.
+// replay meanwhile (the generation changed) or it stops. A wait that wakes late is caught
+// when the frame goes out (paced_out_locked), with whatever else delayed it.
 bool Replay::wait_due(const Due &due) {
   const int64_t due_ns = *due.at_ns;
-  int64_t now = clock_now();
-  for (; due_ns - now > 1000000; now = clock_now()) {
+  for (int64_t now = clock_now(); due_ns - now > 1000000; now = clock_now()) {
     if (stop_ || pace_generation_.load() != due.generation) return false;
     clock_sleep(std::min<int64_t>(due_ns - now, 50000000));
   }
-  if (stop_ || pace_generation_.load() != due.generation) return false;
+  return !(stop_ || pace_generation_.load() != due.generation);
+}
+
+// The frame of due has just gone out (into the slot, or returned by grab); under mu_. Out
+// more than 1 ms late, it is the new anchor, as a frame that arrives late is (Python:
+// _pace_emitted): the next frame then comes its recorded gap after it. Late is measured
+// here, not when the wait ends: between the two the frame is read and made (to_frame), the
+// fan-out runs (a Python callback waits for the GIL) and the thread may be descheduled.
+// Anchored when the wait ended, the next frame was due at once - back to back with this
+// one, and a reader that keeps up lost this one to drop-to-latest. Not after a seek (the
+// generation changed) nor a resume (it dropped the anchor).
+void Replay::paced_out_locked(const Due &due) {
+  if (!opt_.pace || pace_generation_.load() != due.generation || !pace_t0_wall_ns_) return;
+  const int64_t t0_wall = *pace_t0_wall_ns_, t0_pts = *pace_t0_pts_us_;
+  const int64_t due_ns = t0_wall + (due.pts_us - t0_pts - paused_between(t0_pts, due.pts_us)) * 1000;
+  const int64_t now = clock_now();
   if (now - due_ns > 1000000) {
-    std::lock_guard<std::mutex> lock(mu_);
-    if (pace_generation_.load() == due.generation && pace_t0_wall_ns_) {  // (a resume dropped it: none)
-      pace_t0_wall_ns_ = now;
-      pace_t0_pts_us_ = due.pts_us;
-    }
+    pace_t0_wall_ns_ = now;
+    pace_t0_pts_us_ = due.pts_us;
   }
-  return true;
 }
 
 // The next packet's index and when it is due; none at the end. Under mu_.
@@ -716,7 +723,9 @@ std::optional<ReplayFrame> Replay::next_every_frame(int32_t timeout_ms) {
     if (due->at_ns && !wait_due(*due)) continue;  // a seek: pick again
     std::lock_guard<std::mutex> lock(mu_);
     if (!reader_ || pace_generation_.load() != due->generation) continue;
-    return to_frame(due->index);
+    ReplayFrame f = to_frame(due->index);
+    paced_out_locked(*due);
+    return f;
   }
   return std::nullopt;
 }
@@ -792,6 +801,9 @@ void Replay::pump() {
     if (latest_) dropped_++;
     latest_ = std::move(f);  // drop-to-latest
     slot_cv_.notify_all();
+    lock.unlock();
+    std::lock_guard<std::mutex> pace_lock(mu_);
+    paced_out_locked(*due);
   }
   std::lock_guard<std::mutex> lock(slot_mu_);
   pump_exited_ = true;

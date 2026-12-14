@@ -93,7 +93,7 @@ public enum RecalibrationState: Sendable, Equatable, Hashable {
     case drift
     /// Poor, nothing pending: see ``RecalibrationStatus/reason``.
     case misaligned
-    /// Too few or too weak matches to judge the alignment (grade unknown): no evidence of a misalignment.
+    /// Too few or too weak matches to judge the alignment (shape grade unknown): no evidence of a misalignment.
     case notEnoughData
 
     init(native s: depz_recal_state) {
@@ -111,7 +111,7 @@ public enum RecalibrationState: Sendable, Equatable, Hashable {
     }
 }
 
-/// How well the eyes line up (Python: the status's grade).
+/// How well the rows of the eyes line up (Python: RecalibrationGrade, the status's shape grade).
 public enum RecalibrationGrade: Sendable, Equatable, Hashable {
     case unknown, good, fair, poor
 
@@ -121,6 +121,25 @@ public enum RecalibrationGrade: Sendable, Equatable, Hashable {
         case Int(DEPZ_GRADE_FAIR): self = .fair
         case Int(DEPZ_GRADE_POOR): self = .poor
         default: self = .unknown
+        }
+    }
+}
+
+/// What the depth scale rests on (Python: RecalibrationDistance). A stereo pair shows its rows
+/// plainly and its depth scale hardly at all, so this is no grade.
+public enum RecalibrationDistance: Sendable, Equatable, Hashable {
+    /// Nothing checks the depth scale: the factory's, a stored one, or the tracker's own.
+    case unverified
+    /// The depth scale was set from a known distance in this run in this run.
+    case verified
+    /// The tracker sees the depth scale off by more than its bar, and it is not corrected.
+    case shifted
+
+    init(native d: depz_recal_distance) {
+        switch Int(d) {
+        case Int(DEPZ_DISTANCE_VERIFIED): self = .verified
+        case Int(DEPZ_DISTANCE_SHIFTED): self = .shifted
+        default: self = .unverified
         }
     }
 }
@@ -136,11 +155,30 @@ public struct RecalibrationStatus: Sendable, Equatable {
     /// The profile in force.
     public let profile: RecalibrationProfile
     public let state: RecalibrationState
-    public let grade: RecalibrationGrade
-    /// NaN until measured.
-    public let misalignmentPx: Double
-    /// NaN until measured.
-    public let uncertaintyPx: Double
+    /// The shape: how well the rows of the two eyes meet, judged against what the active depth model
+    /// tolerates (`.unknown` also with state `.notEnoughData`: the measurement cannot judge). It says
+    /// nothing of the depth scale: that is `distance`.
+    public let shapeGrade: RecalibrationGrade
+    /// How far the rows of the two eyes miss each other under the calibration in use (rms over the
+    /// image), in pixels of the depth model's input; NaN until measured. `shapeGrade` is given for
+    /// this number with two of its sigmas.
+    public let rowMisalignmentPx: Double
+    /// One-sigma uncertainty of `rowMisalignmentPx`; NaN until measured.
+    public let rowUncertaintyPx: Double
+    /// The distance: what the depth scale rests on (`verified`: a known distance given in this run;
+    /// `shifted`: the tracker sees an offset beyond its bar that is not corrected, see
+    /// `distanceShiftPx`; `unverified`: neither). No grade: only a known distance verifies it.
+    public let distance: RecalibrationDistance
+    /// How far the depth scale is seen off: the disparity offset the tracker sees and has not
+    /// corrected (signed), in pixels of the depth model's input at the image centre; NaN while it
+    /// sees none it can vouch for (no proof of a right scale: `distance`).
+    public let distanceShiftPx: Double
+    /// One-sigma uncertainty of `distanceShiftPx` (NaN with it).
+    public let distanceUncertaintyPx: Double
+    /// `distanceShiftPx` as what it does to the distances: the share of its distance a point near
+    /// the image centre is off by, for every metre the depth gives it (signed: positive, the depth
+    /// reads too far); NaN with `distanceShiftPx`.
+    public let distanceErrorPerM: Double
     public let points: Int32
     /// 0...1.
     public let coverage: Double
@@ -150,7 +188,6 @@ public struct RecalibrationStatus: Sendable, Equatable {
     public let offsetPx: Double
     /// The correction in force, term by term.
     public let correction: Correction
-    public let scaleVerified: Bool
     /// status.json "reason" code; "" when unavailable.
     public let reason: String
     /// The terms the matches could not vouch for.
@@ -215,10 +252,14 @@ public struct RecalibrationEvent: Sendable, Equatable {
 public struct RecalibrationSample: Sendable, Equatable {
     /// Wall clock, seconds since the epoch.
     public let time: Double
-    public let misalignmentPx: Double
+    /// As `RecalibrationStatus.rowMisalignmentPx` at that time.
+    public let rowMisalignmentPx: Double
     /// Its one-sigma uncertainty.
-    public let uncertaintyPx: Double
-    public let grade: RecalibrationGrade
+    public let rowUncertaintyPx: Double
+    /// The grade given for it (never `.unknown`: only measurements with an estimate are kept).
+    public let shapeGrade: RecalibrationGrade
+    /// As `RecalibrationStatus.distanceShiftPx` at that time (NaN: no offset seen).
+    public let distanceShiftPx: Double
     /// Matched points the estimate rested on.
     public let points: Int32
     /// Share of the image (0...1) that held matched points.
@@ -240,11 +281,14 @@ public struct Recalibration {
         return RecalibrationStatus(
             available: s.available != 0, code: fixedString(s.code),
             mode: RecalibrationMode.of(native: s.mode) ?? .off, profile: RecalibrationProfile.of(native: s.profile),
-            state: RecalibrationState(native: s.state), grade: RecalibrationGrade(native: s.grade),
-            misalignmentPx: s.misalignment_px, uncertaintyPx: s.uncertainty_px, points: s.points, coverage: s.coverage,
+            state: RecalibrationState(native: s.state), shapeGrade: RecalibrationGrade(native: s.shape_grade),
+            rowMisalignmentPx: s.row_misalignment_px, rowUncertaintyPx: s.row_uncertainty_px,
+            distance: RecalibrationDistance(native: s.distance), distanceShiftPx: s.distance_shift_px,
+            distanceUncertaintyPx: s.distance_uncertainty_px, distanceErrorPerM: s.distance_error_per_m,
+            points: s.points, coverage: s.coverage,
             verticalPx: s.vertical_px, rollDeg: s.roll_deg, offsetPx: s.offset_px,
             correction: Correction(pitch: s.correction_pitch, roll: s.correction_roll, yaw: s.correction_yaw, ty: s.correction_ty),
-            scaleVerified: s.scale_verified != 0, reason: fixedString(s.reason),
+            reason: fixedString(s.reason),
             unverifiedTerms: CorrectionTerms(rawValue: s.unverified_terms), storage: fixedString(s.storage),
             measurements: s.measurements, correctionsApplied: s.corrections_applied, busy: s.busy != 0,
             measureMs: s.measure_ms, intervalS: s.interval_s, error: { let e = fixedString(s.error); return e.isEmpty ? nil : e }())
@@ -322,8 +366,9 @@ public struct Recalibration {
             var s = depz_recal_sample_t()
             s.struct_size = UInt32(MemoryLayout<depz_recal_sample_t>.size)
             try check(depz_recal_samples_at(h, i, &s))
-            out.append(RecalibrationSample(time: s.time, misalignmentPx: s.misalignment_px, uncertaintyPx: s.uncertainty_px,
-                                           grade: RecalibrationGrade(native: s.grade), points: s.points, coverage: s.coverage))
+            out.append(RecalibrationSample(time: s.time, rowMisalignmentPx: s.row_misalignment_px,
+                                           rowUncertaintyPx: s.row_uncertainty_px, shapeGrade: RecalibrationGrade(native: s.shape_grade),
+                                           distanceShiftPx: s.distance_shift_px, points: s.points, coverage: s.coverage))
         }
         return out
     }

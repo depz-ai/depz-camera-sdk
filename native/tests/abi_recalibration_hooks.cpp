@@ -13,6 +13,8 @@
 #include "abi_recalibration_scene.hpp"
 
 #include <array>
+#include <filesystem>
+#include <random>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -369,7 +371,11 @@ TEST_CASE("off keeps the saved correction in force") {
   const depz_recal_status_t st = status(r.p);
   CHECK(st.state == DEPZ_RECAL_STATE_OFF);
   CHECK(st.corrections_applied == 0);
-  CHECK(st.misalignment_px > 1.5);  // the eyes are ROWS_OFF rows apart: watched, not corrected
+  // the eyes are ROWS_OFF rows apart: watched, not corrected - in their rows, the shape, and nothing against
+  // the distance
+  CHECK(st.row_misalignment_px > 1.5);
+  CHECK(std::isfinite(st.row_uncertainty_px));
+  CHECK(st.distance == DEPZ_DISTANCE_UNVERIFIED);
   CHECK(st.correction_pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
   CHECK(rig.saves == 0);  // nothing stored
   set_mode(r.p, DEPZ_RECAL_MANUAL);
@@ -734,6 +740,14 @@ TEST_CASE("a correction on a paused replay: the active calibration and its layou
   REQUIRE(depz_pipeline_get(p, 5000, &fr) == DEPZ_OK);
   depz_frame_release(fr);
   REQUIRE(depz_replay_pause(p) == DEPZ_OK);
+  // The replay paused at a frame, as the bindings' twins put it (pause, then seek): a pause
+  // keeps a frame the worker was already reading (the replay's grab looks at the pause once,
+  // at its start, as the reference's _grab_synchronous); its step, after the correction's
+  // command, could adopt that frame's calibration packet, and the checks below would then
+  // read in_force in the middle of that adoption (the canvas still the one before it). The
+  // seek is a worker command: it drops that frame and adopts its target's packet with the
+  // canvas built on it before it returns; nothing is adopted after it.
+  REQUIRE(depz_replay_seek_frame(p, 0) == DEPZ_OK);
   auto active = [p](depz_pipeline_info_t &i) {
     i = depz_pipeline_info_t{};
     i.struct_size = sizeof i;
@@ -768,4 +782,331 @@ TEST_CASE("a correction on a paused replay: the active calibration and its layou
   CHECK(p->canvas_cal == after);
   CHECK(in_force != nullptr);
   CHECK(p->canvas_from == in_force);
+}
+
+// ---- a camera's stored correction without a pipeline: stored_correction_vectors.json -----------
+
+namespace {
+
+// The test-only stand-in camera of DEPZ_TEST_STAND_IN_CAMERA (src/platform/stand_in_camera.hpp)
+// with this file's text, in a file of its own; unset again at the end.
+struct StandIn {
+  std::filesystem::path path;
+  explicit StandIn(const json &doc) {
+    std::random_device rd;  // a name of this run's own (other builds run this test at the same time)
+    path = std::filesystem::temp_directory_path() /
+           ("depz-stored-correction-" + std::to_string(rd()) + "-" + std::to_string(rd()) + ".json");
+    std::ofstream(path) << doc.dump();
+    // the stand-in alone, under the library's block of real devices (the hardware gate)
+    const char *was = std::getenv("DEPZ_TEST_NO_DEVICES");
+    blocked_before = was != nullptr ? std::optional<std::string>(was) : std::nullopt;
+    setenv("DEPZ_TEST_NO_DEVICES", "1", 1);
+    const std::filesystem::path file = path;
+    setenv("DEPZ_TEST_STAND_IN_CAMERA", file.string().c_str(), 1);
+  }
+  std::optional<std::string> blocked_before;
+  ~StandIn() {
+    setenv("DEPZ_TEST_STAND_IN_CAMERA", "", 1);
+    if (blocked_before) setenv("DEPZ_TEST_NO_DEVICES", blocked_before->c_str(), 1);
+    else unsetenv("DEPZ_TEST_NO_DEVICES");
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+  }
+};
+
+depz_camera *stand_in_camera(depz_context *ctx, const std::string &serial) {
+  depz_camera *cam = nullptr;
+  REQUIRE(depz_find_camera(ctx, serial.c_str(), &cam) == DEPZ_OK);
+  return cam;
+}
+
+json calibration_json(const depz_calibration *c) { return json::parse(c->cal->to_json()); }
+
+std::string last_details() {
+  char buf[1024];
+  size_t needed = 0;
+  REQUIRE(depz_last_error_details(buf, sizeof buf, &needed) == DEPZ_OK);
+  return buf;
+}
+
+// Two JSON values equal, numbers within tol (a JSON round trip of doubles).
+bool same_json(const json &a, const json &b, double tol) {
+  if (a.is_number() && b.is_number()) return std::abs(a.get<double>() - b.get<double>()) <= tol;
+  if (a.type() != b.type() || a.size() != b.size()) return false;
+  if (a.is_object()) {
+    for (const auto &[k, v] : a.items())
+      if (!b.contains(k) || !same_json(v, b.at(k), tol)) return false;
+    return true;
+  }
+  if (a.is_array()) {
+    for (size_t i = 0; i < a.size(); ++i)
+      if (!same_json(a[i], b[i], tol)) return false;
+    return true;
+  }
+  return a == b;
+}
+
+json stored_vectors() {
+  const char *dir = std::getenv("DEPZ_CONTRACTS_DIR");
+  REQUIRE(dir != nullptr);
+  std::ifstream f(std::string(dir) + "/recalibration/stored_correction_vectors.json");
+  REQUIRE(f.good());
+  return json::parse(f);
+}
+
+// A rig whose camera holds `controls` (the vector's) and whose web copy holds `web` (null: none).
+void hold(Rig &rig, const json &controls, const json &web) {
+  {
+    std::lock_guard<std::mutex> lock(rig.flash->mu);
+    for (auto &[k, v] : rig.flash->values) v = 0;
+    for (const auto &[k, v] : controls.items()) rig.flash->values[k] = v.get<int64_t>();
+  }
+  std::lock_guard<std::mutex> lock(rig.web->mu);
+  rig.web->corrections.clear();
+  if (web.is_null()) return;
+  Value four = Value::object();
+  const char *terms[4] = {"pitch", "roll", "yaw", "ty"};
+  for (size_t i = 0; i < 4; ++i) four.set(terms[i], Value::real(web[i].get<double>()));
+  rig.web->corrections.push_back(cal::web_correction_body(four));
+}
+
+}  // namespace
+
+// What the reference's stored_correction / camera_calibration(corrected=True) give
+// (make_stored_correction_vectors.py), case by case, on the stand-in camera with the vectors'
+// calibration and the rig's store (its flash holds the case's controls, its web the case's copy);
+// and the corrected calibration is the one a pipeline on the same camera has in force at start.
+TEST_CASE("a camera's stored correction without a pipeline (stored_correction_vectors.json)") {
+  const json v = stored_vectors();
+  REQUIRE(v["serial"].get<std::string>() == "VRX6L1PSJ4");  // the rig's fake_base
+  REQUIRE(v["number"].get<int64_t>() == 1);
+  REQUIRE(same_json(v["calibration"], recal_scene::calib_dict(), 0.0));  // the scene's camera
+  const double tol = v["tolerance"].get<double>();
+  Context c;
+  StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"}});
+  REQUIRE(v["cases"].size() >= 10);
+  for (const json &k : v["cases"]) {
+    const std::string name = k["name"].get<std::string>();
+    CAPTURE(name);
+    recal::testing::forget_web_copies();
+    Rig rig(true);
+    hold(rig, k["controls"], k["web"]);
+    depz_camera *cam = stand_in_camera(c.ctx, "VRX6L1PSJ4");
+    int32_t stored = -1;
+    double terms[4] = {9, 9, 9, 9};
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    if (k["stored"].is_null()) {
+      CHECK(stored == 0);
+      for (double t : terms) CHECK(t == 0.0);
+    } else {
+      CHECK(stored == 1);
+      for (size_t i = 0; i < 4; ++i) CHECK(terms[i] == k["stored"][i].get<double>());
+    }
+    depz_calibration *base = nullptr, *corrected = nullptr;
+    REQUIRE(depz_camera_calibration(cam, &base) == DEPZ_OK);
+    REQUIRE(depz_camera_corrected_calibration(cam, &corrected) == DEPZ_OK);
+    if (k["corrected_calibration"].is_null()) {
+      CHECK(corrected == base);  // the base calibration itself
+    } else {
+      CHECK(corrected != base);
+      CHECK(same_json(calibration_json(corrected), k["corrected_calibration"], tol));
+      // the calibration a pipeline on the same camera puts in force at start (the restore)
+      // (a web copy is put in force by the recalibration thread's one web read, soon after the start)
+      Running r(vector_pipeline(c.ctx, DEPZ_RECAL_MANUAL, true, true));
+      const json want = calibration_json(corrected);
+      json got;
+      CHECK(reached([&] {
+        depz_calibration *in_force = nullptr;
+        if (depz_pipeline_calibration(r.p, &in_force) != DEPZ_OK) return false;
+        got = calibration_json(in_force);
+        depz_calibration_release(in_force);
+        return got == want;  // exact
+      }, 30000));
+      CHECK(got == want);
+    }
+    depz_calibration_release(corrected);
+    depz_calibration_release(base);
+    depz_camera_release(cam);
+  }
+}
+
+// clear_correction stores "no correction" as reset_correction stores it: the camera's controls
+// and the web copy as the reference's vectors say; afterwards none is stored and the corrected
+// calibration is the base one.
+TEST_CASE("clearing a camera's stored correction without a pipeline (stored_correction_vectors.json)") {
+  const json v = stored_vectors();
+  const json &clear = v["clear"];
+  Context c;
+  StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"}});
+  recal::testing::forget_web_copies();
+  Rig rig(true);
+  hold(rig, clear["before"], json::array({0.0021, -0.0013, 0.0007, 0.0004}));
+  depz_camera *cam = stand_in_camera(c.ctx, "VRX6L1PSJ4");
+  int32_t stored = 0;
+  double terms[4];
+  REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+  REQUIRE(stored == 1);
+  REQUIRE(depz_camera_clear_correction(cam) == DEPZ_OK);
+  for (const auto &[control, want] : clear["controls"].items()) {
+    CAPTURE(control);
+    CHECK(rig.flash->get(control) == std::optional<int64_t>(want.get<int64_t>()));
+  }
+  CHECK(same_four(web_newest(*rig.web), clear["web"], 0.0));  // waited for: sent when the call returns
+  REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+  CHECK(stored == 0);
+  CHECK(clear["stored_after"].is_null());
+  depz_calibration *base = nullptr, *corrected = nullptr;
+  REQUIRE(depz_camera_calibration(cam, &base) == DEPZ_OK);
+  REQUIRE(depz_camera_corrected_calibration(cam, &corrected) == DEPZ_OK);
+  CHECK(corrected == base);
+  CHECK(clear["corrected_is_base"].get<bool>());
+  depz_calibration_release(corrected);
+  depz_calibration_release(base);
+  // a camera that holds none is cleared all the same
+  CHECK(depz_camera_clear_correction(cam) == DEPZ_OK);
+  // the camera refuses the write: io_error (camera_refused), the web copy not sent
+  rig.flash->refuse = true;
+  CHECK(depz_camera_clear_correction(cam) == DEPZ_E_IO_ERROR);
+  CHECK(last_details().find("\"camera_refused\"") != std::string::npos);
+  rig.flash->refuse = false;
+  depz_camera_release(cam);
+}
+
+// Without the seams: the stand-in camera's own storage controls ("ptz": true) and its base record,
+// as a real camera's (no web copy: the stand-in's never has one). Refusals as the reference's.
+TEST_CASE("a stand-in camera's stored correction: read, clear, refusals") {
+  const json v = stored_vectors();
+  // the correction store on, no calibration site (the stand-in's store never has a web copy anyway)
+  depz_config_t ccfg;
+  depz_config_init(&ccfg);
+  ccfg.correction_store = DEPZ_SWITCH_ON;
+  ccfg.calibration_web = "";
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(&ccfg, &ctx) == DEPZ_OK);
+  int32_t stored = -1;
+  double terms[4];
+  SUBCASE("ptz and a base record: a pipeline's correction is read back, then cleared") {
+    StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"}, {"ptz", true},
+                          {"base_record", v["base_record"]}});
+    depz_camera *cam = stand_in_camera(ctx, "VRX6L1PSJ4");
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    CHECK(stored == 0);  // never written
+    {  // a pipeline on the camera applies a correction and stores it (MANUAL, persist)
+      depz_source *s = nullptr;
+      REQUIRE(depz_source_create_camera(cam, nullptr, 0, 0, &s) == DEPZ_OK);
+      depz_recal_config_t rc;
+      depz_recal_config_init(&rc);
+      rc.mode = DEPZ_RECAL_MANUAL;
+      depz_pipeline_config_t cfg;
+      depz_pipeline_config_init(&cfg);
+      cfg.recalibration = &rc;
+      depz_pipeline *p = nullptr;
+      REQUIRE(depz_pipeline_create(s, nullptr, 0, &cfg, &p) == DEPZ_OK);
+      depz_source_release(s);
+      Running r(p);
+      // once the stream runs (its control handle there), the correction goes into the camera
+      CHECK(reached([&] {
+        return recal::testing::apply_now(p, 0.002, 0, 0, 0) == DEPZ_OK && storage(p) == "camera";
+      }, 30000));
+    }
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    CHECK(stored == 1);
+    CHECK(terms[0] == doctest::Approx(0.002).epsilon(1e-3));
+    REQUIRE(depz_camera_clear_correction(cam) == DEPZ_OK);
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    CHECK(stored == 0);
+    depz_camera_release(cam);
+  }
+  SUBCASE("its flash holds a correction (\"storage\"): the vectors' one, then cleared") {
+    const json *one = nullptr;
+    for (const json &k : v["cases"])
+      if (k["name"] == "one_stored") one = &k;
+    REQUIRE(one != nullptr);
+    StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"}, {"ptz", true},
+                          {"base_record", v["base_record"]}, {"storage", (*one)["controls"]}});
+    depz_camera *cam = stand_in_camera(ctx, "VRX6L1PSJ4");
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    CHECK(stored == 1);
+    for (size_t i = 0; i < 4; ++i) CHECK(terms[i] == (*one)["stored"][i].get<double>());
+    depz_calibration *corrected = nullptr;
+    REQUIRE(depz_camera_corrected_calibration(cam, &corrected) == DEPZ_OK);
+    CHECK(same_json(calibration_json(corrected), (*one)["corrected_calibration"], v["tolerance"].get<double>()));
+    depz_calibration_release(corrected);
+    REQUIRE(depz_camera_clear_correction(cam) == DEPZ_OK);
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    CHECK(stored == 0);
+    depz_camera_release(cam);
+  }
+  SUBCASE("no base record: nothing stored, nothing to clear (no_store)") {
+    StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"}, {"ptz", true}});
+    depz_camera *cam = stand_in_camera(ctx, "VRX6L1PSJ4");
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    CHECK(stored == 0);
+    CHECK(depz_camera_clear_correction(cam) == DEPZ_E_UNAVAILABLE);
+    CHECK(last_details().find("\"no_store\"") != std::string::npos);
+    depz_camera_release(cam);
+  }
+  SUBCASE("no storage controls and no web copy: no_place") {
+    StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"},
+                          {"base_record", v["base_record"]}});
+    depz_camera *cam = stand_in_camera(ctx, "VRX6L1PSJ4");
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    CHECK(stored == 0);
+    CHECK(depz_camera_clear_correction(cam) == DEPZ_E_UNAVAILABLE);
+    CHECK(last_details().find("\"no_place\"") != std::string::npos);
+    depz_camera_release(cam);
+  }
+  SUBCASE("the camera streams for another program: camera_busy, nothing written") {
+    StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"}, {"ptz", true},
+                          {"base_record", v["base_record"]}, {"failures", {{"busy_opens", 100}}}});
+    depz_camera *cam = stand_in_camera(ctx, "VRX6L1PSJ4");
+    CHECK(depz_camera_clear_correction(cam) == DEPZ_E_CAMERA_BUSY);
+    depz_camera_release(cam);
+  }
+  SUBCASE("correction_store off: none, and nothing to clear (no_store)") {
+    depz_config_t off_cfg = ccfg;
+    off_cfg.correction_store = DEPZ_SWITCH_OFF;
+    depz_context *off = nullptr;
+    REQUIRE(depz_context_create(&off_cfg, &off) == DEPZ_OK);
+    const json *one = nullptr;
+    for (const json &k : v["cases"])
+      if (k["name"] == "one_stored") one = &k;
+    REQUIRE(one != nullptr);
+    StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"}, {"ptz", true},
+                          {"base_record", v["base_record"]}, {"storage", (*one)["controls"]},
+                          {"clock_domain", "store_off"}});
+    depz_camera *cam = stand_in_camera(off, "VRX6L1PSJ4");
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    CHECK(stored == 0);
+    depz_calibration *base = nullptr, *corrected = nullptr;
+    REQUIRE(depz_camera_calibration(cam, &base) == DEPZ_OK);
+    REQUIRE(depz_camera_corrected_calibration(cam, &corrected) == DEPZ_OK);
+    CHECK(corrected == base);
+    depz_calibration_release(corrected);
+    depz_calibration_release(base);
+    CHECK(depz_camera_clear_correction(cam) == DEPZ_E_UNAVAILABLE);
+    CHECK(last_details().find("\"no_store\"") != std::string::npos);
+    depz_camera_release(cam);
+    depz_context_release(off);
+  }
+  SUBCASE("the camera gone: camera_not_found") {
+    depz_camera *cam = nullptr;
+    {
+      StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"}, {"ptz", true},
+                            {"base_record", v["base_record"]}});
+      cam = stand_in_camera(ctx, "VRX6L1PSJ4");
+    }
+    CHECK(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_E_CAMERA_NOT_FOUND);
+    depz_calibration *corrected = nullptr;
+    CHECK(depz_camera_corrected_calibration(cam, &corrected) == DEPZ_E_CAMERA_NOT_FOUND);
+    CHECK(corrected == nullptr);
+    CHECK(depz_camera_clear_correction(cam) == DEPZ_E_CAMERA_NOT_FOUND);
+    depz_camera_release(cam);
+  }
+  SUBCASE("NULL arguments") {
+    CHECK(depz_camera_stored_correction(nullptr, &stored, terms) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_camera_corrected_calibration(nullptr, nullptr) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_camera_clear_correction(nullptr) == DEPZ_E_INVALID_ARGUMENT);
+  }
+  depz_context_release(ctx);
 }

@@ -12,7 +12,7 @@ name map lists every one that changed). Edit the `///` comments in the sources, 
 - **Sources**: [`SourceInfo`](#sourceinfo), [`FrameSource`](#framesource), [`ReplayMode`](#replaymode), [`MkvSource`](#mkvsource), [`CameraSource`](#camerasource), [`ReplayInfo`](#replayinfo)
 - **Inference (models and the depth stage)**: [`Inference`](#inference), [`downloadModel`](#downloadmodel), [`InferenceInfo`](#inferenceinfo-1), [`buildInference`](#buildinference), [`Stage`](#stage), [`DepthStage`](#depthstage), [`ScalePoint`](#scalepoint), [`DepthScale`](#depthscale), [`DepthOutput`](#depthoutput), [`DefaultFor`](#defaultfor), [`ModelVariantInfo`](#modelvariantinfo), [`ModelInfo`](#modelinfo), [`listModels`](#listmodels), [`InputSizeKind`](#inputsizekind), [`ModelSize`](#modelsize), [`RegionLimits`](#regionlimits), [`ModelSupport`](#modelsupport), [`modelSupport`](#modelsupport-1), [`inputSizeSupport`](#inputsizesupport), [`parseEngineSlug`](#parseengineslug), [`modelFiles`](#modelfiles), [`defaultModel`](#defaultmodel)
 - **Frames**: [`PixelFormat`](#pixelformat), [`ImageKind`](#imagekind), [`ImageView`](#imageview), [`InferenceRoi`](#inferenceroi), [`TimeSource`](#timesource), [`FrameTiming`](#frametiming), [`Eye`](#eye), [`UvcFrameTime`](#uvcframetime), [`CameraFrameRecord`](#cameraframerecord), [`FramePacket`](#framepacket), [`RawFrame`](#rawframe)
-- **Cameras**: [`CameraState`](#camerastate), [`CalibrationSource`](#calibrationsource), [`CameraStatus`](#camerastatus), [`CaptureMode`](#capturemode), [`CameraInfo`](#camerainfo), [`scanCameras`](#scancameras), [`AttachedCamera`](#attachedcamera), [`listCameras`](#listcameras), [`findCamera`](#findcamera), [`CameraModel`](#cameramodel), [`cameraModel`](#cameramodel-1), [`cameraFamilyMode`](#camerafamilymode), [`cameraFamilyModes`](#camerafamilymodes)
+- **Cameras**: [`CameraState`](#camerastate), [`CalibrationSource`](#calibrationsource), [`CameraStatus`](#camerastatus), [`CaptureMode`](#capturemode), [`CameraInfo`](#camerainfo), [`scanCameras`](#scancameras), [`AttachedCamera`](#attachedcamera), [`listCameras`](#listcameras), [`findCamera`](#findcamera), [`cameraCalibration`](#cameracalibration), [`storedCorrection`](#storedcorrection), [`clearCorrection`](#clearcorrection), [`CameraModel`](#cameramodel), [`cameraModel`](#cameramodel-1), [`cameraFamilyMode`](#camerafamilymode), [`cameraFamilyModes`](#camerafamilymodes)
 - **Calibrations**: [`Calibration`](#calibration)
 - **Controls (settings by name)**: [`ControlType`](#controltype), [`ControlValue`](#controlvalue), [`EnumMember`](#enummember), [`Control`](#control), [`ControlScope`](#controlscope), [`ControlSet`](#controlset), [`cameraFamilyControls`](#camerafamilycontrols)
 - **Settings and entry points**: [`RecalibrationMode`](#recalibrationmode), [`LinuxBackend`](#linuxbackend), [`Settings`](#settings), [`InferenceSettings`](#inferencesettings), [`configure`](#configure), [`currentSettings`](#currentsettings), [`configureInference`](#configureinference), [`currentInferenceSettings`](#currentinferencesettings), [`version`](#version), [`apiVersion`](#apiversion), [`hostClockNs`](#hostclockns), [`hostClockDomain`](#hostclockdomain), [`cacheDir`](#cachedir)
@@ -25,7 +25,7 @@ name map lists every one that changed). Edit the `///` comments in the sources, 
 - **OwnEngine**: [`TensorType`](#tensortype), [`Tensor`](#tensor), [`EngineSession`](#enginesession), [`BoundSlot`](#boundslot), [`InferenceEngine`](#inferenceengine), [`InferenceEngineSession`](#inferenceenginesession), [`registerEngine`](#registerengine), [`unregisterEngine`](#unregisterengine)
 - **OwnModel**: [`Intrinsics`](#intrinsics), [`DepthInferenceBase`](#depthinferencebase)
 - **OwnSource**: [`SourceImage`](#sourceimage), [`OwnSource`](#ownsource-1), [`CustomFrameSource`](#customframesource), [`decodeBgr`](#decodebgr)
-- **Recalibration**: [`RecalibrationProfile`](#recalibrationprofile), [`CorrectionTerms`](#correctionterms), [`Correction`](#correction), [`RecalibrationState`](#recalibrationstate), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEventKind`](#recalibrationeventkind), [`RecalibrationEvent`](#recalibrationevent), [`RecalibrationSample`](#recalibrationsample), [`Recalibration`](#recalibration-1), [`BoardInfo`](#boardinfo), [`boardInfo`](#boardinfo-1)
+- **Recalibration**: [`RecalibrationProfile`](#recalibrationprofile), [`CorrectionTerms`](#correctionterms), [`Correction`](#correction), [`RecalibrationState`](#recalibrationstate), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationDistance`](#recalibrationdistance), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEventKind`](#recalibrationeventkind), [`RecalibrationEvent`](#recalibrationevent), [`RecalibrationSample`](#recalibrationsample), [`Recalibration`](#recalibration-1), [`BoardInfo`](#boardinfo), [`boardInfo`](#boardinfo-1)
 - **RecalibrationCodes**: [`RecalibrationReason`](#recalibrationreason), [`RecalibrationUnavailable`](#recalibrationunavailable)
 - **Region**: [`RegionStatus`](#regionstatus), [`RegionPlan`](#regionplan), [`FrameRect`](#framerect), [`planRegion`](#planregion)
 - **SourcePump**: [`SourceStats`](#sourcestats), [`GrayImage`](#grayimage), [`Fanout`](#fanout), [`SourceControls`](#sourcecontrols)
@@ -3619,6 +3619,30 @@ public func findCamera(_ serial: String? = nil, web: Bool = true) throws(DepzErr
 
 The attached camera with this serial (letter case ignored); nil: the first usable one. None found: `camera_not_found` (Python: find_camera).
 
+### cameraCalibration
+
+```swift
+public func cameraCalibration(serial: String? = nil, corrected: Bool = true) throws(DepzError) -> Calibration
+```
+
+The calibration of the attached camera with this serial (nil: the first usable one), without starting a pipeline. `corrected` (the default): the base calibration with the camera's stored correction in force - the calibration a pipeline started on the camera rectifies with before its first measurement; no stored correction (see `storedCorrection`) is no error: the base calibration. `corrected` false: the base calibration. Only reads. Errors: `findCamera`'s (Python: camera_calibration).
+
+### storedCorrection
+
+```swift
+public func storedCorrection(serial: String? = nil) throws(DepzError) -> Correction?
+```
+
+The correction stored for the attached camera with this serial (nil: the first usable one), without a pipeline: the correction (radians) a started pipeline puts in force, or nil. Read as a pipeline reads it: the camera's storage controls, the web copy only when they hold no valid correction for this base. nil ("no correction"): never written, a stored zero (what `clearCorrection` and a reset store), nothing valid in the camera nor on the web, a correction too large to be real; also a camera that keeps none (mono, a lens model without recalibration, usbfs, the correction store off). Only reads. Errors: `findCamera`'s (Python: stored_correction).
+
+### clearCorrection
+
+```swift
+public func clearCorrection(serial: String? = nil) throws(DepzError)
+```
+
+Erases the correction stored for the attached camera with this serial (nil: the first usable one), without a pipeline: stores "no correction" exactly as a reset of recalibration stores it (the camera's storage controls during a short stream of its own, and its web copy, waited for a few seconds). A camera that holds none is cleared all the same. Errors: `findCamera`'s; `camera_busy`; `unavailable` where nothing can be stored (details reason "mono", "lens_model", "no_store", "no_place"); `io_error` when the camera did not take the write (Python: clear_correction).
+
 ### CameraModel
 
 ```swift
@@ -6166,7 +6190,7 @@ What recalibration is doing (Python: RecalibrationState).
 - `adjusting`: A correction is pending and will be applied.
 - `drift`: A correction is pending and waits for a trigger.
 - `misaligned`: Poor, nothing pending: see `RecalibrationStatus/reason`.
-- `notEnoughData`: Too few or too weak matches to judge the alignment (grade unknown): no evidence of a misalignment.
+- `notEnoughData`: Too few or too weak matches to judge the alignment (shape grade unknown): no evidence of a misalignment.
 
 ### RecalibrationGrade
 
@@ -6176,7 +6200,23 @@ public enum RecalibrationGrade: Sendable, Equatable, Hashable {
 }
 ```
 
-How well the eyes line up (Python: the status's grade).
+How well the rows of the eyes line up (Python: RecalibrationGrade, the status's shape grade).
+
+### RecalibrationDistance
+
+```swift
+public enum RecalibrationDistance: Sendable, Equatable, Hashable {
+    case unverified
+    case verified
+    case shifted
+}
+```
+
+What the depth scale rests on (Python: RecalibrationDistance). A stereo pair shows its rows plainly and its depth scale hardly at all, so this is no grade.
+
+- `unverified`: Nothing checks the depth scale: the factory's, a stored one, or the tracker's own.
+- `verified`: The depth scale was set from a known distance in this run in this run.
+- `shifted`: The tracker sees the depth scale off by more than its bar, and it is not corrected.
 
 ### RecalibrationStatus
 
@@ -6224,27 +6264,61 @@ The profile in force.
 public let state: RecalibrationState
 ```
 
-#### RecalibrationStatus.grade *(property)*
+#### RecalibrationStatus.shapeGrade *(property)*
 
 ```swift
-public let grade: RecalibrationGrade
+public let shapeGrade: RecalibrationGrade
 ```
 
-#### RecalibrationStatus.misalignmentPx *(property)*
+The shape: how well the rows of the two eyes meet, judged against what the active depth model tolerates (`.unknown` also with state `.notEnoughData`: the measurement cannot judge). It says nothing of the depth scale: that is `distance`.
+
+#### RecalibrationStatus.rowMisalignmentPx *(property)*
 
 ```swift
-public let misalignmentPx: Double
+public let rowMisalignmentPx: Double
 ```
 
-NaN until measured.
+How far the rows of the two eyes miss each other under the calibration in use (rms over the image), in pixels of the depth model's input; NaN until measured. `shapeGrade` is given for this number with two of its sigmas.
 
-#### RecalibrationStatus.uncertaintyPx *(property)*
+#### RecalibrationStatus.rowUncertaintyPx *(property)*
 
 ```swift
-public let uncertaintyPx: Double
+public let rowUncertaintyPx: Double
 ```
 
-NaN until measured.
+One-sigma uncertainty of `rowMisalignmentPx`; NaN until measured.
+
+#### RecalibrationStatus.distance *(property)*
+
+```swift
+public let distance: RecalibrationDistance
+```
+
+The distance: what the depth scale rests on (`verified`: a known distance given in this run; `shifted`: the tracker sees an offset beyond its bar that is not corrected, see `distanceShiftPx`; `unverified`: neither). No grade: only a known distance verifies it.
+
+#### RecalibrationStatus.distanceShiftPx *(property)*
+
+```swift
+public let distanceShiftPx: Double
+```
+
+How far the depth scale is seen off: the disparity offset the tracker sees and has not corrected (signed), in pixels of the depth model's input at the image centre; NaN while it sees none it can vouch for (no proof of a right scale: `distance`).
+
+#### RecalibrationStatus.distanceUncertaintyPx *(property)*
+
+```swift
+public let distanceUncertaintyPx: Double
+```
+
+One-sigma uncertainty of `distanceShiftPx` (NaN with it).
+
+#### RecalibrationStatus.distanceErrorPerM *(property)*
+
+```swift
+public let distanceErrorPerM: Double
+```
+
+`distanceShiftPx` as what it does to the distances: the share of its distance a point near the image centre is off by, for every metre the depth gives it (signed: positive, the depth reads too far); NaN with `distanceShiftPx`.
 
 #### RecalibrationStatus.points *(property)*
 
@@ -6287,12 +6361,6 @@ public let correction: Correction
 ```
 
 The correction in force, term by term.
-
-#### RecalibrationStatus.scaleVerified *(property)*
-
-```swift
-public let scaleVerified: Bool
-```
 
 #### RecalibrationStatus.reason *(property)*
 
@@ -6474,25 +6542,37 @@ public let time: Double
 
 Wall clock, seconds since the epoch.
 
-#### RecalibrationSample.misalignmentPx *(property)*
+#### RecalibrationSample.rowMisalignmentPx *(property)*
 
 ```swift
-public let misalignmentPx: Double
+public let rowMisalignmentPx: Double
 ```
 
-#### RecalibrationSample.uncertaintyPx *(property)*
+As `RecalibrationStatus.rowMisalignmentPx` at that time.
+
+#### RecalibrationSample.rowUncertaintyPx *(property)*
 
 ```swift
-public let uncertaintyPx: Double
+public let rowUncertaintyPx: Double
 ```
 
 Its one-sigma uncertainty.
 
-#### RecalibrationSample.grade *(property)*
+#### RecalibrationSample.shapeGrade *(property)*
 
 ```swift
-public let grade: RecalibrationGrade
+public let shapeGrade: RecalibrationGrade
 ```
+
+The grade given for it (never `.unknown`: only measurements with an estimate are kept).
+
+#### RecalibrationSample.distanceShiftPx *(property)*
+
+```swift
+public let distanceShiftPx: Double
+```
+
+As `RecalibrationStatus.distanceShiftPx` at that time (NaN: no offset seen).
 
 #### RecalibrationSample.points *(property)*
 
@@ -6637,7 +6717,8 @@ public enum RecalibrationReason: String, Sendable, CaseIterable, CustomStringCon
     case correctionDue = "correction_due" /// the correction could not be applied yet
     case applyDeferred = "apply_deferred" /// the frame's aspect ratio differs from the calibration's
     case frameSize = "frame_size" /// the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored
-    case eyesSwapped = "eyes_swapped"
+    case eyesSwapped = "eyes_swapped" /// the frame is too small to measure on (less than 640 px per eye): nothing is measured or corrected, the correction in force stays
+    case lowResolution = "low_resolution"
 }
 ```
 
@@ -6661,6 +6742,7 @@ What the tracker decided: `RecalibrationStatus/reason` as a type (Python: Recali
 - `applyDeferred`: the correction could not be applied yet
 - `frameSize`: the frame's aspect ratio differs from the calibration's
 - `eyesSwapped`: the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored
+- `lowResolution`: the frame is too small to measure on (less than 640 px per eye): nothing is measured or corrected, the correction in force stays
 
 #### RecalibrationReason.meaning *(property)*
 
@@ -7753,6 +7835,22 @@ public let elevationRangeDeg: (min: Double, max: Double)
 ```
 
 Where the window's centre can be turned to in elevation, degrees, at azimuth 0 (Python: elevation_range_deg).
+
+#### ViewGeometry.modelReachDeg *(property)*
+
+```swift
+public let modelReachDeg: Double?
+```
+
+The smallest off-axis angle (degrees, over the eyes) at which a lens model of the calibration turns back (a fit extrapolated past the corners its calibration saw); nil when none does within 179.5 degrees (Python: model_reach_deg).
+
+#### ViewGeometry.pastModelReach *(property)*
+
+```swift
+public let pastModelReach: Bool
+```
+
+The window shows directions past `modelReachDeg` in that eye: its picture there is not mapped by the lens model (a viewer warns; Python: past_model_reach).
 
 #### ViewGeometry.pixelToRay
 

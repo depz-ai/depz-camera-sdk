@@ -186,3 +186,51 @@ TEST_CASE("a paced replay woken late keeps the recorded gap to the next frame") 
   // the pause: 100000 -> 600000 plays 33 ms apart)
   for (int64_t g : gaps) CHECK(g >= 32000000);
 }
+
+TEST_CASE("a paced replay whose frame is made late keeps the recorded gap to the next frame") {
+  // The reference's test_mkv_source_edges.py::test_a_paced_replay_woken_late_keeps_the_recorded_gap_to_the_next_frame[the_making]:
+  // the wait ends on time, then making the frame takes long (reading it, the fan-out's
+  // callback waiting for the GIL, a descheduled thread). The frame that goes out late is the
+  // new anchor (Replay::paced_out_locked); anchored when the wait ended, the next frame was
+  // due at once, back to back with it. On a fake clock through the Replay's seams: a sleep
+  // advances it exactly, the second frame's making 60 ms; no wall time involved.
+  ReplayOptions o;
+  o.realtime = true;
+  o.loop = false;
+  o.pace = true;
+  Replay r(recording("tiny_stereo.mkv"), o);
+  std::mutex m;
+  int64_t now = 1000000000000;
+  int made = 0;
+  r.set_test_clock(
+      [&] {
+        std::lock_guard<std::mutex> lock(m);
+        return now;
+      },
+      [&](int64_t ns) {
+        std::lock_guard<std::mutex> lock(m);
+        now += ns;
+      });
+  r.set_test_frame_made([&](int64_t) {
+    std::lock_guard<std::mutex> lock(m);
+    if (++made == 2) now += 60000000;
+  });
+  std::vector<std::pair<int64_t, int64_t>> out;  // (pts_us, the clock when it went out)
+  REQUIRE(r.set_fanout([&](const ReplayFrame &f) {
+    std::lock_guard<std::mutex> lock(m);
+    out.emplace_back(f.pts_us, now);
+  }));
+  r.open();
+  REQUIRE(within(30000, [&] { return r.at_eof(); }));
+  r.close();
+  std::lock_guard<std::mutex> lock(m);
+  std::vector<int64_t> pts;
+  for (const auto &e : out) pts.push_back(e.first);
+  CHECK(pts == std::vector<int64_t>{0, 33000, 67000, 100000, 600000, 667000});
+  REQUIRE(out.size() == 6);
+  std::vector<int64_t> gaps;
+  for (size_t i = 1; i < out.size(); i++) gaps.push_back(out[i].second - out[i - 1].second);
+  CHECK(gaps[0] >= 33000000 + 59000000);            // the second frame went out 60 ms late
+  CHECK(std::llabs(gaps[1] - 34000000) < 1000000);  // the next one its recorded 34 ms after it, not at once
+  for (int64_t g : gaps) CHECK(g >= 32000000);
+}

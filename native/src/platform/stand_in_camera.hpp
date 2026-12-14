@@ -35,6 +35,14 @@
 //   DirectShow does.) The storage controls (pan_absolute, tilt_absolute, focus_absolute,
 //   zoom_absolute, focus_auto) only with "ptz": true; without, the camera has none, as the
 //   real Varius v2.1 (no PTZ): the correction is then not kept in the camera;
+// - its base record ("base_record": a JSON object, what the closed part keeps of a camera's
+//   calibration read: {"status": "ok", "serial": "<serial>-<N>", "number": N, ...}): with it
+//   (and "ptz": true) the camera has a correction store, as a real one - its storage controls
+//   only: the stand-in's correction store never has a web copy (nothing of a test reaches the
+//   calibration site); without it, none;
+// - its storage controls' values at the start ("storage": {"pan_absolute": ..., "tilt_absolute":
+//   ..., "focus_absolute": ..., "zoom_absolute": ...}, with "ptz": true; default all 0, never
+//   written): what its flash holds, as a camera recalibration once stored a correction in;
 // - its profile ("profile": tools/virtual_camera/profiles/<family>.json, captured from a real
 //   unit by capture_profile.py; its identity is ignored, the serial decides the model): the
 //   controls its "v4l2_controls" lists, with their captured ranges, menus, defaults and values
@@ -56,6 +64,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -93,10 +102,12 @@ struct ProfileTiming {
 struct StandInCamera {
   ListedCamera listed;
   std::string calibration_json;  // the camera's calibration, as JSON text
+  std::string base_record_json;  // "base_record": what its calibration was read as (JSON object text); "": none
   std::string clock_domain;
   std::string recording;  // the replayed recording's path; "": grey frames
   bool controls = true;
   bool ptz = false;
+  std::map<std::string, int64_t> storage;  // "storage": the storage controls' values at the start
   StandInFailures failures;
   std::optional<std::vector<ProfileControl>> profile_controls;  // none: no profile
   std::vector<ProfileTiming> profile_timing;

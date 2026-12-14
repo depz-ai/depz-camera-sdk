@@ -278,8 +278,10 @@ namespace Depz.Camera.Sdk.Tests
         public void View_coverage_and_the_turn_ranges()
         {
             // c_abi "view_coverage" (Calibration.ViewCoverage) and the figures' ranges (ViewGeometry.AzimuthRangeDeg)
+            // and model reach (ModelReachDeg, PastModelReach)
             var bad = new List<string>();
             var n = 0;
+            var past = 0;
             foreach (var e in Vectors.GetProperty("c_abi").GetProperty("view_coverage").EnumerateArray())
             {
                 using var cal = CalibrationOf(e);
@@ -311,9 +313,16 @@ namespace Depz.Camera.Sdk.Tests
                     var el = fig.GetProperty("elevation_range_deg");
                     if (!Near(Num(az[0]), g.AzimuthRangeDeg.Min, 1e-9) || !Near(Num(az[1]), g.AzimuthRangeDeg.Max, 1e-9)) bad.Add($"{what}: azimuth range {g.AzimuthRangeDeg}");
                     if (!Near(Num(el[0]), g.ElevationRangeDeg.Min, 1e-9) || !Near(Num(el[1]), g.ElevationRangeDeg.Max, 1e-9)) bad.Add($"{what}: elevation range {g.ElevationRangeDeg}");
+                    // the fold guard: where a lens model turns back (null: none), whether the window goes past it
+                    var reach = fig.GetProperty("model_reach_deg");
+                    if (reach.ValueKind == JsonValueKind.Null ? g.ModelReachDeg is not null
+                        : g.ModelReachDeg is not double r || !Near(reach.GetDouble(), r, 1e-9)) bad.Add($"{what}: model reach {g.ModelReachDeg}");
+                    if (g.PastModelReach != fig.GetProperty("past_model_reach").GetBoolean()) bad.Add($"{what}: past model reach {g.PastModelReach}");
+                    if (g.PastModelReach) past++;
                 }
             }
             Assert.True(bad.Count == 0, string.Join("\n", bad));
+            Assert.True(past > 0);
         }
 
         [Fact]

@@ -1248,7 +1248,7 @@ TEST_CASE("pipeline: Recalibration::samples and set_region on the contract's rec
   const std::vector<depz::RecalibrationSample> all = p.recalibration().samples();
   CHECK(all.size() <= 1200);
   for (size_t i = 0; i < all.size(); i++) {
-    CHECK(all[i].grade != DEPZ_GRADE_UNKNOWN);
+    CHECK(all[i].shape_grade != DEPZ_GRADE_UNKNOWN);
     if (i > 0) CHECK(all[i].time >= all[i - 1].time);
   }
   CHECK(p.recalibration().samples(1e12).empty());  // none after the far future

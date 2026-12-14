@@ -40,6 +40,8 @@ public enum RecalibrationReason: String, Sendable, CaseIterable, CustomStringCon
     case frameSize = "frame_size"
     /// the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored
     case eyesSwapped = "eyes_swapped"
+    /// the frame is too small to measure on (less than 640 px per eye): nothing is measured or corrected, the correction in force stays
+    case lowResolution = "low_resolution"
 
     /// What the code means (status.json).
     public var meaning: String {
@@ -62,6 +64,7 @@ public enum RecalibrationReason: String, Sendable, CaseIterable, CustomStringCon
         case .applyDeferred: return "the correction could not be applied yet"
         case .frameSize: return "the frame's aspect ratio differs from the calibration's"
         case .eyesSwapped: return "the camera gives its eyes in swapped halves of the frame (its firmware): nothing is corrected or stored"
+        case .lowResolution: return "the frame is too small to measure on (less than 640 px per eye): nothing is measured or corrected, the correction in force stays"
         }
     }
 

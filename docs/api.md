@@ -11,14 +11,14 @@ Each camera family has its own pages next to this one:
 
 ## Contents
 
-- **Pipeline**: [`Pipeline`](#pipeline), [`Stage`](#stage), [`CanvasRequest`](#canvasrequest), [`StageGeometry`](#stagegeometry), [`StageBuildContext`](#stagebuildcontext), [`StageFrame`](#stageframe), [`StagePending`](#stagepending), [`build_pipeline`](#build_pipeline), [`register_stage_kind`](#register_stage_kind), [`PipelineConfig`](#pipelineconfig), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`ErrorInfo`](#errorinfo), [`Stream`](#stream), [`ControlSet`](#controlset), [`Replay`](#replay), [`Recording`](#recording), [`RecordingOptions`](#recordingoptions), [`FramePacket`](#framepacket), [`Intrinsics`](#intrinsics), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationMode`](#recalibrationmode), [`RecalibrationProfile`](#recalibrationprofile), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`Correction`](#correction), [`PipelineMetrics`](#pipelinemetrics), [`RecalibrationState`](#recalibrationstate), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationReason`](#recalibrationreason), [`RecalibrationUnavailable`](#recalibrationunavailable), [`RecalibrationSample`](#recalibrationsample)
+- **Pipeline**: [`Pipeline`](#pipeline), [`Stage`](#stage), [`CanvasRequest`](#canvasrequest), [`StageGeometry`](#stagegeometry), [`StageBuildContext`](#stagebuildcontext), [`StageFrame`](#stageframe), [`StagePending`](#stagepending), [`build_pipeline`](#build_pipeline), [`register_stage_kind`](#register_stage_kind), [`PipelineConfig`](#pipelineconfig), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`ErrorInfo`](#errorinfo), [`Stream`](#stream), [`ControlSet`](#controlset), [`Replay`](#replay), [`Recording`](#recording), [`RecordingOptions`](#recordingoptions), [`FramePacket`](#framepacket), [`Intrinsics`](#intrinsics), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationMode`](#recalibrationmode), [`RecalibrationProfile`](#recalibrationprofile), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`Correction`](#correction), [`PipelineMetrics`](#pipelinemetrics), [`RecalibrationState`](#recalibrationstate), [`RecalibrationDistance`](#recalibrationdistance), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationReason`](#recalibrationreason), [`RecalibrationUnavailable`](#recalibrationunavailable), [`RecalibrationSample`](#recalibrationsample)
 - **Sources**: [`FrameSource`](#framesource), [`CameraSource`](#camerasource), [`MkvSource`](#mkvsource), [`SourceInfo`](#sourceinfo), [`SourceStats`](#sourcestats), [`RawFrame`](#rawframe), [`FrameTiming`](#frametiming), [`RECORDING_SCHEMA`](#recording_schema), [`RecordingTrack`](#recordingtrack), [`RecordingAttachment`](#recordingattachment), [`RecordedCamera`](#recordedcamera), [`RecordingInfo`](#recordinginfo), [`read_recording_info`](#read_recording_info), [`recording_json`](#recording_json)
 - **Inference**: [`__version__`](#__version__), [`InferenceSettings`](#inferencesettings), [`configure_inference`](#configure_inference), [`current_inference_settings`](#current_inference_settings), [`build_inference`](#build_inference), [`download_model`](#download_model), [`is_model_cached`](#is_model_cached), [`input_size_support`](#input_size_support), [`list_models`](#list_models), [`ModelInfo`](#modelinfo), [`ModelVariantInfo`](#modelvariantinfo), [`get_inference`](#get_inference), [`register_inference`](#register_inference), [`InferenceVariant`](#inferencevariant), [`ModelFile`](#modelfile), [`InferenceBase`](#inferencebase), [`host_info`](#host_info), [`HostInfo`](#hostinfo), [`GpuInfo`](#gpuinfo)
 - **Engines**: [`describe_engines`](#describe_engines), [`list_engines`](#list_engines), [`EngineInfo`](#engineinfo), [`model_support`](#model_support), [`ModelSupport`](#modelsupport), [`RegionLimits`](#regionlimits), [`RunningEngineInfo`](#runningengineinfo), [`default_model`](#default_model), [`engine_cache_status`](#engine_cache_status), [`EngineCacheStatus`](#enginecachestatus), [`clear_engine_caches`](#clear_engine_caches), [`install_engines`](#install_engines), [`install_engines_from`](#install_engines_from), [`EngineInstallOptions`](#engineinstalloptions), [`list_engine_packs`](#list_engine_packs), [`verify_engine_packs`](#verify_engine_packs), [`prune_engine_packs`](#prune_engine_packs), [`InferenceEngine`](#inferenceengine), [`InferenceFuture`](#inferencefuture), [`EventFuture`](#eventfuture), [`make_engine`](#make_engine), [`parse_engine_slug`](#parse_engine_slug), [`tensorrt_precision`](#tensorrt_precision)
 - **Depth**: [`__version__`](#__version__), [`DepthStage`](#depthstage), [`DepthInferenceBase`](#depthinferencebase), [`NeuralInferenceBase`](#neuralinferencebase), [`NeuralStereoInferenceBase`](#neuralstereoinferencebase), [`NeuralMonoInferenceBase`](#neuralmonoinferencebase), [`ClassicStereoInferenceBase`](#classicstereoinferencebase), [`StereoPairOutput`](#stereopairoutput), [`IMAGENET_BLOB_MEAN`](#imagenet_blob_mean), [`IMAGENET_BLOB_SCALE`](#imagenet_blob_scale), [`SgbmInference`](#sgbminference), [`StereoBMInference`](#stereobminference), [`plan_region`](#plan_region), [`input_size_for_eye`](#input_size_for_eye), [`region_limits`](#region_limits), [`RegionPlan`](#regionplan), [`RegionStatus`](#regionstatus)
 - **Calibration**: [`Calibration`](#calibration), [`CanvasLayout`](#canvaslayout), [`LensModel`](#lensmodel), [`InferenceRoi`](#inferenceroi), [`ViewGeometry`](#viewgeometry)
 - **Filters**: [`Filter`](#filter), [`FilterContext`](#filtercontext), [`DisparityFilter`](#disparityfilter), [`DepthFilter`](#depthfilter), [`PointCloudFilter`](#pointcloudfilter)
-- **Cameras**: [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`CameraStatus`](#camerastatus), [`camera_on_usb_port`](#camera_on_usb_port), [`CameraInfo`](#camerainfo), [`CalibrationSource`](#calibrationsource), [`camera_family_controls`](#camera_family_controls), [`camera_family_modes`](#camera_family_modes), [`add_usb_device`](#add_usb_device), [`remove_usb_device`](#remove_usb_device), [`wait_camera_event`](#wait_camera_event), [`CameraEvent`](#cameraevent), [`CameraEventKind`](#cameraeventkind), [`CaptureMode`](#capturemode), [`ModeGeometry`](#modegeometry), [`CameraState`](#camerastate)
+- **Cameras**: [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`CameraStatus`](#camerastatus), [`camera_calibration`](#camera_calibration), [`stored_correction`](#stored_correction), [`clear_correction`](#clear_correction), [`camera_on_usb_port`](#camera_on_usb_port), [`CameraInfo`](#camerainfo), [`CalibrationSource`](#calibrationsource), [`camera_family_controls`](#camera_family_controls), [`camera_family_modes`](#camera_family_modes), [`add_usb_device`](#add_usb_device), [`remove_usb_device`](#remove_usb_device), [`wait_camera_event`](#wait_camera_event), [`CameraEvent`](#cameraevent), [`CameraEventKind`](#cameraeventkind), [`CaptureMode`](#capturemode), [`ModeGeometry`](#modegeometry), [`CameraState`](#camerastate)
 - **Controls**: [`Control`](#control), [`IntControl`](#intcontrol), [`FloatControl`](#floatcontrol), [`BoolControl`](#boolcontrol), [`StrControl`](#strcontrol)
 - **Cache**: [`get_cache_dir`](#get_cache_dir)
 - **Depz_Camera_Sdk**: [`__version__`](#__version__), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial)
@@ -960,7 +960,7 @@ How much work recalibration does.
 ### RecalibrationStatus
 
 ```python
-class RecalibrationStatus(available: bool, code: Optional[depz_camera_sdk.pipeline.RecalibrationUnavailable], mode: depz_camera_sdk.RecalibrationMode, profile: depz_camera_sdk.RecalibrationProfile, state: depz_camera_sdk.pipeline.RecalibrationState, grade: depz_camera_sdk.pipeline.RecalibrationGrade, reason: Optional[depz_camera_sdk.pipeline.RecalibrationReason], misalignment_px: Optional[float], uncertainty_px: Optional[float], points: int, coverage: float, vertical_px: float, roll_deg: float, offset_px: float, correction: depz_camera_sdk.Correction, scale_verified: bool, measurements: int, corrections_applied: int, busy: bool, measure_ms: float, interval_s: float, last_event: Optional[depz_camera_sdk.RecalibrationEvent] = None, error: Optional[str] = None, unverified_terms: dict = <factory>, storage: str = 'none') -> None
+class RecalibrationStatus(available: bool, code: Optional[depz_camera_sdk.pipeline.RecalibrationUnavailable], mode: depz_camera_sdk.RecalibrationMode, profile: depz_camera_sdk.RecalibrationProfile, state: depz_camera_sdk.pipeline.RecalibrationState, shape_grade: depz_camera_sdk.pipeline.RecalibrationGrade, reason: Optional[depz_camera_sdk.pipeline.RecalibrationReason], row_misalignment_px: Optional[float], row_uncertainty_px: Optional[float], distance: depz_camera_sdk.pipeline.RecalibrationDistance, distance_shift_px: Optional[float], distance_uncertainty_px: Optional[float], distance_error_per_m: Optional[float], points: int, coverage: float, vertical_px: float, roll_deg: float, offset_px: float, correction: depz_camera_sdk.Correction, measurements: int, corrections_applied: int, busy: bool, measure_ms: float, interval_s: float, last_event: Optional[depz_camera_sdk.RecalibrationEvent] = None, error: Optional[str] = None, unverified_terms: dict = <factory>, storage: str = 'none') -> None
 ```
 
 Snapshot of recalibration: how well the two eyes are aligned right
@@ -1076,14 +1076,26 @@ class RecalibrationState(*values)
 
 One word for what recalibration is doing (:attr:`RecalibrationStatus.state`).
 
+### RecalibrationDistance
+
+```python
+class RecalibrationDistance(*values)
+```
+
+What is known of the depth scale - of the distances the depth is in
+(:attr:`RecalibrationStatus.distance`). A stereo pair shows its rows
+plainly and its depth scale hardly at all, so this is no grade: it
+says what the scale rests on.
+
 ### RecalibrationGrade
 
 ```python
 class RecalibrationGrade(*values)
 ```
 
-Quality of the calibration in use, against what the active depth
-model tolerates (:attr:`RecalibrationStatus.grade`).
+How well the rows of the two eyes meet under the calibration in use,
+against what the active depth model tolerates
+(:attr:`RecalibrationStatus.shape_grade`).
 
 ### RecalibrationReason
 
@@ -1105,7 +1117,7 @@ Why recalibration is unavailable (:attr:`RecalibrationStatus.code`).
 ### RecalibrationSample
 
 ```python
-class RecalibrationSample(time: float, misalignment_px: float, uncertainty_px: float, grade: depz_camera_sdk.pipeline.RecalibrationGrade, points: int, coverage: float) -> None
+class RecalibrationSample(time: float, row_misalignment_px: float, row_uncertainty_px: float, shape_grade: depz_camera_sdk.pipeline.RecalibrationGrade, distance_shift_px: Optional[float], points: int, coverage: float) -> None
 ```
 
 One measurement of the alignment (:meth:`Recalibration.samples`).
@@ -5299,7 +5311,7 @@ Build from :meth:`to_dict` output; ``None`` stays ``None``.
 ### ViewGeometry
 
 ```python
-class ViewGeometry(projection: str, azimuth_deg: float, elevation_deg: float, coverage: float, width: int, height: int, h_fov_deg: float, v_fov_deg: float, d_fov_deg: float, px_per_deg: float, lens_px_per_deg: float, valid_fraction: float, edge_accuracy: Optional[float], depth_kind: str, is_stereo: bool, baseline_m: float, right_shift_px: int, mask: numpy.ndarray, window: depz_camera_sdk.calibration.view.Window, outline_left_px: numpy.ndarray, eye_size: 'tuple[int, int]' = (0, 0), azimuth_range_deg: 'tuple[float, float]' = (-180.0, 180.0), elevation_range_deg: 'tuple[float, float]' = (-180.0, 180.0)) -> None
+class ViewGeometry(projection: str, azimuth_deg: float, elevation_deg: float, coverage: float, width: int, height: int, h_fov_deg: float, v_fov_deg: float, d_fov_deg: float, px_per_deg: float, lens_px_per_deg: float, valid_fraction: float, edge_accuracy: Optional[float], depth_kind: str, is_stereo: bool, baseline_m: float, right_shift_px: int, mask: numpy.ndarray, window: depz_camera_sdk.calibration.view.Window, outline_left_px: numpy.ndarray, eye_size: 'tuple[int, int]' = (0, 0), azimuth_range_deg: 'tuple[float, float]' = (-180.0, 180.0), elevation_range_deg: 'tuple[float, float]' = (-180.0, 180.0), model_reach_deg: Optional[float] = None, past_model_reach: bool = False) -> None
 ```
 
 The view window of a packet (:attr:`~depz_camera_sdk.FramePacket.view`)
@@ -5807,6 +5819,86 @@ class CameraStatus(serial: str, name: str, state: depz_camera_sdk.cameras.Camera
 
 One attached DEPZ camera and what it can be used for
 (:func:`scan_cameras`).
+
+### camera_calibration
+
+```python
+camera_calibration(serial: Optional[str] = None, corrected: bool = True) -> depz_camera_sdk.Calibration
+```
+
+The calibration of the attached camera with this serial (letter case
+ignored; without a serial: the first usable camera), without starting a
+pipeline.
+
+``corrected=True`` (the default: ``camera_calibration()`` is the first
+camera's base calibration with its stored correction applied): the
+calibration a pipeline started on the camera rectifies with before its
+first measurement - the base calibration with :func:`stored_correction`
+put in force (online recalibration's correction: four angles kept in the
+camera, with a copy on the web). A camera with no stored correction (see
+:func:`stored_correction` for what counts as none) is no error: the base
+calibration. Only reads: nothing is written into the camera or to the
+web.
+
+``corrected=False``: the base calibration
+(:attr:`CameraInfo.base_calibration` of :func:`find_camera`).
+
+Raises what :func:`find_camera` raises (``camera_not_found``,
+``camera_busy`` while another program writes the camera,
+``no_calibration``, ``legacy_camera``, ``invalid_serial``, ...);
+``invalid_argument`` for a ``corrected`` that is not a bool.
+
+### stored_correction
+
+```python
+stored_correction(serial: Optional[str] = None) -> 'Optional[Correction]'
+```
+
+The correction of the calibration stored for the attached camera with
+this serial (without a serial: the first usable camera), without
+starting a pipeline: the :class:`Correction` (four angles, radians) that
+:func:`camera_calibration` and a started pipeline put in force, or
+``None`` when there is none.
+
+Where it is read, as a pipeline reads it: the camera's storage controls
+(pan, tilt, focus, zoom: layout 2, bound to this base calibration by a
+check); the web copy only when they hold no valid correction for this
+base. ``None`` ("no correction") is: controls never written (the state
+after a flash), a stored zero correction (what :func:`clear_correction`
+and ``Recalibration.reset_correction`` store), controls that hold no valid
+correction for this base (unreadable, a check that fails, another
+calibration's, an unknown layout) with no web copy of one either, and a
+correction too large to be real (a pipeline does not restore it). Also
+``None`` for a camera that has none: a mono camera, a lens model without
+recalibration, a camera read through usbfs, :attr:`Settings.correction_store`
+off. Only reads.
+
+Raises what :func:`find_camera` raises.
+
+### clear_correction
+
+```python
+clear_correction(serial: Optional[str] = None) -> None
+```
+
+Erase the correction stored for the attached camera with this serial
+(without a serial: the first usable camera), without starting a pipeline:
+store "no correction", exactly as ``Recalibration.reset_correction``
+stores it - the zero correction written into the camera's storage
+controls (during a short stream of its own: the camera saves them when a
+stream closes) and its web copy (waited for a few seconds; a web failure
+does not fail the call, the next pipeline start makes it up). Afterwards
+:func:`stored_correction` is ``None`` and :func:`camera_calibration` the
+base calibration. A camera that holds no correction is cleared all the
+same (no error).
+
+Raises what :func:`find_camera` raises; ``camera_busy`` when another
+program streams the camera or holds its write lock; ``unavailable``
+where nothing can be stored (``details["reason"]``: ``"mono"``,
+``"lens_model"``, ``"no_store"`` - a camera read through usbfs or
+:attr:`Settings.correction_store` off -, ``"no_place"``); ``io_error``
+when the camera did not take the write (``"camera_refused"``,
+``"camera_write_failed"``).
 
 ### camera_on_usb_port
 
@@ -6495,9 +6587,15 @@ measurement. Change one field with ``dataclasses.replace``::
 
     r.configure(replace(r.config, mode=RecalibrationMode.MANUAL))
 
+After a change of the mode to ``manual`` or ``continuous`` on a
+running stream that measurement comes 3 seconds after the change,
+whatever the mode before was waiting for (``off`` measures every 10
+or 30 seconds): the camera's automatic exposure and white balance
+settle first. A fresh acquisition phase starts with it. A
+:meth:`trigger` in those seconds measures at once.
+
 Switching ``persist`` on stores the correction already in force too;
-leaving ``off`` starts a fresh acquisition phase and stores a web copy
-put in force while off.
+leaving ``off`` stores a web copy put in force while off.
 
 #### Recalibration.trigger
 
@@ -6592,8 +6690,10 @@ those with an estimate).
 
 `int` constant.
 
-The width of one eye, in pixels, that recalibration measures on (the camera's frame, reduced
-at decoding to the nearest width not below it). A camera mode with narrower eyes recalibrates
-less precisely: half this width is about twice as coarse, a quarter does not work. Public as
-``depz_camera_sdk.recalibration.MEASURE_EYE_WIDTH``, for a program that warns about a capture
+The size of one eye, in pixels, that recalibration measures on: the camera's frame is reduced
+at decoding to the nearest size not below it, and a frame whose eyes are smaller (the longer
+side counts: the width, or the height of a turned eye) is not measured on - the reason is
+``RecalibrationReason.LOW_RESOLUTION``, the state ``not_enough_data``, and the correction in
+force (the one the camera stores) stays. Public as
+``depz_camera_sdk.recalibration.MEASURE_EYE_WIDTH``, for a program that says so about a capture
 mode before it starts one.

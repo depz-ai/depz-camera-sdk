@@ -1055,7 +1055,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 836
+            "line": 887
           },
           "exported_as": [
             "depz_camera_sdk.PipelineConfig",
@@ -1214,7 +1214,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 961
+            "line": 1012
           },
           "exported_as": [
             "depz_camera_sdk.PipelineInfo",
@@ -1334,7 +1334,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 948
+            "line": 999
           },
           "exported_as": [
             "depz_camera_sdk.FilterInfo",
@@ -1386,7 +1386,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1023
+            "line": 1074
           },
           "exported_as": [
             "depz_camera_sdk.ErrorInfo",
@@ -1429,7 +1429,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 789
+            "line": 840
           },
           "exported_as": [
             "depz_camera_sdk.Stream",
@@ -1822,7 +1822,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1037
+            "line": 1088
           },
           "exported_as": [
             "depz_camera_sdk.RecordingOptions",
@@ -2444,7 +2444,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 495
+            "line": 509
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationConfig",
@@ -2642,7 +2642,7 @@
               "annotation": "depz_camera_sdk.pipeline.RecalibrationState"
             },
             {
-              "name": "grade",
+              "name": "shape_grade",
               "kind": "positional_or_keyword",
               "annotation": "depz_camera_sdk.pipeline.RecalibrationGrade"
             },
@@ -2652,12 +2652,32 @@
               "annotation": "Optional[depz_camera_sdk.pipeline.RecalibrationReason]"
             },
             {
-              "name": "misalignment_px",
+              "name": "row_misalignment_px",
               "kind": "positional_or_keyword",
               "annotation": "Optional[float]"
             },
             {
-              "name": "uncertainty_px",
+              "name": "row_uncertainty_px",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[float]"
+            },
+            {
+              "name": "distance",
+              "kind": "positional_or_keyword",
+              "annotation": "depz_camera_sdk.pipeline.RecalibrationDistance"
+            },
+            {
+              "name": "distance_shift_px",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[float]"
+            },
+            {
+              "name": "distance_uncertainty_px",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[float]"
+            },
+            {
+              "name": "distance_error_per_m",
               "kind": "positional_or_keyword",
               "annotation": "Optional[float]"
             },
@@ -2690,11 +2710,6 @@
               "name": "correction",
               "kind": "positional_or_keyword",
               "annotation": "depz_camera_sdk.Correction"
-            },
-            {
-              "name": "scale_verified",
-              "kind": "positional_or_keyword",
-              "annotation": "bool"
             },
             {
               "name": "measurements",
@@ -2750,7 +2765,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 640
+            "line": 658
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationStatus",
@@ -2784,9 +2799,9 @@
               "doc": "One word for what is going on: ``unavailable``, ``off``,\n``starting`` (no measurement yet), ``no_texture`` (the scene gives too\nfew matched points), ``aligned`` (within tolerance), ``adjusting`` (a\ncorrection is pending and will be applied), ``drift`` (a correction is\npending and waits for a trigger), ``misaligned`` (the measurement shows\na misalignment the model does not tolerate and nothing is pending: it\nlies in a term whose auto-correction is off, or is too large to correct\n— :attr:`reason` says which) or ``not_enough_data`` (the matches are too\nfew or too weak to judge: the error they show is within their\nuncertainty, :attr:`reason` ``within_tolerance`` / ``not_significant`` /\n``nothing_significant``; typical of a still camera in a bare scene;\nnever called poor)."
             },
             {
-              "name": "grade",
+              "name": "shape_grade",
               "type": "depz_camera_sdk.pipeline.RecalibrationGrade",
-              "doc": "Quality of the calibration in use: ``good``, ``fair``, ``poor`` or\n``unknown``. Judged against what the active depth model tolerates.\n``unknown`` also with :attr:`state` ``not_enough_data``: the\nmeasurement cannot judge (its numbers stay in :attr:`misalignment_px`\nand :attr:`uncertainty_px`)."
+              "doc": "The shape: how well the rows of the two eyes meet - ``good``,\n``fair``, ``poor`` or ``unknown``, judged against what the active depth\nmodel tolerates. Rows that are off cost the depth its surfaces (holes,\nnoise, bent planes), at every distance. ``unknown`` also with\n:attr:`state` ``not_enough_data``: the measurement cannot judge (its\nnumbers stay in :attr:`row_misalignment_px` and\n:attr:`row_uncertainty_px`). It says nothing of the depth scale: that\nis :attr:`distance`."
             },
             {
               "name": "reason",
@@ -2794,14 +2809,34 @@
               "doc": "What the tracker decided at the last measurement, as a code\n(contracts/recalibration/status.json): ``first_frame`` before the first\none; ``held_term`` — misaligned in a term whose auto-correction is off,\n``correction_due`` — manual mode, a trigger would apply a correction,\n… ``None`` when unavailable. :attr:`RecalibrationReason.meaning` is an\nEnglish phrase for logs."
             },
             {
-              "name": "misalignment_px",
+              "name": "row_misalignment_px",
               "type": "Optional[float]",
-              "doc": "How far the calibration in use is from what the tracker measures:\nthe row misalignment between the eyes (rms over the image) and the\ndisparity offset, taken together, in pixels of the depth model's input;\n``None`` until measured. It includes deformations the tracker sees but\nhas not confirmed long enough to correct."
+              "doc": "How far the rows of the two eyes miss each other under the\ncalibration in use (rms over the image), in pixels of the depth model's\ninput; ``None`` until measured. :attr:`shape_grade` is given for this\nnumber with two of its sigmas. It includes deformations the tracker\nsees but has not confirmed long enough to correct."
             },
             {
-              "name": "uncertainty_px",
+              "name": "row_uncertainty_px",
               "type": "Optional[float]",
-              "doc": "One-sigma uncertainty of :attr:`misalignment_px`."
+              "doc": "One-sigma uncertainty of :attr:`row_misalignment_px`."
+            },
+            {
+              "name": "distance",
+              "type": "depz_camera_sdk.pipeline.RecalibrationDistance",
+              "doc": "The distance: what the depth scale rests on. ``verified`` - a known\ndistance given in this run (:meth:`Recalibration.set_reference_distance`;\nnot stored in the camera); ``shifted`` - the tracker sees a disparity\noffset beyond its bar (0.5 px of a 640-wide image) that is not\ncorrected (:attr:`distance_shift_px`): a yaw waiting for more views or\nfor a trigger, or only watched; ``unverified`` - neither: the factory\nscale, one restored from the camera, or one the tracker estimated\nitself. A scale that is off costs nothing in the picture of the depth\nand everything in its numbers, more with distance; and what a stereo\npair shows of it is faint (a lens moved over its sensor leaves no trace\nin the rows at all), so there is no grade: only a known distance\nverifies it."
+            },
+            {
+              "name": "distance_shift_px",
+              "type": "Optional[float]",
+              "doc": "How far the depth scale is seen off: the disparity offset the\ntracker sees against the calibration in use and has not corrected\n(signed: what :attr:`offset_px` would change by), in pixels of the\ndepth model's input at the image centre. ``None`` while it sees none it\ncan vouch for: nothing significant, a yaw the matches cannot show\n(:attr:`unverified_terms` says why), or one the user holds on a known\ndistance. An offset of ``s`` pixels puts a point of disparity ``d``\npixels off by about ``s / d`` of its distance: the error grows with the\ndistance (:attr:`distance_error_per_m`). ``None`` is no proof of a right\nscale (:attr:`distance`)."
+            },
+            {
+              "name": "distance_uncertainty_px",
+              "type": "Optional[float]",
+              "doc": "One-sigma uncertainty of :attr:`distance_shift_px` (``None`` with\nit)."
+            },
+            {
+              "name": "distance_error_per_m",
+              "type": "Optional[float]",
+              "doc": ":attr:`distance_shift_px` as what it does to the distances: the\nshare of its distance a point near the image centre is off by, for\nevery metre the depth gives it (signed: positive - the depth reads too\nfar). 0.02 is 2 % at 1 m, 10 % at 5 m and 20 % at 10 m. ``None`` with\n:attr:`distance_shift_px`."
             },
             {
               "name": "points",
@@ -2832,11 +2867,6 @@
               "name": "correction",
               "type": "depz_camera_sdk.Correction",
               "doc": "The correction in force, term by term; all zero on the base\ncalibration. Extrinsics only — the intrinsics are never changed."
-            },
-            {
-              "name": "scale_verified",
-              "type": "bool",
-              "doc": "True while the depth scale rests on a known distance given in this\nrun (:meth:`Recalibration.set_reference_distance`; not stored in the\ncamera). False means it is the factory scale, one restored from the\ncamera, or one the tracker estimated itself — a small yaw between the\neyes barely shows in a stereo pair."
             },
             {
               "name": "measurements",
@@ -2879,7 +2909,7 @@
               "name": "unverified_terms",
               "type": "dict",
               "default_factory": "dict",
-              "doc": "Terms of the correction the matches could not vouch for, with why:\n``{\"yaw\": \"camera_still\", \"ty\": \"not_covered\"}``. The grade and\n:attr:`misalignment_px` cover the other terms only, so ``\"good\"``\nwith terms listed here means \"the rows are aligned; these were not\nchecked\". Codes: ``camera_still`` (the camera has not moved: one view\ncannot show them), ``too_early`` (not watched long enough yet),\n``not_covered`` (the matches do not cover the term's pattern — the\nyaw needs texture in the image corners, the eye's vertical move\n``ty`` objects both near, within about a metre, and far),\n``uncertain`` (measured, not precisely enough), ``implausible``.\nPitch is always checked."
+              "doc": "Terms of the correction the matches could not vouch for, with why:\n``{\"yaw\": \"camera_still\", \"ty\": \"not_covered\"}``. The shape's grade and\n:attr:`row_misalignment_px` cover the other terms only, so ``\"good\"``\nwith terms listed here means \"the rows are aligned; these were not\nchecked\". Codes: ``camera_still`` (the camera has not moved: one view\ncannot show them), ``too_early`` (not watched long enough yet),\n``not_covered`` (the matches do not cover the term's pattern — the\nyaw needs texture in the image corners, the eye's vertical move\n``ty`` objects both near, within about a metre, and far),\n``uncertain`` (measured, not precisely enough), ``implausible``.\nPitch is always checked."
             },
             {
               "name": "storage",
@@ -2954,7 +2984,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 567
+            "line": 581
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationEvent",
@@ -2975,7 +3005,7 @@
             {
               "name": "before_px",
               "type": "Optional[float]",
-              "doc": "Misalignment before the change (rows and disparity offset, as\n:attr:`RecalibrationStatus.misalignment_px`), in pixels of the depth\nmodel's input; ``None`` when it was not measured."
+              "doc": "Misalignment before the change (the rows and the disparity offset\nit corrects, taken together), in pixels of the depth model's input;\n``None`` when it was not measured."
             },
             {
               "name": "after_px",
@@ -3053,7 +3083,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 434
+            "line": 448
           },
           "exported_as": [
             "depz_camera_sdk.Correction",
@@ -3390,6 +3420,43 @@
           "members": []
         },
         {
+          "name": "RecalibrationDistance",
+          "kind": "class",
+          "bases": [
+            "depz_camera_sdk.pipeline.types._Coded"
+          ],
+          "parameters": [
+            {
+              "name": "values",
+              "kind": "var_positional"
+            }
+          ],
+          "module": "depz_camera_sdk.pipeline",
+          "source": {
+            "file": "depz_camera_sdk/pipeline/types.py",
+            "line": 400
+          },
+          "exported_as": [
+            "depz_camera_sdk.pipeline.RecalibrationDistance"
+          ],
+          "doc": "What is known of the depth scale - of the distances the depth is in\n(:attr:`RecalibrationStatus.distance`). A stereo pair shows its rows\nplainly and its depth scale hardly at all, so this is no grade: it\nsays what the scale rests on.",
+          "enum_members": [
+            {
+              "name": "UNVERIFIED",
+              "value": "unverified"
+            },
+            {
+              "name": "VERIFIED",
+              "value": "verified"
+            },
+            {
+              "name": "SHIFTED",
+              "value": "shifted"
+            }
+          ],
+          "members": []
+        },
+        {
           "name": "RecalibrationGrade",
           "kind": "class",
           "bases": [
@@ -3409,7 +3476,7 @@
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationGrade"
           ],
-          "doc": "Quality of the calibration in use, against what the active depth\nmodel tolerates (:attr:`RecalibrationStatus.grade`).",
+          "doc": "How well the rows of the two eyes meet under the calibration in use,\nagainst what the active depth model tolerates\n(:attr:`RecalibrationStatus.shape_grade`).",
           "enum_members": [
             {
               "name": "UNKNOWN",
@@ -3445,7 +3512,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 399
+            "line": 411
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationReason"
@@ -3523,6 +3590,10 @@
             {
               "name": "EYES_SWAPPED",
               "value": "eyes_swapped"
+            },
+            {
+              "name": "LOW_RESOLUTION",
+              "value": "low_resolution"
             }
           ],
           "members": []
@@ -3542,7 +3613,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 424
+            "line": 438
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationUnavailable"
@@ -3571,19 +3642,24 @@
               "annotation": "float"
             },
             {
-              "name": "misalignment_px",
+              "name": "row_misalignment_px",
               "kind": "positional_or_keyword",
               "annotation": "float"
             },
             {
-              "name": "uncertainty_px",
+              "name": "row_uncertainty_px",
               "kind": "positional_or_keyword",
               "annotation": "float"
             },
             {
-              "name": "grade",
+              "name": "shape_grade",
               "kind": "positional_or_keyword",
               "annotation": "depz_camera_sdk.pipeline.RecalibrationGrade"
+            },
+            {
+              "name": "distance_shift_px",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[float]"
             },
             {
               "name": "points",
@@ -3600,7 +3676,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 613
+            "line": 627
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationSample"
@@ -3613,19 +3689,24 @@
               "doc": "Wall-clock time of the measurement, seconds since the epoch."
             },
             {
-              "name": "misalignment_px",
+              "name": "row_misalignment_px",
               "type": "float",
-              "doc": "As :attr:`RecalibrationStatus.misalignment_px` at that time."
+              "doc": "As :attr:`RecalibrationStatus.row_misalignment_px` at that time."
             },
             {
-              "name": "uncertainty_px",
+              "name": "row_uncertainty_px",
               "type": "float",
               "doc": "Its one-sigma uncertainty."
             },
             {
-              "name": "grade",
+              "name": "shape_grade",
               "type": "depz_camera_sdk.pipeline.RecalibrationGrade",
-              "doc": "The grade given (never ``unknown``: only measurements with an\nestimate are kept)."
+              "doc": "The grade given for it (never ``unknown``: only measurements with an\nestimate are kept)."
+            },
+            {
+              "name": "distance_shift_px",
+              "type": "Optional[float]",
+              "doc": "As :attr:`RecalibrationStatus.distance_shift_px` at that time\n(``None``: no offset seen)."
             },
             {
               "name": "points",
@@ -5351,7 +5432,7 @@
           "module": "depz_camera_sdk.sources.recording_schema",
           "source": {
             "file": "depz_camera_sdk/sources/recording_schema.py",
-            "line": 225
+            "line": 226
           },
           "exported_as": [
             "depz_camera_sdk.sources.recording_schema.RecordedCamera"
@@ -5466,7 +5547,7 @@
           "module": "depz_camera_sdk.sources.recording_schema",
           "source": {
             "file": "depz_camera_sdk/sources/recording_schema.py",
-            "line": 268
+            "line": 269
           },
           "exported_as": [
             "depz_camera_sdk.sources.recording_schema.RecordingInfo"
@@ -5540,7 +5621,7 @@
           "module": "depz_camera_sdk.sources.recording_schema",
           "source": {
             "file": "depz_camera_sdk/sources/recording_schema.py",
-            "line": 345
+            "line": 346
           },
           "exported_as": [
             "depz_camera_sdk.sources.recording_schema.read_recording_info"
@@ -5566,7 +5647,7 @@
           "module": "depz_camera_sdk.sources.recording_schema",
           "source": {
             "file": "depz_camera_sdk/sources/recording_schema.py",
-            "line": 155
+            "line": 156
           },
           "exported_as": [
             "depz_camera_sdk.sources.recording_schema.recording_json"
@@ -5582,7 +5663,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.7",
+          "value": "0.5.0",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8264,7 +8345,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.7",
+          "value": "0.5.0",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -12253,6 +12334,18 @@
               "kind": "positional_or_keyword",
               "annotation": "tuple[float, float]",
               "default": "(-180.0, 180.0)"
+            },
+            {
+              "name": "model_reach_deg",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[float]",
+              "default": null
+            },
+            {
+              "name": "past_model_reach",
+              "kind": "positional_or_keyword",
+              "annotation": "bool",
+              "default": false
             }
           ],
           "returns": "None",
@@ -12382,6 +12475,18 @@
               "type": "'tuple[float, float]'",
               "default": "(-180.0, 180.0)",
               "doc": "The elevations the window's centre can be turned to, ``(lowest, highest)``\ndegrees: the lens's common field at azimuth 0. What an Elevation slider spans."
+            },
+            {
+              "name": "model_reach_deg",
+              "type": "Optional[float]",
+              "default": null,
+              "doc": "The smallest off-axis angle (degrees, over the eyes) at which a lens model of the\ncalibration turns back (maps further directions to pixels nearer the centre: a fit\nextrapolated past the corners its calibration saw); None when none does within 179.5°.\nThe calibration formats do not hold the field the calibration's corners covered: this is\nwhat can be told from the model alone."
+            },
+            {
+              "name": "past_model_reach",
+              "type": "bool",
+              "default": false,
+              "doc": "The window shows directions past :attr:`model_reach_deg` in that eye: its picture there\nis not mapped by the lens model (a viewer warns)."
             }
           ],
           "members": [
@@ -13153,7 +13258,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 660
+            "line": 663
           },
           "exported_as": [
             "depz_camera_sdk.scan_cameras",
@@ -13188,7 +13293,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 679
+            "line": 682
           },
           "exported_as": [
             "depz_camera_sdk.find_camera",
@@ -13239,7 +13344,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 598
+            "line": 601
           },
           "exported_as": [
             "depz_camera_sdk.CameraStatus",
@@ -13284,6 +13389,81 @@
           "members": []
         },
         {
+          "name": "camera_calibration",
+          "kind": "function",
+          "parameters": [
+            {
+              "name": "serial",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[str]",
+              "default": null
+            },
+            {
+              "name": "corrected",
+              "kind": "positional_or_keyword",
+              "annotation": "bool",
+              "default": true
+            }
+          ],
+          "returns": "depz_camera_sdk.Calibration",
+          "module": "depz_camera_sdk",
+          "source": {
+            "file": "depz_camera_sdk/cameras/camera_info.py",
+            "line": 726
+          },
+          "exported_as": [
+            "depz_camera_sdk.camera_calibration",
+            "depz_camera_sdk.cameras.camera_calibration"
+          ],
+          "doc": "The calibration of the attached camera with this serial (letter case\nignored; without a serial: the first usable camera), without starting a\npipeline.\n\n``corrected=True`` (the default: ``camera_calibration()`` is the first\ncamera's base calibration with its stored correction applied): the\ncalibration a pipeline started on the camera rectifies with before its\nfirst measurement - the base calibration with :func:`stored_correction`\nput in force (online recalibration's correction: four angles kept in the\ncamera, with a copy on the web). A camera with no stored correction (see\n:func:`stored_correction` for what counts as none) is no error: the base\ncalibration. Only reads: nothing is written into the camera or to the\nweb.\n\n``corrected=False``: the base calibration\n(:attr:`CameraInfo.base_calibration` of :func:`find_camera`).\n\nRaises what :func:`find_camera` raises (``camera_not_found``,\n``camera_busy`` while another program writes the camera,\n``no_calibration``, ``legacy_camera``, ``invalid_serial``, ...);\n``invalid_argument`` for a ``corrected`` that is not a bool."
+        },
+        {
+          "name": "stored_correction",
+          "kind": "function",
+          "parameters": [
+            {
+              "name": "serial",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[str]",
+              "default": null
+            }
+          ],
+          "returns": "Optional[Correction]",
+          "module": "depz_camera_sdk",
+          "source": {
+            "file": "depz_camera_sdk/cameras/camera_info.py",
+            "line": 761
+          },
+          "exported_as": [
+            "depz_camera_sdk.stored_correction",
+            "depz_camera_sdk.cameras.stored_correction"
+          ],
+          "doc": "The correction of the calibration stored for the attached camera with\nthis serial (without a serial: the first usable camera), without\nstarting a pipeline: the :class:`Correction` (four angles, radians) that\n:func:`camera_calibration` and a started pipeline put in force, or\n``None`` when there is none.\n\nWhere it is read, as a pipeline reads it: the camera's storage controls\n(pan, tilt, focus, zoom: layout 2, bound to this base calibration by a\ncheck); the web copy only when they hold no valid correction for this\nbase. ``None`` (\"no correction\") is: controls never written (the state\nafter a flash), a stored zero correction (what :func:`clear_correction`\nand ``Recalibration.reset_correction`` store), controls that hold no valid\ncorrection for this base (unreadable, a check that fails, another\ncalibration's, an unknown layout) with no web copy of one either, and a\ncorrection too large to be real (a pipeline does not restore it). Also\n``None`` for a camera that has none: a mono camera, a lens model without\nrecalibration, a camera read through usbfs, :attr:`Settings.correction_store`\noff. Only reads.\n\nRaises what :func:`find_camera` raises."
+        },
+        {
+          "name": "clear_correction",
+          "kind": "function",
+          "parameters": [
+            {
+              "name": "serial",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[str]",
+              "default": null
+            }
+          ],
+          "returns": "None",
+          "module": "depz_camera_sdk",
+          "source": {
+            "file": "depz_camera_sdk/cameras/camera_info.py",
+            "line": 789
+          },
+          "exported_as": [
+            "depz_camera_sdk.clear_correction",
+            "depz_camera_sdk.cameras.clear_correction"
+          ],
+          "doc": "Erase the correction stored for the attached camera with this serial\n(without a serial: the first usable camera), without starting a pipeline:\nstore \"no correction\", exactly as ``Recalibration.reset_correction``\nstores it - the zero correction written into the camera's storage\ncontrols (during a short stream of its own: the camera saves them when a\nstream closes) and its web copy (waited for a few seconds; a web failure\ndoes not fail the call, the next pipeline start makes it up). Afterwards\n:func:`stored_correction` is ``None`` and :func:`camera_calibration` the\nbase calibration. A camera that holds no correction is cleared all the\nsame (no error).\n\nRaises what :func:`find_camera` raises; ``camera_busy`` when another\nprogram streams the camera or holds its write lock; ``unavailable``\nwhere nothing can be stored (``details[\"reason\"]``: ``\"mono\"``,\n``\"lens_model\"``, ``\"no_store\"`` - a camera read through usbfs or\n:attr:`Settings.correction_store` off -, ``\"no_place\"``); ``io_error``\nwhen the camera did not take the write (``\"camera_refused\"``,\n``\"camera_write_failed\"``)."
+        },
+        {
           "name": "camera_on_usb_port",
           "kind": "function",
           "parameters": [
@@ -13302,7 +13482,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 737
+            "line": 828
           },
           "exported_as": [
             "depz_camera_sdk.camera_on_usb_port",
@@ -13370,7 +13550,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 107
+            "line": 110
           },
           "exported_as": [
             "depz_camera_sdk.CameraInfo",
@@ -13517,7 +13697,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 95
+            "line": 98
           },
           "exported_as": [
             "depz_camera_sdk.CalibrationSource",
@@ -13976,7 +14156,7 @@
           "module": "depz_camera_sdk.cameras",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 580
+            "line": 583
           },
           "exported_as": [
             "depz_camera_sdk.cameras.CameraState"
@@ -14996,7 +15176,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.4.7",
+          "value": "0.5.0",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]
@@ -15883,7 +16063,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/recalibration/controller.py",
-            "line": 144
+            "line": 329
           },
           "exported_as": [
             "depz_camera_sdk.Recalibration",
@@ -15913,7 +16093,7 @@
                 }
               ],
               "returns": "None",
-              "doc": "Put new settings in force; they take effect at the next\nmeasurement. Change one field with ``dataclasses.replace``::\n\n    r.configure(replace(r.config, mode=RecalibrationMode.MANUAL))\n\nSwitching ``persist`` on stores the correction already in force too;\nleaving ``off`` starts a fresh acquisition phase and stores a web copy\nput in force while off."
+              "doc": "Put new settings in force; they take effect at the next\nmeasurement. Change one field with ``dataclasses.replace``::\n\n    r.configure(replace(r.config, mode=RecalibrationMode.MANUAL))\n\nAfter a change of the mode to ``manual`` or ``continuous`` on a\nrunning stream that measurement comes 3 seconds after the change,\nwhatever the mode before was waiting for (``off`` measures every 10\nor 30 seconds): the camera's automatic exposure and white balance\nsettle first. A fresh acquisition phase starts with it. A\n:meth:`trigger` in those seconds measures at once.\n\nSwitching ``persist`` on stores the correction already in force too;\nleaving ``off`` stores a web copy put in force while off."
             },
             {
               "name": "trigger",
@@ -16043,7 +16223,7 @@
           "exported_as": [
             "depz_camera_sdk.recalibration.MEASURE_EYE_WIDTH"
           ],
-          "doc": "The width of one eye, in pixels, that recalibration measures on (the camera's frame, reduced\nat decoding to the nearest width not below it). A camera mode with narrower eyes recalibrates\nless precisely: half this width is about twice as coarse, a quarter does not work. Public as\n``depz_camera_sdk.recalibration.MEASURE_EYE_WIDTH``, for a program that warns about a capture\nmode before it starts one."
+          "doc": "The size of one eye, in pixels, that recalibration measures on: the camera's frame is reduced\nat decoding to the nearest size not below it, and a frame whose eyes are smaller (the longer\nside counts: the width, or the height of a turned eye) is not measured on - the reason is\n``RecalibrationReason.LOW_RESOLUTION``, the state ``not_enough_data``, and the correction in\nforce (the one the camera stores) stays. Public as\n``depz_camera_sdk.recalibration.MEASURE_EYE_WIDTH``, for a program that says so about a capture\nmode before it starts one."
         }
       ]
     }

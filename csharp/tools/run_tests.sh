@@ -108,9 +108,9 @@ run_test() {    # <name> <dotnet test arguments...>
   return "$rc"
 }
 
-# the main run leaves out the stand-in camera's class (it needs its own process: below)
+# the main run leaves out the stand-in camera's classes (each needs its own process: below)
 filter=()
-[ "$#" = 0 ] && filter=(--filter "Category!=StandIn")
+[ "$#" = 0 ] && filter=(--filter "Category!=StandIn&Category!=StoredCorrection")
 run_test main "$here/tests/Depz.Camera.Sdk.Tests/Depz.Camera.Sdk.Tests.csproj" -c Release -p:DepzNativeDir="$native" \
   --logger "console;verbosity=normal" ${filter[@]+"${filter[@]}"} "$@"
 
@@ -122,6 +122,16 @@ if [ "$#" = 0 ]; then
   DEPZ_TEST_STAND_IN_CAMERA="$out/stand_in.json" DEPZ_TEST_NO_DEVICES=1 DEPZ_VECTOR_SEEN="$out/stand-in-seen.txt" \
     run_test stand-in "$here/tests/Depz.Camera.Sdk.Tests/Depz.Camera.Sdk.Tests.csproj" -c Release -p:DepzNativeDir="$native" \
     --no-build --logger "console;verbosity=normal" --filter "Category=StandIn"
+fi
+
+# a camera's stored correction without a pipeline (StoredCorrectionTests): the stand-in camera of
+# a file the class rewrites per case (its storage controls, base record and flash from
+# contracts/recalibration/stored_correction_vectors.json), in a process of its own
+if [ "$#" = 0 ]; then
+  printf '{"recording": "%s"}\n' "$repo/contracts/recording/tiny_stereo.mkv" > "$out/stored_correction.json"
+  DEPZ_TEST_STAND_IN_CAMERA="$out/stored_correction.json" DEPZ_TEST_NO_DEVICES=1 \
+    run_test stored-correction "$here/tests/Depz.Camera.Sdk.Tests/Depz.Camera.Sdk.Tests.csproj" -c Release \
+    -p:DepzNativeDir="$native" --no-build --logger "console;verbosity=normal" --filter "Category=StoredCorrection"
 fi
 
 # Settings.FromEnv over contracts/settings.json from_env: one process per vector, started with the

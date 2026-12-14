@@ -451,20 +451,25 @@ namespace Depz.Camera.Sdk.Tests
             Assert.Equal(3, model.Infers);
         }
 
-        /// <summary>A model whose call is slow (answers after AnswerAfter) or never answers until the
-        /// test lets it go (Gate); counts its calls and its late answers.</summary>
+        /// <summary>A model whose call answers only once the test lets it (Gate), and then no sooner
+        /// than AnswerAfter after it began (a call that takes 2 s); counts its calls and its late
+        /// answers, and notes the thread its calls run on (the binding's own for the model).</summary>
         sealed class SlowModel : DepthInferenceBase
         {
             public TimeSpan? AnswerAfter;
             public readonly ManualResetEventSlim Gate = new ManualResetEventSlim(false);
             public readonly ManualResetEventSlim Entered = new ManualResetEventSlim(false);
             public int Calls, Answers;
+            public volatile Thread? CalledOn;
             public override string Slug => "csharp-slow";
             public override void Infer(ImageView left, ImageView? right, Span<float> output, int outputStride)
             {
+                var began = System.Diagnostics.Stopwatch.StartNew();
                 Interlocked.Increment(ref Calls);
+                CalledOn = Thread.CurrentThread;
                 Entered.Set();
-                if (AnswerAfter is { } t) Gate.Wait(t); else Gate.Wait();
+                Gate.Wait();
+                if (AnswerAfter is { } t && began.Elapsed < t) Thread.Sleep(t - began.Elapsed);   // the model's own work
                 for (var y = 0; y < left.Height; y++) output.Slice(y * outputStride, left.Width).Fill(Shift);
                 Interlocked.Increment(ref Answers);
             }
@@ -509,7 +514,8 @@ namespace Depz.Camera.Sdk.Tests
             var model = new SlowModel { AnswerAfter = answersAfter2s ? TimeSpan.FromSeconds(2) : null };
             using var ui = new OneThreadContext();
             var inf = model.Build();
-            var pipe = new Pipeline(new Synthetic(1000), new Stage[] { new DepthStage(inf) },
+            var stage = new DepthStage(inf);
+            var pipe = new Pipeline(new Synthetic(1000), new Stage[] { stage },
                 new PipelineConfig { Streams = Streams.Disparity, MaxOutputQueue = 1, OutputDropPolicy = DropPolicy.Block, NoFramesAfterS = null });
             try
             {
@@ -523,15 +529,27 @@ namespace Depz.Camera.Sdk.Tests
                     took = sw.Elapsed;
                 }, null);
                 Assert.True(took < TimeSpan.FromSeconds(1), $"stop took {took.TotalMilliseconds:F0} ms while the model's call was pending");
+                Assert.Equal(0, Volatile.Read(ref model.Answers));   // stop did not wait for the call
             }
             finally
             {
-                model.Gate.Set();   // the "never" model answers now, after its run was dropped
+                // The release before the answer. The pipeline keeps pipeline_depth (max_concurrent_runs + 1
+                // = 2) frames in flight: beside the pending run, one more waits in the model's queue. Stop
+                // drops its frame at once, but the library tells the model (cancel) on its run thread, in
+                // submit order, after the pending run's wait: a call answering right after stop may meet
+                // that run before its cancel and call the model again. The inference's last release joins
+                // the run thread, which cancels every run left: once it returned, no queued run is called.
                 pipe.Dispose();
-                inf.Dispose();      // the release ends (the model's thread ends after its call)
+                stage.Dispose();
+                inf.Dispose();      // the last reference
+                model.Gate.Set();   // the call answers now (the 2 s one no sooner than 2 s after it began)
             }
-            // only the pending run reached the model: the queued ones were dropped (the native runner has
-            // one run of a model in flight at a time: with more, a queued run could start before its cancel)
+            // the late answer comes and is dropped; the model's thread ends after it (the release closed its queue)
+            var thread = model.CalledOn;
+            Assert.NotNull(thread);
+            Assert.True(thread!.Join(TimeSpan.FromSeconds(20)), "the model's thread did not end after its call returned");
+            Assert.Equal(1, model.Answers);
+            // only the pending run reached the model: the queued one was cancelled before its turn
             Assert.Equal(1, model.Calls);
         }
 

@@ -160,6 +160,9 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_GRADE_GOOD = 1;
     internal const int DEPZ_GRADE_FAIR = 2;
     internal const int DEPZ_GRADE_POOR = 3;
+    internal const int DEPZ_DISTANCE_UNVERIFIED = 0;
+    internal const int DEPZ_DISTANCE_VERIFIED = 1;
+    internal const int DEPZ_DISTANCE_SHIFTED = 2;
     internal const int DEPZ_RECAL_EVENT_AUTO = 1;
     internal const int DEPZ_RECAL_EVENT_MANUAL = 2;
     internal const int DEPZ_RECAL_EVENT_RESTORE = 3;
@@ -505,6 +508,12 @@ internal static unsafe partial class NativeMethods
     internal static extern int depz_camera_model_former_sku(byte* id, nuint i, byte* buf, nuint cap, nuint* needed);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_camera_calibration(depz_camera_handle c, out depz_calibration_handle @out);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_camera_stored_correction(depz_camera_handle c, int* stored, double* terms);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_camera_corrected_calibration(depz_camera_handle c, out depz_calibration_handle @out);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_camera_clear_correction(depz_camera_handle c);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_calibration_info(depz_calibration_handle cal, depz_calibration_info_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -1441,6 +1450,8 @@ internal unsafe struct depz_view_geometry_t
     public double azimuth_max_deg;
     public double elevation_min_deg;
     public double elevation_max_deg;
+    public double model_reach_deg;
+    public int past_model_reach;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1493,9 +1504,13 @@ internal unsafe struct depz_recal_status_t
     public int mode;
     public int profile;
     public int state;
-    public int grade;
-    public double misalignment_px;
-    public double uncertainty_px;
+    public int shape_grade;
+    public double row_misalignment_px;
+    public double row_uncertainty_px;
+    public int distance;
+    public double distance_shift_px;
+    public double distance_uncertainty_px;
+    public double distance_error_per_m;
     public int points;
     public double coverage;
     public double vertical_px;
@@ -1505,7 +1520,6 @@ internal unsafe struct depz_recal_status_t
     public double correction_roll;
     public double correction_yaw;
     public double correction_ty;
-    public int scale_verified;
     public fixed byte reason[32];
     public uint unverified_terms;
     public fixed byte storage[48];
@@ -1539,9 +1553,10 @@ internal unsafe struct depz_recal_sample_t
 {
     public uint struct_size;
     public double time;
-    public double misalignment_px;
-    public double uncertainty_px;
-    public int grade;
+    public double row_misalignment_px;
+    public double row_uncertainty_px;
+    public int shape_grade;
+    public double distance_shift_px;
     public int points;
     public double coverage;
 }
