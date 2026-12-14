@@ -11,7 +11,7 @@ namespace Depz.Camera.Sdk
     /// <summary>What the pipeline tells its stages before the first frame and after each
     /// change (Python: StageGeometry).</summary>
     public sealed record StageGeometry(int CanvasWidth, int CanvasHeight, double Fx, double Fy, double Cx, double Cy,
-        double BaselineM, int EyeRotationDeg, bool IsStereo, bool IsRectified)
+        double BaselineM, (int Left, int Right) EyeRotationsDeg, bool EyesSwapped, bool IsStereo, bool IsRectified)
     {
         /// <summary>The canvas intrinsics are known.</summary>
         public bool HasIntrinsics => !double.IsNaN(Fx) && !double.IsNaN(Fy);
@@ -240,7 +240,8 @@ namespace Depz.Camera.Sdk
                     var withLayout = g->struct_size >= layoutAt && g->has_layout != 0;
                     var withEye = g->struct_size > (uint)((byte*)&g->eye - (byte*)g);
                     UserPtr.Get<Stage>(user).Prepare(new StageGeometry(g->canvas_width, g->canvas_height, g->fx, g->fy,
-                        g->cx, g->cy, g->baseline_m, g->eye_rotation_deg, g->is_stereo != 0, g->is_rectified != 0)
+                        g->cx, g->cy, g->baseline_m, (g->eye_rotations_deg[0], g->eye_rotations_deg[1]),
+                        g->eyes_swapped != 0, g->is_stereo != 0, g->is_rectified != 0)
                     {
                         PxPerRadX = perRad ? g->px_per_rad_x : double.NaN,
                         PxPerRadY = perRad ? g->px_per_rad_y : double.NaN,

@@ -222,7 +222,7 @@ std::optional<Refusal> resolve(depz_context *ctx, const Device &d, bool web, Ref
   if (auto refused = cam::resolve_device(facts, read_calibration, r)) return refused;
   c->spec = r.spec;
   c->camera_family = r.camera_family;
-  c->eye_rotation_deg = r.eye_rotation_deg;
+  c->eyes = r.eyes;
   out = std::move(camera);
   return std::nullopt;
 }
@@ -493,7 +493,7 @@ DEPZ_API depz_status depz_camera_on_usb_port(depz_context *ctx, const char *usb_
     c->os_id = found->os_id;
     c->usb_port = port;
     c->camera_family = model->camera_family;
-    c->eye_rotation_deg = model->eye_rotation_deg;
+    c->eyes = depz::sources::EyeLayout{model->eye_rotations_deg, model->eyes_swapped};
     c->spec = spec;
     c->usbfs = usbfs;
     c->read_only = true;  // nothing is written into it (no stored correction)

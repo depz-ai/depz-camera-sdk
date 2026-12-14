@@ -30,6 +30,8 @@
 #include <regex>
 #include <string>
 #include <thread>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 
@@ -1983,7 +1985,8 @@ TEST_CASE("decode: a program's source's bytes, as a grabbed frame's; what does n
   depz_frame *f = nullptr;
   depz_decode_options_t o;
   depz_decode_options_init(&o);
-  CHECK(o.eye_rotation_deg == 0);
+  CHECK((o.eye_rotations_deg[0] == 0 && o.eye_rotations_deg[1] == 0));
+  CHECK(o.eyes_swapped == 0);
   CHECK(o.is_stereo == 0);
   REQUIRE(depz_decode_bgr(yuyv.data(), yuyv.size(), "yuyv", 4, 2, nullptr, &f) == DEPZ_OK);  // NULL: the defaults
   depz_image_t raw{};
@@ -1999,7 +2002,7 @@ TEST_CASE("decode: a program's source's bytes, as a grabbed frame's; what does n
   CHECK(depz_frame_put_image(f, DEPZ_IMAGE_DEPTH, &raw) == DEPZ_E_INVALID_STATE);  // handed out
   depz_frame_release(f);
   // turned eyes: two 2 x 2 eyes of a 4 x 2 stereo frame stay 4 x 2; one eye 4 x 2 becomes 2 x 4
-  o.eye_rotation_deg = 90;
+  o.eye_rotations_deg[0] = o.eye_rotations_deg[1] = 90;
   o.is_stereo = 1;
   REQUIRE(depz_decode_bgr(yuyv.data(), yuyv.size(), "YUYV", 4, 2, &o, &f) == DEPZ_OK);
   REQUIRE(depz_frame_image(f, DEPZ_IMAGE_RAW, &raw) == DEPZ_OK);
@@ -2012,6 +2015,42 @@ TEST_CASE("decode: a program's source's bytes, as a grabbed frame's; what does n
   CHECK(raw.width == 2);
   CHECK(raw.height == 4);
   depz_frame_release(f);
+  // swapped halves (the Ultra Short Varius V): the left eye is the frame's right half, here
+  // the bright one (Y 200; the left half Y 50); each eye turned its own way
+  std::vector<unsigned char> halves(4 * 2 * 2, 128);
+  for (int y = 0; y < 2; y++)
+    for (int x = 0; x < 4; x++) halves[static_cast<size_t>(y * 8 + x * 2)] = x < 2 ? 50 : 200;
+  const auto left_px = [&](const depz_decode_options_t &opt) {
+    depz_frame *g = nullptr;
+    REQUIRE(depz_decode_bgr(halves.data(), halves.size(), "YUYV", 4, 2, &opt, &g) == DEPZ_OK);
+    depz_image_t im{};
+    im.struct_size = sizeof im;
+    REQUIRE(depz_frame_image(g, DEPZ_IMAGE_RAW, &im) == DEPZ_OK);
+    const auto *p = static_cast<const unsigned char *>(im.data);
+    const int first = p[0], last = p[(im.width - 1) * 3];
+    CHECK(im.width == 4);
+    CHECK(im.height == 2);
+    depz_frame_release(g);
+    return std::make_pair(first, last);
+  };
+  depz_decode_options_t lay;
+  depz_decode_options_init(&lay);
+  lay.is_stereo = 1;
+  lay.eye_rotations_deg[0] = -90;
+  lay.eye_rotations_deg[1] = 90;
+  auto [a, b] = left_px(lay);
+  CHECK((a < 128 && b > 128));  // not swapped: dark left, bright right
+  lay.eyes_swapped = 1;
+  std::tie(a, b) = left_px(lay);
+  CHECK((a > 128 && b < 128));  // swapped: the bright half is the left eye
+  lay.eye_rotations_deg[0] = lay.eye_rotations_deg[1] = 0;
+  std::tie(a, b) = left_px(lay);
+  CHECK((a > 128 && b < 128));  // swapped without a turn
+  // one eye turned and the other not: refused (the reference's message)
+  lay.eye_rotations_deg[0] = 90;
+  CHECK(depz_decode_bgr(halves.data(), halves.size(), "YUYV", 4, 2, &lay, &f) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(std::string(last_error().message) ==
+        "eye rotations must be two of (0, 90, -90), both 0 or both turned, got (90, 0)");
   // a short payload, a corrupt JPEG, empty bytes: a dropped frame (the reference's None)
   CHECK(depz_decode_bgr(yuyv.data(), yuyv.size() - 1, "YUYV", 4, 2, nullptr, &f) == DEPZ_E_UNAVAILABLE);
   CHECK(f == nullptr);
@@ -2021,7 +2060,7 @@ TEST_CASE("decode: a program's source's bytes, as a grabbed frame's; what does n
   // every fourcc but YUYV is read as MJPEG, as the reference's decode_to_bgr
   CHECK(depz_decode_bgr(junk, sizeof junk, "H264", 0, 0, nullptr, &f) == DEPZ_E_UNAVAILABLE);
   // a rotation it does not know: refused for a picture, a dropped frame stays one
-  o.eye_rotation_deg = 45;
+  o.eye_rotations_deg[0] = o.eye_rotations_deg[1] = 45;
   CHECK(depz_decode_bgr(junk, sizeof junk, "MJPG", 0, 0, &o, &f) == DEPZ_E_UNAVAILABLE);
   CHECK(depz_decode_bgr(yuyv.data(), yuyv.size(), "YUYV", 4, 2, &o, &f) == DEPZ_E_INVALID_ARGUMENT);
   CHECK(f == nullptr);
@@ -3823,7 +3862,7 @@ TEST_CASE("cameras: a camera opened by its USB port as a model, found again by t
     return m;
   };
   const depz_camera_model_t varius_v = model_of("GVX6L1PSJ4");
-  REQUIRE(varius_v.eye_rotation_deg != 0);
+  REQUIRE(varius_v.eye_rotations_deg[0] != 0);
   // a field of the last error's details: its text value ("" none)
   auto detail = [](const std::string &key) -> std::string {
     const std::string d = last_details();
@@ -3848,7 +3887,9 @@ TEST_CASE("cameras: a camera opened by its USB port as a model, found again by t
     CHECK(std::string(info.serial).empty());
     CHECK(std::string(info.name) == "SPCA Test Cam");
     CHECK(std::string(info.camera_family) == "varius");
-    CHECK(info.eye_rotation_deg == varius_v.eye_rotation_deg);
+    CHECK(info.eye_rotations_deg[0] == varius_v.eye_rotations_deg[0]);
+    CHECK(info.eye_rotations_deg[1] == varius_v.eye_rotations_deg[1]);
+    CHECK(info.eyes_swapped == varius_v.eyes_swapped);
     CHECK(info.is_stereo == 1);
     CHECK((info.has_firmware | info.has_calibration_number | info.has_calibration_scheme) == 0);
     CHECK(info.calibration_source == DEPZ_CALIBRATION_SOURCE_NONE);

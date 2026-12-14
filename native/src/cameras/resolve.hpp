@@ -17,6 +17,7 @@
 
 #include "cameras/camera_specs.hpp"
 #include "cameras/name_rule.hpp"
+#include "sources/decode.hpp"
 
 namespace depz::cameras {
 
@@ -36,7 +37,7 @@ struct Refusal {
 // What the camera is once resolved.
 struct Resolved {
   std::string camera_family;
-  int eye_rotation_deg = 0;
+  sources::EyeLayout eyes;  // the model's eye layout (eye_rotations_deg, eyes_swapped)
   const FamilyData *spec = nullptr;
 };
 

@@ -31,20 +31,27 @@ cv::Mat view(const Bgr &b) {
   return cv::Mat(b.height, b.width, CV_8UC3, const_cast<unsigned char *>(b.data.data()));
 }
 
-cv::Mat turned(const cv::Mat &m, int32_t rotation, bool stereo) {
-  const int code = rotation == 90 ? cv::ROTATE_90_COUNTERCLOCKWISE : cv::ROTATE_90_CLOCKWISE;
+cv::Mat turn_one(const cv::Mat &m, int32_t rotation) {
+  if (rotation == 0) return m;
   cv::Mat out;
-  if (!stereo) {
-    cv::rotate(m, out, code);
-    return out;
-  }
-  const int half = m.cols / 2;
-  cv::Mat l, r;
-  cv::rotate(m(cv::Rect(0, 0, half, m.rows)), l, code);
-  cv::rotate(m(cv::Rect(half, 0, half, m.rows)), r, code);
-  cv::hconcat(l, r, out);
+  cv::rotate(m, out, rotation == 90 ? cv::ROTATE_90_COUNTERCLOCKWISE : cv::ROTATE_90_CLOCKWISE);
   return out;
 }
+
+// rotate_eyes on a picture (any type): each eye from its half, turned
+cv::Mat upright(const cv::Mat &m, const EyeLayout &eyes, bool stereo) {
+  if (eyes.identity()) return m;
+  check_eye_layout(eyes);
+  if (!stereo) return turn_one(m, eyes.swapped ? eyes.rotations[1] : eyes.rotations[0]);
+  const int half = m.cols / 2;
+  const cv::Mat first = m(cv::Rect(0, 0, half, m.rows)), second = m(cv::Rect(half, 0, half, m.rows));
+  const cv::Mat &left = eyes.swapped ? second : first, &right = eyes.swapped ? first : second;
+  cv::Mat out;
+  cv::hconcat(turn_one(left, eyes.rotations[0]), turn_one(right, eyes.rotations[1]), out);
+  return out;
+}
+
+bool sensor_rotation(int32_t r) { return r == 0 || r == 90 || r == -90; }
 
 }  // namespace
 
@@ -63,18 +70,26 @@ std::string nv12_to_jpeg(std::string_view payload, int32_t width, int32_t height
   return std::string(buf.begin(), buf.end());
 }
 
-std::pair<int32_t, int32_t> rotated_size(int32_t width, int32_t height, int32_t rotation, bool stereo) {
-  if (rotation == 0) return {width, height};
+void check_eye_layout(const EyeLayout &eyes) {
+  const int32_t l = eyes.rotations[0], r = eyes.rotations[1];
+  if (sensor_rotation(l) && sensor_rotation(r) && (l != 0) == (r != 0)) return;
+  const std::string got = "(" + std::to_string(l) + ", " + std::to_string(r) + ")";
+  throw detail::DepzError(DEPZ_E_INVALID_ARGUMENT,
+                          "eye rotations must be two of (0, 90, -90), both 0 or both turned, got " + got);
+}
+
+std::pair<int32_t, int32_t> rotated_size(int32_t width, int32_t height, const EyeLayout &eyes, bool stereo) {
+  if (!eyes.turned()) return {width, height};
   return stereo ? std::make_pair(2 * height, width / 2) : std::make_pair(height, width);
 }
 
-Bgr rotate_eyes(const Bgr &image, int32_t rotation, bool stereo) {
-  if (rotation == 0 || image.empty()) return image;
-  return from_mat(turned(view(image), rotation, stereo));
+Bgr rotate_eyes(const Bgr &image, const EyeLayout &eyes, bool stereo) {
+  if (eyes.identity() || image.empty()) return image;
+  return from_mat(upright(view(image), eyes, stereo));
 }
 
 Bgr decode_to_bgr(std::string_view payload, std::string_view fourcc, int32_t width, int32_t height,
-                  int32_t rotation, bool stereo, int32_t out_width, int32_t out_height) {
+                  const EyeLayout &eyes, bool stereo, int32_t out_width, int32_t out_height) {
   cv::Mat bgr;
   if (fourcc == "YUYV") {
     const int64_t expected = static_cast<int64_t>(width) * height * 2;
@@ -100,12 +115,12 @@ Bgr decode_to_bgr(std::string_view payload, std::string_view fourcc, int32_t wid
     cv::resize(bgr, scaled, cv::Size(out_width, out_height), 0, 0, cv::INTER_AREA);
     bgr = scaled;
   }
-  if (rotation != 0) bgr = turned(bgr, rotation, stereo);
+  bgr = upright(bgr, eyes, stereo);
   return from_mat(bgr);
 }
 
 Gray decode_to_gray(std::string_view payload, std::string_view fourcc, int32_t width, int32_t height,
-                    int32_t rotation, bool stereo, int reduce) {
+                    const EyeLayout &eyes, bool stereo, int reduce) {
   if (reduce != 1 && reduce != 2 && reduce != 4 && reduce != 8)
     throw detail::DepzError(DEPZ_E_INVALID_ARGUMENT, "reduce must be 1, 2, 4 or 8, got " + std::to_string(reduce),
                             "{\"reduce\": " + std::to_string(reduce) + "}");
@@ -141,7 +156,7 @@ Gray decode_to_gray(std::string_view payload, std::string_view fourcc, int32_t w
     }
   }
   if (gray.empty() || gray.type() != CV_8UC1) return {};
-  if (rotation != 0) gray = turned(gray, rotation, stereo);
+  gray = upright(gray, eyes, stereo);
   Gray out;
   out.width = gray.cols;
   out.height = gray.rows;

@@ -675,7 +675,7 @@ Exactly one frame forward (+1) or back (-1); pause first, or playing on moves pa
 ### StageGeometry
 
 ```csharp
-public sealed record StageGeometry(int CanvasWidth, int CanvasHeight, double Fx, double Fy, double Cx, double Cy, double BaselineM, int EyeRotationDeg, bool IsStereo, bool IsRectified)
+public sealed record StageGeometry(int CanvasWidth, int CanvasHeight, double Fx, double Fy, double Cx, double Cy, double BaselineM, (int Left, int Right) EyeRotationsDeg, bool EyesSwapped, bool IsStereo, bool IsRectified)
 ```
 
 What the pipeline tells its stages before the first frame and after each change (Python: StageGeometry).
@@ -1211,10 +1211,10 @@ A frame decoded with the source's own geometry (`DecodeToBgr(ReadOnlySpan)` of i
 #### FrameSource.DecodeBgr
 
 ```csharp
-public static unsafe ImageView? DecodeBgr(ReadOnlySpan<byte> data, string fourcc, int width, int height, int eyeRotationDeg = 0, bool isStereo = false)
+public static unsafe ImageView? DecodeBgr(ReadOnlySpan<byte> data, string fourcc, int width, int height, (int Left, int Right) eyeRotationsDeg = default, bool eyesSwapped = false, bool isStereo = false)
 ```
 
-A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own source (Python: FrameSource.decode_to_bgr's default): YUYV (fourcc "YUYV" in any case, width x height its size), else MJPEG (it reads its own size; every other fourcc is read as MJPEG), each eye then turned by eyeRotationDeg (0, 90, -90; + counter-clockwise; isStereo: both eyes side by side, each turned). BGR8. Null: the bytes do not decode (a corrupt JPEG, empty bytes, a short YUYV payload). Another rotation: DepzException(InvalidArgument).
+A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own source (Python: FrameSource.decode_to_bgr's default): YUYV (fourcc "YUYV" in any case, width x height its size), else MJPEG (it reads its own size; every other fourcc is read as MJPEG), its eyes then put upright (Python: rotate_eyes): with isStereo both eyes side by side, the left eye taken from the left half (the right half when eyesSwapped) and turned by eyeRotationsDeg.Left (0, 90, -90; + counter-clockwise), the right eye from the other half turned by eyeRotationsDeg.Right; one picture is the left half's sensor (turned by the turn of the eye it holds). BGR8. Null: the bytes do not decode (a corrupt JPEG, empty bytes, a short YUYV payload). Another turn, or one eye turned and the other not: DepzException(InvalidArgument).
 
 #### FrameSource.DecodeToGray
 
@@ -3465,13 +3465,21 @@ public unsafe string CameraFamily { get; }
 
 "varius", "minima", "clarity", "odin", "odin_mini".
 
-#### CameraInfo.EyeRotationDeg *(property)*
+#### CameraInfo.EyeRotationsDeg *(property)*
 
 ```csharp
-public int EyeRotationDeg { get; }
+public unsafe (int Left, int Right) EyeRotationsDeg { get; }
 ```
 
-0, 90 or -90 (a Varius V).
+The turn of the left and of the right eye (degrees, + counter-clockwise; 0, 90 or -90): not (0, 0) for a Varius V, whose eyes the SDK turns (Python: eye_rotations_deg).
+
+#### CameraInfo.EyesSwapped *(property)*
+
+```csharp
+public bool EyesSwapped { get; }
+```
+
+The camera sends its left eye in the right half of the frame and its right eye in the left half (the Ultra Short Varius V); the SDK puts them back (Python: eyes_swapped).
 
 #### CameraInfo.IsStereo *(property)*
 
@@ -3676,7 +3684,7 @@ Releases the native handle.
 ### CameraModel
 
 ```csharp
-public sealed record CameraModel(string Id, string Sku, IReadOnlyList<string> FormerSkus, string SerialPrefix, string CameraFamily, string FirmwareImage, string UsbPid, int EyeRotationDeg, bool Mono, string LensClass, double? BaselineM, string Name, string ShortName)
+public sealed record CameraModel(string Id, string Sku, IReadOnlyList<string> FormerSkus, string SerialPrefix, string CameraFamily, string FirmwareImage, string UsbPid, (int Left, int Right) EyeRotationsDeg, bool EyesSwapped, bool Mono, string LensClass, double? BaselineM, string Name, string ShortName)
 ```
 
 One camera model of the DEPZ product catalog (contracts/camera_models.json): what a valid serial names. Data compiled into the library: no I/O (Python: CameraModel).

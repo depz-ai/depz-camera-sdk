@@ -63,7 +63,9 @@ namespace Depz.Camera.Sdk.Tests
                 Assert.Equal(want.GetProperty("camera_family").GetString(), got.CameraFamily);
                 Assert.Equal(want.GetProperty("firmware_image").GetString(), got.FirmwareImage);
                 Assert.Equal(want.GetProperty("usb_pid").GetString(), got.UsbPid);
-                Assert.Equal(want.GetProperty("eye_rotation_deg").GetInt32(), got.EyeRotationDeg);
+                var turns = want.GetProperty("eye_rotations_deg").EnumerateArray().Select(e => e.GetInt32()).ToArray();
+                Assert.Equal((turns[0], turns[1]), got.EyeRotationsDeg);
+                Assert.True(want.GetProperty("eyes_swapped").GetBoolean() == got.EyesSwapped, $"{where}: eyes_swapped {got.EyesSwapped}");
                 Assert.True(want.GetProperty("mono").GetBoolean() == got.Mono, $"{where}: mono {got.Mono}");
                 Assert.Equal(want.GetProperty("lens_class").GetString(), got.LensClass);
                 var b = want.GetProperty("baseline_m");
@@ -75,9 +77,10 @@ namespace Depz.Camera.Sdk.Tests
                 var dict = got.ToDict();
                 Assert.Equal(want.EnumerateObject().Select(e => e.Name), dict.Keys);
                 Assert.Equal(got.FormerSkus, (IEnumerable<string>)dict["former_skus"]!);
+                Assert.Equal(new[] { got.EyeRotationsDeg.Left, got.EyeRotationsDeg.Right }, (IEnumerable<int>)dict["eye_rotations_deg"]!);
                 Assert.Equal(new object?[] { got.Id, got.Sku, got.SerialPrefix, got.CameraFamily, got.FirmwareImage, got.UsbPid,
-                        got.EyeRotationDeg, got.Mono, got.LensClass, got.BaselineM, got.Name, got.ShortName },
-                    new[] { "id", "sku", "serial_prefix", "camera_family", "firmware_image", "usb_pid", "eye_rotation_deg", "mono",
+                        got.EyesSwapped, got.Mono, got.LensClass, got.BaselineM, got.Name, got.ShortName },
+                    new[] { "id", "sku", "serial_prefix", "camera_family", "firmware_image", "usb_pid", "eyes_swapped", "mono",
                         "lens_class", "baseline_m", "name", "short_name" }.Select(k => dict[k]));
                 if (got.Mono) monoSeen++;
             }

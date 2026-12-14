@@ -202,13 +202,13 @@ TEST_CASE("the V4L2 control handle: a node that cannot be opened is io_error") {
 
 TEST_CASE("a live camera's output eye size: resized with INTER_AREA before the turn") {
   std::string yuyv(static_cast<size_t>(8 * 4 * 2), '\x80');
-  const auto img = depz::sources::decode_to_bgr(yuyv, "YUYV", 8, 4, 0, true, 4, 2);
+  const auto img = depz::sources::decode_to_bgr(yuyv, "YUYV", 8, 4, {}, true, 4, 2);
   CHECK(img.width == 4);
   CHECK(img.height == 2);
-  const auto turned = depz::sources::decode_to_bgr(yuyv, "YUYV", 8, 4, 90, true, 4, 2);
+  const auto turned = depz::sources::decode_to_bgr(yuyv, "YUYV", 8, 4, {{90, 90}, false}, true, 4, 2);
   CHECK(turned.width == 4);  // two 2 x 2 eyes turned
   CHECK(turned.height == 2);
-  const auto same = depz::sources::decode_to_bgr(yuyv, "YUYV", 8, 4, 0, true, 8, 4);
+  const auto same = depz::sources::decode_to_bgr(yuyv, "YUYV", 8, 4, {}, true, 8, 4);
   CHECK(same.width == 8);
 }
 
@@ -252,7 +252,7 @@ TEST_CASE("a camera's stream: frames in order, timed, decodable") {
     if (fr->device) device++;
     if (frames == 1) {
       const auto img = depz::sources::decode_to_bgr(fr->payload, o.fourcc, cap.capture_width(), cap.capture_height(),
-                                                    0, o.stereo);
+                                                    {}, o.stereo);
       CHECK(img.width == cap.capture_width());
       CHECK(img.height == cap.capture_height());
     }

@@ -711,7 +711,7 @@ its firmware calls it; Linux's usbfs backend only finds a camera the library
 lists (a DEPZ camera, an old one). Nothing is read from or written
 into the camera (no stored correction). The model gives its capture modes,
 controls and the turn of its eyes: depz_camera_info gives serial "", the
-device's name, the model's camera_family, eye_rotation_deg and is_stereo, and no
+device's name, the model's camera_family, eye_rotations_deg, eyes_swapped and is_stereo, and no
 calibration (has\_\* 0); the camera has no base calibration (a pipeline cannot run
 on it). A source of it finds its device again by the port at every open. Errors:
 usb_port NULL, empty or white space only: DEPZ_E_INVALID_ARGUMENT (details:
@@ -834,7 +834,8 @@ typedef struct {
   char serial[64];
   char name[384];
   char camera_family[16];        /* "varius", "minima", "clarity", "odin", "odin_mini" */
-  int32_t eye_rotation_deg;      /* 0, 90, -90 (a Varius V) */
+  int32_t eye_rotations_deg[2];  /* the left and the right eye's turn: 0, 90, -90 (a Varius V) */
+  int32_t eyes_swapped;          /* 1: the left eye in the frame's right half (Ultra Short Varius V) */
   int32_t is_stereo;
   /* appended: the camera's stored calibration (Python: CameraInfo.firmware,
    * calibration_number, calibration_scheme, calibration_crc, calibration_source).
@@ -943,9 +944,10 @@ typedef struct {
   int32_t former_sku_count;      /* the skus it had before (depz_camera_model_former_sku) */
   char serial_prefix[8];         /* a valid serial is this prefix + exactly 8 of A-Z 0-9 */
   char camera_family[16];        /* "varius", "minima", "clarity", "odin", "odin_mini" */
-  char firmware_image[16];       /* the family's image, or "varius_v" */
+  char firmware_image[16];       /* the family's image (a Varius V: "varius") */
   char usb_pid[8];               /* the model's USB product id: 4 lower-case hex digits */
-  int32_t eye_rotation_deg;      /* 0, 90, -90 (a Varius V) */
+  int32_t eye_rotations_deg[2];  /* the left and the right eye's turn: 0, 90, -90 (a Varius V) */
+  int32_t eyes_swapped;          /* 1: the left eye in the frame's right half (Ultra Short Varius V) */
   int32_t mono;                  /* 1: one eye (an Odin), 0: stereo (Python: CameraModel.mono) */
   char lens_class[16];           /* "narrow" ... "panoptic" */
   double baseline_m;             /* the nominal baseline; NaN: mono, or none in the catalog */
@@ -2412,12 +2414,13 @@ typedef struct {
   int32_t at_eof;                /* played to its end without loop; 0 again after a seek or step */
   /* Appended (struct_size), known at depz_source_open (before: "" and 0):
      Python: MkvSource.mode_slug (its CAPTURE_MODE tag; "": None) and
-     eye_rotation_deg (the camera model's turn of the eyes, by the recorded serial).
-     stream_width / stream_height: always filled once open, the frames as stored,
-     before the eyes are turned; a binding gives them as Python's capture_size only
-     when eye_rotation_deg is not 0 (None otherwise: the delivered size). */
+     eye_rotations_deg / eyes_swapped (the camera model's eye layout, by the recorded
+     serial). stream_width / stream_height: always filled once open, the frames as
+     stored, before the eyes are turned; a binding gives them as Python's capture_size
+     only when an eye is turned (None otherwise: the delivered size). */
   char mode_slug[64];
-  int32_t eye_rotation_deg;
+  int32_t eye_rotations_deg[2];
+  int32_t eyes_swapped;
   int32_t stream_width, stream_height;
   /* Appended (struct_size): one eye per frame, also before depz_source_open (the
      record is read with the source): the recorded capture mode's (its CAPTURE_MODE
@@ -3808,12 +3811,16 @@ depz_source_open / grab / close, or under a pipeline.
 ```c
 typedef struct {
   uint32_t struct_size;
-  int32_t eye_rotation_deg;      /* 0, 90, -90 (+ = counter-clockwise); default 0 */
-  int32_t is_stereo;             /* both eyes side by side, each turned; default 0: one picture */
+  int32_t eye_rotations_deg[2];  /* the left and the right eye's turn: 0, 90, -90 (+ =
+                                    counter-clockwise), both 0 or both turned; default 0, 0 */
+  int32_t eyes_swapped;          /* 1: the left eye is the frame's right half; default 0 */
+  int32_t is_stereo;             /* both eyes side by side, each turned; default 0: one picture
+                                    (the left half's sensor: turned by the turn of the eye it holds) */
 } depz_decode_options_t;
 ```
 
-How depz_decode_bgr turns the eyes. Python: FrameSource.eye_rotation_deg, is_mono.
+How depz_decode_bgr puts the eyes upright. Python: FrameSource.eye_rotations_deg,
+eyes_swapped, is_mono (rotate_eyes).
 
 ### depz_decode_options_init
 
@@ -3840,7 +3847,8 @@ eye then turned (opt; NULL: the defaults). \*out: a new frame with the picture a
 its DEPZ_IMAGE_RAW (BGR8), nothing else; the caller releases it
 (depz_frame_release, c_api.md section 4). Bytes that do not decode (a corrupt
 JPEG, empty bytes, a short YUYV payload; an ordinary dropped frame, Python's
-None): DEPZ_E_UNAVAILABLE. A rotation not 0, 90 or -90: DEPZ_E_INVALID_ARGUMENT
+None): DEPZ_E_UNAVAILABLE. A rotation not 0, 90 or -90, or one eye turned and the
+other not: DEPZ_E_INVALID_ARGUMENT
 (the reference's message); fourcc or out NULL: DEPZ_E_INVALID_ARGUMENT. Python:
 FrameSource.decode_to_bgr's default.
 
@@ -3854,7 +3862,8 @@ typedef struct {
   int32_t canvas_width, canvas_height;  /* the eye images a stage gets, px */
   double fx, fy, cx, cy;                /* the canvas intrinsics, px; NaN when not known */
   double baseline_m;                    /* NaN for one eye or when not known */
-  int32_t eye_rotation_deg;             /* 0, 90, -90 (a Varius V) */
+  int32_t eye_rotations_deg[2];         /* the left and the right eye's turn (a Varius V); 0, 0 */
+  int32_t eyes_swapped;                 /* 1: the eyes came in swapped halves (Ultra Short Varius V) */
   int32_t is_stereo;
   int32_t is_rectified;                 /* 0: the eyes as captured */
   /* Appended (struct_size). The eye the intrinsics, depth and point cloud are

@@ -186,8 +186,18 @@ namespace Depz.Camera.Sdk
         /// <summary>"varius", "minima", "clarity", "odin", "odin_mini".</summary>
         public unsafe string CameraFamily { get { var i = _info; return Utf8.Read(i.camera_family, 16); } }
 
-        /// <summary>0, 90 or -90 (a Varius V).</summary>
-        public int EyeRotationDeg => _info.eye_rotation_deg;
+        /// <summary>The turn of the left and of the right eye (degrees, + counter-clockwise; 0, 90
+        /// or -90): not (0, 0) for a Varius V, whose eyes the SDK turns (Python:
+        /// eye_rotations_deg).</summary>
+        public unsafe (int Left, int Right) EyeRotationsDeg
+        {
+            get { var i = _info; return (i.eye_rotations_deg[0], i.eye_rotations_deg[1]); }
+        }
+
+        /// <summary>The camera sends its left eye in the right half of the frame and its right eye
+        /// in the left half (the Ultra Short Varius V); the SDK puts them back (Python:
+        /// eyes_swapped).</summary>
+        public bool EyesSwapped => _info.eyes_swapped != 0;
 
         /// <summary>Two eyes.</summary>
         public bool IsStereo => _info.is_stereo != 0;
@@ -382,8 +392,8 @@ namespace Depz.Camera.Sdk
     /// <summary>One camera model of the DEPZ product catalog (contracts/camera_models.json): what a
     /// valid serial names. Data compiled into the library: no I/O (Python: CameraModel).</summary>
     public sealed record CameraModel(string Id, string Sku, IReadOnlyList<string> FormerSkus, string SerialPrefix,
-        string CameraFamily, string FirmwareImage, string UsbPid, int EyeRotationDeg, bool Mono, string LensClass,
-        double? BaselineM, string Name, string ShortName)
+        string CameraFamily, string FirmwareImage, string UsbPid, (int Left, int Right) EyeRotationsDeg,
+        bool EyesSwapped, bool Mono, string LensClass, double? BaselineM, string Name, string ShortName)
     {
         /// <summary>The model a valid camera serial names (the bare serial "VRX6L1PSJ4": a catalog
         /// prefix + exactly 8 of A-Z 0-9); null for a serial that is not valid. Python:
@@ -407,7 +417,8 @@ namespace Depz.Camera.Sdk
         {
             ["id"] = Id, ["sku"] = Sku, ["former_skus"] = new List<string>(FormerSkus), ["serial_prefix"] = SerialPrefix,
             ["camera_family"] = CameraFamily, ["firmware_image"] = FirmwareImage, ["usb_pid"] = UsbPid,
-            ["eye_rotation_deg"] = EyeRotationDeg, ["mono"] = Mono, ["lens_class"] = LensClass,
+            ["eye_rotations_deg"] = new List<int> { EyeRotationsDeg.Left, EyeRotationsDeg.Right },
+            ["eyes_swapped"] = EyesSwapped, ["mono"] = Mono, ["lens_class"] = LensClass,
             ["baseline_m"] = BaselineM, ["name"] = Name, ["short_name"] = ShortName,
         };
 
@@ -435,7 +446,8 @@ namespace Depz.Camera.Sdk
             }
             return new CameraModel(id, Utf8.Read(m.sku, 128), former, Utf8.Read(m.serial_prefix, 8),
                 Utf8.Read(m.camera_family, 16), Utf8.Read(m.firmware_image, 16), Utf8.Read(m.usb_pid, 8),
-                m.eye_rotation_deg, m.mono != 0, Utf8.Read(m.lens_class, 16),
+                (m.eye_rotations_deg[0], m.eye_rotations_deg[1]), m.eyes_swapped != 0, m.mono != 0,
+                Utf8.Read(m.lens_class, 16),
                 double.IsNaN(m.baseline_m) ? null : m.baseline_m, Utf8.Read(m.name, 128), Utf8.Read(m.short_name, 96));
         }
     }

@@ -28,8 +28,8 @@ static void print_camera(depz_camera *cam) {
   memset(&info, 0, sizeof info);
   info.struct_size = (uint32_t)sizeof info;
   if (depz_camera_info(cam, &info) == DEPZ_OK)
-    printf("    family %s, %s, eyes turned %d deg\n", info.camera_family, info.is_stereo ? "stereo" : "mono",
-           (int)info.eye_rotation_deg);
+    printf("    family %s, %s, eyes turned %d / %d deg%s\n", info.camera_family, info.is_stereo ? "stereo" : "mono",
+           (int)info.eye_rotations_deg[0], (int)info.eye_rotations_deg[1], info.eyes_swapped ? ", swapped" : "");
   if (depz_camera_mode_count(cam, &modes) != DEPZ_OK) return;
   for (m = 0; m < modes; m++) {
     depz_mode_t mode;

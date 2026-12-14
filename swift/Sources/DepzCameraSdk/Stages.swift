@@ -70,8 +70,10 @@ public struct StageGeometry: Sendable, Equatable {
     public let cy: Double
     /// The stereo baseline, metres; NaN for one eye or when not known.
     public let baselineM: Double
-    /// 0, 90, -90 (a Varius V).
-    public let eyeRotationDeg: Int32
+    /// How the source turned the left and the right eye (a Varius V); [0, 0] otherwise.
+    public let eyeRotationsDeg: [Int32]
+    /// The source took the eyes from swapped halves (the Ultra Short Varius V).
+    public let eyesSwapped: Bool
     /// Two eyes.
     public let isStereo: Bool
     /// The eyes are rectified (false: as captured).
@@ -96,7 +98,8 @@ public struct StageGeometry: Sendable, Equatable {
         cx = g.cx
         cy = g.cy
         baselineM = g.baseline_m
-        eyeRotationDeg = g.eye_rotation_deg
+        eyeRotationsDeg = [g.eye_rotations_deg.0, g.eye_rotations_deg.1]
+        eyesSwapped = g.eyes_swapped != 0
         isStereo = g.is_stereo != 0
         isRectified = g.is_rectified != 0
         eye = Eye(rawValue: Int32(g.eye))

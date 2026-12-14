@@ -106,7 +106,7 @@ depz_status grab_recording(depz_source &s, int32_t timeout_ms, depz::detail::Ref
   const auto [w, h] = r.stream_size();
   const auto t_dec0 = std::chrono::steady_clock::now();
   const depz::sources::Bgr img =
-      depz::sources::decode_to_bgr(got->payload, r.fourcc(), w, h, r.eye_rotation_deg(), !r.is_mono());
+      depz::sources::decode_to_bgr(got->payload, r.fourcc(), w, h, r.eye_layout(), !r.is_mono());
   f->decode_us =
       std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t_dec0).count();
   depz_image_t im{};
@@ -244,7 +244,7 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
     w = m.stereo ? 2 * s.out_eye_w : s.out_eye_w;
     h = s.out_eye_h;
   }
-  const auto [rw, rh] = depz::sources::rotated_size(w, h, c.eye_rotation_deg, m.stereo);
+  const auto [rw, rh] = depz::sources::rotated_size(w, h, c.eyes, m.stereo);
   out.struct_size = sizeof out;
   if (depz_status bad = depz::detail::copy_text(out.serial, c.serial, "serial")) return bad;
   if (depz_status bad = depz::detail::copy_text(out.name, c.name, "name")) return bad;
@@ -282,7 +282,7 @@ depz_status grab_camera(depz_source &s, int32_t timeout_ms, depz::detail::Ref<de
   const auto t_dec0 = std::chrono::steady_clock::now();
   const depz::sources::Bgr img =
       depz::sources::decode_to_bgr(got->payload, cap.fourcc(), cap.capture_width(), cap.capture_height(),
-                                   s.camera->eye_rotation_deg, s.camera_stereo(), out_w, out_h);
+                                   s.camera->eyes, s.camera_stereo(), out_w, out_h);
   f->decode_us =
       std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t_dec0).count();
   if (img.empty()) {
@@ -405,10 +405,10 @@ std::optional<std::array<int64_t, 3>> depz_source::counts() const {
   return std::nullopt;
 }
 
-int32_t depz_source::eye_rotation_deg() const {
-  if (replay) return replay->eye_rotation_deg();
-  if (camera) return camera->eye_rotation_deg;
-  return 0;
+depz::sources::EyeLayout depz_source::eye_layout() const {
+  if (replay) return replay->eye_layout();
+  if (camera) return camera->eyes;
+  return {};
 }
 
 std::shared_ptr<const depz::geometry::Calibration> depz_source::camera_base() const {
@@ -771,18 +771,13 @@ DEPZ_API depz_status depz_decode_bgr(const void *data, size_t size, const char *
     std::string fc(fourcc);
     for (char &ch : fc) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
     if (fc != "YUYV") fc = "MJPG";
-    // the reference turns a decoded picture only: bytes that do not decode are a dropped frame
-    // whatever the rotation; a picture with a rotation it does not know is refused
-    const bool known = o.eye_rotation_deg == 0 || o.eye_rotation_deg == 90 || o.eye_rotation_deg == -90;
+    // the reference puts a decoded picture's eyes upright only: bytes that do not decode are a
+    // dropped frame whatever the layout; a picture with a layout it does not know is refused
+    // (rotate_eyes' DepzError, thrown once the bytes decode)
+    const depz::sources::EyeLayout eyes{{o.eye_rotations_deg[0], o.eye_rotations_deg[1]}, o.eyes_swapped != 0};
     const std::string_view bytes(static_cast<const char *>(data), data == nullptr ? 0 : size);
-    depz::sources::Bgr img =
-        depz::sources::decode_to_bgr(bytes, fc, width, height, known ? o.eye_rotation_deg : 0, o.is_stereo != 0);
+    depz::sources::Bgr img = depz::sources::decode_to_bgr(bytes, fc, width, height, eyes, o.is_stereo != 0);
     if (img.empty()) return fail(DEPZ_E_UNAVAILABLE, "the bytes do not decode (a dropped frame)");
-    if (!known) {
-      const std::string message =
-          "sensor rotation must be one of (0, 90, -90), got " + std::to_string(o.eye_rotation_deg);
-      return fail(DEPZ_E_INVALID_ARGUMENT, message.c_str());
-    }
     depz::detail::Ref<depz_frame> f = depz::detail::Ref<depz_frame>::adopt(new depz_frame());
     DepzImage im;  // the decoded pixels, moved in (no copy)
     im.kind = DEPZ_IMAGE_RAW;
@@ -1023,7 +1018,9 @@ DEPZ_API depz_status depz_source_replay_info(const depz_source *s, depz_replay_i
     v.is_paused = r->is_paused() ? 1 : 0;
     v.at_eof = r->at_eof() ? 1 : 0;
     if (depz_status bad = depz::detail::copy_text(v.mode_slug, r->mode_slug(), "mode_slug")) return bad;
-    v.eye_rotation_deg = r->eye_rotation_deg();
+    v.eye_rotations_deg[0] = r->eye_layout().rotations[0];
+    v.eye_rotations_deg[1] = r->eye_layout().rotations[1];
+    v.eyes_swapped = r->eye_layout().swapped ? 1 : 0;
     v.stream_width = r->stream_size().first;
     v.stream_height = r->stream_size().second;
     v.is_mono = r->is_mono() ? 1 : 0;
@@ -1295,7 +1292,7 @@ struct DecodeGeometry {
   std::string fourcc;
   int32_t width = 0, height = 0;          // the capture size; 0: none known
   int32_t out_width = 0, out_height = 0;  // a camera's output eye size (both eyes); 0: as decoded
-  int32_t rotation = 0;
+  depz::sources::EyeLayout eyes;
   bool stereo = true;
 };
 
@@ -1312,7 +1309,7 @@ depz_status decode_geometry(const depz_source &s, DecodeGeometry &g) {
     std::lock_guard<std::mutex> lock(s.capture_mu);
     if (s.capture) {
       g.fourcc = s.capture->fourcc();
-      g.rotation = s.camera->eye_rotation_deg;
+      g.eyes = s.camera->eyes;
       if (s.capture->is_open()) {
         g.width = s.capture->capture_width();
         g.height = s.capture->capture_height();
@@ -1326,7 +1323,7 @@ depz_status decode_geometry(const depz_source &s, DecodeGeometry &g) {
     // MkvSource: FrameSource's decode with the recording's size, fourcc, rotation
     const depz::recording::Replay &r = *s.replay;
     g.fourcc = r.fourcc();
-    g.rotation = r.eye_rotation_deg();
+    g.eyes = r.eye_layout();
     g.stereo = !r.is_mono();
     if (r.is_open()) {
       g.width = r.stream_size().first;
@@ -1360,7 +1357,7 @@ DEPZ_API depz_status depz_source_decode_bgr(const depz_source *s, const void *da
     DecodeGeometry g;
     if (depz_status st = decode_geometry(*s, g)) return st;
     const std::string_view bytes(static_cast<const char *>(data), data == nullptr ? 0 : size);
-    depz::sources::Bgr img = depz::sources::decode_to_bgr(bytes, g.fourcc, g.width, g.height, g.rotation, g.stereo,
+    depz::sources::Bgr img = depz::sources::decode_to_bgr(bytes, g.fourcc, g.width, g.height, g.eyes, g.stereo,
                                                           g.out_width, g.out_height);
     if (img.empty()) return fail(DEPZ_E_UNAVAILABLE, "the bytes do not decode (a dropped frame)");
     depz::detail::Ref<depz_frame> f = depz::detail::Ref<depz_frame>::adopt(new depz_frame());
@@ -1392,7 +1389,7 @@ DEPZ_API depz_status depz_source_decode_gray(const depz_source *s, const void *d
     if (depz_status st = decode_geometry(*s, g)) return st;
     const std::string_view bytes(static_cast<const char *>(data), data == nullptr ? 0 : size);
     const depz::sources::Gray img =
-        depz::sources::decode_to_gray(bytes, g.fourcc, g.width, g.height, g.rotation, g.stereo, reduce);
+        depz::sources::decode_to_gray(bytes, g.fourcc, g.width, g.height, g.eyes, g.stereo, reduce);
     if (img.empty()) return fail(DEPZ_E_UNAVAILABLE, "the bytes do not decode (a dropped frame)");
     if (width != nullptr) *width = img.width;
     if (height != nullptr) *height = img.height;

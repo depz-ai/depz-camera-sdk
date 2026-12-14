@@ -207,7 +207,10 @@ void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration
   g.px_per_rad_x = g.px_per_rad_y = std::numeric_limits<double>::quiet_NaN();
   g.baseline_m = std::numeric_limits<double>::quiet_NaN();
   g.px_per_rad_x = g.px_per_rad_y = std::numeric_limits<double>::quiet_NaN();
-  g.eye_rotation_deg = p->source->eye_rotation_deg();
+  const depz::sources::EyeLayout eyes = p->source->eye_layout();
+  g.eye_rotations_deg[0] = eyes.rotations[0];
+  g.eye_rotations_deg[1] = eyes.rotations[1];
+  g.eyes_swapped = eyes.swapped ? 1 : 0;
   g.is_stereo = stereo_ ? 1 : 0;
   g.eye = eye == geometry::Eye::right ? DEPZ_EYE_RIGHT : DEPZ_EYE_LEFT;
   source_cal_ = cal;

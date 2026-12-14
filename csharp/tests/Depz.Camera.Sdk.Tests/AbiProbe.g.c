@@ -65,7 +65,8 @@ int main(void) {
   printf(",\"serial\":%zu", offsetof(depz_camera_info_t, serial));
   printf(",\"name\":%zu", offsetof(depz_camera_info_t, name));
   printf(",\"camera_family\":%zu", offsetof(depz_camera_info_t, camera_family));
-  printf(",\"eye_rotation_deg\":%zu", offsetof(depz_camera_info_t, eye_rotation_deg));
+  printf(",\"eye_rotations_deg\":%zu", offsetof(depz_camera_info_t, eye_rotations_deg));
+  printf(",\"eyes_swapped\":%zu", offsetof(depz_camera_info_t, eyes_swapped));
   printf(",\"is_stereo\":%zu", offsetof(depz_camera_info_t, is_stereo));
   printf(",\"has_firmware\":%zu", offsetof(depz_camera_info_t, has_firmware));
   printf(",\"firmware\":%zu", offsetof(depz_camera_info_t, firmware));
@@ -103,7 +104,8 @@ int main(void) {
   printf(",\"camera_family\":%zu", offsetof(depz_camera_model_t, camera_family));
   printf(",\"firmware_image\":%zu", offsetof(depz_camera_model_t, firmware_image));
   printf(",\"usb_pid\":%zu", offsetof(depz_camera_model_t, usb_pid));
-  printf(",\"eye_rotation_deg\":%zu", offsetof(depz_camera_model_t, eye_rotation_deg));
+  printf(",\"eye_rotations_deg\":%zu", offsetof(depz_camera_model_t, eye_rotations_deg));
+  printf(",\"eyes_swapped\":%zu", offsetof(depz_camera_model_t, eyes_swapped));
   printf(",\"mono\":%zu", offsetof(depz_camera_model_t, mono));
   printf(",\"lens_class\":%zu", offsetof(depz_camera_model_t, lens_class));
   printf(",\"baseline_m\":%zu", offsetof(depz_camera_model_t, baseline_m));
@@ -357,7 +359,8 @@ int main(void) {
   printf(",\"is_paused\":%zu", offsetof(depz_replay_info_t, is_paused));
   printf(",\"at_eof\":%zu", offsetof(depz_replay_info_t, at_eof));
   printf(",\"mode_slug\":%zu", offsetof(depz_replay_info_t, mode_slug));
-  printf(",\"eye_rotation_deg\":%zu", offsetof(depz_replay_info_t, eye_rotation_deg));
+  printf(",\"eye_rotations_deg\":%zu", offsetof(depz_replay_info_t, eye_rotations_deg));
+  printf(",\"eyes_swapped\":%zu", offsetof(depz_replay_info_t, eyes_swapped));
   printf(",\"stream_width\":%zu", offsetof(depz_replay_info_t, stream_width));
   printf(",\"stream_height\":%zu", offsetof(depz_replay_info_t, stream_height));
   printf(",\"is_mono\":%zu", offsetof(depz_replay_info_t, is_mono));
@@ -543,7 +546,8 @@ int main(void) {
   printf("}}");
   printf(",\"depz_decode_options_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_decode_options_t));
   printf("\"struct_size\":%zu", offsetof(depz_decode_options_t, struct_size));
-  printf(",\"eye_rotation_deg\":%zu", offsetof(depz_decode_options_t, eye_rotation_deg));
+  printf(",\"eye_rotations_deg\":%zu", offsetof(depz_decode_options_t, eye_rotations_deg));
+  printf(",\"eyes_swapped\":%zu", offsetof(depz_decode_options_t, eyes_swapped));
   printf(",\"is_stereo\":%zu", offsetof(depz_decode_options_t, is_stereo));
   printf("}}");
   printf(",\"depz_stage_geometry_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_stage_geometry_t));
@@ -555,7 +559,8 @@ int main(void) {
   printf(",\"cx\":%zu", offsetof(depz_stage_geometry_t, cx));
   printf(",\"cy\":%zu", offsetof(depz_stage_geometry_t, cy));
   printf(",\"baseline_m\":%zu", offsetof(depz_stage_geometry_t, baseline_m));
-  printf(",\"eye_rotation_deg\":%zu", offsetof(depz_stage_geometry_t, eye_rotation_deg));
+  printf(",\"eye_rotations_deg\":%zu", offsetof(depz_stage_geometry_t, eye_rotations_deg));
+  printf(",\"eyes_swapped\":%zu", offsetof(depz_stage_geometry_t, eyes_swapped));
   printf(",\"is_stereo\":%zu", offsetof(depz_stage_geometry_t, is_stereo));
   printf(",\"is_rectified\":%zu", offsetof(depz_stage_geometry_t, is_rectified));
   printf(",\"eye\":%zu", offsetof(depz_stage_geometry_t, eye));

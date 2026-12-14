@@ -21,7 +21,8 @@ json model_json(const cameras::CameraModel &m) {
           {"camera_family", m.camera_family},
           {"firmware_image", m.firmware_image},
           {"usb_pid", m.usb_pid},
-          {"eye_rotation_deg", m.eye_rotation_deg},
+          {"eye_rotations_deg", m.eye_rotations_deg},
+          {"eyes_swapped", m.eyes_swapped},
           {"mono", m.mono},
           {"lens_class", m.lens_class},
           {"baseline_m", m.baseline_m ? json(*m.baseline_m) : json(nullptr)},
@@ -70,8 +71,10 @@ Result run_camera_models(const std::filesystem::path &contracts) {
     for (const std::string &bad : {prefix + "AB12CD3", prefix + "AB12CD345", prefix + "ab12cd34", prefix + "AB12CD3-"})
       c.truth("valid: " + bad, !cameras::is_valid_serial(bad));
     c.truth("not valid: " + serial, cameras::is_valid_serial(serial));
-    const int rot = found[0]->eye_rotation_deg;
-    c.truth("eye_rotation_deg " + std::to_string(rot), rot == 0 || rot == 90 || rot == -90);
+    const auto rot = found[0]->eye_rotations_deg;
+    const auto sensor = [](int32_t x) { return x == 0 || x == 90 || x == -90; };
+    c.truth("eye_rotations_deg (" + std::to_string(rot[0]) + ", " + std::to_string(rot[1]) + ")",
+            sensor(rot[0]) && sensor(rot[1]) && (rot[0] != 0) == (rot[1] != 0));
   }
   const json pids = load(contracts / "usb_pids.json");
   for (const json &p : pids.at("usb_pids")) {

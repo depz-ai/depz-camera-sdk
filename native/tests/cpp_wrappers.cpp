@@ -1085,14 +1085,22 @@ TEST_CASE("sources: stats, get_pump_stats, t0_*, fan-out, payload, decode_to_bgr
     CHECK(!s.decode_to_bgr(junk, sizeof junk));             // the reference's None
     CHECK(!s.decode_to_gray(junk, sizeof junk).has_value());
     // the free decode of a program's source: the same picture from the same bytes, fourcc and size
-    const depz::Frame own_decode = depz::decode_bgr(data, size, si.fourcc, si.width, si.height, 0, si.is_stereo != 0);
+    const depz::Frame own_decode = depz::decode_bgr(data, size, si.fourcc, si.width, si.height, {0, 0}, false,
+                                                    si.is_stereo != 0);
     REQUIRE(own_decode);
     const depz_image_t fi = own_decode.image(DEPZ_IMAGE_RAW);
     CHECK(fi.width == grabbed.width);
     CHECK(fi.height == grabbed.height);
     CHECK(fi.format == DEPZ_PIX_BGR8);
     CHECK(!depz::decode_bgr(junk, sizeof junk, "MJPG", 0, 0));
-    CHECK(code_of([&] { (void)depz::decode_bgr(data, size, "MJPG", 0, 0, 45); }) == depz::ErrorCode::INVALID_ARGUMENT);
+    CHECK(code_of([&] { (void)depz::decode_bgr(data, size, "MJPG", 0, 0, {45, 45}); }) ==
+          depz::ErrorCode::INVALID_ARGUMENT);
+    CHECK(code_of([&] { (void)depz::decode_bgr(data, size, "MJPG", 0, 0, {90, 0}); }) ==
+          depz::ErrorCode::INVALID_ARGUMENT);  // one eye turned, the other not
+    // the Ultra Short Varius V's layout: both eyes turned, each its own way, in swapped halves
+    const depz::Frame upright = depz::decode_bgr(data, size, si.fourcc, si.width, si.height, {90, -90}, true, true);
+    REQUIRE(upright);
+    CHECK(upright.image(DEPZ_IMAGE_RAW).width == 2 * grabbed.height);
     while (true) {
       try {
         (void)s.grab(2000);

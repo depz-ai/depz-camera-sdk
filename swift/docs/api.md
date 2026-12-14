@@ -3459,13 +3459,21 @@ public var cameraFamily: String { get }
 
 "varius", "minima", "clarity", "odin", "odin_mini".
 
-#### CameraInfo.eyeRotationDeg *(property)*
+#### CameraInfo.eyeRotationsDeg *(property)*
 
 ```swift
-public var eyeRotationDeg: Int32 { get }
+public var eyeRotationsDeg: [Int32] { get }
 ```
 
-0, 90, -90 (a Varius V).
+The left and the right eye's turn: 0, 90, -90 (a Varius V: the SDK turns its eyes).
+
+#### CameraInfo.eyesSwapped *(property)*
+
+```swift
+public var eyesSwapped: Bool { get }
+```
+
+The camera sends its left eye in the right half of the frame (the Ultra Short Varius V).
 
 #### CameraInfo.isStereo *(property)*
 
@@ -3697,7 +3705,7 @@ public let cameraFamily: String
 public let firmwareImage: String
 ```
 
-The family's firmware image, or "varius_v".
+The family's firmware image (a Varius V: "varius").
 
 #### CameraModel.usbPid *(property)*
 
@@ -3707,13 +3715,21 @@ public let usbPid: String
 
 4 lower-case hex digits.
 
-#### CameraModel.eyeRotationDeg *(property)*
+#### CameraModel.eyeRotationsDeg *(property)*
 
 ```swift
-public let eyeRotationDeg: Int32
+public let eyeRotationsDeg: [Int32]
 ```
 
-0, 90, -90 (a Varius V).
+The left and the right eye's turn: 0, 90, -90 (a Varius V), both 0 or both turned.
+
+#### CameraModel.eyesSwapped *(property)*
+
+```swift
+public let eyesSwapped: Bool
+```
+
+The left eye arrives in the right half of the frame (the Ultra Short Varius V).
 
 #### CameraModel.mono *(property)*
 
@@ -6022,10 +6038,10 @@ public init(_ own: any OwnSource) throws(DepzError)
 ### decodeBgr
 
 ```swift
-public func decodeBgr(_ data: [UInt8], fourcc: String, width: Int32 = 0, height: Int32 = 0, eyeRotationDeg: Int32 = 0, isStereo: Bool = false) throws(DepzError) -> FramePacket?
+public func decodeBgr(_ data: [UInt8], fourcc: String, width: Int32 = 0, height: Int32 = 0, eyeRotationsDeg: [Int32] = [0, 0], eyesSwapped: Bool = false, isStereo: Bool = false) throws(DepzError) -> FramePacket?
 ```
 
-A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own source (Python: FrameSource.decode_to_bgr's default; depz_decode_bgr): YUYV (fourcc "YUYV" in any case, width x height its size), else MJPEG (it reads its own size); each eye then turned by eyeRotationDeg (0, 90, -90; + = counter-clockwise), both eyes side by side when isStereo. A frame holding only the raw picture (`image(.raw)`, BGR8); nil when the bytes do not decode (a corrupt JPEG, empty bytes, a short YUYV payload). Another rotation: `invalid_argument`.
+A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own source (Python: FrameSource.decode_to_bgr's default; depz_decode_bgr): YUYV (fourcc "YUYV" in any case, width x height its size), else MJPEG (it reads its own size); then the eyes put upright: eyeRotationsDeg (the left and the right eye's turn: 0, 90, -90; + = counter-clockwise), eyesSwapped (the left eye is the frame's right half), both eyes side by side when isStereo (else one picture, the left half's sensor). A frame holding only the raw picture (`image(.raw)`, BGR8); nil when the bytes do not decode (a corrupt JPEG, empty bytes, a short YUYV payload). Another rotation, two rotations not both 0 or both turned, or not two: `invalid_argument`.
 
 ## Recalibration
 
@@ -7236,13 +7252,21 @@ public let baselineM: Double
 
 The stereo baseline, metres; NaN for one eye or when not known.
 
-#### StageGeometry.eyeRotationDeg *(property)*
+#### StageGeometry.eyeRotationsDeg *(property)*
 
 ```swift
-public let eyeRotationDeg: Int32
+public let eyeRotationsDeg: [Int32]
 ```
 
-0, 90, -90 (a Varius V).
+How the source turned the left and the right eye (a Varius V); [0, 0] otherwise.
+
+#### StageGeometry.eyesSwapped *(property)*
+
+```swift
+public let eyesSwapped: Bool
+```
+
+The source took the eyes from swapped halves (the Ultra Short Varius V).
 
 #### StageGeometry.isStereo *(property)*
 

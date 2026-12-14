@@ -231,7 +231,7 @@ public final class MkvSource: FrameSource {
         var i = depz_replay_info_t()
         i.struct_size = UInt32(MemoryLayout<depz_replay_info_t>.size)
         try check(depz_source_replay_info(source.raw, &i))
-        if i.eye_rotation_deg == 0 || i.stream_width <= 0 { return nil }
+        if (i.eye_rotations_deg.0 == 0 && i.eye_rotations_deg.1 == 0) || i.stream_width <= 0 { return nil }
         return (i.stream_width, i.stream_height)
     }
 

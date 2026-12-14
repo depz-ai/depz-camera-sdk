@@ -9,6 +9,7 @@
 // Prints "<n> camera(s)" last; with no camera attached that is "0 camera(s)".
 #include <depz/depz.hpp>
 
+#include <array>
 #include <cstdio>
 
 int main() {
@@ -29,8 +30,10 @@ int main() {
                   st.name.empty() ? "-" : st.name.c_str(), state);
       if (!st.camera) continue;
       const depz::CameraInfo &cam = *st.camera;
-      std::printf("    family %s, %s, eyes turned %d deg\n", cam.camera_family().c_str(),
-                  cam.is_stereo() ? "stereo" : "mono", static_cast<int>(cam.eye_rotation_deg()));
+      const std::array<int32_t, 2> turns = cam.eye_rotations_deg();
+      std::printf("    family %s, %s, eyes turned %d / %d deg%s\n", cam.camera_family().c_str(),
+                  cam.is_stereo() ? "stereo" : "mono", static_cast<int>(turns[0]), static_cast<int>(turns[1]),
+                  cam.eyes_swapped() ? ", swapped" : "");
       for (const depz::CaptureMode &mode : cam.modes())
         std::printf("    mode %s%s\n", mode.slug, mode.is_default ? " (default)" : "");
     }

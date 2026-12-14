@@ -241,7 +241,7 @@ class StageBuildContext:
 
     source: "FrameSource"
     """The source the pipeline will run on, not yet open: its calibration and
-    camera facts are readable (``base_calibration``, ``eye_rotation_deg``),
+    camera facts are readable (``base_calibration``, ``eye_rotations_deg``),
     nothing is read from the device."""
     progress: "Optional[_progress.Progress]" = None
     """The ``progress`` function passed to :func:`build_pipeline`

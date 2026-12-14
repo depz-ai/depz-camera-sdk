@@ -174,7 +174,7 @@ json reader_facts(const fs::path &file, std::vector<json> &eye_means, bool &have
   json frames = json::array();
   while (auto f = src.grab(1000)) {
     const sources::Bgr img = sources::decode_to_bgr(f->payload, src.fourcc(), src.stream_size().first,
-                                                    src.stream_size().second, 0, !src.is_mono());
+                                                    src.stream_size().second, {}, !src.is_mono());
     json means = json::array();
     const int eyes = src.is_mono() ? 1 : 2;
     const int w = img.width / eyes;

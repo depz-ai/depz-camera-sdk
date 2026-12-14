@@ -31,6 +31,7 @@
 #include "geometry/calibration.hpp"
 #include "recording/mkv.hpp"
 #include "recording/schema.hpp"
+#include "sources/decode.hpp"
 #include "timing/types.hpp"
 #include "timing/uvc_meta.hpp"
 
@@ -146,7 +147,8 @@ class Replay {
   int64_t t0_monotonic_ns() const noexcept { return t0_host_ns_; }
   int64_t t0_utc_ns() const noexcept { return t0_utc_ns_; }
   const std::string &clock_domain() const noexcept { return clock_domain_; }
-  int32_t eye_rotation_deg() const noexcept { return eye_rotation_; }
+  // The recorded camera model's eye layout (by the recorded serial); none before open.
+  const sources::EyeLayout &eye_layout() const noexcept { return eyes_; }
   // The frames as stored (before the eyes are turned).
   std::pair<int32_t, int32_t> stream_size() const noexcept { return {stream_w_, stream_h_}; }
   const std::optional<ojson> &camera_record() const noexcept { return camera_; }
@@ -212,7 +214,8 @@ class Replay {
   double fps_target_ = 30.0;
   std::optional<double> fps_measured_;
   int64_t t0_host_ns_ = 0, t0_utc_ns_ = 0;
-  int32_t eye_rotation_ = 0, stream_w_ = 0, stream_h_ = 0;
+  sources::EyeLayout eyes_;
+  int32_t stream_w_ = 0, stream_h_ = 0;
   std::map<std::string, std::string> tags_;
 
   // the tracks

@@ -2,13 +2,15 @@
 //
 // A frame's bytes as the camera sent them -> BGR, as the reference decodes them:
 // MJPG with cv2.imdecode (OpenCV's libjpeg-turbo), YUYV with
-// cv2.cvtColor(COLOR_YUV2BGR_YUYV), then each eye turned by the camera model's
-// eye_rotation_deg (cv2.rotate). Python: depz_camera_sdk.sources.base
+// cv2.cvtColor(COLOR_YUV2BGR_YUYV), then each eye taken from its half and turned by
+// the camera model's eye layout (eye_rotations_deg, eyes_swapped; cv2.rotate).
+// Python: depz_camera_sdk.sources.base
 // (decode_yuyv, rotate_eyes, rotated_size, FrameSource.decode_to_bgr).
 //
 // Internal: never installed.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -16,6 +18,23 @@
 #include <vector>
 
 namespace depz::sources {
+
+// A camera's eye layout (Python: CameraModel.eye_rotations_deg, eyes_swapped): the
+// turn of the left and of the right eye (0, 90, -90; + = counter-clockwise; both 0 or
+// both turned) and whether the left eye arrives in the frame's right half.
+struct EyeLayout {
+  std::array<int32_t, 2> rotations{0, 0};
+  bool swapped = false;
+  bool turned() const noexcept { return rotations[0] != 0 || rotations[1] != 0; }
+  // no turn and no swap: a decode hands the picture over as it is
+  bool identity() const noexcept { return !turned() && !swapped; }
+  bool operator==(const EyeLayout &o) const noexcept { return rotations == o.rotations && swapped == o.swapped; }
+  bool operator!=(const EyeLayout &o) const noexcept { return !(*this == o); }
+};
+
+// DepzError invalid_argument (the reference's _check_eye_layout message) for a turn not
+// 0, 90 or -90, or one eye turned and the other not.
+void check_eye_layout(const EyeLayout &eyes);
 
 struct Bgr {
   int32_t width = 0, height = 0;
@@ -25,12 +44,13 @@ struct Bgr {
 
 // The frame decoded, its eyes turned; empty when it does not decode (a corrupt JPEG,
 // a short YUYV payload: an ordinary dropped frame). width / height: the YUYV frame's
-// (MJPG reads them from the JPEG). rotation: 0, 90 or -90 (+ = counter-clockwise).
+// (MJPG reads them from the JPEG). eyes: the eye layout (rotate_eyes); an invalid one
+// throws DepzError invalid_argument once the bytes decode.
 // out_width x out_height: the frame resized to it (cv::INTER_AREA) before the
 // turn, a live camera's output_eye (CameraSource.decode_to_bgr); 0: as decoded.
 // fourcc "NV12": cv::COLOR_YUV2BGR_NV12 of a packed W x H x 3/2 payload.
 Bgr decode_to_bgr(std::string_view payload, std::string_view fourcc, int32_t width, int32_t height,
-                  int32_t rotation, bool stereo, int32_t out_width = 0, int32_t out_height = 0);
+                  const EyeLayout &eyes, bool stereo, int32_t out_width = 0, int32_t out_height = 0);
 
 // One channel of 8 bits (a frame decoded to grayscale).
 struct Gray {
@@ -46,7 +66,7 @@ struct Gray {
 // the system decoded, W x H x 3/2 bytes) its Y plane likewise. Another reduce is refused with
 // DepzError invalid_argument (the reference's ValueError). contracts/imaging/decode_gray.json.
 Gray decode_to_gray(std::string_view payload, std::string_view fourcc, int32_t width, int32_t height,
-                    int32_t rotation, bool stereo, int reduce);
+                    const EyeLayout &eyes, bool stereo, int reduce);
 
 // NV12 (macOS: the MJPEG the system decoded): a packed W x H*3/2 payload (the Y
 // plane, then CbCr) of an even width and height; anything else decodes to
@@ -57,10 +77,14 @@ bool nv12_fits(std::string_view payload, int32_t width, int32_t height);
 // (contracts/imaging/decode_nv12.json "jpeg").
 std::string nv12_to_jpeg(std::string_view payload, int32_t width, int32_t height, int quality);
 
-// Each eye of a decoded frame turned by rotation (both eyes side by side stay so).
-Bgr rotate_eyes(const Bgr &image, int32_t rotation, bool stereo);
+// A decoded frame with its eyes put upright (Python rotate_eyes): a stereo frame's left
+// eye is its left half (the right half when swapped) turned by rotations[0], its right
+// eye the other half turned by rotations[1], side by side again (2W x H -> 2H x W); a
+// one-eye frame is the left half's sensor (turned by rotations[1] when swapped, else
+// rotations[0]). No turn and no swap: the image itself.
+Bgr rotate_eyes(const Bgr &image, const EyeLayout &eyes, bool stereo);
 
-// The size of a width x height frame after rotate_eyes.
-std::pair<int32_t, int32_t> rotated_size(int32_t width, int32_t height, int32_t rotation, bool stereo);
+// The size of a width x height frame after rotate_eyes (turned when any eye is).
+std::pair<int32_t, int32_t> rotated_size(int32_t width, int32_t height, const EyeLayout &eyes, bool stereo);
 
 }  // namespace depz::sources

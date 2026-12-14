@@ -469,7 +469,7 @@ The eye the canvas's intrinsics, depth and cloud are in.
 ### StageGeometry
 
 ```python
-class StageGeometry(canvas_width: int, canvas_height: int, fx: float, fy: float, cx: float, cy: float, baseline_m: float, eye_rotation_deg: int, is_stereo: bool, is_rectified: bool, eye: str, layout: 'Optional[CanvasLayout]' = None, px_per_rad_x: float = nan, px_per_rad_y: float = nan) -> None
+class StageGeometry(canvas_width: int, canvas_height: int, fx: float, fy: float, cx: float, cy: float, baseline_m: float, eye_rotations_deg: 'tuple[int, int]', eyes_swapped: bool, is_stereo: bool, is_rectified: bool, eye: str, layout: 'Optional[CanvasLayout]' = None, px_per_rad_x: float = nan, px_per_rad_y: float = nan) -> None
 ```
 
 What the pipeline tells its stages (:meth:`Stage.prepare`) before the
@@ -1206,13 +1206,22 @@ The fourcc of the `RawFrame.payload` layout: ``"MJPG"`` (a JPEG,
 the default), ``"YUYV"`` or ``"NV12"`` (macOS hands a camera's MJPEG
 over decoded, as NV12). Sources producing other byte layouts override.
 
-#### FrameSource.eye_rotation_deg *(property)*
+#### FrameSource.eye_rotations_deg *(property)*
 
-The turn of each eye (degrees, + = counter-clockwise; 0, 90 or
--90) every decode applies (:func:`rotate_eyes`): not 0 for a
-camera whose sensors are mounted turned (a Varius V), whose
-calibration is for the turned eyes. Taken from the camera model
-the serial names, at ``open()``; 0 before.
+The turn of the left and of the right eye (degrees, + =
+counter-clockwise; 0, 90 or -90) every decode applies
+(:func:`rotate_eyes`): not (0, 0) for a camera whose sensors are
+mounted turned (a Varius V), whose calibration is for the turned
+eyes. Taken from the camera model the serial names, at ``open()``;
+(0, 0) before.
+
+#### FrameSource.eyes_swapped *(property)*
+
+True when the camera sends its left eye in the right half of the
+frame and its right eye in the left half (the Ultra Short Varius V):
+every decode puts them back, left eye left (:func:`rotate_eyes`).
+Taken from the camera model the serial names, at ``open()``; False
+before.
 
 #### FrameSource.capture_size *(property)*
 
@@ -1221,7 +1230,7 @@ the serial names, at ``open()``; 0 before.
 it is the same as the delivered size reported by ``open()``.
 Differs only for sources that rescale after decoding
 (:class:`CameraSource` with ``output_eye``) or turn the eyes
-(:attr:`eye_rotation_deg`).
+(:attr:`eye_rotations_deg`).
 
 #### FrameSource.decode_to_bgr
 
@@ -1237,7 +1246,7 @@ from the ``_info`` attribute the source sets in ``open()``).
 Sources with other byte layouts, or whose payload size differs
 from the size they report, override.
 
-With turned sensors (:attr:`eye_rotation_deg`) each eye comes
+With turned sensors (:attr:`eye_rotations_deg`) each eye comes
 turned.
 
 Returns None when the frame cannot be decoded — corrupt JPEG,
@@ -1253,7 +1262,7 @@ Decode the wire bytes into a grayscale HxW uint8 array at the
 CAPTURE size divided by ``reduce`` (1, 2, 4 or 8) — the frame as the
 camera sent it, not the delivered size ``decode_to_bgr`` may have
 scaled it to. Both eyes side by side for a stereo source, each
-turned by :attr:`eye_rotation_deg`.
+put upright (:attr:`eye_rotations_deg`, :attr:`eyes_swapped`).
 
 A reduced image is the box average of the full one, so a pixel
 centre maps back as ``x_full = reduce * x + (reduce - 1) / 2``.
@@ -1560,7 +1569,7 @@ decode_to_bgr(self, raw: depz_camera_sdk.RawFrame) -> Optional[numpy.ndarray]
 
 Decode wire bytes to BGR, then resize to the delivered size
 when an ``output_eye`` target is set, then turn each eye by
-:attr:`eye_rotation_deg`. Overrides the base impl
+:attr:`eye_rotations_deg` (from its half: :attr:`eyes_swapped`). Overrides the base impl
 because a raw (YUYV / NV12) reshape must use the CAPTURED dims (``_info`` may
 already report the scaled size).
 
@@ -1646,13 +1655,22 @@ split). Live cameras read this from the active
 calibration's :attr:`Calibration.is_stereo` (inverted). Default
 False keeps existing stereo sources unaffected.
 
-#### CameraSource.eye_rotation_deg *(property)*
+#### CameraSource.eye_rotations_deg *(property)*
 
-The turn of each eye (degrees, + = counter-clockwise; 0, 90 or
--90) every decode applies (:func:`rotate_eyes`): not 0 for a
-camera whose sensors are mounted turned (a Varius V), whose
-calibration is for the turned eyes. Taken from the camera model
-the serial names, at ``open()``; 0 before.
+The turn of the left and of the right eye (degrees, + =
+counter-clockwise; 0, 90 or -90) every decode applies
+(:func:`rotate_eyes`): not (0, 0) for a camera whose sensors are
+mounted turned (a Varius V), whose calibration is for the turned
+eyes. Taken from the camera model the serial names, at ``open()``;
+(0, 0) before.
+
+#### CameraSource.eyes_swapped *(property)*
+
+True when the camera sends its left eye in the right half of the
+frame and its right eye in the left half (the Ultra Short Varius V):
+every decode puts them back, left eye left (:func:`rotate_eyes`).
+Taken from the camera model the serial names, at ``open()``; False
+before.
 
 #### CameraSource.recorded_camera_controls *(property)*
 
@@ -1951,13 +1969,22 @@ get_pump_stats(self) -> tuple[int, int]
 on read. Without a running pump, (1, 0) per call so the pipeline's
 metrics still tick.
 
-#### MkvSource.eye_rotation_deg *(property)*
+#### MkvSource.eye_rotations_deg *(property)*
 
-The turn of each eye (degrees, + = counter-clockwise; 0, 90 or
--90) every decode applies (:func:`rotate_eyes`): not 0 for a
-camera whose sensors are mounted turned (a Varius V), whose
-calibration is for the turned eyes. Taken from the camera model
-the serial names, at ``open()``; 0 before.
+The turn of the left and of the right eye (degrees, + =
+counter-clockwise; 0, 90 or -90) every decode applies
+(:func:`rotate_eyes`): not (0, 0) for a camera whose sensors are
+mounted turned (a Varius V), whose calibration is for the turned
+eyes. Taken from the camera model the serial names, at ``open()``;
+(0, 0) before.
+
+#### MkvSource.eyes_swapped *(property)*
+
+True when the camera sends its left eye in the right half of the
+frame and its right eye in the left half (the Ultra Short Varius V):
+every decode puts them back, left eye left (:func:`rotate_eyes`).
+Taken from the camera model the serial names, at ``open()``; False
+before.
 
 #### MkvSource.decode_to_bgr
 
@@ -1973,7 +2000,7 @@ from the ``_info`` attribute the source sets in ``open()``).
 Sources with other byte layouts, or whose payload size differs
 from the size they report, override.
 
-With turned sensors (:attr:`eye_rotation_deg`) each eye comes
+With turned sensors (:attr:`eye_rotations_deg`) each eye comes
 turned.
 
 Returns None when the frame cannot be decoded — corrupt JPEG,
@@ -1989,7 +2016,7 @@ Decode the wire bytes into a grayscale HxW uint8 array at the
 CAPTURE size divided by ``reduce`` (1, 2, 4 or 8) — the frame as the
 camera sent it, not the delivered size ``decode_to_bgr`` may have
 scaled it to. Both eyes side by side for a stereo source, each
-turned by :attr:`eye_rotation_deg`.
+put upright (:attr:`eye_rotations_deg`, :attr:`eyes_swapped`).
 
 A reduced image is the box average of the full one, so a pixel
 centre maps back as ``x_full = reduce * x + (reduce - 1) / 2``.
@@ -6364,7 +6391,7 @@ whoever writes into it creates it.
 ### CameraModel
 
 ```python
-class CameraModel(id: str, sku: str, former_skus: tuple, serial_prefix: str, camera_family: str, firmware_image: str, usb_pid: str, eye_rotation_deg: int, mono: bool, lens_class: str, baseline_m: float | None, name: str, short_name: str) -> None
+class CameraModel(id: str, sku: str, former_skus: tuple, serial_prefix: str, camera_family: str, firmware_image: str, usb_pid: str, eye_rotations_deg: tuple, eyes_swapped: bool, mono: bool, lens_class: str, baseline_m: float | None, name: str, short_name: str) -> None
 ```
 
 One camera model of the DEPZ product catalog (a catalog variant): what a valid serial names.
@@ -6373,10 +6400,13 @@ id               the catalog's variant id ("v_BC6C"; the site's `variant_id`)
 sku              the sku of today; former_skus the ones it had before (read-only aliases)
 serial_prefix    a serial is this prefix + exactly 8 of A-Z 0-9
 camera_family    "varius", "minima", "clarity", "odin", "odin_mini" (CAMERA_FAMILIES)
-firmware_image   what the flasher writes: the family's image, or "varius_v" for a Varius V
+firmware_image   what the flasher writes: the family's image (a Varius V gets "varius")
 usb_pid          the model's own USB product id, 4 lower-case hex digits, frozen for ever
-eye_rotation_deg the turn of each eye (+ = counter-clockwise: 0, 90, -90) that makes the pair
-                 horizontal - not 0 for a Varius V
+eye_rotations_deg (left eye, right eye): the turn of each eye (+ = counter-clockwise: 0, 90,
+                 -90) that makes the pair horizontal - not (0, 0) for a Varius V
+eyes_swapped     True when the left eye arrives in the right half of the frame and the right eye
+                 in the left half (the Ultra Short Varius V); the SDK takes each eye from its
+                 half, then turns it
 mono             True for a camera with one eye (an Odin)
 lens_class       the lens option (LENS_CLASSES)
 baseline_m       the catalog's nominal baseline in metres (None: mono, or none in the catalog)
@@ -6398,7 +6428,7 @@ camera_model_of_serial(serial)
 ```
 
 The CameraModel a valid serial names ("VRX6L1PSJ4" -> prefix "VR", family "varius";
-"GVX6L1PSJ4" -> family "varius", eye_rotation_deg -90, firmware_image "varius_v"); None for a
+"GVX6L1PSJ4" -> family "varius", eye_rotations_deg (-90, 90)); None for a
 serial that is not valid (the bare serial, not the serial word "VRX6L1PSJ4-1-4-9").
 
 ## System

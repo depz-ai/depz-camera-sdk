@@ -29,6 +29,7 @@
 #include "geometry/view.hpp"
 #include "base/metrics_window.hpp"
 #include "platform/camera_listing.hpp"
+#include "sources/decode.hpp"
 #include "timing/types.hpp"
 #include "timing/uvc_meta.hpp"
 
@@ -283,7 +284,8 @@ struct depz_source : depz::detail::Object {
   // (frames read, frames dropped by drop-to-latest, packets without time) of a
   // source that counts its own (a replay, a camera); none for a program's.
   std::optional<std::array<int64_t, 3>> counts() const;
-  int32_t eye_rotation_deg() const;
+  // the eye layout its decode applies (a camera's or a recording's model; none for a program's)
+  depz::sources::EyeLayout eye_layout() const;
 
   ~depz_source() override;
   // One frame, sealed or not (a pipeline's frame goes through its stages first).
@@ -719,7 +721,7 @@ struct depz_camera : depz::detail::Object {
   std::string serial, name, camera_family, os_id, label;
   std::optional<std::string> usb_port;  // the write lock's key (platform/camera_lock.hpp)
   std::optional<std::string> usb_serial, vid, pid;
-  int32_t eye_rotation_deg = 0;
+  depz::sources::EyeLayout eyes;  // the model's eye layout: every decode puts the eyes upright
   const depz::cameras::FamilyData *spec = nullptr;
   depz::detail::Ref<depz_calibration> base;  // none: the build has no calibration part
   // The resolving call's depz_scan_options_t.web: 0 = no network at all while it is resolved

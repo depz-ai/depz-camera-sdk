@@ -434,8 +434,8 @@ ReplayInfo Replay::open() {
       }
     }
   }
-  eye_rotation_ = cm ? cm->eye_rotation_deg : 0;
-  const auto [dw, dh] = sources::rotated_size(stream_w_, stream_h_, eye_rotation_, !is_mono());
+  eyes_ = cm ? sources::EyeLayout{cm->eye_rotations_deg, cm->eyes_swapped} : sources::EyeLayout{};
+  const auto [dw, dh] = sources::rotated_size(stream_w_, stream_h_, eyes_, !is_mono());
   info.name = name;
   info.serial = serial;
   info.width = dw;

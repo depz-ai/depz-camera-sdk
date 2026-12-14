@@ -536,8 +536,13 @@ class CameraInfo : public detail::Handle<depz_camera, depz_camera_release> {
   std::string name() const { return info().name; }
   /* "varius", "minima", "clarity", "odin", "odin_mini". */
   std::string camera_family() const { return info().camera_family; }
-  /* 0, 90, -90 (a Varius V: the SDK turns its eyes). */
-  int32_t eye_rotation_deg() const { return info().eye_rotation_deg; }
+  /* The left and the right eye's turn: 0, 90, -90 (a Varius V: the SDK turns its eyes). */
+  std::array<int32_t, 2> eye_rotations_deg() const {
+    const auto v = info();
+    return {v.eye_rotations_deg[0], v.eye_rotations_deg[1]};
+  }
+  /* The camera sends its left eye in the right half (the Ultra Short Varius V). */
+  bool eyes_swapped() const { return info().eyes_swapped != 0; }
   bool is_stereo() const { return info().is_stereo != 0; }
   /* The capture modes the SDK offers, the default one marked (is_default). */
   std::vector<CaptureMode> modes() const {
@@ -900,15 +905,19 @@ class Frame {
 };
 
 /* A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own source:
- * "YUYV" (width x height its size), else MJPEG (its own size); each eye then turned by
- * eye_rotation_deg (0, 90, -90; is_stereo: both eyes side by side, each turned). The frame
+ * "YUYV" (width x height its size), else MJPEG (its own size); each eye then put upright:
+ * eye_rotations_deg (left, right: 0, 90, -90), eyes_swapped (the left eye is the right half),
+ * is_stereo (both eyes side by side; else the left half's sensor). The frame
  * holds the picture as its DEPZ_IMAGE_RAW (BGR8), nothing else. Bytes that do not decode (a
  * dropped frame; Python None): an empty Frame. Python: FrameSource.decode_to_bgr's default. */
 inline Frame decode_bgr(const void *data, size_t size, const std::string &fourcc, int32_t width, int32_t height,
-                        int32_t eye_rotation_deg = 0, bool is_stereo = false) {
+                        std::array<int32_t, 2> eye_rotations_deg = {0, 0}, bool eyes_swapped = false,
+                        bool is_stereo = false) {
   depz_decode_options_t o;
   depz_decode_options_init(&o);
-  o.eye_rotation_deg = eye_rotation_deg;
+  o.eye_rotations_deg[0] = eye_rotations_deg[0];
+  o.eye_rotations_deg[1] = eye_rotations_deg[1];
+  o.eyes_swapped = eyes_swapped ? 1 : 0;
   o.is_stereo = is_stereo ? 1 : 0;
   depz_frame *f = nullptr;
   const depz_status s = depz_decode_bgr(data, size, fourcc.c_str(), width, height, &o, &f);

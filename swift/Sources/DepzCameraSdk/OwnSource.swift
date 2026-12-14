@@ -180,16 +180,23 @@ final class OwnSourceBox: @unchecked Sendable {
 
 /// A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own source
 /// (Python: FrameSource.decode_to_bgr's default; depz_decode_bgr): YUYV (fourcc "YUYV" in any
-/// case, width x height its size), else MJPEG (it reads its own size); each eye then turned by
-/// eyeRotationDeg (0, 90, -90; + = counter-clockwise), both eyes side by side when isStereo. A
-/// frame holding only the raw picture (`image(.raw)`, BGR8); nil when the bytes do not
-/// decode (a corrupt JPEG, empty bytes, a short YUYV payload). Another rotation:
+/// case, width x height its size), else MJPEG (it reads its own size); then the eyes put
+/// upright: eyeRotationsDeg (the left and the right eye's turn: 0, 90, -90; + = counter-clockwise),
+/// eyesSwapped (the left eye is the frame's right half), both eyes side by side when isStereo
+/// (else one picture, the left half's sensor). A frame holding only the raw picture
+/// (`image(.raw)`, BGR8); nil when the bytes do not decode (a corrupt JPEG, empty bytes, a
+/// short YUYV payload). Another rotation, two rotations not both 0 or both turned, or not two:
 /// `invalid_argument`.
 public func decodeBgr(_ data: [UInt8], fourcc: String, width: Int32 = 0, height: Int32 = 0,
-                      eyeRotationDeg: Int32 = 0, isStereo: Bool = false) throws(DepzError) -> FramePacket? {
+                      eyeRotationsDeg: [Int32] = [0, 0], eyesSwapped: Bool = false,
+                      isStereo: Bool = false) throws(DepzError) -> FramePacket? {
+    guard eyeRotationsDeg.count == 2 else {
+        throw DepzError(.invalidArgument, "eye rotations must be two, got \(eyeRotationsDeg.count)")
+    }
     var o = depz_decode_options_t()
     depz_decode_options_init(&o)
-    o.eye_rotation_deg = eyeRotationDeg
+    o.eye_rotations_deg = (eyeRotationsDeg[0], eyeRotationsDeg[1])
+    o.eyes_swapped = eyesSwapped ? 1 : 0
     o.is_stereo = isStereo ? 1 : 0
     var out: OpaquePointer?
     let st = try withCString(fourcc, "fourcc") { (f) throws(DepzError) -> Int32 in

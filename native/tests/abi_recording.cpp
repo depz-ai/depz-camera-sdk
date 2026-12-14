@@ -1073,16 +1073,18 @@ TEST_CASE("a replay's capture mode, stream size and recorded controls and pipeli
   // before open: nothing read yet (the reference: mode_slug None, capture_size None, {} and {})
   depz_replay_info_t r = replay_info(s);
   CHECK(std::string(r.mode_slug).empty());
-  CHECK((r.eye_rotation_deg == 0 && r.stream_width == 0 && r.stream_height == 0));
+  CHECK((r.eye_rotations_deg[0] == 0 && r.eye_rotations_deg[1] == 0 && r.eyes_swapped == 0 && r.stream_width == 0 &&
+         r.stream_height == 0));
   CHECK(r.is_mono == 0);  // its capture mode's "/stereo", read with the record
   CHECK(text(depz_source_recorded_camera_controls_json, s) == "{}");
   CHECK(text(depz_source_recorded_pipeline_json, s) == "{}");
   REQUIRE(depz_source_open(s) == DEPZ_OK);
   // the reference on this file (MkvSource): mode_slug "64x36@30/MJPG/stereo", _stream_size
-  // (128, 36), eye_rotation_deg 0; the tracks' packets at 0 in force from open
+  // (128, 36), eye_rotations_deg (0, 0); the tracks' packets at 0 in force from open
   r = replay_info(s);
   CHECK(std::string(r.mode_slug) == "64x36@30/MJPG/stereo");
-  CHECK((r.eye_rotation_deg == 0 && r.stream_width == 128 && r.stream_height == 36));
+  CHECK((r.eye_rotations_deg[0] == 0 && r.eye_rotations_deg[1] == 0 && r.eyes_swapped == 0 &&
+         r.stream_width == 128 && r.stream_height == 36));
   const json first = {{"exposure_time_absolute", 156}, {"gain", 16}, {"white_balance_automatic", true}};
   const json later = {{"exposure_time_absolute", 312}, {"gain", 16}, {"white_balance_automatic", true}};
   CHECK(json::parse(text(depz_source_recorded_camera_controls_json, s)).dump() == first.dump());

@@ -62,7 +62,7 @@ std::optional<Refusal> resolve_device(const DeviceFacts &d, const ReadCalibratio
   if (spec == nullptr)
     return Refusal{DEPZ_E_UNKNOWN_CAMERA_FAMILY, "the serial of camera " + d.serial + " names no model this SDK knows",
                    "{}", d.serial};
-  out = Resolved{model->camera_family, model->eye_rotation_deg, spec};
+  out = Resolved{model->camera_family, sources::EyeLayout{model->eye_rotations_deg, model->eyes_swapped}, spec};
   return std::nullopt;
 }
 

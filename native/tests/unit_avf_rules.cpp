@@ -338,7 +338,7 @@ TEST_CASE("an NV12 frame decodes (BGR from both planes, gray from the Y plane); 
   const int w = 8, h = 4;
   std::string nv12(static_cast<size_t>(w * h * 3 / 2), static_cast<char>(128));  // Cb = Cr = 128: grey
   for (int i = 0; i < w * h; i++) nv12[static_cast<size_t>(i)] = static_cast<char>(i < w * h / 2 ? 50 : 200);
-  const auto bgr = depz::sources::decode_to_bgr(nv12, "NV12", w, h, 0, false, 0, 0);
+  const auto bgr = depz::sources::decode_to_bgr(nv12, "NV12", w, h, {}, false, 0, 0);
   REQUIRE(bgr.width == w);
   REQUIRE(bgr.height == h);
   const auto px = [&](int x, int y, int c) {
@@ -346,10 +346,10 @@ TEST_CASE("an NV12 frame decodes (BGR from both planes, gray from the Y plane); 
   };
   CHECK(std::abs(px(0, 0, 0) - px(0, 0, 2)) <= 2);  // grey: B = R
   CHECK(px(0, 0, 1) < px(0, h - 1, 1));             // the dark top, the bright bottom
-  const auto gray = depz::sources::decode_to_gray(nv12, "NV12", w, h, 0, false, 1);
+  const auto gray = depz::sources::decode_to_gray(nv12, "NV12", w, h, {}, false, 1);
   REQUIRE(gray.width == w);
   CHECK(static_cast<int>(gray.data[0]) == 50);
   CHECK(static_cast<int>(gray.data[static_cast<size_t>(w * h - 1)]) == 200);
-  CHECK(depz::sources::decode_to_bgr(nv12.substr(0, 10), "NV12", w, h, 0, false, 0, 0).empty());
-  CHECK(depz::sources::decode_to_gray(nv12.substr(0, 10), "NV12", w, h, 0, false, 1).data.empty());
+  CHECK(depz::sources::decode_to_bgr(nv12.substr(0, 10), "NV12", w, h, {}, false, 0, 0).empty());
+  CHECK(depz::sources::decode_to_gray(nv12.substr(0, 10), "NV12", w, h, {}, false, 1).data.empty());
 }

@@ -98,9 +98,14 @@ class StageGeometry:
     """Principal point, y, pixels; NaN as :attr:`fx`."""
     baseline_m: float
     """The distance between the eyes, metres; NaN for one eye."""
-    eye_rotation_deg: int
-    """How the source turned its eyes after decoding (turned sensors: the
-    Varius V); 0 otherwise. The canvases are already upright."""
+    eye_rotations_deg: "tuple[int, int]"
+    """How the source turned its left and its right eye after decoding
+    (degrees, + = counter-clockwise; turned sensors: the Varius V); (0, 0)
+    otherwise. The canvases are already upright."""
+    eyes_swapped: bool
+    """The source took the left eye from the right half of the camera's frame
+    and the right eye from the left half (the Ultra Short Varius V); False
+    otherwise. The canvases are already the right way round."""
     is_stereo: bool
     """The source delivers two eyes."""
     is_rectified: bool

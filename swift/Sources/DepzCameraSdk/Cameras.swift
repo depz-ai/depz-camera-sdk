@@ -149,8 +149,10 @@ public final class CameraInfo: @unchecked Sendable, CustomStringConvertible {
     public var name: String { fixedString(info.name) }
     /// "varius", "minima", "clarity", "odin", "odin_mini".
     public var cameraFamily: String { fixedString(info.camera_family) }
-    /// 0, 90, -90 (a Varius V).
-    public var eyeRotationDeg: Int32 { info.eye_rotation_deg }
+    /// The left and the right eye's turn: 0, 90, -90 (a Varius V: the SDK turns its eyes).
+    public var eyeRotationsDeg: [Int32] { [info.eye_rotations_deg.0, info.eye_rotations_deg.1] }
+    /// The camera sends its left eye in the right half of the frame (the Ultra Short Varius V).
+    public var eyesSwapped: Bool { info.eyes_swapped != 0 }
     /// Two eyes.
     public var isStereo: Bool { info.is_stereo != 0 }
     /// F of the name's "<serial>-<F>-<N>-<V>"; nil when not known.
@@ -339,12 +341,14 @@ public struct CameraModel: Sendable, Equatable {
     public let serialPrefix: String
     /// "varius", "minima", "clarity", "odin", "odin_mini".
     public let cameraFamily: String
-    /// The family's firmware image, or "varius_v".
+    /// The family's firmware image (a Varius V: "varius").
     public let firmwareImage: String
     /// 4 lower-case hex digits.
     public let usbPid: String
-    /// 0, 90, -90 (a Varius V).
-    public let eyeRotationDeg: Int32
+    /// The left and the right eye's turn: 0, 90, -90 (a Varius V), both 0 or both turned.
+    public let eyeRotationsDeg: [Int32]
+    /// The left eye arrives in the right half of the frame (the Ultra Short Varius V).
+    public let eyesSwapped: Bool
     /// One eye.
     public let mono: Bool
     /// "narrow" ... "panoptic".
@@ -359,7 +363,7 @@ public struct CameraModel: Sendable, Equatable {
     public static func == (a: CameraModel, b: CameraModel) -> Bool {
         a.id == b.id && a.sku == b.sku && a.formerSkus == b.formerSkus && a.serialPrefix == b.serialPrefix
             && a.cameraFamily == b.cameraFamily && a.firmwareImage == b.firmwareImage && a.usbPid == b.usbPid
-            && a.eyeRotationDeg == b.eyeRotationDeg && a.mono == b.mono && a.lensClass == b.lensClass
+            && a.eyeRotationsDeg == b.eyeRotationsDeg && a.eyesSwapped == b.eyesSwapped && a.mono == b.mono && a.lensClass == b.lensClass
             && (a.baselineM == b.baselineM || (a.baselineM.isNaN && b.baselineM.isNaN))
             && a.name == b.name && a.shortName == b.shortName
     }
@@ -380,7 +384,8 @@ private func modelOf(_ call: (UnsafeMutablePointer<depz_camera_model_t>) -> depz
     }
     return CameraModel(id: id, sku: fixedString(m.sku), formerSkus: former, serialPrefix: fixedString(m.serial_prefix),
                        cameraFamily: fixedString(m.camera_family), firmwareImage: fixedString(m.firmware_image),
-                       usbPid: fixedString(m.usb_pid), eyeRotationDeg: m.eye_rotation_deg, mono: m.mono != 0,
+                       usbPid: fixedString(m.usb_pid), eyeRotationsDeg: [m.eye_rotations_deg.0, m.eye_rotations_deg.1],
+                       eyesSwapped: m.eyes_swapped != 0, mono: m.mono != 0,
                        lensClass: fixedString(m.lens_class), baselineM: m.baseline_m, name: fixedString(m.name),
                        shortName: fixedString(m.short_name))
 }

@@ -12,6 +12,7 @@
 // Internal C++ (not the C ABI).
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -24,7 +25,11 @@ struct CameraModel {
   std::string id, sku;
   std::vector<std::string> former_skus;
   std::string serial_prefix, camera_family, firmware_image, usb_pid;
-  int eye_rotation_deg = 0;  // not 0 for a camera with turned sensors (the Varius V)
+  // the left and the right eye's turn (0, 90, -90): not {0, 0} for a camera with turned
+  // sensors (the Varius V); eyes_swapped: the left eye arrives in the frame's right half
+  // (the Ultra Short Varius V)
+  std::array<int32_t, 2> eye_rotations_deg{0, 0};
+  bool eyes_swapped = false;
   bool mono = false;
   std::string lens_class;
   std::optional<double> baseline_m;

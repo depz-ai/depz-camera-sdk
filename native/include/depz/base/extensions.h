@@ -153,11 +153,15 @@ typedef struct {
 DEPZ_API depz_status depz_source_create_custom(depz_context *ctx, const depz_source_vtable_t *vt,
                                                depz_source **out);
 
-/* How depz_decode_bgr turns the eyes. Python: FrameSource.eye_rotation_deg, is_mono. */
+/* How depz_decode_bgr puts the eyes upright. Python: FrameSource.eye_rotations_deg,
+ * eyes_swapped, is_mono (rotate_eyes). */
 typedef struct {
   uint32_t struct_size;
-  int32_t eye_rotation_deg;      /* 0, 90, -90 (+ = counter-clockwise); default 0 */
-  int32_t is_stereo;             /* both eyes side by side, each turned; default 0: one picture */
+  int32_t eye_rotations_deg[2];  /* the left and the right eye's turn: 0, 90, -90 (+ =
+                                    counter-clockwise), both 0 or both turned; default 0, 0 */
+  int32_t eyes_swapped;          /* 1: the left eye is the frame's right half; default 0 */
+  int32_t is_stereo;             /* both eyes side by side, each turned; default 0: one picture
+                                    (the left half's sensor: turned by the turn of the eye it holds) */
 } depz_decode_options_t;
 static inline void depz_decode_options_init(depz_decode_options_t *o) {
   memset(o, 0, sizeof *o);
@@ -171,7 +175,8 @@ static inline void depz_decode_options_init(depz_decode_options_t *o) {
  * its DEPZ_IMAGE_RAW (BGR8), nothing else; the caller releases it
  * (depz_frame_release, c_api.md section 4). Bytes that do not decode (a corrupt
  * JPEG, empty bytes, a short YUYV payload; an ordinary dropped frame, Python's
- * None): DEPZ_E_UNAVAILABLE. A rotation not 0, 90 or -90: DEPZ_E_INVALID_ARGUMENT
+ * None): DEPZ_E_UNAVAILABLE. A rotation not 0, 90 or -90, or one eye turned and the
+ * other not: DEPZ_E_INVALID_ARGUMENT
  * (the reference's message); fourcc or out NULL: DEPZ_E_INVALID_ARGUMENT. Python:
  * FrameSource.decode_to_bgr's default. */
 DEPZ_API depz_status depz_decode_bgr(const void *data, size_t size, const char *fourcc, int32_t width,
@@ -187,7 +192,8 @@ typedef struct {
   int32_t canvas_width, canvas_height;  /* the eye images a stage gets, px */
   double fx, fy, cx, cy;                /* the canvas intrinsics, px; NaN when not known */
   double baseline_m;                    /* NaN for one eye or when not known */
-  int32_t eye_rotation_deg;             /* 0, 90, -90 (a Varius V) */
+  int32_t eye_rotations_deg[2];         /* the left and the right eye's turn (a Varius V); 0, 0 */
+  int32_t eyes_swapped;                 /* 1: the eyes came in swapped halves (Ultra Short Varius V) */
   int32_t is_stereo;
   int32_t is_rectified;                 /* 0: the eyes as captured */
   /* Appended (struct_size). The eye the intrinsics, depth and point cloud are

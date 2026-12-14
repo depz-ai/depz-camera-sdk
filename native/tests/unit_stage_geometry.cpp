@@ -29,7 +29,8 @@ depz_stage_geometry_t *build(unsigned char *storage, unsigned char fill) {
   g->cy = 127.75;
   g->baseline_m = 0.06;
   g->px_per_rad_x = g->px_per_rad_y = std::nan("");  // a pinhole canvas: none
-  g->eye_rotation_deg = 0;
+  g->eye_rotations_deg[0] = g->eye_rotations_deg[1] = 0;
+  g->eyes_swapped = 0;
   g->is_stereo = 1;
   g->is_rectified = 1;
   g->eye = DEPZ_EYE_LEFT;

@@ -18,9 +18,10 @@ typedef struct {
   int32_t former_sku_count;      /* the skus it had before (depz_camera_model_former_sku) */
   char serial_prefix[8];         /* a valid serial is this prefix + exactly 8 of A-Z 0-9 */
   char camera_family[16];        /* "varius", "minima", "clarity", "odin", "odin_mini" */
-  char firmware_image[16];       /* the family's image, or "varius_v" */
+  char firmware_image[16];       /* the family's image (a Varius V: "varius") */
   char usb_pid[8];               /* the model's USB product id: 4 lower-case hex digits */
-  int32_t eye_rotation_deg;      /* 0, 90, -90 (a Varius V) */
+  int32_t eye_rotations_deg[2];  /* the left and the right eye's turn: 0, 90, -90 (a Varius V) */
+  int32_t eyes_swapped;          /* 1: the left eye in the frame's right half (Ultra Short Varius V) */
   int32_t mono;                  /* 1: one eye (an Odin), 0: stereo (Python: CameraModel.mono) */
   char lens_class[16];           /* "narrow" ... "panoptic" */
   double baseline_m;             /* the nominal baseline; NaN: mono, or none in the catalog */

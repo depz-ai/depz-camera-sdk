@@ -562,13 +562,21 @@ std::string camera_family() const;
 
 "varius", "minima", "clarity", "odin", "odin_mini".
 
-#### CameraInfo.eye_rotation_deg
+#### CameraInfo.eye_rotations_deg
 
 ```cpp
-int32_t eye_rotation_deg() const;
+std::array<int32_t, 2> eye_rotations_deg() const;
 ```
 
-0, 90, -90 (a Varius V: the SDK turns its eyes).
+The left and the right eye's turn: 0, 90, -90 (a Varius V: the SDK turns its eyes).
+
+#### CameraInfo.eyes_swapped
+
+```cpp
+bool eyes_swapped() const;
+```
+
+The camera sends its left eye in the right half (the Ultra Short Varius V).
 
 #### CameraInfo.is_stereo
 
@@ -902,12 +910,13 @@ pipeline's, a decoded one): DepzError(UNAVAILABLE). Python: RawFrame.payload.
 ### decode_bgr
 
 ```cpp
-inline Frame decode_bgr(const void *data, size_t size, const std::string &fourcc, int32_t width, int32_t height, int32_t eye_rotation_deg = 0, bool is_stereo = false);
+inline Frame decode_bgr(const void *data, size_t size, const std::string &fourcc, int32_t width, int32_t height, std::array<int32_t, 2> eye_rotations_deg = {0, 0}, bool eyes_swapped = false, bool is_stereo = false);
 ```
 
 A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own source:
-"YUYV" (width x height its size), else MJPEG (its own size); each eye then turned by
-eye_rotation_deg (0, 90, -90; is_stereo: both eyes side by side, each turned). The frame
+"YUYV" (width x height its size), else MJPEG (its own size); each eye then put upright:
+eye_rotations_deg (left, right: 0, 90, -90), eyes_swapped (the left eye is the right half),
+is_stereo (both eyes side by side; else the left half's sensor). The frame
 holds the picture as its DEPZ_IMAGE_RAW (BGR8), nothing else. Bytes that do not decode (a
 dropped frame; Python None): an empty Frame. Python: FrameSource.decode_to_bgr's default.
 

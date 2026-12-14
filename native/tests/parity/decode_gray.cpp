@@ -2,9 +2,10 @@
 //
 // The family `decode-gray` (contracts/imaging/decode_gray.json): the reference's
 // FrameSource.decode_to_gray, the recalibration's decode. For each payload (MJPG,
-// YUYV; stereo, mono; an odd size), rotation and reduce: the size, the sha256 of
+// YUYV; stereo, mono; an odd size), eye layout and reduce: the size, the sha256 of
 // the rows (exact) and the mean (within mean_tolerance); payloads that decode to
 // nothing; a reduce other than 1, 2, 4 or 8 refused with invalid_argument.
+#include <array>
 #include <cmath>
 #include <map>
 #include <string>
@@ -61,18 +62,18 @@ Result run_decode_gray(const fs::path &contracts) {
     payloads[p.at("name")] = {p.at("fourcc"), unhex(p.at("hex")), p.at("width"), p.at("height"), p.at("stereo")};
   for (const json &cs : doc.at("cases")) {
     const Payload &p = payloads.at(cs.at("payload"));
-    const int32_t rotation = cs.at("rotation");
+    const sources::EyeLayout eyes{cs.at("eye_rotations_deg").get<std::array<int32_t, 2>>(), cs.at("eyes_swapped")};
     const int reduce = cs.at("reduce");
-    Check c(r, cs.at("payload").get<std::string>() + " rotation " + std::to_string(rotation) + " reduce " +
-                   std::to_string(reduce));
-    compare(c, sources::decode_to_gray(p.bytes, p.fourcc, p.width, p.height, rotation, p.stereo, reduce),
+    Check c(r, cs.at("payload").get<std::string>() + " eyes " + cs.at("eye_rotations_deg").dump() +
+                   (eyes.swapped ? " swapped" : "") + " reduce " + std::to_string(reduce));
+    compare(c, sources::decode_to_gray(p.bytes, p.fourcc, p.width, p.height, eyes, p.stereo, reduce),
             cs.at("gray"), tolerance);
   }
   for (const json &cs : doc.at("nothing")) {
     Check c(r, "nothing: " + cs.at("what").get<std::string>() + " reduce " + std::to_string(cs.at("reduce").get<int>()));
     compare(c,
             sources::decode_to_gray(unhex(cs.at("hex")), cs.at("fourcc").get<std::string>(), cs.at("width"),
-                                    cs.at("height"), 0, cs.at("stereo"), cs.at("reduce")),
+                                    cs.at("height"), {}, cs.at("stereo"), cs.at("reduce")),
             cs.at("gray"), tolerance);
   }
   const Payload &jpeg = payloads.at("stereo-mjpg");
@@ -83,7 +84,7 @@ Result run_decode_gray(const fs::path &contracts) {
     Check c(r, "refused: " + fourcc + " reduce " + std::to_string(reduce));
     const Payload &p = fourcc == "YUYV" ? yuyv : jpeg;
     try {
-      (void)sources::decode_to_gray(p.bytes, p.fourcc, p.width, p.height, 0, p.stereo, reduce);
+      (void)sources::decode_to_gray(p.bytes, p.fourcc, p.width, p.height, {}, p.stereo, reduce);
       c.fail("taken");
     } catch (const detail::DepzError &e) {
       c.equal("code", std::string(depz_status_name(e.code())), cs.at("error").get<std::string>());

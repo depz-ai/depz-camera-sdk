@@ -324,16 +324,22 @@ namespace Depz.Camera.Sdk
         /// <summary>A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own
         /// source (Python: FrameSource.decode_to_bgr's default): YUYV (fourcc "YUYV" in any case,
         /// width x height its size), else MJPEG (it reads its own size; every other fourcc is read as
-        /// MJPEG), each eye then turned by eyeRotationDeg (0, 90, -90; + counter-clockwise; isStereo:
-        /// both eyes side by side, each turned). BGR8. Null: the bytes do not decode (a corrupt JPEG,
-        /// empty bytes, a short YUYV payload). Another rotation: DepzException(InvalidArgument).</summary>
+        /// MJPEG), its eyes then put upright (Python: rotate_eyes): with isStereo both eyes side by
+        /// side, the left eye taken from the left half (the right half when eyesSwapped) and turned by
+        /// eyeRotationsDeg.Left (0, 90, -90; + counter-clockwise), the right eye from the other half
+        /// turned by eyeRotationsDeg.Right; one picture is the left half's sensor (turned by the turn
+        /// of the eye it holds). BGR8. Null: the bytes do not decode (a corrupt JPEG, empty bytes, a
+        /// short YUYV payload). Another turn, or one eye turned and the other not:
+        /// DepzException(InvalidArgument).</summary>
         public static unsafe ImageView? DecodeBgr(ReadOnlySpan<byte> data, string fourcc, int width, int height,
-            int eyeRotationDeg = 0, bool isStereo = false)
+            (int Left, int Right) eyeRotationsDeg = default, bool eyesSwapped = false, bool isStereo = false)
         {
             var fc = Utf8.Bytes(fourcc ?? throw new ArgumentNullException(nameof(fourcc)));
             depz_decode_options_t o;
             NativeMethods.depz_decode_options_init(&o);
-            o.eye_rotation_deg = eyeRotationDeg;
+            o.eye_rotations_deg[0] = eyeRotationsDeg.Left;
+            o.eye_rotations_deg[1] = eyeRotationsDeg.Right;
+            o.eyes_swapped = eyesSwapped ? 1 : 0;
             o.is_stereo = isStereo ? 1 : 0;
             int st;
             depz_frame_handle h;
@@ -479,9 +485,11 @@ namespace Depz.Camera.Sdk
             get
             {
                 var r = ReplayInfo();
-                return r.eye_rotation_deg != 0 && r.stream_width > 0 ? (r.stream_width, r.stream_height) : null;
+                return HasTurn(r) && r.stream_width > 0 ? (r.stream_width, r.stream_height) : null;
             }
         }
+
+        private static unsafe bool HasTurn(depz_replay_info_t r) => r.eye_rotations_deg[0] != 0 || r.eye_rotations_deg[1] != 0;
 
         private unsafe depz_replay_info_t ReplayInfo()
         {

@@ -61,7 +61,9 @@ DEPZ_API depz_status depz_camera_info(const depz_camera *c, depz_camera_info_t *
     if (depz_status bad = depz::detail::copy_text(v.serial, c->serial, "serial")) return bad;
     if (depz_status bad = depz::detail::copy_text(v.name, c->name, "name")) return bad;
     if (depz_status bad = depz::detail::copy_text(v.camera_family, c->camera_family, "camera_family")) return bad;
-    v.eye_rotation_deg = c->eye_rotation_deg;
+    v.eye_rotations_deg[0] = c->eyes.rotations[0];
+    v.eye_rotations_deg[1] = c->eyes.rotations[1];
+    v.eyes_swapped = c->eyes.swapped ? 1 : 0;
     v.is_stereo = c->spec->mono ? 0 : 1;
     // the stored calibration's facts (Python: CameraInfo.firmware ... calibration_source, from
     // its _base_record); none without the closed part's record

@@ -114,15 +114,30 @@ namespace Depz.Camera.Sdk.Tests
                 for (var x = 0; x < 12; x++)
                     Assert.InRange(img.Bytes[y * img.StrideBytes + x], 126, 130);
             // turned eyes: a 4 x 2 stereo frame is two 2 x 2 eyes, each turned: still 4 x 2
-            var turned = FrameSource.DecodeBgr(yuyv, "YUYV", 4, 2, eyeRotationDeg: 90, isStereo: true)!;
+            var turned = FrameSource.DecodeBgr(yuyv, "YUYV", 4, 2, eyeRotationsDeg: (90, 90), isStereo: true)!;
             Assert.Equal((4, 2), (turned.Width, turned.Height));
             // a mono picture turned by 90 degrees: 2 x 4
-            var mono = FrameSource.DecodeBgr(yuyv, "YUYV", 4, 2, eyeRotationDeg: -90)!;
+            var mono = FrameSource.DecodeBgr(yuyv, "YUYV", 4, 2, eyeRotationsDeg: (-90, -90))!;
             Assert.Equal((2, 4), (mono.Width, mono.Height));
+            // each eye its own way, and in swapped halves (the Ultra Short Varius V): the left half
+            // dark (Y 50), the right half bright (Y 200); with swapped halves the bright one is the left eye
+            var halves = new byte[4 * 2 * 2];
+            for (var i = 0; i < halves.Length; i++) halves[i] = 128;
+            for (var y = 0; y < 2; y++)
+                for (var x = 0; x < 4; x++) halves[y * 8 + x * 2] = (byte)(x < 2 ? 50 : 200);
+            var straight = FrameSource.DecodeBgr(halves, "YUYV", 4, 2, eyeRotationsDeg: (-90, 90), isStereo: true)!;
+            Assert.True(straight.Bytes[0] < 128 && straight.Bytes[3 * 3] > 128, "not swapped: dark left, bright right");
+            var swapped = FrameSource.DecodeBgr(halves, "YUYV", 4, 2, eyeRotationsDeg: (90, -90), eyesSwapped: true,
+                isStereo: true)!;
+            Assert.Equal((4, 2), (swapped.Width, swapped.Height));
+            Assert.True(swapped.Bytes[0] > 128 && swapped.Bytes[3 * 3] < 128, "swapped: the bright half is the left eye");
+            // one eye turned and the other not: invalid_argument
+            Assert.Equal(ErrorCode.InvalidArgument,
+                CodeOf(() => FrameSource.DecodeBgr(halves, "YUYV", 4, 2, eyeRotationsDeg: (90, 0), isStereo: true)));
             // bytes that do not decode: null (a dropped frame); a rotation it has not: invalid_argument
             Assert.Null(FrameSource.DecodeBgr(new byte[] { 1, 2, 3 }, "MJPG", 4, 2));
             Assert.Null(FrameSource.DecodeBgr(Array.Empty<byte>(), "YUYV", 4, 2));
-            Assert.Equal(ErrorCode.InvalidArgument, CodeOf(() => FrameSource.DecodeBgr(yuyv, "YUYV", 4, 2, eyeRotationDeg: 45)));
+            Assert.Equal(ErrorCode.InvalidArgument, CodeOf(() => FrameSource.DecodeBgr(yuyv, "YUYV", 4, 2, eyeRotationsDeg: (45, 45))));
         }
     }
 }

@@ -31,7 +31,9 @@ depz_status fill(const depz::cameras::CameraModel *m, const char *what, const ch
   if (depz_status bad = depz::detail::copy_text(v.camera_family, m->camera_family, "camera_family")) return bad;
   if (depz_status bad = depz::detail::copy_text(v.firmware_image, m->firmware_image, "firmware_image")) return bad;
   if (depz_status bad = depz::detail::copy_text(v.usb_pid, m->usb_pid, "usb_pid")) return bad;
-  v.eye_rotation_deg = m->eye_rotation_deg;
+  v.eye_rotations_deg[0] = m->eye_rotations_deg[0];
+  v.eye_rotations_deg[1] = m->eye_rotations_deg[1];
+  v.eyes_swapped = m->eyes_swapped ? 1 : 0;
   v.mono = m->mono ? 1 : 0;
   if (depz_status bad = depz::detail::copy_text(v.lens_class, m->lens_class, "lens_class")) return bad;
   v.baseline_m = m->baseline_m ? *m->baseline_m : std::numeric_limits<double>::quiet_NaN();

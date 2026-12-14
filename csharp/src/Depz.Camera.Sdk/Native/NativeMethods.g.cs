@@ -1013,7 +1013,8 @@ internal unsafe struct depz_camera_info_t
     public fixed byte serial[64];
     public fixed byte name[384];
     public fixed byte camera_family[16];
-    public int eye_rotation_deg;
+    public fixed int eye_rotations_deg[2];
+    public int eyes_swapped;
     public int is_stereo;
     public int has_firmware;
     public int firmware;
@@ -1057,7 +1058,8 @@ internal unsafe struct depz_camera_model_t
     public fixed byte camera_family[16];
     public fixed byte firmware_image[16];
     public fixed byte usb_pid[8];
-    public int eye_rotation_deg;
+    public fixed int eye_rotations_deg[2];
+    public int eyes_swapped;
     public int mono;
     public fixed byte lens_class[16];
     public double baseline_m;
@@ -1365,7 +1367,8 @@ internal unsafe struct depz_replay_info_t
     public int is_paused;
     public int at_eof;
     public fixed byte mode_slug[64];
-    public int eye_rotation_deg;
+    public fixed int eye_rotations_deg[2];
+    public int eyes_swapped;
     public int stream_width;
     public int stream_height;
     public int is_mono;
@@ -1584,7 +1587,8 @@ internal unsafe struct depz_source_vtable_t
 internal unsafe struct depz_decode_options_t
 {
     public uint struct_size;
-    public int eye_rotation_deg;
+    public fixed int eye_rotations_deg[2];
+    public int eyes_swapped;
     public int is_stereo;
 }
 
@@ -1599,7 +1603,8 @@ internal unsafe struct depz_stage_geometry_t
     public double cx;
     public double cy;
     public double baseline_m;
-    public int eye_rotation_deg;
+    public fixed int eye_rotations_deg[2];
+    public int eyes_swapped;
     public int is_stereo;
     public int is_rectified;
     public int eye;

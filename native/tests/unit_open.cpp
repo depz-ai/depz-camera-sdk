@@ -223,7 +223,8 @@ TEST_CASE("the catalog's camera models and the serial rule") {
     REQUIRE(m != nullptr);
     CHECK(m->id == l["id"].get<std::string>());
     CHECK(m->camera_family == l["camera_family"].get<std::string>());
-    CHECK(m->eye_rotation_deg == l["eye_rotation_deg"].get<int>());
+    CHECK(json(m->eye_rotations_deg) == l["eye_rotations_deg"]);
+    CHECK(m->eyes_swapped == l["eyes_swapped"].get<bool>());
     CHECK(m->mono == l["mono"].get<bool>());
     CHECK(m->usb_pid == l["usb_pid"].get<std::string>());
     const cameras::CameraModel *by_pid = cameras::camera_model_of_pid(l["pid_upper"].get<std::string>());

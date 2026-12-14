@@ -239,7 +239,7 @@ TEST_CASE("a mono recording under a MONO Odin's serial: one eye, the Odin's mode
   CHECK(s->width() == 64);
   CHECK(s->height() == 36);
   const StreamFrame f = next_frame(*s);
-  const depz::sources::Bgr bgr = depz::sources::decode_to_bgr(f.payload, s->fourcc(), s->width(), s->height(), 0, false);
+  const depz::sources::Bgr bgr = depz::sources::decode_to_bgr(f.payload, s->fourcc(), s->width(), s->height(), {}, false);
   CHECK_FALSE(bgr.empty());
 }
 
@@ -343,7 +343,7 @@ TEST_CASE("failures: busy at open, unplugged mid-stream, damaged frames - as the
         CAPTURE(i);
         const StreamFrame f = next_frame(*s);
         const depz::sources::Bgr bgr =
-            depz::sources::decode_to_bgr(f.payload, s->fourcc(), s->width(), s->height(), 0, true);
+            depz::sources::decode_to_bgr(f.payload, s->fourcc(), s->width(), s->height(), {}, true);
         CHECK(bgr.empty() == (i % 2 == 0));
       }
     }
@@ -353,7 +353,7 @@ TEST_CASE("failures: busy at open, unplugged mid-stream, damaged frames - as the
     for (int i = 1; i <= 6; i++) {
       CAPTURE(i);
       const StreamFrame f = next_frame(*s);
-      const depz::sources::Bgr bgr = depz::sources::decode_to_bgr(f.payload, "YUYV", 16, 4, 0, true);
+      const depz::sources::Bgr bgr = depz::sources::decode_to_bgr(f.payload, "YUYV", 16, 4, {}, true);
       CHECK(bgr.empty() == (i % 3 == 0));
     }
   }

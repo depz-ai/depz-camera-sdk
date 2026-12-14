@@ -2,12 +2,13 @@
 //
 // The family `decode-nv12` (contracts/imaging/decode_nv12.json): macOS's NV12 frames
 // (the MJPEG the system decoded) as the reference decodes them. For each payload,
-// rotation and reduce: the gray (FrameSource.decode_to_gray: the Y plane) and, at
+// eye layout and reduce: the gray (FrameSource.decode_to_gray: the Y plane) and, at
 // reduce 1, the BGR (decode_to_bgr: COLOR_YUV2BGR_NV12) - size, sha256 of the rows
-// (exact) and mean - and, at rotation 0, the recorder's frame (nv12_to_jpeg) decoded
+// (exact) and mean - and, with no turn and no swap, the recorder's frame (nv12_to_jpeg) decoded
 // again, its mean within mean_tolerance; the image buffer's slack cut by the trim
 // (trim_to_nv12_size); payloads that decode to nothing (short, empty, odd sizes);
 // a reduce other than 1, 2, 4 or 8 refused with invalid_argument.
+#include <array>
 #include <map>
 #include <string>
 #include <vector>
@@ -71,14 +72,14 @@ Result run_decode_nv12(const fs::path &contracts) {
     payloads[p.at("name")] = {unhex(p.at("hex")), p.at("width"), p.at("height"), p.at("stereo")};
   for (const json &cs : doc.at("cases")) {
     const Payload &p = payloads.at(cs.at("payload"));
-    const int32_t rotation = cs.at("rotation");
+    const sources::EyeLayout eyes{cs.at("eye_rotations_deg").get<std::array<int32_t, 2>>(), cs.at("eyes_swapped")};
     const int reduce = cs.at("reduce");
-    Check c(r, cs.at("payload").get<std::string>() + " rotation " + std::to_string(rotation) + " reduce " +
-                   std::to_string(reduce));
-    compare(c, "gray", sources::decode_to_gray(p.bytes, "NV12", p.width, p.height, rotation, p.stereo, reduce), 1,
+    Check c(r, cs.at("payload").get<std::string>() + " eyes " + cs.at("eye_rotations_deg").dump() +
+                   (eyes.swapped ? " swapped" : "") + " reduce " + std::to_string(reduce));
+    compare(c, "gray", sources::decode_to_gray(p.bytes, "NV12", p.width, p.height, eyes, p.stereo, reduce), 1,
             cs.at("gray"), tolerance);
     if (cs.contains("bgr"))
-      compare(c, "bgr", sources::decode_to_bgr(p.bytes, "NV12", p.width, p.height, rotation, p.stereo, 0, 0), 3,
+      compare(c, "bgr", sources::decode_to_bgr(p.bytes, "NV12", p.width, p.height, eyes, p.stereo, 0, 0), 3,
               cs.at("bgr"), tolerance);
     if (cs.contains("jpeg")) {
       const std::string jpeg = sources::nv12_to_jpeg(p.bytes, p.width, p.height, cs.at("jpeg").at("quality"));
@@ -107,11 +108,11 @@ Result run_decode_nv12(const fs::path &contracts) {
     const std::string bytes = unhex(cs.at("hex"));
     compare(
         c, "gray",
-        sources::decode_to_gray(bytes, "NV12", cs.at("width"), cs.at("height"), 0, cs.at("stereo"), cs.at("reduce")), 1,
+        sources::decode_to_gray(bytes, "NV12", cs.at("width"), cs.at("height"), {}, cs.at("stereo"), cs.at("reduce")), 1,
         cs.at("gray"), tolerance);
     if (cs.at("reduce").get<int>() == 1)
       compare(c, "bgr",
-              sources::decode_to_bgr(bytes, "NV12", cs.at("width"), cs.at("height"), 0, cs.at("stereo"), 0, 0), 3,
+              sources::decode_to_bgr(bytes, "NV12", cs.at("width"), cs.at("height"), {}, cs.at("stereo"), 0, 0), 3,
               cs.at("bgr"), tolerance);
   }
   const Payload &first = payloads.begin()->second;
@@ -119,7 +120,7 @@ Result run_decode_nv12(const fs::path &contracts) {
     const int reduce = cs.at("reduce");
     Check c(r, "refused: reduce " + std::to_string(reduce));
     try {
-      (void)sources::decode_to_gray(first.bytes, "NV12", first.width, first.height, 0, first.stereo, reduce);
+      (void)sources::decode_to_gray(first.bytes, "NV12", first.width, first.height, {}, first.stereo, reduce);
       c.fail("taken");
     } catch (const detail::DepzError &e) {
       c.equal("code", std::string(depz_status_name(e.code())), cs.at("error").get<std::string>());
