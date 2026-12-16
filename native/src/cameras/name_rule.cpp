@@ -476,6 +476,13 @@ std::optional<int> record_format(std::string_view label, const OptText &usb_seri
   return read_name(label).format;
 }
 
+// depz_camera_metadata_codec.io.read_identity's "firmware" without the flash record
+std::optional<int> record_firmware(std::string_view label, const OptText &usb_serial) {
+  const auto [word, crc] = split_usb_serial_number(py_strip(usb_serial.value_or("")));
+  if (crc) return split_serial_word(word).firmware;
+  return read_name(label).firmware;
+}
+
 std::string_view strip_text(std::string_view s) { return py_strip(s); }
 std::string lower_text(std::string_view s) { return ascii_lower(s); }
 

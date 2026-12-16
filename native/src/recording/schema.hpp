@@ -72,6 +72,10 @@ void check_schema(const std::map<std::string, std::string> &tags, const std::str
 // when it does not read.
 std::optional<int64_t> python_int(std::string_view text);
 
+// A number of the camera record as Python's int(value); none for a value that is none, absent or
+// no number (Python: recording_schema._int_or_none).
+std::optional<int64_t> int_or_none(const ojson *v);
+
 // The tags and camera record of a recording (Python: RecordingInfo, RecordedCamera).
 struct RecordedCamera {
   std::string serial, name;

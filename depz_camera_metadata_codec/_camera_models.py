@@ -14,6 +14,11 @@ The eye rotations (degrees, + = counter-clockwise; 0, 90 or -90) are the turns o
 the right eye that make the pair horizontal: not 0 for the Varius V (sensors mounted turned).
 Eyes swapped: the left eye arrives in the right half of the frame, the right eye in the left half
 (the Ultra Short Varius V); the SDK takes each eye from its half, then turns it.
+Both are the layout of sensors that send the picture as they are mounted; with a firmware number
+of RIGHT_HALF_TURNED_FIRMWARE ((first, last) ranges, None = and later) a camera with turned eyes sends
+its right half turned by 180 degrees: depz_camera_metadata_codec.codec.eye_layout(model, firmware).
+A camera on a firmware below its model's number in MIN_FIRMWARE is not opened: it needs an update
+first (depz_camera_metadata_codec.codec.needs_firmware_update); its recordings still play.
 mono is True for a camera with one eye (the families "odin", "odin_mini"). The lens class
 ("narrow", "regular", "wide", "ultra_wide",
 "fisheye", "ultra_fisheye", "panoptic") is the variant's lens option, narrowest first;
@@ -30,6 +35,8 @@ Private: depz_camera_metadata_codec.codec makes the CameraModel records (CAMERA_
 """
 
 CATALOG_COMMIT = "c55946bf"
+RIGHT_HALF_TURNED_FIRMWARE = ((1, 1), (3, None))
+MIN_FIRMWARE = {'varius': 1, 'turned_eyes': 3, 'minima': 2, 'clarity': 1}
 
 ROWS = (
     ("v_RZC2", "STEREO-CAMERA-CLARITY-REGULAR-LENSES-ENCLOSED-V21", ("STEREO-CAMERA-CLARITY-REGULAR-LENSES-V21",), "CN", "clarity", "clarity", "e001", (0, 0), False, False, "regular", 0.06, "Stereo Camera Clarity Regular Lenses Enclosed v2.1", "Clarity Regular Lenses Enclosed"),

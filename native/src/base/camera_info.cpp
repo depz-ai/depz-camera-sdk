@@ -93,6 +93,10 @@ DEPZ_API depz_status depz_camera_info(const depz_camera *c, depz_camera_info_t *
                       json{{"source", *r->source}}.dump());
       }
     }
+    if (c->port_firmware) {  // opened by its USB port: what its name says (Python: CameraInfo.firmware)
+      v.has_firmware = 1;
+      v.firmware = *c->port_firmware;
+    }
     depz::detail::write_out(out, v);
     return DEPZ_OK;
   });

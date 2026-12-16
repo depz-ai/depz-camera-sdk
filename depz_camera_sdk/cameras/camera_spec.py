@@ -450,22 +450,3 @@ def spec_for_camera(serial: Optional[str],
     if model is None:
         return None
     return next((s for s in registry if s.camera_family == model), None)
-
-
-NO_EYE_TURN = ((0, 0), False)
-"""The eye layout of a camera whose eyes need no turn: (eye_rotations_deg, eyes_swapped)."""
-
-
-def eye_layout_of(model) -> "tuple[tuple[int, int], bool]":
-    """``(eye_rotations_deg, eyes_swapped)`` of a camera model (:data:`NO_EYE_TURN` for None)."""
-    if model is None:
-        return NO_EYE_TURN
-    return tuple(int(r) for r in model.eye_rotations_deg), bool(model.eyes_swapped)
-
-
-def _eye_layout(serial: Optional[str]) -> "tuple[tuple[int, int], bool]":
-    """The eye layout of the camera model a serial names (:data:`NO_EYE_TURN` for none)."""
-    if not serial:
-        return NO_EYE_TURN
-    from depz_camera_metadata_codec.codec import camera_model_of_serial
-    return eye_layout_of(camera_model_of_serial(str(serial)))

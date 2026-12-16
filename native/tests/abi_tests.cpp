@@ -3729,12 +3729,12 @@ TEST_CASE("cameras: a stand-in camera is scanned and listed; its calibration hoo
     fs::create_directories(p.parent_path());
     std::ofstream(p) << text;
   };
-  const std::string label = "DEPZ Minima AN8OTLFRM4-1-2-81-fef2";  // a real Minima's (the boards' crash)
+  const std::string label = "DEPZ Minima AN8OTLFRM4-2-2-81-fef2";  // a real Minima's (the boards' crash)
   const fs::path usb = root / "devices" / "usb9" / "9-1";
   put(usb / "idVendor", "1bcf\n");
   put(usb / "idProduct", "e00b\n");
   put(usb / "product", label + "\n");
-  put(usb / "serial", "AN8OTLFRM4-1-2-81-fef2\n");
+  put(usb / "serial", "AN8OTLFRM4-2-2-81-fef2\n");
   put(usb / "9-1:1.0" / "interface", label + "\n");
   const fs::path v4l = root / "class" / "video4linux" / "video97";
   put(v4l / "index", "0\n");
@@ -3891,6 +3891,7 @@ TEST_CASE("cameras: a camera opened by its USB port as a model, found again by t
     CHECK(info.eye_rotations_deg[1] == varius_v.eye_rotations_deg[1]);
     CHECK(info.eyes_swapped == varius_v.eyes_swapped);
     CHECK(info.is_stereo == 1);
+    // (a name that carries no firmware number: the sensors as they are mounted, the model's own turns)
     CHECK((info.has_firmware | info.has_calibration_number | info.has_calibration_scheme) == 0);
     CHECK(info.calibration_source == DEPZ_CALIBRATION_SOURCE_NONE);
     size_t modes = 0;
@@ -3934,6 +3935,44 @@ TEST_CASE("cameras: a camera opened by its USB port as a model, found again by t
     CHECK(depz_camera_on_usb_port(c.ctx, "3-2", nullptr, &cam) == DEPZ_E_INVALID_ARGUMENT);
     CHECK(depz_camera_on_usb_port(nullptr, "3-2", varius_v.id, &cam) == DEPZ_E_INVALID_ARGUMENT);
     CHECK(depz_camera_on_usb_port(c.ctx, "3-2", varius_v.id, nullptr) == DEPZ_E_INVALID_ARGUMENT);
+
+    // The firmware number its name carries decides the turn of a Varius V's eyes with the model
+    // (contracts/camera_models.json right_half_turned_firmware: 3 turns the right half's sensor,
+    // 2 does not); a name whose serial is a model without turned eyes counts another image's
+    // numbers: not known, the sensors as mounted.
+    struct Named {
+      const char *port, *product;
+      int has_firmware, firmware, right;
+    };
+    const Named named[] = {
+        {"3-4", "DEPZ Varius GVX6L1PSJ4-3-0-0-e2f5", 1, 3, -varius_v.eye_rotations_deg[1]},
+        {"3-5", "DEPZ Varius GVX6L1PSJ4-2-0-0-cb45", 1, 2, varius_v.eye_rotations_deg[1]},
+        {"3-6", "DEPZ Varius VRX6L1PSJ4-3-0-0-2899", 0, 0, varius_v.eye_rotations_deg[1]},
+    };
+    int video = 80;
+    for (const Named &cam_named : named) {
+      const fs::path at = root / "devices" / "usb3" / cam_named.port;
+      put(at / "idVendor", "1bcf\n");
+      put(at / "idProduct", "2c99\n");
+      put(at / "product", std::string(cam_named.product) + "\n");
+      fs::create_directories(at / (std::string(cam_named.port) + ":1.0"));
+      const fs::path v4l = root / "class" / "video4linux" / ("video" + std::to_string(video++));
+      put(v4l / "index", "0\n");
+      fs::create_directory_symlink(at / (std::string(cam_named.port) + ":1.0"), v4l / "device");
+      depz_camera *turned = nullptr;
+      REQUIRE(depz_camera_on_usb_port(c.ctx, cam_named.port, varius_v.id, &turned) == DEPZ_OK);
+      depz_camera_info_t ti{};
+      ti.struct_size = sizeof ti;
+      REQUIRE(depz_camera_info(turned, &ti) == DEPZ_OK);
+      INFO(cam_named.product);
+      CHECK(ti.has_firmware == cam_named.has_firmware);
+      CHECK(ti.firmware == cam_named.firmware);
+      CHECK(ti.eye_rotations_deg[0] == varius_v.eye_rotations_deg[0]);
+      CHECK(ti.eye_rotations_deg[1] == cam_named.right);
+      CHECK(ti.eyes_swapped == varius_v.eyes_swapped);
+      CHECK((ti.has_calibration_number | ti.has_calibration_scheme) == 0);
+      depz_camera_release(turned);
+    }
   }
   unsetenv("DEPZ_TEST_SYSFS_ROOT");
   if (blocked != nullptr) setenv("DEPZ_TEST_NO_DEVICES", blocked_was.c_str(), 1);
@@ -3955,12 +3994,12 @@ TEST_CASE("settings: linux_backend usbfs lists the cameras by their usbfs nodes"
     fs::create_directories(p.parent_path());
     std::ofstream(p) << text;
   };
-  const std::string label = "DEPZ Minima AN8OTLFRM4-1-2-81-fef2";
+  const std::string label = "DEPZ Minima AN8OTLFRM4-2-2-81-fef2";
   const fs::path dev = root / "bus" / "usb" / "devices" / "3-2";
   put(dev / "idVendor", "1bcf\n");
   put(dev / "idProduct", "e00b\n");
   put(dev / "product", label + "\n");
-  put(dev / "serial", "AN8OTLFRM4-1-2-81-fef2\n");
+  put(dev / "serial", "AN8OTLFRM4-2-2-81-fef2\n");
   put(dev / "busnum", "3\n");
   put(dev / "devnum", "7\n");
   put(dev / "3-2:1.0" / "bInterfaceClass", "0e\n");

@@ -1212,8 +1212,9 @@ The turn of the left and of the right eye (degrees, + =
 counter-clockwise; 0, 90 or -90) every decode applies
 (:func:`rotate_eyes`): not (0, 0) for a camera whose sensors are
 mounted turned (a Varius V), whose calibration is for the turned
-eyes. Taken from the camera model the serial names, at ``open()``;
-(0, 0) before.
+eyes. Taken from the camera model the serial names and the camera's
+firmware number (a firmware can turn one sensor's picture itself),
+at ``open()``; (0, 0) before.
 
 #### FrameSource.eyes_swapped *(property)*
 
@@ -1661,8 +1662,9 @@ The turn of the left and of the right eye (degrees, + =
 counter-clockwise; 0, 90 or -90) every decode applies
 (:func:`rotate_eyes`): not (0, 0) for a camera whose sensors are
 mounted turned (a Varius V), whose calibration is for the turned
-eyes. Taken from the camera model the serial names, at ``open()``;
-(0, 0) before.
+eyes. Taken from the camera model the serial names and the camera's
+firmware number (a firmware can turn one sensor's picture itself),
+at ``open()``; (0, 0) before.
 
 #### CameraSource.eyes_swapped *(property)*
 
@@ -1975,8 +1977,9 @@ The turn of the left and of the right eye (degrees, + =
 counter-clockwise; 0, 90 or -90) every decode applies
 (:func:`rotate_eyes`): not (0, 0) for a camera whose sensors are
 mounted turned (a Varius V), whose calibration is for the turned
-eyes. Taken from the camera model the serial names, at ``open()``;
-(0, 0) before.
+eyes. Taken from the camera model the serial names and the camera's
+firmware number (a firmware can turn one sensor's picture itself),
+at ``open()``; (0, 0) before.
 
 #### MkvSource.eyes_swapped *(property)*
 
@@ -5948,7 +5951,7 @@ device; Windows: a DirectShow video input of it; macOS: an AVFoundation device
 whose uniqueID carries the locationID), whatever its firmware calls it; Linux's
 usbfs backend only finds a camera the SDK lists (a DEPZ camera, an old one). Nothing is read from or written
 into the camera; the model gives its capture modes, controls and the turn of its
-eyes (a Varius V's).
+eyes (a Varius V's: with the firmware number its name carries, if any).
 
 The :class:`CameraInfo` has no serial (``""``) and no calibration
 (``base_calibration`` ``None``: a :class:`Pipeline` cannot run on it, a
@@ -6005,7 +6008,8 @@ then counting up with each new calibration written to it);
 
 The firmware's number the camera's name carries (``F`` of
 ``<serial>-<F>-<N>-<V>``); ``None`` for a camera record that came
-from a recording.
+from a recording, and for a camera opened by its USB port
+(:func:`camera_on_usb_port`) whose name carries none.
 
 #### CameraInfo.calibration_scheme *(property)*
 
@@ -6406,7 +6410,8 @@ eye_rotations_deg (left eye, right eye): the turn of each eye (+ = counter-clock
                  -90) that makes the pair horizontal - not (0, 0) for a Varius V
 eyes_swapped     True when the left eye arrives in the right half of the frame and the right eye
                  in the left half (the Ultra Short Varius V); the SDK takes each eye from its
-                 half, then turns it
+                 half, then turns it. Both are the layout of sensors that send the picture as
+                 they are mounted; a firmware can turn one of them: eye_layout(model, firmware)
 mono             True for a camera with one eye (an Odin)
 lens_class       the lens option (LENS_CLASSES)
 baseline_m       the catalog's nominal baseline in metres (None: mono, or none in the catalog)

@@ -3471,7 +3471,7 @@ public unsafe string CameraFamily { get; }
 public unsafe (int Left, int Right) EyeRotationsDeg { get; }
 ```
 
-The turn of the left and of the right eye (degrees, + counter-clockwise; 0, 90 or -90): not (0, 0) for a Varius V, whose eyes the SDK turns (Python: eye_rotations_deg).
+The turn of the left and of the right eye (degrees, + counter-clockwise; 0, 90 or -90): not (0, 0) for a Varius V, whose eyes the SDK turns; by the camera's model and its firmware (Python: eye_rotations_deg).
 
 #### CameraInfo.EyesSwapped *(property)*
 
@@ -3687,7 +3687,7 @@ Releases the native handle.
 public sealed record CameraModel(string Id, string Sku, IReadOnlyList<string> FormerSkus, string SerialPrefix, string CameraFamily, string FirmwareImage, string UsbPid, (int Left, int Right) EyeRotationsDeg, bool EyesSwapped, bool Mono, string LensClass, double? BaselineM, string Name, string ShortName)
 ```
 
-One camera model of the DEPZ product catalog (contracts/camera_models.json): what a valid serial names. Data compiled into the library: no I/O (Python: CameraModel).
+One camera model of the DEPZ product catalog (contracts/camera_models.json): what a valid serial names. Data compiled into the library: no I/O (Python: CameraModel). EyeRotationsDeg: of sensors that send the picture as they are mounted; a firmware can turn one of them, a camera's own are `CameraInfo.EyeRotationsDeg`.
 
 #### CameraModel.OfSerial
 
@@ -5021,7 +5021,7 @@ A stable error code (contracts/errors.json): its frozen value is the C status; `
 
 - `Aborted`: an operation was cancelled on request (an inference aborted by stop); not a fault
 - `DownloadFailed`: a model download failed (network, HTTP status, truncated file, a slug the registry does not resolve, a file or archive whose size or SHA-256 is not the declared one)
-- `LegacyCamera`: the camera has old firmware without its calibration (the legacy-v1 firmware); it is used once its firmware is updated
+- `LegacyCamera`: the camera has old firmware (the legacy-v1 firmware, or a firmware number below the first its model is run with); it is used once its firmware is updated
 - `InvalidSerial`: the camera's serial is not a valid DEPZ serial (a catalog prefix + 8 characters), or its USB product id is not the one of the serial's variant
 - `UnrecognisedCamera`: the camera's name or USB serial number is not of the form a DEPZ camera has, and it is not old firmware either
 - `CameraNotFound`: no DEPZ camera is attached, or none with the requested serial

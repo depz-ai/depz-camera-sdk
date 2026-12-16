@@ -187,17 +187,12 @@ Window solve_window(const Request &request, const LensField &field, int32_t widt
   const double diagonal = d_min + request.coverage * (d_max - d_min);
   Projection chosen;
   if (!forced) {
-    chosen = allowed.back();
-    for (size_t i = 0; i + 1 < allowed.size(); i++) {
-      const Projection proj = allowed[i];
-      const double p = solve_pitch(proj, stereo, width, height, theta0, diagonal);
-      const auto a = window_angles(proj, stereo, width, height, theta0, p);
-      if (std::abs(std::hypot(a[0], a[1]) - diagonal) > 1e-9 * std::max(1.0, diagonal)) continue;
-      if (a[0] <= kAutoSwitchRad + 1e-12 && (proj == Projection::cylinder || a[1] <= kAutoSwitchRad + 1e-12)) {
-        chosen = proj;
-        break;
-      }
-    }
+    // the plane unless it is too wide or too high, or cut (it cannot be that large)
+    const double p = solve_pitch(Projection::plane, stereo, width, height, theta0, diagonal);
+    const auto a = window_angles(Projection::plane, stereo, width, height, theta0, p);
+    const bool fits = std::max(a[0], a[1]) <= kAutoSwitchRad + 1e-12 &&
+                      std::abs(std::hypot(a[0], a[1]) - diagonal) <= 1e-9 * std::max(1.0, diagonal);
+    chosen = fits ? Projection::plane : allowed.back();
   } else {
     chosen = *forced;
   }

@@ -139,7 +139,7 @@ TEST_CASE("a calibration alone: the Minima AN8OTLFRM4, grey YUYV frames of the m
   REQUIRE(cam.has_value());
   CHECK(cam->listed.serial == "AN8OTLFRM4");
   CHECK(cam->listed.name == "DEPZ Minima");
-  CHECK(cam->listed.label == "DEPZ Minima AN8OTLFRM4-1-2-81-fef2");
+  CHECK(cam->listed.label == "DEPZ Minima AN8OTLFRM4-2-2-81-fef2");
   CHECK(cam->listed.pid == std::optional<std::string>("e00b"));
   CHECK(cam->listed.os_id == kStandInOsId);
   CHECK(json::parse(cam->calibration_json) == calib_stub());

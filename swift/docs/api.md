@@ -3465,7 +3465,7 @@ public var cameraFamily: String { get }
 public var eyeRotationsDeg: [Int32] { get }
 ```
 
-The left and the right eye's turn: 0, 90, -90 (a Varius V: the SDK turns its eyes).
+The left and the right eye's turn: 0, 90, -90 (a Varius V: the SDK turns its eyes), by the camera's model and its firmware.
 
 #### CameraInfo.eyesSwapped *(property)*
 
@@ -3721,7 +3721,7 @@ public let usbPid: String
 public let eyeRotationsDeg: [Int32]
 ```
 
-The left and the right eye's turn: 0, 90, -90 (a Varius V), both 0 or both turned.
+The left and the right eye's turn: 0, 90, -90 (a Varius V), both 0 or both turned; of sensors that send the picture as they are mounted. A firmware can turn one of them: a camera's own are its info's.
 
 #### CameraModel.eyesSwapped *(property)*
 
@@ -4632,7 +4632,7 @@ A stable error code (contracts/errors.json). Its frozen value is the C status; `
 
 - `aborted`: an operation was cancelled on request (an inference aborted by stop); not a fault
 - `downloadFailed`: a model download failed (network, HTTP status, truncated file, a slug the registry does not resolve, a file or archive whose size or SHA-256 is not the declared one)
-- `legacyCamera`: the camera has old firmware without its calibration (the legacy-v1 firmware); it is used once its firmware is updated
+- `legacyCamera`: the camera has old firmware (the legacy-v1 firmware, or a firmware number below the first its model is run with); it is used once its firmware is updated
 - `invalidSerial`: the camera's serial is not a valid DEPZ serial (a catalog prefix + 8 characters), or its USB product id is not the one of the serial's variant
 - `unrecognisedCamera`: the camera's name or USB serial number is not of the form a DEPZ camera has, and it is not old firmware either
 - `cameraNotFound`: no DEPZ camera is attached, or none with the requested serial

@@ -137,8 +137,9 @@ DEPZ_API depz_status depz_camera_from_usb_fd(depz_context *ctx, int32_t usb_fd, 
  * lists (a DEPZ camera, an old one). Nothing is read from or written
  * into the camera (no stored correction). The model gives its capture modes,
  * controls and the turn of its eyes: depz_camera_info gives serial "", the
- * device's name, the model's camera_family, eye_rotations_deg, eyes_swapped and is_stereo, and no
- * calibration (has_* 0); the camera has no base calibration (a pipeline cannot run
+ * device's name, the model's camera_family, eye_rotations_deg, eyes_swapped and is_stereo, the
+ * firmware number when the name carries one (has_firmware; it counts for the turn), and no
+ * calibration (the other has_* 0); the camera has no base calibration (a pipeline cannot run
  * on it). A source of it finds its device again by the port at every open. Errors:
  * usb_port NULL, empty or white space only: DEPZ_E_INVALID_ARGUMENT (details:
  * usb_port); camera_model_id NULL or no model of the catalog:
@@ -222,7 +223,8 @@ typedef struct {
   char serial[64];
   char name[384];
   char camera_family[16];        /* "varius", "minima", "clarity", "odin", "odin_mini" */
-  int32_t eye_rotations_deg[2];  /* the left and the right eye's turn: 0, 90, -90 (a Varius V) */
+  int32_t eye_rotations_deg[2];  /* the left and the right eye's turn: 0, 90, -90 (a Varius V), by the
+                                    camera's model and its firmware */
   int32_t eyes_swapped;          /* 1: the left eye in the frame's right half (Ultra Short Varius V) */
   int32_t is_stereo;
   /* appended: the camera's stored calibration (Python: CameraInfo.firmware,

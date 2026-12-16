@@ -167,8 +167,6 @@ void check_schema(const std::map<std::string, std::string> &tags, const std::str
   throw DepzError(DEPZ_E_RECORDING_UNSUPPORTED, text, details);
 }
 
-namespace {
-
 // Python's int(value) of a JSON value, none for None or a value it refuses.
 std::optional<int64_t> int_or_none(const ojson *v) {
   if (v == nullptr || v->is_null()) return std::nullopt;
@@ -182,6 +180,8 @@ std::optional<int64_t> int_or_none(const ojson *v) {
   if (v->is_string()) return python_int(v->get_ref<const std::string &>());
   return std::nullopt;
 }
+
+namespace {
 
 const ojson *member(const ojson &doc, const char *key) {
   auto it = doc.find(key);

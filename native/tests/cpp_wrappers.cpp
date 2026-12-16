@@ -1200,7 +1200,7 @@ TEST_CASE("sources: a grabbed frame's device_time and frame_record, frame_record
     }
     s.close();
   }
-  CHECK(frames == 12);
+  CHECK(frames == 15);
   CHECK(times == 6);
   CHECK(records == 2);
 }

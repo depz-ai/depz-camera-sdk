@@ -493,7 +493,9 @@ DEPZ_API depz_status depz_camera_on_usb_port(depz_context *ctx, const char *usb_
     c->os_id = found->os_id;
     c->usb_port = port;
     c->camera_family = model->camera_family;
-    c->eyes = depz::sources::EyeLayout{model->eye_rotations_deg, model->eyes_swapped};
+    const cam::NameReading named = cam::read_name(found->name);
+    c->port_firmware = cam::carried_firmware(model, named.serial_base.value_or(""), named.firmware);
+    c->eyes = cam::eye_layout(model, c->port_firmware);
     c->spec = spec;
     c->usbfs = usbfs;
     c->read_only = true;  // nothing is written into it (no stored correction)

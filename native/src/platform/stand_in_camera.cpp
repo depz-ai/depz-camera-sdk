@@ -38,10 +38,13 @@ using depz::detail::DepzError;
 // A DEPZ Minima of the catalog (serial prefix AN, USB product id e00b): the stand-in's serial
 // when neither the file nor its recording names one.
 constexpr const char *kDefaultSerial = "AN8OTLFRM4";
-// The rest of the USB serial of a camera of the scheme (record format 1, calibration 2 of
-// scheme 81, a crc): the name rule takes it; the stand-in's calibration is its file's, so the
-// crc is checked by nothing.
-constexpr const char *kUsbSerialTail = "-1-2-81-fef2";
+// The rest of the USB serial of a camera of the scheme (the first firmware the serial's model is
+// run with, else 1; calibration 2 of scheme 81, a crc): the name rule takes it; the stand-in's
+// calibration is its file's, so the crc is checked by nothing.
+std::string usb_serial_tail(const std::string &serial) {
+  const int firmware = cameras::min_firmware(cameras::camera_model_of_serial(serial)).value_or(1);
+  return "-" + std::to_string(firmware) + "-2-81-fef2";
+}
 
 [[noreturn]] void refuse(const std::string &file, const std::string &why) {
   throw DepzError(DEPZ_E_INVALID_ARGUMENT, "DEPZ_TEST_STAND_IN_CAMERA: " + file + ": " + why,
@@ -443,7 +446,7 @@ std::optional<StandInCamera> stand_in_camera() {
   c.device = "DEPZ stand-in camera (DEPZ_TEST_STAND_IN_CAMERA)";
   c.name = "DEPZ " + word;
   c.serial = serial;
-  c.usb_serial = serial + kUsbSerialTail;
+  c.usb_serial = serial + usb_serial_tail(serial);
   c.label = c.name + " " + *c.usb_serial;
   c.vid = std::string("1bcf");
   c.pid = model != nullptr ? model->usb_pid : std::string("e00b");

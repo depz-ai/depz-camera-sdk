@@ -187,8 +187,8 @@ namespace Depz.Camera.Sdk
         public unsafe string CameraFamily { get { var i = _info; return Utf8.Read(i.camera_family, 16); } }
 
         /// <summary>The turn of the left and of the right eye (degrees, + counter-clockwise; 0, 90
-        /// or -90): not (0, 0) for a Varius V, whose eyes the SDK turns (Python:
-        /// eye_rotations_deg).</summary>
+        /// or -90): not (0, 0) for a Varius V, whose eyes the SDK turns; by the camera's model and its
+        /// firmware (Python: eye_rotations_deg).</summary>
         public unsafe (int Left, int Right) EyeRotationsDeg
         {
             get { var i = _info; return (i.eye_rotations_deg[0], i.eye_rotations_deg[1]); }
@@ -390,7 +390,9 @@ namespace Depz.Camera.Sdk
     }
 
     /// <summary>One camera model of the DEPZ product catalog (contracts/camera_models.json): what a
-    /// valid serial names. Data compiled into the library: no I/O (Python: CameraModel).</summary>
+    /// valid serial names. Data compiled into the library: no I/O (Python: CameraModel).
+    /// EyeRotationsDeg: of sensors that send the picture as they are mounted; a firmware can turn one of
+    /// them, a camera's own are <see cref="CameraInfo.EyeRotationsDeg"/>.</summary>
     public sealed record CameraModel(string Id, string Sku, IReadOnlyList<string> FormerSkus, string SerialPrefix,
         string CameraFamily, string FirmwareImage, string UsbPid, (int Left, int Right) EyeRotationsDeg,
         bool EyesSwapped, bool Mono, string LensClass, double? BaselineM, string Name, string ShortName)

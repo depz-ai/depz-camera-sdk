@@ -148,8 +148,8 @@
         </member>
         <member name="P:Depz.Camera.Sdk.CameraInfo.EyeRotationsDeg">
             <summary>The turn of the left and of the right eye (degrees, + counter-clockwise; 0, 90
-            or -90): not (0, 0) for a Varius V, whose eyes the SDK turns (Python:
-            eye_rotations_deg).</summary>
+            or -90): not (0, 0) for a Varius V, whose eyes the SDK turns; by the camera's model and its
+            firmware (Python: eye_rotations_deg).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.CameraInfo.EyesSwapped">
             <summary>The camera sends its left eye in the right half of the frame and its right eye
@@ -321,11 +321,15 @@
         </member>
         <member name="T:Depz.Camera.Sdk.CameraModel">
             <summary>One camera model of the DEPZ product catalog (contracts/camera_models.json): what a
-            valid serial names. Data compiled into the library: no I/O (Python: CameraModel).</summary>
+            valid serial names. Data compiled into the library: no I/O (Python: CameraModel).
+            EyeRotationsDeg: of sensors that send the picture as they are mounted; a firmware can turn one of
+            them, a camera's own are <see cref="P:Depz.Camera.Sdk.CameraInfo.EyeRotationsDeg"/>.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.CameraModel.#ctor(System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.String,System.String,System.String,System.String,System.ValueTuple{System.Int32,System.Int32},System.Boolean,System.Boolean,System.String,System.Nullable{System.Double},System.String,System.String)">
             <summary>One camera model of the DEPZ product catalog (contracts/camera_models.json): what a
-            valid serial names. Data compiled into the library: no I/O (Python: CameraModel).</summary>
+            valid serial names. Data compiled into the library: no I/O (Python: CameraModel).
+            EyeRotationsDeg: of sensors that send the picture as they are mounted; a firmware can turn one of
+            them, a camera's own are <see cref="P:Depz.Camera.Sdk.CameraInfo.EyeRotationsDeg"/>.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.CameraModel.OfSerial(System.String)">
             <summary>The model a valid camera serial names (the bare serial "VRX6L1PSJ4": a catalog
@@ -851,7 +855,7 @@
             <summary>a model download failed (network, HTTP status, truncated file, a slug the registry does not resolve, a file or archive whose size or SHA-256 is not the declared one)</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.ErrorCode.LegacyCamera">
-            <summary>the camera has old firmware without its calibration (the legacy-v1 firmware); it is used once its firmware is updated</summary>
+            <summary>the camera has old firmware (the legacy-v1 firmware, or a firmware number below the first its model is run with); it is used once its firmware is updated</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.ErrorCode.InvalidSerial">
             <summary>the camera's serial is not a valid DEPZ serial (a catalog prefix + 8 characters), or its USB product id is not the one of the serial's variant</summary>

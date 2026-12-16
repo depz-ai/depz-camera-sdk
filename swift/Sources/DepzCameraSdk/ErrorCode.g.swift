@@ -8,7 +8,7 @@ public enum ErrorCode: Int32, Sendable, CaseIterable, CustomStringConvertible {
     case aborted = 1
     /// a model download failed (network, HTTP status, truncated file, a slug the registry does not resolve, a file or archive whose size or SHA-256 is not the declared one)
     case downloadFailed = 2
-    /// the camera has old firmware without its calibration (the legacy-v1 firmware); it is used once its firmware is updated
+    /// the camera has old firmware (the legacy-v1 firmware, or a firmware number below the first its model is run with); it is used once its firmware is updated
     case legacyCamera = 3
     /// the camera's serial is not a valid DEPZ serial (a catalog prefix + 8 characters), or its USB product id is not the one of the serial's variant
     case invalidSerial = 4
@@ -145,7 +145,7 @@ public enum ErrorCode: Int32, Sendable, CaseIterable, CustomStringConvertible {
         switch self {
         case .aborted: return "an operation was cancelled on request (an inference aborted by stop); not a fault"
         case .downloadFailed: return "a model download failed (network, HTTP status, truncated file, a slug the registry does not resolve, a file or archive whose size or SHA-256 is not the declared one)"
-        case .legacyCamera: return "the camera has old firmware without its calibration (the legacy-v1 firmware); it is used once its firmware is updated"
+        case .legacyCamera: return "the camera has old firmware (the legacy-v1 firmware, or a firmware number below the first its model is run with); it is used once its firmware is updated"
         case .invalidSerial: return "the camera's serial is not a valid DEPZ serial (a catalog prefix + 8 characters), or its USB product id is not the one of the serial's variant"
         case .unrecognisedCamera: return "the camera's name or USB serial number is not of the form a DEPZ camera has, and it is not old firmware either"
         case .cameraNotFound: return "no DEPZ camera is attached, or none with the requested serial"

@@ -711,8 +711,9 @@ its firmware calls it; Linux's usbfs backend only finds a camera the library
 lists (a DEPZ camera, an old one). Nothing is read from or written
 into the camera (no stored correction). The model gives its capture modes,
 controls and the turn of its eyes: depz_camera_info gives serial "", the
-device's name, the model's camera_family, eye_rotations_deg, eyes_swapped and is_stereo, and no
-calibration (has\_\* 0); the camera has no base calibration (a pipeline cannot run
+device's name, the model's camera_family, eye_rotations_deg, eyes_swapped and is_stereo, the
+firmware number when the name carries one (has_firmware; it counts for the turn), and no
+calibration (the other has\_\* 0); the camera has no base calibration (a pipeline cannot run
 on it). A source of it finds its device again by the port at every open. Errors:
 usb_port NULL, empty or white space only: DEPZ_E_INVALID_ARGUMENT (details:
 usb_port); camera_model_id NULL or no model of the catalog:
@@ -834,7 +835,8 @@ typedef struct {
   char serial[64];
   char name[384];
   char camera_family[16];        /* "varius", "minima", "clarity", "odin", "odin_mini" */
-  int32_t eye_rotations_deg[2];  /* the left and the right eye's turn: 0, 90, -90 (a Varius V) */
+  int32_t eye_rotations_deg[2];  /* the left and the right eye's turn: 0, 90, -90 (a Varius V), by the
+                                    camera's model and its firmware */
   int32_t eyes_swapped;          /* 1: the left eye in the frame's right half (Ultra Short Varius V) */
   int32_t is_stereo;
   /* appended: the camera's stored calibration (Python: CameraInfo.firmware,
@@ -946,7 +948,9 @@ typedef struct {
   char camera_family[16];        /* "varius", "minima", "clarity", "odin", "odin_mini" */
   char firmware_image[16];       /* the family's image (a Varius V: "varius") */
   char usb_pid[8];               /* the model's USB product id: 4 lower-case hex digits */
-  int32_t eye_rotations_deg[2];  /* the left and the right eye's turn: 0, 90, -90 (a Varius V) */
+  int32_t eye_rotations_deg[2];  /* the left and the right eye's turn: 0, 90, -90 (a Varius V), of
+                                    sensors that send the picture as they are mounted; a firmware can
+                                    turn one of them: a camera's own are depz_camera_info_t's */
   int32_t eyes_swapped;          /* 1: the left eye in the frame's right half (Ultra Short Varius V) */
   int32_t mono;                  /* 1: one eye (an Odin), 0: stereo (Python: CameraModel.mono) */
   char lens_class[16];           /* "narrow" ... "panoptic" */
@@ -2414,8 +2418,8 @@ typedef struct {
   int32_t at_eof;                /* played to its end without loop; 0 again after a seek or step */
   /* Appended (struct_size), known at depz_source_open (before: "" and 0):
      Python: MkvSource.mode_slug (its CAPTURE_MODE tag; "": None) and
-     eye_rotations_deg / eyes_swapped (the camera model's eye layout, by the recorded
-     serial). stream_width / stream_height: always filled once open, the frames as
+     eye_rotations_deg / eyes_swapped (the eye layout of the camera, by the recorded
+     serial and firmware). stream_width / stream_height: always filled once open, the frames as
      stored, before the eyes are turned; a binding gives them as Python's capture_size
      only when an eye is turned (None otherwise: the delivered size). */
   char mode_slug[64];

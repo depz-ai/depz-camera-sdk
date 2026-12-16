@@ -44,6 +44,18 @@ std::optional<Refusal> refuse_identity(const DeviceFacts &d) {
                        .dump(),
                    serial};
   }
+  if (v.kind == "current") {
+    const std::string serial = v.serial.value_or("");
+    const std::optional<int> firmware = record_firmware(d.label, d.usb_serial);
+    const CameraModel *model = camera_model_of_serial(serial);
+    if (needs_firmware_update(model, firmware)) {
+      const int least = *min_firmware(model);
+      return Refusal{DEPZ_E_LEGACY_CAMERA,
+                     "camera " + serial + " has firmware " + std::to_string(*firmware) +
+                         "; it is used from firmware " + std::to_string(least) + " on",
+                     json{{"serial", serial}, {"firmware", *firmware}, {"min_firmware", least}}.dump(), serial};
+    }
+  }
   return std::nullopt;
 }
 
@@ -62,7 +74,7 @@ std::optional<Refusal> resolve_device(const DeviceFacts &d, const ReadCalibratio
   if (spec == nullptr)
     return Refusal{DEPZ_E_UNKNOWN_CAMERA_FAMILY, "the serial of camera " + d.serial + " names no model this SDK knows",
                    "{}", d.serial};
-  out = Resolved{model->camera_family, sources::EyeLayout{model->eye_rotations_deg, model->eyes_swapped}, spec};
+  out = Resolved{model->camera_family, eye_layout(model, record_firmware(d.label, d.usb_serial)), spec};
   return std::nullopt;
 }
 

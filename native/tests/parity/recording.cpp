@@ -816,8 +816,7 @@ Result run_recording(const fs::path &contracts) {
 
   // ---- a camera with turned sensors (a Varius V) replayed through a pipeline (no stages; raw and
   // rectified): each image it hands out, its size, its bytes and its mean per channel
-  {
-    const json &t = doc.at("turned_replay");
+  for (const json &t : doc.at("turned_replay")) {
     const std::string name = t.at("file");
     if (depz::geometry::geometry_hooks() == nullptr) {  // the pipeline's rectification needs the closed part
       r.skipped++;

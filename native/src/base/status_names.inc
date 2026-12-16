@@ -5,7 +5,7 @@ DEPZ_STATUS_NAME(DEPZ_E_ABORTED, "aborted",
 DEPZ_STATUS_NAME(DEPZ_E_DOWNLOAD_FAILED, "download_failed",
                  "a model download failed (network, HTTP status, truncated file, a slug the registry does not resolve, a file or archive whose size or SHA-256 is not the declared one)")
 DEPZ_STATUS_NAME(DEPZ_E_LEGACY_CAMERA, "legacy_camera",
-                 "the camera has old firmware without its calibration (the legacy-v1 firmware); it is used once its firmware is updated")
+                 "the camera has old firmware (the legacy-v1 firmware, or a firmware number below the first its model is run with); it is used once its firmware is updated")
 DEPZ_STATUS_NAME(DEPZ_E_INVALID_SERIAL, "invalid_serial",
                  "the camera's serial is not a valid DEPZ serial (a catalog prefix + 8 characters), or its USB product id is not the one of the serial's variant")
 DEPZ_STATUS_NAME(DEPZ_E_UNRECOGNISED_CAMERA, "unrecognised_camera",

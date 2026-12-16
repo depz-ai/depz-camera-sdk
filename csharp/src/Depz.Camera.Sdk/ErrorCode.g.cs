@@ -13,7 +13,7 @@ public enum ErrorCode
     Aborted = 1,
     /// <summary>a model download failed (network, HTTP status, truncated file, a slug the registry does not resolve, a file or archive whose size or SHA-256 is not the declared one)</summary>
     DownloadFailed = 2,
-    /// <summary>the camera has old firmware without its calibration (the legacy-v1 firmware); it is used once its firmware is updated</summary>
+    /// <summary>the camera has old firmware (the legacy-v1 firmware, or a firmware number below the first its model is run with); it is used once its firmware is updated</summary>
     LegacyCamera = 3,
     /// <summary>the camera's serial is not a valid DEPZ serial (a catalog prefix + 8 characters), or its USB product id is not the one of the serial's variant</summary>
     InvalidSerial = 4,
@@ -105,7 +105,7 @@ public static class ErrorCodeExtensions
         {
             [ErrorCode.Aborted] = ("aborted", "an operation was cancelled on request (an inference aborted by stop); not a fault"),
             [ErrorCode.DownloadFailed] = ("download_failed", "a model download failed (network, HTTP status, truncated file, a slug the registry does not resolve, a file or archive whose size or SHA-256 is not the declared one)"),
-            [ErrorCode.LegacyCamera] = ("legacy_camera", "the camera has old firmware without its calibration (the legacy-v1 firmware); it is used once its firmware is updated"),
+            [ErrorCode.LegacyCamera] = ("legacy_camera", "the camera has old firmware (the legacy-v1 firmware, or a firmware number below the first its model is run with); it is used once its firmware is updated"),
             [ErrorCode.InvalidSerial] = ("invalid_serial", "the camera's serial is not a valid DEPZ serial (a catalog prefix + 8 characters), or its USB product id is not the one of the serial's variant"),
             [ErrorCode.UnrecognisedCamera] = ("unrecognised_camera", "the camera's name or USB serial number is not of the form a DEPZ camera has, and it is not old firmware either"),
             [ErrorCode.CameraNotFound] = ("camera_not_found", "no DEPZ camera is attached, or none with the requested serial"),

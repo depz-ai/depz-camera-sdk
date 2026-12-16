@@ -57,6 +57,9 @@ CameraIdentity camera_identity(const OptText &vid, const OptText &pid, const Opt
 // The scheme number the camera names: its USB serial number's, else its name's
 // (the reference's camera_info._record_format).
 std::optional<int> record_format(std::string_view label, const OptText &usb_serial);
+// The firmware number F the camera names, likewise (CameraInfo.firmware); none for a name
+// that carries none (the maker's firmware, an old one).
+std::optional<int> record_firmware(std::string_view label, const OptText &usb_serial);
 // The schemes this SDK reads (camera_info._USABLE_FORMATS).
 bool is_usable_scheme(int scheme) noexcept;
 

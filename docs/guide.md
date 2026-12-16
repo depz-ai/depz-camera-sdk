@@ -1347,8 +1347,8 @@ view.set("projection", "auto")           # stereo: plane | cylinder | sphere; mo
 
 A change rebuilds the rectification maps only (the model keeps running).
 `auto` takes a plane while the window is at most 110° wide and high,
-then a cylinder about the baseline, then a sphere (mono: the
-stereographic projection). Rows stay epipolar in every stereo
+then a sphere (mono: the stereographic projection); a cylinder about
+the baseline is there to be chosen. Rows stay epipolar in every stereo
 projection, so the depth models work as usual.
 
 Every packet carries the window: `packet.view` (`ViewGeometry`) — the

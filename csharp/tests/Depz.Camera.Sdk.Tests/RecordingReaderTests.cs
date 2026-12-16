@@ -46,7 +46,7 @@ namespace Depz.Camera.Sdk.Tests
                 n++;
             }
             Assert.True(bad.Count == 0, string.Join("\n", bad));
-            Assert.Equal(3, n);
+            Assert.Equal(4, n);
         }
 
         /// <summary>RawFrame.DeviceTime and FrameRecord of every frame of every recording of the vectors,
@@ -101,7 +101,7 @@ namespace Depz.Camera.Sdk.Tests
                 src.Close();
             }
             Assert.True(bad.Count == 0, string.Join("\n", bad));
-            Assert.Equal((12, 6, 2), (frames, times, records));
+            Assert.Equal((15, 6, 2), (frames, times, records));
         }
 
         [Fact]

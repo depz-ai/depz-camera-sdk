@@ -536,7 +536,8 @@ class CameraInfo : public detail::Handle<depz_camera, depz_camera_release> {
   std::string name() const { return info().name; }
   /* "varius", "minima", "clarity", "odin", "odin_mini". */
   std::string camera_family() const { return info().camera_family; }
-  /* The left and the right eye's turn: 0, 90, -90 (a Varius V: the SDK turns its eyes). */
+  /* The left and the right eye's turn: 0, 90, -90 (a Varius V: the SDK turns its eyes), by the
+     camera's model and its firmware. */
   std::array<int32_t, 2> eye_rotations_deg() const {
     const auto v = info();
     return {v.eye_rotations_deg[0], v.eye_rotations_deg[1]};

@@ -28,8 +28,8 @@ typedef struct {
   int32_t at_eof;                /* played to its end without loop; 0 again after a seek or step */
   /* Appended (struct_size), known at depz_source_open (before: "" and 0):
      Python: MkvSource.mode_slug (its CAPTURE_MODE tag; "": None) and
-     eye_rotations_deg / eyes_swapped (the camera model's eye layout, by the recorded
-     serial). stream_width / stream_height: always filled once open, the frames as
+     eye_rotations_deg / eyes_swapped (the eye layout of the camera, by the recorded
+     serial and firmware). stream_width / stream_height: always filled once open, the frames as
      stored, before the eyes are turned; a binding gives them as Python's capture_size
      only when an eye is turned (None otherwise: the delivered size). */
   char mode_slug[64];

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <functional>
 #include <map>
+#include <string_view>
 
 namespace depz::cameras {
 
@@ -14,11 +15,53 @@ const std::vector<CameraModel> &camera_models() {
   return all;
 }
 
-const char *catalog_commit() noexcept {
-#define DEPZ_CATALOG_COMMIT_ONLY
+#define DEPZ_CATALOG_FACTS_ONLY
 #include "cameras/camera_models.inc"
-#undef DEPZ_CATALOG_COMMIT_ONLY
-  return DEPZ_CATALOG_COMMIT;
+#undef DEPZ_CATALOG_FACTS_ONLY
+
+const char *catalog_commit() noexcept { return DEPZ_CATALOG_COMMIT; }
+
+sources::EyeLayout eye_layout(const CameraModel *model, std::optional<int64_t> firmware) noexcept {
+  if (model == nullptr) return {};
+  static constexpr struct {
+    int64_t first;
+    std::optional<int64_t> last;  // none: and every later one
+  } turned[] = {DEPZ_RIGHT_HALF_TURNED_FIRMWARE};
+  sources::EyeLayout eyes{model->eye_rotations_deg, model->eyes_swapped};
+  if (firmware)
+    for (const auto &r : turned)
+      if (r.first <= *firmware && (!r.last || *firmware <= *r.last)) {
+        int32_t &turn = eyes.rotations[eyes.swapped ? 0 : 1];  // the eye the right half holds
+        turn = -turn;
+        break;
+      }
+  return eyes;
+}
+
+std::optional<int> min_firmware(const CameraModel *model) noexcept {
+  if (model == nullptr) return std::nullopt;
+  static constexpr struct {
+    std::string_view image;
+    int number;
+  } least[] = {DEPZ_MIN_FIRMWARE};
+  const bool turned = model->eye_rotations_deg[0] != 0 || model->eye_rotations_deg[1] != 0;
+  const std::string_view image = turned ? std::string_view("turned_eyes") : std::string_view(model->firmware_image);
+  for (const auto &l : least)
+    if (l.image == image) return l.number;
+  return std::nullopt;
+}
+
+bool needs_firmware_update(const CameraModel *model, std::optional<int64_t> firmware) noexcept {
+  const std::optional<int> least = min_firmware(model);
+  return least && firmware && *firmware < *least;
+}
+
+std::optional<int> carried_firmware(const CameraModel *model, std::string_view serial,
+                                    std::optional<int> firmware) noexcept {
+  const CameraModel *own = camera_model_of_serial(serial);
+  const auto turned = [](const CameraModel &m) { return m.eye_rotations_deg[0] != 0 || m.eye_rotations_deg[1] != 0; };
+  if (own != nullptr && model != nullptr && turned(*own) != turned(*model)) return std::nullopt;
+  return firmware;
 }
 
 namespace {

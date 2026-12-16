@@ -434,7 +434,9 @@ ReplayInfo Replay::open() {
       }
     }
   }
-  eyes_ = cm ? sources::EyeLayout{cm->eye_rotations_deg, cm->eyes_swapped} : sources::EyeLayout{};
+  // by the model and the firmware number the record names (a record without one was made on a
+  // firmware that turned no sensor)
+  eyes_ = cameras::eye_layout(cm, camera_ ? int_or_none(member(*camera_, "firmware")) : std::nullopt);
   const auto [dw, dh] = sources::rotated_size(stream_w_, stream_h_, eyes_, !is_mono());
   info.name = name;
   info.serial = serial;

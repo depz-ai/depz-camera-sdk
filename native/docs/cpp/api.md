@@ -568,7 +568,8 @@ std::string camera_family() const;
 std::array<int32_t, 2> eye_rotations_deg() const;
 ```
 
-The left and the right eye's turn: 0, 90, -90 (a Varius V: the SDK turns its eyes).
+The left and the right eye's turn: 0, 90, -90 (a Varius V: the SDK turns its eyes), by the
+camera's model and its firmware.
 
 #### CameraInfo.eyes_swapped
 

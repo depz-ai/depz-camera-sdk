@@ -149,7 +149,8 @@ public final class CameraInfo: @unchecked Sendable, CustomStringConvertible {
     public var name: String { fixedString(info.name) }
     /// "varius", "minima", "clarity", "odin", "odin_mini".
     public var cameraFamily: String { fixedString(info.camera_family) }
-    /// The left and the right eye's turn: 0, 90, -90 (a Varius V: the SDK turns its eyes).
+    /// The left and the right eye's turn: 0, 90, -90 (a Varius V: the SDK turns its eyes), by the
+    /// camera's model and its firmware.
     public var eyeRotationsDeg: [Int32] { [info.eye_rotations_deg.0, info.eye_rotations_deg.1] }
     /// The camera sends its left eye in the right half of the frame (the Ultra Short Varius V).
     public var eyesSwapped: Bool { info.eyes_swapped != 0 }
@@ -345,7 +346,9 @@ public struct CameraModel: Sendable, Equatable {
     public let firmwareImage: String
     /// 4 lower-case hex digits.
     public let usbPid: String
-    /// The left and the right eye's turn: 0, 90, -90 (a Varius V), both 0 or both turned.
+    /// The left and the right eye's turn: 0, 90, -90 (a Varius V), both 0 or both turned; of sensors
+    /// that send the picture as they are mounted. A firmware can turn one of them: a camera's own
+    /// are its info's.
     public let eyeRotationsDeg: [Int32]
     /// The left eye arrives in the right half of the frame (the Ultra Short Varius V).
     public let eyesSwapped: Bool

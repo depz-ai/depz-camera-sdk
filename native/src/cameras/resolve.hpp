@@ -37,7 +37,7 @@ struct Refusal {
 // What the camera is once resolved.
 struct Resolved {
   std::string camera_family;
-  sources::EyeLayout eyes;  // the model's eye layout (eye_rotations_deg, eyes_swapped)
+  sources::EyeLayout eyes;  // the model's eye layout on the camera's firmware (eye_layout)
   const FamilyData *spec = nullptr;
 };
 

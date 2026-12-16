@@ -3759,7 +3759,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/base.py",
-            "line": 231
+            "line": 234
           },
           "exported_as": [
             "depz_camera_sdk.FrameSource",
@@ -3841,7 +3841,7 @@
               "name": "eye_rotations_deg",
               "kind": "property",
               "returns": "tuple[int, int]",
-              "doc": "The turn of the left and of the right eye (degrees, + =\ncounter-clockwise; 0, 90 or -90) every decode applies\n(:func:`rotate_eyes`): not (0, 0) for a camera whose sensors are\nmounted turned (a Varius V), whose calibration is for the turned\neyes. Taken from the camera model the serial names, at ``open()``;\n(0, 0) before."
+              "doc": "The turn of the left and of the right eye (degrees, + =\ncounter-clockwise; 0, 90 or -90) every decode applies\n(:func:`rotate_eyes`): not (0, 0) for a camera whose sensors are\nmounted turned (a Varius V), whose calibration is for the turned\neyes. Taken from the camera model the serial names and the camera's\nfirmware number (a firmware can turn one sensor's picture itself),\nat ``open()``; (0, 0) before."
             },
             {
               "name": "eyes_swapped",
@@ -4371,7 +4371,7 @@
               "name": "eye_rotations_deg",
               "kind": "property",
               "returns": "tuple[int, int]",
-              "doc": "The turn of the left and of the right eye (degrees, + =\ncounter-clockwise; 0, 90 or -90) every decode applies\n(:func:`rotate_eyes`): not (0, 0) for a camera whose sensors are\nmounted turned (a Varius V), whose calibration is for the turned\neyes. Taken from the camera model the serial names, at ``open()``;\n(0, 0) before.",
+              "doc": "The turn of the left and of the right eye (degrees, + =\ncounter-clockwise; 0, 90 or -90) every decode applies\n(:func:`rotate_eyes`): not (0, 0) for a camera whose sensors are\nmounted turned (a Varius V), whose calibration is for the turned\neyes. Taken from the camera model the serial names and the camera's\nfirmware number (a firmware can turn one sensor's picture itself),\nat ``open()``; (0, 0) before.",
               "defined_in": "depz_camera_sdk.FrameSource"
             },
             {
@@ -4818,7 +4818,7 @@
               "name": "eye_rotations_deg",
               "kind": "property",
               "returns": "tuple[int, int]",
-              "doc": "The turn of the left and of the right eye (degrees, + =\ncounter-clockwise; 0, 90 or -90) every decode applies\n(:func:`rotate_eyes`): not (0, 0) for a camera whose sensors are\nmounted turned (a Varius V), whose calibration is for the turned\neyes. Taken from the camera model the serial names, at ``open()``;\n(0, 0) before.",
+              "doc": "The turn of the left and of the right eye (degrees, + =\ncounter-clockwise; 0, 90 or -90) every decode applies\n(:func:`rotate_eyes`): not (0, 0) for a camera whose sensors are\nmounted turned (a Varius V), whose calibration is for the turned\neyes. Taken from the camera model the serial names and the camera's\nfirmware number (a firmware can turn one sensor's picture itself),\nat ``open()``; (0, 0) before.",
               "defined_in": "depz_camera_sdk.FrameSource"
             },
             {
@@ -5693,7 +5693,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.5.3",
+          "value": "0.5.4",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8375,7 +8375,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.5.3",
+          "value": "0.5.4",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -12382,7 +12382,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/view.py",
-            "line": 794
+            "line": 791
           },
           "exported_as": [
             "depz_camera_sdk.ViewGeometry",
@@ -13288,7 +13288,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 663
+            "line": 695
           },
           "exported_as": [
             "depz_camera_sdk.scan_cameras",
@@ -13323,7 +13323,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 682
+            "line": 714
           },
           "exported_as": [
             "depz_camera_sdk.find_camera",
@@ -13374,7 +13374,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 601
+            "line": 633
           },
           "exported_as": [
             "depz_camera_sdk.CameraStatus",
@@ -13439,7 +13439,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 726
+            "line": 758
           },
           "exported_as": [
             "depz_camera_sdk.camera_calibration",
@@ -13462,7 +13462,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 761
+            "line": 793
           },
           "exported_as": [
             "depz_camera_sdk.stored_correction",
@@ -13485,7 +13485,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 789
+            "line": 821
           },
           "exported_as": [
             "depz_camera_sdk.clear_correction",
@@ -13512,13 +13512,13 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 828
+            "line": 860
           },
           "exported_as": [
             "depz_camera_sdk.camera_on_usb_port",
             "depz_camera_sdk.cameras.camera_on_usb_port"
           ],
-          "doc": "The camera on the USB port ``usb_port``, as a camera of the model\n``camera_model`` (a :class:`CameraModel` of the catalog), whatever its\nfirmware calls it: a camera that has no DEPZ serial yet (a unit on its factory\nfirmware) or no calibration yet (a unit fresh from the flash), which\n:func:`find_camera` refuses. For the programs that make cameras (the production\nprogram): its frames only.\n\nThe port as the system names the USB device (Linux: its sysfs name, ``\"3-3.3\"``;\nWindows: the first location path,\n``\"PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(3)\"``; macOS: the locationID ``\"0x%08x\"``).\nAny capture device on the port is found (Linux: a UVC capture node of the USB\ndevice; Windows: a DirectShow video input of it; macOS: an AVFoundation device\nwhose uniqueID carries the locationID), whatever its firmware calls it; Linux's\nusbfs backend only finds a camera the SDK lists (a DEPZ camera, an old one). Nothing is read from or written\ninto the camera; the model gives its capture modes, controls and the turn of its\neyes (a Varius V's).\n\nThe :class:`CameraInfo` has no serial (``\"\"``) and no calibration\n(``base_calibration`` ``None``: a :class:`Pipeline` cannot run on it, a\n:class:`CameraSource` can); its :attr:`~CameraInfo.camera_model` is the one named.\nA :class:`CameraSource` of it finds its device again by the port at every open (the\nsystem may have renumbered it). ``invalid_argument`` for a port that is not a\nnon-empty text or a model the catalog has not (details ``camera_model``: its id);\n``camera_not_found`` (details\n``usb_port``) when no capture device is on the port."
+          "doc": "The camera on the USB port ``usb_port``, as a camera of the model\n``camera_model`` (a :class:`CameraModel` of the catalog), whatever its\nfirmware calls it: a camera that has no DEPZ serial yet (a unit on its factory\nfirmware) or no calibration yet (a unit fresh from the flash), which\n:func:`find_camera` refuses. For the programs that make cameras (the production\nprogram): its frames only.\n\nThe port as the system names the USB device (Linux: its sysfs name, ``\"3-3.3\"``;\nWindows: the first location path,\n``\"PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(3)\"``; macOS: the locationID ``\"0x%08x\"``).\nAny capture device on the port is found (Linux: a UVC capture node of the USB\ndevice; Windows: a DirectShow video input of it; macOS: an AVFoundation device\nwhose uniqueID carries the locationID), whatever its firmware calls it; Linux's\nusbfs backend only finds a camera the SDK lists (a DEPZ camera, an old one). Nothing is read from or written\ninto the camera; the model gives its capture modes, controls and the turn of its\neyes (a Varius V's: with the firmware number its name carries, if any).\n\nThe :class:`CameraInfo` has no serial (``\"\"``) and no calibration\n(``base_calibration`` ``None``: a :class:`Pipeline` cannot run on it, a\n:class:`CameraSource` can); its :attr:`~CameraInfo.camera_model` is the one named.\nA :class:`CameraSource` of it finds its device again by the port at every open (the\nsystem may have renumbered it). ``invalid_argument`` for a port that is not a\nnon-empty text or a model the catalog has not (details ``camera_model``: its id);\n``camera_not_found`` (details\n``usb_port``) when no capture device is on the port."
         },
         {
           "name": "CameraInfo",
@@ -13574,13 +13574,19 @@
               "kind": "positional_or_keyword",
               "annotation": "Optional[depz_camera_metadata_codec._serial.CameraModel]",
               "default": null
+            },
+            {
+              "name": "_port_firmware",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[int]",
+              "default": null
             }
           ],
           "returns": "None",
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 110
+            "line": 122
           },
           "exported_as": [
             "depz_camera_sdk.CameraInfo",
@@ -13638,7 +13644,7 @@
               "name": "firmware",
               "kind": "property",
               "returns": "Optional[int]",
-              "doc": "The firmware's number the camera's name carries (``F`` of\n``<serial>-<F>-<N>-<V>``); ``None`` for a camera record that came\nfrom a recording."
+              "doc": "The firmware's number the camera's name carries (``F`` of\n``<serial>-<F>-<N>-<V>``); ``None`` for a camera record that came\nfrom a recording, and for a camera opened by its USB port\n(:func:`camera_on_usb_port`) whose name carries none."
             },
             {
               "name": "calibration_scheme",
@@ -13727,7 +13733,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 98
+            "line": 110
           },
           "exported_as": [
             "depz_camera_sdk.CalibrationSource",
@@ -14186,7 +14192,7 @@
           "module": "depz_camera_sdk.cameras",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 583
+            "line": 614
           },
           "exported_as": [
             "depz_camera_sdk.cameras.CameraState"
@@ -14201,7 +14207,7 @@
             {
               "name": "NEEDS_UPDATE",
               "value": "needs_update",
-              "doc": "Old firmware (``legacy_camera``): usable once its firmware is updated."
+              "doc": "Old firmware (``legacy_camera``: the legacy-v1 one, or a number below\nthe first its model is run with): usable once its firmware is updated."
             },
             {
               "name": "UNUSABLE",
@@ -15206,7 +15212,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.5.3",
+          "value": "0.5.4",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]
@@ -15291,13 +15297,13 @@
           "module": "depz_camera_metadata_codec._serial",
           "source": {
             "file": "_serial.py",
-            "line": 151
+            "line": 152
           },
           "exported_as": [
             "depz_camera_sdk.CameraModel",
             "depz_camera_sdk.cameras.CameraModel"
           ],
-          "doc": "One camera model of the DEPZ product catalog (a catalog variant): what a valid serial names.\n\nid               the catalog's variant id (\"v_BC6C\"; the site's `variant_id`)\nsku              the sku of today; former_skus the ones it had before (read-only aliases)\nserial_prefix    a serial is this prefix + exactly 8 of A-Z 0-9\ncamera_family    \"varius\", \"minima\", \"clarity\", \"odin\", \"odin_mini\" (CAMERA_FAMILIES)\nfirmware_image   what the flasher writes: the family's image (a Varius V gets \"varius\")\nusb_pid          the model's own USB product id, 4 lower-case hex digits, frozen for ever\neye_rotations_deg (left eye, right eye): the turn of each eye (+ = counter-clockwise: 0, 90,\n                 -90) that makes the pair horizontal - not (0, 0) for a Varius V\neyes_swapped     True when the left eye arrives in the right half of the frame and the right eye\n                 in the left half (the Ultra Short Varius V); the SDK takes each eye from its\n                 half, then turns it\nmono             True for a camera with one eye (an Odin)\nlens_class       the lens option (LENS_CLASSES)\nbaseline_m       the catalog's nominal baseline in metres (None: mono, or none in the catalog)\nname             the catalog's Full Model Name (\"Stereo Camera Varius Regular Baseline Regular\n                 Lenses Enclosed v2.1\"): what a program calls the camera\nshort_name       the name without its kind words and version (\"Varius Regular Baseline Regular\n                 Lenses Enclosed\"): where the place is small, the name on hover",
+          "doc": "One camera model of the DEPZ product catalog (a catalog variant): what a valid serial names.\n\nid               the catalog's variant id (\"v_BC6C\"; the site's `variant_id`)\nsku              the sku of today; former_skus the ones it had before (read-only aliases)\nserial_prefix    a serial is this prefix + exactly 8 of A-Z 0-9\ncamera_family    \"varius\", \"minima\", \"clarity\", \"odin\", \"odin_mini\" (CAMERA_FAMILIES)\nfirmware_image   what the flasher writes: the family's image (a Varius V gets \"varius\")\nusb_pid          the model's own USB product id, 4 lower-case hex digits, frozen for ever\neye_rotations_deg (left eye, right eye): the turn of each eye (+ = counter-clockwise: 0, 90,\n                 -90) that makes the pair horizontal - not (0, 0) for a Varius V\neyes_swapped     True when the left eye arrives in the right half of the frame and the right eye\n                 in the left half (the Ultra Short Varius V); the SDK takes each eye from its\n                 half, then turns it. Both are the layout of sensors that send the picture as\n                 they are mounted; a firmware can turn one of them: eye_layout(model, firmware)\nmono             True for a camera with one eye (an Odin)\nlens_class       the lens option (LENS_CLASSES)\nbaseline_m       the catalog's nominal baseline in metres (None: mono, or none in the catalog)\nname             the catalog's Full Model Name (\"Stereo Camera Varius Regular Baseline Regular\n                 Lenses Enclosed v2.1\"): what a program calls the camera\nshort_name       the name without its kind words and version (\"Varius Regular Baseline Regular\n                 Lenses Enclosed\"): where the place is small, the name on hover",
           "dataclass_fields": [
             {
               "name": "id",
@@ -15381,7 +15387,7 @@
           "module": "depz_camera_metadata_codec._serial",
           "source": {
             "file": "_serial.py",
-            "line": 208
+            "line": 259
           },
           "exported_as": [
             "depz_camera_sdk.camera_model_of_serial",

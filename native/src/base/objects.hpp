@@ -721,7 +721,7 @@ struct depz_camera : depz::detail::Object {
   std::string serial, name, camera_family, os_id, label;
   std::optional<std::string> usb_port;  // the write lock's key (platform/camera_lock.hpp)
   std::optional<std::string> usb_serial, vid, pid;
-  depz::sources::EyeLayout eyes;  // the model's eye layout: every decode puts the eyes upright
+  depz::sources::EyeLayout eyes;  // the model's eye layout on this firmware: every decode puts the eyes upright
   const depz::cameras::FamilyData *spec = nullptr;
   depz::detail::Ref<depz_calibration> base;  // none: the build has no calibration part
   // The resolving call's depz_scan_options_t.web: 0 = no network at all while it is resolved
@@ -739,6 +739,9 @@ struct depz_camera : depz::detail::Object {
   // Opened by its USB port as a model the program named (depz_camera_on_usb_port): no serial,
   // no calibration; its sources find the device on usb_port again at every open.
   bool by_port = false;
+  // The firmware number in the name of such a camera (a unit fresh from the flash), if any;
+  // every other camera's is its calibration record's.
+  std::optional<int32_t> port_firmware;
 };
 
 // What depz_scan_cameras found: one entry per attached DEPZ camera.
