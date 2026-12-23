@@ -115,7 +115,15 @@ else()
     set(_depz_opencv_toolchain "-DCMAKE_TOOLCHAIN_FILE='${_depz_opencv_tc}'")
     set(_depz_opencv_tc_key ";${_depz_opencv_tc_hash}")
   endif()
-  string(SHA256 _depz_opencv_key "${DEPZ_OPENCV_SHA256};${CMAKE_C_COMPILER};${CMAKE_CXX_COMPILER};${_depz_opencv_options}${_depz_opencv_tc_key}")
+  # No path of the machine that built it stays in the libraries (the SDK links OpenCV in): its sources and build
+  # folder are mapped to neutral names (-ffile-prefix-map: __FILE__ in its asserts), and it is configured for the
+  # neutral prefix /opencv (getBuildInformation's "Install to:") and installed into the real one afterwards. The
+  # paths themselves are not part of the key (every build folder would build its own), the rule's version is.
+  set(_depz_opencv_paths_key ";neutral-paths-2")
+  if(MSVC)
+    set(_depz_opencv_paths_key "")
+  endif()
+  string(SHA256 _depz_opencv_key "${DEPZ_OPENCV_SHA256};${CMAKE_C_COMPILER};${CMAKE_CXX_COMPILER};${_depz_opencv_options}${_depz_opencv_tc_key}${_depz_opencv_paths_key}")
   string(SUBSTRING "${_depz_opencv_key}" 0 16 _depz_opencv_hash)
   set(_depz_opencv_install "${DEPZ_NATIVE_DEPS_DIR}/opencv-${DEPZ_OPENCV_VERSION}-${_depz_opencv_hash}")
   set(_depz_opencv_stamp "${_depz_opencv_install}/depz-opencv.stamp")
@@ -162,13 +170,21 @@ file(WRITE [[${_depz_opencv_stamp}]] [[${_depz_opencv_key}]])
 ")
       set(_depz_run "${CMAKE_COMMAND}" -P "${CMAKE_BINARY_DIR}/_deps/build-opencv.cmake")
     endif()
+    set(_depz_opencv_map "-ffile-prefix-map=${depz_opencv_src_SOURCE_DIR}=opencv -ffile-prefix-map=${_depz_opencv_build}=opencv-build")
     file(WRITE "${CMAKE_BINARY_DIR}/_deps/build-opencv.sh"
 "set -e
 [ -f '${_depz_opencv_stamp}' ] && exit 0
 '${CMAKE_COMMAND}' -S '${depz_opencv_src_SOURCE_DIR}' -B '${_depz_opencv_build}' -G '${CMAKE_GENERATOR}' \\
   -DCMAKE_C_COMPILER='${CMAKE_C_COMPILER}' -DCMAKE_CXX_COMPILER='${CMAKE_CXX_COMPILER}' ${_depz_opencv_toolchain} \\
-  -DCMAKE_INSTALL_PREFIX='${_depz_opencv_install}' ${_depz_opts}
-'${CMAKE_COMMAND}' --build '${_depz_opencv_build}' --target install -j ${DEPZ_DEPS_JOBS}
+  -DCMAKE_INSTALL_PREFIX=/opencv '-DCMAKE_C_FLAGS=${_depz_opencv_map}' '-DCMAKE_CXX_FLAGS=${_depz_opencv_map}' ${_depz_opts}
+# two strings of OpenCV's configuration that name the build folder: the build information's flags
+# (the maps themselves) and OPENCV_BUILD_DIR (cv::utils::findDataFile, unused by the SDK)
+v='${_depz_opencv_build}/modules/core/version_string.inc'
+sed 's/-ffile-prefix-map=[^ ]*//g' \"$v\" > \"$v.depz\" && mv \"$v.depz\" \"$v\"
+d='${_depz_opencv_build}/opencv_data_config.hpp'
+sed 's|^#define OPENCV_BUILD_DIR .*|#define OPENCV_BUILD_DIR \"opencv-build\"|' \"$d\" > \"$d.depz\" && mv \"$d.depz\" \"$d\"
+'${CMAKE_COMMAND}' --build '${_depz_opencv_build}' -j ${DEPZ_DEPS_JOBS}
+'${CMAKE_COMMAND}' --install '${_depz_opencv_build}' --prefix '${_depz_opencv_install}'
 printf %s '${_depz_opencv_key}' > '${_depz_opencv_stamp}'
 ")
     find_program(_depz_flock flock)

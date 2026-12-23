@@ -6,4 +6,5 @@
 {"ventuno", {}, {"monaco monza"}, {"arduino,monza"}, ""},
 {"rk3588", {}, {}, {"rockchip,rk3588", "rockchip,rk3582"}, "normal"},
 {"rk3576", {}, {}, {"rockchip,rk3576"}, "normal"},
-{"rockchip", {}, {}, {"rockchip,rk3568", "rockchip,rk3566", "rockchip,rk3562"}, ""},
+{"rk3566", {}, {}, {"rockchip,rk3566", "rockchip,rk3568"}, "light"},
+{"rockchip", {}, {}, {"rockchip,rk3562"}, ""},

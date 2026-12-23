@@ -289,6 +289,10 @@ const std::vector<Family> &families() {
        depz::parity::run_pipeline_config},
       // the pipeline's canvas and the delivered images' intrinsics (pipeline.md rule 2) on a replay
       {"canvas", "vectors", "N6", {{"sdk/canvas_vectors.json", {"cases"}}}, depz::parity::run_canvas},
+      // the calibration each frame of a replay carries (depz_frame_calibration; Python: FramePacket.calibration), a snapshot
+      // (replays recording/live/live_calibration.mkv, which the family recording-live owns)
+      {"frame-calibration", "vectors", "N6", {{"sdk/frame_calibration_vectors.json", {"frames", "after_control"}}},
+       depz::parity::run_frame_calibration},
       // the user's calibration and correction on a pipeline (set_calibration / apply_correction) on replays
       {"pipeline-corrections", "vectors", "N6", {{"sdk/pipeline_correction_vectors.json", {"cases"}}},
        depz::parity::run_pipeline_corrections},

@@ -18,7 +18,7 @@ name map lists every one that changed). Edit the `///` comments in the sources, 
 - **Settings and entry points**: [`RecalibrationMode`](#recalibrationmode), [`LinuxBackend`](#linuxbackend), [`Settings`](#settings), [`InferenceSettings`](#inferencesettings), [`configure`](#configure), [`currentSettings`](#currentsettings), [`configureInference`](#configureinference), [`currentInferenceSettings`](#currentinferencesettings), [`version`](#version), [`apiVersion`](#apiversion), [`hostClockNs`](#hostclockns), [`hostClockDomain`](#hostclockdomain), [`cacheDir`](#cachedir)
 - **Errors**: [`DepzError`](#depzerror), [`ErrorCode`](#errorcode)
 - **JSON values**: [`JSONValue`](#jsonvalue)
-- **Canvas**: [`CanvasMap`](#canvasmap)
+- **Canvas**: [`CanvasMap`](#canvasmap), [`EyeRectification`](#eyerectification)
 - **Engines**: [`EngineClass`](#engineclass), [`EngineInfo`](#engineinfo), [`describeEngines`](#describeengines), [`probeEngine`](#probeengine), [`addEngineSearchPath`](#addenginesearchpath), [`RunningEngineInfo`](#runningengineinfo), [`EngineCpus`](#enginecpus), [`EngineOptions`](#engineoptions), [`buildInference`](#buildinference-1), [`isModelCached`](#ismodelcached), [`EngineCacheStatus`](#enginecachestatus), [`engineCacheStatus`](#enginecachestatus-1), [`clearEngineCaches`](#clearenginecaches), [`EngineInstallOptions`](#engineinstalloptions), [`listEnginePacks`](#listenginepacks), [`EngineProgress`](#engineprogress), [`installEngines`](#installengines), [`packEngines`](#packengines), [`verifyEngines`](#verifyengines), [`pruneEngines`](#pruneengines)
 - **Filter**: [`filterSlugs`](#filterslugs), [`FilterContext`](#filtercontext), [`Filter`](#filter-1)
 - **LensModel**: [`LensModel`](#lensmodel-1)
@@ -3116,6 +3116,14 @@ public var description: String { get }
 
 A short text for logs (what `print` shows).
 
+#### FramePacket.calibration *(property)*
+
+```swift
+public var calibration: Calibration? { get throws(DepzError) }
+```
+
+The calibration the frame was rectified with, its canvas on it (Python: FramePacket.calibration; C: depz_frame_calibration): not changed by what the pipeline does after (a correction, a control, a recording's next calibration), so it describes this frame's images where `Pipeline/activeCalibration()` may already be the next one. nil for a frame that was not rectified.
+
 #### FramePacket.putImage
 
 ```swift
@@ -3941,6 +3949,14 @@ public func canvasLayout() throws(DepzError) -> CanvasLayout
 ```
 
 Where the rectified eye sits in the canvas (Python: CanvasLayout); a calibration without a canvas: `invalid_state`.
+
+#### Calibration.eyeRectification
+
+```swift
+public func eyeRectification(_ eye: Eye? = nil) throws(DepzError) -> EyeRectification
+```
+
+A pinhole eye's camera matrix, distortion, rectifying rotation and projection, as OpenCV names them (nil: the left eye; Python: Calibration.eye_rectification). A wide-angle lens has no pinhole model of its raw eye: `unavailable`, whichever eye is named; an eye that is neither, the right eye of a mono calibration: `invalid_argument`.
 
 #### Calibration.canvasProjection
 
@@ -4837,6 +4853,62 @@ public let index: [UInt16]
 ```
 
 One value per canvas pixel: the 1/32 fractions (x in bits 0-4, y in bits 5-9).
+
+### EyeRectification
+
+```swift
+public struct EyeRectification: Sendable, Equatable
+```
+
+A pinhole eye as OpenCV names its calibration (Python: EyeRectification; C: depz_eye_rectification_t): the raw eye's camera matrix and distortion, the rectifying rotation, the rectified projection. The matrices are row major.
+
+#### EyeRectification.k *(property)*
+
+```swift
+public let k: [Double]
+```
+
+The raw eye's 3 x 3 camera matrix (9 numbers).
+
+#### EyeRectification.d *(property)*
+
+```swift
+public let d: [Double]
+```
+
+The raw eye's 8 distortion coefficients: k1 k2 p1 p2 k3 k4 k5 k6.
+
+#### EyeRectification.r *(property)*
+
+```swift
+public let r: [Double]
+```
+
+The 3 x 3 rotation that rectifies the eye (9 numbers).
+
+#### EyeRectification.p *(property)*
+
+```swift
+public let p: [Double]
+```
+
+The eye's 3 x 4 projection after rectification (12 numbers).
+
+#### EyeRectification.width *(property)*
+
+```swift
+public let width: Int32
+```
+
+The raw eye's width, px.
+
+#### EyeRectification.height *(property)*
+
+```swift
+public let height: Int32
+```
+
+The raw eye's height, px.
 
 ## Engines
 

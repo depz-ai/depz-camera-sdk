@@ -1,0 +1,113 @@
+// Copyright 2026 DEPZ
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// recalibration:= : its values are checked when the node starts, and /diagnostics gives the
+// recalibration's mode and state (a recording plays with it off, as the SDK's rule says). On the
+// tiny recording.
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <diagnostic_msgs/msg/diagnostic_array.hpp>
+#include <rclcpp/rclcpp.hpp>
+
+#include "camera_node.hpp"
+#include "probe.hpp"
+
+namespace
+{
+
+using depz_test::kNamespace;
+using diagnostic_msgs::msg::DiagnosticArray;
+using Clock = std::chrono::steady_clock;
+
+class Recalibration : public testing::Test
+{
+protected:
+  static void SetUpTestSuite()
+  {
+    depz_test::sdk_writes_nothing();
+    if (std::filesystem::is_regular_file(depz_test::recording())) {depz_test::init_ros("81");}
+  }
+  static void TearDownTestSuite() {rclcpp::shutdown();}
+
+  void SetUp() override
+  {
+    if (!std::filesystem::is_regular_file(depz_test::recording())) {
+      GTEST_SKIP() << "no stereo recording: set DEPZ_TEST_RECORDING";
+    }
+  }
+
+  static rclcpp::NodeOptions options(const std::string & value)
+  {
+    return depz_test::node_options(
+      kNamespace, {rclcpp::Parameter("recording", depz_test::recording().string()),
+        rclcpp::Parameter("recalibration", value)});
+  }
+
+  // The node's /diagnostics values once they carry recalibration_state (60 s at most).
+  static std::map<std::string, std::string> diagnostics(const std::string & value)
+  {
+    std::atomic<int> exit_code{-1};
+    const auto camera = std::make_shared<depz_ros2::CameraNode>(
+      options(value), [&exit_code](int code) {exit_code = code;});
+    const auto probe = std::make_shared<depz_test::Probe>();
+    probe->listen<DiagnosticArray>("/diagnostics");
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(camera);
+    executor.add_node(probe);
+    std::map<std::string, std::string> values;
+    const Clock::time_point until = Clock::now() + std::chrono::seconds(60);
+    while (Clock::now() < until && exit_code < 0 && !values.count("recalibration_state")) {
+      executor.spin_some();
+      if (const auto d = probe->latest<DiagnosticArray>("/diagnostics")) {
+        for (const auto & s : d->status) {
+          for (const auto & kv : s.values) {values[kv.key] = kv.value;}
+        }
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    EXPECT_EQ(exit_code, -1) << "the node gave up";
+    return values;
+  }
+};
+
+TEST_F(Recalibration, diagnostics_give_its_mode_and_state) {
+  for (const char * value : {"memory", "store", "off"}) {
+    const auto v = diagnostics(value);
+    ASSERT_TRUE(v.count("recalibration_state")) << value << ": no recalibration in /diagnostics";
+    // a recording: off whatever is asked
+    EXPECT_EQ(v.at("recalibration"), "off") << value;
+    EXPECT_EQ(v.at("recalibration_stored"), "no") << value;
+    EXPECT_FALSE(v.at("recalibration_state").empty());
+  }
+}
+
+TEST_F(Recalibration, another_value_is_refused_when_the_node_starts) {
+  for (const char * value : {"sometimes", "default", "continuous", ""}) {
+    EXPECT_THROW(
+      std::make_shared<depz_ros2::CameraNode>(options(value)),
+      std::runtime_error) << value;
+  }
+}
+
+}  // namespace

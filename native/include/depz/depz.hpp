@@ -501,6 +501,14 @@ class Calibration : public detail::Handle<depz_calibration, depz_calibration_rel
     detail::check(s);
     return std::make_pair(az, el);
   }
+  /* A raw eye's K, D and the R, P that rectify it, as OpenCV names them, at the calibration's image
+   * size. Throws UNAVAILABLE for a wide-angle lens (checked first), INVALID_ARGUMENT for the right
+   * eye of a mono calibration. Python: Calibration.eye_rectification. */
+  depz_eye_rectification_t eye_rectification(depz_eye eye = DEPZ_EYE_DEFAULT) const {
+    auto v = detail::record<depz_eye_rectification_t>();
+    detail::check(depz_calibration_eye_rectification(get(), eye, &v));
+    return v;
+  }
   /* The fixed-point maps of an eye: xy (2 per pixel), index (1 per pixel). */
   void canvas_map(depz_eye eye, std::vector<int16_t> &xy, std::vector<uint16_t> &index) const {
     const depz_canvas_layout_t l = canvas_layout();
@@ -840,6 +848,16 @@ class Frame {
     auto v = detail::record<depz_frame_info_t>();
     detail::check(depz_frame_info(f_, &v));
     return v;
+  }
+  /* The calibration the frame was rectified with, a snapshot (depz_frame_calibration);
+   * std::nullopt for a frame not rectified (a source without a calibration). Python:
+   * FramePacket.calibration. */
+  std::optional<Calibration> calibration() const {
+    depz_calibration *c = nullptr;
+    const depz_status s = depz_frame_calibration(f_, &c);
+    if (s == DEPZ_E_UNAVAILABLE) return std::nullopt;
+    detail::check(s);
+    return Calibration(c);
   }
   FrameTiming timing() const {
     auto v = detail::record<FrameTiming>();

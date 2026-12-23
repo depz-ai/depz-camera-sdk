@@ -273,6 +273,12 @@
             <summary>Where the rectified eye sits in the canvas (Python: CanvasLayout); a calibration
             without a canvas: DepzException(InvalidState).</summary>
         </member>
+        <member name="M:Depz.Camera.Sdk.Calibration.EyeRectification(Depz.Camera.Sdk.Eye)">
+            <summary>A pinhole eye's camera matrix, distortion, rectifying rotation and projection, as OpenCV
+            names them (Python: Calibration.eye_rectification). A wide-angle lens has no pinhole model of its
+            raw eye: DepzException(Unavailable), whichever eye is named; an eye that is neither, the right eye
+            of a mono calibration: DepzException(InvalidArgument).</summary>
+        </member>
         <member name="M:Depz.Camera.Sdk.Calibration.CanvasProjection(System.Nullable{Depz.Camera.Sdk.Eye})">
             <summary>The 3 x 4 projection (row major) of an eye on a pinhole canvas (null: the canvas's
             eye). A view window has none: DepzException(Unavailable); without a canvas: InvalidState.</summary>
@@ -460,6 +466,120 @@
         </member>
         <member name="P:Depz.Camera.Sdk.CanvasMap.Index">
             <summary>One value per canvas pixel: the 1/32 fractions (x in bits 0-4, y in bits 5-9).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.EyeRectification">
+            <summary>A pinhole eye as OpenCV names its calibration (Python: EyeRectification): the raw eye's
+            camera matrix and distortion, the rectifying rotation, the rectified projection.</summary>
+            <param name="K">The raw eye's 3 x 3 camera matrix, row major.</param>
+            <param name="D">The raw eye's 8 distortion coefficients: k1 k2 p1 p2 k3 k4 k5 k6.</param>
+            <param name="R">The 3 x 3 rotation that rectifies the eye, row major.</param>
+            <param name="P">The eye's 3 x 4 projection after rectification, row major.</param>
+            <param name="Width">The raw eye's width, px.</param>
+            <param name="Height">The raw eye's height, px.</param>
+        </member>
+        <member name="M:Depz.Camera.Sdk.EyeRectification.#ctor(System.Double[],System.Double[],System.Double[],System.Double[],System.Int32,System.Int32)">
+            <summary>A pinhole eye as OpenCV names its calibration (Python: EyeRectification): the raw eye's
+            camera matrix and distortion, the rectifying rotation, the rectified projection.</summary>
+            <param name="K">The raw eye's 3 x 3 camera matrix, row major.</param>
+            <param name="D">The raw eye's 8 distortion coefficients: k1 k2 p1 p2 k3 k4 k5 k6.</param>
+            <param name="R">The 3 x 3 rotation that rectifies the eye, row major.</param>
+            <param name="P">The eye's 3 x 4 projection after rectification, row major.</param>
+            <param name="Width">The raw eye's width, px.</param>
+            <param name="Height">The raw eye's height, px.</param>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EyeRectification.K">
+            <summary>The raw eye's 3 x 3 camera matrix, row major.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EyeRectification.D">
+            <summary>The raw eye's 8 distortion coefficients: k1 k2 p1 p2 k3 k4 k5 k6.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EyeRectification.R">
+            <summary>The 3 x 3 rotation that rectifies the eye, row major.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EyeRectification.P">
+            <summary>The eye's 3 x 4 projection after rectification, row major.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EyeRectification.Width">
+            <summary>The raw eye's width, px.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.EyeRectification.Height">
+            <summary>The raw eye's height, px.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.FramePacket">
+            <summary>One frame out of the pipeline: its number, times and images, null for a
+            stream it does not carry (Python: FramePacket). The images are zero-copy views of
+            the native frame: valid until this packet is disposed.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Calibration">
+            <summary>The calibration this frame was rectified with, its canvas on it: not changed by what the
+            pipeline does after (a correction, a control, a recording's next calibration), so it describes
+            this frame's images where <see cref="P:Depz.Camera.Sdk.Pipeline.ActiveCalibration"/> may already be the next one;
+            null for a frame that was not rectified (Python: FramePacket.calibration). The caller disposes it.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.FrameNumber">
+            <summary>The pipeline's counter.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.PtsUs">
+            <summary>Source-local time, µs.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.SourceFrameIdx">
+            <summary>Index in a recording; null live.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Timing">
+            <summary>When its rows were exposed.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Intrinsics">
+            <summary>The pinhole intrinsics of this frame's images (the rectified eyes, disparity,
+            depth: the canvas they were rectified onto), pixels (Python: FramePacket.intrinsics);
+            null for a source without a calibration.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.FramePacket.Image(Depz.Camera.Sdk.ImageKind)">
+            <summary>An image of this frame by kind; null when it does not carry it.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Left">
+            <summary>The raw left eye, BGR8.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Right">
+            <summary>The raw right eye, BGR8.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.RectifiedLeft">
+            <summary>The rectified left eye on the canvas, BGR8.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.RectifiedRight">
+            <summary>The rectified right eye on the canvas, BGR8.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Disparity">
+            <summary>Disparity, canvas pixels, F32.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Depth">
+            <summary>Depth, metres, F32; 0 = none.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.PointCloud">
+            <summary>Point cloud, metres, XYZ F32.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Roi">
+            <summary>The region the model ran on (fractions of the rectified frame); null: the whole frame.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.RightShiftPx">
+            <summary>The pipeline's disparity offset.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.IsSnapshot">
+            <summary>A photo-mode snapshot.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.Eye">
+            <summary>The eye depth and the point cloud are in.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.RectifiedEye">
+            <summary>The rectified picture Depth and the point cloud line up with, the one to show next
+            to them: RectifiedRight when Eye is Right, else RectifiedLeft (Python: rectified_eye).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.FramePacket.Dispose">
+            <summary>Releases the frame's native reference (the images' Spans end with it).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.FramePacket.View">
+            <summary>The view window of a wide-angle camera's canvas (fisheye, EUCM, splined) the frame
+            was rectified onto, with its mask and outline; null on a pinhole calibration or a frame not
+            rectified (Python: FramePacket.view).</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.ControlScope">
             <summary>Who a control belongs to.</summary>
@@ -1321,76 +1441,6 @@
         </member>
         <member name="M:Depz.Camera.Sdk.Intrinsics.#ctor(System.Double,System.Double,System.Double,System.Double)">
             <summary>Pinhole intrinsics, pixels (Python: Intrinsics).</summary>
-        </member>
-        <member name="T:Depz.Camera.Sdk.FramePacket">
-            <summary>One frame out of the pipeline: its number, times and images, null for a
-            stream it does not carry (Python: FramePacket). The images are zero-copy views of
-            the native frame: valid until this packet is disposed.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.FrameNumber">
-            <summary>The pipeline's counter.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.PtsUs">
-            <summary>Source-local time, µs.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.SourceFrameIdx">
-            <summary>Index in a recording; null live.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.Timing">
-            <summary>When its rows were exposed.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.Intrinsics">
-            <summary>The pinhole intrinsics of this frame's images (the rectified eyes, disparity,
-            depth: the canvas they were rectified onto), pixels (Python: FramePacket.intrinsics);
-            null for a source without a calibration.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.FramePacket.Image(Depz.Camera.Sdk.ImageKind)">
-            <summary>An image of this frame by kind; null when it does not carry it.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.Left">
-            <summary>The raw left eye, BGR8.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.Right">
-            <summary>The raw right eye, BGR8.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.RectifiedLeft">
-            <summary>The rectified left eye on the canvas, BGR8.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.RectifiedRight">
-            <summary>The rectified right eye on the canvas, BGR8.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.Disparity">
-            <summary>Disparity, canvas pixels, F32.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.Depth">
-            <summary>Depth, metres, F32; 0 = none.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.PointCloud">
-            <summary>Point cloud, metres, XYZ F32.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.Roi">
-            <summary>The region the model ran on (fractions of the rectified frame); null: the whole frame.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.RightShiftPx">
-            <summary>The pipeline's disparity offset.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.IsSnapshot">
-            <summary>A photo-mode snapshot.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.Eye">
-            <summary>The eye depth and the point cloud are in.</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.RectifiedEye">
-            <summary>The rectified picture Depth and the point cloud line up with, the one to show next
-            to them: RectifiedRight when Eye is Right, else RectifiedLeft (Python: rectified_eye).</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.FramePacket.Dispose">
-            <summary>Releases the frame's native reference (the images' Spans end with it).</summary>
-        </member>
-        <member name="P:Depz.Camera.Sdk.FramePacket.View">
-            <summary>The view window of a wide-angle camera's canvas (fisheye, EUCM, splined) the frame
-            was rectified onto, with its mask and outline; null on a pinhole calibration or a frame not
-            rectified (Python: FramePacket.view).</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.InferenceRoi">
             <summary>A region of the rectified frame, fractions (Python: InferenceRoi).</summary>

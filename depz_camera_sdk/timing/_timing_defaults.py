@@ -236,40 +236,28 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                                      'uncertainty; with one offset in ns for every mode it '
                                                      'was 343 / 55 us). The end-of-readout model PTS(N+1) - '
                                                      '(720 - r) x t_row + c (c within +-0.15 ms) agrees '
-                                                     'within the uncertainty.',
-                                              'offset_rows_by_eye_h': {'360': -10.8},
-                                              'offset_rows_by_eye_h_why': 'LED stand, 2026-12-04 '
-                                                                          "(RNRZAO8NLR, Linux, the strobe's "
-                                                                          'top edge in the left eye, 30 '
-                                                                          'modes): in the 360-row MJPEG '
-                                                                          'modes the first data packet comes '
-                                                                          'later after row 0 than '
-                                                                          'offset_rows -8 says: the residual '
-                                                                          'is -0.184 ms at 30 fps (mono and '
-                                                                          'stereo) and -0.232..-0.241 ms x k '
-                                                                          'at 25/20/15/10/7.5/5 fps (k = '
-                                                                          'nominal period / '
-                                                                          'readout_period_ns; 11 runs of '
-                                                                          '17..161 edges: -0.271/-0.286, '
-                                                                          '-0.376/-0.348, -0.474/-0.476, '
-                                                                          '-0.694/-0.641, -0.924, '
-                                                                          '-1.467/-1.411/-1.446 ms), i.e. '
-                                                                          '2.2..2.9 rows of the 360-row '
-                                                                          'frame - a row-count delay, '
-                                                                          'scaling with the row time like '
-                                                                          'the readout: 2.8 rows on top of '
-                                                                          '-8. The 720-row MJPEG modes (14 '
-                                                                          'runs) are within -0.003..-0.065 '
-                                                                          'ms x k of -8 rows and YUYV (eof, '
-                                                                          '9 runs) within -0.07..+0.01 ms x '
-                                                                          'k: no term. A scaled MJPEG path '
-                                                                          'holding ~5.6 more sensor rows '
-                                                                          'before its first packet (the 2:1 '
-                                                                          "vertical scaler's lines) is the "
-                                                                          'likely cause; the value is the '
-                                                                          'measured one either way. Only the '
-                                                                          "Varius (its 'like' families: "
-                                                                          'null).'},
+                                                     'within the uncertainty. The 360-row modes have no term '
+                                                     'of their own: offset_rows -8 for every height. Two '
+                                                     'units disagree there, each by about 2.5 rows of the '
+                                                     '360-row frame and in opposite directions: RNRZAO8NLR '
+                                                     "(LED stand 2026-12-04, the strobe's top edge on the "
+                                                     'host clock) put the first data 10.8 rows after row 0 '
+                                                     '(-0.184 ms at 30 fps, -0.232..-0.241 ms x k at 25..5 '
+                                                     'fps against -8); RN198NKBJR (LED stand 2026-12-18, '
+                                                     'research/shutter_timing_varius_2026-12: flashes put on '
+                                                     'the camera clock by the USB frame number, 360-row '
+                                                     'MJPEG at all 7 rates, 850..1880 bands each) 6.0..6.7 '
+                                                     'rows after it (first data - PTS(N+1) = -29699 us at 30 '
+                                                     'fps, the same to 1 us in 4 runs and at every exposure '
+                                                     'and scene; -8 is 0.11..0.15 ms x k too early, -10.8 '
+                                                     'was 0.39 ms at 30 fps to 2.58 ms at 5 fps too early: '
+                                                     'beyond offset_uncertainty_ns x k in all 7 modes). -8 '
+                                                     'keeps both units within the uncertainty. Its 720-row '
+                                                     "modes agree with RNRZAO8NLR's: first data 8.5..9.7 "
+                                                     'rows after row 0 (-8 is 0.03..0.13 ms x k late), and '
+                                                     'the first data - PTS(N+1) relation is the same on a '
+                                                     "third unit's capture (RN8P7C9IN2, captures.json: "
+                                                     '-29864 us against -29866 us here).'},
                                      'YUYV': {'ref': 'eof',
                                               'offset_ns': -230000,
                                               'offset_uncertainty_ns': 300000,
@@ -624,7 +612,6 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                       'provisional': True,
                                       'why': "Not measured on this family: the Varius' first estimate "
                                              '(PTS(N+1) - 0.3 ms +-0.3 ms), not its LED fit.'},
-                         'readout': {'MJPG': {'offset_rows_by_eye_h': None}},
                          'gain': None},
               'clarity': {'like': 'varius',
                           'sensor_rows': 1080,
@@ -649,9 +636,8 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                        'provisional': True,
                                        'why': "Not measured on this family: the Varius' first estimate "
                                               '(PTS(N+1) - 0.3 ms +-0.3 ms), not its LED fit.'},
-                          'readout': {'MJPG': {'offset_rows_by_eye_h': None}},
                           'gain': None}}}
 
 # SHA-256 of contracts/camera-timing/timing.json (its text, LF line ends): which constants a
 # recording was timed with (its TIMING_MODEL tag, contracts/recording/FORMAT.md)
-TIMING_SHA256 = '0b75f7b27ecec0a6acac76536c5e4ca287bf8cda0f83608e3fbb207bf224480d'
+TIMING_SHA256 = 'b5f22dd2052a2228b04e50e2604ee6bf71db068d98851aa772f0b7e63cee726c'

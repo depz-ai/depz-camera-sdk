@@ -61,6 +61,44 @@ namespace Depz.Camera.Sdk
     /// <param name="Index">One value per canvas pixel: the 1/32 fractions (x in bits 0-4, y in bits 5-9).</param>
     public sealed record CanvasMap(short[] Xy, ushort[] Index);
 
+    /// <summary>A pinhole eye as OpenCV names its calibration (Python: EyeRectification): the raw eye's
+    /// camera matrix and distortion, the rectifying rotation, the rectified projection.</summary>
+    /// <param name="K">The raw eye's 3 x 3 camera matrix, row major.</param>
+    /// <param name="D">The raw eye's 8 distortion coefficients: k1 k2 p1 p2 k3 k4 k5 k6.</param>
+    /// <param name="R">The 3 x 3 rotation that rectifies the eye, row major.</param>
+    /// <param name="P">The eye's 3 x 4 projection after rectification, row major.</param>
+    /// <param name="Width">The raw eye's width, px.</param>
+    /// <param name="Height">The raw eye's height, px.</param>
+    public sealed record EyeRectification(double[] K, double[] D, double[] R, double[] P, int Width, int Height)
+    {
+        internal static unsafe EyeRectification Of(depz_eye_rectification_t e)
+        {
+            var k = new double[9]; var d = new double[8]; var r = new double[9]; var p = new double[12];
+            for (var i = 0; i < 9; i++) { k[i] = e.K[i]; r[i] = e.R[i]; }
+            for (var i = 0; i < 8; i++) d[i] = e.D[i];
+            for (var i = 0; i < 12; i++) p[i] = e.P[i];
+            return new EyeRectification(k, d, r, p, e.width, e.height);
+        }
+    }
+
+    public sealed unsafe partial class FramePacket
+    {
+        /// <summary>The calibration this frame was rectified with, its canvas on it: not changed by what the
+        /// pipeline does after (a correction, a control, a recording's next calibration), so it describes
+        /// this frame's images where <see cref="Pipeline.ActiveCalibration"/> may already be the next one;
+        /// null for a frame that was not rectified (Python: FramePacket.calibration). The caller disposes it.</summary>
+        public Calibration? Calibration
+        {
+            get
+            {
+                var st = NativeMethods.depz_frame_calibration(_f.Handle, out var c);
+                if (st == NativeMethods.DEPZ_E_UNAVAILABLE) return null;
+                Status.Check(st);
+                return new Calibration(c);
+            }
+        }
+    }
+
     public sealed partial class Calibration
     {
         static int EyeArg(Eye? eye) => eye.HasValue ? (int)eye.Value : NativeMethods.DEPZ_EYE_DEFAULT;
@@ -129,6 +167,18 @@ namespace Depz.Camera.Sdk
             l.struct_size = (uint)sizeof(depz_canvas_layout_t);
             Status.Check(NativeMethods.depz_calibration_canvas_layout(Handle, &l));
             return global::Depz.Camera.Sdk.CanvasLayout.Of(l);
+        }
+
+        /// <summary>A pinhole eye's camera matrix, distortion, rectifying rotation and projection, as OpenCV
+        /// names them (Python: Calibration.eye_rectification). A wide-angle lens has no pinhole model of its
+        /// raw eye: DepzException(Unavailable), whichever eye is named; an eye that is neither, the right eye
+        /// of a mono calibration: DepzException(InvalidArgument).</summary>
+        public unsafe EyeRectification EyeRectification(Eye eye = Eye.Left)
+        {
+            depz_eye_rectification_t e = default;
+            e.struct_size = (uint)sizeof(depz_eye_rectification_t);
+            Status.Check(NativeMethods.depz_calibration_eye_rectification(Handle, (int)eye, &e));
+            return global::Depz.Camera.Sdk.EyeRectification.Of(e);
         }
 
         /// <summary>The 3 x 4 projection (row major) of an eye on a pinhole canvas (null: the canvas's

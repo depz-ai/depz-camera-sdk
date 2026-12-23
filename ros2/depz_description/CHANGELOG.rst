@@ -1,0 +1,12 @@
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Changelog for package depz_description
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+0.6.0 (2026-12-23)
+------------------
+* The DEPZ stereo cameras' bodies for a robot's URDF, from the package
+  depz_camera: ``urdf/depz_camera.urdf.xacro`` (a macro for each model, the
+  Minima's and the Varius Regular's housings measured),
+  ``urdf/example_robot.urdf.xacro`` and ``depz_description.launch.py``.
+* ``optical_frames:=true`` adds the camera's optical frames with the catalog's
+  baseline, for a simulation without the driver.

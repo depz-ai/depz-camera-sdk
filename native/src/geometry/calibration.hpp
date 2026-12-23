@@ -162,6 +162,15 @@ class Calibration {
   // canvas, on a view window, or for the right eye of a mono calibration.
   virtual std::optional<Mat34> P_canvas(Eye eye) const = 0;
   virtual std::optional<Mat34> P_eye_canvas() const = 0;
+  // A pinhole eye's K, D (k1 k2 p1 p2 k3 k4 k5 k6), the rotation R that rectifies it and its
+  // rectified projection P at the image size (Python: Calibration.eye_rectification); nullopt: a
+  // wide-angle lens. The right eye of a mono calibration: Error.
+  struct EyeRectification {
+    Mat3 K, R;
+    std::array<double, 8> D;
+    Mat34 P;
+  };
+  virtual std::optional<EyeRectification> eye_rectification(Eye eye) const = 0;
   virtual double focal_canvas_px() const = 0;
   virtual const FixedMap *map(Eye eye) const = 0;  // null: no such eye or no canvas yet
   virtual Border border() const = 0;

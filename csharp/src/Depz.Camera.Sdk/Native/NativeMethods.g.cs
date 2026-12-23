@@ -527,6 +527,8 @@ internal static unsafe partial class NativeMethods
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_frame_info(depz_frame_handle f, depz_frame_info_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_frame_calibration(depz_frame_handle f, out depz_calibration_handle @out);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_frame_timing(depz_frame_handle f, depz_frame_timing_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_frame_image(depz_frame_handle f, int kind, depz_image_t* @out);
@@ -722,6 +724,8 @@ internal static unsafe partial class NativeMethods
     internal static extern int depz_calibration_canvas_layout(depz_calibration_handle cal, depz_canvas_layout_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_calibration_canvas_projection(depz_calibration_handle cal, int eye, double* @out);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_calibration_eye_rectification(depz_calibration_handle cal, int eye, depz_eye_rectification_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_calibration_canvas_map(depz_calibration_handle cal, int eye, short* xy, ushort* index, nuint pixels);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -1496,6 +1500,18 @@ internal unsafe struct depz_canvas_layout_t
     public int canvas_height;
     public int is_view;
     public int is_border_replicate;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct depz_eye_rectification_t
+{
+    public uint struct_size;
+    public int width;
+    public int height;
+    public fixed double K[9];
+    public fixed double D[8];
+    public fixed double R[9];
+    public fixed double P[12];
 }
 
 [StructLayout(LayoutKind.Sequential)]

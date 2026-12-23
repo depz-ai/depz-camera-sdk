@@ -499,6 +499,16 @@ std::optional<std::pair<double, double>> view_direction_of_raw(double x, double 
 sees (both NaN where it sees nothing); nullopt for a pinhole calibration. Python:
 Calibration.view_direction_of_raw.
 
+#### Calibration.eye_rectification
+
+```cpp
+depz_eye_rectification_t eye_rectification(depz_eye eye = DEPZ_EYE_DEFAULT) const;
+```
+
+A raw eye's K, D and the R, P that rectify it, as OpenCV names them, at the calibration's image
+size. Throws UNAVAILABLE for a wide-angle lens (checked first), INVALID_ARGUMENT for the right
+eye of a mono calibration. Python: Calibration.eye_rectification.
+
 #### Calibration.canvas_map
 
 ```cpp
@@ -849,6 +859,16 @@ depz_frame *get() const noexcept;
 ```cpp
 depz_frame_info_t info() const;
 ```
+
+#### Frame.calibration
+
+```cpp
+std::optional<Calibration> calibration() const;
+```
+
+The calibration the frame was rectified with, a snapshot (depz_frame_calibration);
+std::nullopt for a frame not rectified (a source without a calibration). Python:
+FramePacket.calibration.
 
 #### Frame.timing
 

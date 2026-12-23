@@ -25,7 +25,42 @@ public struct CanvasMap: Sendable, Equatable {
     public let index: [UInt16]
 }
 
+/// A pinhole eye as OpenCV names its calibration (Python: EyeRectification; C: depz_eye_rectification_t):
+/// the raw eye's camera matrix and distortion, the rectifying rotation, the rectified projection. The
+/// matrices are row major.
+public struct EyeRectification: Sendable, Equatable {
+    /// The raw eye's 3 x 3 camera matrix (9 numbers).
+    public let k: [Double]
+    /// The raw eye's 8 distortion coefficients: k1 k2 p1 p2 k3 k4 k5 k6.
+    public let d: [Double]
+    /// The 3 x 3 rotation that rectifies the eye (9 numbers).
+    public let r: [Double]
+    /// The eye's 3 x 4 projection after rectification (12 numbers).
+    public let p: [Double]
+    /// The raw eye's width, px.
+    public let width: Int32
+    /// The raw eye's height, px.
+    public let height: Int32
+}
+
 private func eyeArg(_ eye: Eye?) -> depz_eye { depz_eye(eye?.rawValue ?? Int32(DEPZ_EYE_DEFAULT)) }
+
+extension FramePacket {
+    /// The calibration the frame was rectified with, its canvas on it (Python: FramePacket.calibration;
+    /// C: depz_frame_calibration): not changed by what the pipeline does after (a correction, a control,
+    /// a recording's next calibration), so it describes this frame's images where
+    /// ``Pipeline/activeCalibration()`` may already be the next one. nil for a frame that was not
+    /// rectified.
+    public var calibration: Calibration? {
+        get throws(DepzError) {
+            var out: OpaquePointer?
+            let st = depz_frame_calibration(frame.raw, &out)
+            if st == ErrorCode.unavailable.rawValue { return nil }
+            try check(st)
+            return try Calibration(owning: out)
+        }
+    }
+}
 
 extension Calibration {
     /// A new calibration ready to rectify onto a canvas of canvasWidth x canvasHeight (Python: the
@@ -82,6 +117,22 @@ extension Calibration {
         l.struct_size = UInt32(MemoryLayout<depz_canvas_layout_t>.size)
         try check(depz_calibration_canvas_layout(raw, &l))
         return CanvasLayout(l)
+    }
+
+    /// A pinhole eye's camera matrix, distortion, rectifying rotation and projection, as OpenCV names
+    /// them (nil: the left eye; Python: Calibration.eye_rectification). A wide-angle lens has no
+    /// pinhole model of its raw eye: `unavailable`, whichever eye is named; an eye that is neither, the
+    /// right eye of a mono calibration: `invalid_argument`.
+    public func eyeRectification(_ eye: Eye? = nil) throws(DepzError) -> EyeRectification {
+        var e = depz_eye_rectification_t()
+        e.struct_size = UInt32(MemoryLayout<depz_eye_rectification_t>.size)
+        try check(depz_calibration_eye_rectification(raw, eyeArg(eye), &e))
+        return EyeRectification(
+            k: withUnsafeBytes(of: e.K) { Array($0.bindMemory(to: Double.self)) },
+            d: withUnsafeBytes(of: e.D) { Array($0.bindMemory(to: Double.self)) },
+            r: withUnsafeBytes(of: e.R) { Array($0.bindMemory(to: Double.self)) },
+            p: withUnsafeBytes(of: e.P) { Array($0.bindMemory(to: Double.self)) },
+            width: e.width, height: e.height)
     }
 
     /// The 3 x 4 projection (row major) of an eye on a pinhole canvas (nil: the canvas's eye). A

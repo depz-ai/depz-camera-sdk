@@ -199,6 +199,7 @@ Result run_stage_failure(const std::filesystem::path &contracts);
 Result run_photo(const std::filesystem::path &contracts);
 Result run_pipeline_config(const std::filesystem::path &contracts);
 Result run_canvas(const std::filesystem::path &contracts);
+Result run_frame_calibration(const std::filesystem::path &contracts);
 Result run_filters_ceiling(const std::filesystem::path &contracts);
 Result run_pipeline_corrections(const std::filesystem::path &contracts);
 Result run_decode_gray(const std::filesystem::path &contracts);

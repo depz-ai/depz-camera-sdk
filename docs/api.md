@@ -16,7 +16,7 @@ Each camera family has its own pages next to this one:
 - **Inference**: [`__version__`](#__version__), [`InferenceSettings`](#inferencesettings), [`configure_inference`](#configure_inference), [`current_inference_settings`](#current_inference_settings), [`build_inference`](#build_inference), [`download_model`](#download_model), [`is_model_cached`](#is_model_cached), [`input_size_support`](#input_size_support), [`list_models`](#list_models), [`ModelInfo`](#modelinfo), [`ModelVariantInfo`](#modelvariantinfo), [`get_inference`](#get_inference), [`register_inference`](#register_inference), [`InferenceVariant`](#inferencevariant), [`ModelFile`](#modelfile), [`InferenceBase`](#inferencebase), [`host_info`](#host_info), [`HostInfo`](#hostinfo), [`GpuInfo`](#gpuinfo)
 - **Engines**: [`describe_engines`](#describe_engines), [`list_engines`](#list_engines), [`EngineInfo`](#engineinfo), [`model_support`](#model_support), [`ModelSupport`](#modelsupport), [`RegionLimits`](#regionlimits), [`RunningEngineInfo`](#runningengineinfo), [`default_model`](#default_model), [`engine_cache_status`](#engine_cache_status), [`EngineCacheStatus`](#enginecachestatus), [`clear_engine_caches`](#clear_engine_caches), [`install_engines`](#install_engines), [`install_engines_from`](#install_engines_from), [`EngineInstallOptions`](#engineinstalloptions), [`list_engine_packs`](#list_engine_packs), [`verify_engine_packs`](#verify_engine_packs), [`prune_engine_packs`](#prune_engine_packs), [`InferenceEngine`](#inferenceengine), [`InferenceFuture`](#inferencefuture), [`EventFuture`](#eventfuture), [`make_engine`](#make_engine), [`parse_engine_slug`](#parse_engine_slug), [`tensorrt_precision`](#tensorrt_precision)
 - **Depth**: [`__version__`](#__version__), [`DepthStage`](#depthstage), [`DepthInferenceBase`](#depthinferencebase), [`NeuralInferenceBase`](#neuralinferencebase), [`NeuralStereoInferenceBase`](#neuralstereoinferencebase), [`NeuralMonoInferenceBase`](#neuralmonoinferencebase), [`ClassicStereoInferenceBase`](#classicstereoinferencebase), [`StereoPairOutput`](#stereopairoutput), [`IMAGENET_BLOB_MEAN`](#imagenet_blob_mean), [`IMAGENET_BLOB_SCALE`](#imagenet_blob_scale), [`SgbmInference`](#sgbminference), [`StereoBMInference`](#stereobminference), [`plan_region`](#plan_region), [`input_size_for_eye`](#input_size_for_eye), [`region_limits`](#region_limits), [`RegionPlan`](#regionplan), [`RegionStatus`](#regionstatus)
-- **Calibration**: [`Calibration`](#calibration), [`CanvasLayout`](#canvaslayout), [`LensModel`](#lensmodel), [`InferenceRoi`](#inferenceroi), [`ViewGeometry`](#viewgeometry)
+- **Calibration**: [`Calibration`](#calibration), [`CanvasLayout`](#canvaslayout), [`EyeRectification`](#eyerectification), [`LensModel`](#lensmodel), [`InferenceRoi`](#inferenceroi), [`ViewGeometry`](#viewgeometry)
 - **Filters**: [`Filter`](#filter), [`FilterContext`](#filtercontext), [`DisparityFilter`](#disparityfilter), [`DepthFilter`](#depthfilter), [`PointCloudFilter`](#pointcloudfilter)
 - **Cameras**: [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`CameraStatus`](#camerastatus), [`camera_calibration`](#camera_calibration), [`stored_correction`](#stored_correction), [`clear_correction`](#clear_correction), [`camera_on_usb_port`](#camera_on_usb_port), [`CameraInfo`](#camerainfo), [`CalibrationSource`](#calibrationsource), [`camera_family_controls`](#camera_family_controls), [`camera_family_modes`](#camera_family_modes), [`add_usb_device`](#add_usb_device), [`remove_usb_device`](#remove_usb_device), [`wait_camera_event`](#wait_camera_event), [`CameraEvent`](#cameraevent), [`CameraEventKind`](#cameraeventkind), [`CaptureMode`](#capturemode), [`ModeGeometry`](#modegeometry), [`CameraState`](#camerastate)
 - **Controls**: [`Control`](#control), [`IntControl`](#intcontrol), [`FloatControl`](#floatcontrol), [`BoolControl`](#boolcontrol), [`StrControl`](#strcontrol)
@@ -862,7 +862,7 @@ Options of ``pipeline.recording.start(path, options)``.
 ### FramePacket
 
 ```python
-class FramePacket(frame_number: int, pts_us: int, source_frame_idx: Optional[int] = None, timing: 'Optional[FrameTiming]' = None, left: Optional[numpy.ndarray] = None, right: Optional[numpy.ndarray] = None, rectified_left: Optional[numpy.ndarray] = None, rectified_right: Optional[numpy.ndarray] = None, disparity: Optional[numpy.ndarray] = None, depth: Optional[numpy.ndarray] = None, point_cloud: Optional[numpy.ndarray] = None, roi: 'Optional[tuple[float, float, float, float]]' = None, right_shift_px: int = 0, is_snapshot: bool = False, eye: str = 'left', intrinsics: 'Optional[Intrinsics]' = None, view: 'Optional[ViewGeometry]' = None) -> None
+class FramePacket(frame_number: int, pts_us: int, source_frame_idx: Optional[int] = None, timing: 'Optional[FrameTiming]' = None, left: Optional[numpy.ndarray] = None, right: Optional[numpy.ndarray] = None, rectified_left: Optional[numpy.ndarray] = None, rectified_right: Optional[numpy.ndarray] = None, disparity: Optional[numpy.ndarray] = None, depth: Optional[numpy.ndarray] = None, point_cloud: Optional[numpy.ndarray] = None, roi: 'Optional[tuple[float, float, float, float]]' = None, right_shift_px: int = 0, is_snapshot: bool = False, eye: str = 'left', intrinsics: 'Optional[Intrinsics]' = None, calibration: 'Optional[Calibration]' = None, view: 'Optional[ViewGeometry]' = None) -> None
 ```
 
 One processed stereo frame — what `pipeline.get()` returns.
@@ -2925,8 +2925,8 @@ the viewer's preset order). On the Rockchip NPU it is the board's
 ``default`` of ``contracts/models/prebuilt_sizes.json``: a whole frame
 at the PC size - Lite Any Stereo M on the strong NPUs (RK3588 / RK3576),
 S on the weak ones - never a strip or a region; None when that file runs
-layers on the board's CPU (``artifacts.json`` ``cpu_ops``: not offered,
-RK3568 / RK3566). On a CPU board of
+layers on the board's CPU (``artifacts.json`` ``cpu_ops``: not offered).
+On a CPU board of
 ``devices.json`` ``boards`` (Raspberry Pi 4) it is the board's
 ``default`` on the engines it names: a whole frame at the size the
 board runs at a usable frame rate.
@@ -5078,6 +5078,24 @@ math, and depth-projection math — that all lives on this base.
 
 #### Calibration.focal_native_px *(property)*
 
+#### Calibration.eye_rectification
+
+```python
+eye_rectification(self, eye: str = 'left') -> depz_camera_sdk.EyeRectification
+```
+
+An eye of a pinhole calibration (OpenCV5 / OpenCV8) as OpenCV names its calibration,
+at the calibration's image size: ``K`` the raw eye's camera matrix, ``D`` its
+k1 k2 p1 p2 k3 k4 k5 k6, ``R`` the rotation that rectifies it and ``P`` its rectified
+projection (cv2.stereoRectify's R1 / P1, R2 / P2; mono: identity and K | 0).
+``cv2.initUndistortRectifyMap(K, D, R, P, size)`` rectifies the raw eye at the raw size;
+the canvas's own projection (scaled, padded) replaces ``P`` for the canvas.
+The canvas's remap of an OpenCV calibration repeats the eye's edge pixels where the canvas
+reaches past them (``cv2.BORDER_REPLICATE``; C: ``depz_canvas_layout_t.is_border_replicate``):
+remap with that border to get the packet's rectified images exactly.
+A wide-angle lens has no such model: :class:`DepzError` UNAVAILABLE; the right eye of a
+mono calibration: INVALID_ARGUMENT.
+
 #### Calibration.range_factor_m
 
 ```python
@@ -5168,6 +5186,9 @@ rebuilds the remap separately, since canvas size also varies).
 Subclasses override only when they need special semantics
 (sentinels, cross-control constraints) — call ``super().control_set``
 for the unaffected branches.
+
+A packet's calibration (:attr:`FramePacket.calibration`) is read-only:
+:class:`DepzError` INVALID_STATE.
 
 #### Calibration.view_coverage
 
@@ -5281,6 +5302,15 @@ downstream stages don't see padding.
 The region of the rectified frame the valid area covers, as
 ``(x, y, w, h)`` fractions of the frame; ``None`` when it is the
 whole frame.
+
+### EyeRectification
+
+```python
+class EyeRectification(K: numpy.ndarray, D: numpy.ndarray, R: numpy.ndarray, P: numpy.ndarray, width: int, height: int) -> None
+```
+
+A raw eye and its rectification (:meth:`Calibration.eye_rectification`): K, D, R, P as OpenCV
+names them, row major; ``width`` x ``height``: the raw eye they hold for.
 
 ### LensModel
 

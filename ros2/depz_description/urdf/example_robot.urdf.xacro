@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!--
+  The smallest robot with a DEPZ camera: a base_link box and one camera 20 cm ahead of its centre and 10 cm above it (the camera of the default launch: depz).
+
+    xacro example_robot.urdf.xacro name:=front model:=varius_regular   # name: the namespace of the camera node
+    xacro example_robot.urdf.xacro optical_frames:=true                # a simulation without the driver: its frames too
+
+  name is the camera's name (the namespace its node runs in), model a key of depz_camera.urdf.xacro. depz_description.launch.py runs
+  robot_state_publisher on this file, or on a robot's own: the same two arguments, name and model, are passed to either.
+-->
+<robot name="example_robot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="name" default="depz"/>
+  <xacro:arg name="model" default="minima"/>
+  <xacro:arg name="optical_frames" default="false"/>
+  <xacro:include filename="depz_camera.urdf.xacro"/>
+
+  <link name="base_link">
+    <visual>
+      <geometry><box size="0.4 0.3 0.1"/></geometry>
+      <material name="base"><color rgba="0.7 0.7 0.75 1"/></material>
+    </visual>
+    <collision><geometry><box size="0.4 0.3 0.1"/></geometry></collision>
+    <inertial>
+      <mass value="5"/>
+      <inertia ixx="0.0508" iyy="0.0733" izz="0.1042" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+
+  <xacro:depz_camera name="$(arg name)" parent="base_link" model="$(arg model)" optical_frames="$(arg optical_frames)">
+    <origin xyz="0.20 0 0.10" rpy="0 0 0"/>
+  </xacro:depz_camera>
+</robot>

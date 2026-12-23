@@ -22,6 +22,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -601,6 +602,106 @@ TEST_CASE("calibration: view_direction_of_raw is the C call (contracts/view/view
   }
   CHECK(n > 0);
   CHECK(!depz::Calibration::from_json(wire_of("opencv8_stereo")).view_direction_of_raw(10.0, 10.0).has_value());
+}
+
+TEST_CASE("calibration: eye_rectification is the C call (contracts/calibration/api_vectors.json eyes)") {
+  const char *dir = std::getenv("DEPZ_CONTRACTS_DIR");
+  if (!with_private() || dir == nullptr) {
+    MESSAGE("skipped: no calibration codec or no DEPZ_CONTRACTS_DIR");
+    return;
+  }
+  std::ifstream wf(std::string(dir) + "/calibration/sdk_json_vectors.json"),
+      vf(std::string(dir) + "/calibration/api_vectors.json");
+  REQUIRE(wf.good());
+  REQUIRE(vf.good());
+  const nlohmann::json wires = nlohmann::json::parse(wf), v = nlohmann::json::parse(vf);
+  auto wire_of = [&](const std::string &name) {
+    for (const auto &c : wires.at("cases"))
+      if (c.at("case") == name) return c.at("wire").dump();
+    FAIL("no wire for " << name);
+    return std::string();
+  };
+  const auto close = [](const double *got, const nlohmann::json &want, const char *what) {
+    REQUIRE(want.size() > 0);
+    for (size_t i = 0; i < want.size(); i++) {
+      INFO(what << "[" << i << "]");
+      CHECK(got[i] == doctest::Approx(want[i].get<double>()).epsilon(1e-9));
+    }
+  };
+  int n = 0;
+  for (const auto &c : v.at("calibrations")) {
+    const std::string name = c.at("case").get<std::string>();
+    INFO(name);
+    const depz::Calibration cal = depz::Calibration::from_json(wire_of(name));
+    for (const auto &[key, eye] : {std::pair<const char *, depz_eye>{"left", DEPZ_EYE_LEFT}, {"right", DEPZ_EYE_RIGHT}}) {
+      const nlohmann::json &want = c.at("eyes").at(key);
+      INFO(key);
+      if (want.contains("refused")) {
+        const depz::ErrorCode code = code_of([&] { (void)cal.eye_rectification(eye); });
+        CHECK(code == (want.at("refused") == "unavailable" ? depz::ErrorCode::UNAVAILABLE
+                                                            : depz::ErrorCode::INVALID_ARGUMENT));
+        continue;
+      }
+      const depz_eye_rectification_t got = cal.eye_rectification(eye);
+      CHECK(got.width == want.at("width").get<int>());
+      CHECK(got.height == want.at("height").get<int>());
+      close(got.K, want.at("K"), "K");
+      close(got.D, want.at("D"), "D");
+      close(got.R, want.at("R"), "R");
+      close(got.P, want.at("P"), "P");
+      n++;
+    }
+  }
+  CHECK(n > 0);
+  const depz::Calibration stereo = depz::Calibration::from_json(wire_of("opencv8_stereo"));
+  const depz_eye_rectification_t def = stereo.eye_rectification(), left = stereo.eye_rectification(DEPZ_EYE_LEFT);
+  CHECK(std::memcmp(def.K, left.K, sizeof left.K) == 0);  // the default eye is the left
+  CHECK(code_of([&] { (void)stereo.eye_rectification(7); }) == depz::ErrorCode::INVALID_ARGUMENT);
+}
+
+// Frame::calibration (depz_frame_calibration; Python: FramePacket.calibration, test_frame_calibration.py): on a
+// recording whose calibration changes while it plays, each frame's intrinsics are its own calibration's canvas, and a
+// change made after the frame came out does not reach it.
+TEST_CASE("pipeline: each frame carries the calibration it was rectified with, a snapshot") {
+  const char *dir = std::getenv("DEPZ_CONTRACTS_DIR");
+  const std::string clip = dir == nullptr ? std::string() : std::string(dir) + "/recording/live/live_calibration.mkv";
+  if (!DEPZ_TEST_WITH_PRIVATE || clip.empty() || !std::ifstream(clip).good()) {
+    MESSAGE("skipped: the closed part and contracts/recording/live/live_calibration.mkv (DEPZ_CONTRACTS_DIR)");
+    return;
+  }
+  depz::Context ctx = depz::Context::create();
+  depz::ReplayOptions ro = depz::replay_options();
+  ro.replay_mode = DEPZ_REPLAY_EVERY_FRAME;
+  ro.pace_playback = DEPZ_SWITCH_OFF;
+  ro.loop = DEPZ_SWITCH_OFF;
+  depz::Source src = depz::mkv_source(ctx, clip, &ro);
+  depz::PipelineConfig pc = depz::pipeline_config();
+  pc.output_drop_policy = DEPZ_DROP_BLOCK;
+  depz::Pipeline p = depz::Pipeline::create(src, {}, &pc);
+  p.start();
+  std::vector<depz::Frame> frames;
+  for (;;) {
+    try {
+      frames.push_back(p.next(5000));
+    } catch (const depz::DepzError &e) {
+      CHECK(e.code() == depz::ErrorCode::END_OF_STREAM);
+      break;
+    }
+  }
+  REQUIRE(frames.size() >= 5);
+  std::set<double> focals;
+  for (const depz::Frame &f : frames) {
+    const std::optional<depz::Calibration> c = f.calibration();
+    REQUIRE(c.has_value());
+    CHECK(f.info().intrinsics_fx == c->focal_canvas_px());
+    focals.insert(c->focal_canvas_px());
+  }
+  CHECK(focals.size() >= 2);  // the recording does change it
+  const double focal = frames.front().calibration()->focal_canvas_px();
+  p.controls(DEPZ_SCOPE_CALIBRATION).set("rectify_alpha", 1.0);
+  CHECK(p.active_calibration().focal_canvas_px() != focal);    // the pipeline moved on
+  CHECK(frames.front().calibration()->focal_canvas_px() == focal);  // the frame's snapshot did not
+  p.stop();
 }
 
 TEST_CASE("models: a model's asynchronous runs (submit / wait / complete / cancel) in frame order") {

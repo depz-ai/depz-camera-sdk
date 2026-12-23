@@ -471,6 +471,15 @@ int main(void) {
   printf(",\"is_view\":%zu", offsetof(depz_canvas_layout_t, is_view));
   printf(",\"is_border_replicate\":%zu", offsetof(depz_canvas_layout_t, is_border_replicate));
   printf("}}");
+  printf(",\"depz_eye_rectification_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_eye_rectification_t));
+  printf("\"struct_size\":%zu", offsetof(depz_eye_rectification_t, struct_size));
+  printf(",\"width\":%zu", offsetof(depz_eye_rectification_t, width));
+  printf(",\"height\":%zu", offsetof(depz_eye_rectification_t, height));
+  printf(",\"K\":%zu", offsetof(depz_eye_rectification_t, K));
+  printf(",\"D\":%zu", offsetof(depz_eye_rectification_t, D));
+  printf(",\"R\":%zu", offsetof(depz_eye_rectification_t, R));
+  printf(",\"P\":%zu", offsetof(depz_eye_rectification_t, P));
+  printf("}}");
   printf(",\"depz_recal_status_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_recal_status_t));
   printf("\"struct_size\":%zu", offsetof(depz_recal_status_t, struct_size));
   printf(",\"available\":%zu", offsetof(depz_recal_status_t, available));

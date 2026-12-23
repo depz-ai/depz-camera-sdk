@@ -1,0 +1,80 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Fixed Frame: depz_link
+    Background Color: 48; 48; 48
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 0.25
+      Plane Cell Count: 16
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Show Names: true
+      Marker Scale: 0.3
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Points
+      Enabled: true
+      Topic:
+        Value: /depz/points
+        Reliability Policy: Reliable
+      Style: Points
+      Size (Pixels): 2
+      Color Transformer: RGB8
+      Channel Name: rgb
+      Use rainbow: false
+      Queue Size: 5
+    - Class: rviz_default_plugins/DepthCloud
+      Name: Depth cloud (from depth/image_rect, for another computer)
+      Enabled: false
+      Depth Map Topic: /depz/depth/image_rect
+      Color Image Topic: /depz/left/image_rect_color
+      Queue Size: 5
+      Auto Size:
+        Value: true
+        Auto Size Factor: 1
+      Occlusion Compensation:
+        Value: false
+      Depth Map Transport Hint: raw
+      Color Transport Hint: raw
+      Style: Points
+      Size (Pixels): 2
+    - Class: rviz_default_plugins/Image
+      Name: Left image
+      Enabled: true
+      Topic:
+        Value: /depz/left/image_rect
+    - Class: rviz_default_plugins/Image
+      Name: Depth image
+      Enabled: true
+      Normalize Range: false
+      Min Value: 0.3
+      Max Value: 3
+      Topic:
+        Value: /depz/depth/image_rect
+  Tools:
+    - Class: rviz_default_plugins/Interact
+      Hide Inactive Objects: true
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/FocusCamera
+    - Class: rviz_default_plugins/Measure
+      Line color: 128; 128; 0
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 3
+      Focal Point: {X: 0.8, Y: 0, Z: 0}
+      Pitch: 0.4
+      Yaw: 3.4
+Window Geometry:
+  Width: 1400
+  Height: 950

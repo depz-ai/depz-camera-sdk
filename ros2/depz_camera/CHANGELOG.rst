@@ -1,0 +1,53 @@
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Changelog for package depz_camera
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+0.6.0 (2026-12-23)
+------------------
+* The robot description moved to its own package, ``depz_description``
+  (``$(find depz_description)/urdf/depz_camera.urdf.xacro``,
+  ``ros2 launch depz_description depz_description.launch.py``), a second
+  ``.deb`` (Architecture all); the driver no longer depends on xacro and
+  robot_state_publisher.
+* Names frozen for the first public release: the depth image is
+  ``depth/image_rect`` (depth_image_proc's name), the blind wall
+  ``blind/points`` (always about 10 Hz: empty while the camera sees).
+* Default namespaces never hold the serial: ``depz``, ``depz_<i>`` (the i-th
+  entry of ``cameras:=``), ``<family>_<i>`` for ``cameras:=all`` (by serial).
+* ``recalibration`` (off | memory | store, default memory) and
+  ``recalibration_web_copy``; their state in ``/diagnostics``.
+* ``fetch_model``: a depth model's files downloaded before a robot is offline.
+* ``calibration:=FILE``: the camera's calibration from a file (checked against
+  the camera's serial; never another camera's), and ``save_calibration`` to
+  write one; ``/diagnostics`` says where the calibration comes from.
+
+0.5.4 (2026-12-16)
+------------------
+* First release of the package: DEPZ stereo cameras in ROS 2 (Humble and
+  Jazzy) over the DEPZ camera SDK's public API (``depz/depz.hpp``), built
+  outside the monorepo against the SDK's release archive.
+* One node, ``camera_node``, for each camera, in a namespace of its own: the
+  rectified stereo pair, ``camera_info`` (REP 104), metric depth (REP 118), an
+  organized point cloud, TF (``/tf_static``) and ``/diagnostics``. What nobody
+  listens to is not built.
+* Depth on the CPU (the classical matcher) and, with the SDK's engine pack, on
+  an NVIDIA GPU; the model, its variant and the engine are parameters.
+* A camera that goes (a cable, a silent stream) is looked for again by its
+  node; ``reconnect_timeout_s``, ``stall_timeout_s`` and ``exit_on_failure``
+  say what a node does when it does not come back.
+* ``input:=ros``: the node takes the stereo pair from ROS (a simulator)
+  instead of a camera and publishes the same rectified pair and depth; an
+  image is calibrated with the ``camera_info`` of its own stamp, so a
+  calibration that changes mid-stream is that of its frame.
+* The node is an rclcpp component (``depz_ros2::CameraNode``): ``container:=true``
+  loads every camera into one component container, intra-process.
+* ``depz_cameras.launch.py`` (one camera, ``cameras:=all``, a list of serials,
+  recordings or ROS pairs), ``depz_cloud.launch.py`` (the point cloud built on
+  another computer from the depth) and ``depz_description.launch.py`` (the
+  camera's body in the robot's URDF, with ``depz_camera.urdf.xacro``).
+* ``list_cameras`` and ``doctor``: the cameras the SDK can use, and what is
+  missing on the machine (a udev rule, a group, a GPU engine pack, a version).
+* The ``.deb`` for Humble and Jazzy (``packaging/``), which carries the SDK's
+  libraries and the ``depz`` command.
+* The standard ROS lint tests (ament_lint_common) and the contract tests of the
+  node on the SDK's tiny stereo recording, no camera needed.

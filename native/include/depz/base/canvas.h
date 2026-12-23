@@ -104,6 +104,30 @@ DEPZ_API depz_status depz_calibration_canvas_layout(const depz_calibration *cal,
 DEPZ_API depz_status depz_calibration_canvas_projection(const depz_calibration *cal, depz_eye eye,
                                                         double out[12]);
 
+/* An eye of a pinhole calibration (lens model opencv5 / opencv8) as OpenCV names
+ * its calibration, row major, at the calibration's image size (no canvas
+ * needed): K the raw eye's camera matrix, D its k1 k2 p1 p2 k3 k4 k5 k6, R the
+ * rotation that rectifies it, P its rectified projection
+ * (cv2.stereoRectify's R1 / P1, R2 / P2; mono: identity and K | 0). OpenCV's
+ * initUndistortRectifyMap(K, D, R, P) rectifies the raw eye at its own size;
+ * with the canvas's projection (depz_calibration_canvas_projection) in place of
+ * P it gives the canvas, with the canvas's border (depz_canvas_layout_t's
+ * is_border_replicate: BORDER_REPLICATE, else black) to match its pixels
+ * exactly. DEPZ_EYE_DEFAULT: left. A wide-angle lens:
+ * DEPZ_E_UNAVAILABLE, whichever eye is named (the lens is checked first); the
+ * right eye of a mono calibration, an eye that is none of the three:
+ * DEPZ_E_INVALID_ARGUMENT. Python: Calibration.eye_rectification. */
+typedef struct {
+  uint32_t struct_size;
+  int32_t width, height;         /* the raw eye these hold for (the image size) */
+  double K[9];
+  double D[8];
+  double R[9];
+  double P[12];
+} depz_eye_rectification_t;
+DEPZ_API depz_status depz_calibration_eye_rectification(const depz_calibration *cal, depz_eye eye,
+                                                        depz_eye_rectification_t *out);
+
 /* The canvas's remap of an eye (DEPZ_EYE_DEFAULT: left) in OpenCV's fixed point
  * (CV_16SC2 + CV_16UC1): canvas pixel k (row by row) reads the raw eye at
  * (xy[2k] + (index[k] & 31) / 32, xy[2k+1] + (index[k] >> 5) / 32);

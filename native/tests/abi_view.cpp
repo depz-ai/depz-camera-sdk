@@ -13,6 +13,7 @@
 #include <depz/depz.h>
 #include <depz/inference.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -20,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <string>
@@ -293,6 +295,80 @@ TEST_CASE("view: the C ABI's canvas options and refusals (contracts/view/view_ve
       FAIL("a refusal this test does not know: " << c);
     }
     depz_calibration_release(k);
+    depz_calibration_release(cal);
+  }
+}
+
+// depz_calibration_eye_rectification (Python: Calibration.eye_rectification; the numbers are the parity family
+// calibration-api's): the lens is checked before the eye, and the library writes only the bytes struct_size covers.
+TEST_CASE("calibration: eye_rectification, its refusals and the caller's struct_size") {
+  if (contracts_dir() == nullptr || !DEPZ_TEST_WITH_PRIVATE) return;
+  const Wires wires;
+  const auto rectification_of = [](depz_calibration *cal, depz_eye eye, depz_eye_rectification_t &out) {
+    out = depz_eye_rectification_t{};
+    out.struct_size = sizeof out;
+    return depz_calibration_eye_rectification(cal, eye, &out);
+  };
+  depz_eye_rectification_t e{}, r{};
+  {
+    depz_calibration *cal = wires.cal("opencv8_stereo");
+    REQUIRE(rectification_of(cal, DEPZ_EYE_LEFT, e) == DEPZ_OK);
+    CHECK(e.width == 1280);
+    CHECK(e.height == 720);
+    CHECK(e.K[0] > 0.0);
+    CHECK(e.P[0] > 0.0);
+    depz_eye_rectification_t def{};
+    REQUIRE(rectification_of(cal, DEPZ_EYE_DEFAULT, def) == DEPZ_OK);  // DEPZ_EYE_DEFAULT: the left
+    CHECK(std::memcmp(def.K, e.K, sizeof e.K) == 0);
+    REQUIRE(rectification_of(cal, DEPZ_EYE_RIGHT, r) == DEPZ_OK);
+    CHECK(std::memcmp(r.R, e.R, sizeof e.R) != 0);  // the other eye: its own rotation
+    CHECK(e.P[0] == doctest::Approx(r.P[0]));  // rectified, they share a focal length
+
+    // the caller's struct_size: an older struct gets its prefix, nothing past it
+    depz_eye_rectification_t old;
+    std::memset(&old, 0xAB, sizeof old);
+    old.struct_size = static_cast<uint32_t>(offsetof(depz_eye_rectification_t, D));
+    CHECK(depz_calibration_eye_rectification(cal, DEPZ_EYE_LEFT, &old) == DEPZ_OK);
+    CHECK(old.struct_size == offsetof(depz_eye_rectification_t, D));
+    CHECK(old.width == 1280);  // within the old size: written
+    CHECK(old.K[8] == e.K[8]);
+    const auto *b = reinterpret_cast<const unsigned char *>(&old);
+    CHECK(std::all_of(b + offsetof(depz_eye_rectification_t, D), b + sizeof old,
+                      [](unsigned char x) { return x == 0xAB; }));
+    std::memset(&old, 0xAB, sizeof old);
+    old.struct_size = sizeof(uint32_t);  // only struct_size itself: nothing is written
+    CHECK(depz_calibration_eye_rectification(cal, DEPZ_EYE_LEFT, &old) == DEPZ_OK);
+    CHECK(std::all_of(b + sizeof(uint32_t), b + sizeof old, [](unsigned char x) { return x == 0xAB; }));
+    old.struct_size = 0;
+    CHECK(depz_calibration_eye_rectification(cal, DEPZ_EYE_LEFT, &old) == DEPZ_E_UNSUPPORTED_VERSION);
+    old.struct_size = sizeof(uint32_t) - 1;
+    CHECK(depz_calibration_eye_rectification(cal, DEPZ_EYE_LEFT, &old) == DEPZ_E_UNSUPPORTED_VERSION);
+
+    CHECK(rectification_of(cal, 7, e) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(rectification_of(cal, -1, e) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_calibration_eye_rectification(cal, DEPZ_EYE_LEFT, nullptr) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_calibration_eye_rectification(nullptr, DEPZ_EYE_LEFT, &e) == DEPZ_E_INVALID_ARGUMENT);
+    depz_calibration_release(cal);
+  }
+  {  // a mono calibration: the left eye is K | 0 with no rotation, there is no right eye
+    depz_calibration *cal = wires.cal("opencv5_mono");
+    REQUIRE(rectification_of(cal, DEPZ_EYE_LEFT, e) == DEPZ_OK);
+    CHECK(e.R[0] == 1.0);
+    CHECK(e.R[4] == 1.0);
+    CHECK(e.R[1] == 0.0);
+    CHECK(e.P[0] == doctest::Approx(e.K[0]));
+    CHECK(e.P[3] == 0.0);
+    CHECK(rectification_of(cal, DEPZ_EYE_RIGHT, e) == DEPZ_E_INVALID_ARGUMENT);
+    CHECK(rectification_of(cal, 7, e) == DEPZ_E_INVALID_ARGUMENT);
+    depz_calibration_release(cal);
+  }
+  for (const char *wide : {"kb4_stereo", "eucm_stereo", "splined_stereo", "splined_mono"}) {
+    INFO(wide);  // a wide-angle lens has no pinhole eye: unavailable whichever eye is named, even none
+    depz_calibration *cal = wires.cal(wide);
+    for (const depz_eye eye : std::initializer_list<depz_eye>{DEPZ_EYE_DEFAULT, DEPZ_EYE_LEFT, DEPZ_EYE_RIGHT, 7}) {
+      CAPTURE(eye);
+      CHECK(rectification_of(cal, eye, e) == DEPZ_E_UNAVAILABLE);
+    }
     depz_calibration_release(cal);
   }
 }

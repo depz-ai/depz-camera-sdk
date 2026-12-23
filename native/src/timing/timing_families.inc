@@ -18,10 +18,8 @@ inline constexpr LineTimeData k_odin_mini_line_times[] = {
     {"MJPG", 720, INT64_C(30100), INT64_C(10)},
     {"YUYV", 1080, INT64_C(161000), INT64_C(100)},
     {"YUYV", 720, INT64_C(88350), INT64_C(50)}};
-inline constexpr OffsetRowsByHeight k_varius_mjpg_offset_rows_by_h[] = {
-    {360, -10.8}};
 inline constexpr ReadoutData k_varius_readout[] = {
-    {"MJPG", RefEvent::first_data, INT64_C(0), -8.0, INT64_C(300000), INT64_C(1), k_varius_mjpg_offset_rows_by_h, 1},
+    {"MJPG", RefEvent::first_data, INT64_C(0), -8.0, INT64_C(300000), INT64_C(1)},
     {"YUYV", RefEvent::eof, INT64_C(-230000), 0.0, INT64_C(300000), INT64_C(1)}};
 inline constexpr AntiBandingHalfPeriod k_varius_ab_halves[] = {
     {INT64_C(0), INT64_C(8333333)},

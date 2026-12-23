@@ -111,6 +111,15 @@ typedef struct {
 } depz_frame_info_t;
 DEPZ_API depz_status depz_frame_info(const depz_frame *f, depz_frame_info_t *out);
 
+/* The calibration the frame was rectified with, its canvas on it (a new
+ * reference: depz_calibration_release): not changed by what the pipeline does
+ * after (a correction, a control, a recording's next calibration), so its
+ * baseline and depz_calibration_eye_rectification describe this frame's
+ * images where depz_pipeline_calibration may already be the next one. A frame
+ * not rectified (a source without a calibration, a grabbed frame):
+ * DEPZ_E_UNAVAILABLE. Python: FramePacket.calibration. */
+DEPZ_API depz_status depz_frame_calibration(const depz_frame *f, depz_calibration **out);
+
 typedef int32_t depz_clock_domain;
 enum { DEPZ_CLOCK_LINUX_MONOTONIC = 1, DEPZ_CLOCK_WINDOWS_QPC = 2, DEPZ_CLOCK_MACOS_MACH = 3 };
 typedef int32_t depz_time_source;

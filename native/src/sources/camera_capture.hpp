@@ -182,6 +182,15 @@ struct GrabResult {
 };
 GrabResult grab_status(CameraCapture &cap, int32_t timeout_ms) noexcept;
 
+// A field only some platforms' pumps read: clang warns of it elsewhere (-Wunused-private-field) and takes
+// [[maybe_unused]]; gcc before 12 does not take the attribute on a field (-Wattributes, an error with -Werror on
+// Ubuntu 22.04) and does not warn of an unused one.
+#if defined(__clang__)
+#define DEPZ_PLATFORM_FIELD [[maybe_unused]]
+#else
+#define DEPZ_PLATFORM_FIELD
+#endif
+
 class CameraCapture {
  public:
   explicit CameraCapture(CaptureOptions o);
@@ -277,13 +286,13 @@ class CameraCapture {
   bool host_clock_ts_ = false;  // the stream's times are on the host clock (linux_monotonic)
 
   // the pump's state (the clock and the sequence: Linux's pump only)
-  [[maybe_unused]] int64_t clock_misses_ = 0;
-  [[maybe_unused]] bool clock_matched_ = false;
+  DEPZ_PLATFORM_FIELD int64_t clock_misses_ = 0;
+  DEPZ_PLATFORM_FIELD bool clock_matched_ = false;
   std::atomic<int64_t> frame_no_{-1};  // also read by note_control
   std::optional<int64_t> frame_no_pts_ns_;
   std::optional<int64_t> utc_offset_ns_;
   int64_t utc_taken_ns_ = 0;
-  [[maybe_unused]] int64_t sequence_ = 0;
+  DEPZ_PLATFORM_FIELD int64_t sequence_ = 0;
 
   mutable std::mutex mu_;
   std::condition_variable cv_;
@@ -300,6 +309,7 @@ class CameraCapture {
   void log_stop(const char *what);
   std::thread pump_;
 };
+#undef DEPZ_PLATFORM_FIELD
 
 // UTC (Unix epoch ns) minus the host clock now: the tightest of 3 tries
 // (Python: timing.host_clock.utc_offset_ns).

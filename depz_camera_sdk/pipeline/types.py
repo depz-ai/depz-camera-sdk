@@ -25,7 +25,7 @@ import numpy as np
 from ..errors import DepzError, ErrorCode, _choice
 
 if TYPE_CHECKING:
-    from ..calibration.base import CanvasLayout
+    from ..calibration.base import Calibration, CanvasLayout
     from ..calibration.view import ViewGeometry
     from ..sources.types import FrameTiming
 
@@ -154,6 +154,15 @@ class FramePacket:
     of the canvas the frame was rectified onto, which can change while the
     pipeline runs (a new calibration, a region); ``None`` for a source
     without a calibration."""
+
+    calibration: "Optional[Calibration]" = None
+    """The calibration this packet was rectified with (with its canvas): a
+    snapshot taken when the pipeline's calibration changes, so a later
+    change (a correction, a control, a recording's next calibration) does
+    not reach a packet already made — what its geometry (baseline, the raw
+    eyes' model: ``eye_rectification``) is to be read from, where
+    :attr:`Pipeline.active_calibration` may already be the next one.
+    ``None`` for a source without a calibration."""
 
     view: "Optional[ViewGeometry]" = None
     """The view window of a wide-angle camera (fisheye, EUCM, splined;

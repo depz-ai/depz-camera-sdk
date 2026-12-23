@@ -668,6 +668,12 @@ TEST_CASE("struct_size: the library writes only what the caller's struct covers"
   fi.struct_size = 0;
   CHECK(depz_frame_info(f, &fi) == DEPZ_E_UNSUPPORTED_VERSION);
   CHECK(depz_frame_info(f, nullptr) == DEPZ_E_INVALID_ARGUMENT);
+  // a grabbed frame was not rectified: no calibration (Python: FramePacket.calibration is None)
+  depz_calibration *fc = nullptr;
+  CHECK(depz_frame_calibration(f, &fc) == DEPZ_E_UNAVAILABLE);
+  CHECK(fc == nullptr);
+  CHECK(depz_frame_calibration(f, nullptr) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_frame_calibration(nullptr, &fc) == DEPZ_E_INVALID_ARGUMENT);
   depz_frame_release(f);
   depz_source_release(src);
 }

@@ -1047,7 +1047,7 @@ TEST_CASE("frames in flight: a calibration control set racing start neither hang
     go = false;
     setter.join();
     CHECK(sets > 0);
-    CHECK(!run.take(300).empty());
+    CHECK(until_true([&] { return !run.take(50).empty(); }));  // a frame, with a deadline (not a fixed 300 ms)
     depz_canvas_layout_t padded{}, cropped{};
     REQUIRE(depz_control_set_text(run.p, DEPZ_SCOPE_CALIBRATION, nullptr, "canvas_fit_mode",
                                   "fit-with-padding-middle") == DEPZ_OK);

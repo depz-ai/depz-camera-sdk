@@ -482,8 +482,8 @@ def default_model(engine_slug: "Optional[str]" = None, *,
     ``default`` of ``contracts/models/prebuilt_sizes.json``: a whole frame
     at the PC size - Lite Any Stereo M on the strong NPUs (RK3588 / RK3576),
     S on the weak ones - never a strip or a region; None when that file runs
-    layers on the board's CPU (``artifacts.json`` ``cpu_ops``: not offered,
-    RK3568 / RK3566). On a CPU board of
+    layers on the board's CPU (``artifacts.json`` ``cpu_ops``: not offered).
+    On a CPU board of
     ``devices.json`` ``boards`` (Raspberry Pi 4) it is the board's
     ``default`` on the engines it names: a whole frame at the size the
     board runs at a usable frame rate.

@@ -1065,7 +1065,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 887
+            "line": 896
           },
           "exported_as": [
             "depz_camera_sdk.PipelineConfig",
@@ -1224,7 +1224,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1012
+            "line": 1021
           },
           "exported_as": [
             "depz_camera_sdk.PipelineInfo",
@@ -1344,7 +1344,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 999
+            "line": 1008
           },
           "exported_as": [
             "depz_camera_sdk.FilterInfo",
@@ -1396,7 +1396,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1074
+            "line": 1083
           },
           "exported_as": [
             "depz_camera_sdk.ErrorInfo",
@@ -1439,7 +1439,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 840
+            "line": 849
           },
           "exported_as": [
             "depz_camera_sdk.Stream",
@@ -1832,7 +1832,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1088
+            "line": 1097
           },
           "exported_as": [
             "depz_camera_sdk.RecordingOptions",
@@ -1949,6 +1949,12 @@
               "default": null
             },
             {
+              "name": "calibration",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[Calibration]",
+              "default": null
+            },
+            {
               "name": "view",
               "kind": "positional_or_keyword",
               "annotation": "Optional[ViewGeometry]",
@@ -2060,6 +2066,12 @@
               "type": "Optional[Intrinsics]",
               "default": null,
               "doc": "The pinhole intrinsics of this packet's images (:class:`Intrinsics`):\nof the canvas the frame was rectified onto, which can change while the\npipeline runs (a new calibration, a region); ``None`` for a source\nwithout a calibration."
+            },
+            {
+              "name": "calibration",
+              "type": "Optional[Calibration]",
+              "default": null,
+              "doc": "The calibration this packet was rectified with (with its canvas): a\nsnapshot taken when the pipeline's calibration changes, so a later\nchange (a correction, a control, a recording's next calibration) does\nnot reach a packet already made — what its geometry (baseline, the raw\neyes' model: ``eye_rectification``) is to be read from, where\n:attr:`Pipeline.active_calibration` may already be the next one.\n``None`` for a source without a calibration."
             },
             {
               "name": "view",
@@ -2208,7 +2220,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 177
+            "line": 186
           },
           "exported_as": [
             "depz_camera_sdk.RecordingStatus",
@@ -2337,7 +2349,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 223
+            "line": 232
           },
           "exported_as": [
             "depz_camera_sdk.RecordingResult",
@@ -2454,7 +2466,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 509
+            "line": 518
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationConfig",
@@ -2564,7 +2576,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 358
+            "line": 367
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationMode",
@@ -2602,7 +2614,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 367
+            "line": 376
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationProfile",
@@ -2775,7 +2787,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 658
+            "line": 667
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationStatus",
@@ -2994,7 +3006,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 581
+            "line": 590
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationEvent",
@@ -3093,7 +3105,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 448
+            "line": 457
           },
           "exported_as": [
             "depz_camera_sdk.Correction",
@@ -3287,7 +3299,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 259
+            "line": 268
           },
           "exported_as": [
             "depz_camera_sdk.PipelineMetrics",
@@ -3383,7 +3395,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 374
+            "line": 383
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationState"
@@ -3444,7 +3456,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 400
+            "line": 409
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationDistance"
@@ -3481,7 +3493,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 389
+            "line": 398
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationGrade"
@@ -3522,7 +3534,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 411
+            "line": 420
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationReason"
@@ -3623,7 +3635,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 438
+            "line": 447
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationUnavailable"
@@ -3686,7 +3698,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 627
+            "line": 636
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationSample"
@@ -5693,7 +5705,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.5.4",
+          "value": "0.6.0",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -7682,7 +7694,7 @@
           "exported_as": [
             "depz_camera_sdk_inference.default_model"
           ],
-          "doc": "The model ``(family, variant)`` to run on ``engine_slug`` when\nnobody chooses one, or None when the engine has no default of its own\n(the caller's applies: the catalog's recommended model,\n:attr:`ModelInfo.default_for <depz_camera_sdk_inference.ModelInfo.default_for>`,\nthe viewer's preset order). On the Rockchip NPU it is the board's\n``default`` of ``contracts/models/prebuilt_sizes.json``: a whole frame\nat the PC size - Lite Any Stereo M on the strong NPUs (RK3588 / RK3576),\nS on the weak ones - never a strip or a region; None when that file runs\nlayers on the board's CPU (``artifacts.json`` ``cpu_ops``: not offered,\nRK3568 / RK3566). On a CPU board of\n``devices.json`` ``boards`` (Raspberry Pi 4) it is the board's\n``default`` on the engines it names: a whole frame at the size the\nboard runs at a usable frame rate.\n\nPure data, a recommendation for a program to show or offer: the SDK\nnever applies it. A pipeline, :func:`~depz_camera_sdk_inference.build_inference`\nand :class:`~depz_camera_sdk_depth.DepthStage` always take the model\nthe program names (there is no default model); a program (the viewer)\ndecides whether to use this one.\n\n``mono=True``: the model for a depth source of one eye (a mono camera,\nor a monocular model on one eye of a stereo camera) - the catalog's\n``default_for`` ``\"mono\"`` family and its ``default_variant``\n(``contracts/models/catalog.json``: Metric3D), whatever the engine: the\nengines' and boards' own defaults are stereo models. None when the\ncatalog names none."
+          "doc": "The model ``(family, variant)`` to run on ``engine_slug`` when\nnobody chooses one, or None when the engine has no default of its own\n(the caller's applies: the catalog's recommended model,\n:attr:`ModelInfo.default_for <depz_camera_sdk_inference.ModelInfo.default_for>`,\nthe viewer's preset order). On the Rockchip NPU it is the board's\n``default`` of ``contracts/models/prebuilt_sizes.json``: a whole frame\nat the PC size - Lite Any Stereo M on the strong NPUs (RK3588 / RK3576),\nS on the weak ones - never a strip or a region; None when that file runs\nlayers on the board's CPU (``artifacts.json`` ``cpu_ops``: not offered).\nOn a CPU board of\n``devices.json`` ``boards`` (Raspberry Pi 4) it is the board's\n``default`` on the engines it names: a whole frame at the size the\nboard runs at a usable frame rate.\n\nPure data, a recommendation for a program to show or offer: the SDK\nnever applies it. A pipeline, :func:`~depz_camera_sdk_inference.build_inference`\nand :class:`~depz_camera_sdk_depth.DepthStage` always take the model\nthe program names (there is no default model); a program (the viewer)\ndecides whether to use this one.\n\n``mono=True``: the model for a depth source of one eye (a mono camera,\nor a monocular model on one eye of a stereo camera) - the catalog's\n``default_for`` ``\"mono\"`` family and its ``default_variant``\n(``contracts/models/catalog.json``: Metric3D), whatever the engine: the\nengines' and boards' own defaults are stereo models. None when the\ncatalog names none."
         },
         {
           "name": "engine_cache_status",
@@ -8375,7 +8387,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.5.4",
+          "value": "0.6.0",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -11628,7 +11640,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/base.py",
-            "line": 309
+            "line": 322
           },
           "exported_as": [
             "depz_camera_sdk.Calibration",
@@ -11657,6 +11669,24 @@
               "name": "focal_native_px",
               "kind": "property",
               "returns": "float"
+            },
+            {
+              "name": "eye_rectification",
+              "kind": "method",
+              "parameters": [
+                {
+                  "name": "self",
+                  "kind": "positional_or_keyword"
+                },
+                {
+                  "name": "eye",
+                  "kind": "positional_or_keyword",
+                  "annotation": "str",
+                  "default": "left"
+                }
+              ],
+              "returns": "depz_camera_sdk.EyeRectification",
+              "doc": "An eye of a pinhole calibration (OpenCV5 / OpenCV8) as OpenCV names its calibration,\nat the calibration's image size: ``K`` the raw eye's camera matrix, ``D`` its\nk1 k2 p1 p2 k3 k4 k5 k6, ``R`` the rotation that rectifies it and ``P`` its rectified\nprojection (cv2.stereoRectify's R1 / P1, R2 / P2; mono: identity and K | 0).\n``cv2.initUndistortRectifyMap(K, D, R, P, size)`` rectifies the raw eye at the raw size;\nthe canvas's own projection (scaled, padded) replaces ``P`` for the canvas.\nThe canvas's remap of an OpenCV calibration repeats the eye's edge pixels where the canvas\nreaches past them (``cv2.BORDER_REPLICATE``; C: ``depz_canvas_layout_t.is_border_replicate``):\nremap with that border to get the packet's rectified images exactly.\nA wide-angle lens has no such model: :class:`DepzError` UNAVAILABLE; the right eye of a\nmono calibration: INVALID_ARGUMENT."
             },
             {
               "name": "range_factor_m",
@@ -11759,7 +11789,7 @@
                 }
               ],
               "returns": "Any",
-              "doc": "Update one named runtime control and rebuild geometry. Same\nside-effect-on-control_set pattern as :class:`Filter` /\n:class:`~depz_camera_sdk_depth.DepthInferenceBase` — base impl coerces and stores, this\noverride layers on the geometry rebuild.\n\nSide-effect dispatch: :meth:`_compute_rectification` for numeric\ncontrols, canvas-state invalidation for ``canvas_fit_mode`` (caller\nrebuilds the remap separately, since canvas size also varies).\n\nSubclasses override only when they need special semantics\n(sentinels, cross-control constraints) — call ``super().control_set``\nfor the unaffected branches."
+              "doc": "Update one named runtime control and rebuild geometry. Same\nside-effect-on-control_set pattern as :class:`Filter` /\n:class:`~depz_camera_sdk_depth.DepthInferenceBase` — base impl coerces and stores, this\noverride layers on the geometry rebuild.\n\nSide-effect dispatch: :meth:`_compute_rectification` for numeric\ncontrols, canvas-state invalidation for ``canvas_fit_mode`` (caller\nrebuilds the remap separately, since canvas size also varies).\n\nSubclasses override only when they need special semantics\n(sentinels, cross-control constraints) — call ``super().control_set``\nfor the unaffected branches.\n\nA packet's calibration (:attr:`FramePacket.calibration`) is read-only:\n:class:`DepzError` INVALID_STATE."
             },
             {
               "name": "view_coverage",
@@ -11989,7 +12019,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/base.py",
-            "line": 101
+            "line": 102
           },
           "exported_as": [
             "depz_camera_sdk.CanvasLayout",
@@ -12079,6 +12109,81 @@
           ]
         },
         {
+          "name": "EyeRectification",
+          "kind": "class",
+          "bases": [],
+          "parameters": [
+            {
+              "name": "K",
+              "kind": "positional_or_keyword",
+              "annotation": "numpy.ndarray"
+            },
+            {
+              "name": "D",
+              "kind": "positional_or_keyword",
+              "annotation": "numpy.ndarray"
+            },
+            {
+              "name": "R",
+              "kind": "positional_or_keyword",
+              "annotation": "numpy.ndarray"
+            },
+            {
+              "name": "P",
+              "kind": "positional_or_keyword",
+              "annotation": "numpy.ndarray"
+            },
+            {
+              "name": "width",
+              "kind": "positional_or_keyword",
+              "annotation": "int"
+            },
+            {
+              "name": "height",
+              "kind": "positional_or_keyword",
+              "annotation": "int"
+            }
+          ],
+          "returns": "None",
+          "module": "depz_camera_sdk",
+          "source": {
+            "file": "depz_camera_sdk/calibration/base.py",
+            "line": 246
+          },
+          "exported_as": [
+            "depz_camera_sdk.EyeRectification",
+            "depz_camera_sdk.calibration.EyeRectification"
+          ],
+          "doc": "A raw eye and its rectification (:meth:`Calibration.eye_rectification`): K, D, R, P as OpenCV\nnames them, row major; ``width`` x ``height``: the raw eye they hold for.",
+          "dataclass_fields": [
+            {
+              "name": "K",
+              "type": "numpy.ndarray"
+            },
+            {
+              "name": "D",
+              "type": "numpy.ndarray"
+            },
+            {
+              "name": "R",
+              "type": "numpy.ndarray"
+            },
+            {
+              "name": "P",
+              "type": "numpy.ndarray"
+            },
+            {
+              "name": "width",
+              "type": "int"
+            },
+            {
+              "name": "height",
+              "type": "int"
+            }
+          ],
+          "members": []
+        },
+        {
           "name": "LensModel",
           "kind": "class",
           "bases": [
@@ -12094,7 +12199,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/base.py",
-            "line": 245
+            "line": 258
           },
           "exported_as": [
             "depz_camera_sdk.LensModel",
@@ -12165,7 +12270,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/base.py",
-            "line": 178
+            "line": 179
           },
           "exported_as": [
             "depz_camera_sdk.InferenceRoi",
@@ -15212,7 +15317,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.5.4",
+          "value": "0.6.0",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]

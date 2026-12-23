@@ -7,6 +7,12 @@
 // the reference, through the public header only. The calibrations are those of
 // calibration/sdk_json_vectors.json (by case). Reading a calibration is closed: a
 // build without the closed part runs the catalog and skips the calibrations.
+//
+// The family frame-calibration (contracts/sdk/frame_calibration_vectors.json, made by
+// tools/native/make_frame_calibration_vectors.py) is here too: depz_frame_calibration (Python:
+// FramePacket.calibration) of each frame of a replay whose calibration changes, against what the
+// reference's packets carry, and the snapshot (a control of the pipeline's calibration moves the
+// active calibration, not the frames').
 #include <depz/depz.h>
 
 #include <cmath>
@@ -147,6 +153,28 @@ void check_info(Check &c, const std::string &what, const depz_calibration *cal, 
     c.truth(what + " range_factor_m is none (NaN)", std::isnan(rf));
   else
     c.close(what + " range_factor_m", rf, want.at("range_factor_m").get<double>(), tol, true, "range_factor_m");
+}
+
+// depz_calibration_eye_rectification of both eyes, and of an eye that is neither (the value 7), against
+// Calibration.eye_rectification: the numbers or the refusal, the lens checked before the eye.
+void check_eyes(Check &c, const depz_calibration *cal, const json &want, double tol) {
+  using Named = std::pair<const char *, depz_eye>;
+  for (const auto &[name, eye] : {Named{"left", DEPZ_EYE_LEFT}, Named{"right", DEPZ_EYE_RIGHT}, Named{"neither", 7}}) {
+    const json &w = want.at(name);
+    depz_eye_rectification_t e{};
+    e.struct_size = sizeof e;
+    const depz_status s = depz_calibration_eye_rectification(cal, eye, &e);
+    const std::string what = std::string("eye_rectification ") + name;
+    if (w.contains("refused")) {
+      c.equal(what + " refused", status_name(s), w.at("refused").get<std::string>());
+      continue;
+    }
+    if (!c.equal(what + " status", status_name(s), std::string("ok"))) continue;
+    const json got = {{"width", e.width}, {"height", e.height}, {"K", std::vector<double>(e.K, e.K + 9)},
+                      {"D", std::vector<double>(e.D, e.D + 8)}, {"R", std::vector<double>(e.R, e.R + 9)},
+                      {"P", std::vector<double>(e.P, e.P + 12)}};
+    same_json(c, what, got, w, tol);
+  }
 }
 
 // The control's value as the reference writes it: a number or a word.
@@ -490,6 +518,7 @@ void run_calibration(Result &r, const json &v, const json &wire, double tol, dou
     }
     if (!c.equal("from_json", status_name(s), std::string("ok"))) return;
     check_info(c, "info", cal.p, v.at("info"), tol);
+    check_eyes(c, cal.p, v.at("eyes"), tol);
     same_json(c, "to_json", json::parse(to_json(cal.p)), v.at("to_json"), tol);
   }
   {
@@ -523,6 +552,7 @@ void run_calibration(Result &r, const json &v, const json &wire, double tol, dou
       c.close("range_factor_m", i.range_factor_m, want_rf, tol, true, "range_factor_m");
     else
       c.truth("range_factor_m is none (NaN)", std::isnan(i.range_factor_m));
+    check_eyes(c, next.p, set.at("eyes"), tol);
     // the calibration given is not changed
     same_json(c, "unchanged", json::parse(to_json(cal.p)), v.at("to_json"), tol);
     if (set.contains("canvas"))
@@ -541,6 +571,7 @@ void run_calibration(Result &r, const json &v, const json &wire, double tol, dou
     }
     if (!c.equal("status", status_name(st), std::string("ok"))) continue;
     check_info(c, "info", res.p, rs.at("info"), tol);
+    check_eyes(c, res.p, rs.at("eyes"), tol);
     same_json(c, "to_json", json::parse(to_json(res.p)), rs.at("to_json"), tol);
   }
   if (v.contains("depth_no_canvas")) {
@@ -571,6 +602,37 @@ void run_calibration(Result &r, const json &v, const json &wire, double tol, dou
     check_canvas(r, name + " canvas " + std::to_string(i++) + " " + cv.at("options").dump(), cal.p, cv, tol, tol32);
 }
 
+// A calibration a frame carries against the vectors' record of it (info, canvas focal length, canvas
+// layout and projections, each eye's raw model).
+void check_frame_calibration(Check &c, const depz_calibration *k, const json &want, double tol) {
+  check_info(c, "info", k, want.at("info"), tol);
+  c.close("focal_canvas_px", info_of(k).focal_canvas_px, want.at("focal_canvas_px").get<double>(), tol, true,
+          "focal_canvas_px");
+  depz_canvas_layout_t l{};
+  l.struct_size = sizeof l;
+  if (c.equal("canvas_layout", status_name(depz_calibration_canvas_layout(k, &l)), std::string("ok"))) {
+    const json &wl = want.at("layout");
+    c.close("layout scale", l.scale, wl.at("scale").get<double>(), tol, true, "layout");
+    const std::pair<const char *, int32_t> ints[] = {
+        {"valid_w", l.valid_w}, {"valid_h", l.valid_h}, {"pad_x", l.pad_x},     {"pad_y", l.pad_y},
+        {"eye_w", l.eye_w},     {"eye_h", l.eye_h},     {"frame_x", l.frame_x}, {"frame_y", l.frame_y},
+        {"frame_w", l.frame_w}, {"frame_h", l.frame_h}, {"right_shift_px", l.right_shift_px}};
+    for (const auto &[name, got] : ints) c.equal(std::string("layout ") + name, got, wl.at(name).get<int32_t>());
+    c.equal("layout eye", l.eye, eye_of(wl.at("eye")));
+  }
+  double P[12];
+  for (const auto &[key, eye] : {std::pair<const char *, depz_eye>{"left", DEPZ_EYE_LEFT},
+                                 {"right", DEPZ_EYE_RIGHT}, {"eye", DEPZ_EYE_DEFAULT}}) {
+    const json &wp = want.at("projection").at(key);
+    const depz_status ps = depz_calibration_canvas_projection(k, eye, P);
+    if (wp.is_null())
+      c.truth(std::string("projection ") + key + " refused", ps != DEPZ_OK);
+    else if (c.equal(std::string("projection ") + key, status_name(ps), std::string("ok")))
+      close_all(c, std::string("P_") + key, P, wp, tol, true, "projection");
+  }
+  check_eyes(c, k, want.at("eyes"), tol);
+}
+
 }  // namespace
 
 Result run_calibration_api(const std::filesystem::path &contracts) {
@@ -590,6 +652,89 @@ Result run_calibration_api(const std::filesystem::path &contracts) {
     }
     run_calibration(r, v, it->second, tol, tol32);
   }
+  return r;
+}
+
+Result run_frame_calibration(const std::filesystem::path &contracts) {
+  Result r;
+  const json doc = load(contracts / "sdk" / "frame_calibration_vectors.json");
+#ifndef DEPZ_PARITY_CLOSED
+  if (true) {
+    r.skipped = doc.at("frames").size() + 1;
+    r.skipped_why = "the calibration and its rectification are the closed part's: not in this build";
+    return r;
+  }
+#endif
+  const double tol = doc.at("tolerance");
+  const json &frames = doc.at("frames");
+  depz_context *ctx = nullptr;
+  depz_source *src = nullptr;
+  depz_pipeline *p = nullptr;
+  std::vector<Cal> held;  // each frame's calibration, kept past the pipeline's control below
+  {
+    Check c(r, "pipeline on the recording");
+    const std::string path = (contracts / doc.at("recording").get<std::string>()).string();
+    depz_replay_options_t o;
+    depz_replay_options_init(&o);
+    o.replay_mode = DEPZ_REPLAY_EVERY_FRAME;
+    o.pace_playback = DEPZ_SWITCH_OFF;
+    depz_pipeline_config_t cfg;
+    depz_pipeline_config_init(&cfg);
+    cfg.output_drop_policy = DEPZ_DROP_BLOCK;
+    cfg.streams = DEPZ_STREAM_RECTIFIED;
+    const bool up = c.equal("context", depz_context_create(nullptr, &ctx), DEPZ_OK) &&
+                    c.equal("source", depz_source_create_recording(ctx, path.c_str(), &o, &src), DEPZ_OK) &&
+                    c.equal("pipeline", depz_pipeline_create(src, nullptr, 0, &cfg, &p), DEPZ_OK) &&
+                    c.equal("start", depz_pipeline_start(p, nullptr, nullptr), DEPZ_OK);
+    for (size_t i = 0; up && i < frames.size(); i++) {
+      Check cf(r, "frame " + std::to_string(i));
+      depz_frame *f = nullptr;
+      if (!cf.equal("get", depz_pipeline_get(p, 30000, &f), DEPZ_OK)) break;
+      depz_calibration *cal = nullptr;
+      if (cf.equal("depz_frame_calibration", depz_frame_calibration(f, &cal), DEPZ_OK)) {
+        held.emplace_back(cal);
+        const json &want = frames[i];
+        depz_frame_info_t fi{};
+        fi.struct_size = sizeof fi;
+        if (cf.equal("frame_info", depz_frame_info(f, &fi), DEPZ_OK) &&
+            cf.equal("intrinsics given", fi.has_intrinsics, 1)) {
+          const json &k = want.at("intrinsics");
+          cf.close("fx", fi.intrinsics_fx, k.at("fx").get<double>(), tol, true);
+          cf.close("fy", fi.intrinsics_fy, k.at("fy").get<double>(), tol, true);
+          cf.close("cx", fi.intrinsics_cx, k.at("cx").get<double>(), tol, true);
+          cf.close("cy", fi.intrinsics_cy, k.at("cy").get<double>(), tol, true);
+        }
+        check_frame_calibration(cf, cal, want.at("calibration"), tol);
+      }
+      depz_frame_release(f);
+    }
+    if (up) {
+      depz_frame *f = nullptr;
+      c.equal("end of stream", status_name(depz_pipeline_get(p, 30000, &f)), std::string("end_of_stream"));
+    }
+  }
+  if (p != nullptr) {
+    // the snapshot: a control moves the pipeline's calibration, not the calibration of a frame
+    Check c(r, "snapshot");
+    const json &after = doc.at("after_control");
+    c.equal("control", depz_control_set_number(p, DEPZ_SCOPE_CALIBRATION, nullptr,
+                                               after.at("control")[0].get<std::string>().c_str(),
+                                               after.at("control")[1].get<double>()),
+            DEPZ_OK);
+    depz_calibration *active = nullptr;
+    if (c.equal("active calibration", depz_pipeline_calibration(p, &active), DEPZ_OK)) {
+      const Cal a(active);
+      c.close("active focal_canvas_px", info_of(a.p).focal_canvas_px, after.at("active_focal_canvas_px").get<double>(),
+              tol, true, "focal_canvas_px");
+      c.close("active baseline_m", info_of(a.p).baseline_m, after.at("active_baseline_m").get<double>(), tol, true);
+    }
+    for (size_t i = 0; i < held.size(); i++) check_frame_calibration(c, held[i].p, frames[i].at("calibration"), tol);
+    depz_pipeline_stop(p);
+  }
+  held.clear();
+  depz_pipeline_release(p);
+  depz_source_release(src);
+  depz_context_release(ctx);
   return r;
 }
 

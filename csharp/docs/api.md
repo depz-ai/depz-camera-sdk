@@ -20,9 +20,9 @@ comments in the sources, not this file.
 - **Settings and entry points (DepzSdk)**: [`CorrectionTerms`](#correctionterms), [`LinuxBackend`](#linuxbackend), [`Settings`](#settings), [`DepzSdk`](#depzsdk)
 - **Logging**: [`LogLevel`](#loglevel)
 - **Errors**: [`DepzException`](#depzexception), [`ErrorCode`](#errorcode), [`ErrorCodeExtensions`](#errorcodeextensions)
-- **Canvas**: [`CanvasLayout`](#canvaslayout), [`CanvasMap`](#canvasmap), [`Calibration`](#calibration-1)
+- **Canvas**: [`CanvasLayout`](#canvaslayout), [`CanvasMap`](#canvasmap), [`EyeRectification`](#eyerectification), [`FramePacket`](#framepacket-1), [`Calibration`](#calibration-1)
 - **Filters**: [`FilterContext`](#filtercontext), [`Filter`](#filter)
-- **View**: [`ViewRequest`](#viewrequest), [`ViewWindow`](#viewwindow), [`ViewGeometry`](#viewgeometry), [`FramePacket`](#framepacket-1), [`Calibration`](#calibration-2)
+- **View**: [`ViewRequest`](#viewrequest), [`ViewWindow`](#viewwindow), [`ViewGeometry`](#viewgeometry), [`FramePacket`](#framepacket-2), [`Calibration`](#calibration-2)
 
 ## Pipeline (run, record, replay)
 
@@ -5174,6 +5174,37 @@ Parameters:
 - `Xy`: Two values per canvas pixel: the whole raw-eye column and row.
 - `Index`: One value per canvas pixel: the 1/32 fractions (x in bits 0-4, y in bits 5-9).
 
+### EyeRectification
+
+```csharp
+public sealed record EyeRectification(double[] K, double[] D, double[] R, double[] P, int Width, int Height)
+```
+
+A pinhole eye as OpenCV names its calibration (Python: EyeRectification): the raw eye's camera matrix and distortion, the rectifying rotation, the rectified projection.
+
+Parameters:
+
+- `K`: The raw eye's 3 x 3 camera matrix, row major.
+- `D`: The raw eye's 8 distortion coefficients: k1 k2 p1 p2 k3 k4 k5 k6.
+- `R`: The 3 x 3 rotation that rectifies the eye, row major.
+- `P`: The eye's 3 x 4 projection after rectification, row major.
+- `Width`: The raw eye's width, px.
+- `Height`: The raw eye's height, px.
+
+### FramePacket
+
+```csharp
+public sealed unsafe class FramePacket
+```
+
+#### FramePacket.Calibration *(property)*
+
+```csharp
+public Calibration? Calibration { get; }
+```
+
+The calibration this frame was rectified with, its canvas on it: not changed by what the pipeline does after (a correction, a control, a recording's next calibration), so it describes this frame's images where `Pipeline.ActiveCalibration` may already be the next one; null for a frame that was not rectified (Python: FramePacket.calibration). The caller disposes it.
+
 ### Calibration
 
 ```csharp
@@ -5203,6 +5234,14 @@ public unsafe global::Depz.Camera.Sdk.CanvasLayout CanvasLayout()
 ```
 
 Where the rectified eye sits in the canvas (Python: CanvasLayout); a calibration without a canvas: DepzException(InvalidState).
+
+#### Calibration.EyeRectification
+
+```csharp
+public unsafe EyeRectification EyeRectification(Eye eye = Eye.Left)
+```
+
+A pinhole eye's camera matrix, distortion, rectifying rotation and projection, as OpenCV names them (Python: Calibration.eye_rectification). A wide-angle lens has no pinhole model of its raw eye: DepzException(Unavailable), whichever eye is named; an eye that is neither, the right eye of a mono calibration: DepzException(InvalidArgument).
 
 #### Calibration.CanvasProjection
 

@@ -93,6 +93,15 @@ DEPZ_API depz_status depz_frame_info(const depz_frame *f, depz_frame_info_t *out
   });
 }
 
+DEPZ_API depz_status depz_frame_calibration(const depz_frame *f, depz_calibration **out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (out == nullptr) return depz::detail::null_argument("out");
+    *out = nullptr;
+    if (f == nullptr) return depz::detail::null_argument("f");
+    return depz::detail::give_snapshot(f->calibration, "the frame was not rectified: it has no calibration", out);
+  });
+}
+
 DEPZ_API depz_status depz_frame_timing(const depz_frame *f, depz_frame_timing_t *out) {
   return depz::detail::guarded([&]() -> depz_status {
     if (f == nullptr) return depz::detail::null_argument("f");

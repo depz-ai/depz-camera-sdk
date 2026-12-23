@@ -103,6 +103,7 @@ each with its `.sha256`. Certificate SHA-256
 | `depz_camera_metadata_codec/` | The open part of the metadata codec (`depz-camera-metadata-codec`): the lens projections (`lensmath/`: Kannala-Brandt, EUCM, mrcal's splined model) and the camera catalog |
 | `csharp/` | The C# binding's sources (`Depz.Camera.Sdk`, Apache-2.0) |
 | `swift/` | The Swift binding's sources (macOS, Apache-2.0) |
+| `ros2/` | The ROS 2 driver's sources (package `depz_camera`, Humble and Jazzy, Apache-2.0); its `.deb` files are on the releases |
 | `examples/` | Python examples: `depth_frames.py` (find a camera, run a depth model, read frames with their timing, the recalibration status) |
 | `native/` | The open part of the native SDK (C++20 inside, a C ABI outside); its own `README.md` says what is ported |
 | `unity/` | The Unity package `com.depz.camera-sdk` as released, native libraries included (final releases): add `https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v<version>` in Unity's Package Manager. A release candidate's package is the `.tgz` on its release |

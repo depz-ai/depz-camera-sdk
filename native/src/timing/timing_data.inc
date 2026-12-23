@@ -13,5 +13,5 @@ inline constexpr FallbackData kFallbacks[] = {
 inline constexpr UvcMetaData kUvcMeta = {INT64_C(150000), INT64_C(100000), INT64_C(125000)};
 inline constexpr ClockSyncParams kClockSync = {INT64_C(1000000000), INT64_C(30), INT64_C(3), INT64_C(2000), INT64_C(200000), INT64_C(50000000), INT64_C(3)};
 inline constexpr int64_t kDirectshowUvcUnitNs = INT64_C(100000);
-inline constexpr const char *kTimingSha256 = "0b75f7b27ecec0a6acac76536c5e4ca287bf8cda0f83608e3fbb207bf224480d";
+inline constexpr const char *kTimingSha256 = "b5f22dd2052a2228b04e50e2604ee6bf71db068d98851aa772f0b7e63cee726c";
 inline constexpr int64_t kTimingVersion = INT64_C(1);

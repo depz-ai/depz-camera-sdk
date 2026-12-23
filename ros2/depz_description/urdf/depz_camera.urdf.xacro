@@ -1,0 +1,98 @@
+<?xml version="1.0"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!--
+  A DEPZ stereo camera in a robot's URDF. Include this file and call the macro once for each camera:
+
+    <xacro:include filename="$(find depz_description)/urdf/depz_camera.urdf.xacro"/>
+    <xacro:depz_camera name="front" parent="base_link" model="minima">
+      <origin xyz="0.20 0 0.10" rpy="0 0 0"/>
+    </xacro:depz_camera>
+
+  name    The camera's name, and it MUST be the name the node runs under: its namespace (cameras:=front=SERIAL) or its frame_prefix.
+          The macro makes the link `<name>_link`; the node's frames are `<name>_link`, `<name>_left_optical_frame` and
+          `<name>_right_optical_frame` (README, On a robot).
+  parent  The robot's link the camera hangs on.
+  origin  The pose of `<name>_link` in the parent: REP 103, x forward, y left, z up. The origin of the link is the LEFT eye
+          (the node's left optical frame is at the same point), the right eye is one baseline to the right of it (-y).
+  model   One of the keys of the table below.
+  optical_frames  false (the default): the body alone. true: the optical frames too, `<name>_left_optical_frame` at the link's origin
+          and `<name>_right_optical_frame` one catalog baseline to the right, for a simulation without the driver; never with a running
+          camera node that publishes them (publish_tf:=false then), or a frame would have two parents.
+          (REP 103 link -> REP 105 optical: rpy -pi/2 0 -pi/2; the right eye one baseline along the optical x.)
+
+  By default the macro gives the body and nothing else: one joint `parent -> <name>_link`, one link with a box for the picture and for
+  collisions, and its inertia. The optical frames are NOT there: the node publishes `<name>_link -> left optical -> right optical` on /tf_static from the
+  camera's own calibration (the baseline is its own, to the micron), so run the node with `parent_frame` empty (the default): robot_state_publisher
+  owns `parent -> <name>_link`, the node owns the rest, and no frame has two parents.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!--
+    The models: the stereo cameras the SDK lists (contracts/camera_models.json: Varius, Varius V, Minima, Clarity). A Varius V of the same
+    baseline takes the Varius' key. `baseline` is the catalog's nominal baseline in metres: the table here is held to it by a test.
+    The box is the housing, metres: `width` across (y), `depth` along the lenses' axes (x), `height` (z), and `eye_y` how far the left
+    eye's axis is from the middle of the housing (the link's origin is the left eye: the box's centre is at y = -eye_y).
+    MEASURED: minima (16.9 x 82.3 x 21.0 mm, the lens axes at +-30.6 mm from the middle) and varius_regular (23.4 x 139 x 33 mm,
+    +-52.5 mm). The others are APPROXIMATIONS, not datasheet values (the baseline plus about 4 cm across, 3 cm deep and high, the
+    eyes in the middle): put the measured ones here when they are known. The mono cameras (Odin) are not stereo and have no entry.
+  -->
+  <xacro:property name="depz_camera_models" value="${dict(
+      minima=dict(baseline=0.06, width=0.0823, depth=0.0169, height=0.021, eye_y=0.0306),
+      clarity=dict(baseline=0.06, width=0.10, depth=0.03, height=0.03, eye_y=0.03),
+      varius_ultra_short=dict(baseline=0.02, width=0.06, depth=0.03, height=0.03, eye_y=0.01),
+      varius_v_ultra_short=dict(baseline=0.024, width=0.065, depth=0.03, height=0.03, eye_y=0.012),
+      varius_short=dict(baseline=0.045, width=0.085, depth=0.03, height=0.03, eye_y=0.0225),
+      varius_regular=dict(baseline=0.105, width=0.139, depth=0.0234, height=0.033, eye_y=0.0525),
+      varius_long=dict(baseline=0.15, width=0.19, depth=0.03, height=0.03, eye_y=0.075))}"/>
+  <!-- A placeholder, the same for every model: the mass (kg). Weigh yours. -->
+  <xacro:property name="depz_camera_mass" value="0.1"/>
+
+  <xacro:macro name="depz_camera" params="name parent *origin model:=minima optical_frames:=false">
+    <xacro:property name="body" value="${depz_camera_models[model] if model in depz_camera_models else xacro.fatal('depz_camera: unknown model ' + str(model) + '; the models are: ' + ', '.join(depz_camera_models))}"/>
+    <xacro:property name="w" value="${body['width']}"/>
+    <xacro:property name="d" value="${body['depth']}"/>
+    <xacro:property name="h" value="${body['height']}"/>
+    <xacro:property name="m" value="${depz_camera_mass}"/>
+    <!-- The box is behind the lenses (x from -d to 0); the left eye (y = 0) is eye_y from its middle. -->
+    <xacro:property name="centre" value="${-d / 2} ${-body['eye_y']} 0"/>
+
+    <joint name="${name}_mount" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${name}_link"/>
+      <xacro:insert_block name="origin"/>
+    </joint>
+
+    <link name="${name}_link">
+      <visual>
+        <origin xyz="${centre}" rpy="0 0 0"/>
+        <geometry><box size="${d} ${w} ${h}"/></geometry>
+        <material name="${name}_body"><color rgba="0.15 0.15 0.17 1"/></material>
+      </visual>
+      <collision>
+        <origin xyz="${centre}" rpy="0 0 0"/>
+        <geometry><box size="${d} ${w} ${h}"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="${centre}" rpy="0 0 0"/>
+        <mass value="${m}"/>
+        <inertia ixx="${m / 12 * (w * w + h * h)}" iyy="${m / 12 * (d * d + h * h)}" izz="${m / 12 * (d * d + w * w)}" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+
+    <xacro:if value="${optical_frames}">
+      <joint name="${name}_left_optical_joint" type="fixed">
+        <parent link="${name}_link"/>
+        <child link="${name}_left_optical_frame"/>
+        <origin xyz="0 0 0" rpy="${-pi / 2} 0 ${-pi / 2}"/>
+      </joint>
+      <link name="${name}_left_optical_frame"/>
+      <joint name="${name}_right_optical_joint" type="fixed">
+        <parent link="${name}_left_optical_frame"/>
+        <child link="${name}_right_optical_frame"/>
+        <origin xyz="${body['baseline']} 0 0" rpy="0 0 0"/>
+      </joint>
+      <link name="${name}_right_optical_frame"/>
+    </xacro:if>
+  </xacro:macro>
+
+</robot>

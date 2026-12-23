@@ -96,6 +96,9 @@ struct depz_frame : depz::detail::Object {
   // The view window the frame was rectified onto (depz_frame_view; Python: FramePacket.view):
   // none on a pinhole canvas or without a canvas. Kept on the output frame (canvas_cal is not).
   std::shared_ptr<const depz::view::Geometry> view;
+  // The calibration the frame was rectified with, its canvas on it (depz_frame_calibration;
+  // Python: FramePacket.calibration): kept on the output frame, as view.
+  std::shared_ptr<const depz::geometry::Calibration> calibration;
   uint32_t wanted = 0;
 
   depz_frame();
@@ -696,6 +699,17 @@ struct depz_calibration : depz::detail::Object {
 };
 
 namespace depz::detail {
+// A calibration the library holds, handed out as a new reference: an immutable value shared with
+// its holder, a snapshot. None: DEPZ_E_UNAVAILABLE with `why`.
+inline depz_status give_snapshot(std::shared_ptr<const depz::geometry::Calibration> cal, const char *why,
+                                 depz_calibration **out) {
+  if (!cal) return fail(DEPZ_E_UNAVAILABLE, why);
+  auto *h = new depz_calibration();
+  h->cal = std::move(cal);
+  *out = h;
+  return DEPZ_OK;
+}
+
 // A source vtable's calibration callback as the source's own_calibration: on DEPZ_OK the
 // new calibration the callback made is taken (the library releases it), NULL is none
 // (DEPZ_E_NOT_FOUND); on another status *out is ignored.

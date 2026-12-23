@@ -1,0 +1,43 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>depz_camera</name>
+  <version>0.6.0</version>
+  <description>DEPZ stereo cameras in ROS 2: the rectified pair, depth, camera_info and TF of the DEPZ camera SDK, one node for each camera.</description>
+  <maintainer email="support@depz.ai">DEPZ</maintainer>
+  <!-- The package's own files are Apache-2.0 (LICENSE). The SDK's libraries it links are closed software under
+       the DEPZ Camera Software License: the .deb carries both texts (README, Install). -->
+  <license file="LICENSE">Apache-2.0</license>
+  <url type="website">https://depz.ai/developers/depth-cameras/docs</url>
+  <url type="repository">https://github.com/depz-ai/depz-camera-sdk</url>
+  <url type="bugtracker">https://github.com/depz-ai/depz-camera-sdk/issues</url>
+  <author>DEPZ</author>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>diagnostic_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>image_transport</depend>
+  <depend>message_filters</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>sensor_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>depth_image_proc</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ros2launch</exec_depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+  <!-- the test collision_monitor: Nav2's monitor on the node's points (not built without it); not an exec_depend, the .deb does not need it -->
+  <test_depend>nav2_collision_monitor</test_depend>
+  <test_depend>tf2_msgs</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

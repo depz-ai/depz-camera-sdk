@@ -642,6 +642,34 @@ DEPZ_API depz_status depz_calibration_view_direction_of_raw(const depz_calibrati
   });
 }
 
+DEPZ_API depz_status depz_calibration_eye_rectification(const depz_calibration *cal, depz_eye eye,
+                                                        depz_eye_rectification_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    return geometry_call([&]() -> depz_status {
+      if (cal == nullptr) return null_argument("cal");
+      if (depz_status bad = depz::detail::check_out(out)) return bad;
+      const auto &c = *cal->cal;
+      // The reference's order: the lens (a wide-angle one has no pinhole eye whichever eye is named), then the eye.
+      const auto r = c.eye_rectification(depz::geometry::Eye::left);
+      if (!r) return fail(DEPZ_E_UNAVAILABLE, "a wide-angle lens has no pinhole model of its raw eye");
+      const auto e = eye_of(eye);
+      if (!e) return bad_eye(eye);
+      if (*e == depz::geometry::Eye::right && !c.is_stereo())
+        return fail(DEPZ_E_INVALID_ARGUMENT, "a mono calibration has no right eye");
+      const auto er = *e == depz::geometry::Eye::right ? c.eye_rectification(*e) : r;
+      depz_eye_rectification_t v{};
+      v.width = c.image_size()[0];
+      v.height = c.image_size()[1];
+      std::memcpy(v.K, er->K.data(), sizeof v.K);
+      std::memcpy(v.D, er->D.data(), sizeof v.D);
+      std::memcpy(v.R, er->R.data(), sizeof v.R);
+      std::memcpy(v.P, er->P.data(), sizeof v.P);
+      depz::detail::write_out(out, v);
+      return DEPZ_OK;
+    });
+  });
+}
+
 DEPZ_API depz_status depz_calibration_canvas_map(const depz_calibration *cal, depz_eye eye, int16_t *xy,
                                                  uint16_t *index, size_t pixels) {
   return depz::detail::guarded([&]() -> depz_status {
@@ -733,15 +761,10 @@ DEPZ_API depz_status depz_pipeline_calibration(depz_pipeline *p, depz_calibratio
     if (out == nullptr) return depz::detail::null_argument("out");
     *out = nullptr;
     if (p == nullptr) return depz::detail::null_argument("p");
-    std::shared_ptr<const depz::geometry::Calibration> c = depz::detail::pipeline_active_calibration(p);
-    if (!c)
-      return fail(DEPZ_E_UNAVAILABLE,
-                  "no calibration: its source has none (a program's own source), or the calibration "
-                  "needs the closed part");
-    auto *h = new depz_calibration();
-    h->cal = std::move(c);  // immutable and shared: a snapshot
-    *out = h;
-    return DEPZ_OK;
+    return depz::detail::give_snapshot(depz::detail::pipeline_active_calibration(p),
+                                       "no calibration: its source has none (a program's own source), or the "
+                                       "calibration needs the closed part",
+                                       out);
   });
 }
 

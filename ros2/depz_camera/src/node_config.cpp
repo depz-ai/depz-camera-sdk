@@ -1,0 +1,205 @@
+// Copyright 2026 DEPZ
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include "node_config.hpp"
+
+#include <algorithm>
+#include <array>
+#include <stdexcept>
+#include <vector>
+
+namespace depz_ros2
+{
+namespace
+{
+
+// The node's parameters, each one read-only: it cannot change while the node runs.
+struct Parameters
+{
+  rclcpp::Node & node;
+
+  template<class T>
+  T fixed(const std::string & name, const T & value) const
+  {
+    rcl_interfaces::msg::ParameterDescriptor d;
+    d.read_only = true;
+    return node.declare_parameter<T>(name, value, d);
+  }
+};
+
+template<>
+// -p stall_timeout_s:=3 as well as 3.0
+double Parameters::fixed<double>(const std::string & name, const double & value) const
+{
+  rcl_interfaces::msg::ParameterDescriptor d;
+  d.read_only = true;
+  d.dynamic_typing = true;
+  const rclcpp::ParameterValue v = node.declare_parameter(name, rclcpp::ParameterValue(value), d);
+  return v.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER ?
+         static_cast<double>(v.get<int64_t>()) : v.get<double>();
+}
+
+template<>
+std::vector<double> Parameters::fixed<std::vector<double>>(
+  const std::string & name,
+  // [1, 0, 0] as well as [1.0, 0.0, 0.0]
+  const std::vector<double> & value) const
+{
+  rcl_interfaces::msg::ParameterDescriptor d;
+  d.read_only = true;
+  d.dynamic_typing = true;
+  const rclcpp::ParameterValue v = node.declare_parameter(name, rclcpp::ParameterValue(value), d);
+  if (v.get_type() != rclcpp::ParameterType::PARAMETER_INTEGER_ARRAY) {
+    return v.get<std::vector<double>>();
+  }
+  const std::vector<int64_t> whole = v.get<std::vector<int64_t>>();
+  return {whole.begin(), whole.end()};
+}
+
+// "/minima" -> "minima", "/a/b" -> "a_b", "/" -> "depz": the prefix of every frame name when none
+// is asked.
+std::string prefix_of(const std::string & ns)
+{
+  std::string p;
+  for (char c : ns) {
+    p += c == '/' ? (p.empty() || p.back() == '_' ? '\0' : '_') : c;
+  }
+  p.erase(std::remove(p.begin(), p.end(), '\0'), p.end());
+  while (!p.empty() && p.back() == '_') {p.pop_back();}
+  return p.empty() ? "depz" : p;
+}
+
+// The three numbers of a mount_xyz or mount_rpy.
+std::array<double, 3> triple(const char * name, const std::vector<double> & v)
+{
+  if (v.size() != 3) {
+    throw std::runtime_error(
+            std::string(name) + " is three numbers, not " + std::to_string(
+              v.size()));
+  }
+  return {v[0], v[1], v[2]};
+}
+
+}  // namespace
+
+NodeConfig read_config(rclcpp::Node & node)
+{
+  const Parameters p{node};
+  NodeConfig c;
+  // "camera": serial or recording; "ros": a pair from ROS
+  const std::string input = p.fixed<std::string>("input", "camera");
+  // input:=ros: the images are rectified already
+  c.ros.rectified = p.fixed<bool>("rectified", false);
+  // input:=ros: stamps within sync_slop, not equal
+  c.ros.approx_sync = p.fixed<bool>("approx_sync", false);
+  c.ros.sync_slop_s = p.fixed<double>("sync_slop", 0.01);             // s
+  // input:=ros: reliable, not best-effort, subscriptions
+  c.ros.reliable = p.fixed<bool>("input_reliable", false);
+  c.serial = p.fixed<std::string>("serial", "");
+  c.recording = p.fixed<std::string>("recording", "");
+  c.loop = p.fixed<bool>("loop", true);
+  // off, memory (the default: nothing stored), store
+  c.recalibration = p.fixed<std::string>("recalibration", "memory");
+  // store: the correction's copy on the website too
+  c.recalibration_web_copy = p.fixed<bool>("recalibration_web_copy", true);
+  // a file with the camera's calibration, in place of the one the camera stores ("": the camera's)
+  c.calibration_file = p.fixed<std::string>("calibration", "");
+  Reliability & r = c.reliability;
+  r.reconnect_period_s = p.fixed<double>("reconnect_period_s", 1.0);
+  r.reconnect_timeout_s = p.fixed<double>("reconnect_timeout_s", 0.0);
+  r.stall_timeout_s = p.fixed<double>("stall_timeout_s", 3.0);
+  r.exit_on_failure = p.fixed<bool>("exit_on_failure", true);
+  // 1, 2 or 4: every n-th pixel of every n-th row
+  c.cloud.decimation = static_cast<int>(p.fixed<int64_t>("cloud_decimation", 1));
+  c.cloud_max_rate_hz = p.fixed<double>("cloud_max_rate_hz", 0.0);
+  c.blind_range_m = p.fixed<double>("blind_range_m", 0.0);
+  c.blind_texture = p.fixed<double>("blind_texture", 4.0);
+  c.cloud.min_range_m = p.fixed<double>("cloud_min_range_m", 0.0);  // by z; 0: no bound
+  c.cloud.max_range_m = p.fixed<double>("cloud_max_range_m", 0.0);
+  c.cloud.color = p.fixed<bool>("cloud_color", true);
+  std::string prefix = p.fixed<std::string>("frame_prefix", "");  // "": the namespace
+  c.publish_tf = p.fixed<bool>("publish_tf", true);
+  // "": <prefix>_link is a root, nobody places it
+  c.mount.parent = p.fixed<std::string>("parent_frame", "");
+  // m, in parent_frame
+  c.mount.xyz = triple("mount_xyz", p.fixed<std::vector<double>>("mount_xyz", {0.0, 0.0, 0.0}));
+  // rad, roll pitch yaw
+  c.mount.rpy = triple("mount_rpy", p.fixed<std::vector<double>>("mount_rpy", {0.0, 0.0, 0.0}));
+  // "default": the SDK's; "none": no depth
+  c.depth.model = p.fixed<std::string>("depth_model", "default");
+  c.depth.variant = p.fixed<std::string>("depth_variant", "");     // "": the SDK's
+  c.depth.engine = p.fixed<std::string>("depth_engine", "");       // "": the SDK picks
+
+  if (prefix.empty()) {prefix = prefix_of(node.get_namespace());}
+  c.frames = {prefix + "_link", prefix + "_left_optical_frame", prefix + "_right_optical_frame"};
+  if (input != "camera" && input != "ros") {
+    throw std::runtime_error("input is camera or ros, not '" + input + "'");
+  }
+  c.from_ros = input == "ros";
+  if (!(r.reconnect_period_s > 0.0 && r.stall_timeout_s > 0.0 && r.reconnect_timeout_s >= 0.0)) {
+    throw std::runtime_error(
+            "reconnect_period_s and stall_timeout_s are above 0; "
+            "reconnect_timeout_s is 0 (for ever) or more");
+  }
+  if (c.cloud.decimation != 1 && c.cloud.decimation != 2 && c.cloud.decimation != 4) {
+    throw std::runtime_error(
+            "cloud_decimation is 1, 2 or 4, not " +
+            std::to_string(c.cloud.decimation));
+  }
+  if (c.cloud.min_range_m < 0.0 || c.cloud.max_range_m < 0.0 ||
+    (c.cloud.max_range_m > 0.0 && c.cloud.max_range_m <= c.cloud.min_range_m))
+  {
+    throw std::runtime_error(
+            "cloud_min_range_m and cloud_max_range_m are 0 (no bound) or above 0, "
+            "the maximum above the minimum");
+  }
+  if (c.blind_range_m < 0.0 || c.blind_texture <= 0.0) {
+    throw std::runtime_error(
+            "blind_range_m is 0 (off) or above 0 metres, blind_texture above 0 grey levels");
+  }
+  if (c.cloud_max_rate_hz < 0.0) {
+    throw std::runtime_error("cloud_max_rate_hz is 0 (no limit) or above 0");
+  }
+  if (c.mount.moved() && c.mount.parent.empty()) {
+    throw std::runtime_error("mount_xyz and mount_rpy place the camera in parent_frame: name it");
+  }
+  if (!c.mount.parent.empty() && (!c.publish_tf || c.from_ros)) {
+    throw std::runtime_error(
+            "parent_frame needs publish_tf:=true and input:=camera: "
+            "the URDF (or the pair's sender) owns the frames otherwise");
+  }
+  if (c.from_ros && (!c.serial.empty() || !c.recording.empty())) {
+    throw std::runtime_error("serial and recording name a camera: they go with input:=camera");
+  }
+  if (c.recalibration != "off" && c.recalibration != "memory" && c.recalibration != "store") {
+    throw std::runtime_error(
+            "recalibration is off, memory or store, not '" + c.recalibration + "'");
+  }
+  if (!c.calibration_file.empty() && c.from_ros) {
+    throw std::runtime_error(
+            "calibration goes with input:=camera: a pair from ROS has its own camera_info");
+  }
+  if (!c.calibration_file.empty() && c.recalibration == "store") {
+    // a correction is stored against the camera's own calibration, not against a file's
+    throw std::runtime_error(
+            "calibration (a file) goes with recalibration:=memory or off: store would write into "
+            "the camera a correction of a calibration it does not have");
+  }
+  if (!c.from_ros && (c.ros.rectified || c.ros.approx_sync || c.ros.reliable)) {
+    throw std::runtime_error("rectified, approx_sync and input_reliable go with input:=ros");
+  }
+  return c;
+}
+
+}  // namespace depz_ros2

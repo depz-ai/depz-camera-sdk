@@ -31,6 +31,10 @@ BOARDS = {'schema': 'depz.boards/1',
              'name': 'Rockchip RK3576 board (Radxa ROCK 4D, ...)',
              'match': {'compatible': ['rockchip,rk3576']},
              'recalibration_profile': 'normal'},
+            {'id': 'rk3566',
+             'name': 'Rockchip RK3566 / RK3568 board (Radxa ZERO 3, ROCK 3A / 3C, Orange Pi 3B, ...)',
+             'match': {'compatible': ['rockchip,rk3566', 'rockchip,rk3568']},
+             'recalibration_profile': 'light'},
             {'id': 'rockchip',
-             'name': 'Rockchip board with an NPU (RK3568, RK3566, RK3562)',
-             'match': {'compatible': ['rockchip,rk3568', 'rockchip,rk3566', 'rockchip,rk3562']}}]}
+             'name': 'Rockchip board with an NPU (RK3562)',
+             'match': {'compatible': ['rockchip,rk3562']}}]}

@@ -1,0 +1,95 @@
+# Nav2's Collision Monitor (nav2_collision_monitor: Humble 1.1.x, Jazzy 1.3.x) on the points of a DEPZ camera.
+# The package's build writes it for its ROS distribution: Humble takes a polygon's points as a list of numbers, Jazzy
+# and later as a string (the text after "Jazzy and later:" on the points lines becomes the value there).
+#
+#   ros2 launch depz_camera depz_cameras.launch.py cameras:=depz=SERIAL parent_frame:=base_link \
+#     mount_xyz:=0.25,0,0.20 cloud_decimation:=4 stall_timeout_s:=1.0
+#   ros2 launch nav2_collision_monitor collision_monitor_node.launch.py use_sim_time:=False \
+#     params_file:=$(ros2 pkg prefix depz_camera)/share/depz_camera/config/collision_monitor.yaml
+#
+# (README, With Nav2 Collision Monitor.) The monitor needs odom -> base_link in TF: a robot's
+# odometry publishes it, the camera node does not; on a desk, with no robot:
+#   ros2 run tf2_ros static_transform_publisher --frame-id odom --child-frame-id base_link
+# Without it the monitor drops the cloud and passes the velocity unchanged.
+#
+# The monitor sits between the planner and the wheels: it reads the velocity the planner asks for
+# (cmd_vel_raw), looks at the points inside two polygons in front of the robot, and publishes the
+# velocity the robot may drive (cmd_vel): the same, a fraction of it, or zero. It is Nav2's own node;
+# this file is its parameters. Every number below is for the robot it was made for (SI units, base
+# frame x forward, y left): a rectangle 0.60 m long (front edge at x = 0.30) and 0.50 m wide, driving at 0.5 m/s at
+# most, braking at 0.5 m/s^2, the camera 0.25 m ahead of the centre and 0.20 m up, level
+# (depz_cameras.launch.py parent_frame:=base_link mount_xyz:=0.25,0,0.20). Change them to
+# your robot's; the reasons are here so that you can.
+collision_monitor:
+  ros__parameters:
+    use_sim_time: false
+
+    base_frame_id: "base_link"        # the robot's: the points are moved into it, and the heights below are its z
+    odom_frame_id: "odom"             # base_shift_correction needs odom -> base_frame_id in TF
+    cmd_vel_in_topic: "cmd_vel_raw"   # the planner (or the smoother) publishes here
+    cmd_vel_out_topic: "cmd_vel"      # the base driver listens here
+
+    # The depth camera's clouds come 10 to 30 times a second; the cloud is moved into the base frame with the
+    # transform of its own stamp, and 0.1 s of waiting for a late TF is more than a static camera mount needs.
+    transform_tolerance: 0.1
+    # Jazzy and later: a cloud older than this stops the robot by itself. Humble: it is IGNORED, not a reason to stop (the robot then drives as if the
+    # road were clear): a camera that goes silent stops nothing by itself (README, With Nav2 Collision
+    # Monitor). What stops the robot is the node: a camera silent for stall_timeout_s (1.0 s here:
+    # depz_cameras.launch.py stall_timeout_s:=1.0) is LOST, and with blind_range_m its blind/points is a wall
+    # in front of the lens. So the last real cloud must count until then, and a little longer:
+    # stall_timeout_s + 0.5 s. A cloud held that long holds a stop before a box, and not a clear road.
+    source_timeout: 1.5
+    # Moves the points by the robot's own motion between the cloud's stamp and now (the camera sees the
+    # road 0.1 s ago; at 0.5 m/s the robot is 5 cm further).
+    base_shift_correction: true
+    stop_pub_timeout: 2.0             # a stopped robot's zero is repeated this long, then it is the last word
+
+    polygons: ["stop", "slowdown"]
+
+    # Stop: the zero velocity. 0.50 m beyond the front edge = the camera's latency (0.3 s at 0.5 m/s: 0.15 m) +
+    # the braking distance v^2 / 2a (0.25 m) + 0.10 m of margin. 0.25 m each side: the robot's half-width.
+    # It begins at the centre (x = 0), so what is beside or under the front edge counts too.
+    stop:
+      type: "polygon"
+      points: [0.80, 0.25, 0.80, -0.25, 0.0, -0.25, 0.0, 0.25]   # Jazzy and later: "[[0.80, 0.25], [0.80, -0.25], [0.0, -0.25], [0.0, 0.25]]"
+      action_type: "stop"
+      # The action is taken when MORE than max_points points are inside: a speckle of stereo (a flying pixel) is
+      # a point or two, a 0.1 m leg at 0.5 m is some 5000 at the full resolution (cloud_decimation 1) and
+      # about 300 at cloud_decimation:=4, so 20 is far above the first and far below the second.
+      max_points: 20
+      visualize: true
+      polygon_pub_topic: "polygon_stop"
+      enabled: true
+
+    # Slowdown: 0.3 of the velocity, from 1.0 m beyond the front edge, a hand's width wider each side (the
+    # robot may turn in it). 0.3 * 0.5 m/s = 0.15 m/s: the speed the stop polygon was sized for, with room to spare.
+    slowdown:
+      type: "polygon"
+      points: [1.30, 0.35, 1.30, -0.35, 0.0, -0.35, 0.0, 0.35]   # Jazzy and later: "[[1.30, 0.35], [1.30, -0.35], [0.0, -0.35], [0.0, 0.35]]"
+      action_type: "slowdown"
+      slowdown_ratio: 0.3
+      max_points: 20
+      visualize: true
+      polygon_pub_topic: "polygon_slowdown"
+      enabled: true
+
+    observation_sources: ["depz_points"]
+    # With the node's blind_range_m above 0 (README, A covered lens and a silent camera), its blind/points is a second
+    # source: a wall ahead of the lens while the picture is blind or the camera lost, empty while it sees. Then:
+    #   observation_sources: ["depz_points", "depz_blind"]
+    #   depz_blind:
+    #     type: "pointcloud"
+    #     topic: "/depz/blind/points"
+    #     min_height: 0.10
+    #     max_height: 0.60
+    #     enabled: true
+    # Not without blind_range_m: a source that never comes stops the robot on Jazzy (source_timeout).
+    depz_points:
+      type: "pointcloud"
+      topic: "/depz/points"           # the node's namespace + points (a second camera: its own source)
+      # Heights in base_frame_id. Below 0.10 m is the floor: the depth of a floor 1 m ahead is within 0.02 m
+      # (z^2 * 0.25 px / (fx * baseline)), a ramp or a pitch of the camera is not. 0.60 m: the robot is 0.5 m
+      # high, what is above passes under it.
+      min_height: 0.10
+      max_height: 0.60
+      enabled: true

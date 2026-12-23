@@ -345,6 +345,7 @@ int64_t Canvas::rectify(depz_frame &f, bool rectified) {
     }
     f.canvas_cal.reset();
     f.view.reset();
+    f.calibration.reset();
     return 0;
   }
   std::chrono::steady_clock::duration remap_time{};
@@ -392,6 +393,7 @@ int64_t Canvas::rectify(depz_frame &f, bool rectified) {
   f.canvas_height = h;
   f.canvas_stride = w * 3;
   f.canvas_cal = cal_;
+  f.calibration = cal_;
   f.view = cal_->view_geometry();
   f.info.has_intrinsics = 1;
   f.info.intrinsics_fx = intrinsics_.fx;
