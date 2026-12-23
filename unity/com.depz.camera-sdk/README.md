@@ -19,16 +19,16 @@ NuGet package's `netstandard2.1` build, byte for byte, with the same native libr
 choose **Add package from git URL...**, and enter:
 
 ```
-https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.6.0
+https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.6.1
 ```
 
 or add it to `Packages/manifest.json`:
 
 ```json
-"com.depz.camera-sdk": "https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.6.0"
+"com.depz.camera-sdk": "https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.6.1"
 ```
 
-The URL is pinned to the release tag (`#v0.6.0`); never point it at a branch. The public
+The URL is pinned to the release tag (`#v0.6.1`); never point it at a branch. The public
 repository carries the package as released, native libraries included: the same files as the
 release's tarball. Only final releases are in that repository. A release candidate such as
 `0.3.0rc2` has no `#v0.3.0rc2` there: install its tarball instead.

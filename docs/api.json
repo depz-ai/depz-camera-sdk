@@ -5705,7 +5705,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.6.0",
+          "value": "0.6.1",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8387,7 +8387,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.6.0",
+          "value": "0.6.1",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -15317,7 +15317,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.6.0",
+          "value": "0.6.1",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]

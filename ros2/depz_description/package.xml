@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>depz_description</name>
-  <version>0.6.0</version>
+  <version>0.6.1</version>
   <description>The DEPZ stereo cameras' bodies for a robot's URDF: a xacro macro for each model, an example robot and a launch file for robot_state_publisher.</description>
   <maintainer email="support@depz.ai">DEPZ</maintainer>
   <license file="LICENSE">Apache-2.0</license>

@@ -2,6 +2,10 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.1 (2026-12-23)
+------------------
+* Released with SDK 0.6.1 (no driver changes).
+
 0.6.0 (2026-12-23)
 ------------------
 * The robot description moved to its own package, ``depz_description``

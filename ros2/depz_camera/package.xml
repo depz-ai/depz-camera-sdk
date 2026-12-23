@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>depz_camera</name>
-  <version>0.6.0</version>
+  <version>0.6.1</version>
   <description>DEPZ stereo cameras in ROS 2: the rectified pair, depth, camera_info and TF of the DEPZ camera SDK, one node for each camera.</description>
   <maintainer email="support@depz.ai">DEPZ</maintainer>
   <!-- The package's own files are Apache-2.0 (LICENSE). The SDK's libraries it links are closed software under

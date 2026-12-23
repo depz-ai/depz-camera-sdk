@@ -151,7 +151,7 @@ class GenDocsCheck(unittest.TestCase):
                 self.assertIn(said, output)
 
     def test_install_must_name_the_sdk_version(self):
-        code, output = check(lambda readme: readme.replace('**0.6.0**', '**the same**'))
+        code, output = check(lambda readme: readme.replace('**0.6.1**', '**the same**'))
         self.assertEqual(code, 1)
         self.assertIn('does not name the SDK version', output)
 
