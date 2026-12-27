@@ -125,6 +125,24 @@ namespace Depz.Camera.Sdk
             : System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX) ? "macos_mach"
             : "linux_monotonic";
 
+        /// <summary>Automatic exposure for the cleanest picture, the defaults: exposure first, as long as
+        /// the frame allows, then gain. For <c>pipeline.Controls(ControlScope.Camera).SetMany</c> or a
+        /// camera source's initialControls (Python: EXPOSURE_LOW_NOISE).</summary>
+        public static IReadOnlyDictionary<string, double> ExposureLowNoise { get; } = ExposureSet(0, 0);
+
+        /// <summary>Automatic exposure for motion (SLAM, robots, a camera in the hand): gain first, and no
+        /// exposure longer than one half period of the mains. It only sets these values: change any of
+        /// them afterwards. Where the camera runs its own automatic, SetMany returns the limits' names
+        /// as not applied (Python: EXPOSURE_LOW_BLUR).</summary>
+        public static IReadOnlyDictionary<string, double> ExposureLowBlur { get; } = ExposureSet(10, 1);
+
+        private static IReadOnlyDictionary<string, double> ExposureSet(double maxMs, double priority) =>
+            new System.Collections.ObjectModel.ReadOnlyDictionary<string, double>(new Dictionary<string, double>
+            {
+                ["auto_exposure"] = 3, ["exposure_min_ms"] = 0, ["exposure_max_ms"] = maxMs, ["gain_max"] = 95,
+                ["exposure_priority"] = priority,
+            });
+
         /// <summary>Facts about this computer, read at the time of the call (Python: system_info).
         /// listCameras: also the DEPZ cameras the system lists (<see cref="ListCameras"/>; nothing is
         /// opened); false (the default): <see cref="SystemInfo.Cameras"/> null.</summary>

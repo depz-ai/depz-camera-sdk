@@ -32,9 +32,11 @@
 #include "camera_node.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <stdexcept>
 #include <utility>
@@ -122,6 +124,7 @@ CameraNode::CameraNode(const rclcpp::NodeOptions & options, std::function<void(i
   sdk_log_(get_logger()),
   ctx_(make_context(sdk_log_)),
   config_(read_config(*this)),
+  exposure_(*this, !config_.from_ros && !config_.replay()),
   supervisor_(get_logger(), config_,
     {[this](const std::string & serial) {return connect(serial);},
       [this](const depz::Frame & frame) {publisher_->publish(frame);}, std::move(on_exit)}) {
@@ -192,7 +195,9 @@ depz::Source CameraNode::choose_source(const std::string & serial)
             "): name one with the serial parameter");
   }
   try {
-    return depz::find_camera(ctx_, serial).source();
+    const depz::CameraInfo camera = depz::find_camera(ctx_, serial);
+    publisher_->set_eye_rotations(camera.eye_rotations_deg());
+    return camera.source();
   } catch (const depz::DepzError & e) {
     if (e.code() != depz::ErrorCode::CAMERA_NOT_FOUND) {throw;}
     throw depz::DepzError(
@@ -240,15 +245,23 @@ std::shared_ptr<Connection> CameraNode::start_connection(depz::Source source)
   if (calibration_file_) {use_calibration_file(pipeline);}
   pipeline.start();
   const depz::SourceInfo info = pipeline.source_info();
+  if (config_.replay()) {  // known once open
+    const depz_replay_info_t file = source.replay_info();
+    publisher_->set_eye_rotations(
+      info.serial[0] ? std::optional<std::array<int32_t, 2>>(
+        {file.eye_rotations_deg[0], file.eye_rotations_deg[1]}) : std::nullopt);
+  }
   // before the first frame is published: never another camera's file
   if (calibration_file_) {check_calibration_serial(info.serial);}
   RCLCPP_INFO(
     get_logger(), "%s: %s, frames %s%s",
     info.serial[0] ? info.serial : input_ ? "ros" : "recording", info.name,
     input_ ? "as the input's" : config_.frames.left.c_str(), stages_.empty() ? ", no depth" : "");
-  return std::make_shared<Connection>(
+  auto connection = std::make_shared<Connection>(
     Connection{std::move(source), std::move(
         pipeline), info.serial, raw, cloud});
+  exposure_.attach({connection, &connection->source});
+  return connection;
 }
 
 // The connection to make: the camera by its serial again (the device node may have changed), or the

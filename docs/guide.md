@@ -1792,6 +1792,71 @@ handled the frame, not when it was exposed: `pts_us` is the recording's
 time scale. When a frame was exposed, on a host clock, is its `timing`
 (below).
 
+### Automatic exposure
+
+On Linux, with a Varius, a Minima or a Clarity, the SDK runs the automatic exposure itself
+(`auto_exposure` 3): it measures the frames the program decodes and writes the
+exposure and the gain, so both are known for every frame (`pkt.timing.exposure_ns`,
+`pkt.timing.gain`). Two ready sets, for `set_many`:
+
+```python
+from depz_camera_sdk import EXPOSURE_LOW_BLUR, EXPOSURE_LOW_NOISE
+
+camera = pipe.controls("camera")
+camera.set_many(EXPOSURE_LOW_BLUR)     # motion, robots, SLAM: short exposures, more gain
+camera.set_many(EXPOSURE_LOW_NOISE)    # a camera that stands still: long exposures, less gain (default)
+
+camera.set("exposure_max_ms", 5)       # returns the step in force: 4.99
+camera.set("exposure_lock", 1)         # keep the exposure and the gain as they are now
+```
+
+A set only writes these controls; change any of them afterwards:
+
+- `exposure_min_ms`, `exposure_max_ms`: the exposures it may take. The camera
+  has steps (halves and multiples of half a mains period; the control's
+  `enum_values`), the value is rounded to one and read back as it is in force. 0:
+  no limit, that is the longest that keeps the frame rate. When the picture
+  stays dark at the largest gain, a maximum above the frame time (40, 50, 60 ms)
+  brings more light at a lower frame rate, in the dark only; one shorter than half a mains period (10 ms at 50 Hz,
+  8.3 ms at 60 Hz) can show bands under lamps. `EXPOSURE_LOW_BLUR` ends there.
+  A Varius V with firmware 3 or later has shorter steps at 30 fps with both eyes: multiples of 8.3 ms with
+  `power_line_frequency` at 50 Hz, of 6.9 ms at 60 Hz or off. On 60 Hz mains set
+  it to 50 Hz: 8.3 ms is free of bands there. On 50 Hz mains no short exposure is: expect
+  bands of about 10 % at 8.3 ms.
+- `gain_max`: the largest value of the `gain` control it may take. `gain` itself goes on to 130, but
+  the light does not: a Varius and a Minima have their most at 62 (63 is half of it), a
+  Clarity at 48. Keep to that with a manual gain too.
+- `exposure_priority`: 0 a longer exposure first, 1 more gain first.
+- `exposure_lock`: 1 holds both.
+
+For a fixed exposure switch it off: `set("auto_exposure", 1)` keeps the exposure
+and the gain in force, then `set("exposure_ms", 5)` and `set("gain", 20)`.
+`exposure_ms` is the real time; the camera's own `exposure` value is not one on
+these cameras. While the automatic runs, both are refused.
+
+After a change of the light the picture is right again in about 0.2 to 0.7 s at
+30 fps (about 1.2 s from an almost black one), without swinging; in steady light nothing is written. When the source is
+closed, the camera gets the settings back it was found with. So close it: after a program that was
+killed, or a C or C++ one that ended without closing, the camera stays in manual exposure, for other
+programs too, until the SDK opens it again on this computer. An Odin, and every camera on
+Windows and macOS, keeps the automatic exposure in the camera: it has `auto_exposure`, `exposure` and `gain`, and none of these limits.
+
+### Locked colours
+
+`set("white_balance_auto", 0)` holds the colours as they are at that moment, 1 lets the
+camera choose them again. A lock stays in the camera, also for the next start.
+
+On a Varius, a Minima and a Clarity every stream starts in automatic and is locked
+again after 90 frames, 3 s at 30 fps: locked from the start, their right eye would have other
+colours. So the locked colours are those of the light at the last start, and in its first 90 frames the
+picture may still change them, though the control reads 0 already. A program that is killed, or a camera
+that is unplugged, in those frames leaves the camera in automatic: set the lock again.
+Opening one of these cameras while another program uses it fails (`camera_busy`), but can still switch a lock of that
+program off and on again for a moment. These three have no
+colour temperature to set (`white_balance`): writing one gives the two eyes different colours. Windows always writes one with
+the lock, so there the three have no `white_balance_auto` either: a camera found locked is put in automatic.
+An Odin has it.
+
 ### Frame timing: when a frame was exposed
 
 To line frames up with other sensors (IMU, a second camera) use
@@ -1803,6 +1868,7 @@ t.exposure_start_ns, t.exposure_end_ns   # first row's start, last row's end (ho
 t.exposure_ns, t.row_time_ns             # rolling shutter: row y ends at start + exposure + y*row_time
 t.timestamp_uncertainty_ns               # how far a row's readout time may be off
 t.exposure_uncertainty_ns                # how far exposure_ns may be off
+t.gain                                   # the gain control's value of this frame; None: not certain
 t.clock_domain                           # "linux_monotonic" | "windows_qpc" | "macos_mach"
 t.exposure_end_ns + t.utc_offset_ns      # ... in UTC
 depz_camera_sdk.host_clock_ns()          # now, on the same host clock
@@ -1817,8 +1883,9 @@ the LED calibration (`contracts/camera-timing/timing.json`): the reported
 uncertainty counts them. Compare with `host_clock_ns()`, never with
 `time.monotonic_ns()` on Windows (15.6 ms steps on Python ≤ 3.12). The
 exposure in force is followed from the exposure controls (written through
-`camera_controls`, read back every `exposure_poll_s`, in force 3 frames
-later). Under auto exposure an Odin's control does not read back the
+`camera_controls`, read back every `exposure_poll_s`, in force 2 to 4 frames
+later, by the camera and the mode); a frame that may have the old value or the
+new one has `gain` None and says so in `exposure_uncertainty_ns`. Under auto exposure an Odin's control does not read back the
 exposure: it comes from the camera's own frame records when it has them,
 else from a frame period longer than the sensor's own, but only one the
 camera clock measured. A frame timed by its arrival measures no period
@@ -1827,6 +1894,15 @@ is unknown: `exposure_ns` is half the longest exposure that fits a frame,
 `exposure_uncertainty_ns` the same. A recording keeps every frame's timing (its `frame_timing` track,
 with the camera-clock record it was made from and the `TIMING_MODEL` tag
 naming the constants used, so the frames can be timed again later).
+
+On Windows frames are timed by their arrival. The frames of a Varius, a Minima and a Clarity can be
+timed by the camera's own clock there too, read by command beside the stream, in modes up to 40 fps:
+set the environment variable `DEPZ_WINDOWS_CAMERA_CLOCK=on` before the program starts (there is no
+setting in code; off by default). The first second or so of a
+stream is timed by arrival; `time_source` of each frame says which clock was used. If the camera
+does not answer, or not in time, the log says so once and frames are timed by their arrival until
+the stream is opened again. Tried so far with one real camera, a Minima at 2560x720 and 30 fps in a
+Windows 11 virtual machine.
 
 ### Pipeline-level controls
 

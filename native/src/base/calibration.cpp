@@ -209,7 +209,7 @@ std::shared_ptr<const depz::geometry::Calibration> pipeline_calibration(depz_pip
   return p->cal_view.out;
 }
 
-void sync_calibration_to_source(depz_pipeline *p, bool placing) {
+void sync_calibration_to_source(depz_pipeline *p, bool placing, const depz::recording::ReplayEpoch *at) {
   {
     std::lock_guard<std::mutex> lock(p->qmu);
     if (p->replay_calibration_mode == "none") return;  // the pipeline keeps its own
@@ -220,7 +220,7 @@ void sync_calibration_to_source(depz_pipeline *p, bool placing) {
   int64_t index = -1;
   std::optional<std::array<double, 4>> correction;
   if (p->source->replay) {
-    depz::recording::Replay::Epoch e = p->source->replay->active_epoch();
+    depz::recording::ReplayEpoch e = at != nullptr ? *at : p->source->replay->active_epoch();
     target = std::move(e.calibration);
     index = e.index;
     correction = e.correction;

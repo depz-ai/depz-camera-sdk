@@ -6,12 +6,15 @@
 #include <cmath>
 #include <locale>
 #include <regex>
+#include <map>
+#include <set>
 #include <sstream>
 
 #include "common/abi.hpp"
 #include "common/py_repr.hpp"
 #include "recording/replay.hpp"
 #include "sources/camera_capture.hpp"
+#include "sources/exposure_control.hpp"
 #include "timing/host_clock.hpp"
 
 namespace depz::sources {
@@ -104,6 +107,20 @@ std::vector<depz_control_t> CameraScope::list() const {
   if (s_.kind == CameraScopeSource::Kind::recording && (!s_.replay || !s_.replay->is_open())) return out;
   const ojson recorded = recorded_values();
   for (size_t i = 0; i < table_.n; i++) out.push_back(describe(table_.rows[i], value(table_.rows[i].name, recorded)));
+  for (const depz_control_t &row : settings(recorded)) out.push_back(row);
+  return out;
+}
+
+std::vector<depz_control_t> CameraScope::settings(const ojson &recorded) const {
+  if (s_.exposure) return s_.exposure->rows();
+  std::vector<depz_control_t> out;
+  if (s_.kind != CameraScopeSource::Kind::recording || !s_.recorded.list) return out;
+  out = s_.recorded.list(recorded);
+  for (depz_control_t &row : out) {
+    const std::optional<double> v = value(row.name, recorded);
+    row.has_value = v ? 1 : 0;
+    row.value = v.value_or(std::nan(""));
+  }
   return out;
 }
 
@@ -111,7 +128,7 @@ size_t CameraScope::count() const {
   if (s_.kind == CameraScopeSource::Kind::program) return s_.program.list ? s_.program.list().size() : 0;
   if (s_.kind == CameraScopeSource::Kind::camera && !s_.handle) return 0;
   if (s_.kind == CameraScopeSource::Kind::recording && (!s_.replay || !s_.replay->is_open())) return 0;
-  return table_.n;
+  return table_.n + settings(recorded_values()).size();
 }
 
 std::optional<depz_control_t> CameraScope::at(size_t i) const {
@@ -121,6 +138,11 @@ std::optional<depz_control_t> CameraScope::at(size_t i) const {
     return all[i];
   }
   if (i >= count()) return std::nullopt;
+  if (i >= table_.n) {
+    const std::vector<depz_control_t> rows = settings(recorded_values());
+    if (i - table_.n >= rows.size()) return std::nullopt;  // (the replay went on)
+    return rows[i - table_.n];
+  }
   return describe(table_.rows[i], value(table_.rows[i].name, recorded_values()));
 }
 
@@ -142,7 +164,13 @@ depz_control_t CameraScope::get(const std::string &name) const {
     c.value = v.value_or(std::nan(""));
     return c;
   }
+  if (s_.exposure && s_.exposure->owns(name))
+    for (const depz_control_t &row : s_.exposure->rows())
+      if (name == row.name) return row;
   const ojson recorded = recorded_values();
+  if (s_.kind == CameraScopeSource::Kind::recording && table_.find(name) == nullptr)
+    for (const depz_control_t &row : settings(recorded))
+      if (name == row.name) return row;
   std::optional<double> v;
   if (s_.handle || s_.kind == CameraScopeSource::Kind::recording) v = value(name, recorded);
   if (const cameras::ControlData *c = table_.find(name)) return describe(*c, v);
@@ -166,10 +194,13 @@ void CameraScope::set(const std::string &name, double value) {
   if (!std::isfinite(value) || std::fabs(value) >= 9.2e18)
     throw DepzError(DEPZ_E_INVALID_ARGUMENT, "a control's value must be a finite number", ojson{{"name", name}}.dump());
   bool ok = false;
-  // the camera takes the value when it arrives, not when the call returns (a write may block)
-  const int64_t at_ns = capture_now_ns();
   try {
-    ok = s_.handle->set(name, static_cast<int64_t>(std::trunc(value)));  // Python: int(value)
+    if (s_.exposure) ok = s_.exposure->set(name, value);  // (a write it makes is told to the frame timer there)
+    else
+      ok = set_observed(
+          *s_.handle,
+          {[this](const std::string &n, double v) { return write_starts(n, v); }, s_.after_automatic, s_.log}, name,
+          value, static_cast<int64_t>(std::trunc(value)));  // Python: int(value)
   } catch (const DepzError &) {
     throw;
   } catch (const std::exception &e) {  // a value the control cannot carry
@@ -178,13 +209,6 @@ void CameraScope::set(const std::string &name, double value) {
   if (!ok)
     throw DepzError(DEPZ_E_UNAVAILABLE, "the camera refused " + name + "=" + ojson(value).dump(),
                     ojson{{"name", name}, {"value", value}}.dump());
-  if (s_.capture_mu && s_.capture_slot) {  // the capture of now (a reopen replaces it)
-    const std::optional<double> filter = mains_filter(*s_.handle, name);
-    std::lock_guard<std::mutex> lock(*s_.capture_mu);
-    if (*s_.capture_slot) (*s_.capture_slot)->note_control(name, value, at_ns, filter);
-  } else if (s_.capture) {
-    note_written(*s_.capture, *s_.handle, name, value, at_ns);
-  }
 }
 
 depz_enum_member_t CameraScope::enum_member(const std::string &name, size_t i) const {
@@ -197,8 +221,21 @@ depz_enum_member_t CameraScope::enum_member(const std::string &name, size_t i) c
     if (!m) throw DepzError(DEPZ_E_INVALID_ARGUMENT, "no such member of the control");
     return *m;
   }
+  if (s_.exposure && s_.exposure->owns(name)) {
+    if (const std::optional<depz_enum_member_t> m = s_.exposure->member(name, i)) return *m;
+    throw DepzError(DEPZ_E_INVALID_ARGUMENT, "no such member of the control");
+  }
   const cameras::ControlData *c = table_.find(name);
-  if (c == nullptr) throw DepzError(DEPZ_E_NOT_FOUND, "no such control", ojson{{"control", name}}.dump());
+  if (c == nullptr) {
+    const ojson recorded = recorded_values();
+    for (const depz_control_t &row : settings(recorded)) {
+      if (name != row.name) continue;
+      if (s_.recorded.enum_member)
+        if (const std::optional<depz_enum_member_t> m = s_.recorded.enum_member(recorded, name, i)) return *m;
+      throw DepzError(DEPZ_E_INVALID_ARGUMENT, "no such member of the control");
+    }
+    throw DepzError(DEPZ_E_NOT_FOUND, "no such control", ojson{{"control", name}}.dump());
+  }
   if (i >= c->n_members) throw DepzError(DEPZ_E_INVALID_ARGUMENT, "no such member of the control");
   depz_enum_member_t m{};
   m.struct_size = sizeof m;
@@ -207,12 +244,20 @@ depz_enum_member_t CameraScope::enum_member(const std::string &name, size_t i) c
   return m;
 }
 
-int64_t CameraScope::capture_now_ns() const {
-  if (s_.capture_mu && s_.capture_slot) {
+std::function<void()> CameraScope::write_starts(const std::string &name, double value) const {
+  if (s_.capture_mu && s_.capture_slot) {  // the capture of now (a reopen replaces it)
+    bool snaps = false;
+    {
+      std::lock_guard<std::mutex> lock(*s_.capture_mu);
+      snaps = *s_.capture_slot && (*s_.capture_slot)->anti_banding() != nullptr;
+    }
+    const std::optional<double> filter = snaps ? mains_filter(*s_.handle, name) : std::nullopt;
     std::lock_guard<std::mutex> lock(*s_.capture_mu);
-    if (*s_.capture_slot) return (*s_.capture_slot)->now_ns();
+    if (*s_.capture_slot) return (*s_.capture_slot)->note_write(name, value, filter);
+  } else if (s_.capture) {
+    return note_write(*s_.capture, *s_.handle, name, value);
   }
-  return depz::timing::host_clock_ns();
+  return {};
 }
 
 std::optional<double> mains_filter(platform::CameraControls &handle, const std::string &name) {
@@ -225,10 +270,10 @@ std::optional<double> mains_filter(platform::CameraControls &handle, const std::
   return std::nullopt;
 }
 
-void note_written(CameraCapture &capture, platform::CameraControls &handle, const std::string &name, double value,
-                  int64_t at_ns) {
-  // the frame timer hears of it, with the mains filter an exposure snaps to
-  capture.note_control(name, value, at_ns, mains_filter(handle, name));
+std::function<void()> note_write(CameraCapture &capture, platform::CameraControls &handle, const std::string &name,
+                                 double value) {
+  return capture.note_write(name, value,
+                            capture.anti_banding() != nullptr ? mains_filter(handle, name) : std::nullopt);
 }
 
 // Why a write has nowhere to go: a recording has no camera; a camera that is not
@@ -246,6 +291,7 @@ ojson CameraScope::recorded_values() const {
 }
 
 std::optional<double> CameraScope::value(const std::string &name, const ojson &recorded) const {
+  if (s_.exposure) return s_.exposure->get(name);
   if (s_.handle) {
     try {
       if (const std::optional<int64_t> v = s_.handle->get(name)) return static_cast<double>(*v);
@@ -254,6 +300,7 @@ std::optional<double> CameraScope::value(const std::string &name, const ojson &r
     return std::nullopt;
   }
   const auto it = recorded.find(name);
+  if (it != recorded.end() && it->is_boolean()) return it->get<bool>() ? 1.0 : 0.0;
   if (it != recorded.end() && it->is_number()) return it->get<double>();
   return std::nullopt;
 }
@@ -291,9 +338,32 @@ std::optional<double> py_float(const ojson &v) {
   return d;
 }
 
-void apply_initial_controls(platform::CameraControls &handle, const ojson &values,
+std::vector<std::pair<std::string, ojson>> writes_of(const std::vector<depz_control_t> &now, const ojson &values) {
+  std::map<std::string, std::string> gate_of;
+  std::set<std::string> gates, names, changed;
+  for (const depz_control_t &c : now) {
+    names.insert(c.name);
+    if (c.auto_companion[0] != '\0') gates.insert(gate_of[c.name] = c.auto_companion);
+    const auto v = values.find(c.name);
+    if (v != values.end() && !(c.has_value && v->is_number() && v->get<double>() == c.value)) changed.insert(c.name);
+  }
+  const auto written = [&](const std::string &n) {
+    if (!values.contains(n) || (n == "exposure" && values.contains("exposure_ms") && names.count("exposure_ms"))) return false;
+    const auto gate = gate_of.find(n);
+    return !names.count(n) || changed.count(n) || (gate != gate_of.end() && changed.count(gate->second));
+  };
+  std::vector<std::pair<std::string, ojson>> out;
+  for (const bool gate : {true, false})
+    for (const depz_control_t &c : now)
+      if ((gates.count(c.name) != 0) == gate && written(c.name)) out.emplace_back(c.name, values[c.name]);
+  for (const auto &[n, v] : values.items())
+    if (!names.count(n)) out.emplace_back(n, v);
+  return out;
+}
+
+void apply_initial_controls(platform::CameraControls &handle, ExposureSettings *limits, const ojson &values,
                             const std::function<void(const std::string &)> &warn,
-                            const std::function<void(const std::string &, double, int64_t)> &taken) {
+                            const ObservedWrites &with) {
   if (!values.is_object()) return;
   for (const auto &[name, given] : values.items()) {
     auto failed = [&] {
@@ -313,8 +383,11 @@ void apply_initial_controls(platform::CameraControls &handle, const ojson &value
       continue;
     }
     try {
-      const int64_t at_ns = depz::timing::host_clock_ns();  // as _ObservedControls.set
-      if (handle.set(name, static_cast<int64_t>(std::trunc(*v))) && taken) taken(name, *v, at_ns);
+      if (limits != nullptr && limits->has(name)) {
+        limits->set(name, *v);
+        continue;
+      }
+      if (!set_observed(handle, with, name, *v, static_cast<int64_t>(std::trunc(*v)))) failed();
     } catch (const std::exception &) {
       failed();
     }

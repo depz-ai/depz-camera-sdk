@@ -448,6 +448,11 @@ TEST_CASE("R10-20: open finds the camera by its serial where it is now") {
   auto broken = []() -> std::vector<ListedCamera> { throw std::runtime_error("no sysfs"); };
   CHECK(resolve_camera_os_id("FAKE0001", "/dev/video0", broken) == "/dev/video0");
   CHECK(resolve_camera_os_id("", "/dev/video3", list) == "/dev/video3");
+  // the port of the device that is there now, for the clock read by command
+  const std::vector<depz::sources::ListedCamera> ports{{"FAKE0002", "/dev/video0", "1-1"}, {"FAKE0001", "/dev/video4", "1-2"}, {"FAKE0003", "/dev/video6"}};
+  CHECK(depz::sources::usb_port_of("fake0001", ports) == std::optional<std::string>("1-2"));
+  CHECK_FALSE(depz::sources::usb_port_of("FAKE0003", ports).has_value());
+  CHECK_FALSE(depz::sources::usb_port_of("FAKE0004", ports).has_value());
 }
 
 // A camera opened by its USB port (depz_camera_on_usb_port): the device on the port now, at

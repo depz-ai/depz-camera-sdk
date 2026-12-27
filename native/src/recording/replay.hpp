@@ -50,6 +50,16 @@ struct ReplayOptions {
 // pre-load and its camera record): level as depz_log_level, the message.
 using ReplayLog = std::function<void(int, const std::string &)>;
 
+// What the recording says at one frame. A frame carries its own: a realtime replay's pump reads
+// ahead (and rewinds at a loop's end as soon as the last frame is out), so the replay's state may
+// already be another frame's when the reader looks at this one.
+struct ReplayEpoch {
+  std::shared_ptr<const geometry::Calibration> calibration;  // the base when none was built
+  int64_t index = -1;                                        // active_calibration_index()
+  std::optional<std::array<double, 4>> correction;
+  ojson pipeline;                                            // recorded_pipeline()
+};
+
 // One recorded frame (Python: RawFrame of MkvSource).
 struct ReplayFrame {
   std::string payload;
@@ -59,6 +69,7 @@ struct ReplayFrame {
   std::optional<timing::FrameTiming> timing;
   std::optional<timing::UvcFrameTime> device;
   std::optional<timing::CameraFrameRecord> record;
+  ReplayEpoch epoch;
 };
 
 // The source's description at open (Python: SourceInfo).
@@ -165,12 +176,8 @@ class Replay {
   std::optional<std::array<double, 4>> active_correction() const;
   std::shared_ptr<const geometry::Calibration> base_calibration() const;
   std::shared_ptr<const geometry::Calibration> active_calibration() const;
-  // The three above at one frame (a realtime replay's pump moves them between two calls).
-  struct Epoch {
-    std::shared_ptr<const geometry::Calibration> calibration;  // the base when none was built
-    int64_t index = -1;
-    std::optional<std::array<double, 4>> correction;
-  };
+  // The state now, in one step: after a seek (a frame has its own: ReplayFrame::epoch).
+  using Epoch = ReplayEpoch;
   Epoch active_epoch() const;
   ojson recorded_camera_controls() const;
   ojson recorded_pipeline() const;

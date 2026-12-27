@@ -30,7 +30,11 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
  'directshow_exposure': {'about': 'Windows: DirectShow (IAMCameraControl) gives the exposure as log2 '
                                   'seconds, made by the UVC class driver from exposure_time_absolute in the '
                                   "UVC unit (100 us by the UVC spec, whatever the camera's real unit): the "
-                                  "UVC value is 2^v s / uvc_unit_ns, then x the family's unit_ns like on "
+                                  'UVC value is 2^v s / uvc_unit_ns rounded to the nearest whole number, a '
+                                  'half to the even one (MEASURED on the USB requests of Windows 11 build '
+                                  "26100's UVC driver, 2026-12-26, -13 to 3: 1, 2, 5, 10, 20, 39, 78, 156, "
+                                  '312, 625 ... 80000; -5 is the only half: 312, one mains half period on a '
+                                  "Sunplus camera, not the two of 313), then x the family's unit_ns like on "
                                   'Linux.',
                          'uvc_unit_ns': 100000},
  'uvc_meta': {'about': 'Linux: the uvcvideo metadata node (V4L2_META_FMT_UVC) gives every payload header of '
@@ -72,10 +76,22 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                        "frame over - and 'last_row_offset_ns' puts the readout of its last row there (last "
                        'row = arrival + offset). Measured on Linux (v1: arrival - PTS 32..38 ms with readout '
                        '33.3 ms, Odin 1080p); not measured on Windows (DirectShow) and macOS (AVFoundation), '
-                       'hence their large uncertainty until the LED test.',
-              'linux': {'last_row_offset_ns': -1500000, 'uncertainty_ns': 3500000, 'provisional': True},
-              'win32': {'last_row_offset_ns': -1500000, 'uncertainty_ns': 20000000, 'provisional': True},
-              'darwin': {'last_row_offset_ns': -1500000, 'uncertainty_ns': 20000000, 'provisional': True}},
+                       "hence their large uncertainty until the LED test. 'late_frames': how many frames the "
+                       "one the host has may be behind the camera's more than on Linux (ASSUMED 1 on Windows "
+                       'and macOS, not measured): so much longer a written exposure or gain stays in doubt '
+                       'while there is no camera clock.',
+              'linux': {'last_row_offset_ns': -1500000,
+                        'uncertainty_ns': 3500000,
+                        'late_frames': 0,
+                        'provisional': True},
+              'win32': {'late_frames': 1,
+                        'last_row_offset_ns': -1500000,
+                        'uncertainty_ns': 20000000,
+                        'provisional': True},
+              'darwin': {'late_frames': 1,
+                         'last_row_offset_ns': -1500000,
+                         'uncertainty_ns': 20000000,
+                         'provisional': True}},
  'families': {'odin': {'controller': 'Sonix SN9C285',
                        'device_clock_hz': 15000000,
                        'sensor_rows': 1080,
@@ -110,7 +126,8 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                     'unit_ns': 100000,
                                     'unit_rel_uncertainty': 0.001,
                                     'readback_under_auto': False,
-                                    'latency_frames': 3,
+                                    'latency_frames': 4,
+                                    'gain_latency_frames': 2,
                                     'period_rule': {'nominal_period_ns': 34073200,
                                                     'overhead_ns': 110000,
                                                     'overhead_uncertainty_ns': 10000,
@@ -179,12 +196,20 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                            "mode at the sensor's own frame (FORMAT.md section 4): the "
                                            'offered YUYV modes run at 5 and 10 fps, a period the mode sets, '
                                            'and their exposure under auto is unknown (at most the period). A '
-                                           'new exposure is seen in frame N+3, N being the frame read out '
-                                           'when the camera got it (report v2 2.3: a command during frame '
-                                           '22, old exposure in 23-25, new in 26 - N+3 or N+4 by which frame '
-                                           'was being read out; to confirm with the LED rig). The '
-                                           "controller's registers (extension unit 3, read only) hold the "
-                                           'exposure in rows; not read yet (not verified on a camera).'},
+                                           'new exposure is in force in frame N+4, N being the frame read '
+                                           'out when the camera got it, a new gain in N+2, also when both '
+                                           'are written together: neither waits for the other (MEASURED, '
+                                           '2026-12-26, QUA2HOOS98 on firmware 2, 1920x1080 MJPEG 30, one '
+                                           'lamp: exposure 72 of 72 writes, 10 to 20 ms and to and from 60 '
+                                           'and 100 ms; gain 23 of 24, one at the very end of a frame N+3). '
+                                           'Manual exposure: a real time without steps, floor(value x 100 us '
+                                           '/ 30.1 us) rows, 4 at least; frame length max(1132, rows + 4) '
+                                           'rows; the mains filter changes nothing (the same run, 46 values '
+                                           'from 1 to 5000). The gain multiplies the finished picture, about '
+                                           '1 + 0.026 x value, bright parts end at code 235: not a light '
+                                           "factor. The controller's registers (extension unit 3, read only) "
+                                           'hold the exposure in rows; not read yet (not verified on a '
+                                           'camera).'},
                        'eye_offset_uncertainty_ns': 0},
               'odin_mini': {'like': 'odin',
                             'provisional': True,
@@ -194,18 +219,21 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
               'varius': {'controller': 'Sunplus SPCA2650',
                          'device_clock_hz': 48000000,
                          'sensor_rows': 720,
-                         'row_time_ns': 41470,
-                         'row_time_uncertainty_ns': 90,
-                         'row_time_why': 'Measured from the stream (RST markers, 10 frames): 41.39 / 41.49 '
-                                         "us left / right half; the firmware's table gives 41.56 us (HTS "
-                                         '1496..1508 at 36 MHz).',
-                         'readout_period_ns': 33333333,
-                         'readout_period_why': 'LED stand round 2 (2026-12-04, RNRZAO8NLR, left eye, 50 us '
-                                               'strobe on the board clock mapped to CLOCK_MONOTONIC within '
-                                               '+-0.11 ms; 15-27 flashes per mode): at 30 fps the row time '
-                                               "is the contract's (41.63 +- 0.08 us at 2560x720, 41.26 +- "
-                                               '0.18 mono 720, 83.2..83.6 at 360 rows); in a slower mode the '
-                                               'sensor reads out slower - the fitted row time is x1.21 / '
+                         'row_time_ns': 41556,
+                         'row_time_uncertainty_ns': 20,
+                         'row_time_why': '1496 clocks of 36 MHz = 41.556 us (CODE: rate table 0x8ABC, clock '
+                                         'table 0xC5C8). MEASURED with a light, 2026-12-26 (RN198NKBJR, '
+                                         "2560x720 MJPEG 30 fps, 1085 bands on the camera's own clock): "
+                                         '41.561 +-0.004 left, 41.571 +-0.002 us right. Older, from the '
+                                         'stream (RST markers, 10 frames): 41.39 / 41.49 us.',
+                         'readout_period_ns': 33327556,
+                         'readout_period_why': '802 rows of 41.556 us (CODE; MEASURED frame period 33327.56 '
+                                               'us). LED stand round 2 (2026-12-04, RNRZAO8NLR, left eye, 50 '
+                                               'us strobe on the board clock mapped to CLOCK_MONOTONIC '
+                                               'within +-0.11 ms; 15-27 flashes per mode): at 30 fps the row '
+                                               "time is the contract's (41.63 +- 0.08 us at 2560x720, 41.26 "
+                                               '+- 0.18 mono 720, 83.2..83.6 at 360 rows); in a slower mode '
+                                               'the sensor reads out slower - the fitted row time is x1.21 / '
                                                '1.50 / 2.01 / 3.01 / 4.00 / ~6 at 25 / 20 / 15 / 10 / 7.5 / '
                                                '5 fps (MJPEG and YUYV, mono and stereo): the readout spans '
                                                "~90 % of every mode's period, no fixed blanking. A mode of "
@@ -291,51 +319,28 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                              '(FORMAT.md section 5): on the Pi 5 no mode lost one (16 modes, '
                                              'every frame after the first timed by its own event).'},
                          'exposure': {'control': 'exposure',
-                                      'unit_ns': 2592,
-                                      'unit_rel_uncertainty': 1.0,
+                                      'unit_ns': None,
                                       'readback_under_auto': False,
                                       'latency_frames': 3,
-                                      'period_rule': {'nominal_period_ns': 33377000,
-                                                      'overhead_ns': 290000,
-                                                      'overhead_uncertainty_ns': 150000,
-                                                      'max_in_frame_ns': 33200000,
+                                      'period_rule': {'nominal_period_ns': 33327556,
+                                                      'overhead_ns': 290889,
+                                                      'overhead_uncertainty_ns': 30000,
+                                                      'max_in_frame_ns': 33036667,
                                                       'provisional': True,
-                                                      'why': 'LED stand round 2 (2026-12-04, RNRZAO8NLR, '
-                                                             '2560x720 MJPEG 30 fps, the strobe on the left '
-                                                             'eye, the board clock mapped to CLOCK_MONOTONIC '
-                                                             'by bounded request/reply exchanges (+-0.11 '
-                                                             'ms)): the 30 fps frame is 33.377 ms on the '
-                                                             'host clock; an exposure the frame cannot hold '
-                                                             'stretches the frame, and the exposure measured '
-                                                             'by light is the frame period less 0.29 ms '
-                                                             '(+-0.03 ms over 5 stretched levels: 39.90 / '
-                                                             '49.84 / 59.87 ms in frames of 40.19 / 50.13 / '
-                                                             '60.13 ms at 50 Hz, 33.23 / 41.56 ms in 33.50 / '
-                                                             '41.88 ms off and at 60 Hz). '
-                                                             'overhead_uncertainty_ns covers the spread, the '
-                                                             "strobe mapping's bound and the SDK's own row "
-                                                             'time error at the measured rows. The longest '
-                                                             'exposure in an unstretched frame is 30 ms (3 '
-                                                             'half periods at 50 Hz).',
-                                                      'measured_modes': [{'platform': 'linux',
-                                                                          'fourcc': 'MJPG',
-                                                                          'eye_h': 720,
-                                                                          'stereo': True,
-                                                                          'fps': 30,
-                                                                          'overhead_uncertainty_ns': 30000}],
-                                                      'measured_modes_why': 'The overhead (frame period - '
-                                                                            'exposure of a stretched frame) '
-                                                                            'by the LED in this mode: 0.29 '
-                                                                            '+-0.03 ms over the stretch '
-                                                                            'levels (40..90 ms frames at all '
-                                                                            'three filters, and the auto '
-                                                                            "exposure's 59.83 / 66.49 ms in "
-                                                                            '60.12 / 66.78 ms frames, 2700+ '
-                                                                            'frames); other modes keep '
-                                                                            'overhead_uncertainty_ns.'},
+                                                      'why': 'A frame is max(802, exposure + 7) sensor rows '
+                                                             '(CODE 81:69C3). MEASURED 2026-12-26 '
+                                                             '(RN198NKBJR, 2560x720 MJPEG): the periods of '
+                                                             'the values 1252 .. 10016 at 30, 25, 20 and 15 '
+                                                             'fps are that to 0.4 us; the exposure in the '
+                                                             'stretched frames of 40, 50 and 60 ms by the '
+                                                             'light within 0.07 ms (50 us flash included). '
+                                                             '2026-12-04 (RNRZAO8NLR): 0.29 +-0.03 ms over '
+                                                             '40..90 ms frames, 2700+ frames, all three '
+                                                             'filters. Provisional: slower than 15 fps and '
+                                                             'YUYV by the code only.',
+                                                      'scales_with_readout': True},
                                       'provisional': True,
-                                      'why': 'Manual exposure: the control in the unit below (a guess), '
-                                             'snapped to the mains flicker in the anti-banding modes '
+                                      'why': 'Manual exposure: steps of the mains half period '
                                              "(anti_banding). Under auto exposure the control's read-back is "
                                              'not to be taken as the exposure (LED stand round 2, '
                                              '2026-12-04, RN6AJ4130L, 2560x720 MJPEG 30 fps): it reads level '
@@ -389,255 +394,568 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                                        'half_period_ns': {'0': 8333333,
                                                                           '1': 10000000,
                                                                           '2': 8333333},
-                                                       'levels': [{'from': 140,
-                                                                   'to': 255,
-                                                                   'half_periods': 0.5},
-                                                                  {'from': 256, 'to': 312, 'half_periods': 1},
-                                                                  {'from': 313, 'to': 625, 'half_periods': 2},
-                                                                  {'from': 626,
-                                                                   'to': 1251,
-                                                                   'half_periods': 3},
-                                                                  {'from': 1252,
-                                                                   'to': 2503,
-                                                                   'half_periods': 4}],
-                                                       'modes': [{'platform': 'linux',
-                                                                  'fourcc': 'MJPG',
-                                                                  'eye_h': 720,
-                                                                  'stereo': True,
-                                                                  'fps': 30},
-                                                                 {'platform': 'linux',
-                                                                  'fourcc': 'MJPG',
-                                                                  'eye_h': 360,
-                                                                  'stereo': True,
-                                                                  'fps': 30}],
-                                                       'latency_frames': 4,
                                                        'provisional': True,
-                                                       'why': 'LED stand, 2026-12 (two cameras, Linux, '
-                                                              '2560x720 MJPEG at 30 fps, manual exposure; '
-                                                              '8736 frames of the final run): the manual '
-                                                              'exposure is not value x unit_ns but snaps to '
-                                                              "multiples of the mains flicker's half period, "
-                                                              'by the power-line filter (control '
-                                                              'power_line_frequency: 0 off, 1 50 Hz, 2 60 '
-                                                              'Hz) in force when the exposure was last '
-                                                              'WRITTEN - a filter change alone does not '
-                                                              'change the exposure, a write of the same '
-                                                              'value after it does. Measured at the controls '
-                                                              '255/256, 312/313, 625/626, 1251/1252: 5 / 10 '
-                                                              '/ 10 / 20 / 20 / 30 / 30 / 40 ms at 50 Hz, '
-                                                              '4.2 / 8.3 / 8.3 / 16.7 / 16.7 / 25 / 25 / '
-                                                              '33.3 ms off and at 60 Hz (each within 0.07 ms '
-                                                              "of the half-period multiple; a block's "
-                                                              'duration within 0.085 ms of the light). Round '
-                                                              '2 (2026-12-04, room light, brightness '
-                                                              'plateaus and the frame period, all three '
-                                                              'filters, 9 frames per value): 140..255 is one '
-                                                              'level; below it the plateaus 1..30, 35..60, '
-                                                              '70..121 (lengths not measured: a value below '
-                                                              "the first level is given 0..that level's "
-                                                              'exposure); 1252..2503 one level (the frame '
-                                                              'stretched to it: period_rule), then '
-                                                              '2504..5005, 6000..10010, 15000..20020, 40000, '
-                                                              '80000 stretch the frame by one half period '
-                                                              'each (40.19 / 50.13 / 60.13 / 70.13 / 80.13 / '
-                                                              '90.0 ms at 50 Hz; 33.50 / 41.88 / 50.13 / '
-                                                              '58.50 / 66.75 / 75.13 ms off and at 60 Hz: '
-                                                              'the levels double at 1252 x 2^k) - a value '
-                                                              'above the last level is timed by the period '
-                                                              'rule from the frame period it causes. '
-                                                              'Latency: a new value is in force from frame '
-                                                              'N+4, N the frame the camera reads out when '
-                                                              'the write ARRIVES: the frame whose latch '
-                                                              'point - before_last_row_ns before its last '
-                                                              "row's readout (1.31..1.85 ms over 417 writes "
-                                                              'on the bus, usbmon; the point moved 0.3 ms '
-                                                              "between streams with the SDK's own time "
-                                                              "reference) - is the first after the write's "
-                                                              'start (a write within uncertainty_ns of a '
-                                                              'latch point may count from either frame: the '
-                                                              "frame between is given both exposures' "
-                                                              'range). A write that SHORTENS an exposure '
-                                                              'that stretched the frame (1252 -> 255, 2000 '
-                                                              '-> 1000: 28 writes) is in force two frames '
-                                                              'earlier '
-                                                              '(shorten_from_stretch_latency_frames). '
-                                                              '1280x360 MJPEG at 30 fps has the same levels '
-                                                              'and frame stretch (sweep, all filters: 80 = '
-                                                              '120, 160 = 254 = 255, 256 = 312, 313 = 625, '
-                                                              '626 = 1251, 1252 = 2500 at 40.19 / 33.50 ms, '
-                                                              '3000 at 50.13 / 41.88 ms) and the same latch '
-                                                              '(60 writes). LED round 2 (2026-12-04, '
-                                                              "RNRZAO8NLR, the strobe's bottom edge in the "
-                                                              'left eye, 2-12 flashes per value): every '
-                                                              'level is its half-period multiple within 0.13 '
-                                                              'ms - 4.98..5.06 / 9.94..9.98 / 19.96..20.04 / '
-                                                              '29.90..30.00 / 39.86..39.91 / 49.84 / 59.87 '
-                                                              'ms at 50 Hz, 4.15 / 8.28 / 16.63 / '
-                                                              '24.93..24.97 / 33.22..33.24 / 41.56..41.57 ms '
-                                                              'off and at 60 Hz (level_uncertainty_ns 0.15 '
-                                                              'ms); below the first level at 50 Hz: 1 -> '
-                                                              '0.10, 30 -> 0.73, 35 and 60 -> 1.30, 70 -> '
-                                                              '2.57 ms (plateaus of unknown filter '
-                                                              'dependence: still given 0..the first level). '
-                                                              'The UVC unit (100 us) holds nowhere. Only the '
-                                                              'modes listed.',
-                                                       'shorten_from_stretch_latency_frames': 2,
+                                                       'why': 'CODE (81:5BAC, 81:696F; the same in every '
+                                                              'mode and rate): a manual value v makes u = '
+                                                              'the largest power of two not above it up to '
+                                                              '312, else 256 x (1 + the halvings until it is '
+                                                              'not above 312); the exposure is max(1, '
+                                                              'floor(u x L / 256)) sensor rows, L the whole '
+                                                              'rows of a mains half period. The filter is '
+                                                              'the one in force when the exposure was last '
+                                                              'WRITTEN. MEASURED with a light, 2026-12-26 '
+                                                              '(RN198NKBJR, firmware 1, 2560x720 MJPEG): 16 '
+                                                              'values at 50 and 60 Hz from 0.6 to 60 ms, '
+                                                              'each 0.03 to 0.13 ms longer than the rule '
+                                                              '(the 50 us flash); 32 = 63, 64 = 127, 128 is '
+                                                              'the next step; at 10 fps and 60 Hz 8.35 / '
+                                                              '8.44 and 33.03 ms for 66 and 264 rows. Its '
+                                                              'frame periods hold the rule at 30, 25, 20 and '
+                                                              '15 fps. 2026-12-04 (RNRZAO8NLR, two eyes, 720 '
+                                                              'and 360 rows, 30 fps): the same steps at all '
+                                                              'three filters within 0.13 ms, and 1, 30, 35, '
+                                                              '60, 70 below them. Provisional: YUYV, one '
+                                                              'eye, 7.5 and 5 fps by the code only. The '
+                                                              "latch: 1.31..1.85 ms before the last row's "
+                                                              'readout over 417 writes on the bus (30 fps); '
+                                                              'at the other rates and with one eye the '
+                                                              'writes of 2026-12-26 allow any point within '
+                                                              '2.6 ms after to 1.8 ms before the last row.',
                                                        'latch': {'before_last_row_ns': 1580000,
                                                                  'uncertainty_ns': 400000,
                                                                  'max_shift_frames': 1,
                                                                  'provisional': True},
                                                        'level_uncertainty_ns': 150000,
-                                                       'below_levels': {'1': [{'from': 1,
-                                                                               'to': 1,
-                                                                               'exposure_ns': 100000},
-                                                                              {'from': 30,
-                                                                               'to': 30,
-                                                                               'exposure_ns': 730000},
-                                                                              {'from': 35,
-                                                                               'to': 60,
-                                                                               'exposure_ns': 1300000},
-                                                                              {'from': 70,
-                                                                               'to': 70,
-                                                                               'exposure_ns': 2570000}]},
-                                                       'below_uncertainty_ns': 100000,
-                                                       'below_levels_why': 'LED round 2 (2026-12-04, '
-                                                                           'RNRZAO8NLR, 2560x720 MJPEG 30 '
-                                                                           "fps, the strobe's bottom edge, "
-                                                                           '2-12 flashes per value) with the '
-                                                                           '50 Hz filter: manual 1 -> 0.10 '
-                                                                           'ms, 30 -> 0.73 ms, 35 and 60 -> '
-                                                                           '1.30 ms (one plateau), 70 -> '
-                                                                           "2.57 ms; +-0.1 ms (the strobe's "
-                                                                           '50 us and the board-clock '
-                                                                           'bound). Only these values and '
-                                                                           'only at 50 Hz: any other value '
-                                                                           'below the first level, and any '
-                                                                           'below it with the filter off or '
-                                                                           'at 60 Hz, is still given 0..the '
-                                                                           'first level.'},
-                                      'latency_modes': [{'platform': 'linux',
-                                                         'fourcc': 'MJPG',
-                                                         'eye_h': 720,
-                                                         'stereo': True,
-                                                         'fps': 30,
-                                                         'latency_frames': 4},
-                                                        {'platform': 'linux',
-                                                         'fourcc': 'MJPG',
-                                                         'eye_h': 360,
-                                                         'stereo': True,
-                                                         'fps': 30,
-                                                         'latency_frames': 4},
-                                                        {'platform': 'linux',
-                                                         'fourcc': 'MJPG',
-                                                         'eye_h': 720,
-                                                         'stereo': True,
-                                                         'fps': 15,
-                                                         'latency_frames': 4},
-                                                        {'platform': 'linux',
-                                                         'fourcc': 'MJPG',
-                                                         'eye_h': 360,
-                                                         'stereo': True,
-                                                         'fps': 15,
-                                                         'latency_frames': 4},
-                                                        {'platform': 'linux',
-                                                         'fourcc': 'YUYV',
-                                                         'eye_h': 360,
-                                                         'stereo': True,
-                                                         'fps': 25,
-                                                         'latency_frames': 4},
-                                                        {'platform': 'linux',
-                                                         'fourcc': 'MJPG',
-                                                         'eye_h': 720,
-                                                         'stereo': True,
-                                                         'fps': 10,
-                                                         'latency_frames': 2},
-                                                        {'platform': 'linux',
-                                                         'fourcc': 'YUYV',
-                                                         'eye_h': 720,
-                                                         'stereo': False,
-                                                         'fps': 10,
-                                                         'latency_frames': 2}],
-                                      'latency_modes_why': 'LED stand round 2 (room light, RN6AJ4130L, '
-                                                           'Linux, 312 <-> 313 written at random phases, the '
-                                                           'light per frame): the new exposure is first seen '
-                                                           'in frame N+4, N the frame being read out at the '
-                                                           'write, in every mode measured - 2560x720 MJPEG '
-                                                           '30 fps (557 writes), 1280x360 MJPEG 30 fps (60), '
-                                                           '2560x720 MJPEG 15 fps (22), 1280x360 MJPEG 15 '
-                                                           'fps (47), 1280x360 YUYV 25 fps (53) - not N+3 '
-                                                           '(latency_frames, kept for the modes not '
-                                                           'measured); at 10 fps N+2 (2560x720 MJPEG: 35 '
-                                                           'writes, 1280x720 YUYV mono: 35 + 3; one N+1 and '
-                                                           "one N+3 each, writes at the frame's edge).",
-                                      'auto_longest_ns': {'0': 66490000, '1': 59830000, '2': 66490000},
+                                                       'mains_rows': {'units_per_half_period': 256,
+                                                                      'one_half_period_to': 312,
+                                                                      'min_rows': 1,
+                                                                      'ignored_values': [],
+                                                                      'auto_longest_half_periods': {'0': 8,
+                                                                                                    '1': 6,
+                                                                                                    '2': 8},
+                                                                      'turned_eyes_lines': [{'eye_h': 720,
+                                                                                             'stereo': True,
+                                                                                             'fps': 30,
+                                                                                             'line_ns': 49888.89},
+                                                                                            {'eye_h': 360,
+                                                                                             'stereo': True,
+                                                                                             'fps': 30,
+                                                                                             'line_ns': 49888.89}],
+                                                                      'turned_eyes_lines_why': 'A Varius V '
+                                                                                               'on the '
+                                                                                               'firmware '
+                                                                                               'that turns '
+                                                                                               "one sensor's "
+                                                                                               'picture (3 '
+                                                                                               'and later) '
+                                                                                               'runs the '
+                                                                                               'two-eye 16:9 '
+                                                                                               'modes at 30 '
+                                                                                               'fps with a '
+                                                                                               'line of 1796 '
+                                                                                               'clocks at '
+                                                                                               '43.2 MHz: '
+                                                                                               'the row time '
+                                                                                               'is as before '
+                                                                                               '(41.574 us; '
+                                                                                               'MEASURED '
+                                                                                               'period '
+                                                                                               '33342.4 us, '
+                                                                                               'RVU3KREAS7). '
+                                                                                               'The '
+                                                                                               'controller '
+                                                                                               'counts the '
+                                                                                               'half '
+                                                                                               "period's "
+                                                                                               'rows with '
+                                                                                               'the line it '
+                                                                                               'reads back '
+                                                                                               'from the '
+                                                                                               'sensor '
+                                                                                               '(register '
+                                                                                               '0x380C, '
+                                                                                               '81:727E and '
+                                                                                               '81:71E9) and '
+                                                                                               'the 36 MHz '
+                                                                                               'of its own '
+                                                                                               'table, which '
+                                                                                               'that '
+                                                                                               'firmware did '
+                                                                                               'not change: '
+                                                                                               'as if a row '
+                                                                                               'took 1796 / '
+                                                                                               '36 MHz = '
+                                                                                               '49.889 us, '
+                                                                                               'so a half '
+                                                                                               'period is '
+                                                                                               '200 rows '
+                                                                                               '(8.31 ms) at '
+                                                                                               '50 Hz and '
+                                                                                               '167 (6.94 '
+                                                                                               'ms) else. '
+                                                                                               'MEASURED '
+                                                                                               'with a '
+                                                                                               'light, '
+                                                                                               '2026-12-26 '
+                                                                                               '(RN198NKBJR '
+                                                                                               'with that '
+                                                                                               'firmware, '
+                                                                                               '1280x720 per '
+                                                                                               'eye): 8.315 '
+                                                                                               'and 6.943 '
+                                                                                               'ms. Whole '
+                                                                                               'multiples of '
+                                                                                               'them only, '
+                                                                                               'so no '
+                                                                                               'setting '
+                                                                                               'gives 10 '
+                                                                                               'ms.'}},
                                       'auto_longest_uncertainty_ns': 50000,
-                                      'auto_longest_why': "The auto exposure's longest exposure by the "
-                                                          'power_line_frequency in force (LED, 2026-12-04, '
-                                                          'RNRZAO8NLR, 2560x720 MJPEG at 30/15/10/5 fps, '
-                                                          'dark to bright light): 59.83 +-0.03 ms at 50 Hz '
-                                                          '(n 1462), 66.49 +-0.04 ms off and at 60 Hz (n '
-                                                          '1261) - 6 x 10 ms and 8 x 8.33 ms less ~0.15 ms - '
-                                                          'the same at every frame rate measured. At 30 fps '
-                                                          'it stretches the frame to 60.12 / 66.78 ms (16.6 '
-                                                          "/ 15.0 fps in dim light: the reference's "
-                                                          'auto_frame_period_ns); at 15 fps and slower the '
-                                                          'frame is not stretched and an auto exposure is at '
-                                                          'most this. Only the Varius.'},
-                         'eye_offset_uncertainty_ns': 200000,
-                         'gain': {'control': 'gain',
-                                  'latency_frames': 4,
-                                  'provisional': True,
-                                  'why': 'LED, 2026-12-04 (RNRZAO8NLR, 2560x720 MJPEG 30 fps, manual '
-                                         'exposure, gain 16 <-> 64, 100 writes, a dim background): a gain '
-                                         'write shows from frame N+4 (N the frame read out when the write '
-                                         'arrives) in 22 of 29 clear steps (N+5: 5, N+2 and N+6: one each); '
-                                         'the same latency as the exposure in this mode. Only in the '
-                                         'anti-banding modes (exposure.anti_banding.modes); elsewhere the '
-                                         "mode's exposure latency."}},
+                                      'unit_why': 'There is none: the UVC value is not a time, the camera '
+                                                  'rounds it to steps of the mains half period '
+                                                  '(anti_banding.mains_rows). CODE (81:5BAC) and MEASURED '
+                                                  'with a light.',
+                                      'write_pair': {'within_frames': 2,
+                                                     'first_extra_frames': 2,
+                                                     'extra_frames': 2,
+                                                     'leaving_long': {'exposure': 6, 'gain': 4},
+                                                     'provisional': True,
+                                                     'why': 'An exposure and a gain written one right after '
+                                                            'the other. MEASURED (RN198NKBJR, 2026-12-26, '
+                                                            'steady lamp, 2560x720 MJPEG 30 fps, two eyes, '
+                                                            '80 pairs at random moments, either order): both '
+                                                            'are in force in the same frame, N+6 (73) or, '
+                                                            'late in the frame, N+7 (7), where one write '
+                                                            'alone shows at N+4: two frames later. So a pair '
+                                                            'counts from its first write: the value written '
+                                                            'first is in force first_extra_frames after '
+                                                            'write_latency.both_eyes.frames, the second '
+                                                            'extra_frames after it. A Minima does the same '
+                                                            '(BR2KNT97Z6, 2026-12-26: 80 of 80 pairs with no '
+                                                            'frame between, N+6, 6 of them N+7); a Clarity '
+                                                            'does not (its own write_pair). In every other '
+                                                            'capture (one eye, the slower modes) the pair '
+                                                            'was not measured: each value is in force from '
+                                                            'the latency of one write or up to extra_frames '
+                                                            'later, and the frames between say so by their '
+                                                            'uncertainty. While a frame of 39.9 or 59.8 ms '
+                                                            'runs (MEASURED, RN198NKBJR, 2026-12-26, 150 '
+                                                            'trials at 30 fps, 15 a case, 6 of them one '
+                                                            'frame later as a whole): one write alone is in '
+                                                            'force at N+2; a pair that leaves it has its '
+                                                            'first value at N+2 and the second at N+6 (the '
+                                                            'exposure written first) or N+4 (the gain '
+                                                            'first); a pair that enters one is like any '
+                                                            'other. A pair that stays in long frames was not '
+                                                            'measured. ASSUMED: within_frames, how close two '
+                                                            'writes must be to count as a pair - the camera '
+                                                            'takes one write in two frames, so the second '
+                                                            'waits when it comes sooner; where the two stop '
+                                                            'merging was not measured.'},
+                                      'write_latency': {'both_eyes': {'needs_ns': 8500000,
+                                                                      'frames': 4,
+                                                                      'frames_fit': 2},
+                                                        'one_eye': {'needs_ns': 4300000,
+                                                                    'frames': 3,
+                                                                    'frames_fit': 2},
+                                                        'provisional': True,
+                                                        'why': 'The camera writes the exposure (with the '
+                                                               'gain and the frame length) to its sensors in '
+                                                               'the blanking after the frame being read out. '
+                                                               'When the write fits, the exposure is in '
+                                                               'force 2 frames later; when not, 4 with two '
+                                                               'sensors (the firmware writes twice) and 3 '
+                                                               'with one (CODE 81:5BAC, 81:69C3; that the '
+                                                               'length of the write decides is an inference '
+                                                               'that fits every measured case). The blanking '
+                                                               "is the running frame's period less the "
+                                                               'readout of its rows. MEASURED with a light, '
+                                                               'two eyes: N+4 in 3.4 ms (30 fps: 76 of 90 '
+                                                               'writes, the late ones N+5; 2026-12-04 557 '
+                                                               'writes), 4.1 (25 fps YUYV), 6.8 (15 fps) and '
+                                                               '3.6 ms (leaving the 33.535 ms frame of 60 '
+                                                               'Hz); N+2 in 10.2 ms (10 fps, also one eye '
+                                                               'YUYV) and when leaving frames of 40.184 and '
+                                                               '41.846 ms. One eye MJPEG: N+3 in 3.4 ms (30 '
+                                                               'fps), N+2 in 6.8 (15) and 10.2 (10). So the '
+                                                               'write takes 6.8 to 10.2 ms for two sensors '
+                                                               'and about half for one; needs_ns are the '
+                                                               'middle. A gain write has the same delay (75 '
+                                                               'writes). Not measured: 20, 7.5 and 5 fps, '
+                                                               'one eye at 25 fps (4.1 ms, near the limit), '
+                                                               'a longer exposure after a stretched frame.'}},
+                         'eye_offset_uncertainty_ns': 200000},
               'minima': {'like': 'varius',
                          'controller': 'Sunplus SPCA2688',
-                         'exposure': {'anti_banding': None,
-                                      'readback_under_auto': True,
-                                      'period_rule': None,
-                                      'latency_modes': None,
-                                      'latency_modes_why': None,
-                                      'auto_longest_ns': None},
-                         'row_time_ns': 41510,
-                         'row_time_why': 'Measured from the stream: 41.45 / 41.53 us (same sensor as the '
-                                         'Varius).',
-                         'readout_period_ns': None,
+                         'exposure': {'unit_ns': None,
+                                      'unit_why': 'There is none (CODE): the firmware does not take the UVC '
+                                                  'value as a time, it makes steps of the mains half period '
+                                                  'of it (anti_banding.mains_rows). The value was a guess '
+                                                  '(one sixteenth of a row) and gave 0.8 ms for a 10 ms '
+                                                  'exposure. ',
+                                      'readback_under_auto': False,
+                                      'anti_banding': {'mains_rows': {'units_per_half_period': 256,
+                                                                      'one_half_period_to': 312,
+                                                                      'min_rows': 1,
+                                                                      'ignored_values': [8],
+                                                                      'auto_longest_half_periods': {'0': 8,
+                                                                                                    '1': 6,
+                                                                                                    '2': 8},
+                                                                      'turned_eyes_lines': None},
+                                                       'provisional': True,
+                                                       'why': 'Evidence classes: MEASURED (on a camera), '
+                                                              "CODE (read in the shipped firmware image's "
+                                                              'machine code or tables and checked there byte '
+                                                              'by byte, 2026-12-26), ASSUMED. CODE (81:7CAC, '
+                                                              '81:638C, 81:63E0), and the same rule MEASURED '
+                                                              'on the Varius; never measured with a light on '
+                                                              'this family: a manual value v (>= 1) becomes '
+                                                              'units u: the largest power of two not above v '
+                                                              'for v <= 312, else 256 x (1 + the number of '
+                                                              'halvings until v <= 312); the exposure is '
+                                                              'max(1, floor(u x L / 256)) whole sensor rows, '
+                                                              'L = floor(half period / row time), the half '
+                                                              'period 1/100 s with the filter at 1 (50 Hz), '
+                                                              '1/120 s at 0 (off) and 2 (60 Hz). The same '
+                                                              'arithmetic in every mode, whatever the '
+                                                              "computer. The Varius' code is the same "
+                                                              'function, and there the LED found its numbers '
+                                                              'within 0.13 ms (varius.exposure.anti_banding; '
+                                                              '2026-12-26, RN198NKBJR: 16 values at 50 and '
+                                                              '60 Hz, 0.6..60 ms, and 66 rows per half '
+                                                              'period at 60 Hz and 10 fps, 33.03 ms for 4 of '
+                                                              'them, not 33.33). A value of exactly 8 is '
+                                                              'ignored by this image and the exposure before '
+                                                              'it stays, so it is timed as unknown '
+                                                              '(ignored_values; CODE). level_uncertainty_ns '
+                                                              "is the Varius' LED bound; one sensor row is "
+                                                              'added to it (FORMAT.md section 4). '
+                                                              "latency_frames is the family's default, not "
+                                                              'measured; the code writes the sensor like the '
+                                                              "Varius', which has 4 at 15..30 fps and 2 at "
+                                                              '10 fps, so it may be 4 here too (ASSUMED). '
+                                                              'The latch: a write is in time down to 1.75 ms '
+                                                              'before PTS(N+1), the time stamp the next '
+                                                              'frame carries (MEASURED, 2026-12-26, 415 '
+                                                              'writes, 10 to 30 fps: a fixed time, not a '
+                                                              'share of the frame); before_last_row_ns is '
+                                                              'that less next_pts.offset_ns, the uncertainty '
+                                                              'covers that offset at the slower rates.',
+                                                       'latch': {'before_last_row_ns': 1450000,
+                                                                 'uncertainty_ns': 700000,
+                                                                 'max_shift_frames': 1,
+                                                                 'provisional': True},
+                                                       'level_uncertainty_ns': 150000},
+                                      'period_rule': {'nominal_period_ns': 33327556,
+                                                      'overhead_ns': 290889,
+                                                      'overhead_uncertainty_ns': 150000,
+                                                      'max_in_frame_ns': 33036667,
+                                                      'scales_with_readout': True,
+                                                      'provisional': True,
+                                                      'why': 'Evidence classes: MEASURED (on a camera), CODE '
+                                                             "(read in the shipped firmware image's machine "
+                                                             'code or tables and checked there byte by byte, '
+                                                             '2026-12-26), ASSUMED. The frame is max(802, '
+                                                             'exposure + 7) rows (81:63E0), at every rate: 7 '
+                                                             'rows = 0.291 ms at 30 fps, the longest '
+                                                             'exposure in an unstretched frame 795 rows. '
+                                                             'MEASURED here: one stretched period, 40.1842 '
+                                                             'ms = 967 rows = 960 + 7, 4 half periods at 50 '
+                                                             'Hz; the Varius has the same 7 rows (0.29 '
+                                                             '+-0.03 ms by the LED; its stretched periods '
+                                                             'are exposure + 7 rows to 0.4 us at 30, 25, 20 '
+                                                             'and 15 fps, 2026-12-26). '
+                                                             'overhead_uncertainty_ns is assumed (the '
+                                                             'Varius, by the light: 0.03 ms).'},
+                                      'provisional': True,
+                                      'why': 'Under auto exposure the read-back is a code, not a time (CODE: '
+                                             "the auto exposure's writer stores 2^k for u <= 256 units and "
+                                             "312 x 2^(n-1) for n half periods; the function is the Varius' "
+                                             'with moved addresses). Put through anti_banding.mains_rows it '
+                                             "is the exposure of the auto exposure's last write, but it is "
+                                             'not always fresh: on the Varius (MEASURED, LED) it lagged the '
+                                             "frames by up to 1.3 s and kept a manual write's value while "
+                                             'the auto exposure ran, and here the code refreshes it only at '
+                                             "the auto exposure's own steps too. So it is not taken as the "
+                                             'exposure (readback_under_auto false, as on the Varius): a '
+                                             "stretched frame's period says the exposure, else it is unknown "
+                                             'within the frame. Manual exposure: anti_banding.mains_rows.',
+                                      'auto_longest_uncertainty_ns': 200000,
+                                      'auto_longest_why': 'Evidence classes: MEASURED (on a camera), CODE '
+                                                          "(read in the shipped firmware image's machine "
+                                                          'code or tables and checked there byte by byte, '
+                                                          "2026-12-26), ASSUMED. The auto exposure's last "
+                                                          'step is 6 half periods at 50 Hz (0x392E) and 8 '
+                                                          'off and at 60 Hz (0x393E): 1440 and 1600 rows at '
+                                                          '30 fps, as on the Varius, where the LED found '
+                                                          '59.83 and 66.49 ms. Never measured on this '
+                                                          'family. The whole rows make it 0.7 ms shorter to '
+                                                          '0.2 ms longer in the slower modes.',
+                                      'write_pair': {'within_frames': 2,
+                                                     'first_extra_frames': 2,
+                                                     'extra_frames': 2,
+                                                     'leaving_long': {'exposure': 6, 'gain': 4},
+                                                     'provisional': True,
+                                                     'why': 'MEASURED (BR2KNT97Z6, 2026-12-26): 80 of 80 '
+                                                            'pairs with no frame between, N+6, 6 of them '
+                                                            'N+7; also when one of the two values does not '
+                                                            'change (45 of 49). MEASURED while a frame of '
+                                                            '39.9 or 59.8 ms runs (2026-12-26, 150 trials, '
+                                                            '15 a case): one write alone is in force at N+2; '
+                                                            'a pair that leaves the long frame has its first '
+                                                            'value at N+2 and the second at N+6 (the '
+                                                            'exposure written first) or N+4 (the gain '
+                                                            'first); a pair that enters one is like any '
+                                                            'other. A pair that stays in long frames was not '
+                                                            'measured.'},
+                                      'write_latency': {'both_eyes': {'needs_ns': 8500000,
+                                                                      'frames': 4,
+                                                                      'frames_fit': 2,
+                                                                      'first_eye_needs_ns': 5950000},
+                                                        'one_eye': {'needs_ns': 4300000,
+                                                                    'frames': 3,
+                                                                    'frames_fit': 2},
+                                                        'provisional': True,
+                                                        'why': 'MEASURED (BR2KNT97Z6, firmware 2, '
+                                                               '2026-12-26, a steady lamp, 2560x720 MJPEG 30 '
+                                                               'fps, two eyes, 40 writes per case at random '
+                                                               'moments): an exposure or a gain alone, also '
+                                                               'into a frame of 40 ms, N+4 (38 of 40; N+5 '
+                                                               'when written from about 0.95 of the period '
+                                                               'on); leaving a frame of 40 ms N+2 (20 of '
+                                                               "20): the Varius' numbers, so its needs_ns "
+                                                               'are taken. The other rates: N+4 at 25 and 20 '
+                                                               'fps (48 of 48 each; there also into and out '
+                                                               'of a long frame), N+2 at 10. At 15 fps the '
+                                                               'right eye has it at N+2 and the left at N+4 '
+                                                               '(40 of 40): 6.8 ms of blanking take one '
+                                                               "sensor's write, the 5.1 of 20 fps none; "
+                                                               'first_eye_needs_ns is the middle. One eye: '
+                                                               'N+3 at 30 fps, N+2 at 15.'}},
+                         'row_time_ns': 41556,
+                         'row_time_why': 'CODE + MEASURED: the line is 1496 clocks of 36 MHz = 41.5556 us '
+                                         "(the shipped image's rate table and clock table), and the camera's "
+                                         'frames of 40.1842 ms under auto exposure (camera clock, '
+                                         '2026-12-03, MJPEG and YUYV) are 967.00 such rows; at 41.51 us they '
+                                         'would be 968.06, not a whole number. The earlier 41.51 was the '
+                                         "stream's (41.45 / 41.53 us, RST markers, 43 us residual), as the "
+                                         "Varius' 41.47, whose LED fit is 41.63 +-0.08 us.",
+                         'readout_period_ns': 33327556,
                          'next_pts': {'offset_ns': -300000,
                                       'offset_uncertainty_ns': 300000,
-                                      'offset_per_period': 0.0,
+                                      'offset_per_period': -0.009,
+                                      'offset_uncertainty_per_period': 0.009,
                                       'provisional': True,
                                       'why': "Not measured on this family: the Varius' first estimate "
-                                             '(PTS(N+1) - 0.3 ms +-0.3 ms), not its LED fit.'},
-                         'gain': None},
+                                             '(PTS(N+1) - 0.3 ms +-0.3 ms), not its LED fit. The distance is '
+                                             'a number of rows (MEASURED on the Varius: 9.3..9.7 rows at '
+                                             'every rate), so in a slower mode it and its uncertainty grow '
+                                             'with the row time: 0.009 = 0.3 ms per 33.3 ms of period '
+                                             "(ASSUMED here; the Varius' LED values at 5..30 fps, "
+                                             '-0.52..-2.4 ms, lie inside).'},
+                         'readout_period_why': '802 rows x 41.5556 us, the frame at 30 fps. Evidence '
+                                               'classes: MEASURED (on a camera), CODE (read in the shipped '
+                                               "firmware image's machine code or tables and checked there "
+                                               'byte by byte, 2026-12-26), ASSUMED. In a slower mode the '
+                                               'firmware makes the line longer (1496 / 1796 / 2244 / 2993 / '
+                                               '4489 / 5985 / 8978 clocks at 30 / 25 / 20 / 15 / 10 / 7.5 / '
+                                               '5 fps, one 36 MHz clock) and keeps the 802 rows, so the row '
+                                               'time grows x1.2005 / 1.5 / 2 / 3 / 4 / 6. MEASURED here: '
+                                               'only the frame periods of these modes, which agree '
+                                               '(2026-11-30, every rate); the row time itself was measured '
+                                               'in the slow modes on the Varius alone (LED), with the same '
+                                               "table and sensor. Provisional until a Minima's rows are "
+                                               'timed at a slow rate.'},
               'clarity': {'like': 'varius',
                           'sensor_rows': 1080,
                           'row_time_ns': 30170,
                           'row_time_uncertainty_ns': 30,
                           'row_time_why': 'Measured from the stream: 30.17 / 30.15 us at 1920x1080 per eye; '
                                           '1280x720 is the same readout scaled (45.25 us per output row = '
-                                          '1.5 x 30.17).',
-                          'exposure': {'anti_banding': None,
-                                       'unit_ns': 1886,
-                                       'why': "1/16 row, the same guess as the Varius' (unit unknown until "
-                                              'the LED test; uncertainty the whole value).',
-                                       'readback_under_auto': True,
-                                       'period_rule': None,
-                                       'latency_modes': None,
-                                       'latency_modes_why': None,
-                                       'auto_longest_ns': None},
-                          'readout_period_ns': None,
+                                          "1.5 x 30.17). The firmware's table gives 30.1667 us (1086 clocks "
+                                          'of 36 MHz), inside the uncertainty; the frame of 33.4548 ms is '
+                                          '1109.00 of them.',
+                          'exposure': {'unit_ns': None,
+                                       'unit_why': 'There is none (CODE): the firmware does not take the UVC '
+                                                   'value as a time, it makes steps of the mains half period '
+                                                   'of it (anti_banding.mains_rows). The value was a guess '
+                                                   '(one sixteenth of a row) and gave 0.8 ms for a 10 ms '
+                                                   'exposure. ',
+                                       'readback_under_auto': False,
+                                       'anti_banding': {'mains_rows': {'units_per_half_period': 256,
+                                                                       'one_half_period_to': 312,
+                                                                       'min_rows': 4,
+                                                                       'ignored_values': [],
+                                                                       'auto_longest_half_periods': {'0': 4,
+                                                                                                     '1': 3,
+                                                                                                     '2': 4},
+                                                                       'turned_eyes_lines': None},
+                                                        'provisional': True,
+                                                        'why': 'Evidence classes: MEASURED (on a camera), '
+                                                               "CODE (read in the shipped firmware image's "
+                                                               'machine code or tables and checked there '
+                                                               'byte by byte, 2026-12-26), ASSUMED. CODE '
+                                                               '(81:5BEC, 81:7480, 81:74D4, 81:7AAC), and '
+                                                               'the same rule but for its shortest exposure '
+                                                               'MEASURED on the Varius; never measured with '
+                                                               'a light on this family: a manual value v (>= '
+                                                               '1) becomes units u: the largest power of two '
+                                                               'not above v for v <= 312, else 256 x (1 + '
+                                                               'the number of halvings until v <= 312); the '
+                                                               'exposure is max(4, floor(u x L / 256)) whole '
+                                                               'sensor rows, L = floor(half period / row '
+                                                               'time), the half period 1/100 s with the '
+                                                               'filter at 1 (50 Hz), 1/120 s at 0 (off) and '
+                                                               '2 (60 Hz). The same arithmetic in every '
+                                                               "mode, whatever the computer. The Varius' "
+                                                               'code is the same function, and there the LED '
+                                                               'found its numbers within 0.13 ms '
+                                                               '(varius.exposure.anti_banding; 2026-12-26, '
+                                                               'RN198NKBJR: 16 values at 50 and 60 Hz, '
+                                                               '0.6..60 ms, and 66 rows per half period at '
+                                                               '60 Hz and 10 fps, 33.03 ms for 4 of them, '
+                                                               'not 33.33). The steps show in the MEASURED '
+                                                               'frame periods too: 331 rows (9.985 ms) apart '
+                                                               'at 50 Hz (period_rule). level_uncertainty_ns '
+                                                               "is the Varius' LED bound; one sensor row is "
+                                                               'added to it (FORMAT.md section 4). '
+                                                               "latency_frames is the family's default, not "
+                                                               'measured with a light (by the frame period '
+                                                               'N+2..N+3, 2026-12-03). The latch: a write is '
+                                                               'in time down to 2.92 ms before PTS(N+1), the '
+                                                               'time stamp the next frame carries (MEASURED, '
+                                                               '2026-12-26, 390 writes, 10 to 30 fps); '
+                                                               'before_last_row_ns is that less '
+                                                               'next_pts.offset_ns, the uncertainty covers '
+                                                               'that offset at the slower rates.',
+                                                        'latch': {'before_last_row_ns': 2620000,
+                                                                  'uncertainty_ns': 800000,
+                                                                  'max_shift_frames': 1,
+                                                                  'provisional': True},
+                                                        'level_uncertainty_ns': 150000},
+                                       'period_rule': {'nominal_period_ns': 33454833,
+                                                       'overhead_ns': 271500,
+                                                       'overhead_uncertainty_ns': 150000,
+                                                       'max_in_frame_ns': 33213500,
+                                                       'scales_with_readout': True,
+                                                       'provisional': True,
+                                                       'why': 'MEASURED (camera clock, 2026-12-03, two '
+                                                              'cameras, manual 1600 / 3200 / 5333 / 16000 at '
+                                                              '50 Hz): the stretched frames are 40.2122 / '
+                                                              '50.1973 / 60.1825 / 70.1677 ms = 1333 / 1664 '
+                                                              '/ 1995 / 2326 rows. The exposures the '
+                                                              'firmware sets for them (CODE) are 1324 / 1655 '
+                                                              '/ 1986 / 2317 rows: the frame is the exposure '
+                                                              '+ 9 rows, 0.2715 ms at 30 fps. The code '
+                                                              'itself asks for exposure + 8 (81:74D4); where '
+                                                              'the ninth row comes from is not known, and '
+                                                              'the first frame of a new length has exposure '
+                                                              '+ 8 (MEASURED, 2026-12-26, every change) (a '
+                                                              'frame that is not stretched is 1109 rows, as '
+                                                              'the code says). The exposure was never '
+                                                              'measured with a light: '
+                                                              'overhead_uncertainty_ns is assumed (the '
+                                                              'Varius, by the light: 0.03 ms). The longest '
+                                                              'exposure in an unstretched frame: 1101 rows '
+                                                              '(CODE). The rows hold at every rate (CODE).'},
+                                       'provisional': True,
+                                       'why': 'Under auto exposure the read-back is a code, not a time '
+                                              "(CODE: the auto exposure's writer stores 2^k for u <= 256 "
+                                              'units and 312 x 2^(n-1) for n half periods; the function is '
+                                              "the Varius' with moved addresses). Put through "
+                                              'anti_banding.mains_rows it is the exposure of the auto '
+                                              "exposure's last write, but it is not always fresh: on the "
+                                              'Varius (MEASURED, LED) it lagged the frames by up to 1.3 s '
+                                              "and kept a manual write's value while the auto exposure ran, "
+                                              "and here the code refreshes it only at the auto exposure's "
+                                              'own steps too. So it is not taken as the exposure '
+                                              '(readback_under_auto false, as on the Varius): a stretched '
+                                              "frame's period says the exposure, else it is unknown within "
+                                              'the frame. Manual exposure: anti_banding.mains_rows.',
+                                       'auto_longest_uncertainty_ns': 200000,
+                                       'auto_longest_why': 'Evidence classes: MEASURED (on a camera), CODE '
+                                                           "(read in the shipped firmware image's machine "
+                                                           'code or tables and checked there byte by byte, '
+                                                           "2026-12-26), ASSUMED. The auto exposure's last "
+                                                           'step is 3 half periods at 50 Hz (0xA908: 993 '
+                                                           'rows at 30 fps) and 4 off and at 60 Hz (0xA918: '
+                                                           '1104 rows), so it stretches the frame off and at '
+                                                           '60 Hz only, by 0.12 ms. Never measured. The '
+                                                           'right-eye-only sizes (1920x1072, 1280x712, '
+                                                           '800x592, 640x472, 320x232: not offered by the '
+                                                           'SDK) use a second table that ends at 6 and 8 '
+                                                           'half periods. One camera was once read at the '
+                                                           'code 9984 (6 half periods) in 3840x1080, which '
+                                                           'this table cannot make; the code may have been '
+                                                           'left from another mode or program (ASSUMED).',
+                                       'write_pair': {'within_frames': 2,
+                                                      'first_extra_frames': 0,
+                                                      'extra_frames': 2,
+                                                      'leaving_long': {'exposure': 5, 'gain': 4},
+                                                      'entering_long': {'exposure': 4},
+                                                      'provisional': True,
+                                                      'why': 'MEASURED (CNRC38BA3Y, 2026-12-26, 80 pairs at '
+                                                             'random moments, either order): the first value '
+                                                             'is in force at N+3 as if alone and the second '
+                                                             'at N+5, so two frames have the first value '
+                                                             'only. The same at 20, 15 and 10 fps. The '
+                                                             'second write waits 50 to 60 ms for the camera. '
+                                                             'The same when one of the two values does not '
+                                                             'change (51 of 56). MEASURED while a frame of '
+                                                             '39.9 or 59.8 ms runs (2026-12-26, 150 trials, '
+                                                             '15 a case): one write alone is in force at '
+                                                             'N+2; a pair that leaves the long frame has its '
+                                                             'first value at N+2 and the second at N+5 (the '
+                                                             'exposure written first) or N+4 (the gain '
+                                                             'first); one that enters it N+3 and N+4 (the '
+                                                             'exposure first) or N+3 and N+5. A pair that '
+                                                             'stays in long frames was not measured.'},
+                                       'write_latency': {'both_eyes': {'needs_ns': 4200000,
+                                                                       'frames': 3,
+                                                                       'frames_fit': 2},
+                                                         'one_eye': {'needs_ns': 4200000,
+                                                                     'frames': 3,
+                                                                     'frames_fit': 2},
+                                                         'provisional': True,
+                                                         'why': 'MEASURED (CNRC38BA3Y, firmware 1, '
+                                                                '2026-12-26, a steady lamp, 3840x1080 MJPEG '
+                                                                '30 fps, two eyes, 40 writes per case at '
+                                                                'random moments): an exposure or a gain '
+                                                                'alone, also into a frame of 40 ms, N+3 (38 '
+                                                                'of 40; N+4 when written from about 0.91 of '
+                                                                'the period on); leaving a frame of 40 ms '
+                                                                'N+2 (20 of 20). So the write does not fit '
+                                                                '0.9 ms of blanking and fits 7.6: needs_ns '
+                                                                'is the middle. The same N+3 at 20, 15 and '
+                                                                '10 fps, and with one eye at 30 fps. '
+                                                                'ASSUMED: one eye in the slower modes.'}},
+                          'readout_period_ns': 33454833,
                           'next_pts': {'offset_ns': -300000,
                                        'offset_uncertainty_ns': 300000,
-                                       'offset_per_period': 0.0,
+                                       'offset_per_period': -0.009,
+                                       'offset_uncertainty_per_period': 0.009,
                                        'provisional': True,
                                        'why': "Not measured on this family: the Varius' first estimate "
-                                              '(PTS(N+1) - 0.3 ms +-0.3 ms), not its LED fit.'},
-                          'gain': None}}}
+                                              '(PTS(N+1) - 0.3 ms +-0.3 ms), not its LED fit. The distance '
+                                              'is a number of rows (MEASURED on the Varius: 9.3..9.7 rows at '
+                                              'every rate), so in a slower mode it and its uncertainty grow '
+                                              'with the row time: 0.009 = 0.3 ms per 33.5 ms of period '
+                                              "(ASSUMED here; the Varius' LED values at 5..30 fps, "
+                                              '-0.52..-2.4 ms, lie inside).'},
+                          'readout_period_why': '1109 rows x 30.1667 us, the frame at 30 fps (MEASURED '
+                                                '33.4548 ms, two cameras). Evidence classes: MEASURED (on a '
+                                                "camera), CODE (read in the shipped firmware image's machine "
+                                                'code or tables and checked there byte by byte, 2026-12-26), '
+                                                'ASSUMED. In a slower mode the firmware makes the line '
+                                                'longer and keeps the 1109 rows: 1086 / 1298 / 1622 / 2164 / '
+                                                '3246 / 4328 clocks of 36 MHz at 30 / 25 / 20 / 15 / 10 / '
+                                                '7.5 fps, 3246 clocks of 18 and 9 MHz at 5 and 2.5 fps, so '
+                                                'the row time grows x1.195 / 1.49 / 1.99 / 2.99 / 3.99 / '
+                                                '5.98 / 11.96. MEASURED here: only the frame periods of '
+                                                'these modes, which agree (2026-11-30, every rate); the row '
+                                                'time itself was not measured at a slow rate on this family. '
+                                                'Provisional until it is.'}}}
 
 # SHA-256 of contracts/camera-timing/timing.json (its text, LF line ends): which constants a
 # recording was timed with (its TIMING_MODEL tag, contracts/recording/FORMAT.md)
-TIMING_SHA256 = 'b5f22dd2052a2228b04e50e2604ee6bf71db068d98851aa772f0b7e63cee726c'
+TIMING_SHA256 = 'beedf5bcfa30e0950a14c4adacbf23042fe8c3fc8393b2efdd10269cab981917'

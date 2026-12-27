@@ -85,6 +85,10 @@ FramePublisher::FramePublisher(
     depth_info_ = node.create_publisher<CameraInfo>("depth/camera_info", qos, overridable);
     points_ = node.create_publisher<sensor_msgs::msg::PointCloud2>("points", qos, overridable);
   }
+  if (!input_) {
+    metadata_ = node.create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
+      "metadata", qos, overridable);
+  }
   if (!input_ && config.publish_tf) {
     tf_ = std::make_unique<tf2_ros::StaticTransformBroadcaster>(node);
   }
@@ -167,6 +171,7 @@ void FramePublisher::publish(const depz::Frame & frame)
   Header header;
   header.stamp = when.stamp;
   header.frame_id = when.left_frame;
+  if (wanted(metadata_)) {publish_metadata(frame, header);}
   if (blind_points_) {see(frame, info, when);}
   const double baseline = calibration->baseline_m();
   // A wide-angle lens's canvas (a view window) has no pinhole of its pixels: the SDK's intrinsics
@@ -219,6 +224,58 @@ void FramePublisher::publish(const depz::Frame & frame)
     }
     if (wanted(points_)) {publish_cloud(frame, info, header, when);}
   }
+}
+
+// The frame's exposure, gain and row times, as the camera took it: a DiagnosticArray is the
+// standard message that holds named values under a header, so neither side needs a message package
+// of ours. No gain while it is not known for certain (the camera's own automatic does not tell it).
+void FramePublisher::publish_metadata(const depz::Frame & frame, const Header & header)
+{
+  depz::FrameTiming timing;
+  try {
+    timing = frame.timing();
+  } catch (const depz::DepzError &) {  // a frame without timing (an old recording)
+    return;
+  }
+  const auto value = [](const char * key, const std::string & text) {
+      diagnostic_msgs::msg::KeyValue v;
+      v.key = key;
+      v.value = text;
+      return v;
+    };
+  const auto ms = [](int64_t ns) {return number("%.3f", static_cast<double>(ns) / 1e6);};
+  auto message = std::make_unique<diagnostic_msgs::msg::DiagnosticArray>();
+  message->header = header;
+  message->status.resize(1);
+  message->status[0].name = "exposure";
+  std::vector<diagnostic_msgs::msg::KeyValue> & values = message->status[0].values;
+  values.push_back(value("exposure_ms", ms(timing.exposure_ns)));
+  values.push_back(value("exposure_uncertainty_ms", ms(timing.exposure_uncertainty_ns)));
+  if (timing.has_gain) {values.push_back(value("gain", number("%.0f", timing.gain)));}
+  // when each captured row was exposed (README, The time of a pixel)
+  values.push_back(value("timestamp_uncertainty_ms", ms(timing.timestamp_uncertainty_ns)));
+  if (timing.time_source == DEPZ_TIME_DEVICE_CLOCK || timing.time_source == DEPZ_TIME_ARRIVAL) {
+    values.push_back(
+      value(
+        "time_source",
+        timing.time_source == DEPZ_TIME_DEVICE_CLOCK ? "device_clock" : "arrival"));
+  }
+  if (timing.rows > 0) {values.push_back(value("rows", std::to_string(timing.rows)));}
+  if (timing.row_time_ns > 0) {  // 0: the SDK has no model of this camera's readout
+    values.push_back(
+      value("row_time_us", number("%.3f", static_cast<double>(timing.row_time_ns) / 1e3)));
+    values.push_back(
+      value(
+        "first_row_offset_ms",
+        ms(timing.exposure_start_ns + timing.exposure_ns / 2 - timing.mid_exposure_ns)));
+  }
+  if (eye_rotations_deg_) {
+    const auto & [left, right] = *eye_rotations_deg_;  // both turned or none (the SDK's rule)
+    values.push_back(value("rows_are", left == 0 ? "rows" : "columns"));
+    values.push_back(value("left_first_row_at", first_row_at(left)));
+    values.push_back(value("right_first_row_at", first_row_at(right)));
+  }
+  metadata_->publish(std::move(message));
 }
 
 // K, D, R, P of the raw eye. A wide-angle lens (kb4, eucm, splined) has none in OpenCV's pinhole

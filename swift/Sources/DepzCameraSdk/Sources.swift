@@ -146,30 +146,29 @@ public class FrameSource {
     public func listCameraControls() throws(DepzError) -> [Control] {
         var n = 0
         try check(depz_source_controls_count(source.raw, &n))
-        var family: String?
         var out: [Control] = []
         for i in 0..<n {
             var c = newControl()
             let st = depz_source_controls_at(source.raw, i, &c)
             if st == ErrorCode.invalidArgument.rawValue { break }   // the handle went away meanwhile
             try check(st)
-            var members: [EnumMember] = []
-            if c.enum_count > 0 {
-                if family == nil { family = try info().cameraFamily }
-                let name = fixedString(c.name)
-                for k in 0..<Int(c.enum_count) {
-                    var m = newEnumMember()
-                    try withCString(family ?? "", "camera_family") { (f) throws(DepzError) in
-                        try withCString(name, "name") { (p) throws(DepzError) in
-                            try check(depz_camera_family_control_enum_member(f, p, k, &m))
-                        }
-                    }
-                    members.append(enumMember(m, isText: c.is_text != 0))
-                }
-            }
-            out.append(Control(c, members: members))
+            out.append(Control(c, members: try controlMembers(c)))
         }
         return out
+    }
+
+    /// The enum members of a control of the source.
+    func controlMembers(_ c: depz_control_t) throws(DepzError) -> [EnumMember] {
+        var members: [EnumMember] = []
+        let name = fixedString(c.name)
+        for k in 0..<Int(max(c.enum_count, 0)) {
+            var m = newEnumMember()
+            try withCString(name, "name") { (p) throws(DepzError) in
+                try check(depz_source_control_enum_member(source.raw, p, k, &m))
+            }
+            members.append(enumMember(m, isText: c.is_text != 0))
+        }
+        return members
     }
 }
 

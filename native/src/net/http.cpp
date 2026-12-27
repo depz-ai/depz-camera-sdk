@@ -16,6 +16,9 @@
 #include "engines/errors.hpp"
 #include "common/u8path.hpp"
 #include "common/thread_name.hpp"
+#if defined(__APPLE__)
+#include "net/macos_proxy.hpp"
+#endif
 
 #if !defined(_WIN32)
 #include <dlfcn.h>
@@ -259,6 +262,18 @@ void set_ca(Curl &c, CURL *h) {
   c.easy_setopt(h, kOptCaPath, c.ca_path.c_str());
 }
 
+// macOS: the system's proxy for the URL, which libcurl does not read (the environment's it reads
+// itself). It then serves the whole transfer, a redirect's target included.
+void set_system_proxy(Curl &c, CURL *h, const std::string &url) {
+#if defined(__APPLE__)
+  constexpr int kOptProxy = 10004;
+  if (const std::string proxy = macos::system_proxy(url).proxy; !proxy.empty())
+    c.easy_setopt(h, kOptProxy, proxy.c_str());
+#else
+  (void)c, (void)h, (void)url;
+#endif
+}
+
 struct Transfer {
   const FetchRequest *req;
   uint64_t received = 0;
@@ -302,6 +317,7 @@ void fetch_curl(const FetchRequest &req) {
   c.easy_setopt(h, kOptProtocols, kProtoHttp | kProtoHttps);
   c.easy_setopt(h, kOptRedirProtocols, kProtoHttps);
   set_ca(c, h);
+  set_system_proxy(c, h, req.url);
   c.easy_setopt(h, kOptFollowLocation, 1L);
   c.easy_setopt(h, kOptFailOnError, 1L);
   c.easy_setopt(h, kOptNoSignal, 1L);
@@ -356,6 +372,7 @@ Response request_curl(const Request &req) {
   c.easy_setopt(h, kOptProtocols, kProtoHttp | kProtoHttps);
   c.easy_setopt(h, kOptRedirProtocols, kProtoHttps);
   set_ca(c, h);
+  set_system_proxy(c, h, req.url);
   c.easy_setopt(h, kOptFollowLocation, req.method == "GET" ? 1L : 0L);
   c.easy_setopt(h, kOptNoSignal, 1L);
   c.easy_setopt(h, kOptConnectTimeoutMs, ms);
@@ -746,6 +763,14 @@ std::string no_connection_text(const std::string &url) {
   };
   std::string proxy = winhttp::env_proxy(url.rfind("https://", 0) == 0, host, env("https_proxy", "HTTPS_PROXY"),
                                          env("http_proxy", "HTTP_PROXY"), env("no_proxy", "NO_PROXY"));
+#if defined(__APPLE__)
+  if (proxy.empty()) {
+    const macos::SystemProxy system = macos::system_proxy(url);
+    if (system.proxy.empty() && system.script)
+      return kNoConnection + host + " (the system's proxy script is not read: set HTTPS_PROXY)";
+    if (const size_t at = system.proxy.find("://"); at != std::string::npos) proxy = system.proxy.substr(at + 3);
+  }
+#endif
   if (const size_t at = proxy.rfind('@'); at != std::string::npos) proxy.erase(0, at + 1);  // no user, password
   return kNoConnection + host + (proxy.empty() ? std::string() : " (proxy " + proxy + ")");
 }

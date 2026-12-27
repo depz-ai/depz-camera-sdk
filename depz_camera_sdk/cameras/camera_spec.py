@@ -246,6 +246,13 @@ class CameraSpec:
     camera's calibration is for (Varius, Minima 1280×720; Clarity, Odin
     1920×1080). Every :class:`ModeGeometry` is in its pixels."""
 
+    white_balance_settle_frames: int = 0
+    """The frames the camera's automatic white balance needs in a new stream before it can be locked: both eyes
+    then have the same colours, those of the present light (:mod:`..sources.white_balance`); 0: a lock holds as it
+    is. MEASURED on a Varius, a Minima and a Clarity (2026-12-26): settled within 3 % after 45 frames at most (1.5 s
+    at 30 fps, 2.8 s at 15 fps, 3.8 s at 5 fps: 19 frames); twice that is taken. A lock after 8 frames held the
+    tint of an exposure that was still settling."""
+
     removed_modes: tuple[CaptureMode, ...] = ()
     """Modes the firmware advertises to the operating system (and so to
     browsers and other programs) that the SDK does NOT offer: a crop of
@@ -421,10 +428,20 @@ def spec_by_camera_family(camera_family: Optional[str],
 def camera_family_controls(camera_family: str) -> "tuple[Control, ...]":
     """The controls of a camera family on this host (names, ranges,
     defaults, automatic switches; ``value`` is ``None``) — what
-    :attr:`CameraInfo.controls` has, without a camera attached. ``()``
-    for an unknown family."""
+    :attr:`CameraInfo.controls` has, without a camera attached, and where the SDK runs the
+    automatic exposure its settings (``exposure_max_ms`` ...), with the exposures of its default
+    mode (an open camera's ``list_camera_controls`` has those of the mode it runs in). ``()`` for an unknown family."""
+    from ..timing.auto_exposure import offered
+    from ..timing.exposure_controls import family_exposure_rows
     spec = spec_by_camera_family(camera_family)
-    return spec.platform_controls if spec is not None else ()
+    if spec is None:
+        return ()
+    rows = spec.platform_controls
+    if not offered(camera_family):
+        return rows
+    mode = next(m for m in spec.modes if m.is_default)
+    mains = next(c.default for c in spec.controls if c.name == "power_line_frequency")    # Windows has none
+    return (*rows, *family_exposure_rows(camera_family, mode, int(mains)))
 
 
 def camera_family_modes(camera_family: str) -> "tuple[CaptureMode, ...]":

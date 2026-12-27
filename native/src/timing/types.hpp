@@ -32,6 +32,14 @@ struct FrameTiming {
   std::optional<int64_t> utc_offset_ns;
   std::string time_source;  // "device_clock" or "arrival"
   int32_t rows = 0;
+  std::optional<double> gain;  // the gain control's value, when certain
+};
+
+// The end of a frame's readout by the camera clock read by command (FORMAT.md section 6.1).
+struct ReadoutEnd {
+  int64_t host_ns = 0;
+  int64_t uncertainty_ns = 0;
+  int64_t period_ns = 0;  // the frame period the camera's PTS measured
 };
 
 // A family's exposure.frame_record (a camera's own records of frames: contracts/frame-info).
@@ -62,6 +70,9 @@ struct TimingModel {
   std::optional<int64_t> next_offset_ns;
   int64_t next_offset_uncertainty_ns = 0;
   std::string fourcc;
+  double readout_stretch = 1.0;  // how much slower this mode's readout is
+  double sensor_row_ns = 0.0;    // per row of the sensor in this mode
+  double mains_line_ns = 0.0;    // the line the firmware counts a mains half period with
   int64_t latency_frames = 3;  // exposure.latency_frames
   // the family's frame_record when it has a line time for this FourCC and height
   std::optional<FrameRecordConfig> frame_record;

@@ -9,9 +9,9 @@ from source.
 ## Install
 
 Five steps, about 20 minutes, most of it the download of ROS 2. You need **Ubuntu 24.04 with ROS 2 Jazzy** (the first
-choice) or **Ubuntu 22.04 with ROS 2 Humble**, on x86_64 (ARM64: [From source](#from-source)). The commands name Jazzy: on
-Humble write `humble` for `jazzy` everywhere (`/opt/ros/humble`, `ros-humble-desktop`, `ros-humble-depz-camera`, and `jammy`
-for `noble` in a `.deb`'s name).
+choice) or **Ubuntu 22.04 with ROS 2 Humble**, on x86_64 or ARM64 (a Jetson with JetPack 6 is Ubuntu 22.04: Humble). The
+commands name Jazzy: on Humble write `humble` for `jazzy` everywhere (`/opt/ros/humble`, `ros-humble-desktop`,
+`ros-humble-depz-camera`, and `jammy` for `noble` in a `.deb`'s name), on ARM64 `arm64` for `amd64`.
 
 ### 1. ROS 2
 
@@ -33,8 +33,9 @@ terminal now has ROS switched on.
 ### 2. From the .deb
 
 Download the file of your distribution from the SDK's release, `ros-jazzy-depz-camera_<version>-1noble_amd64.deb`
-(Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); this package is version **0.6.1**. Install it
-with `apt`, which also takes the few ROS packages it needs:
+(Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); on ARM64 the `_arm64.deb` beside it,
+`ros-jazzy-depz-camera_<version>-1noble_arm64.deb` or `ros-humble-depz-camera_<version>-1jammy_arm64.deb`;
+this package is version **0.7.0**. Install it with `apt`, which also takes the few ROS packages it needs:
 
 <!-- doc-check: skip — apt installs the file the user downloaded -->
 ```bash
@@ -45,10 +46,11 @@ If a `.sha256` file is beside the `.deb`, check the download first with `sha256s
 the node, its launch files, the SDK's libraries, the `depz` command and the camera's udev rule; not ROS 2, CUDA or the
 depth models. To update, install the newer file the same way; `sudo apt remove ros-jazzy-depz-camera` takes it away.
 The camera's body for a robot's URDF is a second, small package, `ros-jazzy-depz-description_<version>-1noble_all.deb`
-(`ros-humble-...-1jammy_all.deb`), on the same release ([On a robot](guide.md#on-a-robot)); the driver does not need it.
+(`ros-humble-...-1jammy_all.deb`), one file for x86_64 and ARM64, on the same release ([On a robot](guide.md#on-a-robot)); the
+driver does not need it.
 Each file is on the release also without its version, for a link that stays the same from release to release:
 `https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/ros-jazzy-depz-camera_amd64.deb` (and
-`ros-jazzy-depz-description_all.deb`, the `humble` ones alike, each with its `.sha256`).
+`ros-jazzy-depz-camera_arm64.deb`, `ros-jazzy-depz-description_all.deb`, the `humble` ones alike, each with its `.sha256`).
 
 ### 3. Find the camera
 
@@ -160,7 +162,7 @@ sudo apt install ros-jazzy-image-transport-plugins ros-jazzy-depth-image-proc
 
 ### From source
 
-For developers of the package, and for a machine without a `.deb` (an ARM64 board: Jetson, Raspberry Pi 5). The
+For developers of the package, and for a system without a `.deb` (another Ubuntu or ROS 2 distribution). The
 package's sources are open (Apache-2.0) in the folder `ros2/` of the public SDK repository; they build against the SDK's
 release archive of the same version, `depz-sdk-native-<version>-linux-x86_64.tar.gz` or `-linux-aarch64.tar.gz`, from
 the same release. Unpack it where it can stay, then build with `colcon` (`ARCH` is `x86_64` or `aarch64`):

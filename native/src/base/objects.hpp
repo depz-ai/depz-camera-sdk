@@ -55,6 +55,10 @@ struct DepzImage {
   std::vector<unsigned char> data;
 };
 
+namespace depz::recording {
+struct ReplayEpoch;
+}
+
 struct depz_frame : depz::detail::Object {
   std::vector<DepzImage> images;
   // The pixels of images a stage replaced (put of a kind already there): a
@@ -74,6 +78,8 @@ struct depz_frame : depz::detail::Object {
   std::optional<depz::timing::UvcFrameTime> device;
   std::optional<depz::timing::CameraFrameRecord> record;
   int64_t source_sequence = 0;  // the source's own count (a recording's frame_timing sequence)
+  // A recording's frame: the calibration, correction and pipeline settings recorded at it.
+  std::shared_ptr<const depz::recording::ReplayEpoch> epoch;
   int64_t decode_us = 0;        // the source's decode of this frame (a recording's JPEG; 0: given decoded)
   // Handed out: no image may be put any more (depz_frame_put_image).
   std::atomic<bool> sealed{false};
@@ -116,6 +122,7 @@ struct ReplayFrame;
 }
 namespace depz::sources {
 class CameraCapture;
+struct ExposureSettings;
 struct CaptureOptions;
 struct ListedCamera;
 struct OpenRetry;
@@ -266,6 +273,10 @@ struct depz_source : depz::detail::Object {
   // Kind::camera: CameraSource(initial_controls=...): a JSON object {name: value}, applied
   // at every open once the control handle is there ("" none)
   std::string initial_controls_json;
+  // Kind::camera: the limits of the SDK's automatic exposure as set, kept across a reopen
+  // (CameraSource._exposure_settings; none: an open-only build). Made at the first open.
+  std::shared_ptr<depz::sources::ExposureSettings> exposure_settings;
+  bool stand_in_sdk_exposure = false;  // TESTS ONLY: the stand-in's "sdk_exposure"
   // Kind::camera: CameraSource(exposure_poll_s=...): how often the capture reads the timing
   // controls back, ns (0: only at the open)
   int64_t exposure_poll_ns = 1000000000;
@@ -666,7 +677,9 @@ void pipeline_active_calibration_fields(depz_pipeline *p, std::string &fit_mode,
 // without the calibration's controls), without its cameras block while recalibration is
 // on; the frames in flight are put out first. Throws what the calibration's update throws.
 // placing: the worker's step that builds the canvas on it next (p->adopting until then).
-void sync_calibration_to_source(depz_pipeline *p, bool placing = false);
+// at: the frame's own state of the recording (depz_frame::epoch); none: the source's now (a seek).
+void sync_calibration_to_source(depz_pipeline *p, bool placing = false,
+                                const depz::recording::ReplayEpoch *at = nullptr);
 // The reference's Pipeline._base_calibration: the source's base calibration through its
 // JSON (a copy of the pipeline's own); none: the source has none.
 std::shared_ptr<const depz::geometry::Calibration> pipeline_base_calibration(depz_pipeline *p);

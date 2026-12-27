@@ -454,15 +454,25 @@ depz_status canvases(const DepthStage &st, depz_frame *f, depz_image_t &left, de
 }
 
 // used: the depth_scale / depth_offset the run applied, with which the map is kept for a fit;
-// nothing: not known (they changed during a synchronous run), the last kept map stays.
+// nothing: not known (they changed during the run and the model did not tell), the last kept map stays.
 using ScaleUsed = std::optional<std::pair<double, double>>;
 depz_status post(DepthStage *st, depz_frame *f, int32_t cw, int32_t ch, ScaleUsed used);
 
-// A synchronous run's controls: read before and after it (the run reads them under the model's
-// lock in between); known only when they did not change meanwhile.
-ScaleUsed scale_around(const DepthStage &st, const std::pair<double, double> &before) {
-  const std::pair<double, double> after = st.scale_pair();
+// The controls of a run that began with `before`: known only when they did not change meanwhile.
+ScaleUsed scale_around(const std::pair<double, double> &before, const std::pair<double, double> &after) {
   return after == before ? ScaleUsed(before) : std::nullopt;
+}
+
+// A synchronous model's run and the controls it was made with, read under the one lock that
+// holds: a set lands before or after both (one that lands inside is the model's own doing).
+depz_status infer_with_scale(DepthStage &st, const depz_image_t *left, const depz_image_t *right, float *out,
+                             int32_t stride, ScaleUsed &used) {
+  std::lock_guard<std::mutex> warm(st.inf_mu);
+  std::lock_guard<std::mutex> lock(st.inf->mutex);
+  const std::pair<double, double> before = st.scale_pair_locked();
+  const depz_status s = depz::detail::infer_locked(*st.inf, left, right, out, stride);
+  if (s == DEPZ_OK) used = scale_around(before, st.scale_pair_locked());
+  return s;
 }
 
 depz_status process(void *user, depz_frame *f) {
@@ -474,15 +484,11 @@ depz_status process(void *user, depz_frame *f) {
     if (s != DEPZ_OK) return s;
     const int32_t cw = left.width, ch = left.height;
     st->out.assign(size_t(cw) * size_t(ch), 0.0f);
-    std::pair<double, double> before;
-    {
-      std::lock_guard<std::mutex> lock(st->inf_mu);
-      before = st->scale_pair();
-      s = depz_inference_infer(st->inf, &left, stereo_model ? &right : nullptr, st->out.data(),
-                               cw * static_cast<int32_t>(sizeof(float)));
-    }
+    ScaleUsed used;
+    s = infer_with_scale(*st, &left, stereo_model ? &right : nullptr, st->out.data(),
+                         cw * static_cast<int32_t>(sizeof(float)), used);
     if (s != DEPZ_OK) return s;
-    return post(st, f, cw, ch, scale_around(*st, before));
+    return post(st, f, cw, ch, used);
   });
 }
 
@@ -585,10 +591,14 @@ struct DepthPending final : depz::base::StagePending {
     if (!job->done()) return depz::detail::fail(DEPZ_E_INTERNAL, "a depth frame finished before its run");
     if (job->code != DEPZ_OK) return depz::detail::fail(job->code, job->message.c_str());
     st->out.swap(job->map);
-    // an own model may read its controls after the submit (its complete: a Python model's
-    // postprocess): its depth is the fit's only when they did not change meanwhile; the
-    // catalog's models copy them at the submit
-    return post(st, f, cw, ch, st->inf->own_runner ? scale_around(*st, used) : ScaleUsed(used));
+    // the catalog's models copy their controls at the submit; an own model may read them after
+    // it (its complete: a Python model's postprocess) and tells which it applied
+    // (complete_with_scale). One that does not tell: its depth is the fit's only when they did
+    // not change meanwhile
+    ScaleUsed made = used;
+    if (std::isfinite(job->scale) && std::isfinite(job->offset)) made = {job->scale, job->offset};
+    else if (st->inf->own_runner) made = scale_around(used, st->scale_pair());
+    return post(st, f, cw, ch, made);
   }
 };
 
@@ -618,16 +628,12 @@ depz_status DepthStage::submit(depz_frame *f, std::unique_ptr<depz::base::StageP
       if (const depz_status s = canvases(*this, f, left, right); s != DEPZ_OK) return s;
       const int32_t cw = left.width, ch = left.height;
       std::vector<float> map(size_t(cw) * size_t(ch), 0.0f);
-      depz_status s;
-      std::pair<double, double> before;
-      {
-        std::lock_guard<std::mutex> lock(inf_mu);
-        before = scale_pair();
-        s = depz_inference_infer(inf, &left, info.mono ? nullptr : &right, map.data(),
-                                 cw * static_cast<int32_t>(sizeof(float)));
-      }
-      if (s != DEPZ_OK) return s;
-      *pending = std::make_unique<RanPending>(this, std::move(map), cw, ch, scale_around(*this, before));
+      ScaleUsed used;
+      if (const depz_status s = infer_with_scale(*this, &left, info.mono ? nullptr : &right, map.data(),
+                                                 cw * static_cast<int32_t>(sizeof(float)), used);
+          s != DEPZ_OK)
+        return s;
+      *pending = std::make_unique<RanPending>(this, std::move(map), cw, ch, used);
       return DEPZ_OK;
     });
   }

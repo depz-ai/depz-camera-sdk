@@ -39,6 +39,16 @@ ros2 launch depz_camera depz_cameras.launch.py cameras:=demo=clip.mkv
 ros2 run depz_camera camera_node --ros-args -r __ns:=/demo -p recording:=clip.mkv -p loop:=false    # once, then the node ends
 ```
 
+### SLAM
+
+The rectified pair with short exposures and no depth; a stereo SLAM program reads `left/image_rect`, `right/image_rect` and the two
+`camera_info` in the camera's namespace. The arguments of `depz_cameras.launch.py` work here too ([Exposure](guide.md#exposure)):
+
+```bash
+ros2 launch depz_camera depz_slam.launch.py cameras:=front=SERIAL
+ros2 launch depz_camera depz_slam.launch.py exposure_max_ms:=5         # less blur, more noise
+```
+
 ### Several cameras
 
 A name before the serial is the camera's namespace and the prefix of its frames: `front` gives `/front/left/image_rect`,

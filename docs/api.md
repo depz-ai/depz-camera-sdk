@@ -21,7 +21,7 @@ Each camera family has its own pages next to this one:
 - **Cameras**: [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`CameraStatus`](#camerastatus), [`camera_calibration`](#camera_calibration), [`stored_correction`](#stored_correction), [`clear_correction`](#clear_correction), [`camera_on_usb_port`](#camera_on_usb_port), [`CameraInfo`](#camerainfo), [`CalibrationSource`](#calibrationsource), [`camera_family_controls`](#camera_family_controls), [`camera_family_modes`](#camera_family_modes), [`add_usb_device`](#add_usb_device), [`remove_usb_device`](#remove_usb_device), [`wait_camera_event`](#wait_camera_event), [`CameraEvent`](#cameraevent), [`CameraEventKind`](#cameraeventkind), [`CaptureMode`](#capturemode), [`ModeGeometry`](#modegeometry), [`CameraState`](#camerastate)
 - **Controls**: [`Control`](#control), [`IntControl`](#intcontrol), [`FloatControl`](#floatcontrol), [`BoolControl`](#boolcontrol), [`StrControl`](#strcontrol)
 - **Cache**: [`get_cache_dir`](#get_cache_dir)
-- **Depz_Camera_Sdk**: [`__version__`](#__version__), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial)
+- **Depz_Camera_Sdk**: [`__version__`](#__version__), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial), [`EXPOSURE_LOW_BLUR`](#exposure_low_blur), [`EXPOSURE_LOW_NOISE`](#exposure_low_noise)
 - **System**: [`system_info`](#system_info), [`SystemInfo`](#systeminfo), [`AttachedCamera`](#attachedcamera)
 - **_Settings**: [`Settings`](#settings), [`configure`](#configure), [`current_settings`](#current_settings)
 - **Logging_Setup**: [`configure_logging`](#configure_logging), [`enable_default_logging`](#enable_default_logging)
@@ -713,7 +713,9 @@ per control). For the camera the order is the one a camera needs:
 the automatic switches first (a control gated by one is not
 writable while it is on), then the rest in the camera's own order,
 unknown names last; a control that already reads the value asked
-for is not written again.
+for is not written again, unless its switch is changed here too (what
+the automatic had set by then may be another value). With
+``exposure_ms``, ``exposure`` is ignored: the same setting twice.
 
 #### ControlSet.reset
 
@@ -1523,8 +1525,9 @@ list_camera_controls(self) -> list[depz_camera_sdk.Control]
 
 Snapshot of every camera control on this device: the camera's
 :attr:`CameraInfo.controls` (what controls exist, their type, range
-or members, default, automatic switch) with ``value`` read from the
-device now (``None`` for one that could not be read).
+or members, default, automatic switch; the exposures those of the
+open mode) with ``value`` read from the device now (``None`` for
+one that could not be read).
 
 Returns ``[]`` when the source isn't open or gave no control
 handle.
@@ -1871,7 +1874,8 @@ cameras, so consumer UIs (web-viewer's camera panel) get live-
 updating values during playback without special-casing replay.
 
 Built from the matched :class:`CameraSpec`'s control literals
-plus the ``camera_controls`` packet in force (advanced per frame). Empty list
+plus the ``camera_controls`` packet in force (advanced per frame), and, where the camera
+ran on the SDK's automatic exposure, its settings as they were recorded. Empty list
 when no SKU / spec match (recordings from cameras the SDK
 doesn't know).
 
@@ -2098,7 +2102,7 @@ read, with its uncertainty.
 ### FrameTiming
 
 ```python
-class FrameTiming(exposure_start_ns: int, exposure_end_ns: int, exposure_ns: int, row_time_ns: int, timestamp_uncertainty_ns: int, exposure_uncertainty_ns: int, clock_domain: str, utc_offset_ns: Optional[int], time_source: str, rows: int = 0) -> None
+class FrameTiming(exposure_start_ns: int, exposure_end_ns: int, exposure_ns: int, row_time_ns: int, timestamp_uncertainty_ns: int, exposure_uncertainty_ns: int, clock_domain: str, utc_offset_ns: Optional[int], time_source: str, rows: int = 0, gain: Optional[float] = None) -> None
 ```
 
 When a frame was exposed, row by row, on the host clock.
@@ -6027,6 +6031,7 @@ type, range or members, default; ``value`` is ``None`` here — an
 open source reads them, :meth:`Pipeline.list_camera_controls`).
 Windows reports some in other units than Linux and macOS
 (``exposure`` in log2 seconds) and lacks ``power_line_frequency``.
+The same as :func:`camera_family_controls` of its family.
 
 #### CameraInfo.calibration_number *(property)*
 
@@ -6114,8 +6119,9 @@ camera_family_controls(camera_family: str) -> tuple[depz_camera_sdk.Control, ...
 
 The controls of a camera family on this host (names, ranges,
 defaults, automatic switches; ``value`` is ``None``) — what
-:attr:`CameraInfo.controls` has, without a camera attached. ``()``
-for an unknown family.
+:attr:`CameraInfo.controls` has, without a camera attached, and where the SDK runs the
+automatic exposure its settings (``exposure_max_ms`` ...), with the exposures of its default
+mode (an open camera's ``list_camera_controls`` has those of the mode it runs in). ``()`` for an unknown family.
 
 ### camera_family_modes
 
@@ -6465,6 +6471,23 @@ camera_model_of_serial(serial)
 The CameraModel a valid serial names ("VRX6L1PSJ4" -> prefix "VR", family "varius";
 "GVX6L1PSJ4" -> family "varius", eye_rotations_deg (-90, 90)); None for a
 serial that is not valid (the bare serial, not the serial word "VRX6L1PSJ4-1-4-9").
+
+### EXPOSURE_LOW_BLUR
+
+`dict` constant.
+
+Automatic exposure for motion - SLAM, robots, a camera in the hand: gain first, and no exposure
+longer than one half period of the mains (10 ms at 50 Hz, 8.3 ms at 60 Hz), the shortest that has no
+bands under lamps. (A Varius V with firmware 3 or later has no 10 ms: at 50 Hz it takes 8.3 ms, and
+lamps can show bands of about 10 %.) Where there are no lamps, or bands do not matter, less blur still is one more
+``set("exposure_max_ms", 5)``. It only sets these values: change any of them afterwards.
+
+### EXPOSURE_LOW_NOISE
+
+`dict` constant.
+
+Automatic exposure for the cleanest picture, the defaults: exposure first, as long as the frame
+allows, then gain. ``pipeline.controls("camera").set_many(EXPOSURE_LOW_NOISE)``.
 
 ## System
 

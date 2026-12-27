@@ -842,17 +842,13 @@ TEST_CASE("the fetcher's C functions: list, and an unknown pack") {
   CHECK(rknn.at("offered") == false);
 #endif
   CHECK(depz_engines_install(&o, "rknn", nullptr, nullptr) != DEPZ_OK);  // not here, or the licence not accepted
-  // mnn: listed; on Linux aarch64 bundled with the SDK (nothing to download), on macOS a
-  // download (alibaba's MNN.framework), not offered on x86-64
+  // mnn: listed; on Linux aarch64 bundled with the SDK (nothing to download), not
+  // offered on x86-64 and macOS (no plugin there)
   json mnn;
   for (const auto &p : j.at("packs"))
     if (p.at("name") == "mnn") mnn = p;
   REQUIRE(mnn.is_object());
-#if defined(__APPLE__)
-  CHECK(mnn.at("offered") == true);
-  CHECK(mnn.at("components").at(0).at("source") == "download");
-  CHECK(mnn.at("download_size") == 18640094);
-#elif defined(__aarch64__)
+#if defined(__aarch64__) && defined(__linux__)
   CHECK(mnn.at("offered") == true);
   CHECK(mnn.at("components").at(0).at("source") == "bundled");
   CHECK(mnn.at("download_size") == 0);

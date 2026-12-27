@@ -26,11 +26,15 @@
 #include "base/pipeline_recording.hpp"
 #include "cameras/camera_specs.hpp"
 #include "common/abi.hpp"
+#include "common/closed.hpp"
+#include "common/controls.hpp"
+#include "common/log.hpp"
 #include "platform/camera_controls.hpp"
 #include "recording/recorder.hpp"
 #include "recording/replay.hpp"
 #include "sources/camera_capture.hpp"
 #include "sources/camera_scope.hpp"
+#include "timing/exposure_model.hpp"
 
 using depz::detail::check_out;
 using depz::detail::copy_text;
@@ -125,6 +129,34 @@ depz::sources::ProgramControls program_controls(const depz_source_vtable_t &vt) 
   return c;
 }
 
+// The settings of the SDK's automatic exposure in a mode of a family (closed.hpp exposure_family_rows).
+std::vector<depz::controls::ControlDef> mode_exposure_rows(const cameras::FamilyData &f, const cameras::ModeData &m,
+                                                           int64_t mains_filter, bool everywhere) {
+  const depz::closed::BaseHooks *hooks = depz::closed::base_hooks();
+  if (hooks == nullptr || hooks->exposure_family_rows == nullptr) return {};
+  const auto period_ns = static_cast<int64_t>(1e9 / m.fps);
+  const auto model = depz::timing::timing_model(f.camera_family, m.fourcc, m.height, m.stereo, period_ns);
+  if (!model) return {};
+  return hooks->exposure_family_rows(f.camera_family, *model, period_ns, mains_filter, everywhere);
+}
+
+// Those a recording has values of (Python: recorded_exposure_rows), with the exposures of the
+// recorded mode (not known: the family's default) under the recorded mains filter.
+std::vector<depz::controls::ControlDef> recorded_exposure_rows(const std::string &family, const std::string &mode,
+                                                               const ojson &recorded) {
+  const cameras::FamilyData *f = cameras::spec_by_camera_family(family);
+  if (f == nullptr || recorded.empty()) return {};
+  const cameras::ModeData *m = cameras::find_mode(*f, mode);
+  const auto mains = recorded.find("power_line_frequency");
+  const int64_t filter = mains != recorded.end() && mains->is_number() ? static_cast<int64_t>(mains->get<double>()) : 0;
+  std::vector<depz::controls::ControlDef> rows =
+      mode_exposure_rows(*f, m != nullptr ? *m : cameras::default_mode(*f), filter, true);
+  std::erase_if(rows, [&](const depz::controls::ControlDef &c) { return !recorded.contains(c.name); });
+  // an exposure in ms alone is no setting of the automatic
+  if (rows.size() == 1 && std::string_view(rows[0].name) == "exposure_ms") rows.clear();
+  return rows;
+}
+
 // What a source gives its camera scope (CameraScope: the pipeline's and the source's own).
 depz::sources::CameraScopeSource scope_source(depz_source &s) {
   using Kind = depz::sources::CameraScopeSource::Kind;
@@ -135,13 +167,44 @@ depz::sources::CameraScopeSource scope_source(depz_source &s) {
     {
       std::lock_guard<std::mutex> lock(s.capture_mu);  // a reopen replaces it
       v.capture = s.capture.get();
+      if (s.capture) v.exposure = s.capture->exposure();
     }
+    if (const auto *h = depz::closed::base_hooks(); h != nullptr && h->exposure_after_automatic != nullptr)
+      v.after_automatic = h->exposure_after_automatic(v.family);
+    v.log = [ctx = s.ctx.get()](depz_log_level level, const std::string &msg) {
+      depz::detail::log(ctx, level, depz::detail::loggers::camera_source, msg);
+    };
     v.capture_mu = &s.capture_mu;
     v.capture_slot = &s.capture;
   } else if (s.kind == depz_source::Kind::recording) {
     v.kind = Kind::recording;
     v.family = s.replay_family;
     v.replay = s.replay.get();
+    if (s.replay) {
+      const auto rows = [family = v.family, mode = s.replay->mode_slug()](const ojson &recorded) {
+        return recorded_exposure_rows(family, mode, recorded);
+      };
+      v.recorded.list = [rows](const ojson &recorded) {
+        std::vector<depz_control_t> out;
+        for (const depz::controls::ControlDef &c : rows(recorded)) {
+          depz_control_t o{};
+          o.struct_size = sizeof o;
+          depz::controls::fill(c, std::nullopt, &o);
+          out.push_back(o);
+        }
+        return out;
+      };
+      v.recorded.enum_member = [rows](const ojson &recorded, const std::string &name, size_t i) {
+        std::optional<depz_enum_member_t> m;
+        const std::vector<depz::controls::ControlDef> all = rows(recorded);
+        if (const depz::controls::ControlDef *c = depz::controls::find(all, name)) {
+          depz_enum_member_t e{};
+          e.struct_size = sizeof e;
+          if (depz::controls::fill_member(*c, i, &e)) m = e;
+        }
+        return m;
+      };
+    }
   } else if (s.kind == depz_source::Kind::custom) {
     v.program = program_controls(s.vt);
   }
@@ -417,44 +480,14 @@ depz_status scope_set(depz_pipeline *p, depz_scope sc, const char *slug, const c
 
 // Writes values in the camera's order (ControlSet.set_many); the names not applied.
 std::vector<std::string> camera_set_many(depz_pipeline *p, CameraScope &cam, const ojson &values) {
-  const std::vector<depz_control_t> now = cam.list();
-  std::map<std::string, std::optional<double>> held;
-  std::set<std::string> gates;
-  std::vector<std::string> names;
-  for (const depz_control_t &c : now) {
-    held[c.name] = c.has_value ? std::optional<double>(c.value) : std::nullopt;
-    if (c.auto_companion[0] != '\0') gates.insert(c.auto_companion);
-    names.emplace_back(c.name);
-  }
-  std::vector<std::pair<std::string, ojson>> todo;  // the values to write, in the order given
-  for (const auto &[n, v] : values.items()) {
-    const auto it = held.find(n);
-    if (it != held.end() && it->second && v.is_number() && *it->second == v.get<double>()) continue;
-    todo.emplace_back(n, v);
-  }
-  auto wanted = [&](const std::string &n) {
-    for (const auto &t : todo)
-      if (t.first == n) return true;
-    return false;
-  };
-  std::vector<std::string> order;
-  for (const std::string &n : names)
-    if (gates.count(n) && wanted(n)) order.push_back(n);
-  for (const std::string &n : names)
-    if (!gates.count(n) && wanted(n)) order.push_back(n);
-  for (const auto &t : todo)
-    if (!held.count(t.first)) order.push_back(t.first);
   std::vector<std::string> refused;
-  for (const std::string &n : order) {
-    const ojson *v = nullptr;
-    for (const auto &t : todo)
-      if (t.first == n) v = &t.second;
+  for (const auto &[n, v] : depz::sources::writes_of(cam.list(), values)) {
     try {
-      if (!v->is_number() || v->is_boolean()) {
-        if (!v->is_boolean()) throw depz::detail::DepzError(DEPZ_E_INVALID_ARGUMENT, "not a number");
-        cam.set(n, v->get<bool>() ? 1.0 : 0.0);
+      if (!v.is_number() || v.is_boolean()) {
+        if (!v.is_boolean()) throw depz::detail::DepzError(DEPZ_E_INVALID_ARGUMENT, "not a number");
+        cam.set(n, v.get<bool>() ? 1.0 : 0.0);
       } else {
-        cam.set(n, v->get<double>());
+        cam.set(n, v.get<double>());
       }
       note_recording(p);
     } catch (const depz::detail::DepzError &) {
@@ -585,6 +618,15 @@ ojson scope_defaults(depz::base::Scope &s) {
   return d;
 }
 
+// camera_family_controls beyond the family's table: where the SDK runs the automatic exposure its
+// rows, with the exposures of the family's default mode under its default mains filter.
+std::vector<depz::controls::ControlDef> exposure_rows(const char *family) {
+  const cameras::FamilyData *f = cameras::spec_by_camera_family(family);
+  const cameras::ControlData *mains = family_table(family).find("power_line_frequency");
+  if (f == nullptr || mains == nullptr) return {};
+  return mode_exposure_rows(*f, cameras::default_mode(*f), static_cast<int64_t>(mains->default_value), false);
+}
+
 }  // namespace
 
 namespace depz::base {
@@ -618,7 +660,7 @@ DEPZ_API depz_status depz_camera_family_controls_count(const char *camera_family
   return depz::detail::guarded([&]() -> depz_status {
     if (camera_family == nullptr) return null_argument("camera_family");
     if (n == nullptr) return null_argument("n");
-    *n = family_table(camera_family).n;
+    *n = family_table(camera_family).n + exposure_rows(camera_family).size();
     return DEPZ_OK;
   });
 }
@@ -629,7 +671,12 @@ DEPZ_API depz_status depz_camera_family_control_at(const char *camera_family, si
     if (const depz_status s = check_out(out); s != DEPZ_OK) return s;
     return guarded([&]() -> depz_status {
       const ControlTable t = family_table(camera_family);
-      if (i >= t.n) return fail(DEPZ_E_INVALID_ARGUMENT, "no such control of the family");
+      if (i >= t.n) {
+        const std::vector<depz::controls::ControlDef> rows = exposure_rows(camera_family);
+        if (i - t.n >= rows.size()) return fail(DEPZ_E_INVALID_ARGUMENT, "no such control of the family");
+        depz::controls::fill(rows[i - t.n], std::nullopt, out);
+        return DEPZ_OK;
+      }
       write_out(out, describe(t.rows[i], std::nullopt));
       return DEPZ_OK;
     });
@@ -642,7 +689,15 @@ DEPZ_API depz_status depz_camera_family_control_enum_member(const char *camera_f
     if (camera_family == nullptr) return null_argument("camera_family");
     if (name == nullptr) return null_argument("name");
     if (const depz_status s = check_out(out); s != DEPZ_OK) return s;
-    return enum_member_of(family_table(camera_family).find(name), name, i, out);
+    const cameras::ControlData *own = family_table(camera_family).find(name);
+    if (own == nullptr) {
+      const std::vector<depz::controls::ControlDef> rows = exposure_rows(camera_family);
+      if (const depz::controls::ControlDef *c = depz::controls::find(rows, name))
+        return depz::controls::fill_member(*c, i, out)
+                   ? DEPZ_OK
+                   : fail(DEPZ_E_INVALID_ARGUMENT, "no such member of the control");
+    }
+    return enum_member_of(own, name, i, out);
   });
 }
 
@@ -822,6 +877,19 @@ DEPZ_API depz_status depz_source_control_get(depz_source *s, const char *name, d
     if (const depz_status st = check_out(out); st != DEPZ_OK) return st;
     return guarded([&]() -> depz_status {
       write_out(out, CameraScope(scope_source(*s)).get(name));
+      return DEPZ_OK;
+    });
+  });
+}
+
+DEPZ_API depz_status depz_source_control_enum_member(depz_source *s, const char *name, size_t i,
+                                                     depz_enum_member_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (s == nullptr) return null_argument("s");
+    if (name == nullptr) return null_argument("name");
+    if (const depz_status st = check_out(out); st != DEPZ_OK) return st;
+    return guarded([&]() -> depz_status {
+      write_out(out, CameraScope(scope_source(*s)).enum_member(name, i));
       return DEPZ_OK;
     });
   });

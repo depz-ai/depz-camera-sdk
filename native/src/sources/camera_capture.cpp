@@ -4,6 +4,9 @@
 // sources/camera_source.py (_pump_frames, _time_frame, _next_frame_no).
 #include "sources/camera_capture.hpp"
 
+#include "sources/exposure_control.hpp"
+#include "sources/white_balance.hpp"
+
 #include <chrono>
 #include <cmath>
 #include <ctime>
@@ -52,6 +55,25 @@ int64_t utc_offset_ns() {
   return best->second;
 }
 
+namespace {
+const ListedCamera *listed_as(const std::string &serial, const std::vector<ListedCamera> &listed) {
+  auto lower = [](std::string t) {
+    for (char &ch : t)
+      if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    return t;
+  };
+  const std::string want = lower(serial);
+  for (const ListedCamera &d : listed)
+    if (lower(d.serial) == want) return &d;
+  return nullptr;
+}
+}  // namespace
+
+std::optional<std::string> usb_port_of(const std::string &serial, const std::vector<ListedCamera> &listed) {
+  const ListedCamera *d = listed_as(serial, listed);
+  return d != nullptr ? d->usb_port : std::nullopt;
+}
+
 std::string resolve_camera_os_id(const std::string &serial, const std::string &bound,
                                  const std::function<std::vector<ListedCamera>()> &list) {
   if (serial.empty()) return bound;
@@ -62,14 +84,7 @@ std::string resolve_camera_os_id(const std::string &serial, const std::string &b
     // (the reference logs a warning here; the native SDK has no log path yet: porting.md)
     return bound;
   }
-  auto lower = [](std::string t) {
-    for (char &ch : t)
-      if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
-    return t;
-  };
-  const std::string want = lower(serial);
-  for (const ListedCamera &d : devices)
-    if (lower(d.serial) == want) return d.os_id;
+  if (const ListedCamera *d = listed_as(serial, devices)) return d->os_id;
   throw DepzError(DEPZ_E_CAMERA_NOT_FOUND, "camera " + serial + " is not attached",
                   "{\"serial\": " + depz::detail::json_string(serial) + "}");
 }
@@ -120,8 +135,9 @@ void CameraCapture::open() {
   const std::optional<int64_t> period =
       o_.fps > 0 ? std::optional<int64_t>(static_cast<int64_t>(1e9 / o_.fps)) : std::nullopt;
   // macOS's NV12 is the camera's MJPG decoded by the system: the timing model of what is on the wire
-  timer_ = std::make_unique<timing::FrameTimer>(o_.camera_family, platform::avf::wire_fourcc(fourcc_), capture_h_,
-                                                o_.stereo, period);
+  timer_ = std::make_shared<timing::FrameTimer>(o_.camera_family, platform::avf::wire_fourcc(fourcc_), capture_h_,
+                                                o_.stereo, period, timing::this_platform(),
+                                                timing::host_clock(timing::this_platform()).clock_domain, o_.turned_eyes);
   clock_misses_ = 0;
   clock_matched_ = false;
   frame_no_ = -1;
@@ -137,6 +153,9 @@ void CameraCapture::open() {
                                      ": frames are timed by their arrival (" + e.what() + ")");
     }
   }
+  // else the one read by command, from the first frame on: a request without an answer would hold
+  // up the stream's start (Windows sends the start's requests after it)
+  command_clock_due_ = !clock_ && o_.open_command_clock && timer_->model() && timer_->model()->next_offset_ns;
   utc_offset_ns_ = o_.utc_offset_ns ? o_.utc_offset_ns() : utc_offset_ns();
   utc_taken_ns_ = now_ns();
   {
@@ -258,6 +277,15 @@ std::unique_ptr<CameraCapture> open_capture(const std::function<CaptureOptions()
 }
 
 void CameraCapture::close() {
+  std::shared_ptr<ExposureControl> exposure;
+  std::shared_ptr<WhiteBalanceLock> white_balance;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    exposure = std::exchange(exposure_, nullptr);
+    white_balance = std::exchange(white_balance_, nullptr);
+  }
+  if (exposure) exposure->close();
+  if (white_balance) white_balance->finish();
   stop_ = true;
   if (pump_.joinable()) pump_.join();
   std::unique_ptr<FrameRecordPoller> poller;
@@ -267,6 +295,7 @@ void CameraCapture::close() {
     controls_.reset();  // the source closes the handle itself
   }
   poller.reset();  // its thread stopped, the records closed
+  command_clock_.reset();  // its requests end before the device's handles do
   close_clock();
   if (stream_) stream_->close();
   stream_.reset();
@@ -317,7 +346,8 @@ int64_t CameraCapture::next_frame_no(int64_t pts_ns) {
   if (frame_no_ < 0) return 0;
   int64_t steps = 1;
   const std::optional<int64_t> period = timer_->clock_period_ns();
-  if (frame_no_pts_ns_ && period && *period > 0)
+  // (elsewhere the times are the capture library's own: a late one would count frames for good)
+  if (host_clock_ts_ && frame_no_pts_ns_ && period && *period > 0)
     steps = std::max<int64_t>(1, std::llround(static_cast<double>(pts_ns - *frame_no_pts_ns_) /
                                               static_cast<double>(*period)));
   return frame_no_.load() + steps;
@@ -352,13 +382,18 @@ recording::RecFrame CameraCapture::frame_of(std::string payload, int64_t pts_ns,
   if (!seq) seq = next_frame_no(pts_ns);
   frame_no_ = *seq;
   frame_no_pts_ns_ = pts_ns;
+  if (command_clock_due_) open_command_clock();
   poll_controls(arrival_ns, *seq);
   if (poller_) {
     poller_->note_frame(*seq, pts_ns);
     if (!poller_->running() && !poller_->gave_up()) poller_->start();
   }
-  raw.timing = timer_->frame(*seq, arrival_ns, raw.device ? &*raw.device : nullptr, utc_offset_ns_);
+  const std::optional<timing::ReadoutEnd> end =
+      command_clock_ ? command_clock_->frame(arrival_ns) : std::optional<timing::ReadoutEnd>();
+  raw.timing = timer_->frame(*seq, arrival_ns, raw.device ? &*raw.device : nullptr, utc_offset_ns_,
+                             end ? &*end : nullptr);
   raw.record = timer_->last_frame_record();
+  raw.setting = timer_->last_setting();
   raw.payload = std::move(payload);
   return raw;
 }
@@ -388,6 +423,17 @@ void CameraCapture::pump() {
       recording::RecFrame raw = frame_of(stream_->trim_payload(std::move(f->payload)), pts_ns, arrival_ns);
       raw.pts_us = (pts_ns - t0) / 1000;
       raw.sequence = ++sequence_;
+      if (raw.setting)
+        if (const std::shared_ptr<ExposureControl> e = exposure())
+          e->offer(raw.payload, raw.pts_us * 1000, ExposureUsed{raw.setting->first, raw.setting->second});
+      {
+        std::shared_ptr<WhiteBalanceLock> white_balance;
+        {
+          std::lock_guard<std::mutex> lock(mu_);
+          white_balance = white_balance_;
+        }
+        if (white_balance) white_balance->frame();
+      }
       std::lock_guard<std::mutex> lock(mu_);
       // The UTC of pts_us = 0, anchored at this stream's first frame: the kernel's
       // frame time is on the host clock on Linux, elsewhere the arrival; the frame's
@@ -454,18 +500,22 @@ GrabResult grab_status(CameraCapture &cap, int32_t timeout_ms) noexcept {
   return r;
 }
 
-void CameraCapture::note_control(std::string_view name, double value, int64_t at_ns, std::optional<double> filter) {
-  if (!timer_) return;
-  const int64_t frame = frame_no_.load() + 1;  // the camera reads out the frame after the last one we have
+std::function<void()> CameraCapture::note_write(std::string_view name, double value, std::optional<double> filter) {
+  const std::shared_ptr<timing::FrameTimer> timer = timer_;
+  if (!timer) return [] {};
   // an exposure snaps to the mains filter in force at its write: in a mode of the family's anti-banding
-  if (filter && name == "exposure" && timer_->anti_banding() != nullptr)
-    timer_->note_control("power_line_frequency", filter, frame);
-  timer_->note_control(name, value, frame, true, at_ns);
+  if (filter && name == "exposure" && timer->anti_banding() != nullptr)
+    timer->note_control("power_line_frequency", filter, frame_no_.load() + 1);
+  // the camera reads out the frame after the last one we have
+  auto take_back = timer->note_write(name, value, frame_no_.load() + 1, now_ns());
+  return [weak = std::weak_ptr<timing::FrameTimer>(timer), take_back = std::move(take_back)] {
+    if (const std::shared_ptr<timing::FrameTimer> t = weak.lock()) take_back();
+  };
 }
 
 namespace {
 // The controls a source tells its frame timer of (frame_timer.py: TIMING_CONTROLS).
-constexpr const char *kTimingControls[] = {"auto_exposure", "exposure", "power_line_frequency"};
+constexpr const char *kTimingControls[] = {"auto_exposure", "exposure", "power_line_frequency", "gain"};
 
 // One control as it reads now; none when it cannot be read (the reference's get() of None,
 // or its exception: the control is skipped).
@@ -536,20 +586,53 @@ void CameraCapture::set_controls(std::shared_ptr<platform::CameraControls> contr
   if (controls && timer_) seed_controls(*controls);  // given to an open capture (else: at its open)
 }
 
+void CameraCapture::set_exposure(std::shared_ptr<ExposureControl> exposure) {
+  std::lock_guard<std::mutex> lock(mu_);
+  exposure_ = std::move(exposure);
+}
+
+void CameraCapture::set_white_balance(std::shared_ptr<WhiteBalanceLock> white_balance) {
+  std::lock_guard<std::mutex> lock(mu_);
+  white_balance_ = std::move(white_balance);
+}
+
+std::shared_ptr<ExposureControl> CameraCapture::exposure() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return exposure_;
+}
+
 void CameraCapture::seed_controls(platform::CameraControls &controls) {
   // CameraSource._open_frame_timing: the timing controls as they read at open, from frame 0
   for (const char *name : kTimingControls)
     if (const auto v = read_control(controls, name)) timer_->note_control(name, *v, 0);
 }
 
+// The pump's, at the stream's first frame (CameraSource._open_command_clock).
+void CameraCapture::open_command_clock() {
+  command_clock_due_ = false;
+  try {
+    command_clock_ = o_.open_command_clock(timer_->model()->clock_hz, [log = o_.log](const std::string &why) {
+      if (log)
+        log(DEPZ_LOG_WARNING,
+            "the camera's clock is not read any more (" + why + "): frames are timed by their arrival");
+    });
+  } catch (const std::exception &e) {
+    if (o_.log)
+      o_.log(DEPZ_LOG_WARNING, "the camera's clock cannot be read for " + o_.node +
+                                   ": frames are timed by their arrival (" + e.what() + ")");
+  }
+}
+
 void CameraCapture::poll_controls(int64_t arrival_ns, int64_t seq) {
   if (o_.exposure_poll_ns <= 0 || arrival_ns < next_poll_ns_) return;
+  if (command_clock_ && command_clock_->busy()) return;  // a control would wait for it: at the next frame
   std::shared_ptr<platform::CameraControls> c;
   {
     std::lock_guard<std::mutex> lock(mu_);
     c = controls_;
   }
   if (!c) return;
+  if (const std::shared_ptr<ExposureControl> e = exposure(); e && e->running()) return;
   next_poll_ns_ = arrival_ns + o_.exposure_poll_ns;
   for (const char *name : kTimingControls)
     if (const auto v = read_control(*c, name)) timer_->note_control(name, *v, seq + 1);

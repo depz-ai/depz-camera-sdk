@@ -52,7 +52,11 @@ container's with container:=true): for a crash, or a node run alone that exits o
 cannot mend. recalibration (off | memory | store) and recalibration_web_copy are those of the
 camera entries (README, Recalibration); calibration:=FILE gives the only camera of the launch its
 calibration from a file (save_calibration writes one), several cameras take theirs from
-params_file, one block per node (README, A calibration from a file). params_file is a ROS
+params_file, one block per node (README, A calibration from a file). auto_exposure,
+exposure_priority, exposure_min_ms, exposure_max_ms, gain_max, exposure_ms, gain,
+white_balance_lock and power_line_frequency are the exposure parameters of the camera entries
+(README, Exposure); one not given stays as the camera has it, and all of them change while a node
+runs. params_file is a ROS
 parameters file for every node (README, QoS: the QoS of the plain publishers is set there).
 """
 
@@ -110,6 +114,18 @@ ARGS = {
         '',
         "one camera: its calibration from a file (save_calibration's; several: params_file)",
     ),
+    'auto_exposure': ('', 'true | false (then exposure_ms and gain); empty: as the camera has it'),
+    'exposure_priority': (
+        '',
+        'low_noise | low_blur: what the automatic exposure prefers (low_blur: SLAM, robots)',
+    ),
+    'exposure_min_ms': ('', "the automatic's shortest exposure, ms (0: the camera's)"),
+    'exposure_max_ms': ('', "the automatic's longest exposure, ms (0: what fits the frame)"),
+    'gain_max': ('', "the automatic's largest gain"),
+    'exposure_ms': ('', 'with auto_exposure:=false: the exposure, ms'),
+    'gain': ('', 'with auto_exposure:=false: the gain'),
+    'white_balance_lock': ('', 'true: the automatic white balance is off'),
+    'power_line_frequency': ('', "the lamps' mains: 50 | 60 | 0 (off)"),
     'reconnect_timeout_s': (
         '0',
         'seconds a lost camera is looked for before its node fails (0: for ever)',
@@ -126,6 +142,18 @@ ARGS = {
         'a ROS parameters file for every node (e.g. qos_overrides of the plain publishers)',
     ),
 }
+
+EXPOSURE = (
+    'auto_exposure',
+    'exposure_priority',
+    'exposure_min_ms',
+    'exposure_max_ms',
+    'gain_max',
+    'exposure_ms',
+    'gain',
+    'white_balance_lock',
+    'power_line_frequency',
+)
 
 
 def attached_cameras():
@@ -229,6 +257,8 @@ def cameras(context):
         )
     live = {
         **mount,
+        # one not given is not set; launch_ros reads the type of a substitution as YAML
+        **{n: Arg(n) for n in EXPOSURE if context.perform_substitution(Arg(n))},
         **({'calibration': calibration} if calibration else {}),
         'recalibration': context.perform_substitution(Arg('recalibration')),
         'recalibration_web_copy': (

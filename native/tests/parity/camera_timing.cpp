@@ -74,6 +74,8 @@ void check_timing(Check &c, const std::string &at, const timing::FrameTiming &t,
   c.equal(at + " rows", static_cast<int64_t>(t.rows), want["rows"].get<int64_t>());
   const json &u = want["utc_offset_ns"];
   c.truth(at + " utc_offset_ns", u.is_null() ? !t.utc_offset_ns : (t.utc_offset_ns && *t.utc_offset_ns == u.get<int64_t>()));
+  const json &g = want["gain"];
+  c.truth(at + " gain", g.is_null() ? !t.gain : (t.gain && *t.gain == g.get<double>()));
 }
 
 }  // namespace
@@ -320,7 +322,7 @@ Result run_camera_timing(const std::filesystem::path &contracts) {
     c.truth("no clock period", !timer.clock_period_ns().has_value());
   }
 
-  // synthetic_anti_banding: the filter at the exposure's last successful write, N+4 in the measured mode
+  // synthetic_anti_banding: the filter at the exposure's last successful write, the write latency
   for (const json &s : v["synthetic_anti_banding"]) {
     Check c(r, "synthetic_anti_banding " + s["what"].get<std::string>());
     const std::string pf = s["platform"].get<std::string>();
@@ -329,7 +331,7 @@ Result run_camera_timing(const std::filesystem::path &contracts) {
                                                        : timing::Platform::linux;
     FrameTimer timer(s["family"].get<std::string>(), s["fourcc"].get<std::string>(), s["eye_h"].get<int32_t>(),
                      s["stereo"].get<bool>(), s["nominal_period_ns"].get<int64_t>(), platform,
-                     s["clock_domain"].get<std::string>());
+                     s["clock_domain"].get<std::string>(), s.value("turned_eyes", false));
     c.truth("anti_banding", (timer.anti_banding() != nullptr) == s["anti_banding"].get<bool>());
     const json &events = s["events"];
     size_t k = 0;
@@ -364,6 +366,33 @@ Result run_camera_timing(const std::filesystem::path &contracts) {
     }
   }
 
+  // synthetic_pair: an exposure and a gain written together, each frame's gain
+  for (const json &s : v["synthetic_pair"]) {
+    Check c(r, "synthetic_pair " + s["family"].get<std::string>() + (s["stereo"].get<bool>() ? " two eyes " : " one eye ") +
+               s["platform"].get<std::string>());
+    const timing::Platform platform =
+        s["platform"] == "win32" ? timing::Platform::win32 : timing::Platform::linux;
+    FrameTimer timer(s["family"].get<std::string>(), s["fourcc"].get<std::string>(), s["eye_h"].get<int32_t>(),
+                     s["stereo"].get<bool>(), s["nominal_period_ns"].get<int64_t>(), platform,
+                     s["clock_domain"].get<std::string>());
+    const json &events = s["events"];
+    size_t k = 0;
+    for (size_t i = 0; i < s["arrival_ns"].size(); i++) {
+      const auto seq = static_cast<int64_t>(i);
+      for (; k < events.size() && events[k][0].get<int64_t>() <= seq; k++) {
+        const json &e = events[k];
+        timer.note_control(e[1].get<std::string>(), e[2].get<double>(), e[0].get<int64_t>(), e[3].get<bool>(),
+                           e[4].is_null() ? std::optional<int64_t>() : e[4].get<int64_t>());
+      }
+      const auto t = timer.frame(seq, s["arrival_ns"][i].get<int64_t>());
+      check_timing(c, "frame " + std::to_string(seq), t, s["frame_timing"][i], tol);
+      const json &w = s["certain_setting"][i];
+      const auto got = timer.last_setting();
+      c.truth("certain_setting " + std::to_string(seq),
+              w.is_null() ? !got : (got && got->first == w[0].get<int64_t>() && got->second == w[1].get<double>()));
+    }
+  }
+
   // exposure estimates
   for (const json &e : v["exposure"]) {
     Check c(r, "exposure " + e.dump());
@@ -377,70 +406,43 @@ Result run_camera_timing(const std::filesystem::path &contracts) {
     c.equal("exposure_ns", ex, e["exposure_ns"].get<int64_t>());
     c.equal("uncertainty_ns", unc, e["uncertainty_ns"].get<int64_t>());
   }
-  // led_round_3: the LED round's measured data as the reference applies it
-  if (v.contains("led_round_3")) {
-    const json &l = v["led_round_3"];
-    auto platform_of = [](const std::string &pf) {
-      return pf == "win32" ? timing::Platform::win32 : pf == "darwin" ? timing::Platform::darwin : timing::Platform::linux;
-    };
-    auto opt_i = [](const json &j) { return j.is_null() ? std::optional<int64_t>() : j.get<int64_t>(); };
-    const int64_t m30 = 33'333'333;
-    const auto v30 = timing::timing_model("varius", "MJPG", 720, true, m30);
-    const timing::tables::AntiBandingData *ab =
-        timing::anti_banding_of(v30 ? &*v30 : nullptr, timing::Platform::linux, true, m30);
-    for (const json &b : l["below_levels"]) {
-      Check c(r, "led_round_3 below_levels " + b.dump());
-      const auto got = timing::anti_banding_exposure(ab, b["control_value"].get<double>(), b["filter"].get<int64_t>());
-      if (!c.truth("no snap", got.has_value())) continue;
-      c.equal("kind", std::string(got->kind == timing::SnapKind::level   ? "level"
-                                  : got->kind == timing::SnapKind::below ? "below"
-                                                                          : "above"),
-              b["kind"].get<std::string>());
-      c.equal("exposure_ns", got->e, b["exposure_ns"].get<int64_t>());
-      c.equal("uncertainty_ns", got->u, b["uncertainty_ns"].get<int64_t>());
+  // mains_rows: the readout, the exposure and the latency of the Sunplus families in every mode rate
+  for (const json &q : v["mains_rows"]) {
+    const int64_t period = q["nominal_period_ns"].get<int64_t>();
+    Check c(r, "mains_rows " + q["family"].get<std::string>() + " " + q["fourcc"].dump() + q["eye_h"].dump() +
+                   " stereo " + q["stereo"].dump() + " turned " + q["turned_eyes"].dump() + " " + q["fps"].dump());
+    const bool stereo = q["stereo"].get<bool>();
+    const auto m = timing::timing_model(q["family"].get<std::string>(), q["fourcc"].get<std::string>(),
+                                        q["eye_h"].get<int32_t>(), stereo, period, q["turned_eyes"].get<bool>());
+    if (!c.truth("model", m.has_value())) continue;
+    c.close("row_time_ns", m->row_time_ns, q["row_time_ns"].get<double>(), 0.001);
+    c.equal("offset_ns", m->offset_ns, q["offset_ns"].get<int64_t>());
+    c.equal("offset_uncertainty_ns", m->offset_uncertainty_ns, q["offset_uncertainty_ns"].get<int64_t>());
+    c.equal("next_offset_ns", m->next_offset_ns.value_or(0), q["next_offset_ns"].get<int64_t>());
+    c.equal("next_offset_uncertainty_ns", m->next_offset_uncertainty_ns,
+            q["next_offset_uncertainty_ns"].get<int64_t>());
+    const auto *ab = timing::anti_banding_of(&*m, period);
+    const timing::ExposureLatency latency = timing::exposure_latency(&*m, stereo, period);
+    c.equal("latency_frames", latency.frames, q["latency_frames"].get<int64_t>());
+    c.equal("latency_first_eye", latency.first, q["latency_first_eye"].get<int64_t>());
+    for (const json &x : q["manual"]) {
+      const auto got = timing::anti_banding_exposure(&*m, ab, x[1].get<double>(), x[0].get<int64_t>());
+      const timing::ExposureLatency after = timing::exposure_latency(&*m, stereo, period, got);
+      c.equal("latency after " + x.dump(), after.frames, x[3].get<int64_t>());
+      c.equal("... in its first eye " + x.dump(), after.first, x[4].get<int64_t>());
+      if (!c.truth("manual " + x.dump(), got.has_value() == !x[2].is_null()) || !got) continue;
+      c.equal("exposure_ns " + x.dump(), got->first, x[2][0].get<int64_t>());
+      c.equal("uncertainty_ns " + x.dump(), got->second, x[2][1].get<int64_t>());
     }
-    for (const json &u : l["period_rule_uncertainty"]) {
-      Check c(r, "led_round_3 period_rule_uncertainty " + u.dump());
-      const int64_t period = py::round_int(1e9 / u["fps"].get<double>());
-      const bool st = u["stereo"].get<bool>();
-      const auto m = timing::timing_model("varius", u["fourcc"].get<std::string>(), u["eye_h"].get<int32_t>(), st, period);
-      const auto got = timing::period_rule_uncertainty(m ? &*m : nullptr, platform_of(u["platform"].get<std::string>()),
-                                                       st, period);
-      c.equal("overhead_uncertainty_ns", got.value_or(-1), u["overhead_uncertainty_ns"].get<int64_t>());
-    }
-    for (const json &a : l["auto_longest"]) {
-      Check c(r, "led_round_3 auto_longest " + a.dump());
-      const int64_t period = py::round_int(1e9 / a["fps"].get<double>());
-      const auto m = timing::timing_model("varius", "MJPG", 720, true, period);
-      const timing::TimingModel *mp = m ? &*m : nullptr;
-      const std::optional<int64_t> filt = opt_i(a["filter"]);
-      const auto al = timing::auto_longest_exposure(mp, filt);
-      c.truth("auto_longest", al.has_value() == !a["auto_longest"].is_null());
-      if (al && !a["auto_longest"].is_null()) {
-        c.equal("auto_longest[0]", al->first, a["auto_longest"][0].get<int64_t>());
-        c.equal("auto_longest[1]", al->second, a["auto_longest"][1].get<int64_t>());
-      }
-      const auto fp = timing::auto_frame_period_ns(mp, filt, period);
-      c.truth("auto_frame_period_ns", fp.has_value() == !a["auto_frame_period_ns"].is_null());
-      if (fp && !a["auto_frame_period_ns"].is_null())
-        c.equal("auto_frame_period_ns", *fp, a["auto_frame_period_ns"].get<int64_t>());
-      const auto [e, eu] = timing::exposure_estimate(mp, true, std::nullopt, period, period, std::nullopt, std::nullopt, al);
-      c.equal("unstretched_auto_exposure_ns", e, a["unstretched_auto_exposure_ns"].get<int64_t>());
-      c.equal("unstretched_auto_uncertainty_ns", eu, a["unstretched_auto_uncertainty_ns"].get<int64_t>());
-    }
-    for (const json &g : l["gain"]) {
-      Check c(r, "led_round_3 gain " + g.dump());
-      const int64_t period = py::round_int(1e9 / g["fps"].get<double>());
-      FrameTimer timer("varius", "MJPG", g["eye_h"].get<int32_t>(), true, period, timing::Platform::linux,
-                       "linux_monotonic");
-      timer.note_control("gain", 16.0, 0);
-      timer.note_control("gain", 64.0, 10, true);
-      c.equal("gain_latency_frames", timer.gain_latency_frames(), g["gain_latency_frames"].get<int64_t>());
-      for (const auto &[n, want] : g["gain_at"].items()) {
-        const auto got = timer.gain_at(std::stoll(n));
-        c.truth("gain_at " + n, got.has_value() == !want.is_null());
-        if (got && !want.is_null()) c.close("gain_at " + n, *got, want.get<double>(), 0.0);
-      }
+    for (const json &a : q["auto"]) {
+      const auto filt = a["filter"].is_null() ? std::optional<int64_t>() : a["filter"].get<int64_t>();
+      const auto [e, u] =
+          timing::exposure_estimate(&*m, true, 2496.0, a["period_ns"].get<int64_t>(), period, std::nullopt,
+                                    timing::auto_longest_exposure(&*m, filt));
+      c.equal("auto exposure_ns " + a.dump(), e, a["exposure_ns"].get<int64_t>());
+      c.equal("auto uncertainty_ns " + a.dump(), u, a["uncertainty_ns"].get<int64_t>());
+      c.equal("auto_frame_period_ns " + a.dump(), timing::auto_frame_period_ns(&*m, filt, period).value_or(-1),
+              a["auto_frame_period_ns"].is_null() ? -1 : a["auto_frame_period_ns"].get<int64_t>());
     }
   }
   return r;

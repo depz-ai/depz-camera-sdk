@@ -46,6 +46,7 @@ std::optional<ojson> timing_packet(const RecFrame &raw, const std::string &clock
   out["utc_offset_ns"] = opt_i64(t.utc_offset_ns);
   out["time_source"] = t.time_source;
   out["rows"] = t.rows;
+  out["gain"] = t.gain ? ojson(*t.gain) : ojson(nullptr);
   if (t.clock_domain != clock_domain) out["clock_domain"] = t.clock_domain;
   if (raw.device) {
     const timing::UvcFrameTime &d = *raw.device;

@@ -14,7 +14,7 @@ name map lists every one that changed). Edit the `///` comments in the sources, 
 - **Frames**: [`PixelFormat`](#pixelformat), [`ImageKind`](#imagekind), [`ImageView`](#imageview), [`InferenceRoi`](#inferenceroi), [`TimeSource`](#timesource), [`FrameTiming`](#frametiming), [`Eye`](#eye), [`UvcFrameTime`](#uvcframetime), [`CameraFrameRecord`](#cameraframerecord), [`FramePacket`](#framepacket), [`RawFrame`](#rawframe)
 - **Cameras**: [`CameraState`](#camerastate), [`CalibrationSource`](#calibrationsource), [`CameraStatus`](#camerastatus), [`CaptureMode`](#capturemode), [`CameraInfo`](#camerainfo), [`scanCameras`](#scancameras), [`AttachedCamera`](#attachedcamera), [`listCameras`](#listcameras), [`findCamera`](#findcamera), [`cameraCalibration`](#cameracalibration), [`storedCorrection`](#storedcorrection), [`clearCorrection`](#clearcorrection), [`CameraModel`](#cameramodel), [`cameraModel`](#cameramodel-1), [`cameraFamilyMode`](#camerafamilymode), [`cameraFamilyModes`](#camerafamilymodes)
 - **Calibrations**: [`Calibration`](#calibration)
-- **Controls (settings by name)**: [`ControlType`](#controltype), [`ControlValue`](#controlvalue), [`EnumMember`](#enummember), [`Control`](#control), [`ControlScope`](#controlscope), [`ControlSet`](#controlset), [`cameraFamilyControls`](#camerafamilycontrols)
+- **Controls (settings by name)**: [`ControlType`](#controltype), [`ControlValue`](#controlvalue), [`EnumMember`](#enummember), [`Control`](#control), [`ControlScope`](#controlscope), [`exposureLowNoise`](#exposurelownoise), [`exposureLowBlur`](#exposurelowblur), [`ControlSet`](#controlset), [`cameraFamilyControls`](#camerafamilycontrols)
 - **Settings and entry points**: [`RecalibrationMode`](#recalibrationmode), [`LinuxBackend`](#linuxbackend), [`Settings`](#settings), [`InferenceSettings`](#inferencesettings), [`configure`](#configure), [`currentSettings`](#currentsettings), [`configureInference`](#configureinference), [`currentInferenceSettings`](#currentinferencesettings), [`version`](#version), [`apiVersion`](#apiversion), [`hostClockNs`](#hostclockns), [`hostClockDomain`](#hostclockdomain), [`cacheDir`](#cachedir)
 - **Errors**: [`DepzError`](#depzerror), [`ErrorCode`](#errorcode)
 - **JSON values**: [`JSONValue`](#jsonvalue)
@@ -2772,6 +2772,14 @@ public let timeSource: TimeSource
 
 Where the times come from (Python: FrameTiming.time_source).
 
+#### FrameTiming.gain *(property)*
+
+```swift
+public let gain: Double?
+```
+
+The camera's gain control the frame was taken with (its value, not a factor); nil: not known (the camera's own automatic runs, or the frame lies around a change of it).
+
 #### FrameTiming.rowExposureNs
 
 ```swift
@@ -4244,6 +4252,22 @@ public var description: String { get }
 ```
 
 A short text for logs (what `print` shows).
+
+### exposureLowNoise
+
+```swift
+public let exposureLowNoise: KeyValuePairs<String, ControlValue>
+```
+
+Automatic exposure for the cleanest picture, the defaults: exposure first, as long as the frame allows, then gain: `pipeline.controls(.camera).setMany(exposureLowNoise)` (Python: EXPOSURE_LOW_NOISE).
+
+### exposureLowBlur
+
+```swift
+public let exposureLowBlur: KeyValuePairs<String, ControlValue>
+```
+
+Automatic exposure for motion (SLAM, robots, a camera in the hand): gain first, and no exposure longer than one half period of the mains. It only sets these values: change any of them afterwards. Where the camera runs its own automatic, `setMany` returns the limits' names as not applied (Python: EXPOSURE_LOW_BLUR).
 
 ### ControlSet
 
@@ -7104,7 +7128,7 @@ One control with its value now; an unknown one: `not_found`.
 public func set(_ name: String, _ value: Double) throws(DepzError)
 ```
 
-Writes the device at once, the value as a whole number. No control handle, or the camera refused it: `unavailable`; a storage control (pan_absolute, ...): `invalid_argument`.
+Writes the device at once, the value as a whole number (the SDK's exposures in ms, exposure_ms, exposure_min_ms and exposure_max_ms: as given). No control handle, or the camera refused it: `unavailable`; a storage control (pan_absolute, ...): `invalid_argument`.
 
 ## Stages
 

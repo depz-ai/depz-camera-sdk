@@ -9,6 +9,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <system_error>
 
@@ -254,13 +255,14 @@ bool same_value(const json &want, bool has, double number, const char *text, boo
   if (want.is_null()) return !has;
   if (!has) return false;
   if (is_text) return want.is_string() && want.get<std::string>() == text;
+  if (want.is_boolean()) return number == (want.get<bool>() ? 1.0 : 0.0);
   return want.is_number() && want.get<double>() == number;
 }
 
 }  // namespace
 
 // The camera-family-controls family (contracts/cameras/family_controls.json): each family's
-// controls on this host kind ("win32" on Windows, "other" elsewhere) through the C ABI
+// controls on this system ("win32", "linux", "darwin") through the C ABI
 // (depz_camera_family_controls_count / _at / _enum_member), every field of the reference's
 // Control.to_dict.
 Result run_camera_family_controls(const std::filesystem::path &contracts) {
@@ -268,12 +270,24 @@ Result run_camera_family_controls(const std::filesystem::path &contracts) {
   const json doc = load(contracts / "cameras" / "family_controls.json");
 #if defined(_WIN32)
   const char *host = "win32";
+#elif defined(__APPLE__) || defined(__ANDROID__)
+  const char *host = "darwin";  // (Android's too: the V4L2 table, no automatic exposure of the SDK's)
 #else
-  const char *host = "other";
+  const char *host = "linux";
 #endif
   static const char *const kTypes[] = {"", "int", "float", "bool", "enum"};
-  for (const auto &[family, rows] : doc.at("hosts").at(host).items()) {
+  for (const auto &[family, all] : doc.at("hosts").at(host).items()) {
     Check c(r, "camera-family-controls " + family);
+    json rows = json::array();
+    for (const json &row : all) {
+#if !defined(DEPZ_PARITY_CLOSED)
+      // the settings of the SDK's automatic exposure: the closed part's
+      static const std::set<std::string> kExposure{"exposure_ms", "exposure_min_ms", "exposure_max_ms",
+                                                   "gain_max", "exposure_priority", "exposure_lock"};
+      if (kExposure.count(row.at("name").get<std::string>()) != 0) continue;
+#endif
+      rows.push_back(row);
+    }
     size_t n = 99;
     if (!c.equal("status", std::string(depz_status_name(depz_camera_family_controls_count(family.c_str(), &n))),
                  std::string("ok")))

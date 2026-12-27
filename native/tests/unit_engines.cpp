@@ -402,7 +402,7 @@ TEST_CASE("the SDK's manifest: the cpu pack, pinned for every platform it offers
   REQUIRE(linux64 != nullptr);
   CHECK(linux64->sha256 == "9b6dd70599005bd1bf29779f04a91978b92b5e719c11a20068a8f8e535f725b6");
   CHECK(linux64->glibc_min == "2.27");
-  // mnn: the plugin linked to MNN; Linux aarch64 our build, bundled; no x86 Linux or Windows.
+  // mnn: the plugin linked to MNN; Linux aarch64 our build, bundled; no x86 Linux, Windows or macOS (no plugin there).
   const Pack *mnn = m.pack("mnn");
   REQUIRE(mnn != nullptr);
   CHECK(mnn->plugin_links_runtime);
@@ -413,6 +413,8 @@ TEST_CASE("the SDK's manifest: the cpu pack, pinned for every platform it offers
   CHECK(lib->version == "3.6.2");
   CHECK(lib->for_platform("linux-x86_64") == nullptr);
   CHECK(lib->for_platform("windows-amd64") == nullptr);
+  CHECK(lib->for_platform("macos-arm64") == nullptr);
+  CHECK(lib->for_platform("macos-x86_64") == nullptr);
   const ComponentFile *arm = lib->for_platform("linux-aarch64");
   REQUIRE(arm != nullptr);
   CHECK(arm->bundled());
@@ -422,7 +424,7 @@ TEST_CASE("the SDK's manifest: the cpu pack, pinned for every platform it offers
   CHECK(arm->size == 3549840);
   CHECK(arm->preload == mnn_preload);
   CHECK(lib->bundled_dir(*arm) == "mnn-3.6.2");
-  for (const char *p : {"macos-arm64", "macos-x86_64", "android-arm64", "android-armv7", "ios-arm64"}) {
+  for (const char *p : {"android-arm64", "android-armv7", "ios-arm64"}) {
     const ComponentFile *f = lib->for_platform(p);
     REQUIRE(f != nullptr);
     CHECK_FALSE(f->bundled());

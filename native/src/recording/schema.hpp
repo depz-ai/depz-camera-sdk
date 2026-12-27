@@ -40,10 +40,10 @@ inline constexpr std::array<std::string_view, 9> kCameraKeys = {
     "calibration_crc", "calibration_source", "base_calibration", "stored_correction"};
 inline constexpr std::array<std::string_view, 4> kCorrectionKeys = {"pitch", "roll", "yaw", "ty"};
 inline constexpr std::array<std::string_view, 4> kEventKeys = {"kind", "before_px", "after_px", "correction"};
-// "rows" is optional (written since 2026-12-04): a packet without it reads 0 (FORMAT.md 4.5).
-inline constexpr std::array<std::string_view, 9> kTimingFields = {
+// Optional (FORMAT.md 4.5): "rows" (written since 2026-12-04; without it 0), "gain" (since 0.7.0; none).
+inline constexpr std::array<std::string_view, 10> kTimingFields = {
     "exposure_start_ns", "exposure_end_ns", "exposure_ns", "row_time_ns",
-    "timestamp_uncertainty_ns", "exposure_uncertainty_ns", "utc_offset_ns", "time_source", "rows"};
+    "timestamp_uncertainty_ns", "exposure_uncertainty_ns", "utc_offset_ns", "time_source", "rows", "gain"};
 inline constexpr std::array<std::string_view, 9> kDeviceFields = {
     "sequence", "buffer_ns", "headers", "complete", "pts", "first_data_stc", "eof_stc", "sync_stc", "sync_host_ns"};
 inline constexpr std::array<std::string_view, 4> kRecordFields = {"frame", "counter", "exposure_lines",

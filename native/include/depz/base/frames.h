@@ -143,6 +143,12 @@ typedef struct {
   int32_t has_utc_offset;
   int64_t utc_offset_ns;         /* UTC (Unix epoch ns) = host time + this, when has_utc_offset */
   int32_t rows;                  /* rows per eye of the captured frame; 0 when not known */
+  /* The camera's `gain` control the frame was taken with (its value, not a factor), when it is
+   * certain: written by this program in manual exposure or by the SDK's automatic exposure, and in
+   * force for this frame. has_gain 0: not known (the camera's own automatic runs, the value was
+   * only read back, or the frame lies around a change of it). */
+  int32_t has_gain;
+  double gain;
 } depz_frame_timing_t;
 DEPZ_API depz_status depz_frame_timing(const depz_frame *f, depz_frame_timing_t *out);
 

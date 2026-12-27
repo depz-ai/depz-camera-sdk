@@ -642,7 +642,6 @@ namespace Depz.Camera.Sdk
             nuint n;
             var result = new List<Control>();
             Status.Check(NativeMethods.depz_source_controls_count(Native, &n));
-            var family = Utf8.Bytes(_camera.CameraFamily);
             for (nuint i = 0; i < n; i++)
             {
                 depz_control_t c;
@@ -655,8 +654,7 @@ namespace Depz.Camera.Sdk
                 {
                     depz_enum_member_t m;
                     m.struct_size = (uint)sizeof(depz_enum_member_t);
-                    fixed (byte* pf = family)
-                        Status.Check(NativeMethods.depz_camera_family_control_enum_member(pf, c.name, (nuint)k, &m));
+                    Status.Check(NativeMethods.depz_source_control_enum_member(Native, c.name, (nuint)k, &m));
                     members.Add(new EnumMember(m.value, null, Utf8.Read(m.label, 64)));
                 }
                 result.Add(Control.Of(c, members));
@@ -750,7 +748,8 @@ namespace Depz.Camera.Sdk
             return c.has_value != 0 ? c.value : null;
         }
 
-        /// <summary>Writes the value (as a whole number); false when the camera refused it or the
+        /// <summary>Writes the value (as a whole number; the SDK's exposures in ms, exposure_ms,
+        /// exposure_min_ms and exposure_max_ms, as given); false when the camera refused it or the
         /// handle is gone. A storage control is read-only: DepzException InvalidArgument.</summary>
         public unsafe bool Set(string name, double value)
         {

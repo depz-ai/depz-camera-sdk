@@ -393,9 +393,9 @@ void note_recorded_pipeline(depz_pipeline *p) {
   if (p->recorder && p->recorder->is_running()) p->recorder->note_pipeline();
 }
 
-void follow_recorded_pipeline(depz_pipeline *p) {
-  if (!p->source->replay || p->mono_eye_pinned) return;
-  const rec::ojson recorded = p->source->replay->recorded_pipeline();
+void follow_recorded_pipeline(depz_pipeline *p, const depz_frame &frame) {
+  if (!frame.epoch || p->mono_eye_pinned) return;
+  const rec::ojson &recorded = frame.epoch->pipeline;
   int32_t eye = -1;
   if (recorded.is_object()) {
     const auto it = recorded.find("mono_eye");

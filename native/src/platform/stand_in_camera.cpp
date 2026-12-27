@@ -409,6 +409,10 @@ std::optional<StandInCamera> stand_in_camera() {
     if (!doc["ptz"].is_boolean()) refuse(file, "\"ptz\" is not true or false");
     s.ptz = doc["ptz"].get<bool>();
   }
+  if (doc.contains("sdk_exposure")) {
+    if (!doc["sdk_exposure"].is_boolean()) refuse(file, "\"sdk_exposure\" is not true or false");
+    s.sdk_exposure = doc["sdk_exposure"].get<bool>();
+  }
   if (doc.contains("storage")) {
     const json &st = doc["storage"];
     if (!s.ptz || !st.is_object()) refuse(file, "\"storage\" is not an object of a camera with \"ptz\": true");

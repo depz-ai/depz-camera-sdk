@@ -53,6 +53,37 @@ a new file.
 - **Settings**: `configure(Settings(...))` before the first call; the defaults come from the
   `DEPZ_*` variables (`Settings.fromEnv()`).
 
+## A camera on a robot
+
+A camera that moves wants short exposures. The set `exposureLowBlur` lets the SDK's automatic
+exposure raise the gain first and keep the exposure under one half period of the mains; `exposureLowNoise` is
+the default, the cleanest picture.
+
+```swift
+import DepzCameraSdk
+
+let pipeline = try Pipeline(source: CameraSource(findCamera()), config: PipelineConfig(streams: [.raw]))
+try pipeline.start()
+let camera = pipeline.controls(.camera)
+let notApplied = try camera.setMany(exposureLowBlur)
+if notApplied.isEmpty { try camera.set("exposure_max_ms", .number(5)) }   // shorter still
+if let frame = try pipeline.get(timeout: .seconds(5)), let t = try frame.timing() {
+    print(Double(t.exposureNs) / 1e6, "ms, gain", t.gain.map { "\($0)" } ?? "not known")
+}
+try pipeline.stop()
+```
+
+The settings of the automatic (`exposure_min_ms`, `exposure_max_ms`, `gain_max`,
+`exposure_priority`, `exposure_lock`) and the exposure in ms (`exposure_ms`, written in manual
+exposure: `auto_exposure` 1) are ordinary camera controls, listed only where the SDK runs the
+exposure: today a Varius, a Minima or a Clarity on Linux. Elsewhere `setMany` returns their names as
+not applied and the camera keeps its own automatic; the code above works either way.
+
+Units: the timing's exposure is in ns, these controls' in ms, fractions included: a limit of 0 is
+none, and a limit reads as the step in force. The gain is the value of the camera's `gain`
+control, not a factor, and is `nil` when it is not known: the camera's own automatic runs, or the
+frame lies around a change of it.
+
 ## Engine packs
 
 A neural model (such as `buildInference("lite-any-stereo", "v2-s-640x384")`) runs on an engine

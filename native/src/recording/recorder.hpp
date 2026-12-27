@@ -40,6 +40,7 @@ struct RecFrame {
   std::optional<timing::FrameTiming> timing;
   std::optional<timing::UvcFrameTime> device;
   std::optional<timing::CameraFrameRecord> record;
+  std::optional<std::pair<int64_t, double>> setting;  // FrameTimer::last_setting: for the meter, not recorded
 };
 
 struct RecorderOptions {

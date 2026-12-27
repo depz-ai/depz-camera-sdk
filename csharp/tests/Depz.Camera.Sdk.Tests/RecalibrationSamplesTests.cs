@@ -104,6 +104,9 @@ namespace Depz.Camera.Sdk.Tests
                     catch (DepzException e) when (e.Code == ErrorCode.Timeout) { }
                     triggers++;
                     samples = r.Samples();
+                    // a trigger that takes a fixed part of the loop measures the same frames for ever (the
+                    // Jetson, 2026-12-26): a pause that varies moves the next one along the loop
+                    if (samples.Count == 0) System.Threading.Thread.Sleep(triggers * 130 % 800);
                 }
                 var last = r.Status();
                 Assert.Empty(r.Samples(Now() + 60));

@@ -13,7 +13,7 @@ The modes the SDK offers (each the sensor's whole picture, at one scale), by the
 | `1920x1080@5/YUYV` | 1920×1080 | 1920×1080 | 5 | YUYV | native |  |
 | `1280x720@10/YUYV` | 1280×720 | 1280×720 | 10 | YUYV | scale |  |
 
-The firmware also advertises 14 modes the SDK does not offer (a crop of the sensor's picture, or squeezed unevenly): asking for one, or opening a recording made in one, is refused with the error `mode_not_offered`.
+DEPZ's firmware has only these modes. The camera module's factory firmware had 14 more, which the SDK does not offer (a crop of the sensor's picture, or squeezed unevenly): asking for one, or opening a recording made in one, is refused with the error `mode_not_offered`.
 
 ## Controls
 

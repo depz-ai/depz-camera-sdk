@@ -664,6 +664,6 @@ DEPZ_API void depz_camera_list_release(depz_camera_list *l) {
 
 std::vector<depz::sources::ListedCamera> attached_camera_handles(bool usbfs) {
   std::vector<depz::sources::ListedCamera> out;
-  for (const Device &d : list_cameras(nullptr, usbfs)) out.push_back({d.serial, d.os_id});
+  for (const Device &d : list_cameras(nullptr, usbfs)) out.push_back({d.serial, d.os_id, d.usb_port});
   return out;
 }

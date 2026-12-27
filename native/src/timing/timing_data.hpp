@@ -34,6 +34,7 @@ struct FallbackData {
   Platform platform;
   int64_t last_row_offset_ns;  // arrival + this = the readout of the last row
   int64_t uncertainty_ns;
+  int64_t late_frames;  // without a camera clock a written value stays in doubt so much longer
 };
 
 struct UvcMetaData {

@@ -367,7 +367,8 @@ def package_facts() -> tuple[dict[tuple[str, str], set[str]], set[str], set[str]
             arguments[(package.name, launch_file.name)] = {key.value for key in table.keys}
     programs = set(re.findall(r'add_executable\((\w+)', (PACKAGE / 'CMakeLists.txt').read_text()))
     sources = ''.join(path.read_text() for path in sorted((PACKAGE / 'src').glob('*.cpp')))
-    parameters = set(re.findall(r'(?:fixed|declare_parameter)<[^(]*>\("(\w+)"', sources))
+    declared = r'(?:(?:fixed|declare_parameter)<[^(]*>|settable)\(\s*"(\w+)"'
+    parameters = set(re.findall(declared, sources))
     return arguments, programs, parameters
 
 

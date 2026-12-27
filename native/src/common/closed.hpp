@@ -21,14 +21,25 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "common/abi.hpp"
+#include "common/controls.hpp"
 
-namespace depz::controls {
-class Owner;  // common/controls.hpp
+namespace depz::platform {
+class CameraControls;  // platform/camera_controls.hpp
+}
+namespace depz::timing {
+struct TimingModel;  // timing/exposure_model.hpp
 }
 namespace depz::sources {
 struct FrameRecords;  // sources/frame_records.hpp
+struct ExposureSettings;  // sources/exposure_control.hpp, the next two too
+struct ExposureControl;
+struct ExposureOpen;
+struct ObservedWrites;       // sources/observed_writes.hpp
+struct CommandClockSource;  // sources/command_clock.hpp
+struct WhiteBalanceLock;     // sources/white_balance.hpp
 }
 
 namespace depz::closed {
@@ -120,6 +131,36 @@ struct BaseHooks {
   // reads. Throws nothing. NULL: none (an open-only build; not Linux). No C function.
   std::unique_ptr<::depz::sources::FrameRecords> (*frame_records)(const std::string &node,
                                                                   std::function<int64_t()> clock);
+  // The SDK's automatic exposure (sources/exposure_control.hpp; Python: sources.exposure_driver,
+  // timing.exposure_controls). NULL: the camera's own automatic runs, no limit rows. No C function.
+  std::shared_ptr<::depz::sources::ExposureSettings> (*exposure_settings)();
+  // sources::ObservedWrites::after_automatic of a family (none: null).
+  const char *(*exposure_after_automatic)(const std::string &family);
+  // At a camera's open: what a program that did not end normally left in it, put back.
+  void (*exposure_repair)(::depz::platform::CameraControls &controls, const ::depz::sources::ObservedWrites &writes,
+                          const std::string &serial, const std::string &cache_root,
+                          const std::function<void(depz_log_level, const std::string &)> &log);
+  // The driver, started unless the camera is in manual exposure; none where it is not offered.
+  std::shared_ptr<::depz::sources::ExposureControl> (*exposure_open)(const ::depz::sources::ExposureOpen &open);
+  // The rows of a family in a mode, without a camera: none where the automatic is not offered;
+  // everywhere: of any family with data (what a recording has, whatever system reads it).
+  std::vector<::depz::controls::ControlDef> (*exposure_family_rows)(const std::string &family,
+                                                                    const ::depz::timing::TimingModel &model,
+                                                                    int64_t period_ns, int64_t mains_filter,
+                                                                    bool everywhere);
+  // The camera's clock read by command beside the stream (Windows, when DEPZ_WINDOWS_CAMERA_CLOCK
+  // turns it on; Python: the backend's open_command_clock) of the camera on usb_port, clock_hz its
+  // clock's rate: null when off. gave_up: told once why the reading ended for good. NULL: none
+  // (an open-only build; not Windows). No C function.
+  std::unique_ptr<::depz::sources::CommandClockSource> (*command_clock)(
+      const std::string &usb_port, int64_t clock_hz, std::function<void(const std::string &)> gave_up);
+  // A locked white balance (sources/white_balance.hpp). unlock: the automatic on in a camera that is
+  // locked, before its stream starts; whether it was. lock: in front of the handle of the stream that
+  // started. NULL: a lock is written as it is asked. No C function.
+  bool (*white_balance_unlock)(::depz::platform::CameraControls &controls);
+  std::shared_ptr<::depz::sources::WhiteBalanceLock> (*white_balance_lock)(
+      std::shared_ptr<::depz::platform::CameraControls> controls, int32_t settle_frames, bool locked, bool offered,
+      std::function<void(depz_log_level, const std::string &)> log);
 };
 
 // libdepz_inference: the models of the catalog (their integration, the

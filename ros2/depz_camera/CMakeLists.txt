@@ -42,6 +42,7 @@ add_library(depz_camera_component SHARED
   src/calibration_file.cpp
   src/camera_node.cpp
   src/depth_model.cpp
+  src/exposure_parameters.cpp
   src/frame_publisher.cpp
   src/messages.cpp
   src/node_config.cpp
@@ -190,6 +191,14 @@ if(BUILD_TESTING)
   target_compile_options(recalibration PRIVATE ${_depz_warn})
   target_link_libraries(recalibration depz_camera_component)
   ament_target_dependencies(recalibration rclcpp diagnostic_msgs)
+
+  # the exposure parameters: written, read back, refused, kept through an unplug; the frames' metadata
+  ament_add_gtest(exposure test/test_exposure.cpp TIMEOUT 240
+    ENV DEPZ_TEST_RECORDING=${DEPZ_TEST_RECORDING})
+  target_include_directories(exposure PRIVATE src)
+  target_compile_options(exposure PRIVATE ${_depz_warn})
+  target_link_libraries(exposure depz_camera_component)
+  ament_target_dependencies(exposure rclcpp sensor_msgs diagnostic_msgs)
 
   # calibration:= a file: read, its serial checked, said in /diagnostics; another camera's stops the node
   ament_add_gtest(calibration_file test/test_calibration_file.cpp TIMEOUT 300

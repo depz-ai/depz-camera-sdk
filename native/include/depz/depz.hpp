@@ -1032,6 +1032,16 @@ class Source : public detail::Handle<depz_source, depz_source_release> {
     detail::check(depz_source_control_get(get(), name.c_str(), &c));
     return c;
   }
+  /* The members of one of its enum controls (Python: the Control's enum_values). */
+  std::vector<depz_enum_member_t> camera_control_enum_values(const std::string &name) const {
+    const Control c = camera_control(name);
+    std::vector<depz_enum_member_t> v(static_cast<size_t>(c.enum_count));
+    for (size_t i = 0; i < v.size(); i++) {
+      v[i] = detail::record<depz_enum_member_t>();
+      detail::check(depz_source_control_enum_member(get(), name.c_str(), i, &v[i]));
+    }
+    return v;
+  }
   void set_camera_control(const std::string &name, double value) {
     detail::check(depz_source_control_set_number(get(), name.c_str(), value));
   }
@@ -1242,6 +1252,20 @@ class ControlValue {
   }
   std::string json_;
 };
+
+/* The two ready sets of the SDK's automatic exposure, for a camera's controls:
+ * pipeline.controls(DEPZ_SCOPE_CAMERA).set_many(EXPOSURE_LOW_BLUR). They only set these values:
+ * change any of them afterwards. The limits exist where the SDK runs the automatic (their rows are
+ * in the camera's controls then); elsewhere set_many returns their names as not applied.
+ * EXPOSURE_LOW_NOISE, the defaults: exposure first, as long as the frame allows, then gain.
+ * EXPOSURE_LOW_BLUR, for motion (SLAM, robots, a camera in the hand): gain first, and no exposure
+ * longer than one half period of the mains. Python: the constants of the same names. */
+inline const std::vector<std::pair<std::string, ControlValue>> EXPOSURE_LOW_NOISE = {
+    {"auto_exposure", 3}, {"exposure_min_ms", 0}, {"exposure_max_ms", 0},
+    {"gain_max", 95}, {"exposure_priority", 0}};
+inline const std::vector<std::pair<std::string, ControlValue>> EXPOSURE_LOW_BLUR = {
+    {"auto_exposure", 3}, {"exposure_min_ms", 0}, {"exposure_max_ms", 10},
+    {"gain_max", 95}, {"exposure_priority", 1}};
 
 /* The controls of one owner (a scope; a filter's slug or a stage's name with it). Python:
  * ControlSet. A view: valid while its Pipeline is. */

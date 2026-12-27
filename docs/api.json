@@ -1575,7 +1575,7 @@
                 }
               ],
               "returns": "list[str]",
-              "doc": "Change several controls. Returns the names not applied (unknown,\nrefused, a bad value: each is logged), ``[]`` when all were.\n\nThe model's, the rectification's and a filter's are applied in one\nstep of a running pipeline, in the order given (one wait, not one\nper control). For the camera the order is the one a camera needs:\nthe automatic switches first (a control gated by one is not\nwritable while it is on), then the rest in the camera's own order,\nunknown names last; a control that already reads the value asked\nfor is not written again."
+              "doc": "Change several controls. Returns the names not applied (unknown,\nrefused, a bad value: each is logged), ``[]`` when all were.\n\nThe model's, the rectification's and a filter's are applied in one\nstep of a running pipeline, in the order given (one wait, not one\nper control). For the camera the order is the one a camera needs:\nthe automatic switches first (a control gated by one is not\nwritable while it is on), then the rest in the camera's own order,\nunknown names last; a control that already reads the value asked\nfor is not written again, unless its switch is changed here too (what\nthe automatic had set by then may be another value). With\n``exposure_ms``, ``exposure`` is ignored: the same setting twice."
             },
             {
               "name": "reset",
@@ -1608,7 +1608,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/handles.py",
-            "line": 189
+            "line": 197
           },
           "exported_as": [
             "depz_camera_sdk.Replay",
@@ -1712,7 +1712,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/handles.py",
-            "line": 235
+            "line": 243
           },
           "exported_as": [
             "depz_camera_sdk.Recording",
@@ -4132,7 +4132,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/camera_source.py",
-            "line": 104
+            "line": 134
           },
           "exported_as": [
             "depz_camera_sdk.CameraSource",
@@ -4202,7 +4202,7 @@
                 }
               ],
               "returns": "list[depz_camera_sdk.Control]",
-              "doc": "Snapshot of every camera control on this device: the camera's\n:attr:`CameraInfo.controls` (what controls exist, their type, range\nor members, default, automatic switch) with ``value`` read from the\ndevice now (``None`` for one that could not be read).\n\nReturns ``[]`` when the source isn't open or gave no control\nhandle."
+              "doc": "Snapshot of every camera control on this device: the camera's\n:attr:`CameraInfo.controls` (what controls exist, their type, range\nor members, default, automatic switch; the exposures those of the\nopen mode) with ``value`` read from the device now (``None`` for\none that could not be read).\n\nReturns ``[]`` when the source isn't open or gave no control\nhandle."
             },
             {
               "name": "is_live",
@@ -4665,7 +4665,7 @@
                 }
               ],
               "returns": "list",
-              "doc": "Replay-time camera-control snapshot — exactly the same shape\n:class:`CameraSource.list_camera_controls` returns for live\ncameras, so consumer UIs (web-viewer's camera panel) get live-\nupdating values during playback without special-casing replay.\n\nBuilt from the matched :class:`CameraSpec`'s control literals\nplus the ``camera_controls`` packet in force (advanced per frame). Empty list\nwhen no SKU / spec match (recordings from cameras the SDK\ndoesn't know)."
+              "doc": "Replay-time camera-control snapshot — exactly the same shape\n:class:`CameraSource.list_camera_controls` returns for live\ncameras, so consumer UIs (web-viewer's camera panel) get live-\nupdating values during playback without special-casing replay.\n\nBuilt from the matched :class:`CameraSpec`'s control literals\nplus the ``camera_controls`` packet in force (advanced per frame), and, where the camera\nran on the SDK's automatic exposure, its settings as they were recorded. Empty list\nwhen no SKU / spec match (recordings from cameras the SDK\ndoesn't know)."
             },
             {
               "name": "open",
@@ -4960,7 +4960,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 194
+            "line": 200
           },
           "exported_as": [
             "depz_camera_sdk.SourceInfo"
@@ -5039,7 +5039,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 246
+            "line": 252
           },
           "exported_as": [
             "depz_camera_sdk.SourceStats"
@@ -5220,6 +5220,12 @@
               "kind": "positional_or_keyword",
               "annotation": "int",
               "default": 0
+            },
+            {
+              "name": "gain",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[float]",
+              "default": null
             }
           ],
           "returns": "None",
@@ -5283,6 +5289,12 @@
               "type": "int",
               "default": 0,
               "doc": "Rows (per eye) of the captured frame the row times count; ``0`` when\nnot known (a recording written before 2026-12-04 does not carry it)."
+            },
+            {
+              "name": "gain",
+              "type": "Optional[float]",
+              "default": null,
+              "doc": "The camera's ``gain`` control this frame was taken with (its value, not a factor), when it is\ncertain: written by this program in manual exposure or by the SDK's automatic, and in force for\nthis frame. ``None``: not known - the camera's own automatic runs, the value was only read back,\nor the frame lies between two values."
             }
           ],
           "members": [
@@ -5705,7 +5717,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.6.1",
+          "value": "0.7.0",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8387,7 +8399,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.6.1",
+          "value": "0.7.0",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -13393,7 +13405,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 695
+            "line": 696
           },
           "exported_as": [
             "depz_camera_sdk.scan_cameras",
@@ -13428,7 +13440,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 714
+            "line": 715
           },
           "exported_as": [
             "depz_camera_sdk.find_camera",
@@ -13479,7 +13491,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 633
+            "line": 634
           },
           "exported_as": [
             "depz_camera_sdk.CameraStatus",
@@ -13544,7 +13556,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 758
+            "line": 759
           },
           "exported_as": [
             "depz_camera_sdk.camera_calibration",
@@ -13567,7 +13579,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 793
+            "line": 794
           },
           "exported_as": [
             "depz_camera_sdk.stored_correction",
@@ -13590,7 +13602,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 821
+            "line": 822
           },
           "exported_as": [
             "depz_camera_sdk.clear_correction",
@@ -13617,7 +13629,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 860
+            "line": 861
           },
           "exported_as": [
             "depz_camera_sdk.camera_on_usb_port",
@@ -13737,7 +13749,7 @@
               "name": "controls",
               "kind": "property",
               "returns": "tuple[depz_camera_sdk.Control, ...]",
-              "doc": "The camera's controls on this system (exposure, gain, ...: name,\ntype, range or members, default; ``value`` is ``None`` here — an\nopen source reads them, :meth:`Pipeline.list_camera_controls`).\nWindows reports some in other units than Linux and macOS\n(``exposure`` in log2 seconds) and lacks ``power_line_frequency``."
+              "doc": "The camera's controls on this system (exposure, gain, ...: name,\ntype, range or members, default; ``value`` is ``None`` here — an\nopen source reads them, :meth:`Pipeline.list_camera_controls`).\nWindows reports some in other units than Linux and macOS\n(``exposure`` in log2 seconds) and lacks ``power_line_frequency``.\nThe same as :func:`camera_family_controls` of its family."
             },
             {
               "name": "calibration_number",
@@ -13878,13 +13890,13 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_spec.py",
-            "line": 421
+            "line": 428
           },
           "exported_as": [
             "depz_camera_sdk.camera_family_controls",
             "depz_camera_sdk.cameras.camera_family_controls"
           ],
-          "doc": "The controls of a camera family on this host (names, ranges,\ndefaults, automatic switches; ``value`` is ``None``) — what\n:attr:`CameraInfo.controls` has, without a camera attached. ``()``\nfor an unknown family."
+          "doc": "The controls of a camera family on this host (names, ranges,\ndefaults, automatic switches; ``value`` is ``None``) — what\n:attr:`CameraInfo.controls` has, without a camera attached, and where the SDK runs the\nautomatic exposure its settings (``exposure_max_ms`` ...), with the exposures of its default\nmode (an open camera's ``list_camera_controls`` has those of the mode it runs in). ``()`` for an unknown family."
         },
         {
           "name": "camera_family_modes",
@@ -13900,7 +13912,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_spec.py",
-            "line": 430
+            "line": 447
           },
           "exported_as": [
             "depz_camera_sdk.camera_family_modes",
@@ -14297,7 +14309,7 @@
           "module": "depz_camera_sdk.cameras",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 614
+            "line": 615
           },
           "exported_as": [
             "depz_camera_sdk.cameras.CameraState"
@@ -15317,7 +15329,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.6.1",
+          "value": "0.7.0",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]
@@ -15499,6 +15511,26 @@
             "depz_camera_sdk.cameras.camera_model_of_serial"
           ],
           "doc": "The CameraModel a valid serial names (\"VRX6L1PSJ4\" -> prefix \"VR\", family \"varius\";\n\"GVX6L1PSJ4\" -> family \"varius\", eye_rotations_deg (-90, 90)); None for a\nserial that is not valid (the bare serial, not the serial word \"VRX6L1PSJ4-1-4-9\")."
+        },
+        {
+          "name": "EXPOSURE_LOW_BLUR",
+          "kind": "data",
+          "type": "dict",
+          "value": "{'auto_exposure': 3, 'exposure_min_ms': 0, 'exposure_max_ms': 10, 'gain_max': 95, 'exposure_priority': 1}",
+          "exported_as": [
+            "depz_camera_sdk.EXPOSURE_LOW_BLUR"
+          ],
+          "doc": "Automatic exposure for motion - SLAM, robots, a camera in the hand: gain first, and no exposure\nlonger than one half period of the mains (10 ms at 50 Hz, 8.3 ms at 60 Hz), the shortest that has no\nbands under lamps. (A Varius V with firmware 3 or later has no 10 ms: at 50 Hz it takes 8.3 ms, and\nlamps can show bands of about 10 %.) Where there are no lamps, or bands do not matter, less blur still is one more\n``set(\"exposure_max_ms\", 5)``. It only sets these values: change any of them afterwards."
+        },
+        {
+          "name": "EXPOSURE_LOW_NOISE",
+          "kind": "data",
+          "type": "dict",
+          "value": "{'auto_exposure': 3, 'exposure_min_ms': 0, 'exposure_max_ms': 0, 'gain_max': 95, 'exposure_priority': 0}",
+          "exported_as": [
+            "depz_camera_sdk.EXPOSURE_LOW_NOISE"
+          ],
+          "doc": "Automatic exposure for the cleanest picture, the defaults: exposure first, as long as the frame\nallows, then gain. ``pipeline.controls(\"camera\").set_many(EXPOSURE_LOW_NOISE)``."
         }
       ]
     },

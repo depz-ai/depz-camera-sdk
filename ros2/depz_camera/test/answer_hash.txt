@@ -1,18 +1,18 @@
 # What the node says on contracts/recording/tiny_stereo.mkv (depth_model:=sgbm depth_variant:=360x640): per topic, the number
 # of distinct messages among the first 30 and the FNV-1a hash of their hashes (the stamp left out). Asserted by
-# test_answer_hash.cpp, which also says how to record this table again. Recorded on 805351e39 with the SDK archive
-# depz-sdk-native-0.5.4-linux-x86_64.
-/depz/depth/camera_info 2 9c8802cb64b216a3
-/depz/depth/image_rect 6 bb0db3653f3a3df2
-/depz/left/camera_info 2 9c8802cb64b216a3
-/depz/left/image_rect 6 d0c0763dd919f42b
-/depz/left/image_rect_color 6 3cfc4819145dffac
-/depz/left_raw/camera_info 2 d21f9bea05e40568
+# test_answer_hash.cpp, which also says how to record this table again. Recorded on 94cd70a41 with the SDK archive
+# depz-sdk-native-0.6.1-linux-x86_64 built from it: the last frame of each pass has its own calibration (rectify_alpha 0.5).
+/depz/depth/camera_info 3 662c364a25f3b9e5
+/depz/depth/image_rect 6 e826de5fdbe67eda
+/depz/left/camera_info 3 662c364a25f3b9e5
+/depz/left/image_rect 6 bc7c45730cf00017
+/depz/left/image_rect_color 6 9d28441c949d38bd
+/depz/left_raw/camera_info 3 93484ec2c6d821e3
 /depz/left_raw/image_raw 6 05e365b7a6b59b38
-/depz/points 6 3dfa667ae4d0351a
-/depz/right/camera_info 2 de93c92286360b82
-/depz/right/image_rect 6 f52a82e4221c6fc4
-/depz/right/image_rect_color 6 764fc4eb5153f832
-/depz/right_raw/camera_info 2 4fd9e6a4872ee7fa
+/depz/points 6 7775e9292aa0a6b0
+/depz/right/camera_info 3 8e3f7b458f8c16a1
+/depz/right/image_rect 6 286afecc8d61328e
+/depz/right/image_rect_color 6 04612d52b9c250d8
+/depz/right_raw/camera_info 3 7d00a3de0024931b
 /depz/right_raw/image_raw 6 d8b7f838993a2591
 /tf_static 1 4466546ef4470cc0

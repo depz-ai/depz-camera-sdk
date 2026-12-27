@@ -316,6 +316,10 @@ ReplayInfo Replay::open() {
       if (!r) continue;
       t.rows = static_cast<int32_t>(*r);
     }
+    if (const ojson *gain = member(obj, "gain"); gain && !gain->is_null()) {  // optional: since 0.7.0
+      if (!gain->is_number()) continue;
+      t.gain = gain->get<double>();
+    }
     const ojson *cd = member(obj, "clock_domain");
     t.clock_domain = (cd && cd->is_string()) ? cd->get<std::string>() : domain;
     std::optional<timing::UvcFrameTime> device;
@@ -497,7 +501,7 @@ std::shared_ptr<const geometry::Calibration> Replay::active_calibration() const 
 }
 Replay::Epoch Replay::active_epoch() const {
   std::lock_guard<std::mutex> lock(mu_);
-  return Epoch{active_ ? active_ : base_, active_index_, active_correction_};
+  return Epoch{active_ ? active_ : base_, active_index_, active_correction_, current_pipeline_};
 }
 ojson Replay::recorded_camera_controls() const {
   std::lock_guard<std::mutex> lock(mu_);
@@ -565,6 +569,7 @@ ReplayFrame Replay::to_frame(size_t index) {
   f.pts_us = b.time_ms * 1000;
   f.sequence = ++sequence_;
   advance_to(f.pts_us);
+  f.epoch = ReplayEpoch{active_ ? active_ : base_, active_index_, active_correction_, current_pipeline_};
   auto it = std::lower_bound(frame_pts_.begin(), frame_pts_.end(), f.pts_us);
   const auto idx = static_cast<int64_t>(it - frame_pts_.begin());
   if (it != frame_pts_.end() && *it == f.pts_us) current_idx_ = idx;

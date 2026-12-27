@@ -31,6 +31,7 @@
 
 #include "common/abi.hpp"
 #include "recording/recorder.hpp"
+#include "sources/command_clock.hpp"
 #include "sources/frame_records.hpp"
 #include "timing/frame_timer.hpp"
 
@@ -40,13 +41,20 @@ class FrameClock;
 class CameraControls;
 struct StreamRequest;
 }  // namespace depz::platform
+namespace depz::timing::tables {
+struct AntiBandingData;
+}
 
 namespace depz::sources {
 
 // A camera as the system lists it now: its serial and its device handle.
 struct ListedCamera {
   std::string serial, os_id;
+  std::optional<std::string> usb_port = std::nullopt;
 };
+
+// The USB port of the camera with this serial (any case) in `listed`; none when it is not there.
+std::optional<std::string> usb_port_of(const std::string &serial, const std::vector<ListedCamera> &listed);
 
 // The device handle of the camera with this serial as the system lists it now
 // (CameraSource._resolve_os_id; R10-20): a handle bound at discovery may name
@@ -72,6 +80,7 @@ struct CaptureOptions {
   int32_t width = 0, height = 0;  // the capture mode's frame (both eyes)
   double fps = 30;
   bool stereo = true;
+  bool turned_eyes = false;  // the camera's firmware turns one sensor's picture (a Varius V on firmware 3 and later)
   // The stream: the system's (platform::open_capture_stream) unless given (tests).
   std::function<std::unique_ptr<platform::CaptureStream>(const platform::StreamRequest &)> open_stream;
   bool camera_clock = true;  // read the camera clock (Linux: the metadata node), when the family has a model
@@ -83,6 +92,11 @@ struct CaptureOptions {
   // system's (the closed part's, Linux); throws or gives none when there are none. Empty:
   // no records (a stand-in, an open-only build).
   std::function<std::unique_ptr<FrameRecords>(const std::string &node)> open_frame_records;
+  // The camera's clock read by command beside the stream (sources/command_clock.hpp), asked for
+  // when there is no camera clock beside it and the family's timing model can use one
+  // (next_pts); may give none. Empty: none.
+  std::function<std::unique_ptr<CommandClockSource>(int64_t clock_hz, std::function<void(const std::string &)> gave_up)>
+      open_command_clock;
   // The pts_us origin of an earlier stream of the same source (its
   // t0_monotonic_ns): pts_us goes on across a reopen (CameraSource; R10-15).
   std::optional<int64_t> t0_monotonic_ns;
@@ -140,6 +154,8 @@ R settle(const OpenRetry &retry, Attempt &&attempt, Settling &&settling) {
 }
 
 class CameraCapture;
+struct ExposureControl;  // exposure_control.hpp
+struct WhiteBalanceLock;  // white_balance.hpp
 
 // A capture opened under retry: options() gives each try's options (the camera found
 // again by its serial: it may throw camera_not_found), then the capture opens; with
@@ -233,6 +249,10 @@ class CameraCapture {
   std::optional<timing::TimingModel> timing_model() const {
     return timer_ ? timer_->model() : std::optional<timing::TimingModel>();
   }
+  // The mode's anti-banding (FrameTimer::anti_banding), or null. Valid once open.
+  const timing::tables::AntiBandingData *anti_banding() const {
+    return timer_ ? timer_->anti_banding() : nullptr;
+  }
   // The host clock time of pts_us = 0: the first frame's of the first stream,
   // kept across a reopen (pts_us goes on).
   std::optional<int64_t> t0_monotonic_ns() const;
@@ -250,17 +270,26 @@ class CameraCapture {
   // (a DEPZ Odin with the firmware feature frame-info, on Linux) - while the thread that
   // reads them runs (Python: CameraSource.frame_records_active). Any thread.
   bool frame_records_active() const;
-  // A control written to the camera (CameraSource._on_control_set): the frame
+  // A write to the camera that starts now (CameraSource._on_control_set): the frame
   // timer hears of it for the frame after the last one read (a new exposure is
-  // in force a few frames later). Any thread.
-  // A write the camera took: `at_ns` when it started (host clock); `filter` the mains filter
-  // read at an exposure's write (FrameTimer: FORMAT.md section 5 step 3).
-  void note_control(std::string_view name, double value, int64_t at_ns, std::optional<double> filter);
+  // in force a few frames later). Returns what takes it back when the camera refuses it
+  // (harmless once the stream is over). Any thread. `filter`: the mains filter
+  // read before an exposure's write (FrameTimer: FORMAT.md section 5 step 3).
+  std::function<void()> note_write(std::string_view name, double value, std::optional<double> filter);
   // The camera's control handle beside the stream (the source's, opened once the stream
   // runs; none: closed or not given). The frame timer is told the timing controls
   // (TIMING_CONTROLS) as they read now, for the stream's first frame on (CameraSource's
   // _open_frame_timing), and the pump reads them back every exposure_poll_ns of arrival.
   void set_controls(std::shared_ptr<platform::CameraControls> controls);
+  // The SDK's automatic exposure on this stream (none: the camera's own). The capture offers it
+  // every frame, and close() ends it first, while the stream still runs: closing the stream stores
+  // the controls in the camera. While it runs the pump does not read the controls back: nobody
+  // else changes them (CameraSource._time_frame).
+  void set_exposure(std::shared_ptr<ExposureControl> exposure);
+  std::shared_ptr<ExposureControl> exposure() const;
+  // The white balance lock of this stream (none: the family needs none). Told of every frame; close()
+  // finishes it while the stream still runs.
+  void set_white_balance(std::shared_ptr<WhiteBalanceLock> lock);
   // The host clock (the options' or the system's): a control write's time (at_ns).
   int64_t now_ns() const;
 
@@ -270,6 +299,7 @@ class CameraCapture {
   int64_t next_frame_no(int64_t pts_ns);
   void close_clock();
   // the pump's poll of the timing controls (CameraSource._time_frame)
+  void open_command_clock();
   void poll_controls(int64_t arrival_ns, int64_t seq);
   void seed_controls(platform::CameraControls &controls);  // the timing controls, from frame 0
   // CameraSource._open_frame_records (before the stream) and _make_record_poller (after the timer)
@@ -279,7 +309,9 @@ class CameraCapture {
   CaptureOptions o_;
   std::unique_ptr<platform::CaptureStream> stream_;
   std::unique_ptr<platform::FrameClock> clock_;
-  std::unique_ptr<timing::FrameTimer> timer_;
+  std::unique_ptr<CommandClockSource> command_clock_;  // the pump's, while the stream runs
+  bool command_clock_due_ = false;                     // to open at the stream's first frame
+  std::shared_ptr<timing::FrameTimer> timer_;  // (shared: a write under way may outlive the stream)
   std::unique_ptr<FrameRecordPoller> poller_;  // this stream's, while the records are read
   int32_t capture_w_ = 0, capture_h_ = 0;
   std::string fourcc_, clock_domain_;
@@ -300,6 +332,8 @@ class CameraCapture {
   std::optional<int64_t> t0_monotonic_ns_, t0_utc_ns_;
   std::function<void(const recording::RecFrame &)> fanout_;
   std::shared_ptr<platform::CameraControls> controls_;  // under mu_
+  std::shared_ptr<ExposureControl> exposure_;           // under mu_
+  std::shared_ptr<WhiteBalanceLock> white_balance_;     // under mu_
   int64_t next_poll_ns_ = 0;                            // the pump's
   bool clock_open_ = false;
   std::optional<std::pair<depz_status, std::string>> pump_error_;

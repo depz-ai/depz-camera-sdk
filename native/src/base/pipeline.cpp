@@ -944,7 +944,7 @@ void run_worker(depz_pipeline *p) {
     f->info.sequence = -1;
     f->info.right_shift_px = p->config.disparity_offset_px;
     if (p->recal_session) p->recal_session->offer(*f.get());  // the raw frame; never blocks
-    depz::base::follow_recorded_pipeline(p);  // a replay: the recorded mono_eye, unless chosen
+    depz::base::follow_recorded_pipeline(p, *f.get());  // a replay: the recorded mono_eye, unless chosen
     int64_t rectify_us = 0;
     bool rectified = false;  // step 5 ran (its latency is noted, clamped to >= 1 us as the reference's)
     bool layout_changed = false;  // the source's calibration changed its eye layout (step 5's sync)
@@ -969,7 +969,7 @@ void run_worker(depz_pipeline *p) {
         } relock{controls_lock};
         controls_lock.unlock();
         try {
-          depz::detail::sync_calibration_to_source(p, true);
+          depz::detail::sync_calibration_to_source(p, true, f->epoch.get());
         } catch (const depz::detail::DepzError &e) {
           // a calibration of the other eye layout (calibration.cpp: details "is_stereo"): the
           // worker stops on it (below); any other failure drops that frame as before

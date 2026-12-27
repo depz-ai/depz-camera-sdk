@@ -173,6 +173,12 @@ class FrameTiming:
     """Rows (per eye) of the captured frame the row times count; ``0`` when
     not known (a recording written before 2026-12-04 does not carry it)."""
 
+    gain: Optional[float] = None
+    """The camera's ``gain`` control this frame was taken with (its value, not a factor), when it is
+    certain: written by this program in manual exposure or by the SDK's automatic, and in force for
+    this frame. ``None``: not known - the camera's own automatic runs, the value was only read back,
+    or the frame lies between two values."""
+
     @property
     def mid_exposure_ns(self) -> int:
         """The middle of the frame's exposure (middle row, middle of its

@@ -649,26 +649,25 @@ TEST_CASE("the timing controls: read when the controls come, read back every exp
   cap.close();
   // arrivals 1.0, 1.4, 1.8, 2.2 s; the poll is due at 2.0 s: once, at the fourth frame
   CHECK(controls->read("exposure") == 2);
-  CHECK(controls->read("gain") == 0);  // only the timing controls
+  CHECK(controls->read("gain") == 2);
+  CHECK(controls->read("brightness") == 0);  // only the timing controls
 }
 
 TEST_CASE("the exposure of the frames: from the controls read at open and read back (the reference's frame timer)") {
-  // a Varius 640x360@30 stereo MJPG under auto exposure (aperture priority, as a dim scene leaves
-  // it): the control's value is not its exposure (readback_under_auto false), the period rule
-  // times it; then another program sets a manual exposure, which the first read-back finds and
-  // the frames take latency_frames after it. Without the controls read (rc1) the auto exposure
-  // was unknown: exposure = uncertainty = half the period.
+  // a Varius 640x360@10 stereo MJPG under auto exposure (aperture priority, as a dim scene leaves
+  // it): the control's value is not its exposure (readback_under_auto false), it is at most the
+  // auto exposure's longest; then another program sets a manual exposure, which the first
+  // read-back finds and the frames take the latency after it: a value the source did not write
+  // (no filter known) is somewhere in the unstretched frame. Without the controls read (rc1) the
+  // exposure was unknown: exposure = uncertainty = half the period.
   Script s;
   s.height = 360;
   constexpr int kFrames = 12;
-  constexpr int64_t kPeriod = 33333333;
+  constexpr int64_t kPeriod = 100000000;
   for (int k = 0; k < kFrames; k++) s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000000000) + k * kPeriod));
-  // The exposure control as the system's handle gives it: the UVC value (V4L2, UVC on macOS), or on
-  // Windows DirectShow's log2 seconds, which the frame timer takes back to the UVC value (the
-  // reference's FrameTimer._note_control on win32): 2^-7 s = 78.125 UVC units of 100 us; 2^-4 s at open.
+  // DirectShow's log2 seconds on Windows, the UVC value elsewhere
   const bool dshow = depz::timing::this_platform() == depz::timing::Platform::win32;
   const int64_t at_open = dshow ? -4 : 9984, set_later = dshow ? -7 : 500;
-  const double set_later_uvc = dshow ? 78.125 : 500.0;
   auto controls = std::make_shared<TableControls>();
   controls->values = {{"auto_exposure", 3}, {"exposure", at_open}, {"power_line_frequency", 1}};
   auto now = std::make_shared<std::atomic<int64_t>>(INT64_C(1000000000));
@@ -677,8 +676,9 @@ TEST_CASE("the exposure of the frames: from the controls read at open and read b
   auto timed = [&](depz::sources::CaptureOptions &o) {
     o.camera_family = "varius";
     o.height = 360;
+    o.fps = 10;
     o.stereo = true;
-    o.exposure_poll_ns = 50000000;  // CameraSource(exposure_poll_s=0.05)
+    o.exposure_poll_ns = 150000000;  // CameraSource(exposure_poll_s=0.15)
     o.host_clock_ns = [now] { return now->load(); };
     o.fanout = [&, now](const depz::recording::RecFrame &f) {
       now->fetch_add(kPeriod);
@@ -699,19 +699,16 @@ TEST_CASE("the exposure of the frames: from the controls read at open and read b
   using namespace depz::timing;
   const std::optional<TimingModel> model = timing_model("varius", "MJPG", 360, true, kPeriod);
   REQUIRE(model);
-  const Platform pf = this_platform();
-  const auto rule_unc = period_rule_uncertainty(&*model, pf, true, kPeriod);
-  const auto in_auto = exposure_estimate(&*model, true, std::nullopt, kPeriod, kPeriod, std::nullopt, rule_unc,
+  const auto in_auto = exposure_estimate(&*model, true, std::nullopt, kPeriod, kPeriod, std::nullopt,
                                          auto_longest_exposure(&*model, 1));
   const auto unknown = exposure_estimate(&*model, std::nullopt, std::nullopt, kPeriod, kPeriod);
-  const auto manual = exposure_estimate(&*model, false, set_later_uvc, kPeriod, kPeriod, std::nullopt, rule_unc);
+  const auto manual = exposure_estimate(&*model, false, std::nullopt, kPeriod, kPeriod);
   CHECK(in_auto != unknown);
-  // value x unit_ns: a read-back is not snapped (no filter at its write); shorter than the period
-  CHECK(manual.first == std::llround(set_later_uvc * 2592));
-  CHECK(manual.first + manual.second < kPeriod);
-  // frame k arrives at open + k periods; read back at arrivals >= the last read + 50 ms: frame 2
+  CHECK(manual != in_auto);
+  CHECK(manual != unknown);
+  // frame k arrives at open + k periods; read back at arrivals >= the last read + 150 ms: frame 2
   // (before the change, made once frame 2 is out), then frame 4: in force from frame 4 + 1 + latency
-  const int64_t from = 4 + 1 + mode_latency_frames(&*model, pf, true, kPeriod);
+  const int64_t from = 4 + 1 + exposure_latency(&*model, true, kPeriod).frames;
   REQUIRE(from < kFrames);
   std::lock_guard<std::mutex> lock(fanned.mu);
   for (size_t i = 0; i < fanned.got.size(); i++) {
@@ -722,6 +719,87 @@ TEST_CASE("the exposure of the frames: from the controls read at open and read b
     INFO("frame " << n);
     CHECK(f.timing->exposure_ns == want.first);
     CHECK(f.timing->exposure_uncertainty_ns == want.second);
+  }
+}
+
+TEST_CASE("the camera's clock read by command: its frames are timed by it, the others by their arrival") {
+  // open_command_clock (Windows: the closed part's), asked for only for a family with a model that uses it
+  struct Clock final : depz::sources::CommandClockSource {
+    std::shared_ptr<std::atomic<int>> alive;
+    int asked = 0;
+    explicit Clock(std::shared_ptr<std::atomic<int>> a) : alive(std::move(a)) { ++*alive; }
+    ~Clock() override { --*alive; }
+    std::optional<depz::timing::ReadoutEnd> frame(int64_t arrival_ns) override {
+      if (asked++ % 2) return std::nullopt;
+      return depz::timing::ReadoutEnd{arrival_ns - 5000000, 400000, 33333000};
+    }
+  };
+  for (const std::string family : {"varius", "odin", ""}) {
+    INFO("family " << family);
+    Script s;
+    s.height = 720;
+    for (int k = 0; k < 4; k++) s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000000000) + k * INT64_C(33333000)));
+    auto alive = std::make_shared<std::atomic<int>>(0);
+    std::vector<int64_t> hz;
+    Fanned fanned;
+    auto with_clock = [&](depz::sources::CaptureOptions &o) {
+      o.camera_family = family;
+      o.height = 720;
+      o.fanout = std::ref(fanned);
+      o.host_clock_ns = [] { return INT64_C(1100000000); };
+      o.open_command_clock = [&hz, alive](int64_t clock_hz, std::function<void(const std::string &)>) {
+        hz.push_back(clock_hz);
+        return std::make_unique<Clock>(alive);
+      };
+    };
+    depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false, with_clock));
+    cap.open();
+    REQUIRE(fanned.wait(4) == 4);
+    CHECK(alive->load() == (family == "varius" ? 1 : 0));
+    const auto model = cap.timing_model();
+    cap.close();
+    CHECK(alive->load() == 0);
+    CHECK(hz == (family == "varius" ? std::vector<int64_t>{48000000} : std::vector<int64_t>{}));
+    std::lock_guard<std::mutex> lock(fanned.mu);
+    for (size_t i = 0; i < 4; i++) {
+      REQUIRE(fanned.got[i].timing);
+      const auto &t = *fanned.got[i].timing;
+      const bool by_clock = family == "varius" && i % 2 == 0;
+      CHECK((t.time_source == "device_clock") == by_clock);
+      if (by_clock)
+        CHECK(t.exposure_end_ns == INT64_C(1100000000) - 5000000 + *model->next_offset_ns);  // the arrival: the pump's clock
+      CHECK((t.timestamp_uncertainty_ns >= 400000) == true);
+      if (by_clock) CHECK(t.timestamp_uncertainty_ns < 1500000);
+    }
+  }
+}
+
+TEST_CASE("a frame that comes late counts as lost on the host clock's times only") {
+  // 6 frames, the fourth handed over 2 periods late, the next ones on time again; every frame timed
+  // by the clock read by command, so that the camera's period is known
+  struct Clock final : depz::sources::CommandClockSource {
+    std::optional<depz::timing::ReadoutEnd> frame(int64_t arrival_ns) override {
+      return depz::timing::ReadoutEnd{arrival_ns - 5000000, 400000, 33333000};
+    }
+  };
+  for (const char *domain : {"linux_monotonic", "windows_dshow", "macos_avfoundation"}) {
+    CAPTURE(std::string(domain));
+    Script s;
+    s.height = 720;
+    for (int k = 0; k < 6; k++)
+      s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000000000) + (k == 3 ? 5 : k) * INT64_C(33333000) + (k > 3 ? k - 3 : 0)));
+    Fanned fanned;
+    depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", domain, false, [&](depz::sources::CaptureOptions &o) {
+      o.camera_family = "varius";
+      o.height = 720;
+      o.fanout = std::ref(fanned);
+      o.open_command_clock = [](int64_t, std::function<void(const std::string &)>) { return std::make_unique<Clock>(); };
+    }));
+    cap.open();
+    REQUIRE(fanned.wait(6) == 6);
+    const int64_t lost = cap.recording_stats()[1];
+    cap.close();
+    CHECK(lost == (std::string(domain) == "linux_monotonic" ? 2 : 0));
   }
 }
 

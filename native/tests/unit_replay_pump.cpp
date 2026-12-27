@@ -140,6 +140,39 @@ TEST_CASE("a slot drained before each next frame drops none") {
   r.close();
 }
 
+TEST_CASE("a frame has the calibration and settings of its own time, whatever the pump has read since") {
+  // tiny_stereo.mkv: a calibration packet at the first frame, the third and the last. The loop rewinds
+  // as soon as the last frame is out: the replay is then at the first packet again.
+  ReplayOptions o;
+  o.realtime = true;
+  o.loop = true;
+  o.pace = false;
+  Replay r(recording("tiny_stereo.mkv"), o);
+  std::mutex m;
+  std::vector<std::pair<int64_t, int64_t>> epochs;  // (frame, its packet), taken when the next is made
+  r.set_test_frame_made([&](int64_t) {
+    if (auto f = r.grab(0)) {
+      std::lock_guard<std::mutex> lock(m);
+      epochs.emplace_back(f->source_frame_idx, f->epoch.index);
+    }
+  });
+  r.open();
+  REQUIRE(within(5000, [&] {
+    std::lock_guard<std::mutex> lock(m);
+    return epochs.size() >= 13;
+  }));
+  r.close();
+  REQUIRE(r.calibration_history().size() == 3);
+  std::lock_guard<std::mutex> lock(m);
+  for (const auto &[frame, index] : epochs) {
+    INFO("frame ", frame);
+    const int64_t packet = frame >= 5 ? 2 : frame >= 2 ? 1 : 0;
+    // (a packet that repeats the base calibration is the base: -1)
+    if (packet == 0) CHECK(index <= 0);
+    else CHECK(index == packet);
+  }
+}
+
 TEST_CASE("a paced replay woken late keeps the recorded gap to the next frame") {
   // The reference's test_mkv_source_edges.py::test_a_paced_replay_woken_late_keeps_the_recorded_gap_to_the_next_frame:
   // pacing is a ceiling, never a burst - a frame whose wait wakes late is the new anchor, so

@@ -23,6 +23,8 @@
 //       the depth of the left rectified image (REP 118)
 //   points
 //       the cloud of that depth, organized, with the colour
+//   metadata
+//       the exposure and the gain of the frame, with the stamp of its images (not for input:=ros)
 //   /tf_static
 //       the camera's frames (once)
 //
@@ -34,6 +36,7 @@
 
 #include <tf2_ros/static_transform_broadcaster.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -42,6 +45,7 @@
 #include <string>
 
 #include <depz/depz.hpp>
+#include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <image_transport/image_transport.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
@@ -68,6 +72,10 @@ public:
   // The capture thread's alone. Throws StreamError (supervisor.hpp) when the frame has no
   // calibration to rectify with; anything else it throws loses this frame alone.
   void publish(const depz::Frame & frame);
+
+  // The turn of the left and the right eye of the connection (messages.hpp, first_row_at); none:
+  // not known. The capture thread's, before the connection's first frame.
+  void set_eye_rotations(std::optional<std::array<int32_t, 2>> deg) {eye_rotations_deg_ = deg;}
 
   bool raw_wanted() const;    // somebody listens to a raw eye
   bool cloud_wanted() const;  // somebody listens to the points
@@ -99,6 +107,7 @@ private:
   };
 
   rclcpp::Time stamp(const depz::Frame & frame) const;
+  void publish_metadata(const depz::Frame & frame, const Header & header);
   void send_frames(const depz::Calibration & calibration);
   void publish_raw_info(Eye & eye, const depz::Calibration & calibration, const Header & header);
   void publish_cloud(
@@ -117,8 +126,10 @@ private:
   image_transport::Publisher depth_;
   rclcpp::Publisher<CameraInfo>::SharedPtr depth_info_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr points_;
+  rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr metadata_;
   // blind_range_m: a wall in place of a blind picture or a lost camera, else empty (none: off)
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr blind_points_;
+  std::optional<std::array<int32_t, 2>> eye_rotations_deg_;
   std::chrono::duration<double> cloud_period_;  // 1 / cloud_max_rate_hz; 0: every frame
   Clock::time_point cloud_due_;
   // none: publish_tf:=false, or the pair's sender owns the frames

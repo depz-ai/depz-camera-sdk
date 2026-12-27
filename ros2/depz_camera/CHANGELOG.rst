@@ -2,6 +2,16 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.7.0 (2026-12-27)
+------------------
+* Exposure parameters that change while the node runs: ``auto_exposure``,
+  ``exposure_priority`` (``low_blur`` for SLAM), ``exposure_min_ms``,
+  ``exposure_max_ms``, ``gain_max``, ``exposure_lock``, ``exposure_ms``,
+  ``gain``, ``white_balance_lock``, ``power_line_frequency``.
+* ``metadata``: the exposure and gain of each frame, with its images' stamp, and
+  the time of each captured row (README, The time of a pixel).
+* ``depz_slam.launch.py``: the pair for stereo SLAM, with short exposures.
+
 0.6.1 (2026-12-23)
 ------------------
 * Released with SDK 0.6.1 (no driver changes).

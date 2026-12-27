@@ -35,6 +35,9 @@ set_tests_properties(abi.cpp PROPERTIES LABELS abi TIMEOUT 120
 # Recordings through the C ABI: replay, the pipeline's worker, a recording of a replay.
 add_executable(abi_recording abi_recording.cpp)
 target_link_libraries(abi_recording PRIVATE depz_depth depz_doctest depz_json depz_warnings)
+if(MSVC)
+  target_compile_options(abi_recording PRIVATE /bigobj)  # more sections than a plain object file holds (ARM64: C1128)
+endif()
 # a live camera recorded through the source's stand_in seam (base/objects.hpp; the camera
 # specifications: depz_timing)
 target_link_libraries(abi_recording PRIVATE depz::internal depz_timing)
@@ -64,6 +67,11 @@ if(EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
   set_tests_properties(abi.recording abi.recording.commands.withdrawn abi.recording.commands.executing
     abi.recording.commands.rest abi.recording.wedged abi.recording.metrics abi.recording.pools
     PROPERTIES LABELS abi TIMEOUT 120 ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+  # The rest is ~65 cases of real work (decoding, rectifying, recording the tiny recordings): about
+  # 20 s of CPU in an ASan + UBSan Debug build, 31 s alone on the PC, 56 s in CI, and over 120 s
+  # while the runner's machine was at load 40 (2026-12-23, the 0.6.1 run). Its waits are event
+  # waits; the time is the work's, so it has more room than the other parts.
+  set_tests_properties(abi.recording PROPERTIES TIMEOUT 300)
 endif()
 
 # The conformance suite (contracts/sdk/conformance/) through the C ABI: the consumer "c"
@@ -253,6 +261,38 @@ if(DEPZ_WITH_PRIVATE)
   target_include_directories(unit_geometry PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/parity)  # finite_compare.hpp
   add_test(NAME unit.geometry COMMAND unit_geometry ${DEPZ_CONTRACTS_DIR})
   set_tests_properties(unit.geometry PROPERTIES LABELS unit TIMEOUT 60)
+  # where the SDK's automatic exposure is offered, and that the camera's own stays elsewhere
+  add_executable(unit_auto_exposure_offered ${DEPZ_PRIVATE_DIR}/tests/unit_auto_exposure_offered.cpp)
+  target_link_libraries(unit_auto_exposure_offered PRIVATE depz_private_auto_exposure depz_doctest depz_warnings)
+  add_test(NAME unit.auto-exposure-offered COMMAND unit_auto_exposure_offered)
+  set_tests_properties(unit.auto-exposure-offered PROPERTIES LABELS unit TIMEOUT 60)
+  # the SDK's automatic exposure: its driver on a fake control handle, its thread and locks
+  add_executable(unit_auto_exposure ${DEPZ_PRIVATE_DIR}/tests/unit_auto_exposure.cpp)
+  target_link_libraries(unit_auto_exposure PRIVATE depz_private_auto_exposure depz_doctest depz_warnings)
+  if(NOT WIN32)  # not offered on Windows, and these two (here and below) use Linux's exposure values
+    add_test(NAME unit.auto-exposure COMMAND unit_auto_exposure)
+    set_tests_properties(unit.auto-exposure PROPERTIES LABELS unit TIMEOUT 120)
+  endif()
+  if(EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
+    # and through the public interface, on the stand-in camera
+    add_executable(abi_auto_exposure ${DEPZ_PRIVATE_DIR}/tests/abi_auto_exposure.cpp)
+    target_link_libraries(abi_auto_exposure PRIVATE depz depz_doctest depz_json depz_warnings)
+    if(NOT WIN32)
+      add_test(NAME abi.auto-exposure COMMAND abi_auto_exposure)
+      set_tests_properties(abi.auto-exposure PROPERTIES LABELS abi TIMEOUT 120
+        ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+    endif()
+    add_executable(abi_white_balance ${DEPZ_PRIVATE_DIR}/tests/abi_white_balance.cpp)
+    target_link_libraries(abi_white_balance PRIVATE depz depz_doctest depz_json depz_warnings)
+    add_test(NAME abi.white-balance COMMAND abi_white_balance)
+    set_tests_properties(abi.white-balance PROPERTIES LABELS abi TIMEOUT 120
+      ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+  endif()
+  # a locked white balance: the order of its writes
+  add_executable(unit_white_balance ${DEPZ_PRIVATE_DIR}/tests/unit_white_balance.cpp)
+  target_link_libraries(unit_white_balance PRIVATE depz_private_white_balance depz_doctest depz_warnings)
+  add_test(NAME unit.white-balance COMMAND unit_white_balance)
+  set_tests_properties(unit.white-balance PROPERTIES LABELS unit TIMEOUT 60)
 endif()
 
 # No test reaches an attached camera without its variable's leave (the flash read
@@ -460,7 +500,7 @@ endif()
 # that this list names every family of parity/parity.cpp's families(). The whole report:
 # tests/run_parity.py (make test-native).
 set(DEPZ_PARITY_FAMILIES errors calibration-storage lens-models camera-protocol camera-models camera-listing camera-family-modes camera-family-controls camera-resolve camera-lock-keys settings cache-dir metrics
-  calibration-sdk-json calibration-api rectification view camera-timing usbfs frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 region error-cases conformance
+  calibration-sdk-json calibration-api rectification view camera-timing auto-exposure usbfs frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 region error-cases conformance
   pipeline-description controls classical-depth model-support model-catalog engine-slugs engine-info runtime-version engine-placement engines-onnx-cpu engines-onnx-coreml engines-openvino engines-onnx-cuda engines-rknn-npu engines-litert-gpu
   engines-mnn engines-tensorrt engines-dynamic-output filters filters-ceiling postprocess scale-fit stage-failure photo pipeline-config canvas frame-calibration pipeline-corrections neural-depth neural-depth-onnx-cpu inference-controls pipeline-info recalibration-reset recalibration-stored-correction golden region-runtime data c-api not-ported)
 string(REPLACE ";" "," _depz_parity_list "${DEPZ_PARITY_FAMILIES}")

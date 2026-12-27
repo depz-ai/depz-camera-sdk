@@ -180,6 +180,8 @@ int main(void) {
   printf(",\"has_utc_offset\":%zu", offsetof(depz_frame_timing_t, has_utc_offset));
   printf(",\"utc_offset_ns\":%zu", offsetof(depz_frame_timing_t, utc_offset_ns));
   printf(",\"rows\":%zu", offsetof(depz_frame_timing_t, rows));
+  printf(",\"has_gain\":%zu", offsetof(depz_frame_timing_t, has_gain));
+  printf(",\"gain\":%zu", offsetof(depz_frame_timing_t, gain));
   printf("}}");
   printf(",\"depz_replay_options_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_replay_options_t));
   printf("\"struct_size\":%zu", offsetof(depz_replay_options_t, struct_size));
@@ -822,6 +824,7 @@ int main(void) {
   printf(",\"control_enum_member\":%zu", offsetof(depz_model_vtable_t, control_enum_member));
   printf(",\"control_set_number\":%zu", offsetof(depz_model_vtable_t, control_set_number));
   printf(",\"control_set_text\":%zu", offsetof(depz_model_vtable_t, control_set_text));
+  printf(",\"complete_with_scale\":%zu", offsetof(depz_model_vtable_t, complete_with_scale));
   printf("}}");
   printf(",\"depz_scale_point_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_scale_point_t));
   printf("\"struct_size\":%zu", offsetof(depz_scale_point_t, struct_size));

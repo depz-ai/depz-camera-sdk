@@ -1,0 +1,15 @@
+# The ROS image the pre-release check builds and tests the driver in (scripts/check_ros2.sh): the distro's ros-base image with
+# colcon, a compiler and every package of the two package.xml files (build, run and test dependencies, by rosdep: the
+# ament lint tools, gtest, Nav2's collision monitor, the image plugins). Built once; its tag carries a hash of the two
+# package.xml files and of this file, so a new dependency builds it again.
+#   podman build --build-arg BASE=ros:humble-ros-base-jammy -f packaging/Containerfile.check <packages/depz-camera-ros2>
+ARG BASE=ros:humble-ros-base-jammy
+FROM ${BASE}
+ENV DEBIAN_FRONTEND=noninteractive
+COPY depz_camera/package.xml /pkg/depz_camera/package.xml
+COPY depz_description/package.xml /pkg/depz_description/package.xml
+RUN apt-get update -qq && apt-get dist-upgrade -y -qq \
+ && apt-get install -y -qq --no-install-recommends build-essential cmake python3-colcon-common-extensions python3-numpy python3-opencv \
+ && rosdep update --rosdistro "$ROS_DISTRO" -q \
+ && rosdep install --from-paths /pkg --ignore-src -y -q --rosdistro "$ROS_DISTRO" \
+ && rm -rf /var/lib/apt/lists/*

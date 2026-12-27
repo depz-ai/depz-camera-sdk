@@ -184,11 +184,11 @@ public struct SourceControls {
         try withCString(name, "name") { (n) throws(DepzError) in
             try check(depz_source_control_get(source.source.raw, n, &c))
         }
-        return Control(c, members: [])
+        return Control(c, members: try source.controlMembers(c))
     }
 
-    /// Writes the device at once, the value as a whole number. No control handle, or the camera
-    /// refused it: `unavailable`; a storage control (pan_absolute, ...): `invalid_argument`.
+    /// Writes the device at once, the value as a whole number (the SDK's exposures in ms,
+    /// exposure_ms, exposure_min_ms and exposure_max_ms: as given). No control handle, or the camera refused it: `unavailable`; a storage control (pan_absolute, ...): `invalid_argument`.
     public func set(_ name: String, _ value: Double) throws(DepzError) {
         try withCString(name, "name") { (n) throws(DepzError) in
             try check(depz_source_control_set_number(source.source.raw, n, value))

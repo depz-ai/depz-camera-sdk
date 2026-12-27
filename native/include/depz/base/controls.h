@@ -64,7 +64,9 @@ typedef struct {
 
 /* The controls of a camera family on this system (Python: camera_family_controls,
  * and CameraInfo.controls by depz_camera_info's camera_family): names, ranges,
- * defaults, automatic switches; has_value 0. An unknown family has none. */
+ * defaults, automatic switches; has_value 0. Where the SDK runs the family's automatic
+ * exposure its six rows too (below), with the exposures of the family's default mode; an
+ * open camera's own list has those of the mode it runs in. An unknown family has none. */
 DEPZ_API depz_status depz_camera_family_controls_count(const char *camera_family, size_t *n);
 DEPZ_API depz_status depz_camera_family_control_at(const char *camera_family, size_t i,
                                                    depz_control_t *out);
@@ -82,9 +84,31 @@ DEPZ_API depz_status depz_camera_family_control_enum_member(const char *camera_f
  * source's those its vtable's camera_control_* give (none without them).
  * depz_control_get of a name the camera does not have:
  * DEPZ_OK with has_value 0. depz_control_set_number writes the device at once,
- * the value as a whole number (truncated): depz_control_get reads it back;
+ * the value as a whole number (truncated; the exposure limits below: as given):
+ * depz_control_get reads it back;
  * DEPZ_E_UNAVAILABLE when the camera refuses it or the source has no control
- * handle (a replay). */
+ * handle (a replay).
+ *
+ * The SDK's automatic exposure (contracts/auto-exposure/FORMAT.md). Where the SDK
+ * runs a camera's automatic itself, `auto_exposure` 3 is that automatic (1: manual,
+ * as ever) and six more rows are in the camera's controls; a camera without these
+ * rows runs its own automatic, and writing one of the names is DEPZ_E_UNAVAILABLE:
+ *   exposure_ms       the exposure in ms (`exposure` has a scale of the camera's own):
+ *                     readable always, written in manual exposure only
+ *   exposure_min_ms   the shortest exposure of the automatic, ms; 0: no limit
+ *   exposure_max_ms   the longest; 0: as long as the frame allows. These three are
+ *                     enums of the exposures this mode has; a write takes any number
+ *                     from 0 to 80 (a fraction too, not truncated) and
+ *                     depz_control_get gives the step in force, never 0
+ *   gain_max          the largest value of `gain` it uses (the row's max: the last useful)
+ *   exposure_priority 0 low_noise: exposure first, then gain; 1 low_blur: gain first
+ *   exposure_lock     1: exposure and gain stay as they are
+ * While the automatic runs a write of `exposure`, `exposure_ms` or `gain` is
+ * DEPZ_E_UNAVAILABLE. The
+ * exposure and gain of each frame: depz_frame_timing. Two ready sets: EXPOSURE_LOW_NOISE
+ * and EXPOSURE_LOW_BLUR of depz.hpp (their values with depz_controls_set_many_json:
+ * auto_exposure 3, exposure_min_ms 0, exposure_max_ms 0 / 10, gain_max 95,
+ * exposure_priority 0 / 1). */
 DEPZ_API depz_status depz_controls_count(depz_pipeline *p, depz_scope sc, const char *filter_slug,
                                          size_t *n);
 DEPZ_API depz_status depz_controls_at(depz_pipeline *p, depz_scope sc, const char *filter_slug,
@@ -133,13 +157,22 @@ DEPZ_API depz_status depz_controls_reset(depz_pipeline *p, depz_scope sc, const 
  * no control handle. A recording's: the values recorded at the frame played last
  * (set: DEPZ_E_UNAVAILABLE). A program's source: those of its vtable's
  * camera_control_* (none without them; a write goes to its camera_control_set
- * as given, not truncated). Enum members: depz_camera_family_control_enum_member
- * of the camera's family; a program's source's: depz_control_enum_member of a
- * pipeline on it. */
+ * as given, not truncated). Enum members: depz_source_control_enum_member. */
 DEPZ_API depz_status depz_source_controls_count(depz_source *s, size_t *n);
 DEPZ_API depz_status depz_source_controls_at(depz_source *s, size_t i, depz_control_t *out);
 DEPZ_API depz_status depz_source_control_get(depz_source *s, const char *name, depz_control_t *out);
-/* Writes the device at once, the value as a whole number (truncated); the frame
+/* Member i (from 0, below the row's enum_count) of an enum control of the source: the
+ * same as depz_control_enum_member of DEPZ_SCOPE_CAMERA of a pipeline on it, for every
+ * enum row of the source. The members of exposure_ms, exposure_min_ms and exposure_max_ms are the
+ * exposures of the mode the source is open in, under the mains filter in force.
+ * Errors: DEPZ_E_NOT_FOUND no such control, DEPZ_E_INVALID_ARGUMENT no such member.
+ * Before the source is open (and after its close) no control is listed, but the
+ * members of the camera family's own enum controls are answered; the rows of the
+ * SDK's automatic exposure are not there yet: DEPZ_E_NOT_FOUND. */
+DEPZ_API depz_status depz_source_control_enum_member(depz_source *s, const char *name, size_t i,
+                                                     depz_enum_member_t *out);
+/* Writes the device at once, the value as a whole number (truncated; an exposure limit
+ * of the SDK's automatic, DEPZ_SCOPE_CAMERA above: as given); the frame
  * timer hears of a write the camera took. DEPZ_E_UNAVAILABLE: no control handle, or
  * the camera refused it. A storage control (pan_absolute, tilt_absolute,
  * focus_absolute, zoom_absolute: the stored calibration correction) is read-only
@@ -150,7 +183,7 @@ DEPZ_API depz_status depz_source_control_set_number(depz_source *s, const char *
  * values_json a JSON object {name: value}, kept by the source and applied at every
  * depz_source_open right after its control handle opens, in the order given, as
  * the reference's: each value as Python's float() reads it (a number, a bool, a
- * number's text), written as a whole number; one that cannot be read or written
+ * number's text), written as a whole number (an exposure limit: as given); one that cannot be read or written
  * (a storage control among them) is logged as a warning and skipped; one the
  * camera refuses is skipped. Without a control handle none is applied. NULL or "{}"
  * clears them. values_json not an object, or a source that is not a live camera:

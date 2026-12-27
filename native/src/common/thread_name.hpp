@@ -47,6 +47,8 @@ struct Name {
 
 inline constexpr Name kCapture{"depz-capture"};      // a live camera's frames (CameraCapture::pump)
 inline constexpr Name kFrameRecords{"depz-records"};  // a DEPZ Odin's frame records (FrameRecords)
+inline constexpr Name kExposure{"depz-exposure"};    // the automatic exposure's writes (closed: auto_exposure/driver)
+inline constexpr Name kWhiteBalance{"depz-whitebal"};  // a white balance lock's late write (closed: white_balance/lock)
 inline constexpr Name kUsb{"depz-usb"};            // a usbfs camera's transfers (UsbStream::reap_loop)
 inline constexpr Name kReplay{"depz-replay"};        // a recording's realtime pump (Replay::pump)
 inline constexpr Name kPipeline{"depz-pipeline"};    // the pipeline's worker (run_worker)

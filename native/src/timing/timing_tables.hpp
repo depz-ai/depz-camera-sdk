@@ -41,6 +41,7 @@ struct PeriodRuleData {
   int64_t overhead_ns;
   int64_t overhead_uncertainty_ns;
   int64_t max_in_frame_ns;
+  bool scales_with_readout = false;  // a rule in sensor rows: its times grow with the mode's row time
 };
 
 struct FrameRecordData {
@@ -63,67 +64,67 @@ struct AntiBandingHalfPeriod {
   int64_t half_period_ns;
 };
 
-struct AntiBandingLevel {
-  int64_t from;
-  int64_t to;
-  double half_periods;
-};
-
-struct AntiBandingMode {
-  Platform platform;
-  const char *fourcc;
-  int32_t eye_h;
-  bool stereo;
-  double fps;
-};
-
 struct LatchData {
   int64_t before_last_row_ns;
   int64_t uncertainty_ns;
   int64_t max_shift_frames;  // a latch frame further from the source's is not used
 };
 
-// anti_banding.below_levels: a plateau below the first level under one filter
-struct AntiBandingBelowLevel {
-  int64_t filter;
-  int64_t from;
-  int64_t to;
-  int64_t exposure_ns;
+// anti_banding.mains_rows: the firmware's own arithmetic (FORMAT.md section 4 step 1), in every mode
+// A mode in which a firmware that turns one sensor's picture (a Varius V) counts the rows of a
+// mains half period with another line than the sensor's (mains_rows.turned_eyes_lines)
+struct TurnedEyesLine {
+  int32_t eye_h;
+  bool stereo;
+  double fps;
+  double line_ns;
+};
+
+struct MainsRowsData {
+  int64_t units_per_half_period;
+  int64_t one_half_period_to;
+  int64_t min_rows;
+  const int64_t *ignored_values;
+  int32_t n_ignored_values;
+  int64_t auto_longest_half_periods[3];  // by power_line_frequency 0/1/2
+  const TurnedEyesLine *turned_eyes_lines;
+  int32_t n_turned_eyes_lines;
 };
 
 struct AntiBandingData {
   const AntiBandingHalfPeriod *halves;
   int32_t n_halves;
-  const AntiBandingLevel *levels;
-  int32_t n_levels;
-  const AntiBandingMode *modes;
-  int32_t n_modes;
-  int64_t latency_frames;
-  int64_t shorten_from_stretch_latency_frames;
   std::optional<LatchData> latch;
-  int64_t level_uncertainty_ns;  // a level's uncertainty; 0: the linear model's
-  const AntiBandingBelowLevel *below_levels = nullptr;
-  int32_t n_below_levels = 0;
-  int64_t below_uncertainty_ns = 0;
+  int64_t level_uncertainty_ns;
+  MainsRowsData mains_rows;
 };
 
-struct LatencyMode {
-  Platform platform;
-  const char *fourcc;
-  int32_t eye_h;
-  bool stereo;
-  double fps;
-  int64_t latency_frames;
+// exposure.write_latency: frames until a write is in force, by whether the write to the
+// sensors (needs_ns) fits the blanking of the running frame
+struct WriteLatencyEyes {
+  int64_t needs_ns;
+  int64_t frames;
+  int64_t frames_fit;
+  std::optional<int64_t> first_eye_needs_ns = std::nullopt;  // so much blanking takes one sensor's write
 };
 
-// period_rule.measured_modes: the rule's overhead uncertainty in a mode it was measured in
-struct RuleMode {
-  Platform platform;
-  const char *fourcc;
-  int32_t eye_h;
-  bool stereo;
-  double fps;
-  int64_t overhead_uncertainty_ns;
+struct WriteLatencyData {
+  WriteLatencyEyes both_eyes;
+  WriteLatencyEyes one_eye;
+};
+
+// exposure.write_pair: an exposure and a gain written less than within_frames apart are in force
+// later than one alone: the first by first_extra_frames, the second extra_frames from the first's frame
+struct WritePairData {
+  // the second value's frames from the first write's frame, by the control written first (none: not measured)
+  struct AfterFirst {
+    std::optional<int64_t> exposure, gain;
+  };
+  int64_t within_frames;
+  int64_t first_extra_frames;
+  int64_t extra_frames;
+  AfterFirst leaving_long{};   // written while a frame lengthened by its exposure runs, the new one not long
+  AfterFirst entering_long{};  // the other way round
 };
 
 struct ExposureData {
@@ -134,21 +135,17 @@ struct ExposureData {
   std::optional<PeriodRuleData> period_rule;
   std::optional<FrameRecordData> frame_record;
   std::optional<AntiBandingData> anti_banding;
-  const LatencyMode *latency_modes;
-  int32_t n_latency_modes;
-  const RuleMode *rule_modes = nullptr;
-  int32_t n_rule_modes = 0;
-  // auto_longest_ns by power_line_frequency 0/1/2 (0: none) and its uncertainty
-  int64_t auto_longest_ns[3] = {0, 0, 0};
+  std::optional<WriteLatencyData> write_latency;
   int64_t auto_longest_uncertainty_ns = 0;
-  // the family's gain.latency_frames (its anti-banding modes), 0: none
-  int64_t gain_latency_frames = 0;
+  std::optional<WritePairData> write_pair = std::nullopt;
+  std::optional<int64_t> gain_latency_frames = std::nullopt;  // the gain's, where it is not latency_frames
 };
 
 struct NextPtsData {
   int64_t offset_ns;
   int64_t offset_uncertainty_ns;
   double offset_per_period;  // ns per ns of nominal period beyond readout_period_ns
+  double offset_uncertainty_per_period = 0.0;  // the uncertainty's growth, likewise
 };
 
 struct FamilyData {

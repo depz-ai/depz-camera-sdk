@@ -18,9 +18,9 @@ Contents: [Install](#install) · [Doctor](#4-doctor) · [Run](#run) · [One node
 ## Install
 
 Five steps, about 20 minutes, most of it the download of ROS 2. You need **Ubuntu 24.04 with ROS 2 Jazzy** (the first
-choice) or **Ubuntu 22.04 with ROS 2 Humble**, on x86_64 (ARM64: [From source](#from-source)). The commands name Jazzy: on
-Humble write `humble` for `jazzy` everywhere (`/opt/ros/humble`, `ros-humble-desktop`, `ros-humble-depz-camera`, and `jammy`
-for `noble` in a `.deb`'s name).
+choice) or **Ubuntu 22.04 with ROS 2 Humble**, on x86_64 or ARM64 (a Jetson with JetPack 6 is Ubuntu 22.04: Humble). The
+commands name Jazzy: on Humble write `humble` for `jazzy` everywhere (`/opt/ros/humble`, `ros-humble-desktop`,
+`ros-humble-depz-camera`, and `jammy` for `noble` in a `.deb`'s name), on ARM64 `arm64` for `amd64`.
 
 ### 1. ROS 2
 
@@ -42,8 +42,9 @@ terminal now has ROS switched on.
 ### 2. From the .deb
 
 Download the file of your distribution from the SDK's release, `ros-jazzy-depz-camera_<version>-1noble_amd64.deb`
-(Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); this package is version **0.6.1**. Install it
-with `apt`, which also takes the few ROS packages it needs:
+(Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); on ARM64 the `_arm64.deb` beside it,
+`ros-jazzy-depz-camera_<version>-1noble_arm64.deb` or `ros-humble-depz-camera_<version>-1jammy_arm64.deb`;
+this package is version **0.7.0**. Install it with `apt`, which also takes the few ROS packages it needs:
 
 <!-- doc-check: skip — apt installs the file the user downloaded -->
 ```bash
@@ -54,10 +55,11 @@ If a `.sha256` file is beside the `.deb`, check the download first with `sha256s
 the node, its launch files, the SDK's libraries, the `depz` command and the camera's udev rule; not ROS 2, CUDA or the
 depth models. To update, install the newer file the same way; `sudo apt remove ros-jazzy-depz-camera` takes it away.
 The camera's body for a robot's URDF is a second, small package, `ros-jazzy-depz-description_<version>-1noble_all.deb`
-(`ros-humble-...-1jammy_all.deb`), on the same release ([On a robot](#on-a-robot)); the driver does not need it.
+(`ros-humble-...-1jammy_all.deb`), one file for x86_64 and ARM64, on the same release ([On a robot](#on-a-robot)); the
+driver does not need it.
 Each file is on the release also without its version, for a link that stays the same from release to release:
 `https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/ros-jazzy-depz-camera_amd64.deb` (and
-`ros-jazzy-depz-description_all.deb`, the `humble` ones alike, each with its `.sha256`).
+`ros-jazzy-depz-camera_arm64.deb`, `ros-jazzy-depz-description_all.deb`, the `humble` ones alike, each with its `.sha256`).
 
 ### 3. Find the camera
 
@@ -169,7 +171,7 @@ sudo apt install ros-jazzy-image-transport-plugins ros-jazzy-depth-image-proc
 
 ### From source
 
-For developers of the package, and for a machine without a `.deb` (an ARM64 board: Jetson, Raspberry Pi 5). The
+For developers of the package, and for a system without a `.deb` (another Ubuntu or ROS 2 distribution). The
 package's sources are open (Apache-2.0) in the folder `ros2/` of the public SDK repository; they build against the SDK's
 release archive of the same version, `depz-sdk-native-<version>-linux-x86_64.tar.gz` or `-linux-aarch64.tar.gz`, from
 the same release. Unpack it where it can stay, then build with `colcon` (`ARCH` is `x86_64` or `aarch64`):
@@ -293,6 +295,107 @@ ros2 launch depz_camera depz_cameras.launch.py cameras:=front=SERIAL calibration
 ros2 launch depz_camera depz_cameras.launch.py cameras:=front=SERIAL1,rear=SERIAL2 params_file:=$HOME/calibrations.yaml
 ```
 
+### Exposure
+
+How long the camera collects light, and how much it amplifies it, decide between blur and noise. The defaults suit a camera
+that stands still. For SLAM and on a robot take `low_blur`:
+
+```bash
+ros2 launch depz_camera depz_slam.launch.py                                   # low_blur, 10 ms at most, the pair without depth
+ros2 launch depz_camera depz_cameras.launch.py auto_exposure:=true exposure_priority:=low_blur exposure_max_ms:=10
+ros2 launch depz_camera depz_cameras.launch.py auto_exposure:=false exposure_ms:=5 gain:=20
+```
+
+These parameters change while the node runs. A parameter you give is written to the camera, and again when it comes back after an
+unplug; one you do not give stays as the camera has it, so give `auto_exposure:=true` with the limits: another program may have left the
+camera in manual exposure. The camera itself may keep what was written after the node ends. A node that was killed leaves the camera
+in manual exposure; it is put right when the node, or any program with this SDK, opens the camera again.
+
+| Parameter | Default | |
+|---|---|---|
+| `auto_exposure` | `true` | the exposure and the gain follow the light; `false`: they are `exposure_ms` and `gain` |
+| `exposure_priority` | `low_noise` | what the automatic prefers: `low_noise`, a longer exposure before more gain; `low_blur`, more gain before a longer exposure |
+| `exposure_min_ms` | `0` | the automatic's shortest exposure, 0 to 80 ms; 0: the camera's shortest |
+| `exposure_max_ms` | `0` | the automatic's longest exposure, 0 to 80 ms; 0: as long as the frame allows |
+| `gain_max` | `95` | the automatic's largest gain, 0 to 95; it reads the camera's last useful one when that is lower |
+| `exposure_lock` | `false` | `true`: the automatic holds the exposure and gain it has at that moment, after an unplug too. Lock it once the picture is good, not at the start |
+| `exposure_ms` | `0` | with `auto_exposure` `false`: the exposure, up to 80 ms; 0: as it is |
+| `gain` | `-1` | with `auto_exposure` `false`: the gain, a number of the camera's own scale; -1: as it is |
+| `white_balance_lock` | `false` | `true`: the automatic white balance is off, the colours stay. At the start and after an unplug the automatic first finds those of the present light, for 90 frames (3 s at 30 frames a second; not on an Odin) |
+| `power_line_frequency` | `50` | the lamps' mains: `50` or `60` Hz, `0` for none |
+
+<!-- doc-check: skip — ROS's own parameter tool on a running node -->
+```bash
+ros2 param set /depz/camera exposure_max_ms 5.0
+ros2 param get /depz/camera exposure_max_ms          # the step the camera took, a little less than 5
+ros2 param set /depz/camera auto_exposure false      # first; then exposure_ms and gain
+ros2 param set /depz/camera exposure_ms 5.0
+```
+
+The camera has a few steps, not every exposure: about 0.6, 1.2, 2.5, 5, 10, 20 and 30 ms with the mains at 50 Hz, and
+0.5, 1, 2.1, 4.2, 8.3, 16.6 and 25 ms at 60 Hz. `exposure_min_ms` is rounded up to one of them, the other times down.
+
+- **What a parameter reads** is what is in force: a time is the camera's step, and a limit of 0 reads the shortest or the longest
+  step the automatic takes. While the camera is away it reads what the camera will get. While the automatic runs, `exposure_ms`
+  reads 0 and `gain` -1: what it chose is in [`metadata`](#topics-relative-to-the-namespace).
+- **A refused value** changes nothing, and `ros2 param set` says why: out of range, refused by the camera, or `exposure_ms` and `gain`
+  while the automatic runs.
+- **Not on every camera.** `exposure_priority`, `exposure_min_ms`, `exposure_max_ms`, `gain_max`, `exposure_lock` and
+  `exposure_ms` come with the automatic exposure of the SDK, which runs on a Varius, a Minima and a Clarity on Linux. On an Odin
+  the camera's own automatic runs: the node says so once in the log, goes on without them, and refuses to set them. The rest works
+  on every camera.
+- **A recording** and `input:=ros` have no camera to set: the parameters are not used there.
+
+**Which settings for SLAM.** `low_blur` with `exposure_max_ms` 10 (`depz_slam.launch.py` sets both). If the picture still smears
+when the robot turns, take 5; it gets noisier, or dark in a dim room. Leave the automatic on where the light changes. Fixed values
+(`auto_exposure:=false`) are for a place whose light does not change.
+
+**The stamp** of every image is the middle of its exposure: halfway between the start of the first row's and the end of the last row's. That
+holds for every exposure: do not add or subtract any part of it. (A recording is stamped when it is played.)
+
+**What slows the stream.** An exposure cannot be longer than its frame: 33 ms at 30 frames a second. `exposure_max_ms` or
+`exposure_ms` above that makes the frames longer, and there are fewer of them. `exposure_max_ms` 0 never slows the stream where the
+SDK's automatic runs; a camera's own automatic does in a dim room
+([Few frames a second in a dim room](#few-frames-a-second-in-a-dim-room)).
+
+**Bands under lamps.** Lamps flicker with the mains, and an exposure that does not hold whole flickers has bright and dark bands.
+Set `power_line_frequency` to the country's mains. Exposures of 10, 20 or 30 ms have no bands at 50 Hz, and 8.3, 16.7 or 25 ms at
+60 Hz: `exposure_max_ms` 10 becomes the right one of these. Any shorter exposure can have bands, also when the automatic takes it in bright
+light. `exposure_min_ms` 10 prevents that, and may make a bright picture too bright.
+
+### The time of a pixel
+
+The sensor exposes its rows one after the other (rolling shutter). The stamp is the middle of the whole picture's exposure; the
+first and the last row's are up to 15 ms before and after it. `metadata` has what is needed to work it out:
+
+| Value | |
+|---|---|
+| `row_time_us` | from one captured row to the next |
+| `rows` | captured rows of one eye |
+| `first_row_offset_ms` | the middle of the first captured row's exposure minus the stamp; negative |
+| `rows_are` | `rows`; `columns` for a Varius V, whose sensors are mounted turned: a captured row is a column of the picture |
+| `left_first_row_at`, `right_first_row_at` | where the first captured row is in the left and in the right eye's picture: `top`, `left` or `right` |
+| `timestamp_uncertainty_ms` | how far off the stamp can be |
+| `time_source` | `device_clock`: timed by the camera's clock; `arrival`: by the frame's arrival at the computer, less exact |
+
+For the pixel in column `u` and row `v` (from 0) of `left_raw/image_raw` or `right_raw/image_raw`, an image of `width` x `height`:
+
+```text
+captured row   top:    y = (v + 0.5) * rows / height - 0.5
+               left:   y = (u + 0.5) * rows / width - 0.5
+               right:  y = (width - u - 0.5) * rows / width - 0.5
+
+time = stamp + first_row_offset_ms / 1000 + y * row_time_us / 1000000      (seconds)
+```
+
+That is the middle of the pixel's exposure, which began `exposure_ms` / 2 before it. It holds for an image smaller than the capture too:
+`rows` counts the captured rows.
+
+- **Varius V.** Take the line of each eye's own `..._first_row_at`: in a recording of firmware 2 one eye is read out from the
+  left and the other from the right; with the firmware the driver runs today (3 and later) both from the same side.
+- **Not for the rectified images, the depth and the cloud.** Rectifying moves every pixel, so a row there is not a captured row.
+- **A recording** is stamped when it is played: there the formula gives the time within the picture, not when it was taken.
+
 ### What goes to the network
 
 The node itself sends nothing anywhere but ROS topics. The SDK under it reaches `depz.ai` for three things, each with its
@@ -327,7 +430,7 @@ several with no `serial` named, says why and exits with 1; the others go on.
 | `calibration` | `""` | a file with the camera's calibration in place of the one it stores ([A calibration from a file](#a-calibration-from-a-file)) |
 | `parent_frame`, `mount_xyz`, `mount_rpy`, `publish_tf` | `""`, `[0,0,0]`, `[0,0,0]`, `true` | where the camera hangs on a robot ([On a robot](#on-a-robot)) |
 
-The parameters are fixed while the node runs. The reliability parameters (`reconnect_period_s`, `reconnect_timeout_s`,
+The exposure parameters are in [Exposure](#exposure); they change while the node runs, the others are fixed. The reliability parameters (`reconnect_period_s`, `reconnect_timeout_s`,
 `stall_timeout_s`, `exit_on_failure`) are in [Reliability](#reliability).
 
 ## Reliability
@@ -414,6 +517,7 @@ other camera's longest gap is the same, 130 ms, before and during an unplug.
 | `left/camera_info`, `right/camera_info` | `CameraInfo` | the pinhole of those pixels: D = 0, R = I, P = K \| (Tx 0 0), Tx = -fx * baseline on the right; none for a wide-angle lens (Limitations) |
 | `left_raw/image_raw`, `right_raw/image_raw` | `Image` bgr8 | the eye as the camera sends it |
 | `left_raw/camera_info`, `right_raw/camera_info` | `CameraInfo` | K, D, R, P of the raw eye (`Calibration::eye_rectification`); none for a wide-angle lens |
+| `metadata` | `diagnostic_msgs/DiagnosticArray` | the exposure of the frame, with the stamp of its images: one status `exposure` with the values `exposure_ms`, `exposure_uncertainty_ms` and `gain` (the camera's own scale), and when each row was exposed ([The time of a pixel](#the-time-of-a-pixel)). A value that is not known is missing, as the gain under a camera's own automatic, and for a few frames after a change. Not for `input:=ros` |
 | `depth/image_rect` | `Image` 32FC1 | metres, NaN for no depth (REP 118), aligned to `left/image_rect` |
 | `depth/camera_info` | `CameraInfo` | that of the left rectified image; none for a wide-angle lens |
 | `points` | `PointCloud2` | the cloud of that depth, organized, x y z rgb float32, NaN for no depth ([Point cloud](#point-cloud)) |
@@ -839,6 +943,16 @@ ros2 launch depz_camera depz_cameras.launch.py cameras:=demo=clip.mkv
 ros2 run depz_camera camera_node --ros-args -r __ns:=/demo -p recording:=clip.mkv -p loop:=false    # once, then the node ends
 ```
 
+### SLAM
+
+The rectified pair with short exposures and no depth; a stereo SLAM program reads `left/image_rect`, `right/image_rect` and the two
+`camera_info` in the camera's namespace. The arguments of `depz_cameras.launch.py` work here too ([Exposure](#exposure)):
+
+```bash
+ros2 launch depz_camera depz_slam.launch.py cameras:=front=SERIAL
+ros2 launch depz_camera depz_slam.launch.py exposure_max_ms:=5         # less blur, more noise
+```
+
 ### Several cameras
 
 A name before the serial is the camera's namespace and the prefix of its frames: `front` gives `/front/left/image_rect`,
@@ -1150,7 +1264,8 @@ The node ends with exit code 1 before it opens a camera, and the message says wh
 `camera_hz` of `/diagnostics` is about 16.6 and the camera is well. In a dim room the camera's auto-exposure stretches the
 frame to about 60 ms, and the frame rate follows the exposure: two cameras measured in a dim room sent 16.6 frames a second each,
 with no frame lost (`camera_drops` and `usb_frames_lost` count the losses). In more light the exposure is shorter and the rate
-higher. The node has no exposure parameter yet ([Limitations](#limitations)).
+higher. This is the camera's own automatic; where the SDK's runs, the rate stays unless `exposure_max_ms` allows more than a frame.
+The node says at the start which of the two it is when an exposure limit is set ([Exposure](#exposure)).
 
 <!-- doc-check: skip — a ROS tool of another package, on the user's own topic names -->
 ```bash
@@ -1288,8 +1403,9 @@ for them does nothing ([QoS](#qos)). The overrides are read when the node starts
 
 - **Ubuntu 24.04 with ROS 2 Jazzy, and Ubuntu 22.04 with ROS 2 Humble, on x86_64** are what the package is built and checked on: the
   `.deb` of each, installed on a clean Ubuntu and run on the SDK's tiny recording, and built from source with `colcon` against the SDK's release
-  archive. A Varius and a Minima were tried live (Humble), and a camera with Jazzy. ARM64 has no `.deb`: it is built from source
-  ([From source](#from-source)); built and tested so on a Jetson AGX Orin (Ubuntu 22.04, Humble, the tiny recording), not with a camera. Other ROS 2 distributions and other platforms are not tested.
+  archive. A Varius and a Minima were tried live (Humble), and a camera with Jazzy. The ARM64 `.deb` of each is built and
+  checked the same way in ARM64 containers (emulated on an x86_64 PC), not on a board with a camera; built from source
+  ([From source](#from-source)), the package was tested on a Jetson AGX Orin (Ubuntu 22.04, Humble, the tiny recording), not with a camera. Other ROS 2 distributions and other platforms are not tested.
 - **Not tested yet:** a run of 8 hours or more; the recalibration on a robot that moves; a Clarity and a Varius V live;
   the GPU memory of two or more cameras on one GPU with the neural model (two cameras ran at once on an RTX 3060 Laptop, not measured for
   memory).
@@ -1299,9 +1415,9 @@ for them does nothing ([QoS](#qos)). The overrides are read when the node starts
   supported: the node needs two eyes for its depth.
 - **No IMU and no confidence map.** The SDK has neither, so the node publishes no `imu` topic and no confidence map; a pixel
   with no depth is NaN in `depth/image_rect`.
-- **Camera settings are not parameters yet.** Exposure, gain and the rest of the camera's controls are not set from ROS ([Few
-  frames a second in a dim room](#few-frames-a-second-in-a-dim-room)); nor are commands to the camera of any kind.
-- **Parameters are read when the node starts** (changing some while it runs, e.g. from `rqt_reconfigure`, may come later). `ros2 param set` on a running node is refused
+- **Only the exposure settings of the camera are parameters** ([Exposure](#exposure)). Sharpness, contrast and the rest of its
+  controls are not set from ROS.
+- **Every other parameter is read when the node starts.** `ros2 param set` of one on a running node is refused
   (`parameter 'depth_model' cannot be set because it is read-only`): start the node again with the new value. The launch arguments (the depth model, the mount, the cloud, the
   QoS file) go to every camera of one launch; a camera with settings of its own is a launch of its own.
 - **No RViz panel of its own.** The camera's state is the [/diagnostics](#diagnostics) status (`rqt_robot_monitor` shows it),
@@ -1328,6 +1444,7 @@ for them does nothing ([QoS](#qos)). The overrides are read when the node starts
 ## More
 
 - The launch files: [`launch/depz_cameras.launch.py`](depz_camera/launch/depz_cameras.launch.py) (every launch argument is described in its docstring),
+  [`launch/depz_slam.launch.py`](depz_camera/launch/depz_slam.launch.py),
   [`launch/depz_cloud.launch.py`](depz_camera/launch/depz_cloud.launch.py).
 - The RViz layout: [`rviz/depz.rviz`](depz_camera/rviz/depz.rviz).
 - The node's sources: [`src/`](depz_camera/src).

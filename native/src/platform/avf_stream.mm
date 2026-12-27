@@ -12,6 +12,7 @@
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
 #include <dispatch/dispatch.h>
+#include <dlfcn.h>
 #import <objc/runtime.h>
 
 #include <atomic>
@@ -67,6 +68,27 @@ std::string text(NSString *s) {
 
 std::string describe(NSError *e) {
   return e != nil ? text(e.localizedDescription) : std::string("unknown error");
+}
+
+// AVFoundation takes in the cameras that came, left or restarted from notifications delivered on
+// the main thread's run loop alone: a program whose main thread never runs it keeps the list of
+// its start. So a listing asked on the main thread runs the loop's waiting work first, without
+// waiting for more. Not where the loop runs anyway (an app, or this call came from the loop
+// itself): its work must not run inside this call. On another thread nothing can be done here.
+// (depz_camera_tools.runloop, for the reference.)
+void deliver_device_changes() {
+  if (!NSThread.isMainThread) return;
+  if (CFStringRef mode = CFRunLoopCopyCurrentMode(CFRunLoopGetMain())) {
+    CFRelease(mode);
+    return;
+  }
+  // NSApp by name: the SDK does not link AppKit, and [NSApplication sharedApplication] would make one
+  if (void *app = dlsym(RTLD_DEFAULT, "NSApp")) {
+    id running = *static_cast<__unsafe_unretained id *>(app);
+    if (running != nil && [[running valueForKey:@"running"] boolValue]) return;
+  }
+  for (int i = 0; i < 100; i++)  // one piece of work a pass; bounded, should work make more work
+    if (CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true) != kCFRunLoopRunHandledSource) return;
 }
 
 // FFmpeg's getDevicesWithMediaType: the discovery session of the device types
@@ -174,12 +196,14 @@ avf::Access camera_authorization(double wait_s) {
 
 std::vector<std::pair<int, std::string>> avf_video_devices() {
   @autoreleasepool {
+    deliver_device_changes();
     return avf::number_devices(names_of(devices_of(AVMediaTypeVideo)), names_of(devices_of(AVMediaTypeMuxed)));
   }
 }
 
 std::vector<std::pair<std::string, std::string>> avf_video_device_ids() {
   @autoreleasepool {
+    deliver_device_changes();
     std::vector<std::pair<std::string, std::string>> out;
     for (AVCaptureDevice *d in devices_of(AVMediaTypeVideo)) out.emplace_back(text(d.uniqueID), text(d.localizedName));
     for (AVCaptureDevice *d in devices_of(AVMediaTypeMuxed)) out.emplace_back(text(d.uniqueID), text(d.localizedName));

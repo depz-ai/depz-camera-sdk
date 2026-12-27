@@ -23,6 +23,7 @@ by one edit, so the real pages are never touched.
 """
 
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -151,7 +152,14 @@ class GenDocsCheck(unittest.TestCase):
                 self.assertIn(said, output)
 
     def test_install_must_name_the_sdk_version(self):
-        code, output = check(lambda readme: readme.replace('**0.6.1**', '**the same**'))
+        xml = (PACKAGE / 'package.xml').read_text(encoding='utf-8')
+        version = re.search(r'<version>([^<]+)</version>', xml).group(1)
+
+        def unnamed(readme):
+            self.assertIn(f'**{version}**', readme)  # set_version.py writes it at every release
+            return readme.replace(f'**{version}**', '**the same**')
+
+        code, output = check(unnamed)
         self.assertEqual(code, 1)
         self.assertIn('does not name the SDK version', output)
 

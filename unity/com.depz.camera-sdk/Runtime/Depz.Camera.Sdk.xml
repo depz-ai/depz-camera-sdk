@@ -721,6 +721,10 @@
             control that already reads the value asked for is not written again
             (depz_controls_set_many_json).</summary>
         </member>
+        <member name="M:Depz.Camera.Sdk.ControlSet.SetMany(System.Collections.Generic.IReadOnlyDictionary{System.String,System.Double})">
+            <summary><see cref="M:Depz.Camera.Sdk.ControlSet.SetMany(System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})"/> of numbers, such as a ready
+            set of the automatic exposure (<see cref="P:Depz.Camera.Sdk.DepzSdk.ExposureLowBlur"/>).</summary>
+        </member>
         <member name="M:Depz.Camera.Sdk.ControlSet.Reset">
             <summary>Every control of the scope back to its default: the names not applied;
             empty when all were (Python: reset() -> list[str]).</summary>
@@ -1289,10 +1293,14 @@
             <summary>A copy of the pixels, rows packed (Width * BytesPerPixel apart).</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.FrameTiming">
-            <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).</summary>
+            <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).
+            Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not
+            known (the camera's own automatic runs, or the frame lies around a change of it).</summary>
         </member>
-        <member name="M:Depz.Camera.Sdk.FrameTiming.#ctor(System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.String,System.String,System.Nullable{System.Int64},System.Int32)">
-            <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).</summary>
+        <member name="M:Depz.Camera.Sdk.FrameTiming.#ctor(System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.String,System.String,System.Nullable{System.Int64},System.Int32,System.Nullable{System.Double})">
+            <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).
+            Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not
+            known (the camera's own automatic runs, or the frame lies around a change of it).</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.FrameTiming.RowExposureNs(System.Int32)">
             <summary>Row y's exposure: from ExposureStartNs + y * RowTimeNs for ExposureNs.</summary>
@@ -2931,6 +2939,17 @@
             FrameTiming.ClockDomain): contracts/camera-timing/timing.json host_clock for this platform,
             "linux_monotonic", "windows_qpc" or "macos_mach".</summary>
         </member>
+        <member name="P:Depz.Camera.Sdk.DepzSdk.ExposureLowNoise">
+            <summary>Automatic exposure for the cleanest picture, the defaults: exposure first, as long as
+            the frame allows, then gain. For <c>pipeline.Controls(ControlScope.Camera).SetMany</c> or a
+            camera source's initialControls (Python: EXPOSURE_LOW_NOISE).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepzSdk.ExposureLowBlur">
+            <summary>Automatic exposure for motion (SLAM, robots, a camera in the hand): gain first, and no
+            exposure longer than one half period of the mains. It only sets these values: change any of
+            them afterwards. Where the camera runs its own automatic, SetMany returns the limits' names
+            as not applied (Python: EXPOSURE_LOW_BLUR).</summary>
+        </member>
         <member name="M:Depz.Camera.Sdk.DepzSdk.GetSystemInfo(System.Boolean)">
             <summary>Facts about this computer, read at the time of the call (Python: system_info).
             listCameras: also the DEPZ cameras the system lists (<see cref="M:Depz.Camera.Sdk.DepzSdk.ListCameras"/>; nothing is
@@ -3378,7 +3397,8 @@
             <summary>The control's value read from the device; null when it could not be read.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.CameraControls.Set(System.String,System.Double)">
-            <summary>Writes the value (as a whole number); false when the camera refused it or the
+            <summary>Writes the value (as a whole number; the SDK's exposures in ms, exposure_ms,
+            exposure_min_ms and exposure_max_ms, as given); false when the camera refused it or the
             handle is gone. A storage control is read-only: DepzException InvalidArgument.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.SourceImage">

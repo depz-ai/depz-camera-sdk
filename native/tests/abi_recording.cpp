@@ -4029,6 +4029,21 @@ json family_table(const std::string &family) {
   return json::array();
 }
 
+// The rows after the family's table: the settings of the SDK's automatic exposure, where it runs
+// (contracts/auto-exposure; the closed part).
+size_t exposure_rows(const std::string &family) {
+#if defined(__linux__) && !defined(__ANDROID__)
+  std::ifstream in(contracts() / "auto-exposure" / "auto_exposure.json");
+  const json doc = json::parse(in);
+  const json platforms = doc["platforms"];
+  if (!DEPZ_TEST_WITH_PRIVATE || std::find(platforms.begin(), platforms.end(), "linux") == platforms.end()) return 0;
+  return doc["families"].contains(family) && doc["families"][family]["proven"].get<bool>() ? 6 : 0;
+#else
+  (void)family;
+  return 0;
+#endif
+}
+
 double none_or(const json &v) { return v.is_null() ? std::nan("") : v.get<double>(); }
 
 bool same(double a, double b) { return (std::isnan(a) && std::isnan(b)) || a == b; }
@@ -4050,8 +4065,8 @@ TEST_CASE("a camera family's controls: the contract's table, field by field") {
     REQUIRE(table.size() > 0);
     size_t n = 0;
     REQUIRE(depz_camera_family_controls_count(family, &n) == DEPZ_OK);
-    REQUIRE(n == table.size());
-    for (size_t i = 0; i < n; i++) {
+    REQUIRE(n == table.size() + exposure_rows(family));  // (those: parity.camera-family-controls)
+    for (size_t i = 0; i < table.size(); i++) {
       const json &want = table[i];
       CAPTURE(want["name"]);
       depz_control_t c{};
@@ -4131,6 +4146,7 @@ TEST_CASE("a source's own camera controls: the pipeline's camera scope on it, fr
   REQUIRE(depz_source_controls_count(s, &n) == DEPZ_OK);
   REQUIRE(n == np);
   REQUIRE(n > 0);
+  int members = 0;
   for (size_t i = 0; i < n; i++) {
     depz_control_t a{}, b{};
     a.struct_size = sizeof a;
@@ -4140,7 +4156,27 @@ TEST_CASE("a source's own camera controls: the pipeline's camera scope on it, fr
     CHECK(std::string(a.name) == b.name);
     CHECK(a.has_value == b.has_value);
     if (a.has_value) CHECK(a.value == b.value);
+    CHECK(a.enum_count == b.enum_count);
+    // every enum row's members, and the refusal past the last, as the pipeline gives them
+    for (int32_t k = 0; k <= a.enum_count; k++) {
+      depz_enum_member_t ma{}, mb{};
+      ma.struct_size = sizeof ma;
+      mb.struct_size = sizeof mb;
+      const depz_status want = k < a.enum_count ? DEPZ_OK : DEPZ_E_INVALID_ARGUMENT;
+      CHECK(depz_control_enum_member(p, DEPZ_SCOPE_CAMERA, nullptr, a.name, static_cast<size_t>(k), &ma) == want);
+      CHECK(depz_source_control_enum_member(s, a.name, static_cast<size_t>(k), &mb) == want);
+      CHECK(ma.value == mb.value);
+      CHECK(std::string(ma.label) == mb.label);
+      if (want == DEPZ_OK) members++;
+    }
   }
+  CHECK(members > 0);
+  depz_enum_member_t none{};
+  none.struct_size = sizeof none;
+  CHECK(depz_control_enum_member(p, DEPZ_SCOPE_CAMERA, nullptr, "no_such", 0, &none) == DEPZ_E_NOT_FOUND);
+  CHECK(depz_source_control_enum_member(s, "no_such", 0, &none) == DEPZ_E_NOT_FOUND);
+  CHECK(depz_source_control_enum_member(nullptr, "gain", 0, &none) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_source_control_enum_member(s, nullptr, 0, &none) == DEPZ_E_INVALID_ARGUMENT);
   depz_control_t g{};
   g.struct_size = sizeof g;
   REQUIRE(depz_source_control_get(s, "gain", &g) == DEPZ_OK);
@@ -4257,9 +4293,9 @@ TEST_CASE("the camera scope of a replay: the recorded values, no writes") {
   const json reset = json::parse(refused([](char *b, size_t cap, size_t *need) {
     return depz_controls_reset(gp, DEPZ_SCOPE_CAMERA, nullptr, b, cap, need);
   }));
-  std::vector<std::string> want = {"auto_exposure", "white_balance_auto"};
+  std::vector<std::string> want = {"auto_exposure"};
   for (const std::string &nm : names)
-    if (nm != "auto_exposure" && nm != "white_balance_auto") want.push_back(nm);
+    if (nm != "auto_exposure") want.push_back(nm);
   CHECK(reset.dump() == json(want).dump());
 
   // the other scopes are base::scope_of's (the pipeline's own here); an unknown scope is refused
@@ -4605,6 +4641,8 @@ TEST_CASE("metrics: output drops are counted; their rate follows recent drops an
   CHECK(metrics_of(p).output_drops > 0);
   {
     Consumer take(p);  // now every frame is taken: no more drops
+    const int64_t handed_before = PacedSource::pts.load();
+    const auto since = std::chrono::steady_clock::now();
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     const int64_t dropped = metrics_of(p).output_drops;
     CHECK(dropped > 0);
@@ -4612,7 +4650,15 @@ TEST_CASE("metrics: output drops are counted; their rate follows recent drops an
     // the count stays: the rate's fall does not reset it (a loaded machine's
     // consumer may still lose a few frames before the rate has fallen)
     CHECK(metrics_of(p).output_drops >= dropped);
-    CHECK(metrics_of(p).camera_fps > 50);          // frames still come
+    // frames still come: about as many as the source handed over in that time (not a fixed number:
+    // Windows' timer makes the 5 ms wait 15 ms and more)
+    const double fps = metrics_of(p).camera_fps;
+    const std::chrono::duration<double> took = std::chrono::steady_clock::now() - since;
+    const double handed_per_s =
+        static_cast<double>(PacedSource::pts.load() - handed_before) / (PacedSource::period_ms.load() * 1000.0) / took.count();
+    CAPTURE(handed_per_s);
+    CHECK(handed_per_s > 0);
+    CHECK(fps > 0.5 * handed_per_s);
   }
   PacedSource::period_ms = 10;
   depz_pipeline_stop(p);
@@ -5956,6 +6002,107 @@ TEST_CASE("an own model's controls: the scope inference, the coercion, the fit a
   CHECK(m.releases == 1);
 }
 
+// ScaledModel with asynchronous runs that apply the scale in complete, as a Python model's
+// postprocess. Run i ends once the test opened it: what is in flight is the test's to say.
+struct LateScaledModel : ScaledModel {
+  std::mutex mu;
+  std::condition_variable cv;
+  int submitted = 0, open = 0, told = 0;
+  bool set_inside = false;  // complete changes the scale itself after the map: it cannot tell one
+
+  static float value(const ScaledModel &m) { return static_cast<float>(2.0 * m.scale + m.offset); }
+  depz_model_vtable_t late_vtable(bool tells) {
+    depz_model_vtable_t vt = vtable(DEPZ_DEPTH_OUTPUT_METRIC, 0);
+    vt.user = static_cast<ScaledModel *>(this);
+    vt.submit = [](void *u, const depz_image_t *l, const depz_image_t *, void **run) {
+      auto *m = static_cast<LateScaledModel *>(static_cast<ScaledModel *>(u));
+      std::lock_guard<std::mutex> lock(m->mu);
+      *run = new std::pair<int, int32_t>(m->submitted++, l->height);
+      m->cv.notify_all();
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.wait = [](void *u, void *run, int32_t timeout_ms) {
+      auto *m = static_cast<LateScaledModel *>(static_cast<ScaledModel *>(u));
+      std::unique_lock<std::mutex> lock(m->mu);
+      const int i = static_cast<std::pair<int, int32_t> *>(run)->first;
+      return static_cast<depz_status>(
+          m->cv.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return i < m->open; }) ? DEPZ_OK
+                                                                                                  : DEPZ_E_TIMEOUT);
+    };
+    vt.complete = [](void *u, void *run, float *out, int32_t stride) {
+      std::unique_ptr<std::pair<int, int32_t>> r(static_cast<std::pair<int, int32_t> *>(run));
+      std::fill_n(out, static_cast<size_t>(stride) / sizeof(float) * static_cast<size_t>(r->second),
+                  value(*static_cast<ScaledModel *>(u)));
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.cancel = [](void *, void *run) { delete static_cast<std::pair<int, int32_t> *>(run); };
+    if (tells)
+      vt.complete_with_scale = [](void *u, void *run, float *out, int32_t stride, double *used_scale,
+                                  double *used_offset) {
+        auto *m = static_cast<LateScaledModel *>(static_cast<ScaledModel *>(u));
+        std::unique_ptr<std::pair<int, int32_t>> r(static_cast<std::pair<int, int32_t> *>(run));
+        std::fill_n(out, static_cast<size_t>(stride) / sizeof(float) * static_cast<size_t>(r->second), value(*m));
+        m->told++;
+        if (m->set_inside) m->scale = 7.0;  // the values stay as they came: not known
+        else *used_scale = m->scale, *used_offset = m->offset;
+        return static_cast<depz_status>(DEPZ_OK);
+      };
+    return vt;
+  }
+  void wait_submitted(int n) {
+    std::unique_lock<std::mutex> lock(mu);
+    REQUIRE(cv.wait_for(lock, std::chrono::seconds(30), [&] { return submitted >= n; }));
+  }
+  void open_runs(int n) {
+    std::lock_guard<std::mutex> lock(mu);
+    open = n;
+    cv.notify_all();
+  }
+};
+
+TEST_CASE("the fit takes a depth whose scale changed while its run was in flight, when the model tells it") {
+  // tells: complete_with_scale. Without it, or when it tells nothing, the scale of that map is
+  // not known: refused, as before the member.
+  for (const auto &[tells, inside] : {std::pair{true, false}, {true, true}, {false, false}}) {
+    CAPTURE(tells);
+    CAPTURE(inside);
+    Context c;
+    LateScaledModel m;
+    m.set_inside = inside;
+    depz_inference *inf = nullptr;
+    depz_stage *stage = nullptr;
+    depz_pipeline *p = scaled_pipeline(c.ctx, m.late_vtable(tells), &inf, &stage);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    m.wait_submitted(2);  // run 0's submit has returned: the library has its scale, 1
+    REQUIRE(depz_inference_control_set_number(inf, "depth_scale", 4.0) == DEPZ_OK);
+    m.open_runs(1);  // run 1 stays in flight: frame 0's depth is the only result
+    depz_frame *f = nullptr;
+    REQUIRE(depz_pipeline_get(p, 30000, &f) == DEPZ_OK);
+    depz_image_t d{};
+    d.struct_size = sizeof d;
+    REQUIRE(depz_frame_image(f, DEPZ_IMAGE_DEPTH, &d) == DEPZ_OK);
+    CHECK(static_cast<const float *>(d.data)[0] == 8.0f);
+    depz_frame_release(f);
+    const depz_scale_point_t pt[1] = {{sizeof(depz_scale_point_t), 1, 1, 12.0}};
+    depz_depth_scale_t out{};
+    out.struct_size = sizeof out;
+    const depz_status s = depz_depth_stage_fit_scale(stage, pt, 1, &out);
+    if (tells && !inside) {
+      CHECK(s == DEPZ_OK);
+      CHECK(out.depth_scale == doctest::Approx(6.0));  // the map's 4, times 12 m / 8 m
+      CHECK(out.depth_offset == 0.0);
+    } else {
+      CHECK(s == DEPZ_E_INVALID_STATE);
+    }
+    CHECK(m.told == (tells ? 1 : 0));
+    REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+    depz_pipeline_release(p);
+    depz_stage_release(stage);
+    depz_inference_release(inf);
+    CHECK(m.releases == 1);
+  }
+}
+
 TEST_CASE("an own model's depth_output and metric_needs_intrinsics: depth_scale_kind; an older struct has neither") {
   Context c;
   ScaledModel m;
@@ -6107,6 +6254,17 @@ size_t settled_thread_count() {
   return n;
 }
 
+// Whether the process's thread count comes back to `want` before `deadline` (Linux lists a joined
+// thread for a moment after pthread_join has returned): returns as soon as it does, instead of
+// waiting out a quiet 300 ms each time; a count that stays above fails at the deadline.
+bool thread_count_reaches(size_t want, std::chrono::steady_clock::time_point deadline) {
+  for (;;) {
+    if (thread_names().size() == want) return true;
+    if (std::chrono::steady_clock::now() >= deadline) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+}
+
 }  // namespace
 
 // F-arm-flake: a crash dump or `top -H` says which of the library's threads is which.
@@ -6136,6 +6294,9 @@ TEST_CASE("no thread of a pipeline outlives its release: 20 create / run / relea
   const size_t base_count = settled_thread_count();
   const std::multiset<std::string> base_live = live_library_threads();
   CHECK(base_live.empty());  // no pool another library started took one of our names
+  // one deadline for every cycle's settling (a loaded machine is slow to list them gone, never
+  // 20 times 2 s)
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
   for (int cycle = 0; cycle < 20; cycle++) {
     CAPTURE(cycle);
     std::multiset<std::string> running;
@@ -6143,7 +6304,7 @@ TEST_CASE("no thread of a pipeline outlives its release: 20 create / run / relea
     CHECK(running.size() > base_live.size());  // it ran threads of its own
     // right after the releases, no waiting: every thread of theirs has left its body
     CHECK(live_library_threads() == base_live);
-    CHECK(settled_thread_count() == base_count);  // and the system has let them go
+    CHECK(thread_count_reaches(base_count, deadline));  // and the system has let them go
   }
 }
 

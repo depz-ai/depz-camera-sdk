@@ -874,7 +874,7 @@ TEST_CASE("depth stage: fit_depth_scale / reset_depth_scale refusals, depth_scal
 }
 
 // The fit on a catalog model: Depth Anything (relative_inverse) on the golden mono clip. Only
-// with the closed part and the model's files in the cache (DEPZ_CACHE_DIR; nothing is
+// with the closed part and the model's files in the cache (the platform's default folder; nothing is
 // downloaded here).
 TEST_CASE("depth stage: fit_depth_scale on Depth Anything sets the controls, reset puts the defaults back") {
   const char *dir = std::getenv("DEPZ_CONTRACTS_DIR");

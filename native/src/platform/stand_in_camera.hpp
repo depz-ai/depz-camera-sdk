@@ -35,6 +35,11 @@
 //   DirectShow does.) The storage controls (pan_absolute, tilt_absolute, focus_absolute,
 //   zoom_absolute, focus_auto) only with "ptz": true; without, the camera has none, as the
 //   real Varius v2.1 (no PTZ): the correction is then not kept in the camera;
+// - the SDK's automatic exposure ("sdk_exposure", default off): this switch alone decides, not
+//   what contracts/auto-exposure says of the family (proven) and the system. Off: the camera's own
+//   automatic. On: the SDK's runs, on every system, and its six rows are in the source's
+//   controls (a family's rows without a source are the contract's, whatever the switch); the
+//   pictures do not follow the exposure. Closed part, and a family and mode with exposure steps, needed;
 // - its base record ("base_record": a JSON object, what the closed part keeps of a camera's
 //   calibration read: {"status": "ok", "serial": "<serial>-<N>", "number": N, ...}): with it
 //   (and "ptz": true) the camera has a correction store, as a real one - its storage controls
@@ -107,6 +112,7 @@ struct StandInCamera {
   std::string recording;  // the replayed recording's path; "": grey frames
   bool controls = true;
   bool ptz = false;
+  bool sdk_exposure = false;
   std::map<std::string, int64_t> storage;  // "storage": the storage controls' values at the start
   StandInFailures failures;
   std::optional<std::vector<ProfileControl>> profile_controls;  // none: no profile

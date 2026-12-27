@@ -61,7 +61,7 @@ namespace Depz.Camera.Sdk.Tests
             using var f = src.Grab(TimeSpan.FromSeconds(1))!;
             var t = f.Timing!;
             Assert.Equal(new FrameTiming(1516987157, 1553261772, (1516987157L + 1553261772L) / 2, 6469632, 83020, 381421, 6511142,
-                "linux_monotonic", "device_clock", 1796255998950000000, 720), t);   // rows: recorded since 2026-12-04
+                "linux_monotonic", "device_clock", 1796255998950000000, 720, null), t);   // rows: recorded since 2026-12-04
         }
 
         [Fact]

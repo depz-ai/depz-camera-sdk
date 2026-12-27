@@ -928,13 +928,21 @@ typedef struct {
    * Each is called under the inference's lock, never at the same time as warmup,
    * set_intrinsics, infer, submit or engine_info: a value set lands between two runs.
    * A run applies the values in force at its submit (or infer); a model that reads
-   * them later (its complete) gets a depth the library does not use for the fit if
-   * they changed meanwhile. NULL: no controls. */
+   * them later (its complete) says which with complete_with_scale, else its depth is
+   * not used for the fit if they changed meanwhile. NULL: no controls. */
   size_t (*control_count)(void *user);
   depz_status (*control_at)(void *user, size_t i, depz_control_t *out);
   depz_status (*control_enum_member)(void *user, const char *name, size_t i, depz_enum_member_t *out);
   depz_status (*control_set_number)(void *user, const char *name, double value);
   depz_status (*control_set_text)(void *user, const char *name, const char *value);
+  /* Appended (struct_size). For a model that applies its depth_scale / depth_offset in
+   * complete (Python: postprocess) and not as they were at the submit: called in place of
+   * complete, by its rules, and also gives the two values this map was made with, so that
+   * depz_depth_stage_fit_scale can use it when they changed while the run was in flight.
+   * Left as they come (NaN): not known, as after complete. Needs submit, wait, complete and
+   * cancel (without them it is not called). NULL: complete. */
+  depz_status (*complete_with_scale)(void *user, void *run, float *out, int32_t out_stride_bytes,
+                                     double *depth_scale, double *depth_offset);
 } depz_model_vtable_t;
 
 DEPZ_INFERENCE_API depz_status depz_inference_create_custom(depz_context *ctx, const depz_model_vtable_t *vt,

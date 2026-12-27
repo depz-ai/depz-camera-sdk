@@ -42,6 +42,10 @@ add_library(depz_net STATIC src/net/http.cpp)
 target_link_libraries(depz_net PUBLIC depz_internal depz_headers depz_json ${CMAKE_DL_LIBS} PRIVATE depz_warnings)
 if(WIN32)
   target_link_libraries(depz_net PUBLIC winhttp)
+elseif(APPLE)
+  # the system's proxy settings, which its libcurl does not read
+  target_sources(depz_net PRIVATE src/net/macos_proxy.cpp)
+  target_link_libraries(depz_net PUBLIC "-framework CFNetwork" "-framework CoreFoundation")
 endif()
 set_target_properties(depz_net PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden
                                           VISIBILITY_INLINES_HIDDEN ON)

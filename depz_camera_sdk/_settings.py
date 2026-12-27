@@ -223,6 +223,14 @@ def platform_environ() -> Mapping[str, str]:
     return {k: v for k, v in _ENVIRON_AT_IMPORT.items() if k in PLATFORM_VARIABLES}
 
 
+def windows_camera_clock(environ: Optional[Mapping[str, str]] = None) -> bool:
+    """The switch ``DEPZ_WINDOWS_CAMERA_CLOCK`` as it was at import: time a camera's frames on Windows by
+    its own clock, read by command (contracts/camera-timing/FORMAT.md section 6.1). Off unless set; off / none /
+    0 are off too. No field of :class:`Settings`: the C API has none."""
+    value = (_ENVIRON_AT_IMPORT if environ is None else environ).get("DEPZ_WINDOWS_CAMERA_CLOCK", "")
+    return bool(value.strip()) and not _switched_off(value)
+
+
 def setting_fields():
     """The fields of :class:`Settings` with their variable, kind and
     meaning (for ``contracts/settings.json``)."""

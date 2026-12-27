@@ -1,0 +1,18 @@
+"""The two ready sets of the SDK's automatic exposure (``contracts/auto-exposure``, ``sets``)."""
+from __future__ import annotations
+
+__all__: list = []          # internal: the API is the package's __all__
+
+
+from ._auto_exposure_defaults import AUTO_EXPOSURE
+
+EXPOSURE_LOW_NOISE: "dict[str, float]" = dict(AUTO_EXPOSURE["sets"]["low_noise"])
+"""Automatic exposure for the cleanest picture, the defaults: exposure first, as long as the frame
+allows, then gain. ``pipeline.controls("camera").set_many(EXPOSURE_LOW_NOISE)``."""
+
+EXPOSURE_LOW_BLUR: "dict[str, float]" = dict(AUTO_EXPOSURE["sets"]["low_blur"])
+"""Automatic exposure for motion - SLAM, robots, a camera in the hand: gain first, and no exposure
+longer than one half period of the mains (10 ms at 50 Hz, 8.3 ms at 60 Hz), the shortest that has no
+bands under lamps. (A Varius V with firmware 3 or later has no 10 ms: at 50 Hz it takes 8.3 ms, and
+lamps can show bands of about 10 %.) Where there are no lamps, or bands do not matter, less blur still is one more
+``set("exposure_max_ms", 5)``. It only sets these values: change any of them afterwards."""

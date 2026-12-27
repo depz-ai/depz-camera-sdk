@@ -83,6 +83,11 @@ sensor_msgs::msg::CameraInfo rectified_info(
 // (rational_polynomial) unless k4 .. k6 are 0 (plumb_bob, 5).
 sensor_msgs::msg::CameraInfo raw_info(const depz_eye_rectification_t & eye, const Header & header);
 
+// Where the first captured row of an eye lies in its upright picture, by the turn the SDK gives the
+// eye (depz_camera_info_t.eye_rotations_deg, + = counter-clockwise): "top"; "left" or "right" for a
+// turned sensor (a Varius V), whose captured rows are columns of the picture.
+const char * first_row_at(int32_t eye_rotation_deg);
+
 // Where a camera hangs on a robot: the pose of its link in parent, a translation xyz [m] and roll,
 // pitch, yaw [rad] about the parent's fixed x, y, z (REP 103, the rpy of a URDF joint: R = Rz(yaw)
 // Ry(pitch) Rx(roll)). No parent: no transform.

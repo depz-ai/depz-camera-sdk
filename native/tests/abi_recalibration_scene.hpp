@@ -33,8 +33,9 @@
 using json = nlohmann::json;
 
 #ifdef _WIN32
-// The MSVC runtime has no setenv: _putenv_s.
+// The MSVC runtime has no setenv / unsetenv: _putenv_s (an empty value removes the variable).
 inline int setenv(const char *name, const char *value, int) { return _putenv_s(name, value); }
+inline int unsetenv(const char *name) { return _putenv_s(name, ""); }
 #endif
 
 namespace recal_scene {

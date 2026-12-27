@@ -24,6 +24,11 @@
 #include "http_test_server.hpp"
 #include "models/model_file.hpp"
 #include "net/http.hpp"
+#if defined(__APPLE__)
+#include <CFNetwork/CFNetwork.h>
+
+#include "net/macos_proxy.hpp"
+#endif
 
 namespace fs = std::filesystem;
 using depz::engines::EngineError;
@@ -283,6 +288,99 @@ TEST_CASE("http: a proxy (HTTPS_PROXY) that cannot be reached fails at once with
   CHECK(s < 15.0);
   CHECK(g.bytes.empty());
 }
+
+#if defined(__APPLE__)
+namespace {
+
+// The system's proxy settings as a test gives them; no proxy variable in the environment.
+struct SystemProxySettings {
+  EnvVar a{"https_proxy", nullptr}, b{"HTTPS_PROXY", nullptr}, c{"http_proxy", nullptr}, d{"HTTP_PROXY", nullptr},
+      e{"all_proxy", nullptr}, f{"ALL_PROXY", nullptr}, g{"no_proxy", nullptr}, h{"NO_PROXY", nullptr};
+  CFMutableDictionaryRef settings =
+      CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  SystemProxySettings() { depz::net::macos::set_settings_for_tests(settings); }
+  ~SystemProxySettings() {
+    depz::net::macos::set_settings_for_tests(nullptr);
+    CFRelease(settings);
+  }
+  SystemProxySettings(const SystemProxySettings &) = delete;
+  SystemProxySettings &operator=(const SystemProxySettings &) = delete;
+
+  void put(CFStringRef key, int value) {
+    CFNumberRef n = CFNumberCreate(nullptr, kCFNumberIntType, &value);
+    CFDictionarySetValue(settings, key, n);
+    CFRelease(n);
+  }
+  void put(CFStringRef key, const char *value) {
+    CFStringRef s = CFStringCreateWithCString(nullptr, value, kCFStringEncodingUTF8);
+    CFDictionarySetValue(settings, key, s);
+    CFRelease(s);
+  }
+  void except(const char *host) {
+    CFStringRef s = CFStringCreateWithCString(nullptr, host, kCFStringEncodingUTF8);
+    const void *one[] = {s};
+    CFArrayRef list = CFArrayCreate(nullptr, one, 1, &kCFTypeArrayCallBacks);
+    CFDictionarySetValue(settings, kCFNetworkProxiesExceptionsList, list);
+    CFRelease(list);
+    CFRelease(s);
+  }
+};
+
+}  // namespace
+
+TEST_CASE("macOS: the system's proxy for a URL: its exceptions, SOCKS, a script, the environment first") {
+  using depz::net::macos::system_proxy;
+  SystemProxySettings sys;
+  CHECK(system_proxy("https://depz.ai/x").proxy.empty());
+  sys.put(kCFNetworkProxiesHTTPSEnable, 1);
+  sys.put(kCFNetworkProxiesHTTPSProxy, "proxy.example");
+  sys.put(kCFNetworkProxiesHTTPSPort, 3128);
+  CHECK(system_proxy("https://depz.ai/x").proxy == "http://proxy.example:3128");
+  CHECK(system_proxy("http://depz.ai/x").proxy.empty());  // the proxy of https:// alone
+  CHECK(depz::net::no_connection_text("https://depz.ai/x") == "no connection to depz.ai (proxy proxy.example:3128)");
+  sys.except("*.depz.ai");
+  CHECK(system_proxy("https://models.depz.ai/x").proxy.empty());
+  CHECK_FALSE(system_proxy("https://pypi.org/x").proxy.empty());
+  {
+    EnvVar v("HTTPS_PROXY", "http://other.example:1");
+    CHECK(system_proxy("https://pypi.org/x").proxy.empty());  // libcurl reads the variable itself
+  }
+  {
+    EnvVar v("NO_PROXY", "elsewhere.example");
+    CHECK(system_proxy("https://pypi.org/x").proxy.empty());
+  }
+  sys.put(kCFNetworkProxiesHTTPSEnable, 0);
+  sys.put(kCFNetworkProxiesSOCKSEnable, 1);
+  sys.put(kCFNetworkProxiesSOCKSProxy, "socks.example");
+  sys.put(kCFNetworkProxiesSOCKSPort, 1080);
+  CHECK(system_proxy("https://pypi.org/x").proxy == "socks5h://socks.example:1080");
+  sys.put(kCFNetworkProxiesSOCKSEnable, 0);
+  sys.put(kCFNetworkProxiesProxyAutoConfigEnable, 1);
+  sys.put(kCFNetworkProxiesProxyAutoConfigURLString, "http://proxy.example/proxy.pac");
+  CHECK(system_proxy("https://pypi.org/x").proxy.empty());
+  CHECK(system_proxy("https://pypi.org/x").script);
+  CHECK(depz::net::no_connection_text("https://pypi.org/x") ==
+        "no connection to pypi.org (the system's proxy script is not read: set HTTPS_PROXY)");
+}
+
+TEST_CASE("macOS: a download and a request go through the system's proxy") {
+  REQUIRE_HTTP();
+  HttpTestServer proxy;  // as a proxy of http:// it is asked for the whole URL
+  const std::string url = "http://127.0.0.1:" + std::to_string(HttpTestServer::closed_port()) + "/f.bin";
+  proxy.set(url, Route{"through the proxy"});
+  SystemProxySettings sys;
+  const std::string address = proxy.url("");  // http://127.0.0.1:<port>
+  sys.put(kCFNetworkProxiesHTTPEnable, 1);
+  sys.put(kCFNetworkProxiesHTTPProxy, "127.0.0.1");
+  sys.put(kCFNetworkProxiesHTTPPort, std::stoi(address.substr(address.rfind(':') + 1)));
+  Got g;
+  depz::net::fetch(request(url, g));
+  CHECK(g.bytes == "through the proxy");
+  depz::net::Request r;
+  r.url = url;
+  CHECK(depz::net::request(r).body == "through the proxy");
+}
+#endif
 
 TEST_CASE("models over http: resolved, the sha256 checked, a wrong file refused, an interrupted one fetched again") {
   REQUIRE_HTTP();

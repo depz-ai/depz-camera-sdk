@@ -9,9 +9,12 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
+#include <CoreFoundation/CoreFoundation.h>
+
 #include <cstdlib>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "common/abi.hpp"
@@ -29,6 +32,33 @@ TEST_CASE("the video devices: listed without opening one, numbered from 0") {
     MESSAGE("  [" << devices[i].first << "] " << devices[i].second);
     CHECK(devices[i].first == static_cast<int>(i));
   }
+}
+
+TEST_CASE("a listing on the main thread runs the main run loop's waiting work, and only there") {
+  // AVFoundation's list follows cameras that come and go through that loop alone; a camera
+  // plugged in is not tested here, only that the work waiting on the loop is done
+  __block int done = 0;
+  CFRunLoopRef loop = CFRunLoopGetMain();
+  CFRunLoopPerformBlock(loop, kCFRunLoopDefaultMode, ^{ done++; });
+  std::thread([] { (void)depz::platform::avf_video_devices(); }).join();
+  CHECK(done == 0);
+  (void)depz::platform::avf_video_devices();
+  CHECK(done == 1);
+  dispatch_async_f(dispatch_get_main_queue(), &done, [](void *n) { ++*static_cast<int *>(n); });
+  (void)depz::platform::avf_video_device_ids();
+  CHECK(done == 2);
+
+  // called from the loop itself: its other work waits for the loop, never runs inside the listing
+  __block int inside = -1;
+  CFRunLoopPerformBlock(loop, kCFRunLoopDefaultMode, ^{
+    CFRunLoopPerformBlock(loop, kCFRunLoopDefaultMode, ^{ done++; });
+    (void)depz::platform::avf_video_devices();
+    inside = done;
+  });
+  CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false);
+  CHECK(inside == 2);
+  (void)depz::platform::avf_video_devices();
+  CHECK(done == 3);
 }
 
 TEST_CASE("the IORegistry's USB devices: read without opening one") {

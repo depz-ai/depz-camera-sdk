@@ -859,9 +859,10 @@ COMPONENTS = {'ort-cpu': {'kind': 'onnx',
          'about': "MNN's C++ library. Linux aarch64: our build (alibaba ships none), made by "
                   'tools/native/build_mnn_linux_aarch64.sh (manylinux_2_28_aarch64 by digest, '
                   "cmake/MNN.cmake's options, no converter; reproducible: its sha256 is pinned here), "
-                  "bundled in the SDK package beside the plugins. macOS, Android, iOS: alibaba's 3.6.2 "
-                  'release zips, as published. No row for Linux x86-64 or Windows: ONNX Runtime and OpenVINO '
-                  'are faster there.',
+                  "bundled in the SDK package beside the plugins. Android, iOS: alibaba's 3.6.2 release "
+                  'zips, as published. No row for Linux x86-64 or Windows: ONNX Runtime and OpenVINO are '
+                  'faster there; none for macOS: the SDK has no mnn plugin there (use onnx-coreml or '
+                  'onnx-cpu).',
          'platforms': {'linux-aarch64': {'source': 'bundled',
                                          'sha256': 'e6d194c8290dd26eb3404d81d565c5876438c160f38824334cca03c4626dd6ab',
                                          'size': 3549840,
@@ -871,28 +872,6 @@ COMPONENTS = {'ort-cpu': {'kind': 'onnx',
                                          'preload': ['libMNN.so'],
                                          'arch': 'aarch64',
                                          'glibc_min': '2.27'},
-                       'macos-arm64': {'url': 'https://github.com/alibaba/MNN/releases/download/3.6.2/mnn_3.6.2_macos_x64_arm82_cpu_opencl_metal.zip',
-                                       'sha256': '827ad7930e1a13170e6a9bf904f1dbc8c0457c66624e32818ee11494fbf5a0e5',
-                                       'size': 18640094,
-                                       'disk_size': 18790096,
-                                       'files': ['mnn_3.6.2_macos_x64_arm82_cpu_opencl_metal/Dynamic/MNN.framework/Versions/A/MNN'],
-                                       'strip': 'mnn_3.6.2_macos_x64_arm82_cpu_opencl_metal/Dynamic/',
-                                       'library': 'MNN.framework/Versions/A/MNN',
-                                       'preload': ['MNN.framework/Versions/A/MNN'],
-                                       'arch': 'arm64',
-                                       'macos_min': '11.0',
-                                       'untested': True},
-                       'macos-x86_64': {'url': 'https://github.com/alibaba/MNN/releases/download/3.6.2/mnn_3.6.2_macos_x64_arm82_cpu_opencl_metal.zip',
-                                        'sha256': '827ad7930e1a13170e6a9bf904f1dbc8c0457c66624e32818ee11494fbf5a0e5',
-                                        'size': 18640094,
-                                        'disk_size': 18790096,
-                                        'files': ['mnn_3.6.2_macos_x64_arm82_cpu_opencl_metal/Dynamic/MNN.framework/Versions/A/MNN'],
-                                        'strip': 'mnn_3.6.2_macos_x64_arm82_cpu_opencl_metal/Dynamic/',
-                                        'library': 'MNN.framework/Versions/A/MNN',
-                                        'preload': ['MNN.framework/Versions/A/MNN'],
-                                        'arch': 'x86_64',
-                                        'macos_min': '10.11',
-                                        'untested': True},
                        'android-arm64': {'url': 'https://github.com/alibaba/MNN/releases/download/3.6.2/mnn_3.6.2_android_armv7_armv8_cpu_opencl_vulkan.zip',
                                          'sha256': '0b4cc255964de1e3ac8dce75dce316699a0a28b914ecacb7bea8465666858ece',
                                          'size': 6746981,

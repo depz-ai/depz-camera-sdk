@@ -1603,7 +1603,7 @@ The control's value read from the device; null when it could not be read.
 public unsafe bool Set(string name, double value)
 ```
 
-Writes the value (as a whole number); false when the camera refused it or the handle is gone. A storage control is read-only: DepzException InvalidArgument.
+Writes the value (as a whole number; the SDK's exposures in ms, exposure_ms, exposure_min_ms and exposure_max_ms, as given); false when the camera refused it or the handle is gone. A storage control is read-only: DepzException InvalidArgument.
 
 ### SourceImage
 
@@ -2919,10 +2919,10 @@ A copy of the pixels, rows packed (Width * BytesPerPixel apart).
 ### FrameTiming
 
 ```csharp
-public sealed record FrameTiming(long ExposureStartNs, long ExposureEndNs, long MidExposureNs, long ExposureNs, long RowTimeNs, long TimestampUncertaintyNs, long ExposureUncertaintyNs, string ClockDomain, string TimeSource, long? UtcOffsetNs, int Rows)
+public sealed record FrameTiming(long ExposureStartNs, long ExposureEndNs, long MidExposureNs, long ExposureNs, long RowTimeNs, long TimestampUncertaintyNs, long ExposureUncertaintyNs, string ClockDomain, string TimeSource, long? UtcOffsetNs, int Rows, double? Gain)
 ```
 
-When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).
+When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming). Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not known (the camera's own automatic runs, or the frame lies around a change of it).
 
 #### FrameTiming.RowExposureNs
 
@@ -3993,6 +3993,14 @@ public unsafe IReadOnlyList<string> SetMany(IReadOnlyDictionary<string, object> 
 
 Sets several controls (a number, a bool or an enum's word each); the names not applied (unknown, refused, a bad value), empty when all were (Python: set_many). The model's, the rectification's (view) and a filter's are applied in one step of a running pipeline, in the order given: no frame shows some of them only. The camera's: the automatic switches first, then the rest in the camera's own order, unknown names last; a control that already reads the value asked for is not written again (depz_controls_set_many_json).
 
+#### ControlSet.SetMany
+
+```csharp
+public IReadOnlyList<string> SetMany(IReadOnlyDictionary<string, double> values)
+```
+
+`SetMany(IReadOnlyDictionary)` of numbers, such as a ready set of the automatic exposure (`DepzSdk.ExposureLowBlur`).
+
 #### ControlSet.Reset
 
 ```csharp
@@ -4792,6 +4800,22 @@ public static string HostClockDomain { get; }
 ```
 
 The name of the host clock frame times are on (Python: timing.HOST_CLOCK_DOMAIN; FrameTiming.ClockDomain): contracts/camera-timing/timing.json host_clock for this platform, "linux_monotonic", "windows_qpc" or "macos_mach".
+
+#### DepzSdk.ExposureLowNoise *(property)*
+
+```csharp
+public static IReadOnlyDictionary<string, double> ExposureLowNoise { get; } = ExposureSet(0, 0)
+```
+
+Automatic exposure for the cleanest picture, the defaults: exposure first, as long as the frame allows, then gain. For `pipeline.Controls(ControlScope.Camera).SetMany` or a camera source's initialControls (Python: EXPOSURE_LOW_NOISE).
+
+#### DepzSdk.ExposureLowBlur *(property)*
+
+```csharp
+public static IReadOnlyDictionary<string, double> ExposureLowBlur { get; } = ExposureSet(10, 1)
+```
+
+Automatic exposure for motion (SLAM, robots, a camera in the hand): gain first, and no exposure longer than one half period of the mains. It only sets these values: change any of them afterwards. Where the camera runs its own automatic, SetMany returns the limits' names as not applied (Python: EXPOSURE_LOW_BLUR).
 
 #### DepzSdk.GetSystemInfo
 

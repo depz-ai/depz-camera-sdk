@@ -190,10 +190,12 @@ namespace Depz.Camera.Sdk
         }
     }
 
-    /// <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).</summary>
+    /// <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).
+    /// Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not
+    /// known (the camera's own automatic runs, or the frame lies around a change of it).</summary>
     public sealed record FrameTiming(long ExposureStartNs, long ExposureEndNs, long MidExposureNs, long ExposureNs,
         long RowTimeNs, long TimestampUncertaintyNs, long ExposureUncertaintyNs, string ClockDomain, string TimeSource,
-        long? UtcOffsetNs, int Rows)
+        long? UtcOffsetNs, int Rows, double? Gain)
     {
         /// <summary>Row y's exposure: from ExposureStartNs + y * RowTimeNs for ExposureNs.</summary>
         public (long Start, long End) RowExposureNs(int y) =>
@@ -214,7 +216,8 @@ namespace Depz.Camera.Sdk
             var source = t.time_source == NativeMethods.DEPZ_TIME_DEVICE_CLOCK ? "device_clock" : "arrival";
             return new FrameTiming(t.exposure_start_ns, t.exposure_end_ns, t.mid_exposure_ns, t.exposure_ns, t.row_time_ns,
                 t.timestamp_uncertainty_ns, t.exposure_uncertainty_ns, clock, source,
-                t.has_utc_offset != 0 ? t.utc_offset_ns : (long?)null, t.rows);
+                t.has_utc_offset != 0 ? t.utc_offset_ns : (long?)null, t.rows,
+                t.has_gain != 0 ? t.gain : (double?)null);
         }
     }
 

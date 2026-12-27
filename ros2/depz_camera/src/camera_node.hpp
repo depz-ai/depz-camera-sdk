@@ -28,6 +28,7 @@
 
 #include "calibration_file.hpp"
 #include "depth_model.hpp"
+#include "exposure_parameters.hpp"
 #include "frame_publisher.hpp"
 #include "messages.hpp"
 #include "node_config.hpp"
@@ -66,6 +67,7 @@ private:
   // input:=ros: the pair from ROS; the pipeline starts with its first
   std::shared_ptr<RosInput> input_;
   const NodeConfig config_;
+  ExposureParameters exposure_;  // every connection's camera gets them
   std::unique_ptr<FramePublisher> publisher_;
   // calibration:= , read when the node starts (a file it cannot use stops it there)
   std::optional<CalibrationFile> calibration_file_;

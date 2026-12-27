@@ -2,11 +2,14 @@
 # The DEPZ camera plugin as one .deb for a ROS 2 distro, built in that distro's own container.
 #
 #   packaging/build_deb.sh SDK_DIR [DISTRO=humble] [OUT_DIR=<repo>/build/deb]
-#     SDK_DIR  the SDK's release archive, unpacked (depz-sdk-native-<version>-linux-x86_64/: lib/, bin/, share/doc/depz/)
+#     SDK_DIR  the SDK's release archive, unpacked (depz-sdk-native-<version>-linux-x86_64/ or -linux-aarch64/: lib/, bin/, share/doc/depz/)
 #     result   OUT_DIR/ros-<distro>-depz-camera_<version>-1<codename>_<arch>.deb          (humble: jammy, jazzy: noble)
 #              OUT_DIR/ros-<distro>-depz-description_<version>-1<codename>_all.deb      (the camera's body for a URDF: xacro files and
 #              a launch file, no code: Architecture all, its own package so that a robot's description needs neither driver nor SDK)
 #     DOCKER   the container tool (default: docker, else podman)
+#     DEPZ_DEB_ARCH  amd64 or arm64: build in that architecture's ROS image (docker.io/<amd64|arm64v8>/ros:..., --platform
+#              linux/<arch>; an arm64 build on an x86_64 machine runs under qemu-user binfmt), and the SDK_DIR must be that
+#              architecture's archive (-linux-aarch64 for arm64). Unset (the default): the plain ros:<distro> image, the machine's own
 #     DEPZ_DEB_PRERELEASE  rcN for a release candidate vX.Y.Z-rcN: the Debian version is X.Y.Z~rcN-1<codename> (older than X.Y.Z)
 #
 # Inside: the plugin (component, programs, launch files, RViz config), the SDK's libraries, engine plugins and `depz`
@@ -47,17 +50,28 @@ if [[ -z ${DEPZ_DEB_INSIDE:-} ]]; then                 # ---- on the machine: lo
     desc_version=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' "$HERE/depz_description/package.xml")
     [[ $desc_version == "$version" ]] || die "depz_description/package.xml says $desc_version, depz_camera's is $version: one version"
     [[ -z ${DEPZ_DEB_PRERELEASE:-} || $DEPZ_DEB_PRERELEASE =~ ^rc[0-9]+$ ]] || die "DEPZ_DEB_PRERELEASE is rcN, got $DEPZ_DEB_PRERELEASE"
+    platform=(); image=ros:$DISTRO-ros-base-$CODENAME
+    case ${DEPZ_DEB_ARCH:-} in
+        '') ;;
+        amd64) platform=(--platform linux/amd64); image=docker.io/amd64/$image; elf=x86-64 ;;
+        arm64) platform=(--platform linux/arm64); image=docker.io/arm64v8/$image; elf=aarch64 ;;
+        *) die "DEPZ_DEB_ARCH is amd64 or arm64, got $DEPZ_DEB_ARCH" ;;
+    esac
+    [[ -z ${DEPZ_DEB_ARCH:-} ]] || file -bL "${sdk_libs[0]}" | grep -q "ELF 64-bit.* $elf," ||
+        die "the SDK in $SDK is not $DEPZ_DEB_ARCH: $(file -bL "${sdk_libs[0]}")"
     mkdir -p "$OUT"
-    exec "$DOCKER" run --rm -v "$SDK":/sdk:ro -v "$HERE":/src:ro -v "$UDEV":/udev.rules:ro -v "$OUT":/out \
+    exec "$DOCKER" run --rm "${platform[@]}" -v "$SDK":/sdk:ro -v "$HERE":/src:ro -v "$UDEV":/udev.rules:ro -v "$OUT":/out \
         -e DEPZ_DEB_INSIDE=1 -e DEPZ_DEB_DISTRO="$DISTRO" -e DEPZ_DEB_VERSION="$version" -e DEPZ_DEB_OWNER="$(id -u):$(id -g)" \
-        -e DEPZ_DEB_SDK_BUILD_PATHS="${DEPZ_DEB_SDK_BUILD_PATHS:-}" -e DEPZ_DEB_PRERELEASE="${DEPZ_DEB_PRERELEASE:-}" -e SHLIBDEPS="${SHLIBDEPS:-dpkg-shlibdeps}" \
-        "ros:$DISTRO-ros-base-$CODENAME" bash /src/packaging/build_deb.sh
+        -e DEPZ_DEB_JOBS="${DEPZ_DEB_JOBS:-}" -e DEPZ_DEB_SDK_BUILD_PATHS="${DEPZ_DEB_SDK_BUILD_PATHS:-}" -e DEPZ_DEB_PRERELEASE="${DEPZ_DEB_PRERELEASE:-}" -e DEPZ_DEB_ARCH="${DEPZ_DEB_ARCH:-}" -e SHLIBDEPS="${SHLIBDEPS:-dpkg-shlibdeps}" \
+        "$image" bash /src/packaging/build_deb.sh
 fi
 
 # ---- in the container
 DISTRO=$DEPZ_DEB_DISTRO; VERSION=$DEPZ_DEB_VERSION; PREFIX=/opt/ros/$DISTRO; SDK=/sdk; OUT=/out
 CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
-ARCH=$(dpkg --print-architecture); NAME=ros-$DISTRO-depz-camera; FULL=$VERSION${DEPZ_DEB_PRERELEASE:+~$DEPZ_DEB_PRERELEASE}-1$CODENAME
+ARCH=$(dpkg --print-architecture)
+[[ -z ${DEPZ_DEB_ARCH:-} || $ARCH == "$DEPZ_DEB_ARCH" ]] || die "the container is $ARCH, DEPZ_DEB_ARCH is $DEPZ_DEB_ARCH"
+NAME=ros-$DISTRO-depz-camera; FULL=$VERSION${DEPZ_DEB_PRERELEASE:+~$DEPZ_DEB_PRERELEASE}-1$CODENAME
 WORK=/tmp/deb; STAGE=$WORK/stage; DOC=$STAGE/usr/share/doc/$NAME
 PACKAGE_XML=/src/depz_camera/package.xml
 export DEBIAN_FRONTEND=noninteractive
@@ -82,7 +96,7 @@ for p in $run_deps $SUGGESTS; do apt-cache show "$p" > /dev/null 2>&1 || die "$p
 set +u; . "$PREFIX/setup.bash"; set -u
 cmake -S /src/depz_camera -B $WORK/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" -DBUILD_TESTING=OFF \
       -DDEPZ_PACKAGE=ON -Ddepz_DIR=$SDK/lib/cmake/depz
-cmake --build $WORK/build -j "$(nproc)"
+cmake --build $WORK/build -j "${DEPZ_DEB_JOBS:-$(nproc)}"
 DESTDIR=$STAGE cmake --install $WORK/build --strip
 
 # 2. the SDK as it is, in the archive's own layout (bin/depz finds lib/ by its RUNPATH $ORIGIN/../lib, the engine plugins are

@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -17,6 +18,7 @@
 #include "common/abi.hpp"
 #include "common/context.hpp"
 #include "common/controls.hpp"
+#include "common/thread_name.hpp"
 
 // A registered engine: shared by the registry and its open sessions.
 struct DepzEngine {
@@ -71,6 +73,9 @@ struct Job {
   depz_status code = DEPZ_OK;  // the run's failure (finished only)
   std::string message;
   std::vector<float> map;  // the canvas's height rows of width floats (finished, DEPZ_OK only)
+  // The depth_scale / depth_offset the map was made with, when the model told them (an own
+  // model's complete_with_scale); NaN: not told. As map: written before finished, read after.
+  double scale = std::numeric_limits<double>::quiet_NaN(), offset = std::numeric_limits<double>::quiet_NaN();
 
   bool done() {
     std::lock_guard<std::mutex> lock(mu);
@@ -181,3 +186,30 @@ struct depz_inference : depz::detail::Object {
     if (vt.release) vt.release(vt.user);
   }
 };
+
+namespace depz::detail {
+
+// One synchronous run (depz_inference_infer; the depth stage's of a model without asynchronous
+// runs), the caller holding inf.mutex: so the controls read in the same lock are the run's.
+inline depz_status infer_locked(depz_inference &inf, const depz_image_t *left, const depz_image_t *right, float *out,
+                                int32_t out_stride_bytes) {
+  if (!inf.vt.mono && right == nullptr) return fail(DEPZ_E_MODEL_NEEDS_STEREO, "a stereo model needs both eyes");
+  if (left->format != DEPZ_PIX_BGR8 || (right && right->format != DEPZ_PIX_BGR8))
+    return fail(DEPZ_E_INVALID_ARGUMENT, "the canvas images are BGR8");
+  if (right && (right->width != left->width || right->height != left->height))
+    return fail(DEPZ_E_INVALID_ARGUMENT, "the two eyes differ in size");
+  if (inf.vt.input_width > 0 && (left->width != inf.vt.input_width || left->height != inf.vt.input_height))
+    return fail(DEPZ_E_INVALID_ARGUMENT, "the canvas is not the model's input size",
+                "{\"input_width\": " + std::to_string(inf.vt.input_width) +
+                    ", \"input_height\": " + std::to_string(inf.vt.input_height) + "}");
+  if (out_stride_bytes < left->width * static_cast<int32_t>(sizeof(float)))
+    return fail(DEPZ_E_INVALID_ARGUMENT, "out_stride_bytes is less than a row");
+  // a model's runtime may start or grow its pools at any run: under the process's name
+  // (common/thread_name.hpp; an engine's own calls are covered in engines.cpp too)
+  const depz::threads::Neutral neutral;
+  return depz::detail::call_extension("model.infer", [&] {
+    return inf.vt.infer(inf.vt.user, left, inf.vt.mono ? nullptr : right, out, out_stride_bytes);
+  });
+}
+
+}  // namespace depz::detail

@@ -54,6 +54,36 @@ in the SDK's repository maps each C# name to its Python name, or says why it has
     The library releases it with the release callback.
   - A `SourceImage`'s pixels stay pinned until the next grab.
 
+## A camera on a robot
+
+A camera that moves wants short exposures. The set `DepzSdk.ExposureLowBlur` lets the SDK's automatic
+exposure raise the gain first and keep the exposure under one half period of the mains; `DepzSdk.ExposureLowNoise` is
+the default, the cleanest picture.
+
+```csharp
+using var source = new CameraSource(DepzSdk.FindCamera());
+using var robot = new Pipeline(source, config: new PipelineConfig { Streams = Streams.Raw });
+robot.Start();
+var camera = robot.Controls(ControlScope.Camera);
+var notApplied = camera.SetMany(DepzSdk.ExposureLowBlur);
+if (notApplied.Count == 0) camera.Set("exposure_max_ms", 5);   // shorter still
+
+using var packet = robot.Get(TimeSpan.FromSeconds(5));
+if (packet?.Timing is { } timing)
+    Console.WriteLine($"{timing.ExposureNs / 1e6} ms, gain {timing.Gain?.ToString() ?? "not known"}");
+```
+
+The settings of the automatic (`exposure_min_ms`, `exposure_max_ms`, `gain_max`,
+`exposure_priority`, `exposure_lock`) and the exposure in ms (`exposure_ms`, written in manual
+exposure: `auto_exposure` 1) are ordinary camera controls, listed only where the SDK runs the
+exposure: today a Varius, a Minima or a Clarity on Linux. Elsewhere `SetMany` returns their names as
+not applied and the camera keeps its own automatic; the code above works either way.
+
+Units: the timing's exposure is in ns, these controls' in ms, fractions included: a limit of 0 is
+none, and a limit reads as the step in force. The gain is the value of the camera's `gain`
+control, not a factor, and is `null` when it is not known: the camera's own automatic runs, or the
+frame lies around a change of it.
+
 ## Engine packs
 
 A neural model (such as `DepzInference.BuildInference("lite-any-stereo", "v2-s-640x384")`) runs

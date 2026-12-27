@@ -73,6 +73,9 @@ struct FamilyData {
   size_t n_controls;
   const ControlData *windows_controls;
   size_t n_windows_controls;
+  // CameraSpec.white_balance_settle_frames: the frames of a new stream before its white balance is
+  // locked; 0: a lock holds as it is
+  int32_t white_balance_settle_frames;
 };
 
 // The spec of a camera family ("varius", ...), or nullptr.

@@ -151,10 +151,20 @@ const std::vector<Family> &families() {
        "N2",
        {{"camera-timing/vectors.json",
          {"models", "captures", "synthetic_sync", "synthetic_drift_change", "synthetic_dropped_sample",
-          "synthetic_sequence_back", "synthetic_overflow", "synthetic_frame_records", "exposure"}},
+          "synthetic_sequence_back", "synthetic_overflow", "synthetic_frame_records", "synthetic_pair", "exposure"}},
         {"camera-timing/captures.json", {}},
-        {"camera-timing/timing.json", {}}},
+        {"camera-timing/timing.json", {}},
+        // the clock read by command: replayed by the closed part's command_clock_tests.cpp (parity.unit)
+        {"camera-timing/command_clock.json", {}},
+        {"camera-timing/command_clock_vectors.json", {}}},
        depz::parity::run_camera_timing},
+      // the SDK's automatic exposure (closed: parity_auto_exposure.cpp)
+      {"auto-exposure",
+       "vectors",
+       "N2",
+       {{"auto-exposure/vectors.json", {"meter", "brightness", "steps", "gains", "loop"}},
+        {"auto-exposure/auto_exposure.json", {}}},
+       {}},
       // the usbfs backend (Linux usbfs, Android usb_fd): the descriptors, probe/commit, payload
       // reassembly, errors and control requests here (platform/uvc_usb); its flash_read by the closed
       // part's runner (the page read; skipped in a build of the open tree alone)

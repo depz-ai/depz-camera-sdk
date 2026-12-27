@@ -231,6 +231,11 @@ sensor_msgs::msg::CameraInfo raw_info(const depz_eye_rectification_t & eye, cons
   return m;
 }
 
+const char * first_row_at(int32_t eye_rotation_deg)
+{
+  return eye_rotation_deg == 0 ? "top" : eye_rotation_deg > 0 ? "left" : "right";
+}
+
 geometry_msgs::msg::TransformStamped mount_transform(
   const Mount & mount, const std::string & child,
   const builtin_interfaces::msg::Time & stamp)

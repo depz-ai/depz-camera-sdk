@@ -11,12 +11,15 @@
 
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "common/abi.hpp"
 #include "platform/dshow_controls.hpp"
+#include "platform/request_gate.hpp"
+#include "platform/windows_enum.hpp"
 #include "platform/windows_media_source.hpp"
 
 // the system's headers after ours (windows_com.hpp's rule)
@@ -51,8 +54,8 @@ std::string hex(HRESULT hr) {
 template <class I>
 class ComPropertySet final : public DshowPropertySet {
  public:
-  ComPropertySet(std::shared_ptr<MediaSource> source, Com<I> iface)
-      : source_(std::move(source)), iface_(std::move(iface)) {}
+  ComPropertySet(std::shared_ptr<MediaSource> source, Com<I> iface, std::mutex &gate)
+      : source_(std::move(source)), iface_(std::move(iface)), gate_(gate) {}
   ~ComPropertySet() override {
     ensure_com();
     iface_.reset();
@@ -60,12 +63,14 @@ class ComPropertySet final : public DshowPropertySet {
   std::pair<int32_t, int32_t> get(int32_t property) override {
     ensure_com();
     long value = 0, flags = 0;
+    std::lock_guard<std::mutex> one(gate_);
     const HRESULT hr = iface_->Get(property, &value, &flags);
     if (hr != S_OK) throw std::runtime_error("Get(" + std::to_string(property) + ") failed: " + hex(hr));
     return {static_cast<int32_t>(value), static_cast<int32_t>(flags)};
   }
   void set(int32_t property, int32_t value, int32_t flags) override {
     ensure_com();
+    std::lock_guard<std::mutex> one(gate_);
     const HRESULT hr = iface_->Set(property, value, flags);
     if (hr != S_OK) throw std::runtime_error("Set(" + std::to_string(property) + ") failed: " + hex(hr));
   }
@@ -73,13 +78,25 @@ class ComPropertySet final : public DshowPropertySet {
  private:
   std::shared_ptr<MediaSource> source_;
   Com<I> iface_;
+  std::mutex &gate_;  // the camera's: request_gate.hpp
 };
 
 template <class I>
-std::unique_ptr<DshowPropertySet> property_set(const std::shared_ptr<MediaSource> &source, REFIID iid) {
+std::unique_ptr<DshowPropertySet> property_set(const std::shared_ptr<MediaSource> &source, REFIID iid,
+                                                std::mutex &gate) {
   Com<I> p;
   if (FAILED(source->unknown()->QueryInterface(iid, reinterpret_cast<void **>(p.put()))) || !p) return nullptr;
-  return std::make_unique<ComPropertySet<I>>(source, std::move(p));
+  return std::make_unique<ComPropertySet<I>>(source, std::move(p), gate);
+}
+
+// The camera's USB port as the listing names it; not known (then no clock is read either): the os_id.
+std::string gate_name(const std::string &os_id) {
+  try {
+    if (const auto node = instance_id_of_device_path(video_input_of(os_id).device_path))
+      if (const auto port = usb_port_of_node(*node)) return *port;
+  } catch (const std::exception &) {  // it went away since: the caller's requests say so
+  }
+  return os_id;
 }
 
 }  // namespace
@@ -87,8 +104,9 @@ std::unique_ptr<DshowPropertySet> property_set(const std::shared_ptr<MediaSource
 std::unique_ptr<CameraControls> open_windows_controls(const std::string &os_id) {
   ensure_com();
   std::shared_ptr<MediaSource> source = open_media_source(os_id);  // throws DepzError
-  auto vpa = property_set<IAMVideoProcAmp>(source, IID_IAMVideoProcAmp);
-  auto cc = property_set<IAMCameraControl>(source, IID_IAMCameraControl);
+  std::mutex &gate = request_gate(gate_name(os_id));
+  auto vpa = property_set<IAMVideoProcAmp>(source, IID_IAMVideoProcAmp, gate);
+  auto cc = property_set<IAMCameraControl>(source, IID_IAMCameraControl, gate);
   if (!vpa && !cc)
     throw DepzError(DEPZ_E_UNAVAILABLE, "the camera gives neither IAMVideoProcAmp nor IAMCameraControl",
                     "{\"os_id\": " + depz::detail::json_string(os_id) + "}");

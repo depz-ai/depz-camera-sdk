@@ -258,15 +258,13 @@ TEST_CASE("controls: the family's of this system at their defaults; writes round
   CHECK(c->get("gain") == std::optional<int64_t>(100));
   CHECK_FALSE(c->set("auto_exposure", 2));                       // not a member (1, 3)
   CHECK_FALSE(c->set("white_balance_auto", 2));                  // a bool
-  // the exposure is locked while auto exposure is on, the white balance while its automatic is
+  // the exposure is locked while auto exposure is on
   const int64_t exposure = *c->get("exposure");
   CHECK_FALSE(c->set("exposure", exposure + 1));
   CHECK(c->set("auto_exposure", 1));
   CHECK(c->set("exposure", exposure + 1));
   CHECK(c->get("exposure") == std::optional<int64_t>(exposure + 1));
-  CHECK_FALSE(c->set("white_balance", 4000));
-  CHECK(c->set("white_balance_auto", 0));
-  CHECK(c->set("white_balance", 4000));
+  CHECK_FALSE(c->get("white_balance").has_value());              // the Odins' only
   CHECK_FALSE(c->set("no_such_control", 1));
   CHECK_FALSE(c->get("no_such_control").has_value());
   // no PTZ (the real Varius v2.1): none of the storage controls
@@ -294,6 +292,13 @@ TEST_CASE("controls: the family's of this system at their defaults; writes round
   CHECK(p->set("zoom_absolute", 17214));
   CHECK_FALSE(p->set("zoom_absolute", 65536));
   CHECK(p->set("focus_auto", 0));
+  // an Odin: the colour temperature, locked while its automatic is on
+  si.set(json{{"calibration", calib_stub()}}, "odin.json");
+  const std::shared_ptr<CameraControls> odin = open_stand_in_controls(*stand_in_camera(), "odin");
+  REQUIRE(odin != nullptr);
+  CHECK_FALSE(odin->set("white_balance", 4000));
+  CHECK(odin->set("white_balance_auto", 0));
+  CHECK(odin->set("white_balance", 4000));
   // "controls": false: no control handle
   si.set(json{{"calibration", calib_stub()}, {"controls", false}}, "none.json");
   CHECK(open_stand_in_controls(*stand_in_camera(), "minima") == nullptr);

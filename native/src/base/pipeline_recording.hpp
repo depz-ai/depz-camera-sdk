@@ -37,7 +37,7 @@ void note_recorded_pipeline(depz_pipeline *p);
 // mono_eye at this frame, an unpinned mono model on a stereo source follows it - the canvas
 // is built again, and its build takes the eye (Python: Pipeline._sync_recorded_pipeline,
 // DepthStage._adopt_recorded). No-op for another source or a pinned eye.
-void follow_recorded_pipeline(depz_pipeline *p);
+void follow_recorded_pipeline(depz_pipeline *p, const depz_frame &frame);
 // The camera's controls now, {name: value} as their type says (base/controls.cpp;
 // Python: DepthPipeline._snapshot_camera_controls); {} without a control handle.
 depz::recording::ojson camera_controls_snapshot(depz_source &s);

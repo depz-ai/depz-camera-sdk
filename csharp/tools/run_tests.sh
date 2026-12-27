@@ -110,7 +110,7 @@ run_test() {    # <name> <dotnet test arguments...>
 
 # the main run leaves out the stand-in camera's classes (each needs its own process: below)
 filter=()
-[ "$#" = 0 ] && filter=(--filter "Category!=StandIn&Category!=StoredCorrection")
+[ "$#" = 0 ] && filter=(--filter "Category!=StandIn&Category!=StoredCorrection&Category!=Exposure")
 run_test main "$here/tests/Depz.Camera.Sdk.Tests/Depz.Camera.Sdk.Tests.csproj" -c Release -p:DepzNativeDir="$native" \
   --logger "console;verbosity=normal" ${filter[@]+"${filter[@]}"} "$@"
 
@@ -132,6 +132,15 @@ if [ "$#" = 0 ]; then
   DEPZ_TEST_STAND_IN_CAMERA="$out/stored_correction.json" DEPZ_TEST_NO_DEVICES=1 \
     run_test stored-correction "$here/tests/Depz.Camera.Sdk.Tests/Depz.Camera.Sdk.Tests.csproj" -c Release \
     -p:DepzNativeDir="$native" --no-build --logger "console;verbosity=normal" --filter "Category=StoredCorrection"
+fi
+
+# the settings of the SDK's automatic exposure (ExposureTests): the stand-in camera of a file the
+# class rewrites per case, in a process of its own
+if [ "$#" = 0 ]; then
+  printf '{"recording": "%s"}\n' "$repo/contracts/recording/tiny_stereo.mkv" > "$out/exposure.json"
+  DEPZ_TEST_STAND_IN_CAMERA="$out/exposure.json" DEPZ_TEST_NO_DEVICES=1 \
+    run_test exposure "$here/tests/Depz.Camera.Sdk.Tests/Depz.Camera.Sdk.Tests.csproj" -c Release \
+    -p:DepzNativeDir="$native" --no-build --logger "console;verbosity=normal" --filter "Category=Exposure"
 fi
 
 # Settings.FromEnv over contracts/settings.json from_env: one process per vector, started with the

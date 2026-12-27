@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Each refusal of build_deb.sh, proven by a build that has to fail: exit != 0, the reason in the message, no .deb written.
 #
-#   packaging/test_refusals.sh SDK_DIR      (the first six stop before the container starts; the rest build ~1 min each in one;
+#   packaging/test_refusals.sh SDK_DIR      (the first eight stop before the container starts; the rest build ~1 min each in one;
 #                                            DOCKER: the container tool, default docker, else podman)
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd); REPO=${DEPZ_REPO:-$(git -C "$HERE" rev-parse --show-toplevel)}
-SDK=$(realpath "$1"); W=$(mktemp -d); trap 'rm -rf "${W:?}"' EXIT
+SDK=$(realpath "$1"); W=
+mkdir -p /var/tmp/depz-ros2-refusals                      # one run at a time; deleted in this folder only, its path literal
+empty_work() { find /var/tmp/depz-ros2-refusals -mindepth 1 -delete; }
+trap empty_work EXIT
 V=$(cd "$SDK/lib" && ls libdepz.so.*.*.* | sed 's/^libdepz\.so\.//')   # the SDK's version
 bad=0
 fresh() {                                                # a copy of the SDK archive and of the plugin (with the udev rule it takes from the repo)
-    rm -rf "$W/sdk" "$W/tree" "$W/out"; cp -a "$SDK" "$W/sdk"
+    empty_work; W=$(mktemp -d /var/tmp/depz-ros2-refusals/XXXXXX); cp -a "$SDK" "$W/sdk"
     mkdir -p "$W/tree/packages" "$W/tree/installer"; cp -a "$HERE" "$W/tree/packages/depz-camera-ros2"; cp -a "$REPO/installer/udev" "$W/tree/installer/"
     TREE=$W/tree/packages/depz-camera-ros2
 }
@@ -24,9 +27,12 @@ ALLOW=DEPZ_DEB_SDK_BUILD_PATHS=allow
 fresh; printf 'recalibration test seam: ' >> "$W/sdk/lib/libdepz_depth.so.$V";   refused "a recalibration test seam in a library" "a test build of the SDK"
 fresh; printf 'usbfs test seam: ' >> "$W/sdk/lib/libdepz_inference.so.$V";       refused "a usbfs test seam in a library" "a test build of the SDK"
 fresh; mv "$W/sdk/lib/libdepz.so.$V" "$W/sdk/lib/libdepz.so.9.9.9";             refused "the SDK's version is not package.xml's" "the package is the SDK's version"
-fresh; rm "$W/sdk/share/doc/depz/EULA";                                              refused "no EULA" "missing file"
-fresh; rm -r "$W/sdk/share/doc/depz/third_party";                                    refused "no third_party licences" "third_party"
-fresh; rm -r "$W/tree/installer/udev";                                               refused "no udev rule" "missing file"
+fresh; mv "$W/sdk/share/doc/depz/EULA" "$W/";                                              refused "no EULA" "missing file"
+fresh; mv "$W/sdk/share/doc/depz/third_party" "$W/";                                    refused "no third_party licences" "third_party"
+fresh; mv "$W/tree/installer/udev" "$W/";                                               refused "no udev rule" "missing file"
+other=$(file -bL "$SDK/lib/libdepz.so.$V" | grep -q aarch64 && echo amd64 || echo arm64)   # the architecture the SDK is not
+fresh;                                                                               refused "an SDK of another architecture" "is not $other" DEPZ_DEB_ARCH=$other
+fresh;                                                                               refused "an unknown DEPZ_DEB_ARCH" "amd64 or arm64" DEPZ_DEB_ARCH=riscv64
 fresh; echo '# /home/someone/depz' >> "$TREE/depz_camera/launch/depz_cameras.launch.py"; refused "/home/ in a file of ours" "our own files"
 # a person's home planted in a copy of the archive's library (a release archive has none: make_dist.py's prefix maps); a build
 # container's /runner/home/... is no person's and passes

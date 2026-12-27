@@ -197,11 +197,12 @@ class Callback final : public IMFSourceReaderCallback {
   STDMETHODIMP OnReadSample(HRESULT status, DWORD, DWORD flags, LONGLONG, IMFSample *sample) override {
     // The frame's time: the host clock (QPC) when Media Foundation handed it over, as the
     // reference's DirectShow stream time at ffmpeg's callback (use_video_device_timestamps=0).
-    // Not the sample time: the UVC driver stamps a sample with the camera's PTS on QPC, and a
-    // Sunplus camera's PTS (Varius, Minima, Clarity) is the end of the PREVIOUS frame's
-    // readout (contracts/camera-timing/FORMAT.md section 1), so the video times were one frame
-    // early against the frame timing (measured 2026-12-04, RN3U674PC5: arrival(N) - sample
-    // time(N+1) = +0.54 ms, p5..p95 0.47..0.78; arrival(N) - sample time(N) = one frame).
+    // Not the sample time: on an emulated Varius the UVC driver's stamp was the arrival of the
+    // frame's FIRST packet, not the camera's PTS (Windows 11 26100, 2026-12-26: the first packet
+    // held back by 28 ms moved the stamp by 28 ms, the last one did not), so the video times were
+    // one frame early against the frame timing (measured 2026-12-04 on RN3U674PC5: arrival(N) -
+    // sample time(N+1) = +0.54 ms, p5..p95 0.47..0.78; arrival(N) - sample time(N) = one frame).
+    // contracts/camera-timing/FORMAT.md section 6.
     const int64_t handed_over_ns = depz::timing::host_clock_ns();
     std::unique_lock<std::mutex> lock(s_->mu);
     if (s_->closing) return S_OK;

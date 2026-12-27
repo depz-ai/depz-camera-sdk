@@ -107,7 +107,7 @@ function RunTest([string]$name) {
 }
 
 # the main run leaves out the stand-in camera's classes (each needs its own process: below)
-$filter = if ($args.Count -eq 0) { @('--filter', 'Category!=StandIn&Category!=StoredCorrection') } else { @() }
+$filter = if ($args.Count -eq 0) { @('--filter', 'Category!=StandIn&Category!=StoredCorrection&Category!=Exposure') } else { @() }
 RunTest main "$here\tests\Depz.Camera.Sdk.Tests\Depz.Camera.Sdk.Tests.csproj" -c Release "-p:DepzNativeDir=$native" --logger "console;verbosity=normal" @filter @args
 # the stand-in camera's class (StandInCameraTests), in a process started with
 # DEPZ_TEST_STAND_IN_CAMERA (TESTS ONLY, the native src/platform/stand_in_camera.hpp)
@@ -132,6 +132,20 @@ if ($args.Count -eq 0) {
   $env:DEPZ_TEST_STAND_IN_CAMERA = $stored; $env:DEPZ_TEST_NO_DEVICES = '1'
   try {
     RunTest stored-correction "$here\tests\Depz.Camera.Sdk.Tests\Depz.Camera.Sdk.Tests.csproj" -c Release "-p:DepzNativeDir=$native" --no-build --logger "console;verbosity=normal" --filter "Category=StoredCorrection"
+  } finally {
+    $env:DEPZ_TEST_STAND_IN_CAMERA, $env:DEPZ_TEST_NO_DEVICES = $saved
+  }
+}
+
+# the settings of the SDK's automatic exposure (ExposureTests): the same way
+# (Windows: only that the camera's own automatic runs - the SDK's is not offered there, the others have Linux's steps)
+if ($args.Count -eq 0) {
+  $exposure = Join-Path $out 'exposure.json'
+  Set-Content -Encoding ascii $exposure ('{"recording": "' + $mkv + '"}')
+  $saved = @($env:DEPZ_TEST_STAND_IN_CAMERA, $env:DEPZ_TEST_NO_DEVICES)
+  $env:DEPZ_TEST_STAND_IN_CAMERA = $exposure; $env:DEPZ_TEST_NO_DEVICES = '1'
+  try {
+    RunTest exposure "$here\tests\Depz.Camera.Sdk.Tests\Depz.Camera.Sdk.Tests.csproj" -c Release "-p:DepzNativeDir=$native" --no-build --logger "console;verbosity=normal" --filter "FullyQualifiedName~Where_the_camera_runs_its_own_automatic"
   } finally {
     $env:DEPZ_TEST_STAND_IN_CAMERA, $env:DEPZ_TEST_NO_DEVICES = $saved
   }

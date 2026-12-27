@@ -20,11 +20,14 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "cameras/camera_specs.hpp"
 #include "platform/camera_controls.hpp"
 #include "recording/schema.hpp"
+#include "sources/exposure_control.hpp"
+#include "sources/observed_writes.hpp"
 
 namespace depz::recording {
 class Replay;
@@ -33,6 +36,8 @@ class Replay;
 namespace depz::sources {
 
 class CameraCapture;
+struct ExposureControl;   // exposure_control.hpp
+struct ExposureSettings;
 
 // The controls of a camera family on this system.
 struct ControlTable {
@@ -56,6 +61,13 @@ struct ProgramControls {
   std::function<bool(const std::string &, double)> set;           // the handle (taken); none: no handle
 };
 
+// The settings of the SDK's automatic exposure a recording has values of, among `values`, the
+// recorded ones in force: the rows without their values, and member i of one.
+struct RecordedSettings {
+  std::function<std::vector<depz_control_t>(const recording::ojson &values)> list;  // none: never any
+  std::function<std::optional<depz_enum_member_t>(const recording::ojson &values, const std::string &, size_t)> enum_member;
+};
+
 // What a source gives its camera scope; taken when the scope is made.
 struct CameraScopeSource {
   enum class Kind { program, recording, camera };
@@ -63,11 +75,15 @@ struct CameraScopeSource {
   std::string family;                                       // the camera's, the recorded camera's
   std::shared_ptr<platform::CameraControls> handle;         // a camera's, while it streams
   CameraCapture *capture = nullptr;                         // a camera's (the frame timer)
+  std::shared_ptr<ExposureControl> exposure;                // a camera's: the SDK's automatic (none: its own)
   // A camera's: the source's capture and its lock (a reopen replaces the capture): a
   // write's time on the capture's clock and its note to the frame timer under it.
   std::mutex *capture_mu = nullptr;
   const std::unique_ptr<CameraCapture> *capture_slot = nullptr;
+  const char *after_automatic = nullptr;                    // ObservedWrites'
+  std::function<void(depz_log_level, const std::string &)> log;  // ObservedWrites'
   const recording::Replay *replay = nullptr;                // a recording's
+  RecordedSettings recorded;                                // a recording's
   ProgramControls program;                                  // a program's
 };
 
@@ -91,7 +107,7 @@ class CameraScope {
   // Pipeline._camera_control_get: the device's value; a replay's recorded one.
   depz_control_t get(const std::string &name) const;
   // Pipeline._camera_control_set: straight to the device. Throws DepzError: unavailable
-  // (no handle, the camera refused), invalid_argument (not a finite whole-number value),
+  // (no handle, the camera refused), invalid_argument (not a finite value; one the control does not take),
   // a storage control's refusal.
   void set(const std::string &name, double value);
 
@@ -103,14 +119,23 @@ class CameraScope {
 
  private:
   std::string no_handle_message() const;
-  // The capture's host clock now (a stand-in camera's is fixed); the host's without one.
-  int64_t capture_now_ns() const;
+  // Tells the capture's frame timer of a write that starts now (WriteStarts).
+  std::function<void()> write_starts(const std::string &name, double value) const;
   recording::ojson recorded_values() const;
+  // The rows after the family's table: the automatic's settings, a camera's or a recording's.
+  std::vector<depz_control_t> settings(const recording::ojson &recorded) const;
   std::optional<double> value(const std::string &name, const recording::ojson &recorded) const;
 
   CameraScopeSource s_;
   ControlTable table_;
 };
+
+// What ControlSet.set_many writes of `values` to a camera whose controls read `now`, in order: the
+// automatic switches first, then the camera's own order, unknown names last. A value already in
+// force is left out, but not when its switch is written too: the automatic may have set another one
+// by then. With exposure_ms, `exposure` is left out: the same setting twice.
+std::vector<std::pair<std::string, recording::ojson>> writes_of(const std::vector<depz_control_t> &now,
+                                                                const recording::ojson &values);
 
 // CameraSource.open's initial controls (camera_source.py, after open_controls): each
 // {name: value} in the order given, as the reference's
@@ -118,18 +143,18 @@ class CameraScope {
 // inside try / except Exception: _LOGGER.warning("initial control %r=%r failed
 // (non-fatal)"). float() of the value (a number, a bool, a text Python reads as a
 // float), then the handle's int(): what fails is warned of and skipped; a write the
-// camera refuses (set gives false) is skipped without a word, as the reference's;
-// a write it took is told to taken with the host time before the write (the frame
-// timer, as _ObservedControls': note_written).
-void apply_initial_controls(platform::CameraControls &handle, const recording::ojson &values,
+// camera refuses (set gives false) is warned of too;
+// each write goes through set_observed. A limit of the SDK's automatic exposure goes to
+// limits (none: the build has no automatic), as given, not to the camera.
+void apply_initial_controls(platform::CameraControls &handle, ExposureSettings *limits, const recording::ojson &values,
                             const std::function<void(const std::string &)> &warn,
-                            const std::function<void(const std::string &, double, int64_t)> &taken);
+                            const ObservedWrites &with);
 
-// A write the camera took, told to the capture's frame timer (CameraSource._on_control_set):
-// the value as written, the host time before the write, and for an exposure the mains
-// filter read from the handle now.
-void note_written(CameraCapture &capture, platform::CameraControls &handle, const std::string &name, double value,
-                  int64_t at_ns);
+// A write that starts now, told to the capture's frame timer (CameraSource._on_control_set):
+// the value as written and, for an exposure of a capture with anti-banding, the mains filter
+// read from the handle first. Returns what takes it back.
+std::function<void()> note_write(CameraCapture &capture, platform::CameraControls &handle, const std::string &name,
+                                 double value);
 // The mains filter an exposure snaps to, read from the handle now (none for another
 // control, or not readable).
 std::optional<double> mains_filter(platform::CameraControls &handle, const std::string &name);

@@ -75,7 +75,11 @@ DEPZ_API void depz_camera_list_release(depz_camera_list *l);
  * WITHOUT opening or reading any (no flash, no web): enumeration and USB
  * descriptors alone. Whether the SDK can use one is depz_scan_cameras's answer.
  * Python: system_info(list_cameras=True).cameras (AttachedCamera). A system the
- * library cannot list yet gives an empty list. */
+ * library cannot list yet gives an empty list. macOS tells a process of a camera
+ * that came, left or restarted on the main thread's run loop alone: a listing or
+ * scan called on the main thread lets it in; a program that lists on other threads
+ * runs that loop itself (an app with windows does), else it keeps seeing the
+ * cameras of its start. */
 typedef struct {
   uint32_t struct_size;
   char name[384];                /* as its USB descriptor gives it ("DEPZ Minima"); "" none */

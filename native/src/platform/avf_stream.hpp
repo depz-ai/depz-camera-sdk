@@ -27,7 +27,8 @@ namespace depz::platform {
 avf::Access camera_authorization(double wait_s = avf::kAccessWaitS);
 
 // The video capture devices' names, numbered as FFmpeg numbers them
-// (avf::number_devices). Opens no device.
+// (avf::number_devices). Opens no device. Asked on the main thread, both listings first let
+// AVFoundation take in the cameras that came and went (avf_stream.mm, deliver_device_changes).
 std::vector<std::pair<int, std::string>> avf_video_devices();
 
 // The same devices' (uniqueID, localizedName), in the same order (index = position):

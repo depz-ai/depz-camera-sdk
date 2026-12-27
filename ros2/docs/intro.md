@@ -41,7 +41,7 @@ forward). The publishers are reliable with a depth of 5; a subscriber with senso
 ## Quick start
 
 1. Install ROS 2 (Humble or Jazzy) and the package's `.deb`: `sudo apt install ./ros-humble-depz-camera_<version>-1jammy_amd64.deb`
-   ([Install](install.md): five steps, about 20 minutes, and the GPU engine pack for neural depth).
+   (`_arm64.deb` on ARM64; [Install](install.md): five steps, about 20 minutes, and the GPU engine pack for neural depth).
 2. Start the node, look at the depth from a second terminal, or see the image, the depth and the cloud in RViz 2,
    the 3D viewer of ROS:
 

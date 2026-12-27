@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -124,6 +125,27 @@ TEST_CASE("camera scope: a C caller's walk (count, then at(i)) reads each contro
   CHECK_FALSE(none.at(0));
 }
 
+TEST_CASE("camera scope: the camera's own automatic is woken when it is switched on, by a program or at the open") {
+  using Writes = std::vector<std::pair<std::string, int64_t>>;
+  auto h = std::make_shared<FakeControls>();
+  h->values["power_line_frequency"] = 2;
+  CameraScopeSource source = camera(h);
+  source.after_automatic = "power_line_frequency";
+  CameraScope cam(source);
+  cam.set("auto_exposure", 3);
+  cam.set("auto_exposure", 3);  // on already: it may be stuck from before
+  cam.set("auto_exposure", 1);
+  CHECK(h->writes == Writes{{"auto_exposure", 3}, {"power_line_frequency", 2}, {"auto_exposure", 3},
+                            {"power_line_frequency", 2}, {"auto_exposure", 1}});
+  h->writes.clear();
+  depz::sources::apply_initial_controls(*h, nullptr, ojson{{"auto_exposure", 3}}, {}, {{}, "power_line_frequency", {}});
+  CHECK(h->writes == Writes{{"auto_exposure", 3}, {"power_line_frequency", 2}});
+  h->writes.clear();
+  CameraScope other(camera(h));  // a family without the rule
+  other.set("auto_exposure", 3);
+  CHECK(h->writes == Writes{{"auto_exposure", 3}});
+}
+
 TEST_CASE("camera scope: a write goes to the device as a whole number; refusals") {
   auto h = std::make_shared<FakeControls>();
   CameraScope cam(camera(h));
@@ -228,6 +250,31 @@ TEST_CASE("py_float: Python's float() of a JSON value") {
   CHECK_FALSE(py_float(ojson::array({1})));
 }
 
+TEST_CASE("many values in one call: the switch first, and what it gates is written though it reads the same now") {
+  const auto row = [](const char *name, double value, const char *gate) {
+    depz_control_t c{};
+    c.struct_size = sizeof c;
+    std::snprintf(c.name, sizeof c.name, "%s", name);
+    std::snprintf(c.auto_companion, sizeof c.auto_companion, "%s", gate);
+    c.has_value = 1;
+    c.value = value;
+    return c;
+  };
+  const std::vector<depz_control_t> now{row("brightness", 0, ""), row("exposure", 284, "auto_exposure"), row("auto_exposure", 3, ""),
+                                        row("gain", 20, "auto_exposure"), row("exposure_ms", 9.97, "auto_exposure")};
+  const auto text = [&](const char *values) {
+    std::string out;
+    for (const auto &[n, v] : depz::sources::writes_of(now, ojson::parse(values))) out += n + "=" + v.dump() + " ";
+    return out;
+  };
+  // the automatic's values of this moment, asked for as manual ones, beside an old exposure
+  CHECK(text(R"({"exposure": 78, "exposure_ms": 9.97, "gain": 20, "brightness": 0, "auto_exposure": 1})") ==
+        "auto_exposure=1 gain=20 exposure_ms=9.97 ");
+  // the switch stays: what reads the same is left out
+  CHECK(text(R"({"exposure_ms": 9.97, "gain": 21, "auto_exposure": 3, "zzz": 1})") == "gain=21 zzz=1 ");
+  CHECK(text(R"({"exposure": 78, "auto_exposure": 1})") == "auto_exposure=1 exposure=78 ");
+}
+
 TEST_CASE("initial controls: in the order given; what fails warned of and skipped, a refusal skipped quietly") {
   FakeControls h;
   h.refuse.insert("contrast");
@@ -238,21 +285,23 @@ TEST_CASE("initial controls: in the order given; what fails warned of and skippe
       R"({"exposure": 300, "auto_exposure": 1, "gain": "24", "brightness": true, "contrast": 5, "hue": 9,
           "saturation": "abc", "sharpness": null, "gamma": "nan", "pan_absolute": 3, "white_balance": 4600.7})");
   depz::sources::apply_initial_controls(
-      h, values, [&](const std::string &m) { warned.push_back(m); },
-      [&](const std::string &n, double v, int64_t at_ns) {
-        CHECK(at_ns > 0);  // the host time before the write
+      h, nullptr, values, [&](const std::string &m) { warned.push_back(m); },
+      {[&](const std::string &n, double v) {
+        CHECK((h.writes.empty() || h.writes.back().first != n));  // told before the write
         taken.emplace_back(n, v);
-      });
+        return [&taken] { taken.pop_back(); };
+      }, nullptr, {}});
   const std::vector<std::pair<std::string, int64_t>> want{
       {"exposure", 300}, {"auto_exposure", 1}, {"gain", 24}, {"brightness", 1}, {"white_balance", 4600}};
   CHECK(h.writes == want);  // the order given, each as int(float(value))
   const std::vector<std::pair<std::string, double>> heard{
       {"exposure", 300.0}, {"auto_exposure", 1.0}, {"gain", 24.0}, {"brightness", 1.0}, {"white_balance", 4600.7}};
-  CHECK(taken == heard);  // the frame timer hears float(value) of a write taken
+  CHECK(taken == heard);  // the frame timer hears float(value); a refused or failed write is taken back
   const std::vector<std::string> warnings{
+      "initial control 'contrast'=5 failed (non-fatal)",  // (refused by the camera)
       "initial control 'hue'=9 failed (non-fatal)",        "initial control 'saturation'='abc' failed (non-fatal)",
       "initial control 'sharpness'=None failed (non-fatal)", "initial control 'gamma'='nan' failed (non-fatal)",
       "initial control 'pan_absolute'=3 failed (non-fatal)"};
-  CHECK(warned == warnings);  // contrast: refused by the camera, no word (the reference's set() -> False)
+  CHECK(warned == warnings);
   CHECK(h.values["pan_absolute"] == 7);
 }

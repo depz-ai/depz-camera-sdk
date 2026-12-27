@@ -20,8 +20,9 @@
 //     (what a network does not promise); the calibration of a frame is then known to be its own;
 //   - straight from /a, as a real loop runs, whatever frames /b keeps up with.
 // Whichever frame /b answers, the rectified eyes, the depth and the three camera_info must equal
-// /a's of the same stamp, byte for byte. A camera_info that is the latest, not the image's own,
-// fails the "after" case at the first change of the calibration.
+// /a's of the same stamp, byte for byte. Left out: the recording's last frame, where its user
+// turned rectify_alpha to 0.5 - a choice of /a's, which no camera_info says. A camera_info that is
+// the latest, not the image's own, fails the "after" case at the first change of the calibration.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -254,6 +255,35 @@ protected:
     return seen.size();
   }
 
+  // Whether two frames have the same K, D and R of both eyes.
+  static bool same_cameras(const Frame & a, const Frame & b)
+  {
+    return std::all_of(
+      kEyeInfos.begin(), kEyeInfos.end(), [&](const std::string & topic) {
+        const CameraInfo & x = message<CameraInfo>(a, topic), & y = message<CameraInfo>(b, topic);
+        return x.k == y.k && x.d == y.d && x.r == y.r;
+      });
+  }
+
+  // The frames (whole ones) rectified with rectify_alpha 0, the default and /b's: an alpha above 0
+  // shows more of the same cameras' view, so its focal length is the smaller one.
+  static std::map<int64_t, Frame> with_default_alpha(const std::map<int64_t, Frame> & frames)
+  {
+    const auto focal = [](const Frame & frame) {
+        return message<CameraInfo>(frame, "left/camera_info").p[0];
+      };
+    std::map<int64_t, Frame> kept;
+    for (const auto &[stamp, frame] : frames) {
+      const Frame & one = frame;
+      const bool wider = std::any_of(
+        frames.begin(), frames.end(), [&](const auto & other) {
+          return same_cameras(one, other.second) && focal(one) < focal(other.second) * (1 - 1e-9);
+        });
+      if (!wider) {kept[stamp] = frame;}
+    }
+    return kept;
+  }
+
   // The pinhole of a camera_info the two nodes make from one calibration: the first from the
   // calibration itself, the second from the K, D, R and P that the first printed, so a last digit
   // of fx may differ (1 in 1e16); a calibration that was another would differ by far more.
@@ -289,8 +319,9 @@ protected:
   // that nothing is dropped for being slow): the camera_info after the images, or before them.
   void send_and_compare(bool infos_first)
   {
-    const auto sent = reference(kFrames);
-    ASSERT_EQ(sent.size(), kFrames);
+    const auto whole = reference(kFrames);
+    ASSERT_EQ(whole.size(), kFrames);
+    const auto sent = with_default_alpha({whole.begin(), whole.end()});
     std::vector<Frame> frames;
     for (const auto & pair : sent) {frames.push_back(pair.second);}
     ASSERT_GE(calibrations_in(frames), 2u) << "the recording's calibration does not change here";
@@ -384,27 +415,26 @@ TEST_F(InputRos, a_loop_of_two_nodes_answers_each_frame_it_keeps_with_the_bytes_
   executor_->add_node(camera);
   executor_->add_node(input);
   executor_->add_node(probe);
-  std::vector<Frame> compared;
+  std::map<int64_t, Frame> compared;
   const auto enough = [&] {
       compared.clear();
       for (const auto &[stamp, answered] : second.frames_) {
         if (second.complete(stamp, {&kAnswerImages, &kAnswerInfos}) &&
           first.complete(stamp, {&kEyes, &kEyeInfos, &kAnswerImages, &kAnswerInfos}))
         {
-          compared.push_back(first.frames_.at(stamp));
+          compared[stamp] = first.frames_.at(stamp);
         }
       }
+      compared = with_default_alpha(compared);
       return compared.size() >= kFrames;
     };
   ASSERT_TRUE(spin_until(60, enough)) << "the loop answered " << compared.size() << " frames";
-  EXPECT_GE(calibrations_in(compared), 2u) << "the calibration did not change in the loop";
-  for (const auto &[stamp, answered] : second.frames_) {
-    if (second.complete(stamp, {&kAnswerImages, &kAnswerInfos}) &&
-      first.complete(stamp, {&kEyes, &kEyeInfos, &kAnswerImages, &kAnswerInfos}))
-    {
-      expect_same_answers(stamp, first.frames_.at(stamp), answered);
-    }
+  std::vector<Frame> frames;
+  for (const auto &[stamp, frame] : compared) {
+    frames.push_back(frame);
+    expect_same_answers(stamp, frame, second.frames_.at(stamp));
   }
+  EXPECT_GE(calibrations_in(frames), 2u) << "the calibration did not change in the loop";
 }
 
 }  // namespace

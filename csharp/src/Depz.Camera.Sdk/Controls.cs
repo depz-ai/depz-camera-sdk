@@ -242,6 +242,11 @@ namespace Depz.Camera.Sdk
             }
         }
 
+        /// <summary><see cref="SetMany(IReadOnlyDictionary{string, object})"/> of numbers, such as a ready
+        /// set of the automatic exposure (<see cref="DepzSdk.ExposureLowBlur"/>).</summary>
+        public IReadOnlyList<string> SetMany(IReadOnlyDictionary<string, double> values) =>
+            SetMany((IReadOnlyDictionary<string, object>)values.ToDictionary(kv => kv.Key, kv => (object)kv.Value));
+
         /// <summary>Every control of the scope back to its default: the names not applied;
         /// empty when all were (Python: reset() -> list[str]).</summary>
         public unsafe IReadOnlyList<string> Reset()

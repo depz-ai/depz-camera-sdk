@@ -6,7 +6,8 @@
 //   - https:// and http:// through the system's libcurl, loaded at run time
 //     by its soname (libcurl.so.4; /usr/lib/libcurl.4.dylib on macOS). Nothing
 //     is linked: no TLS library is carried, the system's CA store, proxies
-//     (HTTPS_PROXY, https_proxy, NO_PROXY: libcurl's own) and security updates
+//     (HTTPS_PROXY, https_proxy, NO_PROXY: libcurl's own; on macOS, without
+//     them, the system's settings: net/macos_proxy.hpp) and security updates
 //     apply (contracts/sdk/porting.md, "HTTP").
 //   - Windows: WinHTTP, the system's: its certificate store (validation is
 //     never turned off), its automatic proxy (the system's settings, WPAD),
@@ -34,8 +35,8 @@ struct FetchRequest {
 };
 
 // The message of a fetch that reached no server: "no connection to <host>", with " (proxy
-// <host:port>)" when the environment names one for the URL (winhttp::env_proxy's rule; its user
-// and password left out): the name or the proxy's did not resolve, the server or the proxy
+// <host:port>)" when the environment (winhttp::env_proxy's rule), or on macOS the system's
+// settings, name one for the URL (its user and password left out): the name or the proxy's did not resolve, the server or the proxy
 // refused or did not answer (libcurl 5, 6, 7, and 28 before an answer; WinHTTP 12007, 12029).
 // The details stay the download's (url, http_status 0, error). A request that fetches a model
 // says which model and what to do (the reference's _download.NO_CONNECTION, factory

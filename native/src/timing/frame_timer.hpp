@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -23,6 +24,7 @@
 #include <vector>
 
 #include "timing/clock_sync.hpp"
+#include "timing/exposure_model.hpp"
 #include "timing/timing_data.hpp"
 #include "timing/timing_tables.hpp"
 #include "timing/types.hpp"
@@ -37,7 +39,7 @@ class FrameTimer {
  public:
   FrameTimer(std::string_view family, std::string_view fourcc, int32_t eye_h, bool stereo,
              std::optional<int64_t> nominal_period_ns = std::nullopt, Platform platform = this_platform(),
-             std::string clock_domain = host_clock(this_platform()).clock_domain);
+             std::string clock_domain = host_clock(this_platform()).clock_domain, bool turned_eyes = false);
 
   void reset();  // a new stream: forget the clock, the periods and the controls seen
 
@@ -53,13 +55,13 @@ class FrameTimer {
   // clock's time of the last frame, the frame the write counts from is the camera's.
   void note_control(std::string_view name, std::optional<double> value, int64_t frame, bool written = false,
                     std::optional<int64_t> at_ns = std::nullopt);
+  // note_control of a write that starts now, before the camera has answered. Returns what takes it
+  // back when the camera refuses it (while this timer lives).
+  std::function<void()> note_write(std::string_view name, double value, int64_t frame, std::optional<int64_t> at_ns);
   // Frames from the frame read out to the one a new exposure is in force for (the mode's).
   int64_t latency_frames() const noexcept { return latency_frames_; }
-  // Frames from the frame read out to the one a new gain is in force for.
-  int64_t gain_latency_frames() const noexcept { return gain_latency_frames_; }
-  // The gain in force for frame `sequence` by the gain seen, or none. Internal: not on a
-  // frame's timing yet.
-  std::optional<double> gain_at(int64_t sequence);
+  // (exposure_ns, the gain control's value) of the last frame when both are certain, else none.
+  std::optional<std::pair<int64_t, double>> last_setting();
   // The family's anti-banding when this capture is one of its modes, else null.
   const tables::AntiBandingData *anti_banding() const noexcept { return anti_banding_; }
   std::optional<bool> auto_exposure();
@@ -70,8 +72,9 @@ class FrameTimer {
   void clear_frame_records();
 
   // The timing of the frame numbered `sequence`, handed over at arrival_ns.
+  // readout_end: by the camera clock read by command, used where device gives no event.
   FrameTiming frame(int64_t sequence, int64_t arrival_ns, const UvcFrameTime *device = nullptr,
-                    std::optional<int64_t> utc_offset_ns = std::nullopt);
+                    std::optional<int64_t> utc_offset_ns = std::nullopt, const ReadoutEnd *readout_end = nullptr);
 
   std::optional<int64_t> period_ns();        // measured by the camera clock, else nominal
   std::optional<int64_t> clock_period_ns();  // measured by the camera clock
@@ -88,16 +91,29 @@ class FrameTimer {
   void reset_locked();
   struct Control {
     double effective;
-    double value;
+    std::optional<double> value;    // none: not known (a value the control cannot mean)
     std::optional<int64_t> filter;  // the filter in force at its write (none: not written here, or unknown)
     std::optional<double> other;    // the other frame it may be in force from (a write near the latch)
+    bool operator==(const Control &) const = default;
   };
   struct Entry {
-    double value;
+    std::optional<double> value;
     std::optional<int64_t> filter;
   };
-  void note_control_locked(std::string_view name, double value, int64_t frame, bool written,
+  void note_control_locked(std::string_view name, std::optional<double> value, int64_t frame, bool written,
                            std::optional<int64_t> at_ns);
+  struct Write {  // one of the exposure or the gain in manual exposure
+    std::string name;
+    int64_t frame;                 // the frame being read out
+    int64_t counts;                // the frame it counts from
+    std::optional<int64_t> other;  // or this one (the latch point)
+    bool in_long;                  // a frame lengthened by its exposure ran
+    bool operator==(const Write &) const = default;
+  };
+  void pair_locked(const Write &second);  // exposure.write_pair
+  ExposureLatency latency_in(const Entry &exposure) const;  // of a write while frames of `exposure` run
+  // the gain control's value frame `sequence` was taken with, when certain
+  std::optional<double> gain_for(int64_t sequence, std::optional<bool> automatic) const;
   std::optional<std::pair<int64_t, std::optional<int64_t>>> latch_frame(int64_t at_ns) const;
   // (before, after) when a write near the latch leaves `frame` between two values
   std::optional<std::pair<std::optional<Entry>, Entry>> doubt_at(const std::string &name, int64_t frame) const;
@@ -118,9 +134,9 @@ class FrameTimer {
   std::mutex mu_;
 
   const tables::AntiBandingData *anti_banding_ = nullptr;
-  int64_t latency_frames_ = 3;
-  int64_t gain_latency_frames_ = 3;
-  std::optional<int64_t> rule_unc_;  // the period rule's overhead uncertainty in this mode
+  int64_t latency_frames_ = 3, first_eye_ = 3;  // ... in the first eye
+  int64_t late_frames_ = 0;  // more, while no frame was timed by the camera clock
+  bool stereo_ = false;
   std::optional<std::pair<int64_t, int64_t>> last_end_;  // (frame, its last row's readout: camera clock)
   // effective -inf for the first value seen
   std::map<std::string, std::vector<Control>> controls_;
@@ -135,6 +151,8 @@ class FrameTimer {
   std::map<int64_t, Record> records_;
   std::optional<bool> auto_latest_;
   std::optional<CameraFrameRecord> last_frame_record_;
+  std::optional<Write> last_write_;
+  std::optional<std::pair<int64_t, double>> last_setting_;
 };
 
 }  // namespace depz::timing

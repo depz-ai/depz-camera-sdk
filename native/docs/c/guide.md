@@ -94,7 +94,8 @@ On a Jetson TensorRT comes with JetPack (JetPack 6: TensorRT 10.3): `tensorrt-fp
 
 `depz engines install` and the model downloads use the system's HTTP stack: libcurl on Linux
 (the package `libcurl4`) and macOS, WinHTTP on Windows; the system's certificates and proxies
-apply (`HTTPS_PROXY` / `NO_PROXY`). An interrupted download resumes; every file is checked
+apply (`HTTPS_PROXY` / `NO_PROXY`; without them the system's settings on macOS and Windows; macOS: a
+proxy script (PAC) is not read, set `HTTPS_PROXY`). An interrupted download resumes; every file is checked
 against its pinned sha256.
 
 Before it uses an installed runtime the SDK checks each of its files against the SHA-256 the

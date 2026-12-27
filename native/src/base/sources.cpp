@@ -20,6 +20,7 @@
 #include <nlohmann/json.hpp>
 
 #include "base/objects.hpp"
+#include "cameras/camera_models.hpp"
 #include "cameras/camera_specs.hpp"
 #include "common/abi.hpp"
 #include "common/log.hpp"
@@ -31,6 +32,8 @@
 #include "sources/camera_capture.hpp"
 #include "sources/camera_scope.hpp"
 #include "sources/decode.hpp"
+#include "sources/exposure_control.hpp"
+#include "sources/white_balance.hpp"
 #include "timing/timing_data.hpp"
 
 using depz::detail::fail;
@@ -61,6 +64,8 @@ depz_frame_timing_t c_timing(const depz::timing::FrameTiming &t) {
   c.has_utc_offset = t.utc_offset_ns.has_value() ? 1 : 0;
   c.utc_offset_ns = t.utc_offset_ns.value_or(0);
   c.rows = t.rows;
+  c.has_gain = t.gain.has_value() ? 1 : 0;
+  c.gain = t.gain.value_or(0.0);
   return c;
 }
 
@@ -129,7 +134,64 @@ depz_status grab_recording(depz_source &s, int32_t timeout_ms, depz::detail::Ref
   f->source_sequence = got->sequence;
   f->info.pts_us = got->pts_us;
   f->info.source_frame_index = got->source_frame_idx;
+  f->epoch = std::make_shared<const depz::recording::ReplayEpoch>(std::move(got->epoch));
   return DEPZ_OK;
+}
+
+// What goes with every write to this camera while `cap` streams.
+depz::sources::ObservedWrites observed_writes(const depz_camera &c, depz::sources::CameraCapture &cap,
+                                              const std::shared_ptr<depz::platform::CameraControls> &controls,
+                                              const std::function<void(depz_log_level, const std::string &)> &log) {
+  const depz::closed::BaseHooks *hooks = depz::closed::base_hooks();
+  return {[&cap, controls](const std::string &name, double value) {
+            return depz::sources::note_write(cap, *controls, name, value);
+          },
+          hooks != nullptr && hooks->exposure_after_automatic != nullptr
+              ? hooks->exposure_after_automatic(c.camera_family) : nullptr,
+          log};
+}
+
+// The SDK's automatic exposure in front of the control handle where the closed part offers it for this
+// camera (CameraSource._open_auto_exposure): it runs unless the camera is in manual exposure. Else
+// the camera's own automatic runs. The capture ends it before its stream closes.
+void open_auto_exposure(depz_source &s, const std::shared_ptr<depz::platform::CameraControls> &controls,
+                        const std::function<void(depz_log_level, const std::string &)> &log) {
+  const depz::closed::BaseHooks *hooks = depz::closed::base_hooks();
+  depz::sources::CameraCapture *cap = s.capture.get();
+  const std::optional<depz::timing::TimingModel> model = cap->timing_model();
+  if (hooks == nullptr || hooks->exposure_open == nullptr || !controls || !model || cap->anti_banding() == nullptr)
+    return;
+  if (s.stand_in && !s.stand_in_sdk_exposure) return;  // (tests: the stand-in's own switch decides)
+  const depz_camera &c = *s.camera.get();
+  depz::sources::ExposureOpen o;
+  o.controls = controls;
+  o.serial = c.serial;
+  o.camera_family = c.camera_family;
+  if (const depz::cameras::CameraModel *m = depz::cameras::camera_model_of_serial(c.serial)) o.lens_class = m->lens_class;
+  o.cache_root = s.ctx->cache_root;
+  o.model = &*model;
+  o.anti_banding = cap->anti_banding();
+  o.period_ns = static_cast<int64_t>(1e9 / s.mode->fps);
+  o.stereo = s.mode->stereo;
+  o.base = s.camera_base();
+  o.settings = s.exposure_settings;
+  o.unproven = s.stand_in_sdk_exposure;
+  o.writes = observed_writes(c, *cap, controls, log);
+  o.decode_small = [cap, eyes = c.eyes, stereo = s.mode->stereo](std::string_view payload, std::vector<unsigned char> &luma,
+                                                               int32_t &width, int32_t &height) {
+    depz::sources::Gray g = depz::sources::decode_to_gray(payload, cap->fourcc(), cap->capture_width(),
+                                                          cap->capture_height(), eyes, stereo, 8);
+    luma = std::move(g.data);
+    width = g.width;
+    height = g.height;
+    return !luma.empty();
+  };
+  o.log = log;
+  try {
+    cap->set_exposure(hooks->exposure_open(o));
+  } catch (const std::exception &e) {
+    log(DEPZ_LOG_WARNING, std::string("the camera's own automatic exposure stays: ") + e.what());
+  }
 }
 
 // A live camera: its mode opened (CameraSource.open). The delivered frame:
@@ -145,8 +207,68 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
   auto log = [ctx = s.ctx.get()](depz_log_level level, const std::string &msg) {
     depz::detail::log(ctx, level, depz::detail::loggers::camera_source, msg);
   };
+  // The control handle beside the stream (CameraSource.open: open_controls), opened once
+  // the stream runs: its camera_not_found fails the open (closing the stream) or, while
+  // the camera settles (Windows), is tried again with it; any other failure: the stream
+  // runs without (the correction is then not kept in the camera), as the reference's.
+  std::shared_ptr<depz::platform::CameraControls> controls;
+  auto open_controls = [&](const std::string &node,
+                           const depz::platform::ControlsDegraded &degraded) -> std::shared_ptr<depz::platform::CameraControls> {
+    if (s.stand_in) return s.stand_in_open_controls ? s.stand_in_open_controls() : s.stand_in_controls;
+    return depz::platform::open_camera_controls(node, c.serial, degraded);
+  };
+  // A family whose eyes get different colours from a stream that starts in manual white balance: every
+  // try of the stream starts in automatic (CameraSource.open: started_unlocked). locked: the camera
+  // was found locked, at any of the tries.
+  const auto *hooks = depz::closed::base_hooks();
+  const int32_t settle_frames = hooks != nullptr && hooks->white_balance_lock != nullptr ? c.spec->white_balance_settle_frames : 0;
+  // a control of the family on this system (Windows: not one, a lock writes a temperature with it)
+  size_t n_controls = 0;
+  const depz::cameras::ControlData *const rows = depz::cameras::platform_controls(*c.spec, &n_controls);
+  const bool lock_offered = std::any_of(rows, rows + n_controls, [](const depz::cameras::ControlData &row) {
+    return std::string_view(row.name) == "white_balance_auto";
+  });
+  bool locked = false;
+  std::string locked_node;
+  auto unlock = [&](const std::string &node) {
+    try {
+      if (const auto handle = open_controls(node, {}); handle && hooks->white_balance_unlock(*handle)) {
+        locked = true;
+        locked_node = node;
+      }
+    } catch (const std::exception &e) {
+      log(DEPZ_LOG_INFO, std::string("the white balance could not be read before the stream: ") + e.what());
+    }
+  };
+  auto attach = [&](depz::sources::CameraCapture &cap) {
+    controls.reset();
+    controls = depz::sources::controls_or_none([&]() -> std::shared_ptr<depz::platform::CameraControls> {
+      // macOS: a handle that opened degraded is said once per open, as the reference's
+      // _DarwinCameraControls warns (log_events.json camera-controls-degraded)
+      return open_controls(cap.options().node, [&](const std::string &why) {
+        depz::detail::log(s.ctx.get(), DEPZ_LOG_WARNING, depz::detail::loggers::darwin,
+                          "native UVC controls unavailable: " + why);
+      });
+    }, [&](const std::string &why) {
+      // CameraSource.open's warning: capture goes on, the camera's controls are not there
+      log(DEPZ_LOG_WARNING, "camera-controls open failed for " + cap.options().node +
+                                " - exposure/gain/etc. sliders will be unavailable (" + why + ")");
+    });
+    if (controls && settle_frames > 0) {
+      const std::shared_ptr<depz::sources::WhiteBalanceLock> lock =
+          hooks->white_balance_lock(controls, settle_frames, locked, lock_offered, log);
+      controls = lock;
+      cap.set_white_balance(lock);
+    }
+    if (const auto *h = depz::closed::base_hooks(); controls && h != nullptr && h->exposure_repair != nullptr)
+      h->exposure_repair(*controls, observed_writes(c, cap, controls, log), c.serial, s.ctx->cache_root, log);
+    cap.set_controls(controls);  // the frame timer follows the timing controls
+  };
   auto options = [&]() {
     depz::sources::CaptureOptions o;
+    // the USB port of the device that is opened: a camera found again may be on another one, and
+    // another camera on its old one
+    std::optional<std::string> usb_port = s.stand_in || c.usb_hold || c.by_port ? c.usb_port : std::nullopt;
     // found again by its serial at every open, and at every try of it (CameraSource.open; R10-20)
     // a descriptor's camera is the descriptor's (its handle keeps it); one of the usbfs
     // backend is found again by that backend's listing
@@ -160,7 +282,11 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
                                  return std::nullopt;
                                })
                          : depz::sources::resolve_camera_os_id(
-                               c.serial, c.os_id, [usbfs = c.usbfs] { return attached_camera_handles(usbfs); });
+                               c.serial, c.os_id, [usbfs = c.usbfs, &usb_port, &c] {
+                                 auto listed = attached_camera_handles(usbfs);
+                                 usb_port = depz::sources::usb_port_of(c.serial, listed);
+                                 return listed;
+                               });
     o.t0_monotonic_ns = t0;
     o.frames_read_before = before[0];
     o.without_time_before = before[2];
@@ -177,6 +303,8 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
     o.height = m.height;
     o.fps = m.fps;
     o.stereo = m.stereo;
+    // both eyes turned the same way: the firmware turns one sensor's picture (cameras::eye_layout)
+    o.turned_eyes = c.eyes.rotations[0] != 0 && c.eyes.rotations[0] == c.eyes.rotations[1];
     o.log = log;
     o.exposure_poll_ns = s.exposure_poll_ns;  // CameraSource(exposure_poll_s=...)
     // the camera's own frame records (an Odin's, Linux): the closed part's
@@ -186,36 +314,35 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
         return open_records(node, [] { return depz::sources::host_clock_ns(); });
       };
     }
+    // the camera's clock read by command (Windows, off by default): the closed part's
+    if (const auto *h = depz::closed::base_hooks(); h != nullptr && h->command_clock != nullptr && usb_port) {
+      auto open_clock = h->command_clock;
+      o.open_command_clock = [open_clock, port = *usb_port](int64_t hz, std::function<void(const std::string &)> gave_up) {
+        return open_clock(port, hz, std::move(gave_up));
+      };
+    }
     if (s.stand_in) s.stand_in(o);
+    if (settle_frames > 0)
+      o.open_stream = [&, open = o.open_stream](const depz::platform::StreamRequest &r) {
+        unlock(r.os_id);
+        return open ? open(r) : depz::platform::open_capture_stream(r);
+      };
     return o;
   };
-  // The control handle beside the stream (CameraSource.open: open_controls), opened once
-  // the stream runs: its camera_not_found fails the open (closing the stream) or, while
-  // the camera settles (Windows), is tried again with it; any other failure: the stream
-  // runs without (the correction is then not kept in the camera), as the reference's.
-  std::shared_ptr<depz::platform::CameraControls> controls;
-  auto attach = [&](depz::sources::CameraCapture &cap) {
-    controls.reset();
-    controls = depz::sources::controls_or_none([&]() -> std::shared_ptr<depz::platform::CameraControls> {
-      if (s.stand_in) return s.stand_in_open_controls ? s.stand_in_open_controls() : s.stand_in_controls;
-      // macOS: a handle that opened degraded is said once per open, as the reference's
-      // _DarwinCameraControls warns (log_events.json camera-controls-degraded)
-      return depz::platform::open_camera_controls(cap.options().node, c.serial, [&](const std::string &why) {
-        depz::detail::log(s.ctx.get(), DEPZ_LOG_WARNING, depz::detail::loggers::darwin,
-                          "native UVC controls unavailable: " + why);
-      });
-    }, [&](const std::string &why) {
-      // CameraSource.open's warning: capture goes on, the camera's controls are not there
-      log(DEPZ_LOG_WARNING, "camera-controls open failed for " + cap.options().node +
-                                " - exposure/gain/etc. sliders will be unavailable (" + why + ")");
-    });
-    cap.set_controls(controls);  // the frame timer follows the timing controls
-  };
   // Windows: tried again while the camera settles after a close (platform_open_retry)
-  std::unique_ptr<depz::sources::CameraCapture> opened =
-      depz::sources::open_capture(options,
-                                  s.stand_in_open_retry ? *s.stand_in_open_retry : depz::sources::platform_open_retry(),
-                                  log, attach);
+  std::unique_ptr<depz::sources::CameraCapture> opened;
+  try {
+    opened = depz::sources::open_capture(
+        options, s.stand_in_open_retry ? *s.stand_in_open_retry : depz::sources::platform_open_retry(), log, attach);
+  } catch (...) {
+    if (locked && lock_offered) {  // the camera keeps the lock it had; the start's own error is the one to tell
+      try {
+        if (const auto handle = open_controls(locked_node, {})) handle->set("white_balance_auto", 0);
+      } catch (const std::exception &) {
+      }
+    }
+    throw;
+  }
   std::unique_ptr<depz::sources::CameraCapture> previous;  // closed already: let go outside the lock
   {
     std::lock_guard<std::mutex> lock(s.capture_mu);
@@ -230,14 +357,44 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
   }
   // CameraSource.open: the initial controls right after the control handle opened
   // (best effort: what fails is warned of and skipped; none without a handle)
+  const depz::closed::BaseHooks *closed = depz::closed::base_hooks();
+  if (!s.exposure_settings && closed != nullptr && closed->exposure_settings != nullptr)
+    s.exposure_settings = closed->exposure_settings();
+  using Values = depz::recording::ojson;
+  const auto initial = [&](depz::platform::CameraControls &handle, depz::sources::ExposureSettings *own, const Values &values,
+                           const depz::sources::ObservedWrites &with) {
+    depz::sources::apply_initial_controls(handle, own, values,
+                                          [&](const std::string &msg) { log(DEPZ_LOG_WARNING, msg); }, with);
+  };
+  // exposure_ms is the automatic exposure's own: written once that is there, in place of `exposure`
+  Values later = Values::object();
   if (controls && !s.initial_controls_json.empty()) {
-    depz::sources::CameraCapture *cap = s.capture.get();
-    depz::sources::apply_initial_controls(
-        *controls, depz::recording::ojson::parse(s.initial_controls_json),
-        [&](const std::string &msg) { log(DEPZ_LOG_WARNING, msg); },
-        [cap, &controls](const std::string &name, double value, int64_t at_ns) {
-          depz::sources::note_written(*cap, *controls, name, value, at_ns);
-        });
+    Values values = Values::parse(s.initial_controls_json);
+    if (values.contains("exposure_ms"))
+      for (const char *name : {"exposure", "exposure_ms"})
+        if (values.contains(name)) {
+          later[name] = values[name];
+          values.erase(name);
+        }
+    initial(*controls, s.exposure_settings.get(), values, observed_writes(c, *s.capture, controls, log));
+  }
+  open_auto_exposure(s, controls, log);
+  if (!later.empty()) {
+    const std::shared_ptr<depz::sources::ExposureControl> exposure = s.capture->exposure();
+    if (exposure && exposure->owns("exposure_ms")) {
+      later.erase("exposure");
+      struct Row final : depz::sources::ExposureSettings {
+        explicit Row(depz::sources::ExposureControl &t) : to(t) {}
+        bool has(std::string_view name) const override { return name == "exposure_ms"; }
+        void set(std::string_view name, double value) override {
+          if (!to.set(std::string(name), value)) throw depz::detail::DepzError(DEPZ_E_UNAVAILABLE, "refused");
+        }
+        depz::sources::ExposureControl &to;
+      } row(*exposure);
+      initial(*controls, &row, later, {});
+    } else {
+      initial(*controls, nullptr, later, observed_writes(c, *s.capture, controls, log));
+    }
   }
   int32_t w = s.capture->capture_width(), h = s.capture->capture_height();
   if (s.out_eye_w > 0) {
@@ -290,6 +447,10 @@ depz_status grab_camera(depz_source &s, int32_t timeout_ms, depz::detail::Ref<de
     s.undecoded.fetch_add(1);
     return fail(DEPZ_E_TIMEOUT, "the frame did not decode (a damaged frame: dropped)");
   }
+  if (got->setting)  // CameraSource._meter: the picture as delivered, in place
+    if (const std::shared_ptr<depz::sources::ExposureControl> e = cap.exposure())
+      e->observe({img.data.data(), img.width, img.height, static_cast<ptrdiff_t>(img.width) * 3, 3}, got->pts_us * 1000,
+                 depz::sources::ExposureUsed{got->setting->first, got->setting->second});
   depz_image_t im{};
   im.struct_size = sizeof im;
   im.data = img.data.data();
@@ -657,8 +818,10 @@ DEPZ_API depz_status depz_source_create_camera(depz_camera *c, const char *mode_
         };
         o.camera_clock = false;
         o.open_frame_records = nullptr;
+        o.open_command_clock = nullptr;
       };
       // a handle of its own at every open (a close closes the one before)
+      s->stand_in_sdk_exposure = camera && camera->sdk_exposure;
       const std::string family = c->camera_family;
       s->stand_in_open_controls = [camera, family]() -> std::shared_ptr<depz::platform::CameraControls> {
         return camera ? depz::platform::open_stand_in_controls(*camera, family) : nullptr;

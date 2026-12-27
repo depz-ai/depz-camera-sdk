@@ -426,6 +426,8 @@ internal static unsafe partial class NativeMethods
     internal delegate int depz_model_vtable_t_control_set_number(void* user, byte* name, double value);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate int depz_model_vtable_t_control_set_text(void* user, byte* name, byte* value);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int depz_model_vtable_t_complete_with_scale(void* user, void* run, float* @out, int out_stride_bytes, double* depth_scale, double* depth_offset);
 
     // ---- libdepz ----
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -680,6 +682,8 @@ internal static unsafe partial class NativeMethods
     internal static extern int depz_source_controls_at(depz_source_handle s, nuint i, depz_control_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_source_control_get(depz_source_handle s, byte* name, depz_control_t* @out);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_source_control_enum_member(depz_source_handle s, byte* name, nuint i, depz_enum_member_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_source_control_set_number(depz_source_handle s, byte* name, double value);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -1150,6 +1154,8 @@ internal unsafe struct depz_frame_timing_t
     public int has_utc_offset;
     public long utc_offset_ns;
     public int rows;
+    public int has_gain;
+    public double gain;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1927,6 +1933,7 @@ internal unsafe struct depz_model_vtable_t
     public IntPtr control_enum_member;  // depz_model_vtable_t_control_enum_member
     public IntPtr control_set_number;  // depz_model_vtable_t_control_set_number
     public IntPtr control_set_text;  // depz_model_vtable_t_control_set_text
+    public IntPtr complete_with_scale;  // depz_model_vtable_t_complete_with_scale
 }
 
 [StructLayout(LayoutKind.Sequential)]

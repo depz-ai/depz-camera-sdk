@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// What the node's parameters say, read once and checked: every parameter is read-only, so a node
-// never reads them again.
+// What the node's parameters say, read once and checked: they are read-only, so a node never reads
+// them again (those that change while it runs: exposure_parameters.hpp).
 #pragma once
 
 #include <string>

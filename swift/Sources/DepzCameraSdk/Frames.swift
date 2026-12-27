@@ -244,6 +244,9 @@ public struct FrameTiming: Sendable, Equatable {
     public let rows: Int32
     /// Where the times come from (Python: FrameTiming.time_source).
     public let timeSource: TimeSource
+    /// The camera's gain control the frame was taken with (its value, not a factor); nil: not known
+    /// (the camera's own automatic runs, or the frame lies around a change of it).
+    public let gain: Double?
 
     static func of(_ f: FrameRef) throws(DepzError) -> FrameTiming? {
         var t = depz_frame_timing_t()
@@ -256,7 +259,8 @@ public struct FrameTiming: Sendable, Equatable {
                            timestampUncertaintyNs: t.timestamp_uncertainty_ns,
                            exposureUncertaintyNs: t.exposure_uncertainty_ns,
                            utcOffsetNs: t.has_utc_offset != 0 ? t.utc_offset_ns : nil, rows: t.rows,
-                           timeSource: Int(t.time_source) == Int(DEPZ_TIME_ARRIVAL) ? .arrival : .deviceClock)
+                           timeSource: Int(t.time_source) == Int(DEPZ_TIME_ARRIVAL) ? .arrival : .deviceClock,
+                           gain: t.has_gain != 0 ? t.gain : nil)
     }
 
     /// When row y was exposed: (start, end), ns.

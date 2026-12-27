@@ -23,8 +23,10 @@ const tables::FamilyData *family_table(std::string_view family) noexcept;
 
 // nominal_period_ns: the mode's; a family whose readout scales with the frame period
 // (readout_period_ns) reads out slower in a slower mode (row time, offsets scale).
+// turned_eyes: the camera's firmware turns one sensor's picture (a Varius V on firmware 3 and later).
 std::optional<TimingModel> timing_model(std::string_view family, std::string_view fourcc, int32_t eye_h,
-                                        bool stereo, std::optional<int64_t> nominal_period_ns = std::nullopt);
+                                        bool stereo, std::optional<int64_t> nominal_period_ns = std::nullopt,
+                                        bool turned_eyes = false);
 
 // How much slower the family's sensor reads out in a mode of this nominal period: nominal /
 // readout_period_ns when the readout scales and the period is longer by more than 0.1 ms, else 1.
@@ -37,36 +39,38 @@ std::optional<std::pair<double, double>> record_line_time(const TimingModel &mod
 // without a line time.
 std::optional<std::pair<int64_t, int64_t>> record_exposure(const TimingModel &model, int64_t exposure_lines);
 
-// The family's anti-banding when the capture is one of its modes (FORMAT.md section 4 step 1), or null.
-const tables::AntiBandingData *anti_banding_of(const TimingModel *model, Platform platform, bool stereo,
-                                               std::optional<int64_t> nominal_period_ns);
+// The family's anti-banding (the firmware's arithmetic, the same in every mode) when the mode's
+// rate is known (FORMAT.md section 4 step 1), or null.
+const tables::AntiBandingData *anti_banding_of(const TimingModel *model, std::optional<int64_t> nominal_period_ns);
 
-// What the filter in force at the write makes of a manual control_value (FORMAT.md section 4 step 1).
-enum class SnapKind { level, below, above };
-struct Snap {
-  SnapKind kind;
-  int64_t e;  // level: the exposure; below: half the first level's
-  int64_t u;  // level: its uncertainty (0: the linear model's); below: the rest of the first level's
+// (exposure_ns, uncertainty_ns) the camera makes of a manual control_value under the filter in
+// force at its write (FORMAT.md section 4 step 1), or none when not known.
+std::optional<std::pair<int64_t, int64_t>> anti_banding_exposure(const TimingModel *model,
+                                                                  const tables::AntiBandingData *ab,
+                                                                  std::optional<double> control_value,
+                                                                  std::optional<int64_t> filter_value);
+
+// The family's period rule in this capture: one with scales_with_readout has its times grown
+// by the mode's readout stretch; none without a rule.
+std::optional<tables::PeriodRuleData> period_rule_of(const TimingModel *model);
+
+// The UVC value (exposure_time_absolute) behind a value of the platform's exposure control:
+// DirectShow gives log2 seconds, made by the UVC spec's unit (not the family's).
+std::optional<double> uvc_exposure_value(double value, Platform platform);
+
+// Frames from the one read out to the one a write of the exposure or the gain is in force for
+// (FORMAT.md section 5 step 3): by whether the camera's write fits the blanking of the running
+// frame, the frame of the exposure `before` it (none: one that does not stretch the frame); else
+// the family's latency_frames. `first`: in the first eye, less only on a family where a shorter
+// blanking takes one of the two sensors' writes (the Minima): the eyes differ in the frames between.
+struct ExposureLatency {
+  int64_t frames, first;
 };
-std::optional<Snap> anti_banding_exposure(const tables::AntiBandingData *ab, std::optional<double> control_value,
-                                          std::optional<int64_t> filter_value);
-
-// Whether a manual exposure stretches the frame: above the last level, or a level longer
-// than the period rule's max_in_frame_ns.
-bool stretches_frame(const TimingModel *model, const std::optional<Snap> &snapped);
-
-// Frames from the one read out to the one a new exposure is in force for, in this capture:
-// the family's latency_modes entry of the mode, else its latency_frames.
-int64_t mode_latency_frames(const TimingModel *model, Platform platform, bool stereo,
-                            std::optional<int64_t> nominal_period_ns);
-
-// The period rule's overhead uncertainty in this capture: its measured_modes entry of the
-// mode, else the rule's own; none without a period rule.
-std::optional<int64_t> period_rule_uncertainty(const TimingModel *model, Platform platform, bool stereo,
-                                               std::optional<int64_t> nominal_period_ns);
+ExposureLatency exposure_latency(const TimingModel *model, bool stereo, std::optional<int64_t> nominal_period_ns,
+                                 std::optional<std::pair<int64_t, int64_t>> before = std::nullopt);
 
 // (exposure_ns, uncertainty_ns): the auto exposure's longest with the mains filter in force
-// (exposure.auto_longest_ns), or none.
+// (mains_rows.auto_longest_half_periods), or none.
 std::optional<std::pair<int64_t, int64_t>> auto_longest_exposure(const TimingModel *model,
                                                                   std::optional<int64_t> filter_value);
 
@@ -76,23 +80,19 @@ std::optional<std::pair<int64_t, int64_t>> auto_longest_exposure(const TimingMod
 std::optional<int64_t> auto_frame_period_ns(const TimingModel *model, std::optional<int64_t> filter_value,
                                            std::optional<int64_t> nominal_period_ns);
 
-// Frames from the one read out to the one a gain write is in force for: the family's
-// gain.latency_frames in its anti-banding modes, else the mode's exposure latency.
-int64_t gain_latency_frames(const TimingModel *model, bool in_anti_banding_mode, int64_t mode_latency);
-
-// snapped: the anti-banding's view of a manual value - a level replaces value x unit_ns (the
-// uncertainty stays), below the first level: its e +- u, above the last: the period rule.
+// snapped: what the camera makes of a manual value (anti_banding_exposure) - the exposure whatever
+// the period: the camera stretches the frame to it.
 std::pair<int64_t, int64_t> exposure_estimate(const TimingModel *model, std::optional<bool> auto_exposure,
                                               std::optional<double> control_value, std::optional<int64_t> period_ns,
                                               std::optional<int64_t> mode_period_ns,
-                                              std::optional<Snap> snapped = std::nullopt,
-                                              std::optional<int64_t> rule_uncertainty_ns = std::nullopt,
+                                              std::optional<std::pair<int64_t, int64_t>> snapped = std::nullopt,
                                               std::optional<std::pair<int64_t, int64_t>> auto_longest = std::nullopt);
 
 // Throws std::invalid_argument for a camera-clock reference without a model (or
 // next_pts of a family without one).
 FrameTiming frame_timing(const TimingModel *model, RefEvent ref, int64_t ref_host_ns, int64_t ref_uncertainty_ns,
                          int64_t exposure_ns, int64_t exposure_uncertainty_ns, const std::string &clock_domain,
-                         std::optional<int64_t> utc_offset_ns, Platform platform);
+                         std::optional<int64_t> utc_offset_ns, Platform platform,
+                         std::optional<double> gain = std::nullopt);
 
 }  // namespace depz::timing

@@ -69,10 +69,10 @@ The firmware also advertises 63 modes the SDK does not offer (a crop of the sens
 | `hue` | int | yes |
 | `gamma` | int | yes |
 | `sharpness` | int | yes |
-| `white_balance_auto` | bool | yes |
-| `white_balance` | int | yes |
+| `white_balance_auto` | bool | no |
 | `power_line_frequency` | enum | no |
-| `backlight_compensation` | int | yes |
+
+On Linux the SDK runs the automatic exposure of this family itself, with controls of its own: `exposure_ms`, `exposure_min_ms`, `exposure_max_ms`, `gain_max`, `exposure_priority`, `exposure_lock`.
 
 ## Calibration
 

@@ -202,7 +202,8 @@ json reader_facts(const fs::path &file, std::vector<json> &eye_means, bool &have
                 {"utc_offset_ns", opt(t.utc_offset_ns)},
                 {"time_source", t.time_source},
                 {"rows", t.rows},
-                {"clock_domain", t.clock_domain}};
+                {"clock_domain", t.clock_domain},
+                {"gain", t.gain ? json(*t.gain) : json(nullptr)}};
     }
     if (f->device) {
       const auto &d = *f->device;
@@ -391,6 +392,7 @@ void record(const rec::ojson &feed, const std::vector<std::string> &payloads, co
       ft.time_source = t.at("time_source");
       ft.rows = t.at("rows");
       ft.clock_domain = t.at("clock_domain");
+      if (!t.at("gain").is_null()) ft.gain = t.at("gain").get<double>();
       f.timing = ft;
       if (!e.at("device").is_null()) {
         const rec::ojson &d = e.at("device");
