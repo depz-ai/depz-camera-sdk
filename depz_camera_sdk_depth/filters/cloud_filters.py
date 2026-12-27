@@ -66,8 +66,8 @@ class BoundingBoxFilter(PointCloudFilter):
         return out
 
     def control_set(self, name: str, value):
-        # Maintain max > min on each axis (floor max to min+ε if the
-        # user dragged max below min). Corrective writes bypass coerce
+        # Maintain max > min on each axis: the end that was set stays, the
+        # other one is moved past it. Corrective writes bypass coerce
         # via _store_control_raw — they enforce our own invariant.
         v = super().control_set(name, value)
         eps = 0.01
@@ -78,11 +78,7 @@ class BoundingBoxFilter(PointCloudFilter):
                 if name == f"{axis}_min":
                     self._store_control_raw(f"{axis}_max", mn + eps)
                 else:
-                    # raising min above max while editing min: clamp the
-                    # value we just set.
                     self._store_control_raw(f"{axis}_min", mx - eps)
-                    if name == f"{axis}_min":
-                        return mx - eps
         return v
 
 

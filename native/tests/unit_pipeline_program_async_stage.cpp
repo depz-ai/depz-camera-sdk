@@ -512,7 +512,10 @@ TEST_CASE("program async stage: without the four, synchronous; parallel_runs sti
 }
 
 #ifdef DEPZ_TEST_RECORDING
-TEST_CASE("program async stage: a seek with frames in flight cancels their runs oldest first, then frames go on") {
+TEST_CASE("program async stage: a seek or a step with frames in flight cancels their runs oldest first, then frames go on") {
+  bool step = false;
+  SUBCASE("a seek") {}
+  SUBCASE("a step") { step = true; }
   Stage st;
   st.held = true;
   depz_context *ctx = nullptr;
@@ -546,8 +549,8 @@ TEST_CASE("program async stage: a seek with frames in flight cancels their runs 
     held_frames = st.submitted;
   }
   REQUIRE(held_frames.size() == 3);
-  // the seek drops the frames in flight (after the pipeline's 2 s budget for them): each run cancelled, none completed
-  CHECK(depz_replay_seek_frame(p, 0) == DEPZ_OK);
+  // it drops the frames in flight (after the pipeline's 2 s budget for them): each run cancelled, none completed
+  CHECK((step ? depz_replay_step(p, 1) : depz_replay_seek_frame(p, 0)) == DEPZ_OK);
   {
     std::lock_guard<std::mutex> lock(st.mu);
     CHECK(st.cancelled == held_frames);
@@ -562,7 +565,7 @@ TEST_CASE("program async stage: a seek with frames in flight cancels their runs 
     got++;
     depz_frame_release(f);
   }
-  CHECK(got == 5);  // frames go on after the seek
+  CHECK(got == 5);  // frames go on after it
   depz_pipeline_stop(p);
   depz_pipeline_release(p);
   depz_stage_release(stage);

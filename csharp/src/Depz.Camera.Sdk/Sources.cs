@@ -207,10 +207,13 @@ namespace Depz.Camera.Sdk
             try { Close(); }
             finally
             {
+                // a pipeline may read the source on (it holds a reference of its own): each fan-out
+                // is taken off before its handle goes
+                List<(Action<RawFrame> Callback, IntPtr User)> fanouts;
+                lock (_fanoutLock) fanouts = new(_fanouts);
+                foreach (var f in fanouts) RemoveFanout(f.Callback);
                 _native?.Dispose();
-                // the library calls no fan-out once its release began; a release a call in flight
-                // still holds back keeps the registrations (their handles) alive
-                if (_native == null || _native.IsClosed) FreeFanouts();
+                FreeRetired();
             }
         }
 
@@ -291,13 +294,11 @@ namespace Depz.Camera.Sdk
 
         private static bool OnCaptureThreadOf(Action<RawFrame> callback) => _inCallback != null && _inCallback.Equals(callback);
 
-        private unsafe void FreeFanouts()
+        private unsafe void FreeRetired()
         {
             lock (_fanoutLock)
             {
-                foreach (var f in _fanouts) UserPtr.Free((void*)f.User);
                 foreach (var u in _retired) UserPtr.Free((void*)u);
-                _fanouts.Clear();
                 _retired.Clear();
             }
         }
@@ -306,7 +307,7 @@ namespace Depz.Camera.Sdk
         /// fanned-out frame) decoded with the source's own geometry: BGR8, the whole frame (a stereo one
         /// both eyes side by side, each turned for a Varius V) (Python: decode_to_bgr). Null: the bytes do
         /// not decode (a dropped frame), or the source has none (a program's own). A recording before
-        /// Open with raw bytes: DepzException(InvalidState).</summary>
+        /// Open with raw bytes: DepzException(InvalidState). Dispose the picture when it is read.</summary>
         public unsafe ImageView? DecodeToBgr(ReadOnlySpan<byte> payload)
         {
             int st;
@@ -314,7 +315,7 @@ namespace Depz.Camera.Sdk
             fixed (byte* p = payload) st = NativeMethods.depz_source_decode_bgr(Native, p, (nuint)payload.Length, out h);
             if (st == NativeMethods.DEPZ_E_UNAVAILABLE) { h.Dispose(); return null; }
             if (st != NativeMethods.DEPZ_OK) { h.Dispose(); throw Status.Failure(st); }
-            return FramePacket.ImageOf(new FrameRef(h), ImageKind.Raw);
+            return FramePacket.ImageOf(new FrameRef(h), ImageKind.Raw, owns: true);
         }
 
         /// <summary>A frame decoded with the source's own geometry (<see cref="DecodeToBgr(ReadOnlySpan{byte})"/>
@@ -330,7 +331,7 @@ namespace Depz.Camera.Sdk
         /// turned by eyeRotationsDeg.Right; one picture is the left half's sensor (turned by the turn
         /// of the eye it holds). BGR8. Null: the bytes do not decode (a corrupt JPEG, empty bytes, a
         /// short YUYV payload). Another turn, or one eye turned and the other not:
-        /// DepzException(InvalidArgument).</summary>
+        /// DepzException(InvalidArgument). Dispose the picture when it is read.</summary>
         public static unsafe ImageView? DecodeBgr(ReadOnlySpan<byte> data, string fourcc, int width, int height,
             (int Left, int Right) eyeRotationsDeg = default, bool eyesSwapped = false, bool isStereo = false)
         {
@@ -348,7 +349,7 @@ namespace Depz.Camera.Sdk
                 st = NativeMethods.depz_decode_bgr(p, (nuint)data.Length, pf, width, height, &o, out h);
             if (st == NativeMethods.DEPZ_E_UNAVAILABLE) { h.Dispose(); return null; }
             if (st != NativeMethods.DEPZ_OK) { h.Dispose(); throw Status.Failure(st); }
-            return FramePacket.ImageOf(new FrameRef(h), ImageKind.Raw);
+            return FramePacket.ImageOf(new FrameRef(h), ImageKind.Raw, owns: true);
         }
 
         /// <summary>A frame's bytes as grayscale at the CAPTURE size divided by <paramref name="reduce"/>

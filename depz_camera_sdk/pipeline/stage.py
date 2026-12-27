@@ -296,7 +296,7 @@ class Stage(ControlOwner):
 
     def _pipeline_info(self) -> dict:
         """Fields of :class:`PipelineInfo` the stage fills (the depth stage:
-        the model's). Until sp3 moves them to the stage's :meth:`info`."""
+        the model's)."""
         return {}
 
     def _reset(self) -> None:

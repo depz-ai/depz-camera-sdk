@@ -4,13 +4,42 @@
 // section 4).
 #include <depz/depz.h>
 
+#include <algorithm>
 #include <cstring>
 
 #include "base/objects.hpp"
 #include "common/abi.hpp"
+#include "timing/point_time.hpp"
 
 using depz::detail::fail;
 using depz::detail::guarded;
+
+namespace {
+
+// The frame's own part of a question about the time of its points; DepzError unavailable where
+// it has none.
+depz::timing::PointTimeFrame point_time_frame(const depz_frame &f) {
+  if (!f.has_timing)
+    throw depz::detail::DepzError(DEPZ_E_UNAVAILABLE, "the frame has no timing: its source does not time its frames");
+  if (!f.picture_rows)
+    throw depz::detail::DepzError(DEPZ_E_UNAVAILABLE, "no pipeline made this frame: its points have no time");
+  depz::timing::PointTimeFrame q;
+  q.rows = f.timing.rows;
+  q.row_time_ns = f.timing.row_time_ns;
+  q.exposure_start_ns = f.timing.exposure_start_ns;
+  q.exposure_ns = f.timing.exposure_ns;
+  q.right_shift_px = f.info.right_shift_px;
+  q.maps_in_right_eye = f.info.eye == DEPZ_EYE_RIGHT;
+  if (const DepzImage *d = f.find(DEPZ_IMAGE_DISPARITY); d != nullptr && d->format == DEPZ_PIX_F32) {
+    q.disparity = reinterpret_cast<const float *>(d->data.data());
+    q.disparity_width = d->width;
+    q.disparity_height = d->height;
+    q.disparity_stride_bytes = d->stride_bytes;
+  }
+  return q;
+}
+
+}  // namespace
 
 depz_frame::depz_frame() {
   info.struct_size = sizeof info;
@@ -108,6 +137,51 @@ DEPZ_API depz_status depz_frame_timing(const depz_frame *f, depz_frame_timing_t 
     if (depz_status bad = depz::detail::check_out(out)) return bad;
     if (!f->has_timing) return fail(DEPZ_E_UNAVAILABLE, "the frame has no timing");
     depz::detail::write_out(out, f->timing);
+    return DEPZ_OK;
+  });
+}
+
+DEPZ_API depz_status depz_frame_point_time(const depz_frame *f, depz_picture picture, depz_eye eye, const double *x,
+                                           const double *y, size_t n, int64_t *start_ns, int64_t *middle_ns,
+                                           int64_t *end_ns) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (f == nullptr) return depz::detail::null_argument("f");
+    if (n > 0 && (x == nullptr || y == nullptr)) return depz::detail::null_argument("x, y");
+    const depz::timing::PointTimeFrame q = point_time_frame(*f);
+    f->picture_rows->point_time(q, picture, eye, x, y, n, start_ns, middle_ns, end_ns);
+    return DEPZ_OK;
+  });
+}
+
+DEPZ_API depz_status depz_frame_point_time_offsets(const depz_frame *f, depz_picture picture, depz_eye eye,
+                                                   depz_image_t *out) {
+  return depz::detail::guarded([&]() -> depz_status {
+    if (f == nullptr) return depz::detail::null_argument("f");
+    if (depz_status bad = depz::detail::check_out(out)) return bad;
+    const depz::timing::PointTimeFrame q = point_time_frame(*f);
+    std::shared_ptr<const depz::timing::PointTimeOffsets> got;
+    const void *const made_from = f->picture_rows->by_disparity(q, picture, eye) ? q.disparity : nullptr;
+    if (made_from == nullptr) got = f->picture_rows->offsets(q, picture, eye);  // the kept one (or its refusal)
+    {
+      std::lock_guard<std::mutex> lock(f->lent_mu);
+      const auto lent = std::find_if(f->lent_offsets.begin(), f->lent_offsets.end(), [&](const auto &l) {
+        return made_from != nullptr ? l.disparity == made_from && l.eye == eye : l.offsets == got;
+      });
+      if (lent != f->lent_offsets.end()) {
+        got = lent->offsets;
+      } else {
+        if (made_from != nullptr) got = f->picture_rows->offsets(q, picture, eye);
+        f->lent_offsets.push_back({got, made_from, eye});
+      }
+    }
+    depz_image_t v{};
+    v.struct_size = sizeof v;
+    v.data = got->ns.data();
+    v.width = got->width;
+    v.height = got->height;
+    v.stride_bytes = got->width * static_cast<int32_t>(sizeof(float));
+    v.format = DEPZ_PIX_F32;
+    depz::detail::write_out(out, v);
     return DEPZ_OK;
   });
 }

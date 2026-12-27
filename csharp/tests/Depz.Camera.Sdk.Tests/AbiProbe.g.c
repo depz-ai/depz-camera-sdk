@@ -24,6 +24,7 @@ int main(void) {
   printf(",\"log\":%zu", offsetof(depz_config_t, log));
   printf(",\"log_user\":%zu", offsetof(depz_config_t, log_user));
   printf(",\"linux_backend\":%zu", offsetof(depz_config_t, linux_backend));
+  printf(",\"camera_clock\":%zu", offsetof(depz_config_t, camera_clock));
   printf("}}");
   printf(",\"depz_board_info_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_board_info_t));
   printf("\"struct_size\":%zu", offsetof(depz_board_info_t, struct_size));
@@ -630,6 +631,7 @@ int main(void) {
   printf(",\"wait\":%zu", offsetof(depz_stage_vtable_t, wait));
   printf(",\"complete\":%zu", offsetof(depz_stage_vtable_t, complete));
   printf(",\"cancel\":%zu", offsetof(depz_stage_vtable_t, cancel));
+  printf(",\"control_enum_member\":%zu", offsetof(depz_stage_vtable_t, control_enum_member));
   printf("}}");
   printf(",\"depz_inference_config_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_inference_config_t));
   printf("\"struct_size\":%zu", offsetof(depz_inference_config_t, struct_size));

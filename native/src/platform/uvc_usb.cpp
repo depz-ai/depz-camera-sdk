@@ -185,7 +185,6 @@ UvcDescriptors parse_descriptors(const Bytes &blob) {
   u.vc_interface = *vc_if;
   u.vs_interface = *vs_if;
   u.vs_endpoint = *vs_endpoint;
-  u.raw = blob;
   return u;
 }
 
@@ -449,6 +448,7 @@ Negotiated negotiate(Endpoint0 &ep0, const UvcDescriptors &uvc, const std::strin
   }
   const AltSetting &bulk = uvc.alts.front();
   const int psize = bulk.max_packet & 0x7FF;
+  if (psize == 0) throw DepzError(DEPZ_E_MODE_NOT_OFFERED, "the camera's streaming endpoint takes packets of 0 bytes");
   const int64_t want = (static_cast<int64_t>(probe.dwMaxPayloadTransferSize) + psize - 1) / psize;
   n.endpoint = bulk.endpoint;
   n.transfer = "bulk";

@@ -61,6 +61,11 @@ namespace Depz.Camera.Sdk
         /// <summary>How cameras are reached on Linux (DEPZ_LINUX_BACKEND); other systems ignore it.</summary>
         public LinuxBackend LinuxBackend { get; init; } = LinuxBackend.V4l2;
 
+        /// <summary>Time a live camera's frames by its own clock (FrameTiming.TimeSource "device_clock"); false:
+        /// every frame by its arrival, with a larger uncertainty; null: on on Linux, off on Windows, where the
+        /// clock is read by command (Varius, Minima, Clarity). macOS gives none (DEPZ_CAMERA_CLOCK).</summary>
+        public bool? CameraClock { get; init; }
+
         /// <summary>The SDK's log records (level, logger, message), at or above
         /// <see cref="LogLevel"/>; null: the SDK is silent. Called from any thread of the SDK,
         /// also while a context is released: it must be thread-safe and must not call into the
@@ -86,6 +91,8 @@ namespace Depz.Camera.Sdk
                 Recalibration = RecalibrationConfig.ModeOf(cfg.recalibration),
                 RecalibrationHeldTerms = (CorrectionTerms)cfg.recalibration_held_terms,
                 LinuxBackend = cfg.linux_backend == NativeMethods.DEPZ_LINUX_BACKEND_USBFS ? LinuxBackend.Usbfs : LinuxBackend.V4l2,
+                CameraClock = cfg.camera_clock == NativeMethods.DEPZ_SWITCH_DEFAULT
+                    ? (bool?)null : cfg.camera_clock == NativeMethods.DEPZ_SWITCH_ON,
                 LogLevel = (LogLevel)cfg.log_level,
             };
         }
@@ -402,6 +409,8 @@ namespace Depz.Camera.Sdk
                         : RecalibrationConfig.NativeMode(s.Recalibration.Value);
                     cfg.recalibration_held_terms = (uint)s.RecalibrationHeldTerms;
                     cfg.linux_backend = (int)s.LinuxBackend;
+                    cfg.camera_clock = s.CameraClock == null ? NativeMethods.DEPZ_SWITCH_DEFAULT
+                        : s.CameraClock.Value ? NativeMethods.DEPZ_SWITCH_ON : NativeMethods.DEPZ_SWITCH_OFF;
                     try { Status.Check(NativeMethods.depz_context_create(&cfg, out ctx)); }
                     catch { sink?.Dispose(); throw; }
                 }

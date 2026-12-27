@@ -158,6 +158,8 @@ const std::vector<Family> &families() {
         {"camera-timing/command_clock.json", {}},
         {"camera-timing/command_clock_vectors.json", {}}},
        depz::parity::run_camera_timing},
+      // the time of a point of a frame's picture (closed: the canvases' maps; parity_point_time.cpp)
+      {"point-time", "vectors", "N2", {{"point-time/vectors.json", {"raw", "rectified"}}}, {}},
       // the SDK's automatic exposure (closed: parity_auto_exposure.cpp)
       {"auto-exposure",
        "vectors",
@@ -219,6 +221,8 @@ const std::vector<Family> &families() {
        "N3",
        {{"imaging/decode_nv12.json", {"payloads", "cases", "trimmed", "nothing", "refused"}}},
        depz::parity::run_decode_nv12},
+      // which JPEGs came whole (a camera can cut the end off one): the others are dropped and counted
+      {"jpeg-end", "vectors", "N3", {{"imaging/jpeg_end.json", {"cases"}}}, depz::parity::run_jpeg_end},
       // the region of interest's planning (depz_plan_region; closed, owner 2026-12-02)
       {"region",
        "vectors",
@@ -639,7 +643,9 @@ Result run_settings(const fs::path &contracts) {
                         {"correction_store", store},
                         {"recalibration", mode ? json(mode) : json(nullptr)},
                         {"recalibration_held_terms", held},
-                        {"linux_backend", cfg.linux_backend == DEPZ_LINUX_BACKEND_USBFS ? "usbfs" : "v4l2"}};
+                        {"linux_backend", cfg.linux_backend == DEPZ_LINUX_BACKEND_USBFS ? "usbfs" : "v4l2"},
+                        {"camera_clock", cfg.camera_clock == DEPZ_SWITCH_DEFAULT ? json(nullptr)
+                                                                                 : json(cfg.camera_clock == DEPZ_SWITCH_ON)}};
       if (got != want) why = "got " + got.dump() + ", the reference " + want.dump();
     }
     if (why.empty()) {
@@ -789,7 +795,7 @@ std::string pending_why(const std::string &name) {
 // The families whose code is closed: without the closed part they cannot run.
 bool closed_family(const std::string &name) {
   static const std::vector<std::string> names = {"calibration-storage", "camera-protocol", "camera-resolve", "calibration-sdk-json",
-                                                 "rectification", "region", "recalibration", "recording-live",
+                                                 "rectification", "point-time", "region", "recalibration", "recording-live",
                                                  "engines-onnx-cpu", "engines-openvino",
                                                  "engines-onnx-cuda", "engines-onnx-coreml",
                                                  "engines-rknn-npu", "engines-litert-gpu", "engines-tensorrt",

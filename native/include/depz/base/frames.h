@@ -152,6 +152,46 @@ typedef struct {
 } depz_frame_timing_t;
 DEPZ_API depz_status depz_frame_timing(const depz_frame *f, depz_frame_timing_t *out);
 
+/* A picture of a pipeline's frame, for the time of its points. 0 is none of them: the caller
+ * always says which one, for the same pixel has another time in each. */
+typedef int32_t depz_picture;
+enum {
+  DEPZ_PICTURE_RAW = 1,          /* an eye as delivered: DEPZ_IMAGE_LEFT, DEPZ_IMAGE_RIGHT */
+  DEPZ_PICTURE_RECTIFIED = 2,    /* DEPZ_IMAGE_RECTIFIED_LEFT, DEPZ_IMAGE_RECTIFIED_RIGHT */
+  DEPZ_PICTURE_DEPTH = 3         /* the grid of disparity, depth and point cloud */
+};
+
+/* When points of a picture were exposed, on the host clock (ns; depz_frame_timing_t's
+ * clock_domain): a rolling shutter gives every row of the sensor its own time, and after the
+ * turn of the eyes and the rectification a pixel's row in the picture is not its row in the
+ * sensor. Everything between is taken from the frame, which keeps the rectification it was made
+ * with. The rule and its vectors: contracts/point-time/. x, y: n points in pixels of that picture
+ * (pixel centres at whole numbers, fractions allowed); start_ns, middle_ns, end_ns: n values each,
+ * any of them may be NULL. eye: DEPZ_EYE_DEFAULT is the left one. The images need not be in the frame.
+ * DEPZ_PICTURE_DEPTH in the eye the maps are in (depz_frame_info_t.eye): as rectified. In the other eye:
+ * when that eye saw the same point (at x - disparity; needs DEPZ_IMAGE_DISPARITY in the frame and
+ * maps in the left eye, else DEPZ_E_INVALID_STATE).
+ * A point without a time gets INT64_MIN in all three, the others keep theirs: outside the picture
+ * (or NaN), outside the lens circle, a rectified pixel that shows nothing of the eye, no disparity there.
+ * middle_ns may be off by timestamp_uncertainty_ns + exposure_uncertainty_ns / 2 of the frame's
+ * timing, mostly in common for all its points.
+ * DEPZ_E_INVALID_ARGUMENT: picture or eye is none of theirs (picture 0 too), the right eye of a one-eye
+ * frame. DEPZ_E_UNAVAILABLE: a frame without timing (a program's own source gives none), one that no
+ * pipeline made (a grabbed one), the rectified or depth picture of a frame that was not rectified.
+ * Python: FramePacket.point_time_ns. */
+DEPZ_API depz_status depz_frame_point_time(const depz_frame *f, depz_picture picture, depz_eye eye, const double *x,
+                                           const double *y, size_t n, int64_t *start_ns, int64_t *middle_ns,
+                                           int64_t *end_ns);
+
+/* How long after exposure_start_ns the exposure of each pixel of a picture starts: F32, ns, of the
+ * picture's size; NaN where there is no time. Offsets, not times: add them to exposure_start_ns in
+ * float64 or int64 (float32 cannot hold a host time). They do not depend on the exposure and stay the
+ * same memory while the rectification and the camera mode do; only the other eye of
+ * DEPZ_PICTURE_DEPTH is made for each frame. out->data is valid until the frame's last reference is
+ * released. Errors as depz_frame_point_time. Python: FramePacket.point_time_offsets_ns. */
+DEPZ_API depz_status depz_frame_point_time_offsets(const depz_frame *f, depz_picture picture, depz_eye eye,
+                                                   depz_image_t *out);
+
 /* The image of this kind; a stream the frame does not carry: unavailable. */
 DEPZ_API depz_status depz_frame_image(const depz_frame *f, depz_image_kind kind, depz_image_t *out);
 

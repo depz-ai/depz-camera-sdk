@@ -167,7 +167,6 @@ struct Shared {
   bool ended = false;
   bool closing = false;
   bool flushed = false;  // the reader's flush at close completed (OnFlush)
-  int64_t dropped = 0;
   static constexpr size_t kQueue = 8;  // frames kept for a slow reader; the oldest goes first
 };
 
@@ -225,10 +224,7 @@ class Callback final : public IMFSourceReaderCallback {
       }
       UINT32 discontinuity = 0;
       if (SUCCEEDED(sample->GetUINT32(MFSampleExtension_Discontinuity, &discontinuity)) && discontinuity) f.error = true;
-      if (s_->frames.size() >= Shared::kQueue) {
-        s_->frames.pop_front();
-        s_->dropped++;
-      }
+      if (s_->frames.size() >= Shared::kQueue) s_->frames.pop_front();
       s_->frames.push_back(std::move(f));
     }
     // the next read, under the lock: a stream that is closing (set under it) has

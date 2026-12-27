@@ -71,7 +71,8 @@ def decoder(base, name, transport, topic):
         name=name,
         namespace=base or '/',
         output='screen',
-        arguments=[transport, 'raw'],
+        arguments=[transport, 'raw'],  # Humble; Jazzy and later: the parameters
+        parameters=[{'in_transport': transport, 'out_transport': 'raw'}],
         remappings=[
             (f'in/{transport}', f'{base}/{topic}/{transport}'),
             ('out', f'{base}/{topic}_decoded'),

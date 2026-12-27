@@ -59,6 +59,8 @@ struct NodeConfig
   // calibration:= a file with the camera's calibration (the SDK calibration JSON); "": the camera's
   std::string calibration_file;
   bool loop = true;       // the recording again, at its end
+  // false: a camera's frames are timed by their arrival, never by the camera's own clock
+  bool camera_clock = true;
   Reliability reliability;
   CloudOptions cloud;
   double cloud_max_rate_hz = 0.0;  // points at most this often; 0: no limit

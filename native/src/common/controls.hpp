@@ -118,9 +118,6 @@ class Owner {
   // "auto") overrides it, keeps that value with store(), and calls Owner::set otherwise.
   virtual std::optional<Value> set(std::string_view name, double value);
   virtual std::optional<Value> set(std::string_view name, std::string_view value);
-  // Every control back to its default (writable ones with a default); the names that
-  // could not be reset (the store refused) are returned, the others are reset.
-  std::vector<std::string> reset();
 };
 
 }  // namespace depz::controls

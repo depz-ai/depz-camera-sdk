@@ -99,9 +99,9 @@ Catalog &Catalog::instance() {
 
 Catalog::Catalog() {
   const auto doc = nlohmann::json::parse(kCatalog);
-  for (const auto &f : doc.at("families")) builtin_.push_back(from_json(f));
+  for (const auto &f : doc.at("families")) models_.push_back(from_json(f));
   if (no_mono_default())
-    for (auto &m : builtin_)
+    for (auto &m : models_)
       if (m.info.default_for == DEPZ_DEFAULT_FOR_MONO) {
         m.info.default_for = DEPZ_DEFAULT_FOR_NONE;
         std::memset(m.info.default_variant, 0, sizeof m.info.default_variant);
@@ -109,53 +109,15 @@ Catalog::Catalog() {
 }
 
 std::vector<CatalogModel> Catalog::list() const {
-  std::lock_guard<std::mutex> lock(mutex_);
-  std::vector<CatalogModel> all = builtin_;
-  all.insert(all.end(), own_.begin(), own_.end());
+  std::vector<CatalogModel> all = models_;
   std::stable_sort(all.begin(), all.end(), by_slug);
   return all;
 }
 
 const CatalogModel *Catalog::find(const std::string &slug) const {
-  std::lock_guard<std::mutex> lock(mutex_);
-  for (const auto *set : {&own_, &builtin_})
-    for (const auto &m : *set)
-      if (slug == m.info.slug) return &m;
+  for (const auto &m : models_)
+    if (slug == m.info.slug) return &m;
   return nullptr;
-}
-
-bool Catalog::builtin(const std::string &slug, depz_model_info_t *out) const {
-  std::lock_guard<std::mutex> lock(mutex_);
-  for (const auto &m : builtin_)
-    if (slug == m.info.slug) {
-      *out = m.info;
-      return true;
-    }
-  return false;
-}
-
-void Catalog::add_own(CatalogModel m) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  const std::string slug = m.info.slug;
-  for (const auto &b : builtin_)
-    if (slug == b.info.slug)
-      throw detail::DepzError(DEPZ_E_INVALID_ARGUMENT, "a model of the catalog has this slug",
-                              "{\"model\": " + detail::json_string(slug) + "}");
-  m.info.struct_size = sizeof m.info;
-  m.info.variant_count = static_cast<int32_t>(m.variants.size());
-  auto it = std::find_if(own_.begin(), own_.end(), [&](const CatalogModel &o) { return slug == o.info.slug; });
-  if (it != own_.end())
-    *it = std::move(m);
-  else
-    own_.push_back(std::move(m));
-}
-
-bool Catalog::remove_own(const std::string &slug) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  auto it = std::find_if(own_.begin(), own_.end(), [&](const CatalogModel &o) { return slug == o.info.slug; });
-  if (it == own_.end()) return false;
-  own_.erase(it);
-  return true;
 }
 
 }  // namespace depz::models

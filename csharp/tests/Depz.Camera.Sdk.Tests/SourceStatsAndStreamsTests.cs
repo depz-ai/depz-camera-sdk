@@ -40,6 +40,18 @@ namespace Depz.Camera.Sdk.Tests
         }
 
         [Fact]
+        public void A_stream_that_is_on_already_brings_what_it_needs()
+        {
+            using var model = DepzInference.BuildInference("sgbm", "360x640");
+            using var p = new Pipeline(Tiny(), new Stage[] { new DepthStage(model) },
+                new PipelineConfig { Streams = Streams.Depth, OutputDropPolicy = DropPolicy.DropOldest });
+            p.Start();
+            Assert.Equal(Streams.Depth, p.Info.Streams);
+            Assert.Equal((true, ""), p.SetStreamEnabled(Streams.Depth, true));
+            Assert.Equal(Streams.Disparity | Streams.Depth, p.Info.Streams);
+        }
+
+        [Fact]
         public void SetStreamEnabled_answers_applied_and_why_not_as_the_reference()
         {
             using var model = DepzInference.BuildInference("sgbm", "360x640");

@@ -19,6 +19,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -205,6 +206,7 @@ class Replay {
   std::optional<int64_t> pace_deadline(int64_t pts_us);
   int64_t paused_between(int64_t a, int64_t b) const;
   void pump();
+  void pump_frames();
   void read_record(const MkvReader &r);      // the camera record and its base calibration
 
   std::string path_;
@@ -261,6 +263,7 @@ class Replay {
   std::condition_variable slot_cv_;
   std::optional<ReplayFrame> latest_;
   bool pump_exited_ = false;
+  std::exception_ptr pump_error_;  // what ended the pump (slot_mu_); given by grab
   std::function<void(const ReplayFrame &)> fanout_;  // under slot_mu_
   std::function<void(int64_t)> test_frame_made_;     // the unit-test seam (set before open)
   std::function<int64_t()> test_now_;                // the pacing clock's seam (set before open)

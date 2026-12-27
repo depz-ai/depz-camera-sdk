@@ -107,14 +107,14 @@ std::optional<CameraFrameRecord> FrameTimer::last_frame_record() {
 // ---- controls -------------------------------------------------------------------
 
 void FrameTimer::note_control(std::string_view name, std::optional<double> value, int64_t frame, bool written,
-                              std::optional<int64_t> at_ns) {
+                              std::optional<int64_t> at_ns, bool at_start) {
   if (!followed(name) || !value) return;
   std::lock_guard<std::mutex> lock(mu_);
   if (name == "power_line_frequency") {
     filter_ = py::trunc_int(*value);
     return;
   }
-  note_control_locked(name, *value, frame, written, at_ns);
+  note_control_locked(name, *value, frame, written, at_ns, at_start);
 }
 
 std::function<void()> FrameTimer::note_write(std::string_view name, double value, int64_t frame,
@@ -178,7 +178,7 @@ std::optional<std::pair<int64_t, std::optional<int64_t>>> FrameTimer::latch_fram
 }
 
 void FrameTimer::note_control_locked(std::string_view name, std::optional<double> value, int64_t frame, bool written,
-                                     std::optional<int64_t> at_ns) {
+                                     std::optional<int64_t> at_ns, bool at_start) {
   if (name == "auto_exposure") auto_latest_ = py::trunc_int(*value) != kAutoManual;
   if (name == "exposure") value = uvc_exposure_value(*value, platform_);
   if (name == "gain" && !(*value >= 0 && *value < 2147483648.0)) value.reset();  // no value of a gain
@@ -191,7 +191,8 @@ void FrameTimer::note_control_locked(std::string_view name, std::optional<double
   if (name == "gain" && fam != nullptr && fam->exposure.gain_latency_frames)
     latency = {*fam->exposure.gain_latency_frames, *fam->exposure.gain_latency_frames};
   const bool manual_write = written && auto_latest_ == false && (name == "exposure" || name == "gain");
-  if (name == "exposure" && anti_banding_ != nullptr && written) filt = filter_;
+  const bool by_start = at_start && stereo_ && auto_latest_ == false;
+  if (name == "exposure" && anti_banding_ != nullptr && (written || by_start)) filt = filter_;
   if (name == "gain" && written) filt = 1;  // (a gain keeps only that it was written)
   bool in_long = false;
   if (manual_write && anti_banding_ != nullptr) {

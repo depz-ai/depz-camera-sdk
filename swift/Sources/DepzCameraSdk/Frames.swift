@@ -165,6 +165,11 @@ func image(of frame: FrameRef, _ kind: ImageKind) throws(DepzError) -> ImageView
     let st = depz_frame_image(frame.raw, kind.native, &img)
     if st == ErrorCode.unavailable.rawValue { return nil }
     try check(st)
+    return view(of: frame, img)
+}
+
+/// An image the library gave of this frame; nil when it is empty.
+func view(of frame: FrameRef, _ img: depz_image_t) -> ImageView? {
     guard let format = PixelFormat(native: img.format), let data = img.data, img.height > 0, img.stride_bytes > 0 else {
         return nil
     }
@@ -263,7 +268,8 @@ public struct FrameTiming: Sendable, Equatable {
                            gain: t.has_gain != 0 ? t.gain : nil)
     }
 
-    /// When row y was exposed: (start, end), ns.
+    /// When captured sensor row y was exposed: (start, end), ns. For a point of a picture use
+    /// ``FramePacket``.pointTimeNs.
     public func rowExposureNs(_ y: Int32) -> (start: Int64, end: Int64) {
         let s = exposureStartNs + Int64(y) * rowTimeNs
         return (s, s + exposureNs)

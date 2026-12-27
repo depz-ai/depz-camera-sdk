@@ -73,7 +73,8 @@ DEPZ_API depz_status depz_source_active_calibration(const depz_source *s, depz_c
  * The rules (the reference's, contracts/sdk/porting.md "N8b"):
  *  - pause: no frame is handed out until resume; a realtime replay drops the
  *    frame waiting in its slot. A paused grab gives DEPZ_E_TIMEOUT (after at
- *    most 50 ms for an every-frame replay).
+ *    most 50 ms for an every-frame replay). Before open too: the source, or a
+ *    pipeline started on it, opens paused. A close ends a pause.
  *  - resume: plays on from the position; pacing starts again from there (no
  *    catching up on the time paused). At the end, without a seek: nothing more.
  *  - seek (to the frame at or before pts_us; seek_frame: exactly that frame of
@@ -87,7 +88,7 @@ DEPZ_API depz_status depz_source_active_calibration(const depz_source *s, depz_c
  *    at_eof); a realtime replay keeps its last frame for the next grab.
  *  - loop: at the end it starts again at the first frame. The wrap is no
  *    seek: a pause lets no frame through. A file without frames ends.
- * Not open: DEPZ_E_INVALID_STATE. Not a recording: DEPZ_E_INVALID_ARGUMENT.
+ * Not open: DEPZ_E_INVALID_STATE (but pause and resume). Not a recording: DEPZ_E_INVALID_ARGUMENT.
  * Callable while a pipeline runs on the source, but then the pipeline's
  * depz_replay_* calls are the ones to use (they keep its queue in step). */
 DEPZ_API depz_status depz_source_replay_pause(depz_source *s);

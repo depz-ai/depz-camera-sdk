@@ -221,7 +221,6 @@ bool Replay::is_mono() const {
 ReplayInfo Replay::open() {
   close();
   at_eof_ = false;
-  paused_ = false;
   bypass_ = false;
   frame_pts_.clear();
   frame_block_.clear();
@@ -454,6 +453,7 @@ ReplayInfo Replay::open() {
     std::lock_guard<std::mutex> lock(slot_mu_);
     latest_.reset();
     pump_exited_ = false;
+    pump_error_ = nullptr;
     pump_ = std::thread([this] { pump(); });
   }
   return info;
@@ -467,6 +467,7 @@ void Replay::close() {
     slot_cv_.notify_all();
   }
   if (pump_.joinable()) pump_.join();
+  if (reader_ != nullptr) paused_ = false;  // a pause ends with its open; one made while closed is the next open's
   reader_.reset();
 }
 
@@ -740,8 +741,7 @@ std::optional<ReplayFrame> Replay::next_every_frame(int32_t timeout_ms) {
 // realtime: demux at the recorded rate, fan out, drop-to-latest (Python: _pump_loop).
 // Runs until close; at the end of a file that does not loop it pauses the replay and
 // parks until the position moves.
-void Replay::pump() {
-  const depz::threads::Named thread_name(depz::threads::kReplay);
+void Replay::pump_frames() {
   bool produced_since_rewind = true;
   while (!stop_) {
     {
@@ -812,7 +812,20 @@ void Replay::pump() {
     std::lock_guard<std::mutex> pace_lock(mu_);
     paced_out_locked(*due);
   }
+}
+
+// The pump's thread. A read that fails (the file cut or gone since the open) ends it; the
+// next grab gives the error, as an every_frame replay's own read does.
+void Replay::pump() {
+  const depz::threads::Named thread_name(depz::threads::kReplay);
+  std::exception_ptr error;
+  try {
+    pump_frames();
+  } catch (...) {
+    error = std::current_exception();
+  }
   std::lock_guard<std::mutex> lock(slot_mu_);
+  pump_error_ = error;
   pump_exited_ = true;
   slot_cv_.notify_all();
 }
@@ -829,6 +842,7 @@ std::optional<ReplayFrame> Replay::grab(int32_t timeout_ms) {
   else slot_cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms), ready);
   std::optional<ReplayFrame> f = std::move(latest_);
   latest_.reset();
+  if (!f && pump_error_) std::rethrow_exception(pump_error_);
   return f;
 }
 

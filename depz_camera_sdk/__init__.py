@@ -46,7 +46,7 @@ generated reference.
 
 # The package's version (scripts/set_version.py writes it with the pyprojects';
 # a literal, so a source checkout and a compiled wheel say the same).
-__version__ = "0.7.0"
+__version__ = "0.7.1"
 
 # Flattened multi-module extensions: must be wired BEFORE any subpackage
 # import so member modules resolve from their fat .so when one is present
@@ -134,7 +134,7 @@ from .pipeline import (
     register_stage_kind,
 )
 from .sources import CameraSource, FrameSource, MkvSource
-from .sources.types import SourceInfo, SourceStats, FrameTiming, RawFrame
+from .sources.types import SourceInfo, SourceStats, FrameTiming, PointTime, RawFrame
 from .timing.exposure_sets import EXPOSURE_LOW_BLUR, EXPOSURE_LOW_NOISE
 from .timing.host_clock import host_clock_ns
 from .cameras.camera_spec import CaptureMode, ModeGeometry
@@ -174,7 +174,7 @@ __all__ = [
     # Errors: one exception type with a stable code (contracts/errors.json)
     "DepzError", "ErrorCode",
     # Types
-    "SourceInfo", "SourceStats", "CaptureMode", "ModeGeometry", "RawFrame", "FramePacket", "Intrinsics", "FrameTiming",
+    "SourceInfo", "SourceStats", "CaptureMode", "ModeGeometry", "RawFrame", "FramePacket", "Intrinsics", "FrameTiming", "PointTime",
     # Frame timing: the host clock FrameTiming is on
     "host_clock_ns",
     # The two ready sets of the SDK's automatic exposure, for controls("camera").set_many

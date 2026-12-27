@@ -378,11 +378,6 @@ void note_built(depz_pipeline *p) {
 }
 
 depz_status build_canvas_once(depz_pipeline *p, std::shared_ptr<const depz::geometry::Calibration> cal) {
-  {
-    std::lock_guard<std::mutex> lock(p->calmu);
-    p->built_in_force = p->in_force.get();
-    p->built_cal_controls_version = p->cal_controls_version;
-  }
   p->canvas_dirty = false;
   // Another calibration object (a replay's packet, recalibration's restored correction):
   // the canvas again; the stages are prepared again only when what they get changed (the
@@ -653,7 +648,8 @@ struct Worker {
 
   // _push_packet: the output queue by the drop policy. seeked: a seek ran while waiting for
   // room (the frame and the frames in flight are from before it: dropped).
-  Out push_out(depz::detail::Ref<depz_frame> f) {
+  // inferred: it counts in inference_fps (a frame out of the stages; every frame without stages).
+  Out push_out(depz::detail::Ref<depz_frame> f, bool inferred) {
     f->canvas_cal.reset();  // the stages' only
     f->sealed = true;
     int64_t dropped = 0;
@@ -691,7 +687,7 @@ struct Worker {
            "STEP ok: first-frame: ms_after_start=" + std::to_string((now_ns() - p->started_ns) / 1'000'000));
     }
     std::lock_guard<std::mutex> lock(p->mmu);
-    p->metrics.inference_rate.tick();  // a frame put out
+    if (inferred) p->metrics.inference_rate.tick();
     for (int64_t i = 0; i < dropped; i++) {
       p->metrics.output_drops++;
       p->metrics.output_drops_rate.tick();
@@ -743,7 +739,7 @@ struct Worker {
       p->in_flight.pop_front();
       count_snapshot(p, done, -1);
       set_in_flight_metric(p);
-      const Out out = push_out(std::move(done.frame));
+      const Out out = push_out(std::move(done.frame), true);
       if (out != Out::ok) return out;
     }
     return Out::ok;
@@ -808,6 +804,8 @@ void run_worker(depz_pipeline *p) {
         break;
       }
       if (drained == Worker::Out::stopped) break;
+      // a seek or a step ran while a frame waited for room: the end the grab told is stale
+      if (s == DEPZ_E_END_OF_STREAM && src->replay && !src->replay->at_eof()) continue;
     }
     if (s == DEPZ_E_END_OF_STREAM && !p->in_flight.empty()) {  // the end once nothing is in flight
       std::unique_lock<std::mutex> lock(p->qmu);
@@ -1066,7 +1064,7 @@ void run_worker(depz_pipeline *p) {
     }
     Worker::Out out = Worker::Out::ok;
     if (done_now) {
-      out = w.push_out(std::move(e.frame));
+      out = w.push_out(std::move(e.frame), run_stages || p->stages.empty());
     } else if (ok) {  // in flight (a pending, or frames before it still are): finished in order
       count_snapshot(p, e, +1);
       p->in_flight.push_back(std::move(e));
@@ -1164,7 +1162,6 @@ depz_status submit(depz_pipeline *p, const char *command, double timeout_s, std:
   }
   auto c = std::make_shared<depz_pipeline::Command>();
   c->run = std::move(fn);
-  c->name = command;
   c->drops_queue = drops_queue;
   const std::string name_json = depz::detail::json_string(command);
   const std::string details = "{\"command\": " + name_json + ", \"timeout_s\": " + seconds_1(timeout_s) + "}";
@@ -1447,11 +1444,13 @@ void change_region(depz_pipeline *p, const depz_roi_t &next, bool has) {
   }
   std::swap(p->canvas, canvas);
   publish_intrinsics(p);
+  publish_model_geometry(p);
   if (const depz_status s = prepare_stages(p); s != DEPZ_OK) {
     const StoredError e = StoredError::of_thread(s);
     put_region(p, old_roi, had_roi);
     std::swap(p->canvas, canvas);
     publish_intrinsics(p);
+    publish_model_geometry(p);
     prepare_stages(p);  // they had it before: the old geometry again
     throw depz::detail::DepzError(e.code, e.message, e.details);
   }
@@ -1489,34 +1488,47 @@ depz_status set_region(depz_pipeline *p, const depz_roi_t *roi) {
 
 namespace depz::detail {
 
-depz_status run_between_frames(depz_pipeline *p, const std::function<void()> &fn) {
+depz_status run_between_frames(depz_pipeline *p, const std::function<void()> &change,
+                               const std::function<void()> &undo, const std::function<void()> &done) {
+  // the geometry of the change, before the call returns: the calibration and info read right
+  // after it have the new canvas (not at the next frame)
+  auto rebuild = [p, undo, done] {
+    if (const depz_status s = depz::base::rebuild_geometry(p); s != DEPZ_OK) {
+      const StoredError e = StoredError::of_thread(s);
+      undo();
+      if (const depz_status old = depz::base::rebuild_geometry(p); old != DEPZ_OK)
+        plog(p, DEPZ_LOG_ERROR, "the geometry before a refused calibration could not be built again: " +
+                                    StoredError::of_thread(old).message);
+      throw depz::detail::DepzError(e.code, e.message, e.details);
+    }
+    done();
+  };
   bool here = false, stopped = false;
   {
     std::lock_guard<std::mutex> lock(p->mutex);  // no start meanwhile
     if (p->state != depz_pipeline::State::running) {
-      fn();  // no worker to race with: here (throws: the caller's guarded)
+      change();  // no worker to race with: here (throws: the caller's guarded)
       here = true;
       stopped = p->state == depz_pipeline::State::stopped;
+      if (!stopped) done();  // before start: start builds the geometry
     }
   }
   // stop is final (no start or worker after it): the canvas rebuilt here, p->mutex released
   // (the rebuild takes ctlmu; a control scope holds ctlmu, then asks p->mutex)
-  if (here) return stopped ? depz::base::rebuild_geometry(p) : DEPZ_OK;
+  if (here) {
+    if (stopped) rebuild();
+    return DEPZ_OK;
+  }
   // On the worker, the frames in flight first: they were made with the calibration this
   // replaces (_patch_calibration: _drain_inflight_for_rebuild before the patch). Python:
-  // set_calibration / apply_correction (_UpdateCalibrationCommand, the slow timeout); fn is
-  // copied (a command still executing outlives a call that timed out).
+  // set_calibration / apply_correction (_UpdateCalibrationCommand, the slow timeout); the
+  // functions are copied (a command still executing outlives a call that timed out).
   return submit(
       p, "UpdateCalibrationCommand", depz_pipeline::kCommandTimeoutSlowS,
-      [p, fn] {
+      [p, change, rebuild] {
         depz::base::drop_in_flight(p);
-        fn();
-        // _rebuild_calibration_geometry before the call returns: the calibration and info
-        // read right after it have the new canvas (not at the next frame)
-        if (const depz_status s = depz::base::rebuild_geometry(p); s != DEPZ_OK) {
-          const StoredError e = StoredError::of_thread(s);
-          throw depz::detail::DepzError(e.code, e.message, e.details);
-        }
+        change();
+        rebuild();
       },
       false);
 }
@@ -1577,12 +1589,15 @@ depz_status open_and_prepare(depz_pipeline *p, depz_progress_fn progress, void *
     // once (and compiles it: generous, never too short)
     if (ran) p->warmup_s = static_cast<double>(now_ns() - t0) / 1e9;
   });
-  bool joined = false;
-  auto join = [&]() -> depz_status {  // _join_warmup
-    if (!joined) {
-      warmup.join();
-      joined = true;
+  struct JoinThread {  // an exception on the way: a joinable thread's end is std::terminate
+    std::thread &t;
+    ~JoinThread() {
+      if (t.joinable()) t.join();
     }
+  };
+  const JoinThread join_warmup{warmup};
+  auto join = [&]() -> depz_status {  // _join_warmup
+    if (warmup.joinable()) warmup.join();
     if (p->stop_requested.load()) return fail(DEPZ_E_ABORTED, "the pipeline was stopped during warmup");
     return warmup_error.code != DEPZ_OK ? warmup_error.raise() : DEPZ_OK;
   };
@@ -1602,12 +1617,7 @@ depz_status open_and_prepare(depz_pipeline *p, depz_progress_fn progress, void *
       }
     });
   }
-  struct JoinTables {
-    std::thread &t;
-    ~JoinTables() {
-      if (t.joinable()) t.join();
-    }
-  } join_tables{tables};
+  const JoinThread join_tables{tables};
   depz_status s = depz_source_open(p->source.get());
   if (s != DEPZ_OK) {
     // A warmup that starves the host can fail the device's open: wait it out, try once more.
@@ -2018,22 +2028,26 @@ DEPZ_API depz_status depz_pipeline_reset_camera_source(depz_pipeline *p, int32_t
           if (!pl.owns_lock()) pl.lock();  // (thrown during the open)
           held->reopening = false;
         }
-        bool stop_now = false;
+        bool stopped = false;
         {
-          std::lock_guard<std::mutex> lock(job->m);
-          job->done = true;
-          job->reopened = r;
-          job->result = std::move(e);
-          stop_now = job->stop_pending;
-          job->cv.notify_all();
+          std::lock_guard<std::mutex> lock(job->m);  // (a stop sets it under the pipeline's mutex, held here)
+          stopped = job->stop_pending;
         }
-        if (stop_now) {  // stopped while the open hung (depz_pipeline_stop): its close, here
+        // Stopped while the open hung (depz_pipeline_stop): its close, here, before the call
+        // returns; the source is not reopened then.
+        if (stopped) {
+          r = false;
           held->source->owned_by_pipeline = false;
           const depz_status closed = depz_source_close(held->source.get());
           if (closed != DEPZ_OK)
             plog(held, DEPZ_LOG_ERROR, "source close after the reopen (stopped meanwhile) failed: " +
                                             StoredError::of_thread(closed).message);
         }
+        std::lock_guard<std::mutex> lock(job->m);
+        job->done = true;
+        job->reopened = r;
+        job->result = std::move(e);
+        job->cv.notify_all();
       };
       if (timeout_ms < 0) {
         run();  // no limit: on this thread
@@ -2297,6 +2311,7 @@ DEPZ_API depz_status depz_replay_step(depz_pipeline *p, int32_t direction) {
     return submit(
         p, "StepReplayCommand", depz_pipeline::kCommandTimeoutSlowS,
         [p, direction] {
+          depz::base::drop_in_flight(p);  // _drain_inflight_for_rebuild: the frames from before the step
           p->source->replay->step(direction);
           std::lock_guard<std::mutex> lock(p->qmu);
           p->at_eof = false;

@@ -4,9 +4,11 @@
 // sources/camera_source.py (_pump_frames, _time_frame, _next_frame_no).
 #include "sources/camera_capture.hpp"
 
+#include "sources/decode.hpp"
 #include "sources/exposure_control.hpp"
 #include "sources/white_balance.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <ctime>
@@ -37,6 +39,7 @@ namespace {
 [[maybe_unused]] constexpr int64_t kClockMissesMax = 30;
 [[maybe_unused]] constexpr int64_t kClockMissesBeforeFirst = 300;
 constexpr int64_t kUtcRefreshNs = 5000000000;  // the host -> UTC offset is taken again this often
+constexpr int64_t kCutLogNs = 10000000000;    // a line about cut JPEGs at most this often
 
 }  // namespace
 
@@ -334,7 +337,7 @@ int64_t CameraCapture::now_ns() const { return o_.host_clock_ns ? o_.host_clock_
 std::array<int64_t, 3> CameraCapture::recording_stats() const {
   const int64_t lost = timer_ ? timer_->frames_lost() : 0;
   std::lock_guard<std::mutex> lock(mu_);
-  return {o_.frames_read_before + grabbed_, lost, o_.without_time_before + without_time_};
+  return {o_.frames_read_before + grabbed_ + cut_, lost + cut_, o_.without_time_before + without_time_};
 }
 
 void CameraCapture::set_fanout(std::function<void(const recording::RecFrame &)> fn) {
@@ -423,9 +426,6 @@ void CameraCapture::pump() {
       recording::RecFrame raw = frame_of(stream_->trim_payload(std::move(f->payload)), pts_ns, arrival_ns);
       raw.pts_us = (pts_ns - t0) / 1000;
       raw.sequence = ++sequence_;
-      if (raw.setting)
-        if (const std::shared_ptr<ExposureControl> e = exposure())
-          e->offer(raw.payload, raw.pts_us * 1000, ExposureUsed{raw.setting->first, raw.setting->second});
       {
         std::shared_ptr<WhiteBalanceLock> white_balance;
         {
@@ -434,6 +434,13 @@ void CameraCapture::pump() {
         }
         if (white_balance) white_balance->frame();
       }
+      if (fourcc_ == "MJPG" && !jpeg_is_whole(raw.payload)) {
+        note_cut(raw, arrival_ns);  // it goes to nobody (the pipeline, a recording): its sequence stays free
+        continue;
+      }
+      if (raw.setting)
+        if (const std::shared_ptr<ExposureControl> e = exposure())
+          e->offer(raw.payload, raw.pts_us * 1000, ExposureUsed{raw.setting->first, raw.setting->second});
       std::lock_guard<std::mutex> lock(mu_);
       // The UTC of pts_us = 0, anchored at this stream's first frame: the kernel's
       // frame time is on the host clock on Linux, elsewhere the arrival; the frame's
@@ -457,6 +464,18 @@ void CameraCapture::pump() {
     pump_error_ = std::make_pair(static_cast<depz_status>(DEPZ_E_CAPTURE_STOPPED), std::string(e.what()));
     cv_.notify_all();
   }
+}
+
+void CameraCapture::note_cut(const recording::RecFrame &raw, int64_t arrival_ns) {
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    cut_++;
+  }
+  // at most a line in 10 s (the reference's THROTTLE)
+  if (!o_.log || (cut_logged_ns_ && arrival_ns - *cut_logged_ns_ < kCutLogNs)) return;
+  cut_logged_ns_ = arrival_ns;
+  o_.log(DEPZ_LOG_WARNING, "frame " + std::to_string(raw.sequence) + " dropped: its JPEG came without its end (" +
+                               std::to_string(raw.payload.size()) + " bytes; frames_lost counts it)");
 }
 
 void CameraCapture::log_stop(const char *what) {
@@ -500,6 +519,12 @@ GrabResult grab_status(CameraCapture &cap, int32_t timeout_ms) noexcept {
   return r;
 }
 
+namespace {
+// The controls a source tells its frame timer of (frame_timer.py: TIMING_CONTROLS); the exposure
+// last: at the stream's start its entry takes the filter read before it.
+constexpr std::string_view kTimingControls[] = {"auto_exposure", "power_line_frequency", "gain", "exposure"};
+}  // namespace
+
 std::function<void()> CameraCapture::note_write(std::string_view name, double value, std::optional<double> filter) {
   const std::shared_ptr<timing::FrameTimer> timer = timer_;
   if (!timer) return [] {};
@@ -514,14 +539,11 @@ std::function<void()> CameraCapture::note_write(std::string_view name, double va
 }
 
 namespace {
-// The controls a source tells its frame timer of (frame_timer.py: TIMING_CONTROLS).
-constexpr const char *kTimingControls[] = {"auto_exposure", "exposure", "power_line_frequency", "gain"};
-
 // One control as it reads now; none when it cannot be read (the reference's get() of None,
 // or its exception: the control is skipped).
-std::optional<std::optional<double>> read_control(platform::CameraControls &c, const char *name) {
+std::optional<std::optional<double>> read_control(platform::CameraControls &c, std::string_view name) {
   try {
-    const std::optional<int64_t> v = c.get(name);
+    const std::optional<int64_t> v = c.get(std::string(name));
     return v ? std::optional<double>(static_cast<double>(*v)) : std::optional<double>();
   } catch (const std::exception &) {
     return std::nullopt;  // not readable
@@ -603,7 +625,7 @@ std::shared_ptr<ExposureControl> CameraCapture::exposure() const {
 
 void CameraCapture::seed_controls(platform::CameraControls &controls) {
   // CameraSource._open_frame_timing: the timing controls as they read at open, from frame 0
-  for (const char *name : kTimingControls)
+  for (const std::string_view name : kTimingControls)
     if (const auto v = read_control(controls, name)) timer_->note_control(name, *v, 0);
 }
 
@@ -634,7 +656,7 @@ void CameraCapture::poll_controls(int64_t arrival_ns, int64_t seq) {
   if (!c) return;
   if (const std::shared_ptr<ExposureControl> e = exposure(); e && e->running()) return;
   next_poll_ns_ = arrival_ns + o_.exposure_poll_ns;
-  for (const char *name : kTimingControls)
+  for (const std::string_view name : kTimingControls)
     if (const auto v = read_control(*c, name)) timer_->note_control(name, *v, seq + 1);
 }
 

@@ -148,9 +148,9 @@ struct BaseHooks {
                                                                     const ::depz::timing::TimingModel &model,
                                                                     int64_t period_ns, int64_t mains_filter,
                                                                     bool everywhere);
-  // The camera's clock read by command beside the stream (Windows, when DEPZ_WINDOWS_CAMERA_CLOCK
-  // turns it on; Python: the backend's open_command_clock) of the camera on usb_port, clock_hz its
-  // clock's rate: null when off. gave_up: told once why the reading ended for good. NULL: none
+  // The camera's clock read by command beside the stream (Windows, asked for when
+  // depz_config_t.camera_clock is on; Python: the backend's open_command_clock) of the camera on usb_port,
+  // clock_hz its clock's rate: null without a port. gave_up: told once why the reading ended for good. NULL: none
   // (an open-only build; not Windows). No C function.
   std::unique_ptr<::depz::sources::CommandClockSource> (*command_clock)(
       const std::string &usb_port, int64_t clock_hz, std::function<void(const std::string &)> gave_up);

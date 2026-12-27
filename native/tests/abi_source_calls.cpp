@@ -369,6 +369,14 @@ struct LiveGate {
   }
 };
 
+// YUYV, both eyes 4 x 2 (Y U Y V per 2 pixels): brighter to the right, so that a scaling shows.
+std::string ramp() {
+  std::string yuyv(8 * 2 * 2, '\x80');
+  for (int y = 0; y < 2; y++)
+    for (int x = 0; x < 8; x++) yuyv[static_cast<size_t>((y * 8 + x) * 2)] = static_cast<char>(16 + 28 * x);
+  return yuyv;
+}
+
 class LiveStream final : public depz::platform::CaptureStream {
  public:
   explicit LiveStream(std::shared_ptr<LiveGate> g) : g_(std::move(g)) {}
@@ -381,7 +389,7 @@ class LiveStream final : public depz::platform::CaptureStream {
     const auto [ts, arrival] = g_->frames[g_->next++];
     g_->now_ns = arrival;
     depz::platform::StreamFrame f;
-    f.payload = std::string(8 * 2 * 2, '\x80');  // YUYV, both eyes 4 x 2
+    f.payload = ramp();
     f.ts_ns = ts;
     return f;
   }
@@ -518,6 +526,50 @@ TEST_CASE("a camera: its counters, anchors at the first frame, the pump's counts
   depz_context_release(ctx);
 }
 
+// depz_config_t.camera_clock (CameraSource._open_frame_timing, _plan_command_clock): the clock beside the
+// stream unless it is off, the one read by command (Windows) only when it is on.
+TEST_CASE("the context's camera_clock is what a camera's capture gets") {
+  for (const depz_switch clock : {DEPZ_SWITCH_DEFAULT, DEPZ_SWITCH_ON, DEPZ_SWITCH_OFF}) {
+    CAPTURE(clock);
+    depz_config_t cfg;
+    depz_config_init(&cfg);
+    CHECK(cfg.camera_clock == DEPZ_SWITCH_DEFAULT);
+    cfg.camera_clock = clock;
+    cfg.calibration_web = "";
+    cfg.correction_store = DEPZ_SWITCH_OFF;
+    depz_context *ctx = nullptr;
+    REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
+    auto camera = depz::detail::Ref<depz_camera>::adopt(new depz_camera());
+    camera->ctx = depz::detail::Ref<depz_context>::share(ctx);
+    camera->serial = "CFAB12CD34";
+    camera->camera_family = "varius";
+    camera->os_id = "/dev/video-depz-stand-in";
+    camera->usb_port = "1-2";
+    camera->spec = depz::cameras::spec_by_camera_family("varius");
+    depz_source *s = nullptr;
+    REQUIRE(depz_source_create_camera(camera.get(), nullptr, 0, 0, &s) == DEPZ_OK);
+    bool beside = false, by_command = false;
+    s->stand_in = [&](depz::sources::CaptureOptions &o) {
+      beside = o.camera_clock;
+      by_command = o.open_command_clock != nullptr;
+      o.open_stream = [](const depz::platform::StreamRequest &) -> std::unique_ptr<depz::platform::CaptureStream> {
+        throw depz::detail::DepzError(DEPZ_E_CAMERA_BUSY, "a stand-in that never opens");
+      };
+    };
+    s->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
+    CHECK(depz_source_open(s) == DEPZ_E_CAMERA_BUSY);
+    CHECK(beside == (clock != DEPZ_SWITCH_OFF));
+#if !defined(_WIN32)
+    CHECK_FALSE(by_command);
+#else
+    if (clock != DEPZ_SWITCH_ON) CHECK_FALSE(by_command);  // on: the closed part's, none in an open-only build
+#endif
+    depz_source_release(s);
+    camera = {};
+    depz_context_release(ctx);
+  }
+}
+
 // CameraSource.decode_to_bgr with output_eye: decoded at the CAPTURED size, scaled to the
 // delivered size (INTER_AREA), the same pixels as the grab gave; decode_to_gray stays at the
 // captured size (camera_source.py decode_to_bgr / decode_to_gray).
@@ -555,10 +607,7 @@ TEST_CASE("a camera with an output eye size: decode_bgr scales as its grab does,
   // (Windows' waits for a first frame, F-win-09; F-lead-13)
   s->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
   REQUIRE(depz_source_open(s) == DEPZ_OK);
-  // a picture with a left-right ramp, so that the scaling shows (YUYV: Y U Y V per 2 pixels)
-  std::string yuyv(8 * 2 * 2, '\x80');
-  for (int y = 0; y < 2; y++)
-    for (int x = 0; x < 8; x++) yuyv[static_cast<size_t>((y * 8 + x) * 2)] = static_cast<char>(16 + 28 * x);
+  const std::string yuyv = ramp();
   {
     // what the grab gave and the decode of its bytes: the same pixels
     gate->release(0);

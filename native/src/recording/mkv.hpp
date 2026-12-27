@@ -79,7 +79,6 @@ class MkvReader {
   std::string read(const MkvBlock &b) const;
 
  private:
-  void parse();
   std::string path_;
   std::FILE *f_ = nullptr;
   uint64_t size_ = 0;

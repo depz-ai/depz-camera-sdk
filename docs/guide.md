@@ -1865,7 +1865,7 @@ To line frames up with other sensors (IMU, a second camera) use
 ```python
 t = pkt.timing
 t.exposure_start_ns, t.exposure_end_ns   # first row's start, last row's end (host clock, ns)
-t.exposure_ns, t.row_time_ns             # rolling shutter: row y ends at start + exposure + y*row_time
+t.exposure_ns, t.row_time_ns             # rolling shutter: from one sensor row to the next
 t.timestamp_uncertainty_ns               # how far a row's readout time may be off
 t.exposure_uncertainty_ns                # how far exposure_ns may be off
 t.gain                                   # the gain control's value of this frame; None: not certain
@@ -1895,14 +1895,70 @@ is unknown: `exposure_ns` is half the longest exposure that fits a frame,
 with the camera-clock record it was made from and the `TIMING_MODEL` tag
 naming the constants used, so the frames can be timed again later).
 
-On Windows frames are timed by their arrival. The frames of a Varius, a Minima and a Clarity can be
-timed by the camera's own clock there too, read by command beside the stream, in modes up to 40 fps:
-set the environment variable `DEPZ_WINDOWS_CAMERA_CLOCK=on` before the program starts (there is no
-setting in code; off by default). The first second or so of a
+The setting `camera_clock` switches the camera's clock on or off for the sources made after it:
+
+```python
+from dataclasses import replace
+depz_camera_sdk.configure(replace(depz_camera_sdk.current_settings(), camera_clock=False))   # or DEPZ_CAMERA_CLOCK=off
+```
+
+`False`: every frame is timed by its arrival, and says so (`time_source` `"arrival"`, a larger
+`timestamp_uncertainty_ns`). `None`, the default: on on Linux, off on Windows. macOS gives a program no camera
+clock, whatever the setting.
+
+On Windows `camera_clock=True` times the frames of a Varius, a Minima and a Clarity by the camera's own clock,
+read by command beside the stream, in modes up to 40 fps. The first second or so of a
 stream is timed by arrival; `time_source` of each frame says which clock was used. If the camera
 does not answer, or not in time, the log says so once and frames are timed by their arrival until
 the stream is opened again. Tried so far with one real camera, a Minima at 2560x720 and 30 fps in a
 Windows 11 virtual machine.
+
+### When a point of the picture was exposed
+
+A rolling shutter gives every sensor row its own time: between the top and the bottom of a frame lie up to about
+30 ms. A moving camera (SLAM, visual odometry) needs the time of each point. Ask the frame, with pixels of the
+picture you hold:
+
+```python
+x, y = 320, 180
+t = pkt.point_time_ns(x, y, picture="rectified")     # a pixel of rectified_left; numbers or arrays
+t.start_ns, t.middle_ns, t.end_ns                    # host clock, ns; use the middle
+t.valid                                              # False: no time (outside the picture or the lens circle)
+pkt.point_time_ns(x, y, "right", picture="rectified")   # a pixel of rectified_right
+pkt.point_time_ns(x, y, picture="raw")               # a pixel of pkt.left
+pkt.point_time_ns(x, y, picture="depth")             # a pixel of depth, disparity or point_cloud
+pkt.point_time_ns(x, y, "right", picture="depth")    # when the right eye saw that same point
+```
+
+`picture` has no default: the same pixel has another time in each. Scaling, the turned eyes of a Varius V, the
+rectification with the correction in force, a region and the view window are taken from the frame. A point outside
+the picture gets `valid` False; the others keep their times.
+
+For SLAM with a depth map, give every point the camera's pose at its own time:
+
+<!-- doc-check: skip — pose_at is the reader's own function -->
+```python
+import numpy as np
+
+v, u = np.nonzero(pkt.depth > 0)
+points = pkt.point_cloud[v, u]                       # stream "cloud"
+times = pkt.point_time_ns(u, v, picture="depth")
+good = times.valid
+world = [pose_at(ns) @ p for ns, p in zip(times.middle_ns[good], points[good])]   # pose_at: yours, from an IMU for example
+```
+
+For a whole picture at once there are the offsets of its pixels from `timing.exposure_start_ns`, computed once and
+the same array while the rectification and the camera mode stay:
+
+```python
+import numpy as np
+
+offsets = pkt.point_time_offsets_ns(picture="rectified")                     # float32, H x W; NaN: no time
+starts = pkt.timing.exposure_start_ns + offsets.astype(np.float64)           # float32 cannot hold a host time
+```
+
+`t.uncertainty_ns` says how far the times may be off; most of it is common to the whole frame, so differences
+between points are much better, also when the frame is timed by its arrival.
 
 ### Pipeline-level controls
 

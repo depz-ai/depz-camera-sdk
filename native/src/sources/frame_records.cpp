@@ -19,7 +19,7 @@ constexpr size_t kWaitingMax = 64;  // the reference's deque(maxlen=64)
 FrameRecordPoller::FrameRecordPoller(std::unique_ptr<FrameRecords> records, const timing::FrameRecordConfig &config,
                                      OnRecord on_record, std::function<void()> on_reset,
                                      std::function<std::optional<bool>()> is_auto, std::function<int64_t()> clock,
-                                     Log log, bool dense, int max_failures)
+                                     Log log, int max_failures)
     : records_(std::move(records)),
       config_(config),
       pairing_(config.interrupt_before_frame_ns, config.interrupt_after_frame_ns, config.pair_agree,
@@ -29,7 +29,6 @@ FrameRecordPoller::FrameRecordPoller(std::unique_ptr<FrameRecords> records, cons
       is_auto_(std::move(is_auto)),
       clock_(std::move(clock)),
       log_(std::move(log)),
-      dense_(dense),
       max_failures_(max_failures) {}
 
 FrameRecordPoller::~FrameRecordPoller() { stop(); }
@@ -58,7 +57,6 @@ void FrameRecordPoller::stop() {
 bool FrameRecordPoller::running() const { return running_.load(); }
 
 int64_t FrameRecordPoller::interval_ns() const {
-  if (dense_) return 1000000000;
   const std::optional<bool> automatic = is_auto_ ? is_auto_() : std::nullopt;
   return automatic == false ? config_.manual_poll_ns : config_.poll_ns;
 }
@@ -72,7 +70,7 @@ int64_t FrameRecordPoller::poll_once() {
   fi::FrameRingReader &reader = records_->reader();
   std::vector<std::pair<int64_t, fi::FrameRecord>> got;
   try {
-    got = dense_ ? reader.poll_counted() : reader.poll_newest();
+    got = reader.poll_newest();
   } catch (const std::exception &e) {  // a read the system refused, the camera's lock not had
     failures++;
     if (log_)
@@ -80,7 +78,6 @@ int64_t FrameRecordPoller::poll_once() {
     return 0;
   }
   failures = 0;
-  polls++;
   const char *event = "";
   std::optional<int64_t> offset;
   std::vector<std::pair<int64_t, fi::FrameRecord>> out;  // (counter, record), paired
@@ -110,10 +107,7 @@ int64_t FrameRecordPoller::poll_once() {
   }
   for (const auto &[counter, rec] : out) {
     const int64_t frame = counter - *offset;
-    if (frame >= 0) {
-      on_record_(frame, counter, rec);
-      handed++;
-    }
+    if (frame >= 0) on_record_(frame, counter, rec);
   }
   return static_cast<int64_t>(out.size());
 }

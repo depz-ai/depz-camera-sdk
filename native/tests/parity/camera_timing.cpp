@@ -339,7 +339,7 @@ Result run_camera_timing(const std::filesystem::path &contracts) {
       const int64_t seq = f["sequence"].get<int64_t>();
       for (; k < events.size() && events[k][0].get<int64_t>() <= seq; k++)
         timer.note_control(events[k][1].get<std::string>(), events[k][2].get<double>(), events[k][0].get<int64_t>(),
-                           events[k][3].get<bool>());
+                           events[k][3].get<bool>(), std::nullopt, events[k].size() > 4 && events[k][4].get<bool>());
       const auto t = timer.frame(seq, f["arrival_ns"].get<int64_t>());
       check_timing(c, "frame " + std::to_string(seq), t, f["timing"], tol);
     }

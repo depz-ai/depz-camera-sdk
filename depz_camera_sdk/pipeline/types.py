@@ -27,7 +27,7 @@ from ..errors import DepzError, ErrorCode, _choice
 if TYPE_CHECKING:
     from ..calibration.base import Calibration, CanvasLayout
     from ..calibration.view import ViewGeometry
-    from ..sources.types import FrameTiming
+    from ..sources.types import FrameTiming, PointTime
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +181,54 @@ class FramePacket:
         up with — the one to show next to them: :attr:`rectified_right`
         when :attr:`eye` is ``"right"``, else :attr:`rectified_left`."""
         return self.rectified_right if self.eye == "right" else self.rectified_left
+
+    def point_time_ns(self, x, y, eye: str = "left", *, picture: str) -> "PointTime":
+        """When the point ``(x, y)`` of a picture of this packet was exposed
+        (:class:`~depz_camera_sdk.PointTime`: start, middle and end on the host clock, ns). A
+        DEPZ camera has a rolling shutter: every row of its sensor has its own time, and after the
+        turn of the eyes and the rectification a pixel's row in the picture is not its row in
+        the sensor. Everything that lies between is taken from the packet.
+
+        ``x``, ``y``: pixels of the picture you hold, numbers or arrays (pixel centres at whole
+        numbers, fractions allowed). ``picture`` says which one, and has no default: the same pixel
+        has another time in each.
+
+        - ``"rectified"``: :attr:`rectified_left` / :attr:`rectified_right`, by ``eye``;
+        - ``"raw"``: :attr:`left` / :attr:`right`, by ``eye``;
+        - ``"depth"``: :attr:`disparity`, :attr:`depth` and the grid of :attr:`point_cloud`. In the eye
+          they are in (:attr:`eye`) the same as ``"rectified"``; ``eye="right"`` is when the right eye
+          saw that same point (at ``x - disparity``; needs :attr:`disparity`, else :class:`DepzError`
+          ``invalid_state``).
+
+        The streams of the pictures need not be on. A point without a time has ``valid`` False and the
+        others keep theirs: outside the picture or NaN, outside the lens circle, a rectified pixel
+        that shows nothing of the eye. ``invalid_argument``: shapes that do not go together, an
+        unknown eye or picture. ``unavailable``: a frame without :attr:`timing`."""
+        timing, rows = self._point_time_parts()
+        return rows.point_time(self, timing, x, y, eye, picture)
+
+    def point_time_offsets_ns(self, eye: str = "left", *, picture: str) -> np.ndarray:
+        """How long after ``timing.exposure_start_ns`` the exposure of each pixel of a picture starts
+        (``picture`` as in :meth:`point_time_ns`): float32 nanoseconds, ``H x W`` of that picture;
+        NaN where there is no time. Offsets, not times: for times add them as
+        ``timing.exposure_start_ns + offsets.astype(numpy.float64)`` (float32 cannot hold a time of the
+        host clock), or ask :meth:`point_time_ns`. The middle of a pixel's exposure is
+        ``timing.exposure_ns / 2`` after its start.
+
+        They do not depend on the exposure, and stay the same array while the rectification and
+        the camera mode do (read-only, shared by the packets: copy it to write into it); only the
+        other eye of ``"depth"`` is made anew for each frame."""
+        timing, rows = self._point_time_parts()
+        return rows.offsets(self, timing, eye, picture)
+
+    def _point_time_parts(self) -> tuple:
+        """The frame's timing and its calibration's ``timing.point_time.PictureRows``."""
+        if self.timing is None:
+            raise DepzError(ErrorCode.UNAVAILABLE, "this frame has no time: its source does not time its frames")
+        rows = getattr(self.calibration, "_picture_rows", None)
+        if rows is None:
+            raise DepzError(ErrorCode.UNAVAILABLE, "this packet was not made by a pipeline")
+        return self.timing, rows
 
 
 @dataclass(frozen=True, slots=True)
@@ -1022,8 +1070,7 @@ class FilterInfo:
 class PipelineInfo:
     """What a :class:`Pipeline` runs, as of the call
     (:meth:`Pipeline.info`). The model's fields are its depth stage's (empty
-    without one; step 3 of the SDK split moves them to the stage's
-    ``info()``)."""
+    without one)."""
 
     source: "Optional[SourceInfo]"
     """The opened source (geometry, identity, clock); ``None`` before

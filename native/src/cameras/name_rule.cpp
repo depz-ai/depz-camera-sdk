@@ -286,7 +286,6 @@ OptText serial_start(std::string_view text) {
 
 }  // namespace
 
-const char *name_prefix() noexcept { return kNamePrefix; }
 
 bool is_usable_scheme(int scheme) noexcept {
   for (int s : kUsableSchemes)

@@ -2,8 +2,8 @@
 //
 // The records of frame timing (contracts/camera-timing/FORMAT.md), as the
 // reference has them: FrameTiming (depz_camera_sdk.sources.types), the model
-// of one capture (timing.exposure_model.TimingModel: its numbers; the family's
-// exposure rules stay behind the closed part's pointer) and a camera's own
+// of one capture (timing.exposure_model.TimingModel: its numbers and the
+// family's exposure rules) and a camera's own
 // record of a frame (CameraFrameRecord).
 //
 // Internal: never installed. The C form is depz_frame_timing_t.
@@ -14,6 +14,10 @@
 #include <string>
 
 namespace depz::timing {
+
+namespace tables {
+struct ExposureData;  // timing_tables.hpp
+}
 
 // A frame's reference event (FORMAT.md section 4).
 enum class RefEvent { pts, first_data, eof, next_pts, arrival };
@@ -76,7 +80,7 @@ struct TimingModel {
   int64_t latency_frames = 3;  // exposure.latency_frames
   // the family's frame_record when it has a line time for this FourCC and height
   std::optional<FrameRecordConfig> frame_record;
-  const void *exposure = nullptr;  // the family's tables::ExposureData
+  const tables::ExposureData *exposure = nullptr;  // the family's
 };
 
 // What a camera recorded itself about one frame (Python: CameraFrameRecord).

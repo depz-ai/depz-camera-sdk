@@ -133,6 +133,9 @@ depz_status from_env(depz_config_t &c, GetEnv getenv) {
       return detail::fail(DEPZ_E_INVALID_ARGUMENT, "DEPZ_LINUX_BACKEND must name a backend (v4l2, usbfs)",
                           "{\"variable\": \"DEPZ_LINUX_BACKEND\", \"value\": " + detail::json_string(backend) + "}");
   }
+  if (const char *v = getenv("DEPZ_CAMERA_CLOCK"); v != nullptr && !strip(v).empty()) {
+    out.camera_clock = switched_off(v) ? DEPZ_SWITCH_OFF : DEPZ_SWITCH_ON;
+  }
   c = out;
   return DEPZ_OK;
 }

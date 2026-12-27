@@ -40,6 +40,22 @@ bool wanted(const Publisher & pub)
   return pub && pub->get_subscription_count() > 0;
 }
 
+// When the pixels of a picture were exposed; none: a frame without row times, a picture it has not.
+std::optional<TimeOffsets> time_offsets(
+  const depz::Frame & frame, depz_picture picture, depz_eye eye)
+{
+  try {
+    const depz::FrameTiming t = frame.timing();
+    if (t.row_time_ns <= 0) {return std::nullopt;}  // the SDK has no model of this camera's readout
+    return TimeOffsets{
+      frame.point_time_offsets_ns(picture, eye),
+      static_cast<double>(t.exposure_start_ns + t.exposure_ns / 2 - t.mid_exposure_ns)};
+  } catch (const depz::DepzError & e) {
+    if (e.code() != depz::ErrorCode::UNAVAILABLE) {throw;}
+    return std::nullopt;
+  }
+}
+
 }  // namespace
 
 FramePublisher::FramePublisher(
@@ -69,6 +85,13 @@ FramePublisher::FramePublisher(
     }
     eye.raw_image = node.create_publisher<Image>(folder + "_raw/image_raw", qos, overridable);
     eye.raw_info = node.create_publisher<CameraInfo>(folder + "_raw/camera_info", qos, overridable);
+    // latched, which no intra-process connection can be (Humble refuses it)
+    rclcpp::PublisherOptions between_processes;
+    between_processes.use_intra_process_comm = rclcpp::IntraProcessSetting::Disable;
+    const rclcpp::QoS latched = rclcpp::QoS(1).reliable().transient_local();
+    eye.time = node.create_publisher<Image>(folder + "/time_offset", latched, between_processes);
+    eye.raw_time =
+      node.create_publisher<Image>(folder + "_raw/time_offset", latched, between_processes);
   }
   if (depth) {
     // The compressedDepth plugin takes these three, by these bare names, from the node when the
@@ -172,6 +195,7 @@ void FramePublisher::publish(const depz::Frame & frame)
   header.stamp = when.stamp;
   header.frame_id = when.left_frame;
   if (wanted(metadata_)) {publish_metadata(frame, header);}
+  if (!input_) {publish_time_offsets(frame, when);}
   if (blind_points_) {see(frame, info, when);}
   const double baseline = calibration->baseline_m();
   // A wide-angle lens's canvas (a view window) has no pinhole of its pixels: the SDK's intrinsics
@@ -278,6 +302,29 @@ void FramePublisher::publish_metadata(const depz::Frame & frame, const Header & 
   metadata_->publish(std::move(message));
 }
 
+// left|right[_raw]/time_offset, each when it changes: with the rectification (a correction, another
+// canvas) or the camera's mode, never with the exposure.
+void FramePublisher::publish_time_offsets(const depz::Frame & frame, const Stamped & when)
+{
+  bool changed = false;
+  const auto send = [&](const auto & publisher, auto picture, const Eye & eye, auto & sent) {
+      const std::optional<TimeOffsets> offsets = time_offsets(frame, picture, eye.id);
+      if (!offsets || offsets->image.data == sent) {return;}
+      Header h;
+      h.stamp = when.stamp;
+      h.frame_id = eye.id == DEPZ_EYE_LEFT ? when.left_frame : when.right_frame;
+      publisher->publish(std::make_unique<Image>(time_offset(*offsets, h)));
+      sent = offsets->image.data;
+      changed = true;
+    };
+  for (Eye & eye : eyes_) {
+    if (!frame.has_image(eye.rectified)) {continue;}  // a camera of one eye
+    send(eye.time, DEPZ_PICTURE_RECTIFIED, eye, eye.sent_time);
+    send(eye.raw_time, DEPZ_PICTURE_RAW, eye, eye.sent_raw_time);
+  }
+  if (changed) {timed_frame_ = frame;}
+}
+
 // K, D, R, P of the raw eye. A wide-angle lens (kb4, eucm, splined) has none in OpenCV's pinhole
 // terms: its raw camera_info is not published (README, Limitations).
 void FramePublisher::publish_raw_info(
@@ -330,9 +377,14 @@ void FramePublisher::publish_cloud(
   const depz_image_t xyz = frame.image(DEPZ_IMAGE_POINT_CLOUD);
   std::optional<depz_image_t> color;
   if (config_.cloud.color && frame.has_image(eye)) {color = frame.image(eye);}
+  std::optional<TimeOffsets> offsets;
+  if (config_.cloud.time) {
+    offsets = time_offsets(
+      frame, DEPZ_PICTURE_DEPTH, right_eye ? DEPZ_EYE_RIGHT : DEPZ_EYE_LEFT);
+  }
   points_->publish(
     std::make_unique<sensor_msgs::msg::PointCloud2>(
-      point_cloud(xyz, color ? &*color : nullptr, config_.cloud, h)));
+      point_cloud(xyz, color ? &*color : nullptr, offsets, config_.cloud, h)));
 }
 
 // Every frame: how much the picture shows (a covered lens shows nothing: the depth stage has

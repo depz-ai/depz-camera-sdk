@@ -290,17 +290,4 @@ std::optional<Value> Owner::set(std::string_view name, std::string_view value) {
   return get(c);
 }
 
-std::vector<std::string> Owner::reset() {
-  std::vector<std::string> refused;
-  for (const ControlDef &c : definitions()) {
-    if (!c.writable || !c.default_value) continue;
-    try {
-      store(c, *c.default_value);
-    } catch (const DepzError &) {
-      refused.push_back(c.name);
-    }
-  }
-  return refused;
-}
-
 }  // namespace depz::controls

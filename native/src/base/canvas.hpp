@@ -60,6 +60,14 @@ struct ViewPrebuilt {
 // calibration refuses).
 void prebuild_view(ViewPrebuilt &pre);
 
+// The canvas requests of a pipeline's stages as one.
+struct MergedRequest {
+  bool any = false;             // a stage asks (else `req` says nothing)
+  depz_canvas_request_t req{};
+  uint32_t read = 0;            // DEPZ_CANVAS_EYE_*: the eyes the stages read
+  bool mono_sdk_stage = false;  // the depth stage runs a mono model on this stereo source
+};
+
 class Canvas {
  public:
   // The inputs of the last build (none before one, or without a calibration).
@@ -69,6 +77,11 @@ class Canvas {
   // detail::DepzError (a stage's requested_canvas failing: its status) or
   // geometry::Error (a canvas the calibration refuses).
   void build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration> cal);
+
+  // Whether the stages together ask for another canvas than at the last build (a control of one
+  // changed it). Under ctlmu, as build. Throws what a requested_canvas failed with, and
+  // invalid_argument for requests that do not agree.
+  bool request_changed(depz_pipeline *p) const;
 
   const depz_stage_geometry_t &geometry() const noexcept { return geometry_; }
   const geometry::Calibration *source_calibration() const noexcept { return source_cal_.get(); }
@@ -104,9 +117,12 @@ class Canvas {
   static void restore_views(depz_frame &f) noexcept;
 
  private:
+  MergedRequest built_;                     // the stages', at the last build
+  depz_eye built_mono_eye_ = DEPZ_EYE_DEFAULT;  // the mono model's eye it was merged with
   std::optional<CanvasInputs> inputs_;
   std::shared_ptr<const geometry::Calibration> source_cal_;  // what the canvas was built from
   std::shared_ptr<geometry::Calibration> cal_;                // its prepared copy
+  std::shared_ptr<const timing::PictureRows> rows_;           // its pixels -> the captured rows
   depz_stage_geometry_t geometry_{};
   bool has_intrinsics_ = false;
   Intrinsics intrinsics_{};

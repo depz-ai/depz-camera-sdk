@@ -4,7 +4,7 @@
 #   packaging/accept_deb.sh DEB SDK_DIR [REPORT_DIR]      (humble: ubuntu:22.04, jazzy: ubuntu:24.04; DOCKER: the container tool,
 #                                                          default docker, else podman)
 #     DEPZ_ACCEPT_IMAGE=<image> names the base. Default: depz-accept:<distro>-<codename> when it exists (that Ubuntu with ros-base and
-#     lintian already in: ~1 min), else the bare Ubuntu. The release run is from the bare one: DEPZ_ACCEPT_IMAGE=ubuntu:22.04 (~5 min).
+#     lintian already in: ~1 min), else the bare Ubuntu. The release run is from the bare one: DEPZ_ACCEPT_IMAGE=docker.io/library/ubuntu:22.04 (~5 min).
 #     DEPZ_DEB_ARCH=amd64|arm64: run in that architecture's images (--platform linux/<arch>, docker.io/<amd64|arm64v8>/ubuntu and
 #     .../ros; an arm64 run on an x86_64 machine is under qemu-user binfmt, slow: the waits of the launch's check are then
 #     DEPZ_ACCEPT_SCALE=8 times longer, the default of an emulated run; and its ROS runs on Cyclone DDS, rmw_cyclonedds_cpp from the
@@ -27,7 +27,7 @@ if [[ -z ${DEPZ_ACCEPT_INSIDE:-} ]]; then               # ---- on the machine
     DESC=$(dirname "$DEB")/ros-$DISTRO-depz-description_$(dpkg-deb -f "$DEB" Version)_all.deb
     [[ -s $DESC ]] || { echo "accept: no $DESC beside the driver's .deb (build_deb.sh makes both)" >&2; exit 1; }
     DOCKER=${DOCKER:-$(command -v docker || command -v podman || echo docker)}
-    platform=(); hub=
+    platform=(); hub=docker.io/library/                 # (never a short name: podman takes ros:... for docker.io/arm64v8/ros:... when it has that)
     case ${DEPZ_DEB_ARCH:-} in
         '') ;;
         amd64|arm64) platform=(--platform linux/$DEPZ_DEB_ARCH); hub=docker.io/$([[ $DEPZ_DEB_ARCH == arm64 ]] && echo arm64v8 || echo amd64)/ ;;
@@ -35,12 +35,13 @@ if [[ -z ${DEPZ_ACCEPT_INSIDE:-} ]]; then               # ---- on the machine
     esac
     deb_arch=$(dpkg-deb -f "$DEB" Architecture)
     [[ -z ${DEPZ_DEB_ARCH:-} || $deb_arch == "$DEPZ_DEB_ARCH" ]] || { echo "accept: $DEB is $deb_arch, DEPZ_DEB_ARCH is $DEPZ_DEB_ARCH" >&2; exit 1; }
+    ((${#platform[@]})) || platform=(--platform linux/$deb_arch)
     EMULATED=0; [[ -z ${DEPZ_DEB_ARCH:-} || $DEPZ_DEB_ARCH == "$(dpkg --print-architecture)" ]] || EMULATED=1
     SCALE=${DEPZ_ACCEPT_SCALE:-$( ((EMULATED)) && echo 8 || echo 1)}
     RMW=$( ((EMULATED)) && echo rmw_cyclonedds_cpp)
     [[ $SCALE =~ ^[1-9][0-9]?$ ]] || { echo "accept: DEPZ_ACCEPT_SCALE is 1..99, got $SCALE" >&2; exit 1; }
     BASE=${DEPZ_ACCEPT_IMAGE:-${hub}ubuntu:$UBUNTU}
-    [[ -n ${DEPZ_ACCEPT_IMAGE:-}${hub} ]] || ! "$DOCKER" image inspect "depz-accept:$DISTRO-$CODENAME" > /dev/null 2>&1 || BASE=depz-accept:$DISTRO-$CODENAME
+    [[ -n ${DEPZ_ACCEPT_IMAGE:-}${DEPZ_DEB_ARCH:-} ]] || ! "$DOCKER" image inspect "depz-accept:$DISTRO-$CODENAME" > /dev/null 2>&1 || BASE=depz-accept:$DISTRO-$CODENAME
     mkdir -p "$REPORT"
     "$DOCKER" run --rm "${platform[@]}" "${hub}ros:$DISTRO-ros-base-$CODENAME" cat /etc/apt/sources.list.d/ros2.sources | sed 's/^Types:.*/Types: deb/' > "$REPORT/ros2.sources"
     exec "$DOCKER" run --rm "${platform[@]}" -v "$DEB":/deb/"$(basename "$DEB")":ro -v "$DESC":/desc/"$(basename "$DESC")":ro -v "$SDK":/sdk:ro -v "$HERE":/src:ro \

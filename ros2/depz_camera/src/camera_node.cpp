@@ -72,11 +72,12 @@ void forward_log(void * user, depz_log_level level, const char * logger, const c
   }
 }
 
-depz::Context make_context(const rclcpp::Logger & log)
+depz::Context make_context(const rclcpp::Logger & log, bool camera_clock)
 {
   // The DEPZ_* variables (DEPZ_RECALIBRATION, DEPZ_CORRECTION_STORE, DEPZ_CALIBRATION_API, ...) as
   // every SDK program takes them: a NULL config would ignore the environment.
   depz::Settings settings = depz::config_from_env();
+  if (!camera_clock) {settings.camera_clock = DEPZ_SWITCH_OFF;}
   settings.log = forward_log;
   settings.log_user = const_cast<rclcpp::Logger *>(&log);
   settings.log_level = std::min<depz_log_level>(settings.log_level, DEPZ_LOG_INFO);
@@ -122,8 +123,8 @@ CameraNode::CameraNode(const rclcpp::NodeOptions & options)
 CameraNode::CameraNode(const rclcpp::NodeOptions & options, std::function<void(int)> on_exit)
 : Node("camera", options),
   sdk_log_(get_logger()),
-  ctx_(make_context(sdk_log_)),
   config_(read_config(*this)),
+  ctx_(make_context(sdk_log_, config_.camera_clock)),
   exposure_(*this, !config_.from_ros && !config_.replay()),
   supervisor_(get_logger(), config_,
     {[this](const std::string & serial) {return connect(serial);},

@@ -603,7 +603,7 @@ ComponentLocation Loader::find_component(const Component &c) const {
         std::ifstream in(e.path() / kComponentRecord);
         if (!in) continue;
         const json rec = json::parse(in, nullptr, false);
-        if (rec.is_discarded() || rec.value("name", "") != c.name || rec.value("platform", "") != platform_) continue;
+        if (!rec.is_object() || rec.value("name", "") != c.name || rec.value("platform", "") != platform_) continue;
         ComponentLocation l;
         l.dir = u8::str(e.path());
         l.library = u8::str(e.path() / rec.value("library", ""));

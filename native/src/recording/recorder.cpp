@@ -6,9 +6,6 @@
 
 #include <chrono>
 #include <filesystem>
-#include <opencv2/core.hpp>
-#include <opencv2/imgcodecs.hpp>
-#include <opencv2/imgproc.hpp>
 
 #include "common/abi.hpp"
 #include "common/u8path.hpp"
@@ -157,7 +154,6 @@ void Recorder::start() {
   std::lock_guard<std::mutex> lock(mu_);
   error_.reset();
   running_ = true;
-  started_ = true;
   thread_ = std::thread([this] { loop(); });
 }
 

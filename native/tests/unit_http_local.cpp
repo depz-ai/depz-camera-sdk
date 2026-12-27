@@ -278,6 +278,7 @@ TEST_CASE("http: a proxy (HTTPS_PROXY) that cannot be reached fails at once with
   const std::string proxy = "http://127.0.0.1:" + std::to_string(HttpTestServer::closed_port());
   EnvVar no_proxy("NO_PROXY", nullptr), no_proxy_l("no_proxy", nullptr);
   EnvVar https_proxy("HTTPS_PROXY", proxy.c_str()), https_proxy_l("https_proxy", proxy.c_str());
+  EnvVar any_host("DEPZ_TEST_LOOPBACK_ONLY", nullptr);  // else refused before the proxy (which is local; the name does not exist)
   Got g;
   const auto t0 = std::chrono::steady_clock::now();
   const EngineError e = expect_error([&] { depz::net::fetch(request("https://downloads.depz.invalid/x.whl", g)); });

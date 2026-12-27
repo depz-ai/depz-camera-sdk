@@ -10,7 +10,7 @@ the doc-comments in the header, not this file.
 
 - **Errors**: [`ErrorCode`](#errorcode), [`code_name`](#code_name), [`DepzError`](#depzerror)
 - **The records: the C structs under the reference's names**: [`CaptureMode`](#capturemode), [`SourceInfo`](#sourceinfo), [`FrameTiming`](#frametiming), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`PipelineMetrics`](#pipelinemetrics), [`Control`](#control), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`EngineInfo`](#engineinfo), [`ModelVariantInfo`](#modelvariantinfo), [`PipelineConfig`](#pipelineconfig), [`ReplayOptions`](#replayoptions), [`AttachedCamera`](#attachedcamera), [`SourceStats`](#sourcestats), [`RecalibrationSample`](#recalibrationsample), [`InferenceRoi`](#inferenceroi), [`pipeline_config`](#pipeline_config), [`replay_options`](#replay_options), [`recalibration_config`](#recalibration_config), [`Settings`](#settings), [`settings`](#settings-1), [`config_from_env`](#config_from_env)
-- **Base: depz/depz.h**: [`version`](#version), [`host_clock_ns`](#host_clock_ns), [`Context`](#context), [`Calibration`](#calibration), [`CameraInfo`](#camerainfo), [`CameraStatus`](#camerastatus), [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`camera_calibration`](#camera_calibration), [`stored_correction`](#stored_correction), [`clear_correction`](#clear_correction), [`camera_on_usb_port`](#camera_on_usb_port), [`list_cameras`](#list_cameras), [`camera_family_controls`](#camera_family_controls), [`camera_family_control_enum_values`](#camera_family_control_enum_values), [`camera_family_modes`](#camera_family_modes), [`camera_family_mode`](#camera_family_mode), [`UvcFrameTime`](#uvcframetime), [`CameraFrameRecord`](#cameraframerecord), [`Frame`](#frame), [`decode_bgr`](#decode_bgr), [`GrayImage`](#grayimage), [`board_info`](#board_info), [`Source`](#source), [`StageHandle`](#stagehandle), [`Recording`](#recording), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial), [`camera_model_of_pid`](#camera_model_of_pid), [`camera_model_of_sku`](#camera_model_of_sku), [`ControlValue`](#controlvalue), [`EXPOSURE_LOW_NOISE`](#exposure_low_noise), [`EXPOSURE_LOW_BLUR`](#exposure_low_blur), [`ControlSet`](#controlset), [`Recalibration`](#recalibration), [`Pipeline`](#pipeline)
+- **Base: depz/depz.h**: [`version`](#version), [`host_clock_ns`](#host_clock_ns), [`Context`](#context), [`Calibration`](#calibration), [`CameraInfo`](#camerainfo), [`CameraStatus`](#camerastatus), [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`camera_calibration`](#camera_calibration), [`stored_correction`](#stored_correction), [`clear_correction`](#clear_correction), [`camera_on_usb_port`](#camera_on_usb_port), [`list_cameras`](#list_cameras), [`camera_family_controls`](#camera_family_controls), [`camera_family_control_enum_values`](#camera_family_control_enum_values), [`camera_family_modes`](#camera_family_modes), [`camera_family_mode`](#camera_family_mode), [`UvcFrameTime`](#uvcframetime), [`CameraFrameRecord`](#cameraframerecord), [`PointTime`](#pointtime), [`PointTimes`](#pointtimes), [`Frame`](#frame), [`decode_bgr`](#decode_bgr), [`GrayImage`](#grayimage), [`board_info`](#board_info), [`Source`](#source), [`StageHandle`](#stagehandle), [`Recording`](#recording), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial), [`camera_model_of_pid`](#camera_model_of_pid), [`camera_model_of_sku`](#camera_model_of_sku), [`ControlValue`](#controlvalue), [`EXPOSURE_LOW_NOISE`](#exposure_low_noise), [`EXPOSURE_LOW_BLUR`](#exposure_low_blur), [`ControlSet`](#controlset), [`Recalibration`](#recalibration), [`Pipeline`](#pipeline)
 - **Inference: depz/inference.h**: [`RunningEngineInfo`](#runningengineinfo), [`EngineOptions`](#engineoptions), [`InferenceSettings`](#inferencesettings), [`engine_options`](#engine_options), [`inference_settings`](#inference_settings), [`configure_inference`](#configure_inference), [`Inference`](#inference), [`EngineOutputs`](#engineoutputs), [`EngineSession`](#enginesession), [`ModelInfo`](#modelinfo), [`list_models`](#list_models), [`is_model_cached`](#is_model_cached), [`download_model`](#download_model), [`describe_engines`](#describe_engines), [`add_engine_search_path`](#add_engine_search_path), [`probe_engine`](#probe_engine), [`EngineCacheStatus`](#enginecachestatus), [`engine_cache_status`](#engine_cache_status), [`clear_engine_caches`](#clear_engine_caches), [`ModelSupport`](#modelsupport), [`model_support`](#model_support), [`InputSizes`](#inputsizes), [`model_input_sizes`](#model_input_sizes), [`model_files`](#model_files), [`ModelDefault`](#modeldefault), [`model_default`](#model_default), [`EngineSlug`](#engineslug), [`parse_engine_slug`](#parse_engine_slug)
 - **Depth: depz/depth.h**: [`ScalePoint`](#scalepoint), [`DepthScale`](#depthscale), [`DepthStage`](#depthstage), [`make_depth_stage`](#make_depth_stage), [`RegionQuery`](#regionquery), [`RegionPlan`](#regionplan), [`region_query`](#region_query), [`plan_region`](#plan_region), [`FilterContext`](#filtercontext), [`Filter`](#filter), [`filter_slugs`](#filter_slugs)
 - **Extensions**: [`FrameSource`](#framesource), [`make_source`](#make_source), [`mkv_source`](#mkv_source), [`StageGeometry`](#stagegeometry), [`Stage`](#stage), [`make_stage`](#make_stage), [`EngineModel`](#enginemodel), [`Engine`](#engine), [`register_engine`](#register_engine), [`unregister_engine`](#unregister_engine), [`Model`](#model), [`make_inference`](#make_inference)
@@ -824,6 +824,45 @@ What a camera recorded itself about one frame of its sensor (contracts/frame-inf
 Odin with the firmware feature frame-info): the exposure and the frame length in sensor
 lines. Python: CameraFrameRecord (RawFrame.frame_record).
 
+### PointTime
+
+```cpp
+struct PointTime {
+  static constexpr int64_t NO_TIME_NS = INT64_MIN;  /* What the times of a point without one hold (valid is false). */
+  int64_t start_ns = NO_TIME_NS;  /* start of the point's exposure */
+  int64_t middle_ns = NO_TIME_NS;  /* its middle: the one to use for a moving camera */
+  int64_t end_ns = NO_TIME_NS;  /* its end, the readout of its row */
+  bool valid = false;
+  int64_t uncertainty_ns = 0;  /* How far middle_ns may be off: mostly common to all points of a frame. */
+};
+```
+
+When a point of a picture was exposed (Frame::point_time_ns), on the host clock of the frame's
+timing. Python: PointTime.
+
+### PointTimes
+
+```cpp
+struct PointTimes {
+  std::vector<int64_t> start_ns, middle_ns, end_ns;
+  int64_t uncertainty_ns = 0;
+};
+```
+
+The same for many points: one entry each; a point without a time holds PointTime::NO_TIME_NS.
+
+#### PointTimes.size
+
+```cpp
+size_t size() const noexcept;
+```
+
+#### PointTimes.valid
+
+```cpp
+bool valid(size_t i) const;
+```
+
 ### Frame
 
 ```cpp
@@ -875,6 +914,32 @@ FramePacket.calibration.
 ```cpp
 FrameTiming timing() const;
 ```
+
+#### Frame.point_time_ns
+
+```cpp
+PointTime point_time_ns(double x, double y, depz_picture picture, depz_eye eye = DEPZ_EYE_DEFAULT) const;
+```
+
+When the point (x, y) of a picture of this frame was exposed (depz_frame_point_time): the
+picture is always said (depz_picture), DEPZ_EYE_DEFAULT is the left eye. Python:
+FramePacket.point_time_ns.
+
+```cpp
+PointTimes point_time_ns(const std::vector<double> &x, const std::vector<double> &y, depz_picture picture, depz_eye eye = DEPZ_EYE_DEFAULT) const;
+```
+
+Many points at once: x and y of one length (else DepzError(INVALID_ARGUMENT)).
+
+#### Frame.point_time_offsets_ns
+
+```cpp
+depz_image_t point_time_offsets_ns(depz_picture picture, depz_eye eye = DEPZ_EYE_DEFAULT) const;
+```
+
+The start of every pixel's exposure as float32 ns after timing().exposure_start_ns, NaN: no
+time (depz_frame_point_time_offsets); valid while this frame (or a copy) lives. Python:
+FramePacket.point_time_offsets_ns.
 
 #### Frame.device_time
 
@@ -1894,6 +1959,12 @@ void warmup();
 void set_intrinsics(double fx, double fy, double cx, double cy);
 ```
 
+#### Inference.control_get
+
+```cpp
+depz_control_t control_get(const char *name) const;
+```
+
 #### Inference.control_set
 
 ```cpp
@@ -2108,6 +2179,15 @@ See [`EngineCacheStatus`](#enginecachestatus).
 ```cpp
 inline std::vector<std::string> clear_engine_caches(const Context &ctx, const char *kinds = nullptr, const char *family = nullptr, const char *variant = nullptr);
 ```
+
+Deletes engine caches under the context's cache root; downloaded models are kept. kinds:
+comma-separated engine kinds ("openvino", "onnx", "tensorrt", "mnn", "coreml",
+"migraphx"), nullptr: all; family and variant (both or neither): only that variant's
+TensorRT plans. Returns what was deleted. Call it with no engine running. Python:
+clear_engine_caches(). The C call clears BEFORE it writes the list, so the wrapper makes one
+call with room for 1 MiB of paths; a longer list throws DepzError(INVALID_ARGUMENT) with the
+caches ALREADY CLEARED (details {"cleared": true, "needed": &lt;bytes>}): the list is lost, the
+clearing is not.
 
 ### ModelSupport
 
@@ -2578,6 +2658,23 @@ virtual uint32_t streams() const;
 
 DEPZ_STREAM\_\* bits it adds.
 
+#### Stage.requested_canvas
+
+```cpp
+virtual bool requested_canvas(depz_canvas_request_t &);
+```
+
+The canvas it needs: fills request and returns true; false: no wish. Before prepare, in the
+pipeline's start, and after each change of the stage's controls.
+
+#### Stage.warmup
+
+```cpp
+virtual void warmup();
+```
+
+Once, in the pipeline's start, while the source opens (on another thread).
+
 #### Stage.prepare
 
 ```cpp
@@ -2598,11 +2695,27 @@ Reads frame.image(...), adds with frame.put_image(...).
 virtual std::vector<depz_control_t> controls() const;
 ```
 
+#### Stage.control_members
+
+```cpp
+virtual std::vector<depz_enum_member_t> control_members(const std::string &) const;
+```
+
+The members of its enum control name.
+
 #### Stage.set_control
 
 ```cpp
 virtual void set_control(const std::string &name, double);
 ```
+
+#### Stage.set_control_text
+
+```cpp
+virtual void set_control_text(const std::string &name, const std::string &);
+```
+
+An enum control of words.
 
 #### Stage.info
 
@@ -2772,6 +2885,23 @@ virtual bool mono() const;
 virtual bool outputs_depth() const;
 ```
 
+#### Model.depth_output
+
+```cpp
+virtual depz_depth_output depth_output() const;
+```
+
+With outputs_depth: metres, or DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE (an affine function of the
+inverse depth). A slug of the catalog takes the catalog's.
+
+#### Model.metric_needs_intrinsics
+
+```cpp
+virtual bool metric_needs_intrinsics() const;
+```
+
+Its depth is metres only with the canvas's focal length (set_intrinsics).
+
 #### Model.max_disparity_px
 
 ```cpp
@@ -2792,6 +2922,47 @@ virtual void warmup();
 ```cpp
 virtual void set_intrinsics(double, double, double, double);
 ```
+
+#### Model.engine_info
+
+```cpp
+virtual void engine_info(depz_running_engine_info_t &);
+```
+
+The engine it runs on (Python: engine_info): set has_engine and the rest; left as it comes:
+none.
+
+#### Model.controls
+
+```cpp
+virtual std::vector<depz_control_t> controls();
+```
+
+Its controls with their values now (the depth stage's DEPZ_SCOPE_INFERENCE; a monocular
+model's depth_scale / depth_offset are what the depth stage's fit sets). Declared once, at
+make_inference; inference.h has the rules.
+
+#### Model.control_members
+
+```cpp
+virtual std::vector<depz_enum_member_t> control_members(const std::string &);
+```
+
+An enum control's members (enum_count of them).
+
+#### Model.set_control
+
+```cpp
+virtual void set_control(const std::string &name, double);
+```
+
+#### Model.set_control_text
+
+```cpp
+virtual void set_control_text(const std::string &name, const std::string &);
+```
+
+An enum control of words.
 
 #### Model.infer
 
@@ -2841,6 +3012,15 @@ virtual void complete(Run &, float *, int32_t);
 ```
 
 After wait gave true, on the same thread: the map as infer writes it.
+
+#### Model.complete_with_scale
+
+```cpp
+virtual void complete_with_scale(Run &run, float *out, int32_t out_stride_bytes, double &, double &);
+```
+
+complete, for a model that applies its depth_scale / depth_offset there and not as they
+were at the submit: also sets the two values this map was made with.
 
 #### Model.cancel
 

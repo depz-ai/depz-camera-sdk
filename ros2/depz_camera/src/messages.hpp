@@ -16,6 +16,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 
 #include <builtin_interfaces/msg/time.hpp>
@@ -49,15 +50,33 @@ struct CloudOptions
   int decimation = 1;
   double min_range_m = 0.0, max_range_m = 0.0;
   bool color = true;
+  bool time = false;  // a field `time`: when each point was exposed, seconds from the stamp
 };
+
+// The start of every pixel's exposure (Frame::point_time_offsets_ns: F32, ns from
+// exposure_start_ns, NaN = no time) and what makes it the middle of the exposure from the stamp.
+struct TimeOffsets
+{
+  depz_image_t image;
+  double shift_ns;  // exposure_start_ns + exposure_ns / 2 - the stamp
+  float seconds(const float * offset_ns) const
+  {
+    return static_cast<float>((static_cast<double>(*offset_ns) + shift_ns) * 1e-9);
+  }
+};
+
+// They as "32FC1", seconds from the header's stamp, NaN for a pixel without a time.
+sensor_msgs::msg::Image time_offset(const TimeOffsets & offsets, const Header & header);
 
 // The SDK's point cloud (XYZ_F32, metres, (0, 0, 0) = no point) as an organized PointCloud2 of
 // (height / decimation) x (width / decimation) points, x y z float32 and, with bgr (the rectified
 // eye of the same size), rgb packed in a float32 as ZED and depth_image_proc do; NaN x y z for no
-// point, is_dense false. One pass, one copy.
+// point, is_dense false. With options.time a last field `time`, float32 seconds from the stamp (the
+// name and unit of the Velodyne driver, which lidar SLAM programs read): the point's in offsets
+// (the grid of the cloud), NaN without them. One pass, one copy.
 sensor_msgs::msg::PointCloud2 point_cloud(
-  const depz_image_t & xyz, const depz_image_t * bgr, const CloudOptions & options,
-  const Header & header);
+  const depz_image_t & xyz, const depz_image_t * bgr, const std::optional<TimeOffsets> & offsets,
+  const CloudOptions & options, const Header & header);
 
 // How much there is to see in a picture: the mean of |Y(x + 4) - Y(x)| (Y = (B + 2 G + R) / 4 grey
 // levels) over every 4th pixel of every 4th row. 0 for a black or a flat picture, 2 to 3 for a lens

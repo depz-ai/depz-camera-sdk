@@ -335,8 +335,8 @@ DEPZ_INFERENCE_API depz_status depz_model_default(depz_context *ctx, const char 
  * default_model(engine_slug, mono=True). */
 DEPZ_INFERENCE_API depz_status depz_model_default_mono(depz_context *ctx, depz_model_default_t *out);
 
-/* Which model input sizes depz_inference_create's in_w, in_h accept for a model (a catalog
- * family or a program's own, depz_model_register) on engine: fills *out (struct_size set by
+/* Which model input sizes depz_inference_create's in_w, in_h accept for a model of the
+ * catalog on engine: fills *out (struct_size set by
  * the caller), as depz_model_support_t's region_kind / region_sizes.
  * kind DEPZ_INPUT_SIZE_ANY: any size whose sides are multiples of engines.json
  * region_limits.input_multiple (a classical matcher, or a network with a free-size file on an
@@ -600,6 +600,11 @@ DEPZ_INFERENCE_API depz_status depz_inference_control_set_number(depz_inference 
                                                                  double value);
 DEPZ_INFERENCE_API depz_status depz_inference_control_set_text(depz_inference *inf, const char *name,
                                                                const char *value);
+/* One of the model's controls with the value in force (Python: the model's control_get), also
+ * after a pipeline's DEPZ_SCOPE_INFERENCE or depz_depth_stage_fit_scale changed it: the record
+ * of depz_control_get with that scope. Errors and waiting as the set. */
+DEPZ_INFERENCE_API depz_status depz_inference_control_get(depz_inference *inf, const char *name,
+                                                          depz_control_t *out);
 
 /* What a model's engine really runs as: the precision a TensorRT plan was
  * built in, its layers kept in FP32, its optimization level, which the slug
@@ -754,6 +759,8 @@ DEPZ_INFERENCE_API depz_status depz_engine_open(const char *engine, const char *
 DEPZ_INFERENCE_API depz_status depz_engine_session_input_count(const depz_engine_session *s, size_t *n);
 DEPZ_INFERENCE_API depz_status depz_engine_session_input(const depz_engine_session *s, size_t i,
                                                          depz_tensor_t *out);
+/* DEPZ_E_ENGINE_STALLED: the run was given up on and may still end: keep its
+ * buffers (these, or the slot's bound ones) for the rest of the process. */
 DEPZ_INFERENCE_API depz_status depz_engine_session_run(depz_engine_session *s, const depz_tensor_t *inputs,
                                                        size_t n_inputs, depz_tensor_t *outputs,
                                                        size_t n_outputs);

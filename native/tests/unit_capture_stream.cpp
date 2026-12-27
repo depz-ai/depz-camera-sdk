@@ -82,6 +82,9 @@ class FakeStream final : public depz::platform::CaptureStream {
   bool trims_;
 };
 
+// A payload an MJPG stream hands over: a whole JPEG by its marks (nothing here decodes it).
+std::string jpeg(char fill) { return "\xff\xd8" + std::string(12, fill) + "\xff\xd9"; }
+
 StreamFrame frame(std::string payload, std::optional<int64_t> ts_ns) {
   StreamFrame f;
   f.payload = std::move(payload);
@@ -172,7 +175,7 @@ TEST_CASE("macOS: the detected format is followed, frames without a time skipped
 
 TEST_CASE("the host clock's stream: the UTC of pts_us = 0 from the frame time") {
   Script s;
-  s.frames.push_back(frame(std::string(16, 'a'), INT64_C(7000000000)));
+  s.frames.push_back(frame(jpeg('a'), INT64_C(7000000000)));
   depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false));
   cap.open();
   auto f = cap.grab(1000);
@@ -187,7 +190,7 @@ TEST_CASE("the host clock's stream: the UTC of pts_us = 0 from the frame time") 
 
 TEST_CASE("a stream that stops: grab raises capture_stopped") {
   Script s;
-  s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000)));
+  s.frames.push_back(frame(jpeg('a'), INT64_C(1000)));
   s.stop_after = true;
   depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "macos_avfoundation", true));
   cap.open();
@@ -208,7 +211,7 @@ TEST_CASE("a stream that stops mid-grab: grab_status gives capture_stopped, neve
   // (the C API's camera source reads frames through it on the pipeline's worker thread: a
   // DepzError out of that thread ended the process)
   Script s;
-  s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000)));
+  s.frames.push_back(frame(jpeg('a'), INT64_C(1000)));
   s.stop_after = true;
   depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "macos_avfoundation", true));
   cap.open();
@@ -254,7 +257,7 @@ struct Tries {
   }
   Script &add(bool frames) {
     Script &s = tries.emplace_back();
-    if (frames) s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000)));
+    if (frames) s.frames.push_back(frame(jpeg('a'), INT64_C(1000)));
     else s.stop_after = true;
     return s;
   }
@@ -587,9 +590,9 @@ TEST_CASE("a reopen goes on: the frames' sequence, the stats, the fan-out from t
   // CameraSource keeps its fan-out, _sequence and _packets_without_time across a reopen; the
   // native source gives a new capture the earlier one's counts and its fan-out (open_camera).
   Script s;
-  s.frames.push_back(frame(std::string(16, 'a'), std::nullopt));  // no time: counted
-  s.frames.push_back(frame(std::string(16, 'b'), INT64_C(1000000000)));
-  s.frames.push_back(frame(std::string(16, 'c'), INT64_C(1033000000)));
+  s.frames.push_back(frame(jpeg('a'), std::nullopt));  // no time: counted
+  s.frames.push_back(frame(jpeg('b'), INT64_C(1000000000)));
+  s.frames.push_back(frame(jpeg('c'), INT64_C(1033000000)));
   Fanned first;
   auto fan_first = [&](depz::sources::CaptureOptions &o) { o.fanout = std::ref(first); };
   depz::sources::CameraCapture a(stand_in_options(s, "MJPG", "linux_monotonic", false, fan_first));
@@ -600,7 +603,7 @@ TEST_CASE("a reopen goes on: the frames' sequence, the stats, the fan-out from t
   CHECK(before[0] == 2);
   CHECK(before[2] == 1);
 
-  s.frames.push_back(frame(std::string(16, 'd'), INT64_C(3000000000)));
+  s.frames.push_back(frame(jpeg('d'), INT64_C(3000000000)));
   Fanned second;
   auto carried = [&](depz::sources::CaptureOptions &o) {
     o.t0_monotonic_ns = a.t0_monotonic_ns();
@@ -617,6 +620,46 @@ TEST_CASE("a reopen goes on: the frames' sequence, the stats, the fan-out from t
   const auto after = b.recording_stats();
   CHECK(after[0] == 3);
   CHECK(after[2] == 1);
+}
+
+TEST_CASE("a JPEG that came without its end goes to nobody, is counted in frames_lost and said once in 10 s") {
+  // contracts/imaging/jpeg_end.json; the reference: test_jpeg_end.py
+  const std::string whole = jpeg('a');
+  auto run = [&](const std::string &fourcc, const std::vector<std::string> &payloads, size_t reach, auto &&check) {
+    Script s;
+    for (size_t k = 0; k < payloads.size(); k++)
+      s.frames.push_back(frame(payloads[k], INT64_C(1000000000) + static_cast<int64_t>(k) * INT64_C(33000000)));
+    Fanned fanned;
+    Logged log;
+    depz::sources::CameraCapture cap(stand_in_options(s, fourcc, "linux_monotonic", false,
+                                                      [&](depz::sources::CaptureOptions &o) {
+                                                        o.fanout = std::ref(fanned);
+                                                        o.log = log.fn();
+                                                      }));
+    cap.open();
+    REQUIRE(fanned.wait(reach) == reach);
+    cap.close();
+    check(fanned, cap, log.count(DEPZ_LOG_WARNING, "its JPEG came without its end"));
+  };
+  run("MJPG", {whole, whole.substr(0, 15), whole, whole.substr(0, 8) + "\xd9", whole + std::string(4, '\0')}, 3,
+      [&](const Fanned &fanned, const depz::sources::CameraCapture &cap, int said) {
+        CHECK(fanned.got[0].sequence == 1);  // the gaps stay visible
+        CHECK(fanned.got[1].sequence == 3);
+        CHECK(fanned.got[2].sequence == 5);
+        CHECK(fanned.got[2].pts_us == 4 * 33000);
+        const auto stats = cap.recording_stats();
+        CHECK(stats[0] == 5);
+        CHECK(stats[1] == 2);
+        CHECK(stats[2] == 0);
+        CHECK(cap.counts()[0] == 3);
+        CHECK(said == 1);
+      });
+  // another format has no such mark
+  run("YUYV", {std::string(16, 'a'), std::string(16, 'b')}, 2,
+      [&](const Fanned &, const depz::sources::CameraCapture &cap, int said) {
+        CHECK(cap.recording_stats()[1] == 0);
+        CHECK(said == 0);
+      });
 }
 
 TEST_CASE("the timing controls: read when the controls come, read back every exposure_poll_ns of arrival") {
@@ -643,7 +686,7 @@ TEST_CASE("the timing controls: read when the controls come, read back every exp
   CHECK(controls->read("power_line_frequency") == 1);
   {
     std::lock_guard<std::mutex> lock(s.mu);
-    for (int k = 0; k < 4; k++) s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000000000) + k * 400000000));
+    for (int k = 0; k < 4; k++) s.frames.push_back(frame(jpeg('a'), INT64_C(1000000000) + k * 400000000));
   }
   REQUIRE(fanned.wait(4) == 4);
   cap.close();
@@ -664,7 +707,7 @@ TEST_CASE("the exposure of the frames: from the controls read at open and read b
   s.height = 360;
   constexpr int kFrames = 12;
   constexpr int64_t kPeriod = 100000000;
-  for (int k = 0; k < kFrames; k++) s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000000000) + k * kPeriod));
+  for (int k = 0; k < kFrames; k++) s.frames.push_back(frame(jpeg('a'), INT64_C(1000000000) + k * kPeriod));
   // DirectShow's log2 seconds on Windows, the UVC value elsewhere
   const bool dshow = depz::timing::this_platform() == depz::timing::Platform::win32;
   const int64_t at_open = dshow ? -4 : 9984, set_later = dshow ? -7 : 500;
@@ -722,6 +765,51 @@ TEST_CASE("the exposure of the frames: from the controls read at open and read b
   }
 }
 
+TEST_CASE("the manual exposure another program left is not known, also when a write comes before the first frame") {
+  // the reference: test_camera_source_timing.py test_the_manual_exposure_another_program_left. The camera may take
+  // such a write one frame sooner than it counts: no frame may claim the value before it.
+  if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
+  constexpr int64_t kPeriod = 33333333;
+  for (const bool writes : {false, true}) {
+    CAPTURE(writes);
+    Script s;
+    s.height = 720;
+    auto controls = std::make_shared<TableControls>();
+    controls->values = {{"auto_exposure", 1}, {"exposure", 32}, {"power_line_frequency", 1}, {"gain", 0}};
+    Fanned fanned;
+    depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false,
+                                                      [&](depz::sources::CaptureOptions &o) {
+                                                        o.camera_family = "varius";
+                                                        o.height = 720;
+                                                        o.fps = 30;
+                                                        o.stereo = true;
+                                                        o.fanout = [&](const depz::recording::RecFrame &f) {
+                                                          fanned(f);
+                                                        };
+                                                      }));
+    cap.open();
+    cap.set_controls(controls);
+    if (writes) cap.note_write("exposure", 128, 1.0);
+    {
+      std::lock_guard<std::mutex> lock(s.mu);
+      for (int k = 0; k < 8; k++) s.frames.push_back(frame(jpeg('a'), INT64_C(1000000000) + k * kPeriod));
+    }
+    REQUIRE(fanned.wait(8) == 8);
+    cap.close();
+    for (size_t k = 0; k < fanned.got.size(); k++) {
+      CAPTURE(k);
+      const auto &t = fanned.got[k].timing;
+      REQUIRE(t);
+      if (k < 4 || !writes) {
+        CHECK(t->exposure_uncertainty_ns > 10000000);
+      } else {
+        CHECK(std::llabs(t->exposure_ns - 4987000) < 5000);
+        CHECK(t->exposure_uncertainty_ns < 250000);
+      }
+    }
+  }
+}
+
 TEST_CASE("the camera's clock read by command: its frames are timed by it, the others by their arrival") {
   // open_command_clock (Windows: the closed part's), asked for only for a family with a model that uses it
   struct Clock final : depz::sources::CommandClockSource {
@@ -738,7 +826,7 @@ TEST_CASE("the camera's clock read by command: its frames are timed by it, the o
     INFO("family " << family);
     Script s;
     s.height = 720;
-    for (int k = 0; k < 4; k++) s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000000000) + k * INT64_C(33333000)));
+    for (int k = 0; k < 4; k++) s.frames.push_back(frame(jpeg('a'), INT64_C(1000000000) + k * INT64_C(33333000)));
     auto alive = std::make_shared<std::atomic<int>>(0);
     std::vector<int64_t> hz;
     Fanned fanned;
@@ -787,7 +875,7 @@ TEST_CASE("a frame that comes late counts as lost on the host clock's times only
     Script s;
     s.height = 720;
     for (int k = 0; k < 6; k++)
-      s.frames.push_back(frame(std::string(16, 'a'), INT64_C(1000000000) + (k == 3 ? 5 : k) * INT64_C(33333000) + (k > 3 ? k - 3 : 0)));
+      s.frames.push_back(frame(jpeg('a'), INT64_C(1000000000) + (k == 3 ? 5 : k) * INT64_C(33333000) + (k > 3 ? k - 3 : 0)));
     Fanned fanned;
     depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", domain, false, [&](depz::sources::CaptureOptions &o) {
       o.camera_family = "varius";
@@ -817,7 +905,7 @@ TEST_CASE("frame records: a ring that cannot be read gives up after max_failures
   int handed = 0;
   depz::sources::FrameRecordPoller p(
       std::make_unique<Ring>(), cfg, [&](int64_t, int64_t, const depz::cameras::frame_info::FrameRecord &) { handed++; },
-      {}, [] { return std::optional<bool>(false); }, [] { return int64_t{0}; }, {}, false, 5);
+      {}, [] { return std::optional<bool>(false); }, [] { return int64_t{0}; }, {}, 5);
   CHECK(p.poll_once() == 0);
   CHECK(p.failures == 1);
   p.start();
@@ -883,7 +971,7 @@ TEST_CASE("frame_records_active: an Odin's stream with its records on the host c
 TEST_CASE("a stream that stops while it opens (a sample, then the camera re-enumerates): a warning, tried again") {
   Tries t;
   Script &first = t.tries.emplace_back();
-  first.frames.push_back(frame(std::string(16, 'a'), std::nullopt));  // a sample the camera hands over first
+  first.frames.push_back(frame(jpeg('a'), std::nullopt));  // a sample the camera hands over first
   first.stop_after = true;
   t.add(true);
   Logged log;

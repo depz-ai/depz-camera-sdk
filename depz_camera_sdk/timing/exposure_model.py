@@ -38,8 +38,6 @@ from typing import Optional
 from ..sources.types import FrameTiming
 from ._timing_defaults import TIMING
 
-REF_EVENTS = ("pts", "first_data", "eof", "next_pts", "arrival")
-
 
 def _merge(base: dict, over: dict) -> dict:
     out = copy.deepcopy(base)
@@ -69,7 +67,7 @@ class TimingModel:
     """The model of one capture: a family, a FourCC, a frame height."""
     family: str
     clock_hz: int
-    ref: str                     # one of REF_EVENTS but "arrival"
+    ref: str                     # "pts", "first_data", "eof" or "next_pts"
     offset_ns: int               # offset_ns + offset_rows * row_time_ns of the readout
     offset_uncertainty_ns: int
     rows: int                    # rows of the captured frame

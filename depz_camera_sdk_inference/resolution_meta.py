@@ -1,5 +1,5 @@
 """Per-resolution facts about a stereo model, measured on public
-benchmarks, in the form the catalog publishes them.
+benchmarks, in metres of a camera.
 
 Every exported network is a fixed-size graph of the same weights, but a
 model does not behave the same at every size: the largest disparity it
@@ -17,36 +17,11 @@ from depz_camera_sdk.errors import DepzError, ErrorCode
 __all__: list = []          # internal: the API is the package's __all__
 
 
-from typing import Mapping, Optional
+from typing import Optional
 
 # Depth is called usable up to the distance where the model's typical
 # disparity error becomes this share of the disparity (= of the depth).
 RANGE_ERROR_SHARE = 0.05
-
-
-def resolution_meta(width: int, *, max_disparity_px: float,
-                    error_px: Mapping[int, float],
-                    verified_widths: frozenset[int] | set[int],
-                    notes: Optional[Mapping[int, str]] = None) -> dict:
-    """``selector_meta`` entries describing one export width.
-
-    * ``max_disparity_px`` — the largest disparity the network outputs;
-      anything nearer than the matching distance comes out wrong.
-    * ``disparity_error_px`` — median absolute error on the benchmarks
-      at this width.
-    * ``resolution_status`` — ``"verified"`` when the size was measured
-      and behaves as the model does at its native resolution; absent
-      otherwise (the viewer shows it as experimental).
-    * ``resolution_note`` — why a size is not verified, for a tooltip.
-    """
-    out: dict = {"max_disparity_px": float(max_disparity_px)}
-    if width in error_px:
-        out["disparity_error_px"] = float(error_px[width])
-    if width in verified_widths:
-        out["resolution_status"] = "verified"
-    if notes and width in notes:
-        out["resolution_note"] = notes[width]
-    return out
 
 
 def working_range_m(width: int, range_factor_m: float, *,

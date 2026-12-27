@@ -109,6 +109,7 @@ NodeConfig read_config(rclcpp::Node & node)
   c.serial = p.fixed<std::string>("serial", "");
   c.recording = p.fixed<std::string>("recording", "");
   c.loop = p.fixed<bool>("loop", true);
+  c.camera_clock = p.fixed<bool>("camera_clock", true);
   // off, memory (the default: nothing stored), store
   c.recalibration = p.fixed<std::string>("recalibration", "memory");
   // store: the correction's copy on the website too
@@ -128,6 +129,7 @@ NodeConfig read_config(rclcpp::Node & node)
   c.cloud.min_range_m = p.fixed<double>("cloud_min_range_m", 0.0);  // by z; 0: no bound
   c.cloud.max_range_m = p.fixed<double>("cloud_max_range_m", 0.0);
   c.cloud.color = p.fixed<bool>("cloud_color", true);
+  c.cloud.time = p.fixed<bool>("cloud_time", false);
   std::string prefix = p.fixed<std::string>("frame_prefix", "");  // "": the namespace
   c.publish_tf = p.fixed<bool>("publish_tf", true);
   // "": <prefix>_link is a root, nobody places it

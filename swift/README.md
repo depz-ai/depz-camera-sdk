@@ -202,6 +202,7 @@ that differs by more than its case is listed here.
 | `configure(settings)`, `current_settings()` | `configure(_:)`, `currentSettings()` |
 | `Settings.from_env()` | `Settings.fromEnv()` |
 | `Settings.linux_backend` (`"v4l2"` / `"usbfs"`) | `Settings.linuxBackend` (`LinuxBackend.v4l2` / `.usbfs`) |
+| `Settings.camera_clock` | `Settings.cameraClock` |
 | `get_cache_dir()` | `cacheDir()` |
 | `host_clock_ns()` | `hostClockNs()` |
 | `scan_cameras()`, `find_camera(serial)` | `scanCameras()`, `findCamera(_:)` |

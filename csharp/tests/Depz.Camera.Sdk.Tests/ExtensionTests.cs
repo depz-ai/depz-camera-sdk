@@ -430,6 +430,30 @@ namespace Depz.Camera.Sdk.Tests
             }
         }
 
+        sealed class DepthModel : DepthInferenceBase
+        {
+            public string Output = "metric";
+            public bool NeedsFocal;
+            public override string Slug => "csharp-depth";
+            public override bool Mono => true;
+            public override bool OutputsDepth => true;
+            public override string DepthOutput => Output;
+            public override bool MetricNeedsIntrinsics => NeedsFocal;
+            public override void Infer(ImageView left, ImageView? right, Span<float> output, int outputStride) => output.Fill(1f);
+        }
+
+        [Theory]
+        [InlineData("metric", false, "metric")]
+        [InlineData("relative_inverse", false, "relative")]
+        [InlineData("metric", true, "relative")]   // no canvas gave a focal length yet
+        public void An_own_model_says_what_its_depth_is(string output, bool needsFocal, string kind)
+        {
+            using var inf = new DepthModel { Output = output, NeedsFocal = needsFocal }.Build();
+            using var pipe = new Pipeline(new MkvSource(Repo.Contracts("recording", "tiny_mono.mkv")), new Stage[] { new DepthStage(inf) },
+                new PipelineConfig { Streams = Streams.Depth });
+            Assert.Equal(kind, pipe.Info.DepthScaleKind);
+        }
+
         [Fact]
         public void An_own_model_runs_under_the_depth_stage()
         {

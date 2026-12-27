@@ -176,7 +176,6 @@ std::vector<std::pair<int64_t, FrameRecord>> FrameRingReader::poll_counted() {
 
 std::optional<std::pair<int64_t, int64_t>> FrameRingReader::probe() {
   const int64_t h = head();
-  if (h < 0 || h >= kSlots) return std::nullopt;
   const auto newest_rec = entry(py::mod(h - 1, kSlots));
   const auto before = entry(py::mod(h - 2, kSlots));
   if (!newest_rec || !before || py::mod(newest_rec->counter - before->counter, int64_t{1} << 16) != 1)

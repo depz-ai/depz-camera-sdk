@@ -68,7 +68,6 @@ DarwinUsb::DarwinUsb(const std::optional<std::string> &serial, const SerialOf &s
       if (s != chosen) IOObjectRelease(s);
     if (pick.refused) throw DepzError(pick.refused->code, pick.refused->message, pick.refused->details);
     product_ = products[*pick.index].value_or("");
-    ambiguous_ = pick.ambiguous;
     NSError *error = nil;
     // no capture (no IOUSBHostObjectInitOptionsDeviceCapture): beside the running stream
     impl_->device = [[IOUSBHostDevice alloc] initWithIOService:chosen queue:nil error:&error interestHandler:nil];

@@ -264,7 +264,8 @@ class CameraCapture {
   std::array<int64_t, 3> counts() const;
   // A recording's stats (Python: CameraSource.stats): frames read and packets without
   // time since the source was made (the options' counts before this stream added),
-  // frames lost in this stream (the frame timer's gaps in the camera's sequence).
+  // frames lost in this stream (the frame timer's gaps in the camera's sequence, and JPEGs
+  // that came without their end).
   std::array<int64_t, 3> recording_stats() const;
   // Whether this stream's exposures come from the camera's own record of each frame
   // (a DEPZ Odin with the firmware feature frame-info, on Linux) - while the thread that
@@ -338,9 +339,12 @@ class CameraCapture {
   bool clock_open_ = false;
   std::optional<std::pair<depz_status, std::string>> pump_error_;
   int64_t grabbed_ = 0, dropped_ = 0, without_time_ = 0;
+  int64_t cut_ = 0;  // JPEGs that came without their end, in this stream: dropped
+  DEPZ_PLATFORM_FIELD std::optional<int64_t> cut_logged_ns_;  // the pump's
   std::atomic<bool> stop_{false};
   std::atomic<bool> opening_{false};  // set_opening
   void log_stop(const char *what);
+  void note_cut(const recording::RecFrame &raw, int64_t arrival_ns);
   std::thread pump_;
 };
 #undef DEPZ_PLATFORM_FIELD

@@ -38,17 +38,17 @@ ms. container:=true loads the nodes into one process (a component container, int
 copies between the nodes in it); depth_model, depth_variant and depth_engine are the depth
 parameters of every node (depth_model:=none: the pair only). cloud_decimation (1, 2 or 4),
 cloud_max_rate_hz (0: every frame), cloud_min_range_m, cloud_max_range_m (0: no bound) and
-cloud_color are the parameters of the nodes' `points` (README, Point cloud); blind_range_m (0: off)
-and blind_texture make `blind/points` a wall that far ahead of a covered lens and of a lost camera,
-for the robot's Collision Monitor (README, With Nav2 Collision Monitor); depz_cloud.launch.py
-builds the cloud from the depth on another computer. parent_frame, mount_xyz (m, "x,y,z") and
-mount_rpy (rad, "roll,pitch,yaw") hang every camera of the launch on a frame of the robot (README,
-On a robot); publish_tf:=false leaves all the camera's frames to the robot's URDF. Cameras with
-mounts of their own: one launch each (cameras:=SERIAL), or publish_tf:=false and the URDF. A camera
-that goes (a cable, a silent stream) is looked for again by its node, whatever it does to the
-others: the parameters reconnect_timeout_s, stall_timeout_s and exit_on_failure are those of the
-node (README, Reliability). respawn:=true starts a process again 2 s after it exits (the
-container's with container:=true): for a crash, or a node run alone that exits on a failure it
+cloud_color, cloud_time are the parameters of the nodes' `points` (README, Point cloud);
+blind_range_m (0: off) and blind_texture make `blind/points` a wall that far ahead of a covered
+lens and of a lost camera, for the robot's Collision Monitor (README, With Nav2 Collision Monitor);
+depz_cloud.launch.py builds the cloud from the depth on another computer. parent_frame, mount_xyz
+(m, "x,y,z") and mount_rpy (rad, "roll,pitch,yaw") hang every camera of the launch on a frame of
+the robot (README, On a robot); publish_tf:=false leaves all the camera's frames to the robot's
+URDF. Cameras with mounts of their own: one launch each (cameras:=SERIAL), or publish_tf:=false and
+the URDF. A camera that goes (a cable, a silent stream) is looked for again by its node, whatever
+it does to the others: the parameters reconnect_timeout_s, stall_timeout_s and exit_on_failure are
+those of the node (README, Reliability). respawn:=true starts a process again 2 s after it exits
+(the container's with container:=true): for a crash, or a node run alone that exits on a failure it
 cannot mend. recalibration (off | memory | store) and recalibration_web_copy are those of the
 camera entries (README, Recalibration); calibration:=FILE gives the only camera of the launch its
 calibration from a file (save_calibration writes one), several cameras take theirs from
@@ -56,8 +56,8 @@ params_file, one block per node (README, A calibration from a file). auto_exposu
 exposure_priority, exposure_min_ms, exposure_max_ms, gain_max, exposure_ms, gain,
 white_balance_lock and power_line_frequency are the exposure parameters of the camera entries
 (README, Exposure); one not given stays as the camera has it, and all of them change while a node
-runs. params_file is a ROS
-parameters file for every node (README, QoS: the QoS of the plain publishers is set there).
+runs. params_file is a ROS parameters file for every node (README, QoS: the QoS of the plain
+publishers is set there).
 """
 
 from pathlib import Path
@@ -97,6 +97,7 @@ ARGS = {
     'cloud_min_range_m': ('0', 'points: nearer than this (z) is no point (0: no bound)'),
     'cloud_max_range_m': ('0', 'points: farther than this (z) is no point (0: no bound)'),
     'cloud_color': ('true', 'points: carry rgb (false: x y z only, 12 bytes a point)'),
+    'cloud_time': ('false', "points: a field time, each point's exposure in s from the stamp"),
     'blind_range_m': (
         '0',
         'blind/points: a covered lens or a lost camera is a wall this far ahead (0: off)',
@@ -126,6 +127,10 @@ ARGS = {
     'gain': ('', 'with auto_exposure:=false: the gain'),
     'white_balance_lock': ('', 'true: the automatic white balance is off'),
     'power_line_frequency': ('', "the lamps' mains: 50 | 60 | 0 (off)"),
+    'camera_clock': (
+        'true',
+        "camera entries: time the frames by the camera's own clock (false: by their arrival)",
+    ),
     'reconnect_timeout_s': (
         '0',
         'seconds a lost camera is looked for before its node fails (0: for ever)',
@@ -236,6 +241,7 @@ def cameras(context):
             )
         },
         'cloud_color': context.perform_substitution(Arg('cloud_color')) == 'true',
+        'cloud_time': context.perform_substitution(Arg('cloud_time')) == 'true',
     }
     mount = {
         'parent_frame': context.perform_substitution(Arg('parent_frame')),
@@ -264,6 +270,7 @@ def cameras(context):
         'recalibration_web_copy': (
             context.perform_substitution(Arg('recalibration_web_copy')) == 'true'
         ),
+        'camera_clock': context.perform_substitution(Arg('camera_clock')) == 'true',
     }
     params = [
         {**p, **shared, **cloud, **reliability, **(from_ros if p.get('input') == 'ros' else live)}

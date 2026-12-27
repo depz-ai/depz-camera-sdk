@@ -84,10 +84,7 @@ std::vector<std::string> elf_version_definitions(const std::string &path) {
         if (name < strsize) {
           char buf[256] = {};
           const size_t want = static_cast<size_t>(std::min<uint64_t>(sizeof buf - 1, strsize - name));
-          if (file.read(stroff + name, buf, want) || want > 0) {
-            buf[sizeof buf - 1] = '\0';
-            out.emplace_back(buf);
-          }
+          if (file.read(stroff + name, buf, want)) out.emplace_back(buf);
         }
       }
       if (next == 0) break;
@@ -193,14 +190,12 @@ std::string elf_cut_short(const std::string &path) {
   std::unique_ptr<unsigned char[]> ph(new unsigned char[phentsize * phnum]);
   if (!file.read(phoff, ph.get(), phentsize * phnum)) return shorter("the program headers", phoff + phentsize * phnum);
   constexpr uint32_t kPtLoad = 1;
-  uint64_t end = 0;  // (the largest end: within the file, every one was)
   for (uint64_t i = 0; i < phnum; i++) {
     const unsigned char *p = ph.get() + i * phentsize;
     if (get(p, 4, le) != kPtLoad) continue;
     const uint64_t off = is64 ? get(p + 0x08, 8, le) : get(p + 0x04, 4, le);
     const uint64_t filesz = is64 ? get(p + 0x20, 8, le) : get(p + 0x10, 4, le);
     if (off > size || filesz > size - off) return shorter("the loadable segments", off + filesz);
-    end = std::max(end, off + filesz);
   }
   return "";
 }

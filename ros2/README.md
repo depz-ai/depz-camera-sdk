@@ -44,7 +44,7 @@ terminal now has ROS switched on.
 Download the file of your distribution from the SDK's release, `ros-jazzy-depz-camera_<version>-1noble_amd64.deb`
 (Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); on ARM64 the `_arm64.deb` beside it,
 `ros-jazzy-depz-camera_<version>-1noble_arm64.deb` or `ros-humble-depz-camera_<version>-1jammy_arm64.deb`;
-this package is version **0.7.0**. Install it with `apt`, which also takes the few ROS packages it needs:
+this package is version **0.7.1**. Install it with `apt`, which also takes the few ROS packages it needs:
 
 <!-- doc-check: skip — apt installs the file the user downloaded -->
 ```bash
@@ -366,35 +366,45 @@ light. `exposure_min_ms` 10 prevents that, and may make a bright picture too bri
 ### The time of a pixel
 
 The sensor exposes its rows one after the other (rolling shutter). The stamp is the middle of the whole picture's exposure; the
-first and the last row's are up to 15 ms before and after it. `metadata` has what is needed to work it out:
+first and the last row's are up to 15 ms before and after it. The node publishes when each pixel was exposed, as an image of the
+same size as the picture beside it:
+
+| Topic | The pixels of |
+|---|---|
+| `left/time_offset`, `right/time_offset` | `left/image_rect`, `right/image_rect` and their colour images; the left one also of `depth/image_rect` |
+| `left_raw/time_offset`, `right_raw/time_offset` | `left_raw/image_raw`, `right_raw/image_raw` |
+
+`32FC1`, seconds from the stamp of the picture to the middle of the pixel's exposure, negative before it; NaN for a pixel that shows
+nothing of the lens. The scaling, the turned sensors of a Varius V and the rectification are in it already:
+
+<!-- doc-check: skip — a formula: the values come from the program's topics -->
+```python
+time = stamp + time_offset[v, u]      # seconds; stamp: header.stamp of the picture, not of the offsets
+```
+
+The offsets do not depend on the exposure and are published once, and again when they change (a correction, another mode of the camera).
+They are latched: subscribe with the durability `transient_local`, or nothing comes.
+
+```bash
+ros2 topic echo --once --no-arr --qos-durability transient_local --qos-reliability reliable /depz/left/time_offset
+```
+
+**In the cloud.** `cloud_time:=true` gives every point of `points` the field `time`: float32, seconds from the stamp of the cloud, the
+name and the unit of the Velodyne driver's. The stamp is the middle of the picture, so half of the points have a negative time: a
+program that takes the stamp for the first point's time needs its option for that, or a shift.
+
+`metadata` says how exact it is, and what the times are made of:
 
 | Value | |
 |---|---|
-| `row_time_us` | from one captured row to the next |
-| `rows` | captured rows of one eye |
-| `first_row_offset_ms` | the middle of the first captured row's exposure minus the stamp; negative |
-| `rows_are` | `rows`; `columns` for a Varius V, whose sensors are mounted turned: a captured row is a column of the picture |
-| `left_first_row_at`, `right_first_row_at` | where the first captured row is in the left and in the right eye's picture: `top`, `left` or `right` |
-| `timestamp_uncertainty_ms` | how far off the stamp can be |
+| `timestamp_uncertainty_ms` | how far off the stamp can be: common to all rows of a picture |
 | `time_source` | `device_clock`: timed by the camera's clock; `arrival`: by the frame's arrival at the computer, less exact |
+| `row_time_us`, `rows` | from one captured row to the next; captured rows of one eye |
+| `first_row_offset_ms` | the middle of the first captured row's exposure minus the stamp; negative |
+| `rows_are`, `left_first_row_at`, `right_first_row_at` | `rows`, or `columns` for a Varius V, whose sensors are mounted turned; the side of each eye's picture the first captured row is at: `top`, `left`, `right` |
 
-For the pixel in column `u` and row `v` (from 0) of `left_raw/image_raw` or `right_raw/image_raw`, an image of `width` x `height`:
-
-```text
-captured row   top:    y = (v + 0.5) * rows / height - 0.5
-               left:   y = (u + 0.5) * rows / width - 0.5
-               right:  y = (width - u - 0.5) * rows / width - 0.5
-
-time = stamp + first_row_offset_ms / 1000 + y * row_time_us / 1000000      (seconds)
-```
-
-That is the middle of the pixel's exposure, which began `exposure_ms` / 2 before it. It holds for an image smaller than the capture too:
-`rows` counts the captured rows.
-
-- **Varius V.** Take the line of each eye's own `..._first_row_at`: in a recording of firmware 2 one eye is read out from the
-  left and the other from the right; with the firmware the driver runs today (3 and later) both from the same side.
-- **Not for the rectified images, the depth and the cloud.** Rectifying moves every pixel, so a row there is not a captured row.
-- **A recording** is stamped when it is played: there the formula gives the time within the picture, not when it was taken.
+- **A recording** is stamped when it is played: there the offsets give the time within the picture, not when it was taken.
+- **`input:=ros`** has no row times: none of this is published, and the field `time` is NaN.
 
 ### What goes to the network
 
@@ -428,6 +438,7 @@ several with no `serial` named, says why and exits with 1; the others go on.
 | `input` | `camera` | `camera`: `serial` or `recording`; `ros`: a stereo pair from ROS ([Input from ROS](#input-from-ros)) |
 | `recalibration`, `recalibration_web_copy` | `memory`, `true` | `off`, `memory`, `store`; with `store`, a copy on the website ([Recalibration](#recalibration)) |
 | `calibration` | `""` | a file with the camera's calibration in place of the one it stores ([A calibration from a file](#a-calibration-from-a-file)) |
+| `camera_clock` | `true` | the frames of a camera are timed by its own clock; `false`: by their arrival at the computer, less exact (`time_source` and `timestamp_uncertainty_ms` of [`metadata`](#topics-relative-to-the-namespace) say so) |
 | `parent_frame`, `mount_xyz`, `mount_rpy`, `publish_tf` | `""`, `[0,0,0]`, `[0,0,0]`, `true` | where the camera hangs on a robot ([On a robot](#on-a-robot)) |
 
 The exposure parameters are in [Exposure](#exposure); they change while the node runs, the others are fixed. The reliability parameters (`reconnect_period_s`, `reconnect_timeout_s`,
@@ -517,6 +528,7 @@ other camera's longest gap is the same, 130 ms, before and during an unplug.
 | `left/camera_info`, `right/camera_info` | `CameraInfo` | the pinhole of those pixels: D = 0, R = I, P = K \| (Tx 0 0), Tx = -fx * baseline on the right; none for a wide-angle lens (Limitations) |
 | `left_raw/image_raw`, `right_raw/image_raw` | `Image` bgr8 | the eye as the camera sends it |
 | `left_raw/camera_info`, `right_raw/camera_info` | `CameraInfo` | K, D, R, P of the raw eye (`Calibration::eye_rectification`); none for a wide-angle lens |
+| `left/time_offset`, `right/time_offset`, `left_raw/time_offset`, `right_raw/time_offset` | `Image` 32FC1 | when each pixel of the picture beside it was exposed, seconds from its stamp ([The time of a pixel](#the-time-of-a-pixel)); latched, once per change. Not for `input:=ros` |
 | `metadata` | `diagnostic_msgs/DiagnosticArray` | the exposure of the frame, with the stamp of its images: one status `exposure` with the values `exposure_ms`, `exposure_uncertainty_ms` and `gain` (the camera's own scale), and when each row was exposed ([The time of a pixel](#the-time-of-a-pixel)). A value that is not known is missing, as the gain under a camera's own automatic, and for a few frames after a change. Not for `input:=ros` |
 | `depth/image_rect` | `Image` 32FC1 | metres, NaN for no depth (REP 118), aligned to `left/image_rect` |
 | `depth/camera_info` | `CameraInfo` | that of the left rectified image; none for a wide-angle lens |
@@ -642,6 +654,7 @@ decided in the copy that makes the message. It is built only while somebody subs
 | `cloud_max_rate_hz` | `0` | at most this many clouds a second; 0: every depth frame |
 | `cloud_min_range_m`, `cloud_max_range_m` | `0` | a point nearer or farther (by z) is NaN; 0: no bound |
 | `cloud_color` | `true` | `false`: `x y z` only, 12 bytes a point |
+| `cloud_time` | `false` | `true`: a last field `time`, float32, when each point was exposed, seconds from the stamp ([The time of a pixel](#the-time-of-a-pixel)); 4 bytes more a point |
 | `blind_range_m` | `0` | 0: off. Above 0 the topic `blind/points`, where a covered lens and a lost camera are a wall of points this far ahead of the lens ([With Nav2 Collision Monitor](#with-nav2-collision-monitor)) |
 | `blind_texture` | `4.0` | grey levels: a picture with less texture than this is blind (with `blind_range_m`) |
 
@@ -952,6 +965,10 @@ The rectified pair with short exposures and no depth; a stereo SLAM program read
 ros2 launch depz_camera depz_slam.launch.py cameras:=front=SERIAL
 ros2 launch depz_camera depz_slam.launch.py exposure_max_ms:=5         # less blur, more noise
 ```
+
+A SLAM program that models the rolling shutter takes the time of each keypoint `(u, v)` of `left/image_rect` from
+`left/time_offset`: `stamp + time_offset[v, u]` ([The time of a pixel](#the-time-of-a-pixel)). One that reads a cloud with the
+time of each point: `depth_model:=default cloud_time:=true`.
 
 ### Several cameras
 

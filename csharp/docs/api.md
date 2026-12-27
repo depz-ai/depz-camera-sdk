@@ -22,7 +22,8 @@ comments in the sources, not this file.
 - **Errors**: [`DepzException`](#depzexception), [`ErrorCode`](#errorcode), [`ErrorCodeExtensions`](#errorcodeextensions)
 - **Canvas**: [`CanvasLayout`](#canvaslayout), [`CanvasMap`](#canvasmap), [`EyeRectification`](#eyerectification), [`FramePacket`](#framepacket-1), [`Calibration`](#calibration-1)
 - **Filters**: [`FilterContext`](#filtercontext), [`Filter`](#filter)
-- **View**: [`ViewRequest`](#viewrequest), [`ViewWindow`](#viewwindow), [`ViewGeometry`](#viewgeometry), [`FramePacket`](#framepacket-2), [`Calibration`](#calibration-2)
+- **PointTime**: [`Picture`](#picture), [`PointTime`](#pointtime-1), [`PointTimes`](#pointtimes), [`FramePacket`](#framepacket-2)
+- **View**: [`ViewRequest`](#viewrequest), [`ViewWindow`](#viewwindow), [`ViewGeometry`](#viewgeometry), [`FramePacket`](#framepacket-3), [`Calibration`](#calibration-2)
 
 ## Pipeline (run, record, replay)
 
@@ -1198,7 +1199,7 @@ Takes one registration of `callback` off (Python: remove_fanout): when this retu
 public unsafe ImageView? DecodeToBgr(ReadOnlySpan<byte> payload)
 ```
 
-A frame's bytes as this source gave them (`RawFrame.Payload` of a grabbed or fanned-out frame) decoded with the source's own geometry: BGR8, the whole frame (a stereo one both eyes side by side, each turned for a Varius V) (Python: decode_to_bgr). Null: the bytes do not decode (a dropped frame), or the source has none (a program's own). A recording before Open with raw bytes: DepzException(InvalidState).
+A frame's bytes as this source gave them (`RawFrame.Payload` of a grabbed or fanned-out frame) decoded with the source's own geometry: BGR8, the whole frame (a stereo one both eyes side by side, each turned for a Varius V) (Python: decode_to_bgr). Null: the bytes do not decode (a dropped frame), or the source has none (a program's own). A recording before Open with raw bytes: DepzException(InvalidState). Dispose the picture when it is read.
 
 #### FrameSource.DecodeToBgr
 
@@ -1214,7 +1215,7 @@ A frame decoded with the source's own geometry (`DecodeToBgr(ReadOnlySpan)` of i
 public static unsafe ImageView? DecodeBgr(ReadOnlySpan<byte> data, string fourcc, int width, int height, (int Left, int Right) eyeRotationsDeg = default, bool eyesSwapped = false, bool isStereo = false)
 ```
 
-A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own source (Python: FrameSource.decode_to_bgr's default): YUYV (fourcc "YUYV" in any case, width x height its size), else MJPEG (it reads its own size; every other fourcc is read as MJPEG), its eyes then put upright (Python: rotate_eyes): with isStereo both eyes side by side, the left eye taken from the left half (the right half when eyesSwapped) and turned by eyeRotationsDeg.Left (0, 90, -90; + counter-clockwise), the right eye from the other half turned by eyeRotationsDeg.Right; one picture is the left half's sensor (turned by the turn of the eye it holds). BGR8. Null: the bytes do not decode (a corrupt JPEG, empty bytes, a short YUYV payload). Another turn, or one eye turned and the other not: DepzException(InvalidArgument).
+A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own source (Python: FrameSource.decode_to_bgr's default): YUYV (fourcc "YUYV" in any case, width x height its size), else MJPEG (it reads its own size; every other fourcc is read as MJPEG), its eyes then put upright (Python: rotate_eyes): with isStereo both eyes side by side, the left eye taken from the left half (the right half when eyesSwapped) and turned by eyeRotationsDeg.Left (0, 90, -90; + counter-clockwise), the right eye from the other half turned by eyeRotationsDeg.Right; one picture is the left half's sensor (turned by the turn of the eye it holds). BGR8. Null: the bytes do not decode (a corrupt JPEG, empty bytes, a short YUYV payload). Another turn, or one eye turned and the other not: DepzException(InvalidArgument). Dispose the picture when it is read.
 
 #### FrameSource.DecodeToGray
 
@@ -2086,10 +2087,10 @@ The models, the engines and the cache (Python: the module depz_camera_sdk_infere
 #### DepzInference.Configure
 
 ```csharp
-public static unsafe void Configure(InferenceSettings settings)
+public static void Configure(InferenceSettings settings)
 ```
 
-Puts the inference settings of the current context (Python: configure_inference).
+Puts the inference settings of the SDK (Python: configure_inference): in force until the next call, whatever `DepzSdk.Configure` does.
 
 #### DepzInference.CurrentInferenceSettings
 
@@ -2722,6 +2723,22 @@ public virtual bool OutputsDepth { get; }
 
 Infer writes depth in metres, not disparity.
 
+#### DepthInferenceBase.DepthOutput *(property)*
+
+```csharp
+public virtual string DepthOutput { get; }
+```
+
+What that depth is (Python DEPTH_OUTPUT): "metric", or "relative_inverse", an affine function of the inverse depth. A slug of the catalog takes the catalog's.
+
+#### DepthInferenceBase.MetricNeedsIntrinsics *(property)*
+
+```csharp
+public virtual bool MetricNeedsIntrinsics { get; }
+```
+
+Its depth is metres only with the canvas's focal length (`SetIntrinsics`; Python METRIC_NEEDS_INTRINSICS): on a canvas without one it is relative.
+
 #### DepthInferenceBase.MaxDisparityPx *(property)*
 
 ```csharp
@@ -2815,10 +2832,18 @@ The images a frame can carry.
 ### ImageView
 
 ```csharp
-public sealed unsafe class ImageView
+public sealed unsafe class ImageView : IDisposable
 ```
 
 An image of a frame, zero copy: its bytes are the native frame's. Valid while the frame it came from is not disposed (an access after that throws ObjectDisposedException); `Memory` holds a reference of its own and stays valid for as long as it is reachable. Read only: the library's frame is shared.
+
+#### ImageView.Dispose
+
+```csharp
+public void Dispose()
+```
+
+Releases a decoded picture (`FrameSource.DecodeToBgr(ReadOnlySpan)`, FrameSource.DecodeBgr), which belongs to no frame. An image of a frame: nothing, the frame is disposed.
 
 #### ImageView.Width *(property)*
 
@@ -2906,7 +2931,7 @@ The whole image as values of T; only for rows without padding.
 public ReadOnlyMemory<byte> Memory { get; }
 ```
 
-The bytes as Memory, with a native reference of its own: valid while the Memory (or a Span of it) is in use, even after the frame is disposed.
+The bytes as Memory, with a native reference of its own: valid while the Memory is reachable, even after the frame is disposed. A Span of it keeps nothing: hold the Memory for as long as the Span is read.
 
 #### ImageView.ToArray
 
@@ -2930,7 +2955,7 @@ When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming). G
 public (long Start, long End) RowExposureNs(int y)
 ```
 
-Row y's exposure: from ExposureStartNs + y * RowTimeNs for ExposureNs.
+The exposure of captured sensor row y: from ExposureStartNs + y * RowTimeNs for ExposureNs. For a point of a picture use `FramePacket.PointTimeNs(double, double, Picture, Eye)`.
 
 ### UvcFrameTime
 
@@ -3734,7 +3759,6 @@ public enum ControlScope
     View = 8,
     Camera = 4,
     Filter = 5,
-    Recalibration = 6,
     Stage = 7,
 }
 ```
@@ -3747,7 +3771,6 @@ Who a control belongs to.
 - `View`: A wide-angle calibration's view window (coverage, azimuth_deg, elevation_deg, projection).
 - `Camera`: The camera.
 - `Filter`: A filter, by its slug.
-- `Recalibration`: Recalibration.
 - `Stage`: A stage, by its name.
 
 ### ControlType
@@ -4729,6 +4752,14 @@ public LinuxBackend LinuxBackend { get; init; } = LinuxBackend.V4l2
 
 How cameras are reached on Linux (DEPZ_LINUX_BACKEND); other systems ignore it.
 
+#### Settings.CameraClock *(property)*
+
+```csharp
+public bool? CameraClock { get; init; }
+```
+
+Time a live camera's frames by its own clock (FrameTiming.TimeSource "device_clock"); false: every frame by its arrival, with a larger uncertainty; null: on on Linux, off on Windows, where the clock is read by command (Varius, Minima, Clarity). macOS gives none (DEPZ_CAMERA_CLOCK).
+
 #### Settings.Log *(property)*
 
 ```csharp
@@ -5444,6 +5475,110 @@ public void Dispose()
 ```
 
 Releases the native filter.
+
+## PointTime
+
+### Picture
+
+```csharp
+public enum Picture
+{
+    Raw = 1,
+    Rectified = 2,
+    Depth = 3,
+}
+```
+
+A picture of a frame, for the time of its points. The caller always says which: the same pixel has another time in each (Python: picture="raw" / "rectified" / "depth").
+
+- `Raw`: An eye as delivered: `FramePacket.Left`, `FramePacket.Right`.
+- `Rectified`: `FramePacket.RectifiedLeft`, `FramePacket.RectifiedRight`.
+- `Depth`: The grid of disparity, depth and the point cloud.
+
+### PointTime
+
+```csharp
+public readonly record struct PointTime(long StartNs, long MiddleNs, long EndNs, long UncertaintyNs)
+```
+
+When a point of a picture was exposed, on the host clock of the frame's `FrameTiming`, ns (Python: PointTime).
+
+Parameters:
+
+- `StartNs`: Start of the point's exposure; `NoTimeNs` without a time.
+- `MiddleNs`: Its middle: the one to use for a moving camera.
+- `EndNs`: Its end, the readout of its row.
+- `UncertaintyNs`: How far MiddleNs may be off: mostly common to all points of a frame.
+
+#### PointTime.NoTimeNs *(constant)*
+
+```csharp
+public const long NoTimeNs = long.MinValue
+```
+
+What the times of a point without one hold.
+
+#### PointTime.Valid *(property)*
+
+```csharp
+public bool Valid { get; }
+```
+
+The point has a time.
+
+### PointTimes
+
+```csharp
+public sealed record PointTimes(long[] StartNs, long[] MiddleNs, long[] EndNs, long UncertaintyNs)
+```
+
+The same for many points, one entry each: a point without a time holds `PointTime.NoTimeNs` in all three.
+
+#### PointTimes.Count *(property)*
+
+```csharp
+public int Count { get; }
+```
+
+How many points.
+
+#### PointTimes.Valid
+
+```csharp
+public bool Valid(int i)
+```
+
+Point i has a time.
+
+### FramePacket
+
+```csharp
+public sealed unsafe class FramePacket
+```
+
+#### FramePacket.PointTimeNs
+
+```csharp
+public PointTime PointTimeNs(double x, double y, Picture picture, Eye eye = Eye.Left)
+```
+
+When the point (x, y) of a picture of this frame was exposed: a rolling shutter gives every row of the sensor its own time, and after the turn of the eyes and the rectification a pixel's row in the picture is not its row in the sensor. Pixel centres are at whole numbers, fractions are allowed. Not valid: outside the picture, a rectified pixel that shows nothing of the eye, no disparity there. `Picture.Depth` in the other eye than `Eye`: when that eye saw the same point (needs the frame's disparity). ErrorCode.Unavailable: a frame without timing (Python: FramePacket.point_time_ns).
+
+#### FramePacket.PointTimeNs
+
+```csharp
+public PointTimes PointTimeNs(ReadOnlySpan<double> x, ReadOnlySpan<double> y, Picture picture, Eye eye = Eye.Left)
+```
+
+The same for many points at once: x and y of one length.
+
+#### FramePacket.PointTimeOffsetsNs
+
+```csharp
+public ImageView PointTimeOffsetsNs(Picture picture, Eye eye = Eye.Left)
+```
+
+The start of every pixel's exposure as float32 ns after `FrameTiming.ExposureStartNs`, NaN: no time. Offsets, not times: add them to the start as double or long. They stay the same while the rectification and the camera mode do. Valid until this packet is disposed (Python: FramePacket.point_time_offsets_ns).
 
 ## View
 

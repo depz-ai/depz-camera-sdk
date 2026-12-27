@@ -9,7 +9,9 @@
 #     DOCKER   the container tool (default: docker, else podman)
 #     DEPZ_DEB_ARCH  amd64 or arm64: build in that architecture's ROS image (docker.io/<amd64|arm64v8>/ros:..., --platform
 #              linux/<arch>; an arm64 build on an x86_64 machine runs under qemu-user binfmt), and the SDK_DIR must be that
-#              architecture's archive (-linux-aarch64 for arm64). Unset (the default): the plain ros:<distro> image, the machine's own
+#              architecture's archive (-linux-aarch64 for arm64). Unset (the default): the machine's own, docker.io/library/ros:...
+#              (the full name and the platform always: podman takes a short ros:... for any registry's image of that tag it already
+#              has, docker.io/arm64v8/ros:... too)
 #     DEPZ_DEB_PRERELEASE  rcN for a release candidate vX.Y.Z-rcN: the Debian version is X.Y.Z~rcN-1<codename> (older than X.Y.Z)
 #
 # Inside: the plugin (component, programs, launch files, RViz config), the SDK's libraries, engine plugins and `depz`
@@ -50,9 +52,9 @@ if [[ -z ${DEPZ_DEB_INSIDE:-} ]]; then                 # ---- on the machine: lo
     desc_version=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' "$HERE/depz_description/package.xml")
     [[ $desc_version == "$version" ]] || die "depz_description/package.xml says $desc_version, depz_camera's is $version: one version"
     [[ -z ${DEPZ_DEB_PRERELEASE:-} || $DEPZ_DEB_PRERELEASE =~ ^rc[0-9]+$ ]] || die "DEPZ_DEB_PRERELEASE is rcN, got $DEPZ_DEB_PRERELEASE"
-    platform=(); image=ros:$DISTRO-ros-base-$CODENAME
+    image=ros:$DISTRO-ros-base-$CODENAME
     case ${DEPZ_DEB_ARCH:-} in
-        '') ;;
+        '') platform=(--platform linux/$([[ $(uname -m) == aarch64 ]] && echo arm64 || echo amd64)); image=docker.io/library/$image ;;
         amd64) platform=(--platform linux/amd64); image=docker.io/amd64/$image; elf=x86-64 ;;
         arm64) platform=(--platform linux/arm64); image=docker.io/arm64v8/$image; elf=aarch64 ;;
         *) die "DEPZ_DEB_ARCH is amd64 or arm64, got $DEPZ_DEB_ARCH" ;;

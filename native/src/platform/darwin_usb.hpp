@@ -47,15 +47,11 @@ class DarwinUsb {
                uint16_t size);
   void close();
 
-  const std::string &product() const noexcept { return product_; }
-  bool ambiguous() const noexcept { return ambiguous_; }  // several DEPZ cameras and no serial given
-
   struct Impl;
 
  private:
   std::unique_ptr<Impl> impl_;
   std::string product_;
-  bool ambiguous_ = false;
 };
 
 }  // namespace depz::platform

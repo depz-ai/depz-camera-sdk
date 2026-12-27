@@ -611,7 +611,6 @@ class StreamClock {
       }
       if (front.ts_us > ts_us) return std::nullopt;
       records_.pop_front();
-      unmatched_++;
     }
     return std::nullopt;
   }
@@ -619,7 +618,6 @@ class StreamClock {
  private:
   std::mutex mu_;
   std::deque<Record> records_;
-  int64_t unmatched_ = 0;
 };
 
 class ClockHandle final : public FrameClock {
@@ -751,10 +749,7 @@ class UsbStream final : public CaptureStream {
     if (frames.empty()) return;
     std::lock_guard<std::mutex> g(mu_);
     for (uvc::DecodedFrame &f : frames) {
-      if (frames_.size() >= uvc::MAX_QUEUED_FRAMES) {
-        dropped_++;
-        continue;
-      }
+      if (frames_.size() >= uvc::MAX_QUEUED_FRAMES) continue;
       const int64_t ts_us = f.ts_ns / 1000;
       clock_->add({ts_us, f.sequence, f.meta, f.meta_error});
       StreamFrame sf;
@@ -880,7 +875,6 @@ class UsbStream final : public CaptureStream {
   std::deque<StreamFrame> frames_;
   std::optional<DepzError> error_;
   bool ended_ = false;
-  int64_t dropped_ = 0;
 };
 
 // ---- controls ------------------------------------------------------------------------
@@ -893,6 +887,7 @@ class UsbControls final : public CameraControls {
   ~UsbControls() override { close(); }
 
   std::optional<int64_t> get(const std::string &name) override {
+    std::lock_guard<std::mutex> lock(mu_);
     if (!camera_) return std::nullopt;
     const auto req = uvc::control_request(camera_->uvc(), name);
     if (!req) return std::nullopt;
@@ -917,6 +912,7 @@ class UsbControls final : public CameraControls {
   }
 
   bool set(const std::string &name, int64_t value) override {
+    std::lock_guard<std::mutex> lock(mu_);
     if (!camera_) return false;
     const ControlRow *row = control_row(name);
     if (row == nullptr || row->storage[0] != '\0') return false;  // read only: never a storage control
@@ -945,12 +941,14 @@ class UsbControls final : public CameraControls {
   }
 
   void close() override {
+    std::lock_guard<std::mutex> lock(mu_);
     if (!camera_) return;
     camera_->unclaim(camera_->uvc().vc_interface);
     camera_.reset();
   }
 
  private:
+  std::mutex mu_;  // a close while another thread reads or writes a control
   std::shared_ptr<UsbCamera> camera_;
 };
 

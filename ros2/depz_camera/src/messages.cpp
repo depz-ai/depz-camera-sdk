@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <optional>
 
 namespace depz_ros2
 {
@@ -98,9 +99,30 @@ sensor_msgs::msg::Image depth32(const depz_image_t & depth, const Header & heade
   return m;
 }
 
+sensor_msgs::msg::Image time_offset(const TimeOffsets & offsets, const Header & header)
+{
+  const depz_image_t & in = offsets.image;
+  sensor_msgs::msg::Image m;
+  m.header = header;
+  m.height = static_cast<uint32_t>(in.height);
+  m.width = static_cast<uint32_t>(in.width);
+  m.encoding = "32FC1";
+  m.is_bigendian = false;
+  m.step = m.width * static_cast<uint32_t>(sizeof(float));
+  m.data.resize(static_cast<size_t>(m.step) * m.height);
+  for (int32_t y = 0; y < in.height; y++) {
+    const float * row = reinterpret_cast<const float *>(row_of(in, y));
+    float * out = reinterpret_cast<float *>(&m.data[static_cast<size_t>(y) * m.step]);
+    for (int32_t x = 0; x < in.width; x++) {
+      out[x] = offsets.seconds(row + x);
+    }
+  }
+  return m;
+}
+
 sensor_msgs::msg::PointCloud2 point_cloud(
-  const depz_image_t & xyz, const depz_image_t * bgr, const CloudOptions & options,
-  const Header & header)
+  const depz_image_t & xyz, const depz_image_t * bgr, const std::optional<TimeOffsets> & offsets,
+  const CloudOptions & options, const Header & header)
 {
   const size_t k = static_cast<size_t>(options.decimation);
   sensor_msgs::msg::PointCloud2 m;
@@ -110,8 +132,10 @@ sensor_msgs::msg::PointCloud2 point_cloud(
   m.is_bigendian = false;
   m.is_dense = false;
   const bool color = bgr != nullptr && bgr->width == xyz.width && bgr->height == xyz.height;
-  for (const char * name : {"x", "y", "z", "rgb"}) {
-    if (name[0] == 'r' && !color) {break;}
+  const bool timed = offsets && offsets->image.width == xyz.width &&
+    offsets->image.height == xyz.height;
+  for (const char * name : {"x", "y", "z", "rgb", "time"}) {
+    if ((name[0] == 'r' && !color) || (name[0] == 't' && !options.time)) {continue;}
     sensor_msgs::msg::PointField f;
     f.name = name;
     f.offset = static_cast<uint32_t>(m.fields.size() * sizeof(float));
@@ -130,6 +154,8 @@ sensor_msgs::msg::PointCloud2 point_cloud(
   for (size_t v = 0; v < m.height; v++) {
     const float * in = reinterpret_cast<const float *>(row_of(xyz, static_cast<int32_t>(v * k)));
     const uint8_t * rgb = color ? row_of(*bgr, static_cast<int32_t>(v * k)) : nullptr;
+    const uint8_t * times = timed ? row_of(offsets->image, static_cast<int32_t>(v * k)) : nullptr;
+    const float * when = reinterpret_cast<const float *>(times);
     float * out = reinterpret_cast<float *>(&m.data[v * m.row_step]);
     for (size_t u = 0; u < m.width; u++, out += m.point_step / sizeof(float)) {
       const float * p = in + 3 * u * k;
@@ -137,6 +163,9 @@ sensor_msgs::msg::PointCloud2 point_cloud(
         p[2] >= lo && p[2] <= hi;
       for (int i = 0; i < 3; i++) {
         out[i] = point ? p[i] : none;
+      }
+      if (options.time) {
+        out[color ? 4 : 3] = when ? offsets->seconds(when + u * k) : none;
       }
       if (!color) {continue;}
       // b g r in the bytes of 0x00RRGGBB, little endian: as ZED, depth_image_proc

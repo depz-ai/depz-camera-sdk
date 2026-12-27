@@ -101,5 +101,22 @@ namespace Depz.Camera.Sdk.Tests
             Assert.Equal(1, System.Threading.Volatile.Read(ref calls));
             src.Close();
         }
+
+        [Fact]
+        public void A_disposed_source_calls_no_fan_out_while_its_pipeline_runs_on()
+        {
+            var src = new MkvSource(Repo.SampleMkv, ReplayMode.Realtime, loop: true, pacePlayback: false);
+            var calls = 0;
+            Assert.True(src.AddFanout(f => { f.Dispose(); System.Threading.Interlocked.Increment(ref calls); }));
+            using var pipe = new Pipeline(src, config: new PipelineConfig { Streams = Streams.Raw });
+            pipe.Start();
+            pipe.Get(TimeSpan.FromSeconds(20))?.Dispose();
+            Assert.True(System.Threading.Volatile.Read(ref calls) > 0);
+            src.Dispose();
+            var after = System.Threading.Volatile.Read(ref calls);
+            GC.Collect();
+            for (var k = 0; k < 5; k++) pipe.Get(TimeSpan.FromSeconds(1))?.Dispose();
+            Assert.Equal(after, System.Threading.Volatile.Read(ref calls));
+        }
     }
 }

@@ -104,11 +104,13 @@ DEPZ_API depz_status depz_recal_trigger(depz_pipeline *p, int32_t wait_ms, int32
  * on) in every mode, whatever persist says: the old correction does not come
  * back at the next start. The mode stays (continuous starts over from the base
  * calibration). A recording: DEPZ_E_UNAVAILABLE, details {"source":
- * "recording"}. Python: Recalibration.reset_correction(). */
+ * "recording"}. Waits for it up to wait_ms (DEPZ_E_TIMEOUT); 0: 10 s. Python:
+ * Recalibration.reset_correction(). */
 DEPZ_API depz_status depz_recal_reset(depz_pipeline *p, int32_t wait_ms);
 
 /* Sets the depth scale from one known distance: a point the pipeline gives
- * at measured_m metres is true_m metres away. */
+ * at measured_m metres is true_m metres away. Waits for it up to wait_ms
+ * (DEPZ_E_TIMEOUT); 0: 10 s. */
 DEPZ_API depz_status depz_recal_set_reference_distance(depz_pipeline *p, double true_m,
                                                        double measured_m, int32_t wait_ms);
 

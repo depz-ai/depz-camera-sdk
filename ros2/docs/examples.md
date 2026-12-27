@@ -49,6 +49,10 @@ ros2 launch depz_camera depz_slam.launch.py cameras:=front=SERIAL
 ros2 launch depz_camera depz_slam.launch.py exposure_max_ms:=5         # less blur, more noise
 ```
 
+A SLAM program that models the rolling shutter takes the time of each keypoint `(u, v)` of `left/image_rect` from
+`left/time_offset`: `stamp + time_offset[v, u]` ([The time of a pixel](guide.md#the-time-of-a-pixel)). One that reads a cloud with the
+time of each point: `depth_model:=default cloud_time:=true`.
+
 ### Several cameras
 
 A name before the serial is the camera's namespace and the prefix of its frames: `front` gives `/front/left/image_rect`,

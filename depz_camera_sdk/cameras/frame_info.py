@@ -243,9 +243,9 @@ def open_reader_linux(dev_path: str, unit: int, *, ioctl, opener: Callable = os.
     unit ``unit``: read-only, the head and the ring only. Without ``guard`` the caller holds the
     camera's lock (depz_camera_metadata_codec._xulock.lock_usb_device) while it polls; with it the reader holds
     ``guard()`` around each head read and each entry read."""
-    from ._flash_read_sonix import _V4l2Unit
+    from ._flash_read import _V4l2Xu
     fd = opener(dev_path, os.O_RDWR | os.O_NONBLOCK)
-    xu = _V4l2Unit(fd, ioctl, unit)
+    xu = _V4l2Xu(fd, ioctl, unit)
 
     def read_byte(addr: int) -> int:
         if addr not in ALLOWED:

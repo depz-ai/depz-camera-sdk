@@ -69,7 +69,7 @@ DEPZ_API depz_status depz_recal_history_count(const depz_recal_history *h, size_
 DEPZ_API depz_status depz_recal_history_at(const depz_recal_history *h, size_t i, depz_recal_event_t *out) {
   return depz::detail::guarded([&]() -> depz_status {
     if (h == nullptr) return depz::detail::null_argument("h");
-    if (out == nullptr) return depz::detail::null_argument("out");
+    if (depz_status bad = depz::detail::check_out(out)) return bad;
     if (i >= h->events.size())
       return depz::detail::fail(DEPZ_E_INVALID_ARGUMENT, "i is past the history's end",
                                 "{\"i\": " + std::to_string(i) + ", \"count\": " + std::to_string(h->events.size()) + "}");
@@ -100,7 +100,7 @@ DEPZ_API depz_status depz_recal_samples_count(const depz_recal_samples *s, size_
 DEPZ_API depz_status depz_recal_samples_at(const depz_recal_samples *s, size_t i, depz_recal_sample_t *out) {
   return depz::detail::guarded([&]() -> depz_status {
     if (s == nullptr) return depz::detail::null_argument("s");
-    if (out == nullptr) return depz::detail::null_argument("out");
+    if (depz_status bad = depz::detail::check_out(out)) return bad;
     if (i >= s->samples.size())
       return depz::detail::fail(DEPZ_E_INVALID_ARGUMENT, "i is past the samples' end",
                                 "{\"i\": " + std::to_string(i) + ", \"count\": " + std::to_string(s->samples.size()) + "}");

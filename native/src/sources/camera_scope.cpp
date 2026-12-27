@@ -254,8 +254,6 @@ std::function<void()> CameraScope::write_starts(const std::string &name, double 
     const std::optional<double> filter = snaps ? mains_filter(*s_.handle, name) : std::nullopt;
     std::lock_guard<std::mutex> lock(*s_.capture_mu);
     if (*s_.capture_slot) return (*s_.capture_slot)->note_write(name, value, filter);
-  } else if (s_.capture) {
-    return note_write(*s_.capture, *s_.handle, name, value);
   }
   return {};
 }
@@ -276,12 +274,18 @@ std::function<void()> note_write(CameraCapture &capture, platform::CameraControl
                             capture.anti_banding() != nullptr ? mains_filter(handle, name) : std::nullopt);
 }
 
+bool CameraScope::camera_open() const {
+  if (s_.capture_mu == nullptr || s_.capture_slot == nullptr) return false;
+  std::lock_guard<std::mutex> lock(*s_.capture_mu);
+  return *s_.capture_slot && (*s_.capture_slot)->is_open();
+}
+
 // Why a write has nowhere to go: a recording has no camera; a camera that is not
 // streaming gives no handle yet; an open camera whose system gave no handle.
 std::string CameraScope::no_handle_message() const {
   if (s_.kind == CameraScopeSource::Kind::recording) return "this source has no camera controls to write (a recording)";
   if (s_.kind != CameraScopeSource::Kind::camera) return "this source has no camera controls to write (a program's frames)";
-  if (!s_.capture || !s_.capture->is_open()) return "the camera is not open: its controls are written while it streams";
+  if (!camera_open()) return "the camera is not open: its controls are written while it streams";
   return "the camera's controls are not reached on this system by the native SDK yet";
 }
 

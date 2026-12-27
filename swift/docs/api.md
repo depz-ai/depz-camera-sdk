@@ -25,6 +25,7 @@ name map lists every one that changed). Edit the `///` comments in the sources, 
 - **OwnEngine**: [`TensorType`](#tensortype), [`Tensor`](#tensor), [`EngineSession`](#enginesession), [`BoundSlot`](#boundslot), [`InferenceEngine`](#inferenceengine), [`InferenceEngineSession`](#inferenceenginesession), [`registerEngine`](#registerengine), [`unregisterEngine`](#unregisterengine)
 - **OwnModel**: [`Intrinsics`](#intrinsics), [`DepthInferenceBase`](#depthinferencebase)
 - **OwnSource**: [`SourceImage`](#sourceimage), [`OwnSource`](#ownsource-1), [`CustomFrameSource`](#customframesource), [`decodeBgr`](#decodebgr)
+- **PointTime**: [`Picture`](#picture), [`PointTime`](#pointtime-1), [`PointTimes`](#pointtimes)
 - **Recalibration**: [`RecalibrationProfile`](#recalibrationprofile), [`CorrectionTerms`](#correctionterms), [`Correction`](#correction), [`RecalibrationState`](#recalibrationstate), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationDistance`](#recalibrationdistance), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEventKind`](#recalibrationeventkind), [`RecalibrationEvent`](#recalibrationevent), [`RecalibrationSample`](#recalibrationsample), [`Recalibration`](#recalibration-1), [`BoardInfo`](#boardinfo), [`boardInfo`](#boardinfo-1)
 - **RecalibrationCodes**: [`RecalibrationReason`](#recalibrationreason), [`RecalibrationUnavailable`](#recalibrationunavailable)
 - **Region**: [`RegionStatus`](#regionstatus), [`RegionPlan`](#regionplan), [`FrameRect`](#framerect), [`planRegion`](#planregion)
@@ -739,10 +740,10 @@ A source and its stages (Python: Pipeline). Frames are pulled with `get(timeout:
 #### Pipeline.atEOF *(property)*
 
 ```swift
-public private(set) var atEOF
+public internal(set) var atEOF
 ```
 
-A replay played to its end and every frame of it taken.
+A replay played to its end and every frame of it taken; false again after a seek or a step.
 
 #### Pipeline.init *(initializer)*
 
@@ -774,13 +775,15 @@ The next frame, waiting up to timeout (nil: no limit). nil: nothing in time, not
 public func resetCameraSource(timeout: Duration? = nil) throws(DepzError) -> Bool
 ```
 
-Closes the source and stops the SDK's threads of this pipeline. Frames still held stay valid. Closes and reopens a live camera source while the pipeline runs (a wedged camera; Python: reset_camera_source), waiting up to timeout (nil: no limit; then `timeout`, the reopen going on). True: the source was opened again; false: nothing to do (before start, after stop, a replay). A reopen that fails twice: its failure (`camera_not_found`, ...).
+Closes and reopens a live camera source while the pipeline runs (a wedged camera; Python: reset_camera_source), waiting up to timeout (nil: no limit; then `timeout`, the reopen going on). True: the source was opened again; false: nothing to do (before start, after stop, a replay). A reopen that fails twice: its failure (`camera_not_found`, ...).
 
 #### Pipeline.stop
 
 ```swift
 public func stop() throws(DepzError)
 ```
+
+Closes the source and stops the SDK's threads of this pipeline. Frames still held stay valid.
 
 #### Pipeline.lastError
 
@@ -1359,7 +1362,7 @@ A source of frames a pipeline runs on (Python: FrameSource). The SDK's own: `Mkv
 public internal(set) var atEOF
 ```
 
-The end of a finite source was reached (a recording that does not loop).
+The last grab reached the end of a finite source (a recording that does not loop); false again after a seek, a step or `open()`.
 
 #### FrameSource.isLive *(property)*
 
@@ -2786,7 +2789,7 @@ The camera's gain control the frame was taken with (its value, not a factor); ni
 public func rowExposureNs(_ y: Int32) -> (start: Int64, end: Int64)
 ```
 
-When row y was exposed: (start, end), ns.
+When captured sensor row y was exposed: (start, end), ns. For a point of a picture use `FramePacket`.pointTimeNs.
 
 ### Eye
 
@@ -3131,6 +3134,25 @@ public var calibration: Calibration? { get throws(DepzError) }
 ```
 
 The calibration the frame was rectified with, its canvas on it (Python: FramePacket.calibration; C: depz_frame_calibration): not changed by what the pipeline does after (a correction, a control, a recording's next calibration), so it describes this frame's images where `Pipeline/activeCalibration()` may already be the next one. nil for a frame that was not rectified.
+
+#### FramePacket.pointTimeNs
+
+```swift
+public func pointTimeNs(x: Double, y: Double, picture: Picture, eye: Eye = .left) throws(DepzError) -> PointTime
+public func pointTimeNs(x: [Double], y: [Double], picture: Picture, eye: Eye = .left) throws(DepzError) -> PointTimes
+```
+
+When the point (x, y) of a picture of this frame was exposed: a rolling shutter gives every row of the sensor its own time, and after the turn of the eyes and the rectification a pixel's row in the picture is not its row in the sensor. Pixel centres are at whole numbers, fractions are allowed. Not valid: outside the picture, a rectified pixel that shows nothing of the eye, no disparity there. `.depth` in the other eye than `eye`: when that eye saw the same point (needs the frame's disparity). A frame without timing: `unavailable`.
+
+The same for many points at once: x and y of one length.
+
+#### FramePacket.pointTimeOffsetsNs
+
+```swift
+public func pointTimeOffsetsNs(picture: Picture, eye: Eye = .left) throws(DepzError) -> ImageView
+```
+
+The start of every pixel's exposure as Float ns after `FrameTiming/exposureStartNs`, NaN: no time. Offsets, not times: add them to the start as Double or Int64. They stay the same while the rectification and the camera mode do.
 
 #### FramePacket.putImage
 
@@ -4424,10 +4446,18 @@ public var linuxBackend: LinuxBackend
 
 How the SDK reaches cameras on Linux (DEPZ_LINUX_BACKEND; other systems ignore it).
 
+#### Settings.cameraClock *(property)*
+
+```swift
+public var cameraClock: Bool?
+```
+
+Time a live camera's frames by its own clock (`FrameTiming/timeSource` "device_clock"); false: every frame by its arrival, with a larger uncertainty; nil: on on Linux. macOS gives a program no camera clock (DEPZ_CAMERA_CLOCK).
+
 #### Settings.init *(initializer)*
 
 ```swift
-public init(cacheDir: String? = nil, calibrationWeb: String = "https://depz.ai", correctionStore: Bool = true, recalibration: RecalibrationMode? = nil, recalibrationHeldTerms: UInt32 = 0, linuxBackend: LinuxBackend = .v4l2)
+public init(cacheDir: String? = nil, calibrationWeb: String = "https://depz.ai", correctionStore: Bool = true, recalibration: RecalibrationMode? = nil, recalibrationHeldTerms: UInt32 = 0, linuxBackend: LinuxBackend = .v4l2, cameraClock: Bool? = nil)
 ```
 
 Settings; every argument has the SDK's default.
@@ -4502,7 +4532,7 @@ Puts the settings in force for what is made from now on (Python: configure). Wha
 public func currentSettings() -> Settings
 ```
 
-The settings in force (Python: current_settings).
+The settings in force (Python: current_settings). A DEPZ_* variable the SDK cannot read: the defaults, and every call that needs the settings throws `invalid_argument` until `configure(_:)`.
 
 ### configureInference
 
@@ -5981,6 +6011,18 @@ public var mono: Bool { get }
 public var outputsDepth: Bool { get }
 ```
 
+#### DepthInferenceBase.depthOutput *(property)*
+
+```swift
+public var depthOutput: DepthOutput { get }
+```
+
+#### DepthInferenceBase.metricNeedsIntrinsics *(property)*
+
+```swift
+public var metricNeedsIntrinsics: Bool { get }
+```
+
 #### DepthInferenceBase.maxDisparityPx *(property)*
 
 ```swift
@@ -6138,6 +6180,136 @@ public func decodeBgr(_ data: [UInt8], fourcc: String, width: Int32 = 0, height:
 ```
 
 A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own source (Python: FrameSource.decode_to_bgr's default; depz_decode_bgr): YUYV (fourcc "YUYV" in any case, width x height its size), else MJPEG (it reads its own size); then the eyes put upright: eyeRotationsDeg (the left and the right eye's turn: 0, 90, -90; + = counter-clockwise), eyesSwapped (the left eye is the frame's right half), both eyes side by side when isStereo (else one picture, the left half's sensor). A frame holding only the raw picture (`image(.raw)`, BGR8); nil when the bytes do not decode (a corrupt JPEG, empty bytes, a short YUYV payload). Another rotation, two rotations not both 0 or both turned, or not two: `invalid_argument`.
+
+## PointTime
+
+### Picture
+
+```swift
+public enum Picture: Sendable, Equatable, Hashable, CaseIterable {
+    case raw
+    case rectified
+    case depth
+}
+```
+
+A picture of a frame, for the time of its points. The caller always says which: the same pixel has another time in each (Python: picture="raw" / "rectified" / "depth").
+
+- `raw`: An eye as delivered (`FramePacket/left()`, `FramePacket/right()`).
+- `rectified`: `FramePacket/rectifiedLeft()`, `FramePacket/rectifiedRight()`.
+- `depth`: The grid of disparity, depth and the point cloud.
+
+### PointTime
+
+```swift
+public struct PointTime: Sendable, Equatable, Hashable
+```
+
+When a point of a picture was exposed, on the host clock of the frame's `FrameTiming`, ns (Python: PointTime).
+
+#### PointTime.noTimeNs *(static property)*
+
+```swift
+public static let noTimeNs
+```
+
+What the times of a point without one hold.
+
+#### PointTime.startNs *(property)*
+
+```swift
+public let startNs: Int64
+```
+
+Start of the point's exposure; `noTimeNs` without a time.
+
+#### PointTime.middleNs *(property)*
+
+```swift
+public let middleNs: Int64
+```
+
+Its middle: the one to use for a moving camera.
+
+#### PointTime.endNs *(property)*
+
+```swift
+public let endNs: Int64
+```
+
+Its end, the readout of its row.
+
+#### PointTime.uncertaintyNs *(property)*
+
+```swift
+public let uncertaintyNs: Int64
+```
+
+How far middleNs may be off: mostly common to all points of a frame.
+
+#### PointTime.valid *(property)*
+
+```swift
+public var valid: Bool { get }
+```
+
+The point has a time.
+
+### PointTimes
+
+```swift
+public struct PointTimes: Sendable, Equatable
+```
+
+The same for many points, one entry each: a point without a time holds `PointTime/noTimeNs` in all three.
+
+#### PointTimes.startNs *(property)*
+
+```swift
+public let startNs: [Int64]
+```
+
+The starts of the points' exposures.
+
+#### PointTimes.middleNs *(property)*
+
+```swift
+public let middleNs: [Int64]
+```
+
+Their middles.
+
+#### PointTimes.endNs *(property)*
+
+```swift
+public let endNs: [Int64]
+```
+
+Their ends.
+
+#### PointTimes.uncertaintyNs *(property)*
+
+```swift
+public let uncertaintyNs: Int64
+```
+
+How far a middle may be off: mostly common to all points of a frame.
+
+#### PointTimes.count *(property)*
+
+```swift
+public var count: Int { get }
+```
+
+How many points.
+
+#### PointTimes.valid
+
+```swift
+public func valid(_ i: Int) -> Bool
+```
+
+Point i has a time.
 
 ## Recalibration
 

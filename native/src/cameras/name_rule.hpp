@@ -78,6 +78,5 @@ std::string_view strip_text(std::string_view s);
 std::string lower_text(std::string_view s);
 
 // The name rule's own constants.
-const char *name_prefix() noexcept;  // "DEPZ"
 
 }  // namespace depz::cameras

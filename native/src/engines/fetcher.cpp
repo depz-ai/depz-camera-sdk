@@ -13,6 +13,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <system_error>
 #include <thread>
 
 #include "engines/archive.hpp"
@@ -157,6 +158,15 @@ json read_json(const fs::path &p) {
   }
 }
 
+// An installed component's record (the reference's _read_record); null: missing or not a JSON
+// object, the component is not installed then.
+json read_record(const fs::path &dir) {
+  std::ifstream in(dir / kComponentRecord);
+  json rec;
+  if (in) rec = json::parse(in, nullptr, false);
+  return rec.is_object() ? rec : json();
+}
+
 // Writes a file atomically: a temporary file beside it, then a rename.
 void write_atomic(const fs::path &p, const std::string &text) {
   fs::create_directories(p.parent_path());
@@ -165,6 +175,7 @@ void write_atomic(const fs::path &p, const std::string &text) {
   {
     std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
     out << text;
+    out.close();  // flushed: a disk that is full shows here
     if (!out) throw EngineError(DEPZ_E_IO_ERROR, "a file cannot be written", {{"path", u8::str(tmp)}});
   }
   fs::rename(tmp, p);
@@ -309,8 +320,12 @@ std::string Fetcher::download(const ComponentFile &f, const std::string &downloa
     net::FetchRequest req;
     req.url = url;
     req.offset = have;
+    int write_errno = 0;
     req.sink = [&](const void *d, size_t n) {
-      if (std::fwrite(d, 1, n, out) != n) return false;
+      if (std::fwrite(d, 1, n, out) != n) {
+        write_errno = errno != 0 ? errno : EIO;
+        return false;
+      }
       have += n;
       stats_.bytes_downloaded += n;
       return true;
@@ -322,6 +337,9 @@ std::string Fetcher::download(const ComponentFile &f, const std::string &downloa
       net::fetch(req);
     } catch (...) {
       std::fclose(out);  // the part stays: the next try (or install) resumes it
+      if (write_errno != 0)  // a full disk, not the program's cancel
+        throw EngineError(DEPZ_E_IO_ERROR, "a download cannot be written",
+                          {{"path", u8::str(part)}, {"error", std::generic_category().message(write_errno)}});
       throw;
     }
     if (std::fclose(out) != 0) throw EngineError(DEPZ_E_IO_ERROR, "a download cannot be written", {{"path", u8::str(part)}});
@@ -466,11 +484,7 @@ void Fetcher::extract_component(const Component &c, const ComponentFile &f, cons
   if (!f.gpu_sm.empty()) record["gpu_sm"] = gpu;  // the generations whose files it holds
   write_atomic(tmp / kComponentRecord, record.dump(1) + "\n");
   fs::create_directories(final_dir.parent_path());
-  if (fs::exists(final_dir)) {  // another install made it meanwhile: the same content (content-addressed)
-    fs::remove_all(tmp, ec);
-    return;
-  }
-  fs::rename(tmp, final_dir);
+  fs::rename(tmp, final_dir);  // not there: remove_if_damaged, under the directory's lock
   record_verified(final_dir);
 }
 
@@ -645,15 +659,13 @@ void record_verified(const fs::path &dir) {
 namespace {
 
 // F-arm-pi5-01 (the reference's packs.py place / _damaged_files): an installed component whose
-// file is not what its record says was unpacked (missing, cut short, replaced) is removed, so the
-// install makes it again; an intact one stays. Each file hashed once per stamp (damaged_runtime_files).
+// file is not what its record says was unpacked (missing, cut short, replaced), or whose record is
+// missing or not readable, is removed, so the install makes it again; an intact one stays. Each
+// file hashed once per stamp (damaged_runtime_files).
 void remove_if_damaged(const fs::path &dir) {
   std::error_code ec;
-  if (!fs::exists(dir / kComponentRecord, ec)) return;
-  std::ifstream in(dir / kComponentRecord);
-  const json rec = json::parse(in, nullptr, false);
-  if (rec.is_discarded()) return;
-  if (damaged_runtime_files(dir, rec, {}).empty()) return;
+  if (!fs::exists(dir, ec)) return;
+  if (const json rec = read_record(dir); !rec.is_null() && damaged_runtime_files(dir, rec, {}).empty()) return;
   fs::remove_all(dir, ec);
   if (ec)
     throw EngineError(DEPZ_E_IO_ERROR, "an installed runtime is damaged and its folder could not be removed",
@@ -674,7 +686,7 @@ void Fetcher::install(const std::vector<std::string> &packs) {
     dirs.push_back(name);
     const std::vector<std::string> gpu = gpu_to_keep(*p.file);
     remove_if_damaged(u8::path(dir_) / "_runtimes" / name);
-    if (fs::exists(u8::path(dir_) / "_runtimes" / name / kComponentRecord)) {
+    if (fs::exists(u8::path(dir_) / "_runtimes" / name)) {
       const auto missing = gpu_missing(*p.component, *p.file, gpu);
       if (missing.empty()) {
         stats_.components_present++;
@@ -802,7 +814,7 @@ void Fetcher::install_from(const std::string &archive_path) {
     dirs.push_back(name);
     const std::vector<std::string> gpu = gpu_to_keep(*p->file);
     remove_if_damaged(u8::path(dir_) / "_runtimes" / name);
-    if (fs::exists(u8::path(dir_) / "_runtimes" / name / kComponentRecord)) {
+    if (fs::exists(u8::path(dir_) / "_runtimes" / name)) {
       const auto missing = gpu_missing(*p->component, *p->file, gpu);
       if (missing.empty()) {
         stats_.components_present++;
@@ -835,13 +847,13 @@ size_t Fetcher::verify() {
   std::error_code missing;  // no _runtimes/: nothing installed there
   for (const auto &e : fs::directory_iterator(runtimes, missing)) {
     if (!e.is_directory()) continue;
-    const fs::path rec_path = e.path() / kComponentRecord;
-    if (!fs::exists(rec_path)) {
+    const json rec = read_record(e.path());
+    if (rec.is_null()) {
       bad.push_back(u8::str(e.path().filename()) + "/" + kComponentRecord);
       continue;
     }
-    const json rec = read_json(rec_path);
-    for (const auto &[rel, sha] : rec.at("files").items()) {
+    const json files = rec.value("files", json::object());
+    for (const auto &[rel, sha] : files.items()) {
       const fs::path p = e.path() / u8::path(rel);
       checked++;
       if (!fs::exists(p) || sha256_file(u8::str(p)) != sha.get<std::string>())
@@ -941,8 +953,8 @@ json Fetcher::list() const {
                          {"licence_acceptance", false}});
         continue;
       }
-      const fs::path rec_path = u8::path(dir_) / "_runtimes" / c->dir_name(*f) / kComponentRecord;
-      const bool here = fs::exists(rec_path);
+      const json rec = read_record(u8::path(dir_) / "_runtimes" / c->dir_name(*f));
+      const bool here = !rec.is_null();
       installed = installed && here;
       dl += f->size;
       // Per-generation files (gpu_sm): installed, the ones kept; else one generation's, the
@@ -954,9 +966,7 @@ json Fetcher::list() const {
         gpu_disk = std::max(gpu_disk, g.disk_size);
       }
       if (here && !f->gpu_sm.empty()) {
-        std::ifstream in(rec_path);
-        const json rec = json::parse(in, nullptr, false);
-        if (rec.is_object() && rec.contains("gpu_sm") && rec.at("gpu_sm").is_array()) {
+        if (rec.contains("gpu_sm") && rec.at("gpu_sm").is_array()) {
           kept = rec.at("gpu_sm");
           gpu_disk = 0;
           for (const auto &k : kept)

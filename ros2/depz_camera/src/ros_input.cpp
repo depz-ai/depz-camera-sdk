@@ -535,14 +535,14 @@ bool RosInput::grab(int32_t timeout_ms, depz_image_t & image, int64_t & pts_us)
 
 // The calibration of the pair the last grab gave (before any grab: of the first waiting), when it
 // is not the one the SDK has: the SDK asks after every grab.
-depz::Calibration RosInput::calibration()
+depz::Calibration RosInput::calibration(std::shared_ptr<const std::string> & given)
 {
   std::lock_guard<std::mutex> lock(m_);
   const std::shared_ptr<const std::string> & json =
     current_ ? current_ : queue_.empty() ? current_ : queue_.front().json;
-  if (!json || json == given_) {return depz::Calibration();}
+  if (!json || json == given) {return depz::Calibration();}
   depz::Calibration c = depz::Calibration::from_json(*json);
-  given_ = json;
+  given = json;
   return c;
 }
 
@@ -559,10 +559,11 @@ public:
   {
     return input_->grab(timeout_ms, image, pts_us);
   }
-  depz::Calibration calibration() override {return input_->calibration();}
+  depz::Calibration calibration() override {return input_->calibration(given_);}
 
 private:
   std::shared_ptr<RosInput> input_;
+  std::shared_ptr<const std::string> given_;
 };
 
 }  // namespace

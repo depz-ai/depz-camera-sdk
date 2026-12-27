@@ -9,7 +9,7 @@
 #
 # - list_cameras / list_cameras_cpp: run, "<n> camera(s)" (no camera needed);
 # - custom_stage_c / custom_stage: an own stage on the synthetic source, checked by the program;
-# - depth_to_disk / depth_to_disk_cpp (CLOSED, RECORDING given and DEPTH not OFF): the
+# - depth_to_disk / depth_to_disk_cpp (CLOSED, RECORDING given): the
 #   recording's depth on disk, checked file by file (examples/check_depth_to_disk.cmake);
 # - bin/depz engines list: every pack listed, nothing installed needed; bin/depz --version.
 # With INSTALL_FROM=<build folder>: first `cmake --install <build> --prefix PREFIX`.
@@ -87,7 +87,7 @@ function(run_examples dir how)
   endif()
   run_checked("${how} custom_stage_c" COMMAND "${dir}/custom_stage_c${x}" EXPECT "stage info: .*\"frames\": 3")
   run_checked("${how} custom_stage" COMMAND "${dir}/custom_stage${x}" EXPECT "the left eye unchanged: yes")
-  if(CLOSED AND RECORDING AND NOT DEPTH STREQUAL "OFF")
+  if(CLOSED AND RECORDING)
     foreach(p depth_to_disk depth_to_disk_cpp)
       execute_process(COMMAND "${CMAKE_COMMAND}" -DPROGRAM=${dir}/${p}${x} -DOUT=${WORK}/${how}-${p}
                               -DRECORDING=${RECORDING} -P "${depth_check}"

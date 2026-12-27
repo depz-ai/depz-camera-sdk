@@ -103,7 +103,6 @@ class InferenceVariant:
         total_bytes)`` is called while a file is being transferred
         (never on a cache hit)."""
         cache_dir = self.cache_dir
-        cache_dir.mkdir(parents=True, exist_ok=True)
         for f in self.files_to_download:
             f.resolve(cache_dir / f.filename, download_progress_cb)
         return [cache_dir / f.filename for f in self.files_to_download]

@@ -51,6 +51,12 @@ public protocol DepthInferenceBase: AnyObject, Sendable {
     var mono: Bool { get }
     /// infer gives depth in metres, not disparity. False by default.
     var outputsDepth: Bool { get }
+    /// What that depth is: metres (the default), or an affine function of the inverse depth. A slug
+    /// of the catalog takes the catalog's.
+    var depthOutput: DepthOutput { get }
+    /// Its depth is metres only with the canvas's focal length (``setIntrinsics(_:)``): on a canvas
+    /// without one it is relative. False by default.
+    var metricNeedsIntrinsics: Bool { get }
     /// Its disparity ceiling, input px; nil (the default): none or not known.
     var maxDisparityPx: Double? { get }
     /// Its display name; nil (the default): the SDK's rule.
@@ -83,6 +89,8 @@ extension DepthInferenceBase {
     public var inputSize: ModelSize? { nil }
     public var mono: Bool { false }
     public var outputsDepth: Bool { false }
+    public var depthOutput: DepthOutput { .metric }
+    public var metricNeedsIntrinsics: Bool { false }
     public var maxDisparityPx: Double? { nil }
     public var label: String? { nil }
     public var parallelRuns: Int32 { 1 }
@@ -108,6 +116,9 @@ extension DepthInferenceBase {
         vt.input_height = inputSize?.height ?? 0
         vt.mono = mono ? 1 : 0
         vt.outputs_depth = outputsDepth ? 1 : 0
+        vt.depth_output = depz_depth_output(
+            depthOutput == .relativeInverse ? DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE : DEPZ_DEPTH_OUTPUT_METRIC)
+        vt.metric_needs_intrinsics = metricNeedsIntrinsics ? 1 : 0
         vt.max_disparity_px = maxDisparityPx ?? 0
         vt.max_concurrent_runs = parallelRuns
         vt.warmup = { user in

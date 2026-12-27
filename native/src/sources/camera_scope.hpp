@@ -74,7 +74,6 @@ struct CameraScopeSource {
   Kind kind = Kind::program;
   std::string family;                                       // the camera's, the recorded camera's
   std::shared_ptr<platform::CameraControls> handle;         // a camera's, while it streams
-  CameraCapture *capture = nullptr;                         // a camera's (the frame timer)
   std::shared_ptr<ExposureControl> exposure;                // a camera's: the SDK's automatic (none: its own)
   // A camera's: the source's capture and its lock (a reopen replaces the capture): a
   // write's time on the capture's clock and its note to the frame timer under it.
@@ -111,13 +110,13 @@ class CameraScope {
   // a storage control's refusal.
   void set(const std::string &name, double value);
 
-  const ControlTable &table() const { return table_; }
   // depz_control_enum_member of the scope: the camera family's table; a program's
   // source's callback. Throws DepzError: not_found (no such control), invalid_argument
   // (no such member).
   depz_enum_member_t enum_member(const std::string &name, size_t i) const;
 
  private:
+  bool camera_open() const;
   std::string no_handle_message() const;
   // Tells the capture's frame timer of a write that starts now (WriteStarts).
   std::function<void()> write_starts(const std::string &name, double value) const;

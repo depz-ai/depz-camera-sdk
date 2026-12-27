@@ -161,16 +161,15 @@ if(ANDROID AND NOT DEPZ_MNN_DIR)
   message(STATUS "MNN ${DEPZ_MNN_VERSION}: alibaba's Android build (${_depz_mnn_zip_url})")
 endif()
 
-# DEPZ_MNN_TEST_BUILD: build MNN on another Linux host too (the x86-64 dev PC), for the
+# _depz_mnn_auto_test_build: MNN is built on another Linux host too (the x86-64 dev PC), for the
 # mnn plugin's tests only (engine-level parity, the loader); there is no mnn pack for
 # such a host and nothing of that build ships.
-option(DEPZ_MNN_TEST_BUILD "Build MNN on a Linux host without an mnn pack, for the tests only" OFF)
 if(NOT DEPZ_MNN_DIR AND NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$"))
-  if((DEPZ_MNN_TEST_BUILD OR _depz_mnn_auto_test_build) AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(STATUS "MNN: a test build for ${CMAKE_SYSTEM_PROCESSOR} (DEPZ_MNN_TEST_BUILD; no mnn pack here, never shipped)")
+  if(_depz_mnn_auto_test_build)
+    message(STATUS "MNN: a test build for ${CMAKE_SYSTEM_PROCESSOR} (no mnn pack here, never shipped)")
   else()
-    message(FATAL_ERROR "DEPZ_WITH_MNN: MNN is built here only for Linux aarch64 (DEPZ_MNN_TEST_BUILD: "
-            "another Linux host, for the tests); on ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR} take "
+    message(FATAL_ERROR "DEPZ_WITH_MNN: MNN is built here only for Linux aarch64 (and, "
+            "for the tests, on another Linux host); on ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR} take "
             "alibaba's release build (DEPZ_MNN_DIR)")
   endif()
 endif()

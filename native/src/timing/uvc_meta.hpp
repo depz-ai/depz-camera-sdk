@@ -16,7 +16,7 @@
 
 namespace depz::timing {
 
-inline constexpr uint8_t kUvcFid = 0x01, kUvcEof = 0x02, kUvcPts = 0x04, kUvcScr = 0x08, kUvcErr = 0x40;
+inline constexpr uint8_t kUvcEof = 0x02, kUvcPts = 0x04, kUvcScr = 0x08;
 
 // One payload header of the metadata node.
 struct UvcHeader {

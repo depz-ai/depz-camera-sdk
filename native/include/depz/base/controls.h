@@ -16,7 +16,6 @@ enum {
   DEPZ_SCOPE_CALIBRATION = 3,
   DEPZ_SCOPE_CAMERA = 4,
   DEPZ_SCOPE_FILTER = 5,         /* with the filter's slug */
-  DEPZ_SCOPE_RECALIBRATION = 6,
   DEPZ_SCOPE_STAGE = 7,          /* with the stage's name */
   DEPZ_SCOPE_VIEW = 8            /* a wide-angle calibration's view window (base/view.h); a
                                     pinhole calibration: DEPZ_E_NOT_FOUND */

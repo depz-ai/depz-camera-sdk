@@ -53,8 +53,11 @@ class FrameTimer {
   // filter changes no exposure by itself: the one in force at an exposure's write counts.
   // `at_ns`: when the write started (host clock): with the anti-banding latch and the camera
   // clock's time of the last frame, the frame the write counts from is the camera's.
+  // `at_start`: read back right after the stream's start, nothing written since. A camera with
+  // anti-banding writes the manual exposure it holds to its sensors there, so with both eyes that
+  // value has the filter seen (tell auto_exposure and the filter first; FORMAT.md section 5 step 3).
   void note_control(std::string_view name, std::optional<double> value, int64_t frame, bool written = false,
-                    std::optional<int64_t> at_ns = std::nullopt);
+                    std::optional<int64_t> at_ns = std::nullopt, bool at_start = false);
   // note_control of a write that starts now, before the camera has answered. Returns what takes it
   // back when the camera refuses it (while this timer lives).
   std::function<void()> note_write(std::string_view name, double value, int64_t frame, std::optional<int64_t> at_ns);
@@ -101,7 +104,7 @@ class FrameTimer {
     std::optional<int64_t> filter;
   };
   void note_control_locked(std::string_view name, std::optional<double> value, int64_t frame, bool written,
-                           std::optional<int64_t> at_ns);
+                           std::optional<int64_t> at_ns, bool at_start = false);
   struct Write {  // one of the exposure or the gain in manual exposure
     std::string name;
     int64_t frame;                 // the frame being read out

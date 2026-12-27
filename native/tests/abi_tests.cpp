@@ -341,6 +341,10 @@ TEST_CASE("config from the environment: the reference's Settings.from_env") {
   CHECK(cfg.correction_store == DEPZ_SWITCH_OFF);
   CHECK(std::string(cfg.cache_dir) == "/keep");
   unsetenv("DEPZ_CORRECTION_STORE");
+  CHECK(cfg.camera_clock == DEPZ_SWITCH_DEFAULT);
+  cfg.camera_clock = 3;
+  depz_context *refused = nullptr;
+  CHECK(depz_context_create(&cfg, &refused) == DEPZ_E_INVALID_ARGUMENT);
   // an older program's smaller struct: nothing beyond its struct_size is written
   struct {
     depz_config_t cfg;
@@ -907,6 +911,8 @@ TEST_CASE("recalibration of a program's own source: no calibration, unavailable 
     depz_recal_event_t e{};
     e.struct_size = sizeof e;
     CHECK(depz_recal_history_at(h, 0, &e) == DEPZ_E_INVALID_ARGUMENT);
+    e.struct_size = 0;
+    CHECK(depz_recal_history_at(h, 0, &e) == DEPZ_E_UNSUPPORTED_VERSION);
     depz_recal_history_release(h);
     depz_recal_samples *sm = nullptr;
     REQUIRE(depz_recal_samples_get(p, 0.0, &sm) == DEPZ_OK);
@@ -916,6 +922,8 @@ TEST_CASE("recalibration of a program's own source: no calibration, unavailable 
     depz_recal_sample_t smp{};
     smp.struct_size = sizeof smp;
     CHECK(depz_recal_samples_at(sm, 0, &smp) == DEPZ_E_INVALID_ARGUMENT);
+    smp.struct_size = 0;
+    CHECK(depz_recal_samples_at(sm, 0, &smp) == DEPZ_E_UNSUPPORTED_VERSION);
     depz_recal_samples_release(sm);
     depz_calibration *cal = nullptr;
     CHECK(depz_pipeline_calibration(p, &cal) == DEPZ_E_UNAVAILABLE);
@@ -1442,12 +1450,24 @@ TEST_CASE("reset_camera_source: a call during a reset under way waits for it; st
   // the reset's thread in its reopen (it holds the pipeline's mutex from its start; on a
   // loaded machine it may not have started within the 50 ms)
   REQUIRE(eventually([&] { return ls.opened.load() == 3; }));
+  std::atomic<int> closed_at_return{-1};
+  second = second_reopened = -1;
+  std::thread caught([&] {  // a call that waits while the stop comes: nothing reopened, the source closed
+    int32_t r = 7;
+    second = depz_pipeline_reset_camera_source(p, -1, &r);
+    closed_at_return = ls.closed.load();
+    second_reopened = r;
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
   const auto t0 = std::chrono::steady_clock::now();
   REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
   CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 1.0);
   CHECK(ls.closed == 2);  // the reopened source is not closed under its open
   ls.block_open = false;
-  CHECK(eventually([&] { return ls.closed.load() == 3; }));  // the reset's close, then the stop's (by the reset)
+  caught.join();
+  CHECK(second.load() == DEPZ_OK);
+  CHECK(second_reopened.load() == 0);
+  CHECK(closed_at_return.load() == 3);  // the reset's close, then the stop's (by the reset)
   CHECK(ls.opened == 3);
   REQUIRE(depz_pipeline_reset_camera_source(p, -1, &reopened) == DEPZ_OK);  // stopped: nothing
   CHECK(reopened == 0);
@@ -2833,7 +2853,7 @@ TEST_CASE("controls: the pipeline's own, live and stored") {
   CHECK(depz_controls_count(p, DEPZ_SCOPE_INFERENCE, nullptr, &n) == DEPZ_E_NOT_FOUND);
   CHECK(depz_controls_count(p, DEPZ_SCOPE_FILTER, "speckle", &n) == DEPZ_E_NOT_FOUND);
   CHECK(depz_controls_count(p, DEPZ_SCOPE_STAGE, "depth", &n) == DEPZ_E_NOT_FOUND);
-  CHECK(depz_controls_count(p, DEPZ_SCOPE_RECALIBRATION, nullptr, &n) == DEPZ_E_NOT_IMPLEMENTED);
+  CHECK(depz_controls_count(p, 6, nullptr, &n) == DEPZ_E_INVALID_ARGUMENT);  // no scope has this number
   CHECK(depz_controls_count(p, DEPZ_SCOPE_CALIBRATION, nullptr, &n) ==
         (DEPZ_TEST_WITH_PRIVATE ? DEPZ_E_NOT_FOUND : DEPZ_E_UNAVAILABLE));  // a program's source: no calibration
   CHECK(depz_controls_count(p, 99, nullptr, &n) == DEPZ_E_INVALID_ARGUMENT);
@@ -2969,6 +2989,12 @@ TEST_CASE("controls: a program's stage through its vtable, the depth stage's own
   CHECK(depz_inference_control_set_number(inf, "consistency_check", 1) == DEPZ_E_NOT_FOUND);
   CHECK(last_details() == "{\"control\": \"consistency_check\", \"owner\": \"own-stereo\", \"valid\": []}");
   CHECK(depz_inference_control_set_text(inf, "consistency_check", "on") == DEPZ_E_NOT_FOUND);
+  depz_control_t read{};
+  CHECK(depz_inference_control_get(inf, "x", &read) == DEPZ_E_UNSUPPORTED_VERSION);  // no struct_size
+  read.struct_size = sizeof read;
+  CHECK(depz_inference_control_get(inf, "x", nullptr) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_inference_control_get(nullptr, "x", &read) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_inference_control_get(inf, "consistency_check", &read) == DEPZ_E_NOT_FOUND);
   // the filters: one scope per filter of the depth stage's chain, by slug
   REQUIRE(depz_controls_count(p, DEPZ_SCOPE_FILTER, "speckle", &n) == DEPZ_OK);
   CHECK(n == 3);  // enabled, max_size, max_diff

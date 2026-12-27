@@ -27,10 +27,6 @@ Bgr from_mat(const cv::Mat &m) {
   return out;
 }
 
-cv::Mat view(const Bgr &b) {
-  return cv::Mat(b.height, b.width, CV_8UC3, const_cast<unsigned char *>(b.data.data()));
-}
-
 cv::Mat turn_one(const cv::Mat &m, int32_t rotation) {
   if (rotation == 0) return m;
   cv::Mat out;
@@ -54,6 +50,13 @@ cv::Mat upright(const cv::Mat &m, const EyeLayout &eyes, bool stereo) {
 bool sensor_rotation(int32_t r) { return r == 0 || r == 90 || r == -90; }
 
 }  // namespace
+
+bool jpeg_is_whole(std::string_view payload) {
+  using namespace std::string_view_literals;
+  constexpr std::string_view kStart = "\xff\xd8"sv, kEnd = "\xff\xd9"sv;
+  if (payload.substr(0, 2) != kStart) return false;
+  return payload.substr(payload.size() - 2) == kEnd || payload.rfind(kEnd) != std::string_view::npos;
+}
 
 bool nv12_fits(std::string_view payload, int32_t width, int32_t height) {
   if (width <= 0 || height <= 0 || width % 2 != 0 || height % 2 != 0) return false;
@@ -83,11 +86,6 @@ std::pair<int32_t, int32_t> rotated_size(int32_t width, int32_t height, const Ey
   return stereo ? std::make_pair(2 * height, width / 2) : std::make_pair(height, width);
 }
 
-Bgr rotate_eyes(const Bgr &image, const EyeLayout &eyes, bool stereo) {
-  if (eyes.identity() || image.empty()) return image;
-  return from_mat(upright(view(image), eyes, stereo));
-}
-
 Bgr decode_to_bgr(std::string_view payload, std::string_view fourcc, int32_t width, int32_t height,
                   const EyeLayout &eyes, bool stereo, int32_t out_width, int32_t out_height) {
   cv::Mat bgr;
@@ -101,7 +99,7 @@ Bgr decode_to_bgr(std::string_view payload, std::string_view fourcc, int32_t wid
     cv::Mat nv12(height * 3 / 2, width, CV_8UC1, const_cast<char *>(payload.data()));
     cv::cvtColor(nv12, bgr, cv::COLOR_YUV2BGR_NV12);
   } else {
-    if (payload.empty()) return {};
+    if (!jpeg_is_whole(payload)) return {};
     cv::Mat buf(1, static_cast<int>(payload.size()), CV_8UC1, const_cast<char *>(payload.data()));
     try {
       bgr = cv::imdecode(buf, cv::IMREAD_COLOR);
@@ -143,7 +141,7 @@ Gray decode_to_gray(std::string_view payload, std::string_view fourcc, int32_t w
     else
       gray = y.clone();
   } else {
-    if (payload.empty()) return {};
+    if (!jpeg_is_whole(payload)) return {};
     const int flag = reduce == 2   ? cv::IMREAD_REDUCED_GRAYSCALE_2
                      : reduce == 4 ? cv::IMREAD_REDUCED_GRAYSCALE_4
                      : reduce == 8 ? cv::IMREAD_REDUCED_GRAYSCALE_8

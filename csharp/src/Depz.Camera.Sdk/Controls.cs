@@ -23,8 +23,6 @@ namespace Depz.Camera.Sdk
         Camera = NativeMethods.DEPZ_SCOPE_CAMERA,
         /// <summary>A filter, by its slug.</summary>
         Filter = NativeMethods.DEPZ_SCOPE_FILTER,
-        /// <summary>Recalibration.</summary>
-        Recalibration = NativeMethods.DEPZ_SCOPE_RECALIBRATION,
         /// <summary>A stage, by its name.</summary>
         Stage = NativeMethods.DEPZ_SCOPE_STAGE,
     }

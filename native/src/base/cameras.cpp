@@ -369,50 +369,44 @@ DEPZ_API depz_status depz_find_camera_with_options(depz_context *ctx, const char
     if (ctx == nullptr) return depz::detail::null_argument("ctx");
     bool web = true;
     if (depz_status bad = read_options(options, web)) return bad;
-    if (serial != nullptr) {
-      // Looked for again while the camera settles after a close (Windows: it is away
-      // from the list, or its flash refused, for up to ~2 s; the reference's find_camera).
-      const std::string_view want = trim(serial);
-      const std::string serial_text(serial);
-      struct Found {
-        Ref<depz_camera> camera;
-        std::optional<Refusal> refused;
-      };
-      Found f = depz::sources::settle<Found>(
-          depz::sources::platform_find_retry(),
-          [&] {
-            Found r;
-            for (const Device &d : list_cameras(ctx)) {
-              if (!same_serial(d.serial, want)) continue;
-              r.refused = resolve(ctx, d, web, r.camera, d.usb_hold);
-              return r;
-            }
-            r.refused = Refusal{DEPZ_E_CAMERA_NOT_FOUND,
-                                "no DEPZ camera with the serial " + serial_text + " is attached", "{}", serial_text};
-            return r;
-          },
-          [](const Found &r) {
-            return r.refused && depz::sources::settling_refusal(r.refused->code, r.refused->details);
-          });
-      if (f.refused) return raise(*f.refused);
-      *out = f.camera.give();
-      return DEPZ_OK;
-    }
-    const std::vector<Device> devices = list_cameras(ctx);
-    std::vector<Refusal> failed;
-    for (const Device &d : devices) {
+    // Looked for again while the camera settles after a close (Windows: it is away from the
+    // list, or its flash refused, for up to ~2 s; the reference's find_camera).
+    struct Found {
       Ref<depz_camera> camera;
-      if (auto r = resolve_settled(ctx, d, web, camera)) {
-        failed.push_back(std::move(*r));
-        continue;
+      std::optional<Refusal> refused;
+    };
+    const auto look = [&] {  // the reference's _find_camera_once
+      Found r;
+      if (serial != nullptr) {
+        const std::string_view want = trim(serial);
+        for (const Device &d : list_cameras(ctx)) {
+          if (!same_serial(d.serial, want)) continue;
+          r.refused = resolve(ctx, d, web, r.camera, d.usb_hold);
+          return r;
+        }
+        r.refused = Refusal{DEPZ_E_CAMERA_NOT_FOUND,
+                            std::string("no DEPZ camera with the serial ") + serial + " is attached", "{}", serial};
+        return r;
       }
-      *out = camera.give();
-      return DEPZ_OK;
-    }
-    for (const Refusal &r : failed)  // an old camera's reason first
-      if (r.code == DEPZ_E_LEGACY_CAMERA) return raise(r);
-    if (!failed.empty()) return raise(failed.front());
-    return fail(DEPZ_E_CAMERA_NOT_FOUND, "no DEPZ camera is attached");
+      for (const Device &d : list_cameras(ctx)) {
+        std::optional<Refusal> why = resolve(ctx, d, web, r.camera, d.usb_hold);
+        if (!why) {
+          r.refused.reset();
+          return r;
+        }
+        // the first failure is told, an old camera's before any other
+        if (!r.refused || (why->code == DEPZ_E_LEGACY_CAMERA && r.refused->code != DEPZ_E_LEGACY_CAMERA))
+          r.refused = std::move(why);
+      }
+      if (!r.refused) r.refused = Refusal{DEPZ_E_CAMERA_NOT_FOUND, "no DEPZ camera is attached", "{}", ""};
+      return r;
+    };
+    Found f = depz::sources::settle<Found>(depz::sources::platform_find_retry(), look, [](const Found &r) {
+      return r.refused && depz::sources::settling_refusal(r.refused->code, r.refused->details);
+    });
+    if (f.refused) return raise(*f.refused);
+    *out = f.camera.give();
+    return DEPZ_OK;
   });
 }
 

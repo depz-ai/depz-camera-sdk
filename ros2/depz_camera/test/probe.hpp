@@ -61,7 +61,7 @@ inline void sdk_writes_nothing()
 }
 
 // rclcpp::init on the test's own ROS domain: no other ROS graph on this machine (a simulator, a
-// running node) joins it. Each test its own number, 70-82 (the sensors' package holds 87-100), so
+// running node) joins it. Each test its own number, 70-84 (the sensors' package holds 87-100), so
 // tests run side by side (ctest -j) stay apart too.
 inline void init_ros(const char * domain)
 {

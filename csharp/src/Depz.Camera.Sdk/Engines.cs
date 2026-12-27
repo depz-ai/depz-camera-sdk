@@ -499,6 +499,12 @@ namespace Depz.Camera.Sdk
         public virtual bool Mono => false;
         /// <summary>Infer writes depth in metres, not disparity.</summary>
         public virtual bool OutputsDepth => false;
+        /// <summary>What that depth is (Python DEPTH_OUTPUT): "metric", or "relative_inverse", an affine
+        /// function of the inverse depth. A slug of the catalog takes the catalog's.</summary>
+        public virtual string DepthOutput => "metric";
+        /// <summary>Its depth is metres only with the canvas's focal length (<see cref="SetIntrinsics"/>;
+        /// Python METRIC_NEEDS_INTRINSICS): on a canvas without one it is relative.</summary>
+        public virtual bool MetricNeedsIntrinsics => false;
         /// <summary>The model's disparity ceiling in input pixels (Python MAX_DISPARITY_PX); null:
         /// none or not known. A slug of the catalog takes the catalog's.</summary>
         public virtual double? MaxDisparityPx => null;
@@ -526,6 +532,13 @@ namespace Depz.Camera.Sdk
             vt.input_height = InputSize?.Height ?? 0;
             vt.mono = Mono ? 1 : 0;
             vt.outputs_depth = OutputsDepth ? 1 : 0;
+            vt.depth_output = DepthOutput switch
+            {
+                "metric" => NativeMethods.DEPZ_DEPTH_OUTPUT_METRIC,
+                "relative_inverse" => NativeMethods.DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE,
+                _ => throw new DepzException(ErrorCode.InvalidArgument, $"DepthOutput is \"metric\" or \"relative_inverse\", not \"{DepthOutput}\""),
+            };
+            vt.metric_needs_intrinsics = MetricNeedsIntrinsics ? 1 : 0;
             vt.max_concurrent_runs = 1;   // an own model runs one call at a time
             vt.max_disparity_px = MaxDisparityPx ?? 0.0;
             vt.warmup = Callbacks.WarmupPtr;

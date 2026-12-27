@@ -793,9 +793,9 @@ void fetch(const FetchRequest &req) {
   if (const std::string why = http ? refused_site(req.url) : std::string(); !why.empty())  // nothing left
     throw EngineError(DEPZ_E_DOWNLOAD_FAILED, why, {{"url", req.url}, {"http_status", 0}, {"error", why}});
 #if defined(_WIN32)
-  if (req.url.rfind("https://", 0) == 0 || req.url.rfind("http://", 0) == 0) return fetch_winhttp(req);
+  if (http) return fetch_winhttp(req);
 #else
-  if (req.url.rfind("https://", 0) == 0 || req.url.rfind("http://", 0) == 0) return fetch_curl(req);
+  if (http) return fetch_curl(req);
 #endif
   throw EngineError(DEPZ_E_INVALID_ARGUMENT, "a URL of a scheme the SDK does not fetch", {{"url", req.url}});
 }

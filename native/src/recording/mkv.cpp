@@ -176,16 +176,15 @@ class Parse {
     return s;
   }
 
-  // The children of a master element [from, end): f(head) for each; an unknown-size
-  // child is passed with its end unknown (only clusters have it).
+  // The children of a master element [from, end): f(head) for each, up to one cut off or
+  // of an unknown size (a damaged file: only the segment and clusters may have it).
   template <class F>
   void children(uint64_t from, uint64_t end, F &&f) {
     uint64_t at = from;
     Head h;
     while (head(at, end, h)) {
-      if (h.size != kUnknownSize && h.data + h.size > end) break;  // truncated (a recording cut off)
+      if (h.size == kUnknownSize || h.data + h.size > end) break;
       f(h);
-      if (h.size == kUnknownSize) break;
       at = h.data + h.size;
     }
   }

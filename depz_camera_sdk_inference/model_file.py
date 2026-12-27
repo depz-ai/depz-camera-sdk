@@ -24,6 +24,7 @@ from ._download import (
     HTTP_USER_AGENT as _HTTP_USER_AGENT,
     NO_CONNECTION,
     FileLock,
+    disk_errors,
     download_error,
     http_download,
     no_connection,
@@ -58,6 +59,8 @@ _slug_cache: dict[str, str] = {}
 # is read directly by the viewer's model selector — there is no metadata
 # API. (Model *files* resolve via ``get-model-file-link`` above; grades do
 # not.)
+
+_NOT_WRITTEN = "a file of the model cache cannot be written"
 
 # What zipfile raises for a damaged or unreadable member (not a disk error: OSError passes).
 _DAMAGED_MEMBER = (zlib.error, EOFError, NotImplementedError, RuntimeError)
@@ -204,7 +207,6 @@ class ModelFile:
         then find the file cached."""
         if self.is_cached(target):
             return
-        target.parent.mkdir(parents=True, exist_ok=True)
         with FileLock(self._lock_path(target)):
             if self.is_cached(target):
                 return      # another process fetched it while we waited
@@ -268,7 +270,6 @@ class ModelFile:
         connect / read, not the whole transfer. Concurrent downloads of
         the same target — other threads or other processes — are
         serialized by a lock file next to it."""
-        target.parent.mkdir(parents=True, exist_ok=True)
         with FileLock(self._lock_path(target)):
             self._download_locked(target, download_progress_cb, timeout)
 
@@ -293,7 +294,8 @@ class ModelFile:
                         f"archive sha256 mismatch for slug {self.slug!r}: "
                         f"expected {self.archive_sha256}, got {arch_digest}")
                 try:
-                    size, digest = self._extract_member(arch_path, tmp)
+                    with disk_errors(_NOT_WRITTEN, target):
+                        size, digest = self._extract_member(arch_path, tmp)
                 except DepzError:
                     raise                               # no such member: already download_failed
                 except zipfile.BadZipFile as e:
@@ -321,9 +323,10 @@ class ModelFile:
             # Drop the old sidecar first: if the process dies between the
             # two replaces, the new file is merely "no sidecar" (accepted
             # on size) rather than contradicted by a stale one.
-            _meta_path(target).unlink(missing_ok=True)
-            tmp.replace(target)
-            _write_meta(target, size=size, sha256=digest, slug=self.slug)
+            with disk_errors(_NOT_WRITTEN, target):
+                _meta_path(target).unlink(missing_ok=True)
+                tmp.replace(target)
+                _write_meta(target, size=size, sha256=digest, slug=self.slug)
         finally:
             tmp.unlink(missing_ok=True)
             if arch_path is not None:

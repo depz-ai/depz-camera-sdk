@@ -6,7 +6,7 @@
 //     `depz engines list` must show it installed, and `depz_engines_install(mnn)` has nothing
 //     to do (no _runtimes/ made). Absent: skipped, said.
 //   - another Linux host (the x86 PC, no mnn pack there): the test build of MNN
-//     (DEPZ_MNN_TEST_BUILD: DEPZ_MNN_TEST_LIBRARY) put where an installed component
+//     (DEPZ_MNN_TEST_LIBRARY) put where an installed component
 //     would be, _runtimes/mnn-<version>-testbuild/ with the fetcher's record
 //     (.depz-component.json) naming this platform. Absent: skipped, said.
 #pragma once
@@ -69,7 +69,7 @@ inline bool put_mnn_component(const std::filesystem::path &engines, std::string 
   const std::string lib = DEPZ_MNN_TEST_LIBRARY;
   std::error_code ec;
   if (lib.empty() || !fs::is_regular_file(lib, ec)) {
-    *skip = "no MNN test build here (DEPZ_MNN_TEST_BUILD: cmake/MNN.cmake)";
+    *skip = "no MNN test build here (cmake/MNN.cmake)";
     return false;
   }
   const fs::path c = engines / "_runtimes" / "mnn-3.6.2-testbuild";

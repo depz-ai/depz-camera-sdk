@@ -60,13 +60,13 @@ private:
 
   // the SDK's log lines (the context's handler) go here: before the context
   rclcpp::Logger sdk_log_;
+  const NodeConfig config_;
   depz::Context ctx_;
   DepthModel depth_model_;
   // the depth stage, or none; every connection's pipeline has it
   std::vector<const depz::StageHandle *> stages_;
   // input:=ros: the pair from ROS; the pipeline starts with its first
   std::shared_ptr<RosInput> input_;
-  const NodeConfig config_;
   ExposureParameters exposure_;  // every connection's camera gets them
   std::unique_ptr<FramePublisher> publisher_;
   // calibration:= , read when the node starts (a file it cannot use stops it there)

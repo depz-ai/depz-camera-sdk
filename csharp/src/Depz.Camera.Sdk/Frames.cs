@@ -67,14 +67,21 @@ namespace Depz.Camera.Sdk
     /// the frame it came from is not disposed (an access after that throws
     /// ObjectDisposedException); <see cref="Memory"/> holds a reference of its own and stays
     /// valid for as long as it is reachable. Read only: the library's frame is shared.</summary>
-    public sealed unsafe class ImageView
+    public sealed unsafe class ImageView : IDisposable
     {
         private readonly FrameRef? _frame;
         private readonly byte* _data;
+        private readonly bool _owns;   // a decoded picture: the frame is this view's alone
 
-        internal ImageView(FrameRef? frame, depz_image_t img)
+        /// <summary>Releases a decoded picture (<see cref="FrameSource.DecodeToBgr(ReadOnlySpan{byte})"/>,
+        /// FrameSource.DecodeBgr), which belongs to no frame. An image of a frame: nothing, the frame
+        /// is disposed.</summary>
+        public void Dispose() { if (_owns) _frame!.Dispose(); }
+
+        internal ImageView(FrameRef? frame, depz_image_t img, bool owns = false)
         {
             _frame = frame;
+            _owns = owns;
             _data = (byte*)img.data;
             Width = img.width;
             Height = img.height;
@@ -139,7 +146,8 @@ namespace Depz.Camera.Sdk
         }
 
         /// <summary>The bytes as Memory, with a native reference of its own: valid while the
-        /// Memory (or a Span of it) is in use, even after the frame is disposed.</summary>
+        /// Memory is reachable, even after the frame is disposed. A Span of it keeps nothing: hold the
+        /// Memory for as long as the Span is read.</summary>
         public ReadOnlyMemory<byte> Memory
         {
             get
@@ -197,7 +205,8 @@ namespace Depz.Camera.Sdk
         long RowTimeNs, long TimestampUncertaintyNs, long ExposureUncertaintyNs, string ClockDomain, string TimeSource,
         long? UtcOffsetNs, int Rows, double? Gain)
     {
-        /// <summary>Row y's exposure: from ExposureStartNs + y * RowTimeNs for ExposureNs.</summary>
+        /// <summary>The exposure of captured sensor row y: from ExposureStartNs + y * RowTimeNs for ExposureNs.
+        /// For a point of a picture use <see cref="FramePacket.PointTimeNs(double, double, Picture, Eye)"/>.</summary>
         public (long Start, long End) RowExposureNs(int y) =>
             (ExposureStartNs + y * RowTimeNs, ExposureStartNs + y * RowTimeNs + ExposureNs);
 
@@ -346,12 +355,12 @@ namespace Depz.Camera.Sdk
             Timing = FrameTiming.Of(h);
         }
 
-        internal static ImageView? ImageOf(FrameRef f, ImageKind kind)
+        internal static ImageView? ImageOf(FrameRef f, ImageKind kind, bool owns = false)
         {
             depz_image_t img;
             img.struct_size = (uint)sizeof(depz_image_t);
             if (NativeMethods.depz_frame_image(f.Handle, (int)kind, &img) != NativeMethods.DEPZ_OK) return null;
-            return new ImageView(f, img);
+            return new ImageView(f, img, owns);
         }
 
         /// <summary>The pipeline's counter.</summary>

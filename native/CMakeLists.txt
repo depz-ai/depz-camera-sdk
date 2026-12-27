@@ -213,6 +213,7 @@ add_library(depz_timing STATIC
   src/timing/exposure_model.cpp
   src/timing/frame_timer.cpp
   src/timing/host_clock.cpp
+  src/timing/point_time.cpp
   src/timing/uvc_meta.cpp)
 target_link_libraries(depz_timing PUBLIC depz_internal PRIVATE depz_warnings)
 # No floating-point contraction: the sums and products are the reference's

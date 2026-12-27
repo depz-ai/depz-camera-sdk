@@ -57,8 +57,6 @@ class RateCounter {
     return smoothed_;
   }
 
-  int64_t count() const { return count_; }
-
   void reset(double now_s) {
     count_ = 0;
     last_window_count_ = 0;

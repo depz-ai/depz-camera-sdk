@@ -2,8 +2,8 @@
 # colcon, a compiler and every package of the two package.xml files (build, run and test dependencies, by rosdep: the
 # ament lint tools, gtest, Nav2's collision monitor, the image plugins). Built once; its tag carries a hash of the two
 # package.xml files and of this file, so a new dependency builds it again.
-#   podman build --build-arg BASE=ros:humble-ros-base-jammy -f packaging/Containerfile.check <packages/depz-camera-ros2>
-ARG BASE=ros:humble-ros-base-jammy
+#   podman build --platform linux/amd64 --build-arg BASE=docker.io/library/ros:humble-ros-base-jammy -f packaging/Containerfile.check <packages/depz-camera-ros2>
+ARG BASE=docker.io/library/ros:humble-ros-base-jammy
 FROM ${BASE}
 ENV DEBIAN_FRONTEND=noninteractive
 COPY depz_camera/package.xml /pkg/depz_camera/package.xml

@@ -113,6 +113,10 @@ namespace Depz.Camera.Sdk.Tests
             for (var y = 0; y < 2; y++)
                 for (var x = 0; x < 12; x++)
                     Assert.InRange(img.Bytes[y * img.StrideBytes + x], 126, 130);
+            var kept = img.Memory;   // its own reference
+            img.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => img.ToArray());
+            Assert.InRange(kept.Span[0], 126, 130);
             // turned eyes: a 4 x 2 stereo frame is two 2 x 2 eyes, each turned: still 4 x 2
             var turned = FrameSource.DecodeBgr(yuyv, "YUYV", 4, 2, eyeRotationsDeg: (90, 90), isStereo: true)!;
             Assert.Equal((4, 2), (turned.Width, turned.Height));

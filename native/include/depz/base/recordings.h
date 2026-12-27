@@ -55,9 +55,9 @@ typedef struct {
 } depz_recording_status_t;
 
 /* Starts recording what the pipeline's source delivers, the camera's own
- * bytes, on a running pipeline (else DEPZ_E_INVALID_STATE). A source without
- * them, a program's own, is DEPZ_E_UNAVAILABLE; a live camera
- * DEPZ_E_NOT_IMPLEMENTED until its source is native. One recording per
+ * bytes, on a running pipeline (else DEPZ_E_INVALID_STATE): a live camera's, a
+ * recording's, a program's own source that gives them (else
+ * DEPZ_E_UNAVAILABLE). One recording per
  * pipeline at a time: DEPZ_E_INVALID_STATE. opt NULL: the defaults; its
  * struct_size below the first version's: DEPZ_E_UNSUPPORTED_VERSION. */
 DEPZ_API depz_status depz_recording_start(depz_pipeline *p, const char *path,

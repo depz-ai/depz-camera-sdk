@@ -163,7 +163,7 @@ class Recorder {
   std::deque<Item> queue_;
   size_t unfinished_ = 0;
   std::thread thread_;
-  bool started_ = false, running_ = false, paused_ = false;
+  bool running_ = false, paused_ = false;
   std::optional<std::string> error_;
   bool want_controls_ = false, want_pipeline_ = false;
   int64_t frames_written_ = 0, bytes_written_ = 0, dropped_ = 0, metadata_dropped_ = 0, duration_us_ = 0;

@@ -20,7 +20,7 @@ std::string upper(std::string_view s) {
 }
 
 const tables::ExposureData &exposure_of(const TimingModel &m) {
-  return *static_cast<const tables::ExposureData *>(m.exposure);
+  return *m.exposure;
 }
 
 // The line time the firmware counts the rows of a mains half period with: the sensor's row time, but

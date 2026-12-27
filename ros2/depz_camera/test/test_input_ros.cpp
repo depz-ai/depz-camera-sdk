@@ -44,6 +44,7 @@
 
 #include "camera_node.hpp"
 #include "probe.hpp"
+#include "ros_input.hpp"
 
 namespace
 {
@@ -400,6 +401,26 @@ TEST_F(InputRos, an_image_whose_camera_info_has_another_stamp_is_dropped_not_cal
   EXPECT_TRUE(answered(sent[2].first, 5));
   executor_->remove_node(sender);
   executor_->remove_node(probe);
+  executor_->remove_node(node);
+}
+
+// A pipeline made again on the same topics (after an error) gets the calibration too.
+TEST_F(InputRos, each_connection_is_given_the_calibration) {
+  const auto frames = reference(1);
+  ASSERT_EQ(frames.size(), 1u);
+  const auto sender = std::make_shared<Sender>();
+  const auto node = std::make_shared<rclcpp::Node>("input", input_options(topics_of(kFeed, "")));
+  const auto input = std::make_shared<depz_ros2::RosInput>(*node, depz_ros2::RosInputOptions());
+  executor_->add_node(node);
+  ASSERT_TRUE(spin_until(20, [&] {return sender->heard();}));
+  sender->send_images(frames[0].second);
+  sender->send_infos(frames[0].second);
+  ASSERT_TRUE(spin_until(20, [&] {return input->wait_ready(std::chrono::milliseconds(0));}));
+  for (int connection = 0; connection < 2; connection++) {
+    const auto source = depz_ros2::ros_source(input);
+    EXPECT_TRUE(source->calibration()) << "connection " << connection;
+    EXPECT_FALSE(source->calibration()) << "the same one, told already";
+  }
   executor_->remove_node(node);
 }
 

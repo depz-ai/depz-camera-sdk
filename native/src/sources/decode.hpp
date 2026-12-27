@@ -36,6 +36,13 @@ struct EyeLayout {
 // 0, 90 or -90, or one eye turned and the other not.
 void check_eye_layout(const EyeLayout &eyes);
 
+// A JPEG payload with its start mark and its end mark (FF D9; what follows it, a buffer's slack, does
+// not matter). A camera can cut the end off a large picture: picture data is gone with the mark, so
+// such a frame is never decoded, no mark is added and no hole filled; the capture drops it and
+// counts it as lost (contracts/imaging/jpeg_end.json; Python: sources.base._jpeg_is_whole). A look
+// at the last two bytes; the search runs only when they are something else.
+bool jpeg_is_whole(std::string_view payload);
+
 struct Bgr {
   int32_t width = 0, height = 0;
   std::vector<unsigned char> data;  // height x width x 3, rows packed
@@ -77,14 +84,11 @@ bool nv12_fits(std::string_view payload, int32_t width, int32_t height);
 // (contracts/imaging/decode_nv12.json "jpeg").
 std::string nv12_to_jpeg(std::string_view payload, int32_t width, int32_t height, int quality);
 
-// A decoded frame with its eyes put upright (Python rotate_eyes): a stereo frame's left
+// The size of a width x height frame with its eyes put upright (Python rotate_eyes): a stereo frame's left
 // eye is its left half (the right half when swapped) turned by rotations[0], its right
 // eye the other half turned by rotations[1], side by side again (2W x H -> 2H x W); a
 // one-eye frame is the left half's sensor (turned by rotations[1] when swapped, else
 // rotations[0]). No turn and no swap: the image itself.
-Bgr rotate_eyes(const Bgr &image, const EyeLayout &eyes, bool stereo);
-
-// The size of a width x height frame after rotate_eyes (turned when any eye is).
 std::pair<int32_t, int32_t> rotated_size(int32_t width, int32_t height, const EyeLayout &eyes, bool stereo);
 
 }  // namespace depz::sources

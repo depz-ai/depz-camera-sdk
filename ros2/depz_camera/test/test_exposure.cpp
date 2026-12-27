@@ -569,6 +569,20 @@ TEST_F(RowTimes, a_camera_timed_by_arrival_and_no_gain_while_it_is_not_known) {
   EXPECT_FALSE(v.count("gain"));
 }
 
+TEST_F(RowTimes, the_cameras_clock_is_a_parameter) {
+  for (const bool on : {true, false}) {
+    rclcpp::NodeOptions options;
+    if (!on) {options.parameter_overrides({{"camera_clock", false}});}
+    rclcpp::Node node("camera", options);
+    EXPECT_EQ(depz_ros2::read_config(node).camera_clock, on);
+  }
+  plug_stand_in(6);
+  const auto v = metadata_of(
+    depz_test::node_options(depz_test::kNamespace, {{"camera_clock", false}}));
+  ASSERT_TRUE(v.count("time_source"));
+  EXPECT_EQ(v.at("time_source"), "arrival");
+}
+
 TEST_F(ExposureNode, a_recording_gives_the_exposure_of_its_frames) {
   const auto node = std::make_shared<depz_ros2::CameraNode>(depz_test::recording_node_options());
   const auto probe = std::make_shared<depz_test::Probe>();

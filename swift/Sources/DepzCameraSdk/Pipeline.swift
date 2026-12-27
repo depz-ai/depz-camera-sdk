@@ -293,11 +293,12 @@ public enum DepthScaleKind: Sendable, Equatable, Hashable {
 /// consumer: not shared between threads.
 public final class Pipeline {
     let raw: OpaquePointer
+    private let source: SourceRef   // its fan-outs are called for as long as the pipeline runs
     private let isReplay: Bool
     private var started = false
     private var stopped = false
-    /// A replay played to its end and every frame of it taken.
-    public private(set) var atEOF = false
+    /// A replay played to its end and every frame of it taken; false again after a seek or a step.
+    public internal(set) var atEOF = false
 
     /// A pipeline on a source with its stages, run in this order on every frame. The pipeline
     /// holds its own references: the source and the stages may go. No I/O.
@@ -342,6 +343,7 @@ public final class Pipeline {
         try check(st)
         guard let out else { throw DepzError(.internal, "depz_pipeline_create: NULL with DEPZ_OK") }
         raw = out
+        self.source = source.source
         isReplay = !source.isLive
     }
 
@@ -363,6 +365,7 @@ public final class Pipeline {
     /// no limit throws `noFrames` instead of waiting for ever.
     public func get(timeout: Duration? = nil) throws(DepzError) -> FramePacket? {
         if !started || stopped { return nil }
+        atEOF = false
         var f: OpaquePointer?
         let st = depz_pipeline_get(raw, timeoutMs(timeout), &f)
         switch st {
@@ -377,8 +380,6 @@ public final class Pipeline {
         }
     }
 
-    /// Closes the source and stops the SDK's threads of this pipeline. Frames still held stay
-    /// valid.
     /// Closes and reopens a live camera source while the pipeline runs (a wedged camera; Python:
     /// reset_camera_source), waiting up to timeout (nil: no limit; then `timeout`, the reopen
     /// going on). True: the source was opened again; false: nothing to do (before start, after
@@ -390,6 +391,8 @@ public final class Pipeline {
         return reopened != 0
     }
 
+    /// Closes the source and stops the SDK's threads of this pipeline. Frames still held stay
+    /// valid.
     public func stop() throws(DepzError) {
         if stopped { return }
         stopped = true
@@ -508,7 +511,17 @@ public final class Pipeline {
             throw DepzError(.invalidArgument, "unknown stream", details: ["stream": .int(Int64(stream.rawValue))])
         }
         let now = try info().streams
-        let want = enabled ? now.union(stream) : now.subtracting(stream)
+        // what each stream needs (the reference's _STREAM_DEPS)
+        let needs: [(stream: Streams, on: Streams)] = [(.depth, [.disparity]), (.cloud, [.disparity, .depth])]
+        var want = now.union(stream).union(needs.first { $0.stream == stream }?.on ?? [])
+        if !enabled {
+            // the streams on that need it, whether or not it is on itself
+            let downstream = needs.filter { $0.on.contains(stream) && now.contains($0.stream) }.map(\.stream)
+            if !downstream.isEmpty && !cascade {
+                return (false, "depended on by: " + downstream.map { $0 == .depth ? "depth" : "cloud" }.joined(separator: ", "))
+            }
+            want = downstream.reduce(now.subtracting(stream)) { $0.subtracting($1) }
+        }
         do throws(DepzError) {
             try setStreams(want, cascade: cascade)
             return (true, "")
@@ -723,10 +736,16 @@ public struct Replay {
     public func resume() throws(DepzError) { try check(depz_replay_resume(pipeline.raw)) }
 
     /// To a time: microseconds from the first frame (FramePacket.ptsUs).
-    public func seek(ptsUs: Int64) throws(DepzError) { try check(depz_replay_seek_us(pipeline.raw, max(0, ptsUs))) }
+    public func seek(ptsUs: Int64) throws(DepzError) {
+        try check(depz_replay_seek_us(pipeline.raw, max(0, ptsUs)))
+        pipeline.atEOF = false
+    }
 
     /// To a frame by its index (0-based); outside the recording: `invalid_argument`.
-    public func seek(frame: Int64) throws(DepzError) { try check(depz_replay_seek_frame(pipeline.raw, frame)) }
+    public func seek(frame: Int64) throws(DepzError) {
+        try check(depz_replay_seek_frame(pipeline.raw, frame))
+        pipeline.atEOF = false
+    }
 
     /// Exactly one frame forward (+1) or back (-1); pause first.
     public func step(_ direction: Int32) throws(DepzError) {
@@ -734,5 +753,6 @@ public struct Replay {
             throw DepzError(.invalidArgument, "step takes +1 or -1, got \(direction)")
         }
         try check(depz_replay_step(pipeline.raw, direction))
+        pipeline.atEOF = false
     }
 }

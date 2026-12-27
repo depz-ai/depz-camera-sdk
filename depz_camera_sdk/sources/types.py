@@ -13,9 +13,10 @@ __all__: list = []          # internal: the API is the package's __all__
 
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional, Union
 
 if TYPE_CHECKING:
+    import numpy as np
     from ..timing.uvc_meta import UvcFrameTime
 
 
@@ -110,18 +111,14 @@ class CameraFrameRecord:
 class FrameTiming:
     """When a frame was exposed, row by row, on the host clock.
 
-    A DEPZ camera has a rolling shutter: row ``y`` of the frame (``y`` = 0
-    at the top of the captured frame, before any turn of a Varius V's eyes)
-    was exposed from ``exposure_start_ns + y * row_time_ns`` for
-    ``exposure_ns``; it ended at ``exposure_start_ns + exposure_ns +
-    y * row_time_ns``. :attr:`exposure_end_ns` is the end of the last row's.
+    A DEPZ camera has a rolling shutter: sensor row ``y`` (``y`` = 0 at the top of
+    the captured frame, before any turn of a Varius V's eyes) was exposed from
+    ``exposure_start_ns + y * row_time_ns`` for ``exposure_ns``. :attr:`exposure_end_ns`
+    is the end of the last row's.
 
-    The rows are those of the CAPTURED frame (:attr:`rows` of them, per eye):
-    a source that delivers a smaller frame (``output_eye``: Clarity and Odin
-    capture 720 rows and deliver 360 by default) delivers rows that span
-    several - give :meth:`row_exposure_ns` the delivered frame's height
-    (``rows=``). A Varius V's delivered eyes are turned: the captured rows are
-    their columns.
+    These rows are those of the CAPTURED frame (:attr:`rows` of them, per eye), not of a
+    picture you hold: that one may be scaled, turned or rectified. When a pixel of it was
+    exposed says :meth:`FramePacket.point_time_ns`.
 
     Times are integer nanoseconds on the host clock :attr:`clock_domain`
     (:func:`depz_camera_sdk.host_clock_ns` reads it now); UTC is
@@ -186,15 +183,45 @@ class FrameTiming:
         return (self.exposure_start_ns + self.exposure_end_ns) // 2
 
     def row_exposure_ns(self, row: int, rows: Optional[int] = None) -> "tuple[int, int]":
-        """``(start, end)`` of the exposure of row ``row`` (host clock, ns): a
-        row of the captured frame, or - with ``rows`` - of a frame of ``rows``
-        rows showing the same picture (the delivered frame of a source with
-        ``output_eye``): its centre on the captured rows (the rows it averages)."""
+        """``(start, end)`` of the exposure of row ``row`` (host clock, ns) of the captured sensor rows;
+        for a point of a picture use ``FramePacket.point_time_ns(..., picture=...)``: a picture may be
+        turned or rectified, and its rows are then not these. With ``rows``: a row of a frame of
+        ``rows`` rows that shows the same picture only smaller (``output_eye``), its centre on the
+        captured rows."""
         r = float(row)
         if rows and self.rows and int(rows) != self.rows:
             r = (r + 0.5) * self.rows / int(rows) - 0.5
         start = self.exposure_start_ns + int(round(r * self.row_time_ns))
         return start, start + self.exposure_ns
+
+
+@dataclass(frozen=True, slots=True)
+class PointTime:
+    """When points of a picture were exposed (:meth:`FramePacket.point_time_ns`), on the host clock
+    of the frame's timing (:attr:`FrameTiming.clock_domain`; UTC: ``+ timing.utc_offset_ns``). One
+    point asked: numbers; arrays asked: int64 arrays of their shape."""
+
+    NO_TIME_NS: ClassVar[int] = -2 ** 63
+    """What the times of a point without one hold (-2^63, numpy's NaT; :attr:`valid` is False)."""
+
+    start_ns: "Union[int, np.ndarray]"
+    """Start of the point's exposure (ns)."""
+
+    middle_ns: "Union[int, np.ndarray]"
+    """Middle of the point's exposure (ns): the one to use for a moving camera."""
+
+    end_ns: "Union[int, np.ndarray]"
+    """End of the point's exposure = the readout of its row (ns)."""
+
+    valid: "Union[bool, np.ndarray]"
+    """False where the point has no time: it is outside the picture (or not a number), outside the lens
+    circle, on a pixel of a rectified picture that shows nothing of the eye, or a depth pixel without
+    disparity asked in the other eye."""
+
+    uncertainty_ns: int
+    """How far :attr:`middle_ns` may be off (ns): the frame's ``timestamp_uncertainty_ns`` and half
+    its ``exposure_uncertainty_ns``. Mostly common to all points of a frame: differences between
+    its rows are far better."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,7 +290,8 @@ class SourceStats:
 
     frames_lost: int = 0
     """Frames the camera sent that the capture did not deliver in the
-    current stream (gaps in the driver's frame sequence; Linux only)."""
+    current stream: gaps in the driver's frame sequence (Linux only), and
+    JPEGs that came without their end (part of the picture is missing)."""
 
     packets_without_time: int = 0
     """Packets the capture library gave without a timestamp (skipped)."""

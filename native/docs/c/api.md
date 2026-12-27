@@ -15,7 +15,7 @@ declarations and doc-comments. Edit the doc-comments in the headers, not this fi
 - **Cameras: identity is the serial**: [`depz_camera_state`](#depz_camera_state), [`depz_camera_status_t`](#depz_camera_status_t), [`depz_camera`](#depz_camera), [`depz_camera_list`](#depz_camera_list), [`depz_scan_options_t`](#depz_scan_options_t), [`depz_scan_options_init`](#depz_scan_options_init), [`depz_scan_cameras`](#depz_scan_cameras), [`depz_scan_cameras_with_options`](#depz_scan_cameras_with_options), [`depz_camera_list_count`](#depz_camera_list_count), [`depz_camera_list_status`](#depz_camera_list_status), [`depz_camera_list_camera`](#depz_camera_list_camera), [`depz_camera_list_release`](#depz_camera_list_release), [`depz_attached_camera_t`](#depz_attached_camera_t), [`depz_attached_list`](#depz_attached_list), [`depz_list_cameras`](#depz_list_cameras), [`depz_attached_list_count`](#depz_attached_list_count), [`depz_attached_list_at`](#depz_attached_list_at), [`depz_attached_list_release`](#depz_attached_list_release), [`depz_find_camera`](#depz_find_camera), [`depz_find_camera_with_options`](#depz_find_camera_with_options), [`depz_camera_from_usb_fd`](#depz_camera_from_usb_fd), [`depz_camera_on_usb_port`](#depz_camera_on_usb_port), [`depz_usb_device_add`](#depz_usb_device_add), [`depz_usb_device_remove`](#depz_usb_device_remove), [`depz_camera_event_kind`](#depz_camera_event_kind), [`depz_camera_event_t`](#depz_camera_event_t), [`depz_camera_event_wait`](#depz_camera_event_wait), [`depz_camera_release`](#depz_camera_release), [`depz_calibration_source`](#depz_calibration_source), [`depz_camera_info_t`](#depz_camera_info_t), [`depz_camera_info`](#depz_camera_info), [`depz_mode_t`](#depz_mode_t), [`depz_camera_mode_count`](#depz_camera_mode_count), [`depz_camera_mode_at`](#depz_camera_mode_at), [`depz_camera_family_modes_count`](#depz_camera_family_modes_count), [`depz_camera_family_mode_at`](#depz_camera_family_mode_at), [`depz_camera_family_mode`](#depz_camera_family_mode)
 - **Camera models: the product catalog**: [`depz_camera_model_t`](#depz_camera_model_t), [`depz_camera_model_of_serial`](#depz_camera_model_of_serial), [`depz_camera_model_of_pid`](#depz_camera_model_of_pid), [`depz_camera_model_of_sku`](#depz_camera_model_of_sku), [`depz_camera_model_former_sku`](#depz_camera_model_former_sku)
 - **Calibration**: [`depz_calibration`](#depz_calibration), [`depz_camera_calibration`](#depz_camera_calibration), [`depz_camera_stored_correction`](#depz_camera_stored_correction), [`depz_camera_corrected_calibration`](#depz_camera_corrected_calibration), [`depz_camera_clear_correction`](#depz_camera_clear_correction), [`depz_calibration_info_t`](#depz_calibration_info_t), [`depz_calibration_info`](#depz_calibration_info), [`depz_calibration_to_json`](#depz_calibration_to_json), [`depz_calibration_release`](#depz_calibration_release), [`depz_calibration_from_json`](#depz_calibration_from_json), [`depz_calibration_rescaled`](#depz_calibration_rescaled)
-- **Frames: pulled, reference counted**: [`depz_frame`](#depz_frame), [`depz_pixel_format`](#depz_pixel_format), [`depz_image_kind`](#depz_image_kind), [`depz_image_t`](#depz_image_t), [`depz_eye`](#depz_eye), [`depz_frame_info_t`](#depz_frame_info_t), [`depz_frame_info`](#depz_frame_info), [`depz_frame_calibration`](#depz_frame_calibration), [`depz_clock_domain`](#depz_clock_domain), [`depz_time_source`](#depz_time_source), [`depz_frame_timing_t`](#depz_frame_timing_t), [`depz_frame_timing`](#depz_frame_timing), [`depz_frame_image`](#depz_frame_image), [`depz_frame_payload`](#depz_frame_payload), [`depz_frame_retain`](#depz_frame_retain), [`depz_frame_release`](#depz_frame_release)
+- **Frames: pulled, reference counted**: [`depz_frame`](#depz_frame), [`depz_pixel_format`](#depz_pixel_format), [`depz_image_kind`](#depz_image_kind), [`depz_image_t`](#depz_image_t), [`depz_eye`](#depz_eye), [`depz_frame_info_t`](#depz_frame_info_t), [`depz_frame_info`](#depz_frame_info), [`depz_frame_calibration`](#depz_frame_calibration), [`depz_clock_domain`](#depz_clock_domain), [`depz_time_source`](#depz_time_source), [`depz_frame_timing_t`](#depz_frame_timing_t), [`depz_frame_timing`](#depz_frame_timing), [`depz_picture`](#depz_picture), [`depz_frame_point_time`](#depz_frame_point_time), [`depz_frame_point_time_offsets`](#depz_frame_point_time_offsets), [`depz_frame_image`](#depz_frame_image), [`depz_frame_payload`](#depz_frame_payload), [`depz_frame_retain`](#depz_frame_retain), [`depz_frame_release`](#depz_frame_release)
 - **Sources**: [`depz_source`](#depz_source), [`depz_source_create_camera`](#depz_source_create_camera), [`depz_source_set_base_calibration`](#depz_source_set_base_calibration), [`depz_replay_mode`](#depz_replay_mode), [`depz_replay_options_t`](#depz_replay_options_t), [`depz_replay_options_init`](#depz_replay_options_init), [`depz_source_create_recording`](#depz_source_create_recording), [`depz_source_open`](#depz_source_open), [`depz_source_grab`](#depz_source_grab), [`depz_source_close`](#depz_source_close), [`depz_source_release`](#depz_source_release), [`depz_source_info_t`](#depz_source_info_t), [`depz_source_info`](#depz_source_info), [`depz_source_anchors_t`](#depz_source_anchors_t), [`depz_source_stats_t`](#depz_source_stats_t), [`depz_source_stats`](#depz_source_stats), [`depz_source_pump_stats`](#depz_source_pump_stats), [`depz_source_anchors`](#depz_source_anchors), [`depz_source_fanout_fn`](#depz_source_fanout_fn), [`depz_source_add_fanout`](#depz_source_add_fanout), [`depz_source_remove_fanout`](#depz_source_remove_fanout), [`depz_source_decode_bgr`](#depz_source_decode_bgr), [`depz_source_decode_gray`](#depz_source_decode_gray)
 - **Pipeline**: [`DEPZ_STREAM_*`](#depz_stream_), [`depz_drop_policy`](#depz_drop_policy), [`depz_roi_t`](#depz_roi_t), [`DEPZ_PROFILE_*`](#depz_profile_), [`depz_recal_config_t`](#depz_recal_config_t), [`depz_recal_config_init`](#depz_recal_config_init), [`depz_pipeline_config_t`](#depz_pipeline_config_t), [`depz_pipeline_config_init`](#depz_pipeline_config_init), [`depz_pipeline`](#depz_pipeline), [`depz_stage`](#depz_stage), [`depz_pipeline_create`](#depz_pipeline_create), [`depz_pipeline_start`](#depz_pipeline_start), [`depz_pipeline_get`](#depz_pipeline_get), [`depz_pipeline_request_photo`](#depz_pipeline_request_photo), [`depz_pipeline_wait_photo`](#depz_pipeline_wait_photo), [`depz_pipeline_stop`](#depz_pipeline_stop), [`depz_pipeline_release`](#depz_pipeline_release), [`depz_pipeline_reset_camera_source`](#depz_pipeline_reset_camera_source), [`depz_pipeline_last_error`](#depz_pipeline_last_error), [`depz_depth_scale_kind`](#depz_depth_scale_kind), [`depz_pipeline_info_t`](#depz_pipeline_info_t), [`depz_pipeline_info`](#depz_pipeline_info), [`depz_pipeline_filter_t`](#depz_pipeline_filter_t), [`depz_pipeline_filter_at`](#depz_pipeline_filter_at), [`depz_pipeline_source_info`](#depz_pipeline_source_info), [`depz_pipeline_metrics_t`](#depz_pipeline_metrics_t), [`depz_pipeline_metrics`](#depz_pipeline_metrics), [`depz_pipeline_set_streams`](#depz_pipeline_set_streams), [`depz_pipeline_calibration`](#depz_pipeline_calibration), [`depz_pipeline_set_calibration`](#depz_pipeline_set_calibration), [`depz_pipeline_apply_correction`](#depz_pipeline_apply_correction)
 - **Recordings**: [`depz_recording_options_t`](#depz_recording_options_t), [`depz_recording_options_init`](#depz_recording_options_init), [`depz_recording_result_t`](#depz_recording_result_t), [`depz_recording_status_t`](#depz_recording_status_t), [`depz_recording_start`](#depz_recording_start), [`depz_recording_stop`](#depz_recording_stop), [`depz_recording_pause`](#depz_recording_pause), [`depz_recording_resume`](#depz_recording_resume), [`depz_recording_status`](#depz_recording_status), [`depz_recording_capture_still`](#depz_recording_capture_still), [`depz_source_recording_tracks_json`](#depz_source_recording_tracks_json), [`depz_source_embedded_camera_json`](#depz_source_embedded_camera_json)
@@ -27,7 +27,7 @@ declarations and doc-comments. Edit the doc-comments in the headers, not this fi
 - **Extensions**: [`depz_error_set`](#depz_error_set), [`depz_frame_put_image`](#depz_frame_put_image), [`depz_source_vtable_t`](#depz_source_vtable_t), [`depz_source_create_custom`](#depz_source_create_custom), [`depz_decode_options_t`](#depz_decode_options_t), [`depz_decode_options_init`](#depz_decode_options_init), [`depz_decode_bgr`](#depz_decode_bgr), [`depz_stage_geometry_t`](#depz_stage_geometry_t), [`DEPZ_CANVAS_EYE_*`](#depz_canvas_eye_), [`depz_canvas_request_t`](#depz_canvas_request_t), [`depz_stage_vtable_t`](#depz_stage_vtable_t), [`depz_stage_create`](#depz_stage_create), [`depz_stage_release`](#depz_stage_release), [`depz_stage_info`](#depz_stage_info)
 - **Settings (`depz/inference.h`)**: [`depz_inference_config_t`](#depz_inference_config_t), [`depz_inference_config_init`](#depz_inference_config_init), [`depz_inference_config_from_env`](#depz_inference_config_from_env), [`depz_inference_configure`](#depz_inference_configure)
 - **Models and engines (`depz/inference.h`)**: [`depz_default_for`](#depz_default_for), [`depz_depth_output`](#depz_depth_output), [`depz_model_info_t`](#depz_model_info_t), [`depz_model_count`](#depz_model_count), [`depz_model_at`](#depz_model_at), [`depz_model_variant_t`](#depz_model_variant_t), [`depz_model_variant_at`](#depz_model_variant_at), [`depz_engine_class_t`](#depz_engine_class_t), [`depz_engine_class_code`](#depz_engine_class_code), [`depz_engine_info_t`](#depz_engine_info_t), [`depz_engine_list`](#depz_engine_list), [`depz_describe_engines`](#depz_describe_engines), [`depz_engine_list_count`](#depz_engine_list_count), [`depz_engine_list_at`](#depz_engine_list_at), [`depz_engine_list_release`](#depz_engine_list_release)
-- **Engine packs: where the SDK's engines find their runtimes (`depz/inference.h`)**: [`depz_engine_add_search_path`](#depz_engine_add_search_path), [`depz_engine_probe`](#depz_engine_probe), [`depz_engines_options_t`](#depz_engines_options_t), [`depz_engines_options_init`](#depz_engines_options_init), [`depz_engines_list`](#depz_engines_list), [`depz_engines_install`](#depz_engines_install), [`depz_engines_install_from`](#depz_engines_install_from), [`depz_engines_pack`](#depz_engines_pack), [`depz_engines_verify`](#depz_engines_verify), [`depz_engines_prune`](#depz_engines_prune), [`DEPZ_MAX_REGION_SIZES`](#depz_max_region_sizes), [`depz_input_size_kind`](#depz_input_size_kind), [`depz_model_support_t`](#depz_model_support_t), [`depz_model_support`](#depz_model_support), [`depz_model_default_t`](#depz_model_default_t), [`depz_model_default`](#depz_model_default), [`depz_model_default_mono`](#depz_model_default_mono), [`DEPZ_MAX_INPUT_SIZES`](#depz_max_input_sizes), [`depz_input_sizes_t`](#depz_input_sizes_t), [`depz_model_input_sizes`](#depz_model_input_sizes), [`depz_engine_parse_slug`](#depz_engine_parse_slug), [`depz_model_is_cached`](#depz_model_is_cached), [`depz_model_download`](#depz_model_download), [`depz_model_files`](#depz_model_files), [`depz_engine_cache_status_t`](#depz_engine_cache_status_t), [`depz_engine_cache_status`](#depz_engine_cache_status), [`depz_engine_caches_clear`](#depz_engine_caches_clear), [`depz_inference`](#depz_inference), [`depz_inference_create`](#depz_inference_create), [`DEPZ_CPUS_*`](#depz_cpus_), [`depz_engine_option_t`](#depz_engine_option_t), [`depz_engine_options_t`](#depz_engine_options_t), [`depz_inference_create_with_options`](#depz_inference_create_with_options), [`depz_inference_release`](#depz_inference_release), [`depz_inference_retain`](#depz_inference_retain), [`depz_inference_info_t`](#depz_inference_info_t), [`depz_inference_info`](#depz_inference_info), [`depz_inference_infer`](#depz_inference_infer), [`depz_inference_warmup`](#depz_inference_warmup), [`depz_inference_set_intrinsics`](#depz_inference_set_intrinsics), [`depz_inference_control_set_number`](#depz_inference_control_set_number), [`depz_inference_control_set_text`](#depz_inference_control_set_text), [`depz_running_engine_info_t`](#depz_running_engine_info_t), [`depz_inference_engine_info`](#depz_inference_engine_info)
+- **Engine packs: where the SDK's engines find their runtimes (`depz/inference.h`)**: [`depz_engine_add_search_path`](#depz_engine_add_search_path), [`depz_engine_probe`](#depz_engine_probe), [`depz_engines_options_t`](#depz_engines_options_t), [`depz_engines_options_init`](#depz_engines_options_init), [`depz_engines_list`](#depz_engines_list), [`depz_engines_install`](#depz_engines_install), [`depz_engines_install_from`](#depz_engines_install_from), [`depz_engines_pack`](#depz_engines_pack), [`depz_engines_verify`](#depz_engines_verify), [`depz_engines_prune`](#depz_engines_prune), [`DEPZ_MAX_REGION_SIZES`](#depz_max_region_sizes), [`depz_input_size_kind`](#depz_input_size_kind), [`depz_model_support_t`](#depz_model_support_t), [`depz_model_support`](#depz_model_support), [`depz_model_default_t`](#depz_model_default_t), [`depz_model_default`](#depz_model_default), [`depz_model_default_mono`](#depz_model_default_mono), [`DEPZ_MAX_INPUT_SIZES`](#depz_max_input_sizes), [`depz_input_sizes_t`](#depz_input_sizes_t), [`depz_model_input_sizes`](#depz_model_input_sizes), [`depz_engine_parse_slug`](#depz_engine_parse_slug), [`depz_model_is_cached`](#depz_model_is_cached), [`depz_model_download`](#depz_model_download), [`depz_model_files`](#depz_model_files), [`depz_engine_cache_status_t`](#depz_engine_cache_status_t), [`depz_engine_cache_status`](#depz_engine_cache_status), [`depz_engine_caches_clear`](#depz_engine_caches_clear), [`depz_inference`](#depz_inference), [`depz_inference_create`](#depz_inference_create), [`DEPZ_CPUS_*`](#depz_cpus_), [`depz_engine_option_t`](#depz_engine_option_t), [`depz_engine_options_t`](#depz_engine_options_t), [`depz_inference_create_with_options`](#depz_inference_create_with_options), [`depz_inference_release`](#depz_inference_release), [`depz_inference_retain`](#depz_inference_retain), [`depz_inference_info_t`](#depz_inference_info_t), [`depz_inference_info`](#depz_inference_info), [`depz_inference_infer`](#depz_inference_infer), [`depz_inference_warmup`](#depz_inference_warmup), [`depz_inference_set_intrinsics`](#depz_inference_set_intrinsics), [`depz_inference_control_set_number`](#depz_inference_control_set_number), [`depz_inference_control_set_text`](#depz_inference_control_set_text), [`depz_inference_control_get`](#depz_inference_control_get), [`depz_running_engine_info_t`](#depz_running_engine_info_t), [`depz_inference_engine_info`](#depz_inference_engine_info)
 - **Extensions: an own engine (`depz/inference.h`)**: [`depz_tensor_type`](#depz_tensor_type), [`depz_tensor_t`](#depz_tensor_t), [`depz_output_alloc_fn`](#depz_output_alloc_fn), [`depz_engine_vtable_t`](#depz_engine_vtable_t), [`depz_engine_register`](#depz_engine_register), [`depz_engine_unregister`](#depz_engine_unregister), [`depz_engine_session`](#depz_engine_session), [`depz_engine_open`](#depz_engine_open), [`depz_engine_session_input_count`](#depz_engine_session_input_count), [`depz_engine_session_input`](#depz_engine_session_input), [`depz_engine_session_run`](#depz_engine_session_run), [`depz_engine_session_release`](#depz_engine_session_release), [`depz_engine_open_with_options`](#depz_engine_open_with_options), [`depz_engine_session_running_info`](#depz_engine_session_running_info), [`depz_engine_session_parallel_runs`](#depz_engine_session_parallel_runs), [`depz_engine_session_bind`](#depz_engine_session_bind), [`depz_engine_session_run_bound`](#depz_engine_session_run_bound), [`depz_engine_session_output_count`](#depz_engine_session_output_count), [`depz_engine_session_output`](#depz_engine_session_output), [`depz_engine_outputs`](#depz_engine_outputs), [`depz_engine_session_run_outputs`](#depz_engine_session_run_outputs), [`depz_engine_outputs_count`](#depz_engine_outputs_count), [`depz_engine_outputs_at`](#depz_engine_outputs_at), [`depz_engine_outputs_release`](#depz_engine_outputs_release)
 - **Extensions: an own model (`depz/inference.h`)**: [`depz_model_vtable_t`](#depz_model_vtable_t), [`depz_inference_create_custom`](#depz_inference_create_custom)
 - **The depth stage (`depz/depth.h`)**: [`depz_depth_stage_create`](#depz_depth_stage_create), [`depz_scale_point_t`](#depz_scale_point_t), [`depz_depth_scale_t`](#depz_depth_scale_t), [`depz_depth_stage_fit_scale`](#depz_depth_stage_fit_scale), [`depz_depth_stage_reset_scale`](#depz_depth_stage_reset_scale), [`depz_pipeline_set_roi`](#depz_pipeline_set_roi), [`depz_pipeline_clear_roi`](#depz_pipeline_clear_roi)
@@ -336,6 +336,12 @@ typedef struct {
    * DEPZ_LINUX_BACKEND_V4L2 (DEPZ_LINUX_BACKEND: v4l2 / usbfs, any letter case;
    * empty: v4l2; another value: depz_config_from_env DEPZ_E_INVALID_ARGUMENT). */
   depz_linux_backend linux_backend;
+  /* Time a live camera's frames by the camera's own clock (depz_frame_timing's time_source
+   * "device_clock"); DEPZ_SWITCH_OFF: every frame by its arrival, with a larger uncertainty.
+   * Default: on on Linux, off on Windows, where the clock is read by command beside the
+   * stream (Varius, Minima, Clarity). macOS gives none (DEPZ_CAMERA_CLOCK: off / none / 0:
+   * off; empty: the default; anything else: on). */
+  depz_switch camera_clock;
 } depz_config_t;
 ```
 
@@ -1359,6 +1365,61 @@ DEPZ_API depz_status depz_frame_timing(const depz_frame *f, depz_frame_timing_t 
 
 See [`depz_frame_timing_t`](#depz_frame_timing_t).
 
+### depz_picture
+
+```c
+typedef int32_t depz_picture;
+enum {
+  DEPZ_PICTURE_RAW = 1,          /* an eye as delivered: DEPZ_IMAGE_LEFT, DEPZ_IMAGE_RIGHT */
+  DEPZ_PICTURE_RECTIFIED = 2,    /* DEPZ_IMAGE_RECTIFIED_LEFT, DEPZ_IMAGE_RECTIFIED_RIGHT */
+  DEPZ_PICTURE_DEPTH = 3         /* the grid of disparity, depth and point cloud */
+};
+```
+
+A picture of a pipeline's frame, for the time of its points. 0 is none of them: the caller
+always says which one, for the same pixel has another time in each.
+
+### depz_frame_point_time
+
+```c
+DEPZ_API depz_status depz_frame_point_time(const depz_frame *f, depz_picture picture, depz_eye eye, const double *x,
+                                           const double *y, size_t n, int64_t *start_ns, int64_t *middle_ns,
+                                           int64_t *end_ns);
+```
+
+When points of a picture were exposed, on the host clock (ns; depz_frame_timing_t's
+clock_domain): a rolling shutter gives every row of the sensor its own time, and after the
+turn of the eyes and the rectification a pixel's row in the picture is not its row in the
+sensor. Everything between is taken from the frame, which keeps the rectification it was made
+with. The rule and its vectors: contracts/point-time/. x, y: n points in pixels of that picture
+(pixel centres at whole numbers, fractions allowed); start_ns, middle_ns, end_ns: n values each,
+any of them may be NULL. eye: DEPZ_EYE_DEFAULT is the left one. The images need not be in the frame.
+DEPZ_PICTURE_DEPTH in the eye the maps are in (depz_frame_info_t.eye): as rectified. In the other eye:
+when that eye saw the same point (at x - disparity; needs DEPZ_IMAGE_DISPARITY in the frame and
+maps in the left eye, else DEPZ_E_INVALID_STATE).
+A point without a time gets INT64_MIN in all three, the others keep theirs: outside the picture
+(or NaN), outside the lens circle, a rectified pixel that shows nothing of the eye, no disparity there.
+middle_ns may be off by timestamp_uncertainty_ns + exposure_uncertainty_ns / 2 of the frame's
+timing, mostly in common for all its points.
+DEPZ_E_INVALID_ARGUMENT: picture or eye is none of theirs (picture 0 too), the right eye of a one-eye
+frame. DEPZ_E_UNAVAILABLE: a frame without timing (a program's own source gives none), one that no
+pipeline made (a grabbed one), the rectified or depth picture of a frame that was not rectified.
+Python: FramePacket.point_time_ns.
+
+### depz_frame_point_time_offsets
+
+```c
+DEPZ_API depz_status depz_frame_point_time_offsets(const depz_frame *f, depz_picture picture, depz_eye eye,
+                                                   depz_image_t *out);
+```
+
+How long after exposure_start_ns the exposure of each pixel of a picture starts: F32, ns, of the
+picture's size; NaN where there is no time. Offsets, not times: add them to exposure_start_ns in
+float64 or int64 (float32 cannot hold a host time). They do not depend on the exposure and stay the
+same memory while the rectification and the camera mode do; only the other eye of
+DEPZ_PICTURE_DEPTH is made for each frame. out->data is valid until the frame's last reference is
+released. Errors as depz_frame_point_time. Python: FramePacket.point_time_offsets_ns.
+
 ### depz_frame_image
 
 ```c
@@ -1600,8 +1661,9 @@ typedef struct {
   uint32_t struct_size;
   int64_t frames_captured;       /* a camera: frames read from the device since the source
                                     was made (across a reopen) */
-  int64_t frames_lost;           /* a camera: frames lost in the current stream (gaps in
-                                    the driver's frame sequence; Linux only) */
+  int64_t frames_lost;           /* a camera: frames lost in the current stream: gaps in the
+                                    driver's frame sequence (Linux only), and JPEGs that came
+                                    without their end (part of the picture is missing: dropped) */
   int64_t packets_without_time;  /* a camera: packets without a timestamp (skipped) */
 } depz_source_stats_t;
 ```
@@ -2349,9 +2411,9 @@ DEPZ_API depz_status depz_recording_start(depz_pipeline *p, const char *path,
 ```
 
 Starts recording what the pipeline's source delivers, the camera's own
-bytes, on a running pipeline (else DEPZ_E_INVALID_STATE). A source without
-them, a program's own, is DEPZ_E_UNAVAILABLE; a live camera
-DEPZ_E_NOT_IMPLEMENTED until its source is native. One recording per
+bytes, on a running pipeline (else DEPZ_E_INVALID_STATE): a live camera's, a
+recording's, a program's own source that gives them (else
+DEPZ_E_UNAVAILABLE). One recording per
 pipeline at a time: DEPZ_E_INVALID_STATE. opt NULL: the defaults; its
 struct_size below the first version's: DEPZ_E_UNSUPPORTED_VERSION.
 
@@ -2532,7 +2594,8 @@ seek_relative_us, step_one_forward / step_one_backward, the loop setter).
 The rules (the reference's, contracts/sdk/porting.md "N8b"):
  - pause: no frame is handed out until resume; a realtime replay drops the
    frame waiting in its slot. A paused grab gives DEPZ_E_TIMEOUT (after at
-   most 50 ms for an every-frame replay).
+   most 50 ms for an every-frame replay). Before open too: the source, or a
+   pipeline started on it, opens paused. A close ends a pause.
  - resume: plays on from the position; pacing starts again from there (no
    catching up on the time paused). At the end, without a seek: nothing more.
  - seek (to the frame at or before pts_us; seek_frame: exactly that frame of
@@ -2546,7 +2609,7 @@ The rules (the reference's, contracts/sdk/porting.md "N8b"):
    at_eof); a realtime replay keeps its last frame for the next grab.
  - loop: at the end it starts again at the first frame. The wrap is no
    seek: a pause lets no frame through. A file without frames ends.
-Not open: DEPZ_E_INVALID_STATE. Not a recording: DEPZ_E_INVALID_ARGUMENT.
+Not open: DEPZ_E_INVALID_STATE (but pause and resume). Not a recording: DEPZ_E_INVALID_ARGUMENT.
 Callable while a pipeline runs on the source, but then the pipeline's
 depz_replay\_\* calls are the ones to use (they keep its queue in step).
 
@@ -2674,7 +2737,6 @@ enum {
   DEPZ_SCOPE_CALIBRATION = 3,
   DEPZ_SCOPE_CAMERA = 4,
   DEPZ_SCOPE_FILTER = 5,         /* with the filter's slug */
-  DEPZ_SCOPE_RECALIBRATION = 6,
   DEPZ_SCOPE_STAGE = 7,          /* with the stage's name */
   DEPZ_SCOPE_VIEW = 8            /* a wide-angle calibration's view window (base/view.h); a
                                     pinhole calibration: DEPZ_E_NOT_FOUND */
@@ -3603,7 +3665,8 @@ and stored as "no correction" in the camera (and its web copy when that is
 on) in every mode, whatever persist says: the old correction does not come
 back at the next start. The mode stays (continuous starts over from the base
 calibration). A recording: DEPZ_E_UNAVAILABLE, details {"source":
-"recording"}. Python: Recalibration.reset_correction().
+"recording"}. Waits for it up to wait_ms (DEPZ_E_TIMEOUT); 0: 10 s. Python:
+Recalibration.reset_correction().
 
 ### depz_recal_set_reference_distance
 
@@ -3613,7 +3676,8 @@ DEPZ_API depz_status depz_recal_set_reference_distance(depz_pipeline *p, double 
 ```
 
 Sets the depth scale from one known distance: a point the pipeline gives
-at measured_m metres is true_m metres away.
+at measured_m metres is true_m metres away. Waits for it up to wait_ms
+(DEPZ_E_TIMEOUT); 0: 10 s.
 
 ### depz_recal_event_kind
 
@@ -4070,7 +4134,9 @@ typedef struct {
    * fills *req (struct_size set, the rest zero on entry) and sets *wanted to 1;
    * *wanted left 0: no wish. A flag, not a status, so that a failure is a
    * failure: a status other than DEPZ_OK (with depz_error_set's message) fails
-   * start. Called on start's thread before prepare, never per frame. NULL: no
+   * start. Called on start's thread before prepare and after each change of the
+   * stage's controls (another canvas then: built again, prepare called again; one
+   * that is refused: the control's value put back), never per frame. NULL: no
    * wish. */
   depz_status (*requested_canvas)(void *user, depz_canvas_request_t *req, int32_t *wanted);
   /* Python: Stage.warmup. Once, in start, on a thread of the pipeline's while
@@ -4128,6 +4194,9 @@ typedef struct {
   depz_status (*wait)(void *user, void *run, int32_t timeout_ms);
   depz_status (*complete)(void *user, void *run, depz_frame *f);
   void (*cancel)(void *user, void *run);
+  /* Member i of its enum control name (enum_count of them; depz_control_enum_member).
+   * NULL: its controls have no enum, or DEPZ_E_UNAVAILABLE. */
+  depz_status (*control_enum_member)(void *user, const char *name, size_t i, depz_enum_member_t *out);
 } depz_stage_vtable_t;
 ```
 
@@ -4673,8 +4742,8 @@ DEPZ_DEFAULT_FOR_MONO and its default_variant (contracts/models/catalog.json: Me
 has_default 0 when the catalog names none. Pure data, as depz_model_default. Python:
 default_model(engine_slug, mono=True).
 
-Which model input sizes depz_inference_create's in_w, in_h accept for a model (a catalog
-family or a program's own, depz_model_register) on engine: fills \*out (struct_size set by
+Which model input sizes depz_inference_create's in_w, in_h accept for a model of the
+catalog on engine: fills \*out (struct_size set by
 the caller), as depz_model_support_t's region_kind / region_sizes.
 kind DEPZ_INPUT_SIZE_ANY: any size whose sides are multiples of engines.json
 region_limits.input_multiple (a classical matcher, or a network with a free-size file on an
@@ -5079,6 +5148,17 @@ DEPZ_INFERENCE_API depz_status depz_inference_control_set_text(depz_inference *i
 
 See [`depz_inference_control_set_number`](#depz_inference_control_set_number).
 
+### depz_inference_control_get
+
+```c
+DEPZ_INFERENCE_API depz_status depz_inference_control_get(depz_inference *inf, const char *name,
+                                                          depz_control_t *out);
+```
+
+One of the model's controls with the value in force (Python: the model's control_get), also
+after a pipeline's DEPZ_SCOPE_INFERENCE or depz_depth_stage_fit_scale changed it: the record
+of depz_control_get with that scope. Errors and waiting as the set.
+
 ### depz_running_engine_info_t
 
 ```c
@@ -5307,7 +5387,8 @@ DEPZ_INFERENCE_API depz_status depz_engine_session_run(depz_engine_session *s, c
                                                        size_t n_outputs);
 ```
 
-See [`depz_engine_session`](#depz_engine_session).
+DEPZ_E_ENGINE_STALLED: the run was given up on and may still end: keep its
+buffers (these, or the slot's bound ones) for the rest of the process.
 
 ### depz_engine_session_release
 
@@ -5315,7 +5396,7 @@ See [`depz_engine_session`](#depz_engine_session).
 DEPZ_INFERENCE_API void depz_engine_session_release(depz_engine_session *s);
 ```
 
-See [`depz_engine_session`](#depz_engine_session).
+See [`depz_engine_session_run`](#depz_engine_session_run).
 
 ### depz_engine_open_with_options
 

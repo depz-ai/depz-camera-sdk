@@ -90,7 +90,9 @@ public:
   // What the SDK's source asks (ros_source below).
   void open(depz_source_info_t & info);
   bool grab(int32_t timeout_ms, depz_image_t & image, int64_t & pts_us);
-  depz::Calibration calibration();
+  // The calibration of the pair last given, or none when it is the one in `given` (what this source
+  // gave before: each connection's pipeline has to be told once).
+  depz::Calibration calibration(std::shared_ptr<const std::string> & given);
 
 private:
   using Image = sensor_msgs::msg::Image;
@@ -130,8 +132,8 @@ private:
   std::deque<CameraInfo> infos_[2];  // the latest of each eye, oldest first
   std::deque<Pair> waiting_;         // pairs whose camera_info are not all here yet, oldest first
   CameraInfo used_[2];  // the camera_info the calibration below was made from
-  // the latest, the last grab's, the SDK's
-  std::shared_ptr<const std::string> json_, current_, given_;
+  // the latest, the last grab's
+  std::shared_ptr<const std::string> json_, current_;
   std::array<int32_t, 2> size_{0, 0};  // of one eye: the first pair's; the source's size
   std::deque<Pair> queue_;
   struct Mark

@@ -138,8 +138,9 @@ typedef struct {
   uint32_t struct_size;
   int64_t frames_captured;       /* a camera: frames read from the device since the source
                                     was made (across a reopen) */
-  int64_t frames_lost;           /* a camera: frames lost in the current stream (gaps in
-                                    the driver's frame sequence; Linux only) */
+  int64_t frames_lost;           /* a camera: frames lost in the current stream: gaps in the
+                                    driver's frame sequence (Linux only), and JPEGs that came
+                                    without their end (part of the picture is missing: dropped) */
   int64_t packets_without_time;  /* a camera: packets without a timestamp (skipped) */
 } depz_source_stats_t;
 /* The source's counters now. All zero for a recording and a program's own

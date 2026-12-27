@@ -12,7 +12,7 @@ Each camera family has its own pages next to this one:
 ## Contents
 
 - **Pipeline**: [`Pipeline`](#pipeline), [`Stage`](#stage), [`CanvasRequest`](#canvasrequest), [`StageGeometry`](#stagegeometry), [`StageBuildContext`](#stagebuildcontext), [`StageFrame`](#stageframe), [`StagePending`](#stagepending), [`build_pipeline`](#build_pipeline), [`register_stage_kind`](#register_stage_kind), [`PipelineConfig`](#pipelineconfig), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`ErrorInfo`](#errorinfo), [`Stream`](#stream), [`ControlSet`](#controlset), [`Replay`](#replay), [`Recording`](#recording), [`RecordingOptions`](#recordingoptions), [`FramePacket`](#framepacket), [`Intrinsics`](#intrinsics), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationMode`](#recalibrationmode), [`RecalibrationProfile`](#recalibrationprofile), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`Correction`](#correction), [`PipelineMetrics`](#pipelinemetrics), [`RecalibrationState`](#recalibrationstate), [`RecalibrationDistance`](#recalibrationdistance), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationReason`](#recalibrationreason), [`RecalibrationUnavailable`](#recalibrationunavailable), [`RecalibrationSample`](#recalibrationsample)
-- **Sources**: [`FrameSource`](#framesource), [`CameraSource`](#camerasource), [`MkvSource`](#mkvsource), [`SourceInfo`](#sourceinfo), [`SourceStats`](#sourcestats), [`RawFrame`](#rawframe), [`FrameTiming`](#frametiming), [`RECORDING_SCHEMA`](#recording_schema), [`RecordingTrack`](#recordingtrack), [`RecordingAttachment`](#recordingattachment), [`RecordedCamera`](#recordedcamera), [`RecordingInfo`](#recordinginfo), [`read_recording_info`](#read_recording_info), [`recording_json`](#recording_json)
+- **Sources**: [`FrameSource`](#framesource), [`CameraSource`](#camerasource), [`MkvSource`](#mkvsource), [`SourceInfo`](#sourceinfo), [`SourceStats`](#sourcestats), [`RawFrame`](#rawframe), [`FrameTiming`](#frametiming), [`PointTime`](#pointtime), [`RECORDING_SCHEMA`](#recording_schema), [`RecordingTrack`](#recordingtrack), [`RecordingAttachment`](#recordingattachment), [`RecordedCamera`](#recordedcamera), [`RecordingInfo`](#recordinginfo), [`read_recording_info`](#read_recording_info), [`recording_json`](#recording_json)
 - **Inference**: [`__version__`](#__version__), [`InferenceSettings`](#inferencesettings), [`configure_inference`](#configure_inference), [`current_inference_settings`](#current_inference_settings), [`build_inference`](#build_inference), [`download_model`](#download_model), [`is_model_cached`](#is_model_cached), [`input_size_support`](#input_size_support), [`list_models`](#list_models), [`ModelInfo`](#modelinfo), [`ModelVariantInfo`](#modelvariantinfo), [`get_inference`](#get_inference), [`register_inference`](#register_inference), [`InferenceVariant`](#inferencevariant), [`ModelFile`](#modelfile), [`InferenceBase`](#inferencebase), [`host_info`](#host_info), [`HostInfo`](#hostinfo), [`GpuInfo`](#gpuinfo)
 - **Engines**: [`describe_engines`](#describe_engines), [`list_engines`](#list_engines), [`EngineInfo`](#engineinfo), [`model_support`](#model_support), [`ModelSupport`](#modelsupport), [`RegionLimits`](#regionlimits), [`RunningEngineInfo`](#runningengineinfo), [`default_model`](#default_model), [`engine_cache_status`](#engine_cache_status), [`EngineCacheStatus`](#enginecachestatus), [`clear_engine_caches`](#clear_engine_caches), [`install_engines`](#install_engines), [`install_engines_from`](#install_engines_from), [`EngineInstallOptions`](#engineinstalloptions), [`list_engine_packs`](#list_engine_packs), [`verify_engine_packs`](#verify_engine_packs), [`prune_engine_packs`](#prune_engine_packs), [`InferenceEngine`](#inferenceengine), [`InferenceFuture`](#inferencefuture), [`EventFuture`](#eventfuture), [`make_engine`](#make_engine), [`parse_engine_slug`](#parse_engine_slug), [`tensorrt_precision`](#tensorrt_precision)
 - **Depth**: [`__version__`](#__version__), [`DepthStage`](#depthstage), [`DepthInferenceBase`](#depthinferencebase), [`NeuralInferenceBase`](#neuralinferencebase), [`NeuralStereoInferenceBase`](#neuralstereoinferencebase), [`NeuralMonoInferenceBase`](#neuralmonoinferencebase), [`ClassicStereoInferenceBase`](#classicstereoinferencebase), [`StereoPairOutput`](#stereopairoutput), [`IMAGENET_BLOB_MEAN`](#imagenet_blob_mean), [`IMAGENET_BLOB_SCALE`](#imagenet_blob_scale), [`SgbmInference`](#sgbminference), [`StereoBMInference`](#stereobminference), [`plan_region`](#plan_region), [`input_size_for_eye`](#input_size_for_eye), [`region_limits`](#region_limits), [`RegionPlan`](#regionplan), [`RegionStatus`](#regionstatus)
@@ -598,8 +598,7 @@ class PipelineInfo(source: 'Optional[SourceInfo]', model: str, model_label: str,
 
 What a :class:`Pipeline` runs, as of the call
 (:meth:`Pipeline.info`). The model's fields are its depth stage's (empty
-without one; step 3 of the SDK split moves them to the stage's
-``info()``).
+without one).
 
 ### FilterInfo
 
@@ -646,6 +645,8 @@ The controls of one scope of a pipeline (:meth:`Pipeline.controls`):
   a network's left-right check, …);
 - ``"calibration"`` — the rectification's (``rectify_alpha``,
   ``canvas_fit_mode``, …);
+- ``"view"`` — the view window's of a wide-angle camera (where it looks,
+  its field of view, …);
 - ``"filter:<slug>"`` — one filter's (:attr:`PipelineInfo.filters`);
 - ``"camera"`` — the camera's own (exposure, gain, …): written to the
   device directly; a recording has its recorded values and no writes.
@@ -878,6 +879,51 @@ on each field.
 The rectified picture :attr:`depth` and :attr:`point_cloud` line
 up with — the one to show next to them: :attr:`rectified_right`
 when :attr:`eye` is ``"right"``, else :attr:`rectified_left`.
+
+#### FramePacket.point_time_ns
+
+```python
+point_time_ns(self, x, y, eye: str = 'left', *, picture: str) -> 'PointTime'
+```
+
+When the point ``(x, y)`` of a picture of this packet was exposed
+(:class:`~depz_camera_sdk.PointTime`: start, middle and end on the host clock, ns). A
+DEPZ camera has a rolling shutter: every row of its sensor has its own time, and after the
+turn of the eyes and the rectification a pixel's row in the picture is not its row in
+the sensor. Everything that lies between is taken from the packet.
+
+``x``, ``y``: pixels of the picture you hold, numbers or arrays (pixel centres at whole
+numbers, fractions allowed). ``picture`` says which one, and has no default: the same pixel
+has another time in each.
+
+- ``"rectified"``: :attr:`rectified_left` / :attr:`rectified_right`, by ``eye``;
+- ``"raw"``: :attr:`left` / :attr:`right`, by ``eye``;
+- ``"depth"``: :attr:`disparity`, :attr:`depth` and the grid of :attr:`point_cloud`. In the eye
+  they are in (:attr:`eye`) the same as ``"rectified"``; ``eye="right"`` is when the right eye
+  saw that same point (at ``x - disparity``; needs :attr:`disparity`, else :class:`DepzError`
+  ``invalid_state``).
+
+The streams of the pictures need not be on. A point without a time has ``valid`` False and the
+others keep theirs: outside the picture or NaN, outside the lens circle, a rectified pixel
+that shows nothing of the eye. ``invalid_argument``: shapes that do not go together, an
+unknown eye or picture. ``unavailable``: a frame without :attr:`timing`.
+
+#### FramePacket.point_time_offsets_ns
+
+```python
+point_time_offsets_ns(self, eye: str = 'left', *, picture: str) -> numpy.ndarray
+```
+
+How long after ``timing.exposure_start_ns`` the exposure of each pixel of a picture starts
+(``picture`` as in :meth:`point_time_ns`): float32 nanoseconds, ``H x W`` of that picture;
+NaN where there is no time. Offsets, not times: for times add them as
+``timing.exposure_start_ns + offsets.astype(numpy.float64)`` (float32 cannot hold a time of the
+host clock), or ask :meth:`point_time_ns`. The middle of a pixel's exposure is
+``timing.exposure_ns / 2`` after its start.
+
+They do not depend on the exposure, and stay the same array while the rectification and
+the camera mode do (read-only, shared by the packets: copy it to write into it); only the
+other eye of ``"depth"`` is made anew for each frame.
 
 ### Intrinsics
 
@@ -1494,7 +1540,8 @@ from the device since the source was created, frames lost in the
 current stream (gaps in the driver's frame sequence; a frame without
 a camera-clock record counts a gap in the kernel's frame times only
 by the period the camera clock measured, never by the mode's nominal
-one; Linux only), packets without a timestamp (skipped).
+one; Linux only; and, on every system, a JPEG that came without its
+end), packets without a timestamp (skipped).
 
 #### CameraSource.camera_info *(property)*
 
@@ -2107,18 +2154,14 @@ class FrameTiming(exposure_start_ns: int, exposure_end_ns: int, exposure_ns: int
 
 When a frame was exposed, row by row, on the host clock.
 
-A DEPZ camera has a rolling shutter: row ``y`` of the frame (``y`` = 0
-at the top of the captured frame, before any turn of a Varius V's eyes)
-was exposed from ``exposure_start_ns + y * row_time_ns`` for
-``exposure_ns``; it ended at ``exposure_start_ns + exposure_ns +
-y * row_time_ns``. :attr:`exposure_end_ns` is the end of the last row's.
+A DEPZ camera has a rolling shutter: sensor row ``y`` (``y`` = 0 at the top of
+the captured frame, before any turn of a Varius V's eyes) was exposed from
+``exposure_start_ns + y * row_time_ns`` for ``exposure_ns``. :attr:`exposure_end_ns`
+is the end of the last row's.
 
-The rows are those of the CAPTURED frame (:attr:`rows` of them, per eye):
-a source that delivers a smaller frame (``output_eye``: Clarity and Odin
-capture 720 rows and deliver 360 by default) delivers rows that span
-several - give :meth:`row_exposure_ns` the delivered frame's height
-(``rows=``). A Varius V's delivered eyes are turned: the captured rows are
-their columns.
+These rows are those of the CAPTURED frame (:attr:`rows` of them, per eye), not of a
+picture you hold: that one may be scaled, turned or rectified. When a pixel of it was
+exposed says :meth:`FramePacket.point_time_ns`.
 
 Times are integer nanoseconds on the host clock :attr:`clock_domain`
 (:func:`depz_camera_sdk.host_clock_ns` reads it now); UTC is
@@ -2140,10 +2183,21 @@ exposure): one number for those who need one.
 row_exposure_ns(self, row: int, rows: Optional[int] = None) -> tuple[int, int]
 ```
 
-``(start, end)`` of the exposure of row ``row`` (host clock, ns): a
-row of the captured frame, or - with ``rows`` - of a frame of ``rows``
-rows showing the same picture (the delivered frame of a source with
-``output_eye``): its centre on the captured rows (the rows it averages).
+``(start, end)`` of the exposure of row ``row`` (host clock, ns) of the captured sensor rows;
+for a point of a picture use ``FramePacket.point_time_ns(..., picture=...)``: a picture may be
+turned or rectified, and its rows are then not these. With ``rows``: a row of a frame of
+``rows`` rows that shows the same picture only smaller (``output_eye``), its centre on the
+captured rows.
+
+### PointTime
+
+```python
+class PointTime(start_ns: 'Union[int, np.ndarray]', middle_ns: 'Union[int, np.ndarray]', end_ns: 'Union[int, np.ndarray]', valid: 'Union[bool, np.ndarray]', uncertainty_ns: int) -> None
+```
+
+When points of a picture were exposed (:meth:`FramePacket.point_time_ns`), on the host clock
+of the frame's timing (:attr:`FrameTiming.clock_domain`; UTC: ``+ timing.utc_offset_ns``). One
+point asked: numbers; arrays asked: int64 arrays of their shape.
 
 ### RECORDING_SCHEMA
 
@@ -6523,7 +6577,7 @@ without opening it: whether the SDK can use it is :func:`scan_cameras`'s answer.
 ### Settings
 
 ```python
-class Settings(cache_dir: Optional[str] = None, calibration_web: str = 'https://depz.ai', correction_store: bool = True, recalibration: 'Optional[RecalibrationMode]' = None, recalibration_held_terms: frozenset = frozenset(), linux_backend: str = 'v4l2') -> None
+class Settings(cache_dir: Optional[str] = None, calibration_web: str = 'https://depz.ai', correction_store: bool = True, recalibration: 'Optional[RecalibrationMode]' = None, recalibration_held_terms: frozenset = frozenset(), linux_backend: str = 'v4l2', camera_clock: Optional[bool] = None) -> None
 ```
 
 Everything the SDK would otherwise take from its environment.

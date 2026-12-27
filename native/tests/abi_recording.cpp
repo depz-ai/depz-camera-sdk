@@ -962,6 +962,40 @@ TEST_CASE("recording durability: start creates the file, a folder that cannot be
   fs::remove_all(temp("made"), ec);
 }
 
+TEST_CASE("a capture_still that could not write its file leaves the next recording whole") {
+  Context c;
+  depz_replay_options_t o;
+  depz_replay_options_init(&o);
+  o.loop = DEPZ_SWITCH_ON;
+  depz_source *s = nullptr;
+  REQUIRE(depz_source_create_recording(c.ctx, recording("tiny_stereo.mkv").c_str(), &o, &s) == DEPZ_OK);
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, nullptr, 0, nullptr, &p) == DEPZ_OK);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  // a file where the still's folder should be: the recorder cannot start
+  const fs::path blocker = temp("still-blocker");
+  std::ofstream(blocker) << "x";
+  depz_recording_result_t r{};
+  r.struct_size = sizeof r;
+  CHECK(depz_recording_capture_still(p, (blocker / "still.mkv").string().c_str(), 3000, &r) != DEPZ_OK);
+  const fs::path out = temp("after-still.mkv");
+  REQUIRE(depz_recording_start(p, out.string().c_str(), nullptr) == DEPZ_OK);
+  depz_recording_status_t st{};
+  st.struct_size = sizeof st;
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (st.frames_written < 3 && std::chrono::steady_clock::now() < until) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    REQUIRE(depz_recording_status(p, &st) == DEPZ_OK);
+  }
+  REQUIRE(depz_recording_stop(p, &r) == DEPZ_OK);
+  CHECK(r.frames >= 3);
+  depz_pipeline_release(p);
+  depz_source_release(s);
+  std::error_code ec;
+  fs::remove(blocker, ec);
+  fs::remove(out, ec);
+}
+
 TEST_CASE("capture_still: one frame") {
   Context c;
   depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"), DEPZ_REPLAY_REALTIME, DEPZ_SWITCH_ON);
@@ -1016,6 +1050,43 @@ depz_replay_info_t replay_info(const depz_source *s) {
 
 }  // namespace
 
+TEST_CASE("a pause before open holds the first frame until resume; a close ends a pause") {
+  Context c;
+  depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
+  REQUIRE(depz_source_replay_pause(s) == DEPZ_OK);
+  REQUIRE(depz_source_open(s) == DEPZ_OK);
+  CHECK(replay_info(s).is_paused == 1);
+  CHECK(grab_index(s) == -1);
+  REQUIRE(depz_source_replay_resume(s) == DEPZ_OK);
+  CHECK(grab_index(s, 3000) == 0);
+  REQUIRE(depz_source_replay_pause(s) == DEPZ_OK);
+  REQUIRE(depz_source_close(s) == DEPZ_OK);
+  CHECK(replay_info(s).is_paused == 0);
+  depz_source_release(s);
+}
+
+TEST_CASE("a recording's frame that does not decode is no frame: the grab goes on after it") {
+  Context c;
+  std::ifstream in(recording("tiny_stereo.mkv"), std::ios::binary);
+  std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  size_t at = 0;
+  for (int i = 0; i < 3; i++) {  // the third frame's JPEG, frame 2
+    at = data.find("\xff\xd8\xff", at + 1);
+    REQUIRE(at != std::string::npos);
+  }
+  data.replace(at + 2, 300, 300, '\0');  // its tables: no decoder makes a picture of it
+  const fs::path file = temp("undecodable.mkv");
+  std::ofstream(file, std::ios::binary) << data;
+  depz_source *s = replay(c.ctx, file.string());
+  REQUIRE(depz_source_open(s) == DEPZ_OK);
+  std::vector<int64_t> got;
+  for (int i = 0; i < 6; i++) got.push_back(grab_index(s, 3000));  // (-1: DEPZ_E_TIMEOUT)
+  CHECK(got == std::vector<int64_t>{0, 1, -1, 3, 4, 5});
+  depz_source_release(s);
+  std::error_code ec;
+  fs::remove(file, ec);
+}
+
 TEST_CASE("a replay's metadata without a grab, and clock_domain in the source info") {
   Context c;
   depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
@@ -1024,7 +1095,7 @@ TEST_CASE("a replay's metadata without a grab, and clock_domain in the source in
   CHECK(std::isnan(r.fps_measured));
   CHECK(r.replay_mode == DEPZ_REPLAY_EVERY_FRAME);
   CHECK(r.at_eof == 0);
-  CHECK(depz_source_replay_pause(s) == DEPZ_E_INVALID_STATE);  // not open
+  CHECK(depz_source_replay_seek_us(s, 0) == DEPZ_E_INVALID_STATE);  // not open
   REQUIRE(depz_source_open(s) == DEPZ_OK);
   r = replay_info(s);
   CHECK(r.frame_count == 6);
@@ -1409,7 +1480,7 @@ TEST_CASE("a pipeline's replay: seek and step on the worker, at_eof, stages told
   depz_stage_release(stage);
   CHECK(depz_replay_seek_us(p, 0) == DEPZ_E_INVALID_STATE);  // not running
   CHECK(depz_replay_seek_frame(p, 0) == DEPZ_E_INVALID_ARGUMENT);  // no index before open (the reference's ValueError)
-  REQUIRE(depz_source_replay_pause(s) == DEPZ_E_INVALID_STATE);  // not open yet
+  REQUIRE(depz_source_replay_step(s, 1) == DEPZ_E_INVALID_STATE);  // not open yet
   REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
   REQUIRE(depz_replay_pause(p) == DEPZ_OK);
   auto get = [&](int32_t timeout_ms) -> std::pair<int64_t, int64_t> {  // (source index, frame number)
@@ -2452,6 +2523,108 @@ struct CanvasProbe {
 
 }  // namespace
 
+namespace {
+
+// A stage asking for a canvas as wide as its control says; 480 it refuses itself. (The
+// reference's _Sized, test_pipeline_architecture_public.py.)
+struct SizedStage {
+  double width = 256;  // under the pipeline's ctlmu
+  std::vector<int32_t> prepared;
+
+  depz_stage *make(const char *name) {
+    depz_stage_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.name = name;
+    vt.streams = DEPZ_STREAM_DEPTH;
+    vt.user = this;
+    vt.process = [](void *, depz_frame *) { return static_cast<depz_status>(DEPZ_OK); };
+    vt.requested_canvas = [](void *u, depz_canvas_request_t *r, int32_t *wanted) {
+      const auto *s = static_cast<SizedStage *>(u);
+      if (s->width == 480) {
+        depz_error_set(DEPZ_E_UNAVAILABLE, "no canvas of this width", "{}");
+        return static_cast<depz_status>(DEPZ_E_UNAVAILABLE);
+      }
+      r->width = static_cast<int32_t>(s->width);
+      r->height = 128;
+      r->eyes = DEPZ_CANVAS_EYE_LEFT | DEPZ_CANVAS_EYE_RIGHT;
+      *wanted = 1;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.prepare = [](void *u, const depz_stage_geometry_t *g) {
+      static_cast<SizedStage *>(u)->prepared.push_back(g->canvas_width);
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.control_count = [](void *) { return size_t{1}; };
+    vt.control_at = [](void *u, size_t i, depz_control_t *out) {
+      if (i != 0) return static_cast<depz_status>(DEPZ_E_INVALID_ARGUMENT);
+      std::strcpy(out->name, "width");
+      out->type = DEPZ_CONTROL_INT;
+      out->min = 128;
+      out->max = 512;
+      out->step = 32;
+      out->value = static_cast<SizedStage *>(u)->width;
+      out->has_value = 1;
+      out->default_value = 256;
+      out->writable = 1;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.control_set_number = [](void *u, const char *, double v) {
+      static_cast<SizedStage *>(u)->width = v;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    depz_stage *st = nullptr;
+    REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
+    return st;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("the canvas: a stage's control whose canvas is refused keeps its value, running and stopped") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;  // rectification is the closed part's
+  Context c;
+  for (const bool conflict : {true, false}) {
+    CAPTURE(conflict);
+    const double value = conflict ? 320 : 480;  // another canvas than the other stage's; refused by the stage
+    const depz_status code = conflict ? DEPZ_E_INVALID_ARGUMENT : DEPZ_E_UNAVAILABLE;
+    depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
+    SizedStage one, two;
+    depz_stage *st[] = {one.make("one"), two.make("two")};
+    depz_pipeline_config_t cfg;
+    depz_pipeline_config_init(&cfg);
+    cfg.output_drop_policy = DEPZ_DROP_BLOCK;
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(s, st, conflict ? 2 : 1, &cfg, &p) == DEPZ_OK);
+    depz_stage_release(st[0]);
+    depz_stage_release(st[1]);
+    depz_source_release(s);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    depz_frame *f = nullptr;
+    REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);
+    depz_frame_release(f);
+    const auto refused = [&] {
+      CHECK(depz_control_set_number(p, DEPZ_SCOPE_STAGE, "one", "width", value) == code);
+      CHECK(one.width == 256);
+      for (const int32_t w : one.prepared) CHECK(w == 256);
+      for (const int32_t w : two.prepared) CHECK(w == 256);
+    };
+    refused();
+    f = nullptr;
+    CHECK(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);  // the frames go on
+    depz_frame_release(f);
+    if (!conflict) {  // one that is accepted is taken after it
+      CHECK(depz_control_set_number(p, DEPZ_SCOPE_STAGE, "one", "width", 320) == DEPZ_OK);
+      REQUIRE(!one.prepared.empty());
+      CHECK(one.prepared.back() == 320);
+      CHECK(depz_control_set_number(p, DEPZ_SCOPE_STAGE, "one", "width", 256) == DEPZ_OK);
+      one.prepared.clear();
+    }
+    REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+    refused();
+    depz_pipeline_release(p);
+  }
+}
+
 TEST_CASE("the canvas: a stage's request rectified onto; the rectified stream its valid region") {
   if (!DEPZ_TEST_WITH_PRIVATE) return;  // rectification is the closed part's
   Context c;
@@ -3247,12 +3420,16 @@ TEST_CASE("a replay's mono model follows the recorded mono_eye unless the caller
     CAPTURE(i);
     CHECK(eye == (i < 3 ? DEPZ_EYE_LEFT : DEPZ_EYE_RIGHT));
   }
-  for (const auto &[i, eye] : run(DEPZ_EYE_LEFT, nullptr)) {
+  const auto chosen = run(DEPZ_EYE_LEFT, nullptr);
+  CHECK(chosen.size() > 3);
+  for (const auto &[i, eye] : chosen) {
     CAPTURE(i);
     CHECK(eye == DEPZ_EYE_LEFT);
   }
   // set to the value it has (left): a choice all the same (_pin after any set)
-  for (const auto &[i, eye] : run(DEPZ_EYE_DEFAULT, "left")) {
+  const auto set = run(DEPZ_EYE_DEFAULT, "left");
+  CHECK(set.size() > 3);
+  for (const auto &[i, eye] : set) {
     CAPTURE(i);
     CHECK(eye == DEPZ_EYE_LEFT);
   }
@@ -4663,6 +4840,30 @@ TEST_CASE("metrics: output drops are counted; their rate follows recent drops an
   PacedSource::period_ms = 10;
   depz_pipeline_stop(p);
   depz_pipeline_release(p);
+}
+
+TEST_CASE("metrics: a frame no stage ran on does not count in inference_fps") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;  // the stage's canvas is the closed part's rectification
+  Context c;
+  depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"), DEPZ_REPLAY_REALTIME, DEPZ_SWITCH_ON);
+  REQUIRE(depz_source_replay_set_loop(s, 1) == DEPZ_OK);
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.streams = DEPZ_STREAM_RAW;  // the stage's stream is off
+  depz_stage *st = slow_stage(1);
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, &st, 1, &cfg, &p) == DEPZ_OK);
+  depz_stage_release(st);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  {
+    Consumer taking(p);
+    CHECK(reached([&] { return metrics_of(p).camera_fps > 0; }, 20000));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(metrics_of(p).inference_fps == 0);
+  }
+  depz_pipeline_stop(p);
+  depz_pipeline_release(p);
+  depz_source_release(s);
 }
 
 TEST_CASE("metrics: camera and inference rates apart; a paused replay's hold still, playing again starts from zero") {

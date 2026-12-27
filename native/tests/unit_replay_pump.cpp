@@ -173,6 +173,32 @@ TEST_CASE("a frame has the calibration and settings of its own time, whatever th
   }
 }
 
+TEST_CASE("a realtime replay whose file is cut while it plays: grab gives the error, the process goes on") {
+  const fs::path copy = fs::temp_directory_path() / ("depz_replay_cut_" + std::to_string(std::rand()) + ".mkv");
+  fs::copy_file(recording("tiny_stereo.mkv"), copy, fs::copy_options::overwrite_existing);
+  ReplayOptions o;
+  o.realtime = true;
+  o.loop = true;
+  o.pace = false;
+  Replay r(copy.string(), o);
+  r.set_test_frame_made([&](int64_t idx) {
+    if (idx == 0) fs::resize_file(copy, 1000);  // (what the reader has buffered may still come)
+  });
+  r.open();
+  std::string error;
+  REQUIRE(within(5000, [&] {
+    try {
+      r.grab(10);
+    } catch (const std::exception &e) {
+      error = e.what();
+    }
+    return !error.empty();
+  }));
+  CHECK(error.find("cannot read") != std::string::npos);
+  r.close();
+  fs::remove(copy);
+}
+
 TEST_CASE("a paced replay woken late keeps the recorded gap to the next frame") {
   // The reference's test_mkv_source_edges.py::test_a_paced_replay_woken_late_keeps_the_recorded_gap_to_the_next_frame:
   // pacing is a ceiling, never a burst - a frame whose wait wakes late is the new anchor, so

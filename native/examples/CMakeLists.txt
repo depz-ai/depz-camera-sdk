@@ -30,11 +30,6 @@ if(DEPZ_BUILD_TESTS AND NOT DEPZ_WITH_PRIVATE)
     PASS_REGULAR_EXPRESSION "[0-9]+ camera\\(s\\)")
 endif()
 
-# The depth examples run a catalog model through the depth stage on a recording: that needs
-# depz_inference_create (N6b) and the stage's rectified canvas at the model's input size
-# (N6c; porting.md). Their tests are on from then (one switch, also the installed-SDK check's).
-option(DEPZ_EXAMPLE_DEPTH_TESTS "Run the depth_to_disk examples in the tests (needs N6b + N6c)" OFF)
-
 # Depth to disk: on the contract's tiny recording (the classical matcher sgbm; the
 # recording's calibration gives depth, else the disparity is written).
 foreach(lang c cpp)
@@ -45,7 +40,7 @@ foreach(lang c cpp)
   endif()
   add_executable(${_name} depth_to_disk.${lang})
   target_link_libraries(${_name} PRIVATE depz_depth depz_warnings)
-  if(DEPZ_BUILD_TESTS AND DEPZ_WITH_PRIVATE AND DEPZ_EXAMPLE_DEPTH_TESTS AND EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
+  if(DEPZ_BUILD_TESTS AND DEPZ_WITH_PRIVATE AND EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
     set(_out "${CMAKE_CURRENT_BINARY_DIR}/${_name}_out")
     add_test(NAME example.${_name}
       COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:${_name}> -DOUT=${_out}

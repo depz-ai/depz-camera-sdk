@@ -9,7 +9,7 @@ import logging
 import re
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
@@ -443,7 +443,6 @@ class _Plan:
     input_size: "Optional[tuple[int, int]]"     # None = the variant's own
     pin_shape: "Optional[tuple[int, int]]" = None
     artifact: Optional[dict] = None             # prebuilt (Rockchip NPU, MNN)
-    files: "list[Path]" = field(default_factory=list)
 
     def downloads(self) -> "list[tuple[Any, Path]]":
         """The files the request runs and where each goes in the cache,
@@ -485,7 +484,6 @@ class _Plan:
             # the variant's own files: the variant fetches them (the same paths)
             return list(self.variant.resolve_files(download_progress_cb=cb))
         for mf, target in downloads:
-            target.parent.mkdir(parents=True, exist_ok=True)
             mf.resolve(target, cb)
         return [target for _mf, target in downloads]
 
@@ -521,8 +519,9 @@ def _plan(inference_slug: str, variant_slug: str, engine_slug: Optional[str],
         input_size = (int(input_size[0]), int(input_size[1]))
         if min(input_size) <= 0:
             raise DepzError(ErrorCode.INVALID_ARGUMENT, f"input_size must be positive, got {input_size}")
-        if cls.NEURAL and (min(input_size) < INPUT_SIZE_MULTIPLE
-                           or any(v % INPUT_SIZE_MULTIPLE for v in input_size)):
+        # (a catalog size is one a file was made for: CREStereo's 360x640, whatever it divides by)
+        if cls.NEURAL and any(v % INPUT_SIZE_MULTIPLE for v in input_size) and not any(
+                v.input_size and tuple(v.input_size) == input_size for v in cls.variants()):
             raise DepzError(ErrorCode.INVALID_ARGUMENT,
                 f"input_size of a network must be (H, W) in multiples of "
                 f"{INPUT_SIZE_MULTIPLE}, got {input_size}")
@@ -608,15 +607,14 @@ def _plan(inference_slug: str, variant_slug: str, engine_slug: Optional[str],
     # An engine known to compute this model wrongly is refused
     # (engines.model_support), judged at the size that will run:
     # input_size when given, else the variant's own (model_support's rule).
-    _refuse_unless_supported(cls, variant.slug, engine_slug, input_size)
+    _refuse_unless_supported(
+        cls, variant.slug, engine_slug, input_size,
+        what=None if input_size is None else f"{cls.SLUG} at {input_size[1]}×{input_size[0]}")
     # Which file runs a size that is not the variant's own: the family's
     # free-size file pinned by the engine, else the catalog file of
     # exactly that size.
     if input_size is not None:
         if _free_size_file(cls) is not None and _engine_pins_shapes(engine_slug):
-            _refuse_unless_supported(
-                cls, variant.slug, engine_slug, input_size,
-                what=f"{cls.SLUG} at {input_size[1]}×{input_size[0]}")
             return _Plan(cls, variant, engine_slug, input_size, pin_shape=input_size)
         counterpart = _counterpart_at_size(cls, variant, input_size, engine_slug)
         if engine_chosen and counterpart.slug != variant.slug:

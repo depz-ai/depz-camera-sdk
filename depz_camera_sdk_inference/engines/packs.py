@@ -57,6 +57,7 @@ from depz_camera_sdk import progress as _progress
 from depz_camera_sdk.errors import DepzError, ErrorCode
 
 from .. import _engine_packs
+from .._download import disk_errors, try_lock
 
 _LOGGER = logging.getLogger("depz_camera_sdk_inference.engines.packs")
 
@@ -162,17 +163,14 @@ class _DirLock:
 
     def _lock(self, wait: bool) -> None:
         if sys.platform == "win32":
-            import msvcrt
             while True:
-                try:
-                    self._f.seek(0)
-                    msvcrt.locking(self._f.fileno(), msvcrt.LK_NBLCK, 1)
-                    return
-                except OSError:
-                    if not wait:
-                        raise DepzError(ErrorCode.BUSY, "another install holds the engines folder's lock",
-                                        {"path": str(self.path)}) from None
-                    time.sleep(0.2)
+                with disk_errors("the engines folder cannot be locked", self.path):
+                    if try_lock(self._f):
+                        return
+                if not wait:
+                    raise DepzError(ErrorCode.BUSY, "another install holds the engines folder's lock",
+                                    {"path": str(self.path)})
+                time.sleep(0.2)
         import fcntl
         try:
             fcntl.flock(self._f.fileno(), fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
@@ -216,6 +214,16 @@ def _read_json(path: Path) -> dict:
         raise DepzError(ErrorCode.IO_ERROR, "a file is not valid JSON", {"path": str(path), "error": str(e)}) from e
 
 
+def _read_record(folder: Path) -> Optional[dict]:
+    """The record of an installed component (``_runtimes/<name>``), None when there is none or it is
+    damaged (cut short, not a JSON object): the component is not installed then."""
+    try:
+        rec = _read_json(folder / COMPONENT_RECORD)
+    except DepzError:
+        return None
+    return rec if isinstance(rec, dict) else None
+
+
 def _dump(obj) -> str:
     return json.dumps(obj, indent=1, ensure_ascii=False) + "\n"
 
@@ -226,20 +234,18 @@ def _files_under(root: Path) -> "list[str]":
     return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
 
 
-def _damaged_files(folder: Path, rels: "Optional[Sequence[str]]" = None) -> "list[str]":
+def _damaged_files(folder: Path) -> "list[str]":
     """The files of an installed component (``_runtimes/<name>``) whose bytes are not those its
-    record (``.depz-component.json`` ``files``) says were unpacked: missing, cut short, replaced
-    (``rels``: these of them; default all). Each is hashed once per size and mtime
+    record (``.depz-component.json`` ``files``) says were unpacked: missing, cut short, replaced;
+    or the record itself when it cannot be read. Each is hashed once per size and mtime
     (:func:`_intact`)."""
-    try:
-        rec = _read_json(folder / COMPONENT_RECORD)
-    except DepzError:
-        return []
-    files = rec.get("files") if isinstance(rec, dict) else None
+    rec = _read_record(folder)
+    if rec is None:
+        return [COMPONENT_RECORD]
+    files = rec.get("files")
     if not isinstance(files, dict):
         return []
-    return sorted({rel for rel in (files if rels is None else rels)
-                   if isinstance(files.get(rel), str) and not _intact(folder, rel, files[rel])})
+    return sorted(rel for rel, sha in files.items() if isinstance(sha, str) and not _intact(folder, rel, sha))
 
 
 def _sha256_file(path: Path) -> "tuple[str, int]":
@@ -564,8 +570,6 @@ class _Fetcher:
                 record["gpu_sm"] = gpu
             _write_atomic(tmp / COMPONENT_RECORD, _dump(record))
             final.parent.mkdir(parents=True, exist_ok=True)
-            if final.exists():               # another install made it meanwhile: the same content
-                return
             os.replace(tmp, final)
             _record_verified(final)
         finally:
@@ -611,10 +615,11 @@ class _Fetcher:
         name = _dir_name(cn, comp, row)
         gpu = self.gpu_to_keep(row)
         final = self.dir / "_runtimes" / name
-        damaged = _damaged_files(final) if (final / COMPONENT_RECORD).is_file() else []
+        damaged = _damaged_files(final) if final.exists() else []
         if damaged:
             # A file cut short or replaced since (F-arm-pi5-01: the native loader refuses it as
-            # "runtime damaged" and names this install): the folder goes, the install makes it again.
+            # "runtime damaged" and names this install), or a folder without its record (its removal was
+            # cut off: the record is what says installed): the folder goes, the install makes it again.
             _LOGGER.warning("engines: %s is damaged (%s): installing it again", name, ", ".join(damaged))
             shutil.rmtree(final)
         if (final / COMPONENT_RECORD).is_file():
@@ -713,8 +718,8 @@ class _Fetcher:
                                   "licence_acceptance": False})
                     continue
                 name = _dir_name(cn, comp, row)
-                rec_path = self.dir / "_runtimes" / name / COMPONENT_RECORD
-                here = rec_path.exists()
+                rec = _read_record(self.dir / "_runtimes" / name)
+                here = rec is not None
                 installed = installed and here
                 dl += row["size"]
                 # per-generation files (gpu_sm): installed, the ones kept; else the largest one's
@@ -722,14 +727,9 @@ class _Fetcher:
                 gpu_sizes = {k: g["disk_size"] for k, g in sorted(gpu_sm.items())}
                 gpu_disk = max(gpu_sizes.values(), default=0)
                 kept: list = []
-                if here and gpu_sm:
-                    try:
-                        rec = json.loads(rec_path.read_text(encoding="utf-8"))
-                    except (OSError, ValueError):
-                        rec = None
-                    if isinstance(rec, dict) and isinstance(rec.get("gpu_sm"), list):
-                        kept = rec["gpu_sm"]
-                        gpu_disk = sum(gpu_sm[k]["disk_size"] for k in kept if isinstance(k, str) and k in gpu_sm)
+                if rec is not None and gpu_sm and isinstance(rec.get("gpu_sm"), list):
+                    kept = rec["gpu_sm"]
+                    gpu_disk = sum(gpu_sm[k]["disk_size"] for k in kept if isinstance(k, str) and k in gpu_sm)
                 comp_disk = row.get("disk_size", 0) + gpu_disk
                 disk += comp_disk
                 entry = {"name": cn, "version": _version_of(comp, row), "dir": name, "source": "download",
@@ -761,11 +761,11 @@ class _Fetcher:
             for d in sorted(runtimes.iterdir()) if runtimes.is_dir() else ():
                 if not d.is_dir():
                     continue
-                rec_path = d / COMPONENT_RECORD
-                if not rec_path.exists():
+                rec = _read_record(d)
+                if rec is None:
                     bad.append(f"{d.name}/{COMPONENT_RECORD}")
                     continue
-                for rel, sha in _read_json(rec_path).get("files", {}).items():
+                for rel, sha in rec.get("files", {}).items():
                     f = d / rel
                     checked += 1
                     if not f.is_file() or _sha256_file(f)[0] != sha:
@@ -943,14 +943,10 @@ def _installed_copies(name: str, file: str, folder: Optional[Path]) -> "list[tup
         return []
     out = []
     for d in dirs:
-        rec = d / COMPONENT_RECORD
         lib = d / file
-        if rec.is_file() and lib.is_file():
-            try:
-                record = json.loads(rec.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if record.get("name") == name:
+        if lib.is_file():
+            record = _read_record(d)
+            if record is not None and record.get("name") == name:
                 out.append((lib, _intact(d, file, (record.get("files") or {}).get(file))))
     return out
 
@@ -1084,6 +1080,9 @@ def _intact(folder: Path, rel: str, want: "Optional[str]") -> bool:
 
 # ---- the API --------------------------------------------------------------------------------------
 
+_NOT_CHANGED = "the engines folder cannot be written"
+
+
 def _check_names(packs) -> "list[str]":
     if isinstance(packs, str) or not isinstance(packs, (list, tuple)):
         raise DepzError(ErrorCode.INVALID_ARGUMENT, "packs is a list of pack names",
@@ -1122,7 +1121,9 @@ def install_engines(packs: Sequence[str], progress: Optional[_progress.Progress]
     extras (a new package needs a new process)."""
     names = _check_names(packs)
     with _progress.reporting(progress):
-        _Fetcher(options).install(names)
+        fetcher = _Fetcher(options)
+        with disk_errors(_NOT_CHANGED, fetcher.dir):
+            fetcher.install(names)
     _reprobe()
 
 
@@ -1142,7 +1143,9 @@ def verify_engine_packs(options: Optional[EngineInstallOptions] = None) -> int:
     checked. A file that differs from what was installed, or is gone: ``io_error`` with details
     ``mismatched`` (``<component folder>/<file>``) and ``engines_dir``. Under the folder's lock
     (another install is waited for)."""
-    return _Fetcher(options).verify()
+    fetcher = _Fetcher(options)
+    with disk_errors("the engines folder cannot be read", fetcher.dir):
+        return fetcher.verify()
 
 
 def prune_engine_packs(options: Optional[EngineInstallOptions] = None) -> int:
@@ -1150,7 +1153,9 @@ def prune_engine_packs(options: Optional[EngineInstallOptions] = None) -> int:
     reference keeps them) and the completed downloads (an unfinished one stays, to be resumed), as
     ``depz engines prune``; returns how many components were removed. Only when called; under the
     folder's lock (another install is waited for)."""
-    n = _Fetcher(options).prune()
+    fetcher = _Fetcher(options)
+    with disk_errors(_NOT_CHANGED, fetcher.dir):
+        n = fetcher.prune()
     _reprobe()
     return n
 
@@ -1167,5 +1172,7 @@ def install_engines_from(archive: str, progress: Optional[_progress.Progress] = 
     if not path.is_file():
         raise DepzError(ErrorCode.NOT_FOUND, "no such archive", {"path": str(path)})
     with _progress.reporting(progress):
-        _Fetcher(options).install_from(path)
+        fetcher = _Fetcher(options)
+        with disk_errors(_NOT_CHANGED, fetcher.dir):
+            fetcher.install_from(path)
     _reprobe()

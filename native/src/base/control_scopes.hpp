@@ -32,8 +32,6 @@ class Scope {
   virtual void member(std::string_view name, size_t i, depz_enum_member_t *out) = 0;
   virtual void set_number(std::string_view name, double value) = 0;
   virtual void set_text(std::string_view name, std::string_view value) = 0;
-  // Every writable control back to its default; the names not reset.
-  virtual std::vector<std::string> reset() = 0;
   // The caller's check before a running pipeline's worker applies a value (Python:
   // _coerce(_resolve_control(name), value) in _set_pipeline_control and for a stage's
   // control): an unknown name or a value the control refuses throws here. A program's

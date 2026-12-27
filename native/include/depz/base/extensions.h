@@ -274,7 +274,9 @@ typedef struct {
    * fills *req (struct_size set, the rest zero on entry) and sets *wanted to 1;
    * *wanted left 0: no wish. A flag, not a status, so that a failure is a
    * failure: a status other than DEPZ_OK (with depz_error_set's message) fails
-   * start. Called on start's thread before prepare, never per frame. NULL: no
+   * start. Called on start's thread before prepare and after each change of the
+   * stage's controls (another canvas then: built again, prepare called again; one
+   * that is refused: the control's value put back), never per frame. NULL: no
    * wish. */
   depz_status (*requested_canvas)(void *user, depz_canvas_request_t *req, int32_t *wanted);
   /* Python: Stage.warmup. Once, in start, on a thread of the pipeline's while
@@ -332,6 +334,9 @@ typedef struct {
   depz_status (*wait)(void *user, void *run, int32_t timeout_ms);
   depz_status (*complete)(void *user, void *run, depz_frame *f);
   void (*cancel)(void *user, void *run);
+  /* Member i of its enum control name (enum_count of them; depz_control_enum_member).
+   * NULL: its controls have no enum, or DEPZ_E_UNAVAILABLE. */
+  depz_status (*control_enum_member)(void *user, const char *name, size_t i, depz_enum_member_t *out);
 } depz_stage_vtable_t;
 
 DEPZ_API depz_status depz_stage_create(const depz_stage_vtable_t *vt, depz_stage **out);

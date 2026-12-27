@@ -59,6 +59,12 @@ typedef struct {
    * DEPZ_LINUX_BACKEND_V4L2 (DEPZ_LINUX_BACKEND: v4l2 / usbfs, any letter case;
    * empty: v4l2; another value: depz_config_from_env DEPZ_E_INVALID_ARGUMENT). */
   depz_linux_backend linux_backend;
+  /* Time a live camera's frames by the camera's own clock (depz_frame_timing's time_source
+   * "device_clock"); DEPZ_SWITCH_OFF: every frame by its arrival, with a larger uncertainty.
+   * Default: on on Linux, off on Windows, where the clock is read by command beside the
+   * stream (Varius, Minima, Clarity). macOS gives none (DEPZ_CAMERA_CLOCK: off / none / 0:
+   * off; empty: the default; anything else: on). */
+  depz_switch camera_clock;
 } depz_config_t;
 
 /* Sets struct_size, api_version and every default. Inline, as every *_init:

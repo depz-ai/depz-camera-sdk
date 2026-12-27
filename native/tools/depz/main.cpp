@@ -12,7 +12,8 @@
 //   depz engines pack    <pack>[,<pack>...] --platform <p> -o <archive> [options]
 //
 // options: --engines-dir <dir>, --index-mirror <base URL or folder> (DEPZ_ENGINE_INDEX),
-// --accept-license <id>[,<id>...], --ref-id <id>, --yes, --json.
+// --accept-license <id>[,<id>...], --ref-id <id>, --json,
+// --yes (accepted; nothing is asked either way).
 #include <depz/inference.h>
 
 #include <algorithm>
@@ -22,6 +23,13 @@
 #include <cstring>
 #include <string>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -81,10 +89,8 @@ std::string mb(uint64_t bytes) {
   return buf;
 }
 
-}  // namespace
-
-int main(int argc, char **argv) {
-  std::vector<std::string> args(argv + 1, argv + argc);
+// args in UTF-8, as the C API takes them.
+int run(const std::vector<std::string> &args) {
   if (args.empty() || args[0] == "-h" || args[0] == "--help") return usage(stdout);
   if (args.size() == 1 && (args[0] == "--version" || args[0] == "version")) {
     std::printf("depz %s\n", depz_version());
@@ -185,3 +191,21 @@ int main(int argc, char **argv) {
   }
   return usage(stderr);
 }
+
+}  // namespace
+
+#if defined(_WIN32)
+int wmain(int argc, wchar_t **argv) {  // main's argv is in the system's code page
+  std::vector<std::string> args;
+  for (int i = 1; i < argc; i++) {
+    const int n = WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, nullptr, 0, nullptr, nullptr);
+    std::string a(n > 0 ? static_cast<size_t>(n) : 1, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, a.data(), n, nullptr, nullptr);
+    a.pop_back();  // the NUL
+    args.push_back(std::move(a));
+  }
+  return run(args);
+}
+#else
+int main(int argc, char **argv) { return run(std::vector<std::string>(argv + 1, argv + argc)); }
+#endif

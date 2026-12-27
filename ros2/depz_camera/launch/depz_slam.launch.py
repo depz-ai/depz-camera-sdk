@@ -21,11 +21,14 @@ Start the DEPZ cameras for stereo SLAM: depz_cameras.launch.py with short exposu
     ros2 launch depz_camera depz_slam.launch.py exposure_max_ms:=5
     # a SLAM program that takes depth too
     ros2 launch depz_camera depz_slam.launch.py depth_model:=default
+    # one that reads a cloud with the time of each point
+    ros2 launch depz_camera depz_slam.launch.py depth_model:=default cloud_time:=true
 
 The SLAM program reads left/image_rect, right/image_rect and their camera_info in the camera's
-namespace (depz, or the name before the serial). The exposure is automatic, takes gain before time
-(low_blur) and is never longer than 10 ms: README, Exposure. Every other argument of
-depz_cameras.launch.py works here too (container:=true, parent_frame:=base_link, ...).
+namespace (depz, or the name before the serial); left/time_offset and right/time_offset say when
+each pixel was exposed (rolling shutter: README, The time of a pixel). The exposure is automatic,
+takes gain before time (low_blur) and is never longer than 10 ms: README, Exposure. Every other
+argument of depz_cameras.launch.py works here too (container:=true, parent_frame:=base_link, ...).
 """
 
 from pathlib import Path

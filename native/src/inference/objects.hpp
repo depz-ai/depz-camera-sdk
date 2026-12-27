@@ -71,7 +71,7 @@ struct Job {
   bool started = false, finished = false, cancelled = false;
   bool aborted = false;  // the pipeline stopped (abort): its runner ends a started run when it can
   depz_status code = DEPZ_OK;  // the run's failure (finished only)
-  std::string message;
+  std::string message, details = "{}";
   std::vector<float> map;  // the canvas's height rows of width floats (finished, DEPZ_OK only)
   // The depth_scale / depth_offset the map was made with, when the model told them (an own
   // model's complete_with_scale); NaN: not told. As map: written before finished, read after.
@@ -98,10 +98,11 @@ struct Job {
     started = true;
     return true;
   }
-  void finish(depz_status c, std::string m) {
+  void finish(depz_status c, std::string m, std::string d = "{}") {
     std::lock_guard<std::mutex> lock(mu);
     code = c;
     message = std::move(m);
+    details = std::move(d);
     finished = true;
     cv.notify_all();
   }

@@ -58,7 +58,7 @@ rec::ojson live_camera_record(depz_pipeline *p, depz_source &s) {
   if (c.base && c.base->record) fields = rec::ojson::parse(c.base->record->recording_fields_json());
   for (auto k : {"firmware", "calibration_number", "calibration_scheme", "calibration_crc", "calibration_source"})
     out[k] = fields.is_object() && fields.contains(k) ? fields[k] : rec::ojson(nullptr);
-  out["base_calibration"] = calibration_json(c.base ? c.base->cal.get() : nullptr);
+  out["base_calibration"] = calibration_json(s.camera_base().get());
   out["stored_correction"] =
       correction_json(p->recal_session ? p->recal_session->stored_correction() : std::nullopt);
   return out;
@@ -526,6 +526,15 @@ DEPZ_API depz_status depz_recording_capture_still(depz_pipeline *p, const char *
       if (p->recorder && p->recorder->is_running()) return fail(DEPZ_E_INVALID_STATE, "recording already in progress");
       p->still = taken;
     }
+    // taken off at every end, an exception of start or stop too (the reference's finally): left
+    // set, the next recording would keep one frame only
+    struct Disarm {
+      depz_pipeline *p;
+      ~Disarm() {
+        std::lock_guard<std::mutex> lock(p->rmu);
+        p->still.reset();
+      }
+    } disarm{p};
     depz_status s = start(p, path, std::nullopt);
     if (s == DEPZ_OK) {
       const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
@@ -542,13 +551,11 @@ DEPZ_API depz_status depz_recording_capture_still(depz_pipeline *p, const char *
       if (out != nullptr) {
         depz_recording_result_t v{};
         if (depz_status bad = fill_result(v, r))
-          s = bad;  // (still reset below)
+          s = bad;
         else
           depz::detail::write_out(out, v);
       }
     }
-    std::lock_guard<std::mutex> lock(p->rmu);
-    p->still.reset();
     return s;
   });
 }

@@ -104,10 +104,14 @@ private:
     image_transport::Publisher rect_color;
     rclcpp::Publisher<Image>::SharedPtr rect, raw_image;
     rclcpp::Publisher<CameraInfo>::SharedPtr info, raw_info;
+    // latched: when each pixel of image_rect and of image_raw was exposed, from their stamp
+    rclcpp::Publisher<Image>::SharedPtr time, raw_time;
+    const void * sent_time = nullptr, * sent_raw_time = nullptr;  // the offsets of the last ones
   };
 
   rclcpp::Time stamp(const depz::Frame & frame) const;
   void publish_metadata(const depz::Frame & frame, const Header & header);
+  void publish_time_offsets(const depz::Frame & frame, const Stamped & when);
   void send_frames(const depz::Calibration & calibration);
   void publish_raw_info(Eye & eye, const depz::Calibration & calibration, const Header & header);
   void publish_cloud(
@@ -130,6 +134,8 @@ private:
   // blind_range_m: a wall in place of a blind picture or a lost camera, else empty (none: off)
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr blind_points_;
   std::optional<std::array<int32_t, 2>> eye_rotations_deg_;
+  // the frame of the offsets sent last: it holds their memory, so another address is another map
+  depz::Frame timed_frame_;
   std::chrono::duration<double> cloud_period_;  // 1 / cloud_max_rate_hz; 0: every frame
   Clock::time_point cloud_due_;
   // none: publish_tf:=false, or the pair's sender owns the frames

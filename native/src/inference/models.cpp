@@ -110,9 +110,7 @@ DEPZ_INFERENCE_API depz_status depz_model_default_mono(depz_context *ctx, depz_m
     depz_model_default_t v{};
     v.struct_size = sizeof v;
     for (const auto &m : depz::models::Catalog::instance().list()) {
-      depz_model_info_t family{};
-      family.struct_size = sizeof family;
-      if (!depz::models::Catalog::instance().builtin(m.info.slug, &family)) continue;  // a program's own
+      const depz_model_info_t &family = m.info;
       if (family.default_for != DEPZ_DEFAULT_FOR_MONO || family.default_variant[0] == '\0') continue;
       v.has_default = 1;
       if (const depz_status bad = depz::detail::copy_text(v.family, family.slug, "family")) return bad;

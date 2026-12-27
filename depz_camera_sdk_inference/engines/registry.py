@@ -210,8 +210,14 @@ def _ov_device_list() -> list[tuple[str, str]]:
         _LOGGER.debug("openvino not importable — no OpenVINO engines")
         _OV_DEVICE_CACHE = out
         return out
-    core = ov.Core()
-    for dev in core.available_devices:
+    try:
+        core = ov.Core()
+        devices = list(core.available_devices)
+    except Exception:
+        _LOGGER.warning("OpenVINO cannot list its devices — no OpenVINO engines", exc_info=True)
+        _OV_DEVICE_CACHE = out
+        return out
+    for dev in devices:
         base = dev.split(".")[0].upper()
         try:
             full = str(core.get_property(dev, "FULL_DEVICE_NAME"))

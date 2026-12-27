@@ -109,6 +109,18 @@ class Settings:
     into a camera - no stored correction is read or written). Other systems
     ignore it."""
 
+    camera_clock: Optional[bool] = _setting(
+        None, "DEPZ_CAMERA_CLOCK", "on or off",
+        "time the frames of a live camera by the camera's own clock: on or off (each frame by its "
+        "arrival); None (the variable unset or empty): on on Linux, off on Windows, where the clock is "
+        "read by command. macOS gives none. The variable off / none / 0: off; anything else: on")
+    """Time a live camera's frames by its own clock (``FrameTiming.time_source``
+    ``"device_clock"``). ``False``: every frame by its arrival (``"arrival"``, with
+    a larger ``timestamp_uncertainty_ns``). ``None``: on on Linux, off on Windows,
+    where the clock of a Varius, a Minima and a Clarity is read by command beside
+    the stream (tried on one camera only). macOS gives a program no camera clock:
+    always by arrival. A source keeps what was in force when it was made."""
+
     def __post_init__(self) -> None:
         from .pipeline.types import RecalibrationMode
         if self.recalibration is not None:
@@ -127,6 +139,8 @@ class Settings:
         object.__setattr__(self, "linux_backend", backend)
         if not isinstance(self.correction_store, bool):
             raise DepzError(ErrorCode.INVALID_ARGUMENT, "Settings.correction_store must be a bool")
+        if self.camera_clock is not None and not isinstance(self.camera_clock, bool):
+            raise DepzError(ErrorCode.INVALID_ARGUMENT, "Settings.camera_clock must be a bool or None")
         if not isinstance(self.calibration_web, str):
             raise DepzError(ErrorCode.INVALID_ARGUMENT, "Settings.calibration_web must be a string (\"\": never ask the web)")
         if self.cache_dir is not None:
@@ -166,6 +180,9 @@ class Settings:
                     f"DEPZ_LINUX_BACKEND must name a backend ({', '.join(LINUX_BACKENDS)}), "
                     f"got {backend!r}")
             values["linux_backend"] = backend
+        clock = env.get("DEPZ_CAMERA_CLOCK", "")
+        if clock.strip():
+            values["camera_clock"] = not _switched_off(clock)
         return cls(**values)
 
     def recalibration_config(self, *, live: bool,
@@ -221,14 +238,6 @@ def platform_environ() -> Mapping[str, str]:
     """The platform folders' variables as they were at import (for the
     default cache and log folders)."""
     return {k: v for k, v in _ENVIRON_AT_IMPORT.items() if k in PLATFORM_VARIABLES}
-
-
-def windows_camera_clock(environ: Optional[Mapping[str, str]] = None) -> bool:
-    """The switch ``DEPZ_WINDOWS_CAMERA_CLOCK`` as it was at import: time a camera's frames on Windows by
-    its own clock, read by command (contracts/camera-timing/FORMAT.md section 6.1). Off unless set; off / none /
-    0 are off too. No field of :class:`Settings`: the C API has none."""
-    value = (_ENVIRON_AT_IMPORT if environ is None else environ).get("DEPZ_WINDOWS_CAMERA_CLOCK", "")
-    return bool(value.strip()) and not _switched_off(value)
 
 
 def setting_fields():

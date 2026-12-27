@@ -94,7 +94,6 @@ struct UvcDescriptors {
   int vs_endpoint = 0;
   std::vector<UvcFormat> formats;
   std::vector<AltSetting> alts;
-  Bytes raw;
 
   bool iso() const;
   int max_bytes_per_interval(int speed) const;

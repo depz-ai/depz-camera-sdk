@@ -112,6 +112,9 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_CLOCK_MACOS_MACH = 3;
     internal const int DEPZ_TIME_DEVICE_CLOCK = 1;
     internal const int DEPZ_TIME_ARRIVAL = 2;
+    internal const int DEPZ_PICTURE_RAW = 1;
+    internal const int DEPZ_PICTURE_RECTIFIED = 2;
+    internal const int DEPZ_PICTURE_DEPTH = 3;
     internal const int DEPZ_REPLAY_REALTIME = 0;
     internal const int DEPZ_REPLAY_EVERY_FRAME = 1;
     internal const int DEPZ_STREAM_RAW = 1;
@@ -133,7 +136,6 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_SCOPE_CALIBRATION = 3;
     internal const int DEPZ_SCOPE_CAMERA = 4;
     internal const int DEPZ_SCOPE_FILTER = 5;
-    internal const int DEPZ_SCOPE_RECALIBRATION = 6;
     internal const int DEPZ_SCOPE_STAGE = 7;
     internal const int DEPZ_SCOPE_VIEW = 8;
     internal const int DEPZ_CONTROL_INT = 1;
@@ -369,6 +371,8 @@ internal static unsafe partial class NativeMethods
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void depz_stage_vtable_t_cancel(void* user, void* run);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int depz_stage_vtable_t_control_enum_member(void* user, byte* name, nuint i, depz_enum_member_t* @out);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate int depz_engine_vtable_t_is_available(void* user);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate int depz_engine_vtable_t_open(void* user, byte* model_path, void** session);
@@ -532,6 +536,10 @@ internal static unsafe partial class NativeMethods
     internal static extern int depz_frame_calibration(depz_frame_handle f, out depz_calibration_handle @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_frame_timing(depz_frame_handle f, depz_frame_timing_t* @out);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_frame_point_time(depz_frame_handle f, int picture, int eye, double* x, double* y, nuint n, long* start_ns, long* middle_ns, long* end_ns);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_frame_point_time_offsets(depz_frame_handle f, int picture, int eye, depz_image_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_frame_image(depz_frame_handle f, int kind, depz_image_t* @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -857,6 +865,8 @@ internal static unsafe partial class NativeMethods
     [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_inference_control_set_text(depz_inference_handle inf, byte* name, byte* value);
     [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_inference_control_get(depz_inference_handle inf, byte* name, depz_control_t* @out);
+    [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_inference_engine_info(depz_inference_handle inf, depz_running_engine_info_t* @out);
     [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_engine_register(depz_engine_vtable_t* vt);
@@ -962,6 +972,7 @@ internal unsafe struct depz_config_t
     public IntPtr log;
     public void* log_user;
     public int linux_backend;
+    public int camera_clock;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1691,6 +1702,7 @@ internal unsafe struct depz_stage_vtable_t
     public IntPtr wait;  // depz_stage_vtable_t_wait
     public IntPtr complete;  // depz_stage_vtable_t_complete
     public IntPtr cancel;  // depz_stage_vtable_t_cancel
+    public IntPtr control_enum_member;  // depz_stage_vtable_t_control_enum_member
 }
 
 [StructLayout(LayoutKind.Sequential)]

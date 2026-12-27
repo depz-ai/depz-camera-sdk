@@ -114,6 +114,11 @@ depz_status grab_recording(depz_source &s, int32_t timeout_ms, depz::detail::Ref
       depz::sources::decode_to_bgr(got->payload, r.fourcc(), w, h, r.eye_layout(), !r.is_mono());
   f->decode_us =
       std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t_dec0).count();
+  if (img.empty()) {
+    s.undecoded_sequence.store(got->sequence);
+    s.undecoded.fetch_add(1);
+    return fail(DEPZ_E_TIMEOUT, "the frame did not decode (a damaged frame: dropped)");
+  }
   depz_image_t im{};
   im.struct_size = sizeof im;
   im.data = img.data.data();
@@ -314,8 +319,12 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
         return open_records(node, [] { return depz::sources::host_clock_ns(); });
       };
     }
-    // the camera's clock read by command (Windows, off by default): the closed part's
-    if (const auto *h = depz::closed::base_hooks(); h != nullptr && h->command_clock != nullptr && usb_port) {
+    // depz_config_t.camera_clock: the clock beside the stream unless it is off; the one read by
+    // command (Windows; the closed part's) only when it is on
+    const depz_switch clock = s.ctx->config.camera_clock;
+    o.camera_clock = clock != DEPZ_SWITCH_OFF;
+    if (const auto *h = depz::closed::base_hooks();
+        clock == DEPZ_SWITCH_ON && h != nullptr && h->command_clock != nullptr && usb_port) {
       auto open_clock = h->command_clock;
       o.open_command_clock = [open_clock, port = *usb_port](int64_t hz, std::function<void(const std::string &)> gave_up) {
         return open_clock(port, hz, std::move(gave_up));
@@ -562,6 +571,7 @@ std::array<int64_t, 3> depz_source::capture_recording_stats() const {
 
 std::optional<std::array<int64_t, 3>> depz_source::counts() const {
   if (replay && replay->is_open()) return replay->counts();
+  std::lock_guard<std::mutex> lock(capture_mu);  // a reopen replaces the capture
   if (capture && capture->is_open()) return capture->counts();
   return std::nullopt;
 }
@@ -570,6 +580,12 @@ depz::sources::EyeLayout depz_source::eye_layout() const {
   if (replay) return replay->eye_layout();
   if (camera) return camera->eyes;
   return {};
+}
+
+int32_t depz_source::captured_rows() const {
+  if (replay) return replay->stream_size().second;
+  std::lock_guard<std::mutex> lock(capture_mu);
+  return capture ? capture->capture_height() : 0;
 }
 
 std::shared_ptr<const depz::geometry::Calibration> depz_source::camera_base() const {
@@ -1003,7 +1019,10 @@ DEPZ_API depz_status depz_source_open(depz_source *s) {
       std::lock_guard<std::mutex> own(s->own_mu);
       if (s->own_cal_active && !s->own_cal_active->is_stereo()) info.is_stereo = 0;
     }
-    s->info = info;
+    {
+      std::lock_guard<std::mutex> info_lock(s->capture_mu);
+      s->info = info;
+    }
     s->is_open = true;
     s->was_opened = true;
     return DEPZ_OK;
@@ -1125,14 +1144,14 @@ depz::recording::Replay *replay_of(const depz_source *s, depz_status *status) {
   return s->replay.get();
 }
 
-// A replay's control call: open (else invalid_state), then fn.
+// A replay's control call: open (else invalid_state; closed_too: also before open), then fn.
 template <class F>
-depz_status replay_call(depz_source *s, F &&fn) {
+depz_status replay_call(depz_source *s, F &&fn, bool closed_too = false) {
   return guarded([&]() -> depz_status {
     depz_status not_replay = DEPZ_OK;
     depz::recording::Replay *r = replay_of(s, &not_replay);
     if (r == nullptr) return not_replay;
-    if (!r->is_open()) return fail(DEPZ_E_INVALID_STATE, "the recording is not open");
+    if (!closed_too && !r->is_open()) return fail(DEPZ_E_INVALID_STATE, "the recording is not open");
     fn(*r);
     return DEPZ_OK;
   });
@@ -1206,13 +1225,13 @@ DEPZ_API depz_status depz_source_active_calibration(const depz_source *s, depz_c
 
 DEPZ_API depz_status depz_source_replay_pause(depz_source *s) {
   return depz::detail::guarded([&]() -> depz_status {
-    return replay_call(s, [](depz::recording::Replay &r) { r.pause(); });
+    return replay_call(s, [](depz::recording::Replay &r) { r.pause(); }, true);
   });
 }
 
 DEPZ_API depz_status depz_source_replay_resume(depz_source *s) {
   return depz::detail::guarded([&]() -> depz_status {
-    return replay_call(s, [](depz::recording::Replay &r) { r.resume(); });
+    return replay_call(s, [](depz::recording::Replay &r) { r.resume(); }, true);
   });
 }
 
@@ -1253,9 +1272,10 @@ DEPZ_API depz_status depz_source_info(const depz_source *s, depz_source_info_t *
     if (s == nullptr) return depz::detail::null_argument("s");
     if (depz_status bad = depz::detail::check_out(out)) return bad;
     if (!s->is_open) return fail(DEPZ_E_INVALID_STATE, "the source is not open");
-    depz_source_info_t v = s->info;
+    depz_source_info_t v;
     {
       std::lock_guard<std::mutex> lock(s->capture_mu);
+      v = s->info;
       v.is_frame_records_active = (s->capture && s->capture->frame_records_active()) ? 1 : 0;
     }
     depz::detail::write_out(out, v);

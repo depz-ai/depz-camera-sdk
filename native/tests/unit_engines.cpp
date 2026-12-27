@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -29,6 +30,7 @@
 #include <map>
 #include <optional>
 #include <sys/file.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -907,8 +909,11 @@ TEST_CASE("rknn: a system copy older than min is not taken; DEPZ_RKNN_RUNTIME na
   CHECK(loc.refused_library == fs::absolute(rknnrt_lib("2.4.0")).lexically_normal().string());
   env = "/no/such/librknnrt.so";
   CHECK(l.find_component(*m.component("rknnrt")).dir.empty());
+  env = rknnrt_lib("2.5.0");  // (one that would be taken)
   privileged = true;  // ignored: the search, here the (too old) system copy only
-  CHECK(l.find_component(*m.component("rknnrt")).dir.empty());
+  loc = l.find_component(*m.component("rknnrt"));
+  CHECK(loc.dir.empty());
+  CHECK(loc.refused_version == "2.4.0");
 }
 
 // A system runtime (JetPack's TensorRT on a Jetson): the rknn stand-in's row made
@@ -3233,6 +3238,50 @@ TEST_CASE("an installed runtime cut short: never loaded, described as damaged, r
   CHECK(s.installed);
   CHECK(s.reason.find("damaged") == std::string::npos);
   CHECK_FALSE(s.details.contains("damaged_file"));
+}
+
+TEST_CASE("fetcher: an installed component without a readable record is not installed, and is made again") {
+  TempDir w, dir;
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  Fetcher(fetcher(m, dir.str(), w.str())).install({"cpu"});
+  const fs::path record =
+      dir.path / "_runtimes" / ("ort-test-1.2.3-" + wheel.sha.substr(0, 16)) / kComponentRecord;
+  const std::string whole = read_file(record);
+  for (const std::string damage : {"", "{cut", "[]", "missing"}) {
+    CAPTURE(damage);
+    if (damage == "missing") fs::remove(record);
+    else write_file(record, damage);
+    Fetcher f(fetcher(m, dir.str(), w.str()));
+    CHECK(f.list().at("packs").at(0).at("installed") == false);
+    CHECK(f.list().at("packs").at(0).at("components").at(0).at("installed") == false);
+    const EngineError e = expect_error([&] { f.verify(); });
+    CHECK(e.details().at("mismatched") ==
+          json::array({record.parent_path().filename().string() + "/" + kComponentRecord}));
+    LoaderConfig c = loader_config(m, {});
+    c.shared_dir = dir.str();
+    CHECK(Loader(c).find_component(*m.component("ort-test")).dir.empty());
+    f.install({"cpu"});
+    CHECK(f.stats().components_installed == 1);
+    REQUIRE(fs::exists(record));
+    CHECK(read_file(record) == whole);
+    CHECK(f.list().at("packs").at(0).at("installed") == true);
+  }
+}
+
+TEST_CASE("fetcher: a disk that takes no more bytes is io_error with the file, not the program's cancel") {
+  TempDir w, dir;
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  CHECK(in_child([&] {
+          std::signal(SIGXFSZ, SIG_IGN);  // a file past the limit: the write fails (EFBIG)
+          const rlimit limit{50000, 50000};
+          if (setrlimit(RLIMIT_FSIZE, &limit) != 0) return 2;
+          Fetcher f(fetcher(m, dir.str(), w.str()));
+          const EngineError e = expect_error([&] { f.install({"cpu"}); });
+          if (e.code() != DEPZ_E_IO_ERROR) return 3;
+          return e.details().value("path", "").find(wheel.sha + ".part") != std::string::npos ? 0 : 4;
+        }) == 0);
 }
 
 TEST_CASE("fetcher: pack, then install --from into an empty directory, is the tree of a direct install") {

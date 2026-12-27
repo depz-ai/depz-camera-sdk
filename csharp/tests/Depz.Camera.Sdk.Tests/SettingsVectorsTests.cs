@@ -64,6 +64,7 @@ namespace Depz.Camera.Sdk.Tests
                     ("ty", CorrectionTerms.Ty), ("yaw", CorrectionTerms.Yaw),
                 }.Where(t => (s.RecalibrationHeldTerms & t.Bit) != 0).Select(t => (JsonNode)JsonValue.Create(t.Name)!).ToArray()),
             ["linux_backend"] = s.LinuxBackend == LinuxBackend.Usbfs ? "usbfs" : "v4l2",
+            ["camera_clock"] = s.CameraClock,
         };
     }
 

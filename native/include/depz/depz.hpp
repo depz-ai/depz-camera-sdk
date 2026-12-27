@@ -297,6 +297,15 @@ depz_status guarded(F &&f) noexcept {
   }
 }
 
+/* An extension's item i into the caller's struct, up to the caller's struct_size. */
+template <class T>
+void give_at(const std::vector<T> &all, size_t i, T *out, const char *what) {
+  if (i >= all.size()) throw DepzError(ErrorCode::INVALID_ARGUMENT, std::string(what) + " index out of range");
+  const uint32_t size = out->struct_size;
+  std::memcpy(out, &all[i], size < sizeof(T) ? size : sizeof(T));
+  out->struct_size = size;
+}
+
 /* One reference to a C handle, given back when it goes. Move only. */
 template <class T, void (*Release)(T *)>
 class Handle {
@@ -817,6 +826,27 @@ struct CameraFrameRecord {
   bool operator!=(const CameraFrameRecord &o) const { return !(*this == o); }
 };
 
+/* When a point of a picture was exposed (Frame::point_time_ns), on the host clock of the frame's
+ * timing. Python: PointTime. */
+struct PointTime {
+  /* What the times of a point without one hold (valid is false). */
+  static constexpr int64_t NO_TIME_NS = INT64_MIN;
+  int64_t start_ns = NO_TIME_NS;   /* start of the point's exposure */
+  int64_t middle_ns = NO_TIME_NS;  /* its middle: the one to use for a moving camera */
+  int64_t end_ns = NO_TIME_NS;     /* its end, the readout of its row */
+  bool valid = false;
+  /* How far middle_ns may be off: mostly common to all points of a frame. */
+  int64_t uncertainty_ns = 0;
+};
+
+/* The same for many points: one entry each; a point without a time holds PointTime::NO_TIME_NS. */
+struct PointTimes {
+  std::vector<int64_t> start_ns, middle_ns, end_ns;
+  int64_t uncertainty_ns = 0;
+  size_t size() const noexcept { return start_ns.size(); }
+  bool valid(size_t i) const { return start_ns.at(i) != PointTime::NO_TIME_NS; }
+};
+
 /* A frame: copying it takes one more reference. */
 class Frame {
  public:
@@ -862,6 +892,37 @@ class Frame {
   FrameTiming timing() const {
     auto v = detail::record<FrameTiming>();
     detail::check(depz_frame_timing(f_, &v));
+    return v;
+  }
+  /* When the point (x, y) of a picture of this frame was exposed (depz_frame_point_time): the
+   * picture is always said (depz_picture), DEPZ_EYE_DEFAULT is the left eye. Python:
+   * FramePacket.point_time_ns. */
+  PointTime point_time_ns(double x, double y, depz_picture picture, depz_eye eye = DEPZ_EYE_DEFAULT) const {
+    PointTime t;
+    detail::check(depz_frame_point_time(f_, picture, eye, &x, &y, 1, &t.start_ns, &t.middle_ns, &t.end_ns));
+    t.valid = t.start_ns != PointTime::NO_TIME_NS;
+    t.uncertainty_ns = point_time_uncertainty_ns();
+    return t;
+  }
+  /* Many points at once: x and y of one length (else DepzError(INVALID_ARGUMENT)). */
+  PointTimes point_time_ns(const std::vector<double> &x, const std::vector<double> &y, depz_picture picture,
+                           depz_eye eye = DEPZ_EYE_DEFAULT) const {
+    if (x.size() != y.size()) throw DepzError(ErrorCode::INVALID_ARGUMENT, "x and y must be of one length");
+    PointTimes t;
+    t.start_ns.resize(x.size());
+    t.middle_ns.resize(x.size());
+    t.end_ns.resize(x.size());
+    detail::check(depz_frame_point_time(f_, picture, eye, x.data(), y.data(), x.size(), t.start_ns.data(),
+                                        t.middle_ns.data(), t.end_ns.data()));
+    t.uncertainty_ns = point_time_uncertainty_ns();
+    return t;
+  }
+  /* The start of every pixel's exposure as float32 ns after timing().exposure_start_ns, NaN: no
+   * time (depz_frame_point_time_offsets); valid while this frame (or a copy) lives. Python:
+   * FramePacket.point_time_offsets_ns. */
+  depz_image_t point_time_offsets_ns(depz_picture picture, depz_eye eye = DEPZ_EYE_DEFAULT) const {
+    auto v = detail::record<depz_image_t>();
+    detail::check(depz_frame_point_time_offsets(f_, picture, eye, &v));
     return v;
   }
   /* A grabbed (or fanned-out) frame's raw camera-clock record its timing was made from (the
@@ -920,6 +981,10 @@ class Frame {
   }
 
  private:
+  int64_t point_time_uncertainty_ns() const {
+    const FrameTiming t = timing();
+    return t.timestamp_uncertainty_ns + t.exposure_uncertainty_ns / 2;
+  }
   depz_frame *f_ = nullptr;
 };
 
@@ -1505,8 +1570,22 @@ class Pipeline : public detail::Handle<depz_pipeline, depz_pipeline_release> {
    * off is refused while a stream that stays on needs it (DepzError INVALID_ARGUMENT)
    * unless cascade, which switches those off too. */
   void set_stream_enabled(uint32_t stream, bool enabled, bool cascade = false) {  // one DEPZ_STREAM_* bit
+    const auto needs = [](uint32_t s) -> uint32_t {
+      if (s == DEPZ_STREAM_CLOUD) return DEPZ_STREAM_DISPARITY | DEPZ_STREAM_DEPTH;
+      return s == DEPZ_STREAM_DEPTH ? DEPZ_STREAM_DISPARITY : 0;
+    };
     const uint32_t now = info().streams;
-    const uint32_t want = enabled ? (now | stream) : (now & ~stream);
+    uint32_t want = now | stream | needs(stream);
+    if (!enabled) {
+      uint32_t downstream = 0;  // the streams on that need it, whether or not it is on itself
+      for (const uint32_t s : {uint32_t(DEPZ_STREAM_DEPTH), uint32_t(DEPZ_STREAM_CLOUD)})
+        if ((needs(s) & stream) != 0) downstream |= now & s;
+      if (downstream != 0 && !cascade)
+        throw DepzError(ErrorCode::INVALID_ARGUMENT, "a stream that stays on depends on it",
+                        "{\"stream\": " + std::to_string(stream) + ", \"depended_on_by\": " +
+                            std::to_string(downstream) + "}");
+      want = now & ~stream & ~downstream;
+    }
     detail::check(depz_pipeline_set_streams(get(), want, cascade ? 1 : 0));
   }
   /* The pipeline's recording (Python: pipeline.recording). */
@@ -1600,6 +1679,11 @@ class Inference : public detail::Handle<depz_inference, depz_inference_release> 
   void warmup() { detail::check(depz_inference_warmup(get())); }
   void set_intrinsics(double fx, double fy, double cx, double cy) {
     detail::check(depz_inference_set_intrinsics(get(), fx, fy, cx, cy));
+  }
+  depz_control_t control_get(const char *name) const {
+    auto v = detail::record<depz_control_t>();
+    detail::check(depz_inference_control_get(get(), name, &v));
+    return v;
   }
   void control_set(const char *name, double value) {
     detail::check(depz_inference_control_set_number(get(), name, value));
@@ -1811,14 +1895,6 @@ inline EngineCacheStatus engine_cache_status(const Context &ctx, const char *fam
   return v;
 }
 
-/* Deletes engine caches under the context's cache root; downloaded models are kept. kinds:
- * comma-separated engine kinds ("openvino", "onnx", "tensorrt", "mnn", "coreml",
- * "migraphx"), nullptr: all; family and variant (both or neither): only that variant's
- * TensorRT plans. Returns what was deleted. Call it with no engine running. Python:
- * clear_engine_caches(). The C call clears BEFORE it writes the list, so the wrapper makes one
- * call with room for 1 MiB of paths; a longer list throws DepzError(INVALID_ARGUMENT) with the
- * caches ALREADY CLEARED (details {"cleared": true, "needed": <bytes>}): the list is lost, the
- * clearing is not. */
 namespace detail {
 inline std::vector<std::string> clear_engine_caches(const Context &ctx, const char *kinds, const char *family,
                                                     const char *variant, size_t cap) {
@@ -1835,6 +1911,14 @@ inline std::vector<std::string> clear_engine_caches(const Context &ctx, const ch
 }
 }  // namespace detail
 
+/* Deletes engine caches under the context's cache root; downloaded models are kept. kinds:
+ * comma-separated engine kinds ("openvino", "onnx", "tensorrt", "mnn", "coreml",
+ * "migraphx"), nullptr: all; family and variant (both or neither): only that variant's
+ * TensorRT plans. Returns what was deleted. Call it with no engine running. Python:
+ * clear_engine_caches(). The C call clears BEFORE it writes the list, so the wrapper makes one
+ * call with room for 1 MiB of paths; a longer list throws DepzError(INVALID_ARGUMENT) with the
+ * caches ALREADY CLEARED (details {"cleared": true, "needed": <bytes>}): the list is lost, the
+ * clearing is not. */
 inline std::vector<std::string> clear_engine_caches(const Context &ctx, const char *kinds = nullptr,
                                                     const char *family = nullptr, const char *variant = nullptr) {
   return detail::clear_engine_caches(ctx, kinds, family, variant, size_t{1} << 20);
@@ -2203,15 +2287,26 @@ class Stage {
   virtual std::string name() const = 0;
   /* DEPZ_STREAM_* bits it adds. */
   virtual uint32_t streams() const { return 0; }
+  /* The canvas it needs: fills request and returns true; false: no wish. Before prepare, in the
+   * pipeline's start, and after each change of the stage's controls. */
+  virtual bool requested_canvas(depz_canvas_request_t &) { return false; }
+  /* Once, in the pipeline's start, while the source opens (on another thread). */
+  virtual void warmup() {}
   virtual void prepare(const StageGeometry &) {}
   /* Reads frame.image(...), adds with frame.put_image(...). */
   virtual void process(Frame &frame) = 0;
   virtual std::vector<depz_control_t> controls() const { return {}; }
+  /* The members of its enum control name. */
+  virtual std::vector<depz_enum_member_t> control_members(const std::string &) const { return {}; }
   virtual void set_control(const std::string &name, double) {
-    throw DepzError(ErrorCode::NOT_FOUND, "no such control", "{\"control\": \"" + name + "\"}");
+    throw DepzError(ErrorCode::NOT_FOUND, "no such control", "{\"control\": " + detail::json_quote(name) + "}");
+  }
+  /* An enum control of words. */
+  virtual void set_control_text(const std::string &name, const std::string &) {
+    throw DepzError(ErrorCode::NOT_FOUND, "no such control", "{\"control\": " + detail::json_quote(name) + "}");
   }
   /* A JSON object. */
-  virtual std::string info() const { return "{\"name\": \"" + name() + "\"}"; }
+  virtual std::string info() const { return "{\"name\": " + detail::json_quote(name()) + "}"; }
   /* The frames lost their continuity (a replay's seek): forget per-frame state. */
   virtual void reset() {}
 };
@@ -2240,17 +2335,21 @@ inline StageHandle make_stage(std::unique_ptr<Stage> impl) {
     }
   };
   vt.control_at = [](void *u, size_t i, depz_control_t *out) {
-    return detail::guarded([&] {
-      std::vector<depz_control_t> all = static_cast<Stage *>(u)->controls();
-      if (i >= all.size()) throw DepzError(ErrorCode::INVALID_ARGUMENT, "control index out of range");
-      uint32_t size = out->struct_size;
-      std::memcpy(out, &all[i], size < sizeof(depz_control_t) ? size : sizeof(depz_control_t));
-      out->struct_size = size;
-    });
+    return detail::guarded([&] { detail::give_at(static_cast<Stage *>(u)->controls(), i, out, "control"); });
+  };
+  vt.control_enum_member = [](void *u, const char *n, size_t i, depz_enum_member_t *out) {
+    return detail::guarded([&] { detail::give_at(static_cast<Stage *>(u)->control_members(n), i, out, "member"); });
   };
   vt.control_set_number = [](void *u, const char *n, double v) {
     return detail::guarded([&] { static_cast<Stage *>(u)->set_control(n, v); });
   };
+  vt.control_set_text = [](void *u, const char *n, const char *v) {
+    return detail::guarded([&] { static_cast<Stage *>(u)->set_control_text(n, v); });
+  };
+  vt.requested_canvas = [](void *u, depz_canvas_request_t *req, int32_t *wanted) {
+    return detail::guarded([&] { *wanted = static_cast<Stage *>(u)->requested_canvas(*req) ? 1 : 0; });
+  };
+  vt.warmup = [](void *u) { return detail::guarded([&] { static_cast<Stage *>(u)->warmup(); }); };
   vt.info = [](void *u, char *buf, size_t cap, size_t *needed) {
     std::string text;
     depz_status s = detail::guarded([&] { text = static_cast<Stage *>(u)->info(); });
@@ -2324,13 +2423,7 @@ inline void register_engine(std::unique_ptr<Engine> impl) {
     }
   };
   vt.input_at = [](void *s, size_t i, depz_tensor_t *out) {
-    return detail::guarded([&] {
-      std::vector<depz_tensor_t> all = static_cast<EngineModel *>(s)->inputs();
-      if (i >= all.size()) throw DepzError(ErrorCode::INVALID_ARGUMENT, "input index out of range");
-      uint32_t size = out->struct_size;
-      std::memcpy(out, &all[i], size < sizeof(depz_tensor_t) ? size : sizeof(depz_tensor_t));
-      out->struct_size = size;
-    });
+    return detail::guarded([&] { detail::give_at(static_cast<EngineModel *>(s)->inputs(), i, out, "input"); });
   };
   vt.run = [](void *s, const depz_tensor_t *in, size_t n_in, depz_tensor_t *out, size_t n_out) {
     return detail::guarded([&] { static_cast<EngineModel *>(s)->run(in, n_in, out, n_out); });
@@ -2343,13 +2436,7 @@ inline void register_engine(std::unique_ptr<Engine> impl) {
     }
   };
   vt.output_at = [](void *s, size_t i, depz_tensor_t *out) {
-    return detail::guarded([&] {
-      std::vector<depz_tensor_t> all = static_cast<EngineModel *>(s)->outputs();
-      if (i >= all.size()) throw DepzError(ErrorCode::INVALID_ARGUMENT, "output index out of range");
-      uint32_t size = out->struct_size;
-      std::memcpy(out, &all[i], size < sizeof(depz_tensor_t) ? size : sizeof(depz_tensor_t));
-      out->struct_size = size;
-    });
+    return detail::guarded([&] { detail::give_at(static_cast<EngineModel *>(s)->outputs(), i, out, "output"); });
   };
   vt.close = [](void *s) { delete static_cast<EngineModel *>(s); };
   vt.release = [](void *u) { delete static_cast<Engine *>(u); };
@@ -2373,11 +2460,32 @@ class Model {
   virtual int32_t input_height() const { return 0; }
   virtual bool mono() const { return false; }
   virtual bool outputs_depth() const { return false; }
+  /* With outputs_depth: metres, or DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE (an affine function of the
+   * inverse depth). A slug of the catalog takes the catalog's. */
+  virtual depz_depth_output depth_output() const { return DEPZ_DEPTH_OUTPUT_METRIC; }
+  /* Its depth is metres only with the canvas's focal length (set_intrinsics). */
+  virtual bool metric_needs_intrinsics() const { return false; }
   /* The disparity ceiling, input pixels; 0: none or not known (a slug of the catalog takes the
    * catalog's). */
   virtual double max_disparity_px() const { return 0.0; }
   virtual void warmup() {}
   virtual void set_intrinsics(double, double, double, double) {}
+  /* The engine it runs on (Python: engine_info): set has_engine and the rest; left as it comes:
+   * none. */
+  virtual void engine_info(depz_running_engine_info_t &) {}
+  /* Its controls with their values now (the depth stage's DEPZ_SCOPE_INFERENCE; a monocular
+   * model's depth_scale / depth_offset are what the depth stage's fit sets). Declared once, at
+   * make_inference; inference.h has the rules. */
+  virtual std::vector<depz_control_t> controls() { return {}; }
+  /* An enum control's members (enum_count of them). */
+  virtual std::vector<depz_enum_member_t> control_members(const std::string &) { return {}; }
+  virtual void set_control(const std::string &name, double) {
+    throw DepzError(ErrorCode::NOT_FOUND, "no such control", "{\"control\": " + detail::json_quote(name) + "}");
+  }
+  /* An enum control of words. */
+  virtual void set_control_text(const std::string &name, const std::string &) {
+    throw DepzError(ErrorCode::NOT_FOUND, "no such control", "{\"control\": " + detail::json_quote(name) + "}");
+  }
   /* right nullptr for a mono model; out: F32 of left's size. */
   virtual void infer(const depz_image_t &left, const depz_image_t *right, float *out, int32_t out_stride_bytes) = 0;
 
@@ -2410,6 +2518,11 @@ class Model {
   virtual void complete(Run &, float *, int32_t) {
     throw DepzError(ErrorCode::NOT_IMPLEMENTED, "the model has no asynchronous runs");
   }
+  /* complete, for a model that applies its depth_scale / depth_offset there and not as they
+   * were at the submit: also sets the two values this map was made with. */
+  virtual void complete_with_scale(Run &run, float *out, int32_t out_stride_bytes, double &, double &) {
+    complete(run, out, out_stride_bytes);
+  }
   /* The run's frame was dropped, or its wait failed: no complete follows. */
   virtual void cancel(Run &) noexcept {}
 };
@@ -2426,6 +2539,8 @@ inline Inference make_inference(const Context &ctx, std::unique_ptr<Model> impl)
   vt.input_height = impl->input_height();
   vt.mono = impl->mono() ? 1 : 0;
   vt.outputs_depth = impl->outputs_depth() ? 1 : 0;
+  vt.depth_output = impl->depth_output();
+  vt.metric_needs_intrinsics = impl->metric_needs_intrinsics() ? 1 : 0;
   vt.max_disparity_px = impl->max_disparity_px();
   vt.user = impl.get();
   vt.warmup = [](void *u) { return detail::guarded([&] { static_cast<Model *>(u)->warmup(); }); };
@@ -2434,6 +2549,27 @@ inline Inference make_inference(const Context &ctx, std::unique_ptr<Model> impl)
   };
   vt.infer = [](void *u, const depz_image_t *l, const depz_image_t *r, float *out, int32_t stride) {
     return detail::guarded([&] { static_cast<Model *>(u)->infer(*l, r, out, stride); });
+  };
+  vt.engine_info = [](void *u, depz_running_engine_info_t *out) {
+    return detail::guarded([&] { static_cast<Model *>(u)->engine_info(*out); });
+  };
+  vt.control_count = [](void *u) -> size_t {
+    size_t n = 0;
+    detail::guarded([&] { n = static_cast<Model *>(u)->controls().size(); });  // a failure: its error is set
+    return n;
+  };
+  vt.control_at = [](void *u, size_t i, depz_control_t *out) {
+    return detail::guarded([&] { detail::give_at(static_cast<Model *>(u)->controls(), i, out, "control"); });
+  };
+  vt.control_enum_member = [](void *u, const char *n, size_t i, depz_enum_member_t *out) {
+    return detail::guarded(
+        [&] { detail::give_at(static_cast<Model *>(u)->control_members(n), i, out, "member"); });
+  };
+  vt.control_set_number = [](void *u, const char *name, double v) {
+    return detail::guarded([&] { static_cast<Model *>(u)->set_control(name, v); });
+  };
+  vt.control_set_text = [](void *u, const char *name, const char *v) {
+    return detail::guarded([&] { static_cast<Model *>(u)->set_control_text(name, v); });
   };
   vt.release = [](void *u) { delete static_cast<Model *>(u); };
   vt.max_concurrent_runs = impl->max_concurrent_runs();
@@ -2450,6 +2586,11 @@ inline Inference make_inference(const Context &ctx, std::unique_ptr<Model> impl)
     vt.complete = [](void *u, void *run, float *out, int32_t stride) {
       std::unique_ptr<Model::Run> ended(static_cast<Model::Run *>(run));
       return detail::guarded([&] { static_cast<Model *>(u)->complete(*ended, out, stride); });
+    };
+    vt.complete_with_scale = [](void *u, void *run, float *out, int32_t stride, double *scale, double *offset) {
+      std::unique_ptr<Model::Run> ended(static_cast<Model::Run *>(run));
+      return detail::guarded(
+          [&] { static_cast<Model *>(u)->complete_with_scale(*ended, out, stride, *scale, *offset); });
     };
     vt.cancel = [](void *u, void *run) {
       std::unique_ptr<Model::Run> ended(static_cast<Model::Run *>(run));

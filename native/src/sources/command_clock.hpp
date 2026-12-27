@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The end of a frame's readout on the host clock, for a system that gives a program no
-// camera clock beside the stream (Windows; DEPZ_WINDOWS_CAMERA_CLOCK=on
-// turns it on). What reads it is the closed part's
+// camera clock beside the stream (Windows; depz_config_t.camera_clock on:
+// off by default). What reads it is the closed part's
 // (common/closed.hpp, command_clock). Python: PlatformBackend.open_command_clock.
 //
 // Internal: never installed.

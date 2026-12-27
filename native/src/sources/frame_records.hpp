@@ -40,7 +40,7 @@ struct FrameRecords {
 // The thread (depz-frame-records) that reads the ring beside the stream and hands every
 // paired entry to on_record(frame, counter, record). Under auto exposure (is_auto() not
 // false) every config.poll_ns the head and the newest entry only; under manual exposure
-// every manual_poll_ns; dense: every new entry once a second. on_reset(): the pairing
+// every manual_poll_ns. on_reset(): the pairing
 // slipped (the records handed so far are dropped). The source tells it each frame
 // (note_frame). It gives up (logged once) after max_failures failed polls in a row.
 // Entries read before the pairing is known are kept (up to 64) and handed over once it is.
@@ -51,7 +51,7 @@ class FrameRecordPoller {
 
   FrameRecordPoller(std::unique_ptr<FrameRecords> records, const timing::FrameRecordConfig &config, OnRecord on_record,
                     std::function<void()> on_reset, std::function<std::optional<bool>()> is_auto,
-                    std::function<int64_t()> clock, Log log = {}, bool dense = false, int max_failures = 20);
+                    std::function<int64_t()> clock, Log log = {}, int max_failures = 20);
   ~FrameRecordPoller();  // stops the thread
   FrameRecordPoller(const FrameRecordPoller &) = delete;
   FrameRecordPoller &operator=(const FrameRecordPoller &) = delete;
@@ -69,7 +69,7 @@ class FrameRecordPoller {
   // The pairing's offset (frame = counter - offset), none before it is known (Python: pairing.offset).
   std::optional<int64_t> offset();
 
-  int64_t polls = 0, failures = 0, handed = 0;  // the thread's
+  int64_t failures = 0;  // the thread's
 
  private:
   void run();
@@ -82,7 +82,6 @@ class FrameRecordPoller {
   std::function<std::optional<bool>()> is_auto_;
   std::function<int64_t()> clock_;
   Log log_;
-  bool dense_;
   int max_failures_;
 
   std::mutex mu_;  // the pairing and the entries waiting for it

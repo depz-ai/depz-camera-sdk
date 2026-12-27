@@ -88,7 +88,8 @@ final class SourceRef: @unchecked Sendable {
 /// ``CameraSource``. One consumer at a time: not shared between threads.
 public class FrameSource {
     let source: SourceRef
-    /// The end of a finite source was reached (a recording that does not loop).
+    /// The last grab reached the end of a finite source (a recording that does not loop); false
+    /// again after a seek, a step or ``open()``.
     public internal(set) var atEOF = false
 
     init(_ source: SourceRef) { self.source = source }
@@ -104,6 +105,7 @@ public class FrameSource {
     @discardableResult
     public func open() throws(DepzError) -> SourceInfo {
         try check(depz_source_open(source.raw))
+        atEOF = false
         return try info()
     }
 
@@ -125,10 +127,8 @@ public class FrameSource {
     public func grab(timeout: Duration? = nil) throws(DepzError) -> RawFrame? {
         var f: OpaquePointer?
         let st = depz_source_grab(source.raw, timeoutMs(timeout), &f)
-        if st == ErrorCode.endOfStream.rawValue {
-            atEOF = true
-            return nil
-        }
+        atEOF = st == ErrorCode.endOfStream.rawValue
+        if atEOF { return nil }
         if st == ErrorCode.timeout.rawValue { return nil }
         try check(st)
         return try RawFrame(owning: f)
@@ -242,13 +242,22 @@ public final class MkvSource: FrameSource {
     public func resume() throws(DepzError) { try check(depz_source_replay_resume(source.raw)) }
 
     /// Exactly one frame forward (+1) or back (-1).
-    public func step(_ direction: Int32) throws(DepzError) { try check(depz_source_replay_step(source.raw, direction)) }
+    public func step(_ direction: Int32) throws(DepzError) {
+        try check(depz_source_replay_step(source.raw, direction))
+        atEOF = false
+    }
 
     /// To a time: microseconds from the first frame.
-    public func seek(ptsUs: Int64) throws(DepzError) { try check(depz_source_replay_seek_us(source.raw, ptsUs)) }
+    public func seek(ptsUs: Int64) throws(DepzError) {
+        try check(depz_source_replay_seek_us(source.raw, ptsUs))
+        atEOF = false
+    }
 
     /// To a frame by its index (0-based); outside the recording: `invalid_argument`.
-    public func seek(frame: Int64) throws(DepzError) { try check(depz_source_replay_seek_frame(source.raw, frame)) }
+    public func seek(frame: Int64) throws(DepzError) {
+        try check(depz_source_replay_seek_frame(source.raw, frame))
+        atEOF = false
+    }
 
     /// Rewinds at its end (true) or stops there.
     public func setLoop(_ loop: Bool) throws(DepzError) {

@@ -115,7 +115,6 @@ UvcMetaReader::UvcMetaReader(std::string node) : node_(std::move(node)) {
     if (xioctl(fd_, VIDIOC_CREATE_BUFS, &create) == 0 && create.count > 0) {
       first_ = create.index;
       count = create.count;
-      created_ = true;
     } else {
       const int err = errno;
       if (create.count == 0 && err == 0) {
@@ -137,7 +136,6 @@ UvcMetaReader::UvcMetaReader(std::string node) : node_(std::move(node)) {
       b.type = V4L2_BUF_TYPE_META_CAPTURE;
       b.memory = V4L2_MEMORY_MMAP;
       if (xioctl(fd_, VIDIOC_QUERYBUF, &b) < 0) io_failure(node_, "VIDIOC_QUERYBUF", errno);
-      buffer_bytes_ = buffer_bytes_ == 0 ? b.length : std::min(buffer_bytes_, b.length);
       void *p = ::mmap(nullptr, b.length, PROT_READ, MAP_SHARED, fd_, b.m.offset);
       if (p == MAP_FAILED) io_failure(node_, "mmap", errno);
       maps_.emplace_back(p, b.length);
@@ -199,7 +197,6 @@ std::optional<MetaBuffer> UvcMetaReader::buffer_for(int64_t ts_us, int32_t timeo
       pending_ = std::move(item);
       return std::nullopt;
     }
-    unmatched_++;
   }
 }
 
@@ -320,10 +317,11 @@ std::optional<StreamFrame> V4l2Stream::next(int32_t timeout_ms) {
   }
   StreamFrame f;
   const auto &[ptr, n] = maps_.at(b.index);
-  f.payload.assign(static_cast<const char *>(ptr), std::min<size_t>(b.bytesused, n));
   f.ts_ns = (static_cast<int64_t>(b.timestamp.tv_sec) * 1000000 + b.timestamp.tv_usec) * 1000;
   f.sequence = b.sequence;
   f.error = (b.flags & V4L2_BUF_FLAG_ERROR) != 0;
+  // a damaged frame has no payload (as usbfs, and as libavdevice gives it to the reference): skipped
+  if (!f.error) f.payload.assign(static_cast<const char *>(ptr), std::min<size_t>(b.bytesused, n));
   if (xioctl(fd_, VIDIOC_QBUF, &b) < 0) {
     const int err = errno;
     if (err == ENODEV)

@@ -43,10 +43,6 @@ class UvcMetaReader final : public FrameClock {
   std::optional<MetaBuffer> buffer_for(int64_t ts_us, int32_t timeout_ms = 20) override;
   void close() override;
 
-  const std::string &node() const noexcept { return node_; }
-  int64_t unmatched() const noexcept { return unmatched_; }
-  uint32_t buffer_bytes() const noexcept { return buffer_bytes_; }
-  bool created() const noexcept { return created_; }  // CREATE_BUFS (false: REQBUFS)
 
  private:
   struct Item {
@@ -59,10 +55,7 @@ class UvcMetaReader final : public FrameClock {
   int fd_ = -1;
   std::vector<std::pair<void *, size_t>> maps_;
   uint32_t first_ = 0;
-  uint32_t buffer_bytes_ = 0;
-  bool created_ = false;
   std::optional<Item> pending_;
-  int64_t unmatched_ = 0;
 };
 
 // A capture stream: fourcc ("MJPG" or "YUYV"), size and rate set, memory-mapped
@@ -89,7 +82,6 @@ class V4l2Stream final : public CaptureStream {
   int32_t height() const noexcept override { return height_; }
   std::string fourcc() const override { return fourcc_; }
   const char *clock_domain() const noexcept override { return "linux_monotonic"; }
-  const std::string &node() const noexcept { return node_; }
 
  private:
   StreamRequest req_;

@@ -50,7 +50,6 @@ class OwnerScope : public Scope {
   }
   void set_number(std::string_view name, double value) override { o_.set(name, value); }
   void set_text(std::string_view name, std::string_view value) override { o_.set(name, value); }
-  std::vector<std::string> reset() override { return o_.reset(); }
   void check_number(std::string_view name, double value) override { ctl::coerce(o_.resolve(name), value); }
   void check_text(std::string_view name, std::string_view value) override { ctl::coerce(o_.resolve(name), value); }
 
@@ -224,10 +223,19 @@ class VtableScope : public Scope {
     std::memcpy(out, &c, std::min<size_t>(size, sizeof c));
   }
   void get(std::string_view name, depz_control_t *out) override { at(index(name), out); }
-  void member(std::string_view name, size_t, depz_enum_member_t *) override {
+  void member(std::string_view name, size_t i, depz_enum_member_t *out) override {
     index(name);  // not_found first
-    throw DepzError(DEPZ_E_UNAVAILABLE, "a program's stage gives no enum members (depz_stage_vtable_t has none)",
-                    "{\"stage\": " + json_string(st_.name) + "}");
+    if (st_.vt.control_enum_member == nullptr)
+      throw DepzError(DEPZ_E_UNAVAILABLE, "the stage gives no enum members (its vtable's control_enum_member is NULL)",
+                      "{\"stage\": " + json_string(st_.name) + "}");
+    const std::string n(name);
+    const uint32_t size = out->struct_size;
+    depz_enum_member_t m{};
+    m.struct_size = sizeof m;
+    check(detail::call_extension("stage.control_enum_member",
+                                 [&] { return st_.vt.control_enum_member(st_.vt.user, n.c_str(), i, &m); }));
+    m.struct_size = size;
+    std::memcpy(out, &m, std::min<size_t>(size, sizeof m));
   }
   void set_number(std::string_view name, double value) override {
     const std::string n(name);
@@ -246,24 +254,6 @@ class VtableScope : public Scope {
     }
     check(detail::call_extension("stage.control_set_text",
                                  [&] { return st_.vt.control_set_text(st_.vt.user, n.c_str(), v.c_str()); }));
-  }
-  std::vector<std::string> reset() override {
-    std::vector<std::string> refused;
-    const size_t n = count();
-    for (size_t i = 0; i < n; i++) {
-      depz_control_t c{};
-      c.struct_size = sizeof c;
-      at(i, &c);
-      const bool has_default = c.is_text ? c.default_text[0] != '\0' : !std::isnan(c.default_value);
-      if (!c.writable || !has_default) continue;
-      try {
-        if (c.is_text) set_text(c.name, c.default_text);
-        else set_number(c.name, c.default_value);
-      } catch (const DepzError &) {
-        refused.emplace_back(c.name);
-      }
-    }
-    return refused;
   }
 
  private:
@@ -354,8 +344,6 @@ std::unique_ptr<Scope> scope_of(depz_pipeline *p, depz_scope sc, const char *slu
                         "{\"scope\": \"view\"}");
       return std::make_unique<ViewScope>(p);
     }
-    case DEPZ_SCOPE_RECALIBRATION:
-      throw DepzError(DEPZ_E_NOT_IMPLEMENTED, "the recalibration scope is not implemented yet", "{\"scope\": \"recalibration\"}");
     default:
       throw DepzError(DEPZ_E_INVALID_ARGUMENT, "sc is not a depz_scope", "{\"sc\": " + std::to_string(sc) + "}");
   }

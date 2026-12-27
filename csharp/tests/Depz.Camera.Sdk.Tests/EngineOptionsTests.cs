@@ -159,6 +159,29 @@ namespace Depz.Camera.Sdk.Tests
         }
 
         [Fact]
+        public void The_inference_settings_stay_when_the_sdk_is_configured_again()
+        {
+            var tmp = Directory.CreateTempSubdirectory("depz-inf-").FullName;
+            var mirror = Directory.CreateDirectory(Path.Combine(tmp, "mirror")).FullName;
+            var before = DepzSdk.CurrentSettings;
+            var inference = DepzInference.CurrentInferenceSettings();
+            DepzInference.Configure(inference with { ModelIndex = new Uri(mirror + Path.DirectorySeparatorChar).AbsoluteUri });
+            try
+            {
+                DepzSdk.Configure(before with { CacheDir = Path.Combine(tmp, "cache") });   // a new native context
+                var e = Assert.Throws<DepzException>(() => DepzInference.DownloadModel("lite-any-stereo", "v2-s-320x192", "mnn"));
+                Assert.Equal(ErrorCode.DownloadFailed, e.Code);   // the empty mirror was asked, not depz.ai
+                Assert.Contains("mirror", e.ToString());
+            }
+            finally
+            {
+                DepzInference.Configure(inference);
+                DepzSdk.Configure(before);
+                Directory.Delete(tmp, true);
+            }
+        }
+
+        [Fact]
         public void A_refused_option_is_named()
         {
             var e = Assert.Throws<DepzException>(() =>

@@ -2,6 +2,20 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.7.1 (2026-12-27)
+------------------
+* ``camera_clock`` (default ``true``): ``false`` times the frames by their
+  arrival, not by the camera's own clock.
+* ``left/time_offset``, ``right/time_offset``, ``left_raw/time_offset``,
+  ``right_raw/time_offset``: when each pixel was exposed, seconds from the
+  stamp (32FC1, latched, once per change). They replace the formula of the
+  README.
+* ``cloud_time`` (default ``false``): a field ``time`` in ``points``.
+* ``input:=ros``: a pipeline made again after an error rectifies with the
+  calibration of the topics; it had none.
+* ``depz_cloud.launch.py`` with ``compressedDepth`` or ``compressed`` works on
+  Jazzy: its ``republish`` takes the transports as parameters.
+
 0.7.0 (2026-12-27)
 ------------------
 * Exposure parameters that change while the node runs: ``auto_exposure``,

@@ -6,6 +6,7 @@ safely: streamed with a socket timeout, counted against what the server
 promised, and serialized across processes that want the same file.
 """
 
+import contextlib
 import errno
 import hashlib
 import os
@@ -16,7 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 from depz_camera_sdk.errors import DepzError, ErrorCode
 
 # Some catalog hosts (depz.ai behind a WAF) reject the default
@@ -77,6 +78,16 @@ def download_error(message: str, *, status: Optional[int] = None) -> DepzError:
     return DepzError(ErrorCode.DOWNLOAD_FAILED, message, {"status": status})
 
 
+@contextlib.contextmanager
+def disk_errors(message: str, path: Path) -> Iterator[None]:
+    """A failure of the disk in the block (no permission, a full disk, a read-only one) is
+    ``io_error``: ``message``, the details ``path`` and ``error``."""
+    try:
+        yield
+    except OSError as e:
+        raise DepzError(ErrorCode.IO_ERROR, f"{message}: {e}", {"path": str(path), "error": str(e)}) from e
+
+
 def http_download(url: str, dest: Path, *,
                   progress_cb: "Optional[Callable[[int, int], None]]" = None,
                   expected_size: Optional[int] = None,
@@ -135,6 +146,9 @@ def http_download(url: str, dest: Path, *,
     return done, digest.hexdigest()
 
 
+_NO_LOCK = "a file of the model cache cannot be locked"
+
+
 class FileLock:
     """Advisory cross-process mutex backed by an OS lock on ``path``.
 
@@ -145,6 +159,8 @@ class FileLock:
 
     Use as a context manager. ``timeout=None`` waits indefinitely;
     otherwise ``DepzError`` ``timeout`` is raised after ``timeout`` seconds.
+    A file that cannot be made or locked (a network folder without locks):
+    ``io_error``.
     """
 
     def __init__(self, path: Path, *, timeout: Optional[float] = None,
@@ -155,12 +171,13 @@ class FileLock:
         self._fh = None
 
     def __enter__(self) -> "FileLock":
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        fh = open(self._path, "a+b")
+        with disk_errors(_NO_LOCK, self._path):
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            fh = open(self._path, "a+b")
         deadline = (None if self._timeout is None
                     else time.monotonic() + self._timeout)
         try:
-            while not _try_lock(fh):
+            while not self._try(fh):
                 if deadline is not None and time.monotonic() >= deadline:
                     raise DepzError(ErrorCode.TIMEOUT,
                         f"could not lock {self._path} within "
@@ -171,6 +188,10 @@ class FileLock:
             raise
         self._fh = fh
         return self
+
+    def _try(self, fh) -> bool:
+        with disk_errors(_NO_LOCK, self._path):
+            return try_lock(fh)
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         fh, self._fh = self._fh, None
@@ -185,13 +206,14 @@ class FileLock:
 if sys.platform == "win32":
     import msvcrt
 
-    def _try_lock(fh) -> bool:
+    def try_lock(fh) -> bool:
+        """Lock ``fh`` unless another process holds it (False). OSError: it cannot be locked."""
         # Byte-range lock on the first byte (locking past EOF is legal on
         # Windows, so the file may stay empty).
         fh.seek(0)
         try:
             msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError:
+        except PermissionError:             # EACCES: locked by another process
             return False
         return True
 
@@ -204,10 +226,11 @@ if sys.platform == "win32":
 else:
     import fcntl
 
-    def _try_lock(fh) -> bool:
+    def try_lock(fh) -> bool:
+        """Lock ``fh`` unless another process holds it (False). OSError: it cannot be locked."""
         try:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        except BlockingIOError:
             return False
         return True
 
@@ -223,9 +246,10 @@ def unique_temp_path(target: Path) -> Path:
     filesystem, so the final ``replace`` is atomic). Named
     ``<target>.<random>.part``."""
     import tempfile
-    fd, name = tempfile.mkstemp(prefix=target.name + ".", suffix=".part",
-                                dir=target.parent)
-    os.close(fd)
+    with disk_errors("a file of the model cache cannot be written", target):
+        fd, name = tempfile.mkstemp(prefix=target.name + ".", suffix=".part",
+                                    dir=target.parent)
+        os.close(fd)
     return Path(name)
 
 

@@ -3,8 +3,7 @@
 // The C++ wrappers of depz.hpp (contracts/sdk/include/depz/depz.hpp) over the C ABI: the
 // cameras, the calibration, the catalog's models and the engines, a pipeline's source
 // info, last error, calibration, controls and recalibration, on a program's own source and
-// on the contract's recording. What the C API of this build lacks throws NOT_IMPLEMENTED
-// naming the call; what the open tree lacks (the closed part) throws UNAVAILABLE.
+// on the contract's recording. What the open tree lacks (the closed part) throws UNAVAILABLE.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <depz/depz.hpp>
 
@@ -187,9 +186,7 @@ TEST_CASE("models and engines: list_models, describe_engines") {
   depz::Context ctx = depz::Context::create();
   std::vector<depz::ModelInfo> models;
   const depz::ErrorCode got = code_of([&] { models = depz::list_models(ctx); });
-  if (got == depz::ErrorCode::NOT_IMPLEMENTED) {
-    MESSAGE("list_models: not in this build's C API yet (the native inference work)");
-  } else if (!with_private() && got != depz::ErrorCode::OK) {
+  if (!with_private() && got != depz::ErrorCode::OK) {
     CHECK(got == depz::ErrorCode::UNAVAILABLE);  // the catalog is in the closed part
   } else {
     REQUIRE(got == depz::ErrorCode::OK);
@@ -231,9 +228,9 @@ TEST_CASE("models and engines: list_models, describe_engines") {
     CHECK(recommended_stereo);
     CHECK(recommended_mono);
   }
-  std::vector<depz::EngineInfo> engines;
-  const depz::ErrorCode eg = code_of([&] { engines = depz::describe_engines(ctx); });
-  CHECK((eg == depz::ErrorCode::OK || eg == depz::ErrorCode::UNAVAILABLE));
+  // open: every build lists the engines, those whose plugin is not here as not available
+  const std::vector<depz::EngineInfo> engines = depz::describe_engines(ctx);
+  CHECK(!engines.empty());
   for (const depz::EngineInfo &e : engines) {
     CHECK(std::strlen(e.slug) > 0);
     CHECK((e.available == 0 || e.available == 1));
@@ -282,6 +279,21 @@ TEST_CASE("models: the model queries and an engine slug's parts are the C calls,
     CHECK(code_of([&] { (void)depz::model_files(ctx, "sgbm", "360x640"); }) == depz::ErrorCode::UNAVAILABLE);
 }
 
+TEST_CASE("pipeline: a stream that is on brings what it needs (Python: set_stream_enabled)") {
+  depz::Context ctx = depz::Context::create();
+  depz::Source src = depz::make_source(ctx, std::make_unique<Synthetic>(3));
+  depz::PipelineConfig pc = depz::pipeline_config();
+  pc.streams = DEPZ_STREAM_DEPTH;
+  depz::Pipeline p = depz::Pipeline::create(src, {}, &pc);
+  REQUIRE(p.info().streams == uint32_t(DEPZ_STREAM_DEPTH));
+  // depth needs it, though it is off
+  CHECK(code_of([&] { p.set_stream_enabled(DEPZ_STREAM_DISPARITY, false); }) == depz::ErrorCode::INVALID_ARGUMENT);
+  p.set_stream_enabled(DEPZ_STREAM_DEPTH, true);
+  CHECK(p.info().streams == uint32_t(DEPZ_STREAM_DEPTH | DEPZ_STREAM_DISPARITY));
+  p.set_stream_enabled(DEPZ_STREAM_DISPARITY, false, true);
+  CHECK(p.info().streams == 0u);
+}
+
 TEST_CASE("pipeline: source_info, last_error, controls, recalibration on a program's own source") {
   depz::Context ctx = depz::Context::create();
   depz::Source src = depz::make_source(ctx, std::make_unique<Synthetic>(3));
@@ -298,9 +310,8 @@ TEST_CASE("pipeline: source_info, last_error, controls, recalibration on a progr
   // the pipeline's controls: listed, each one read back by name
   depz::ControlSet pc = p.controls(DEPZ_SCOPE_PIPELINE);
   CHECK(pc.scope() == DEPZ_SCOPE_PIPELINE);
-  std::vector<depz::Control> list;
-  const depz::ErrorCode lc = code_of([&] { list = pc.list(); });
-  CHECK((lc == depz::ErrorCode::OK || lc == depz::ErrorCode::NOT_IMPLEMENTED || lc == depz::ErrorCode::UNAVAILABLE));
+  const std::vector<depz::Control> list = pc.list();
+  CHECK(!list.empty());
   for (const depz::Control &c : list) {
     CAPTURE(c.name);
     CHECK(std::string(pc.get(c.name).name) == c.name);
@@ -313,7 +324,7 @@ TEST_CASE("pipeline: source_info, last_error, controls, recalibration on a progr
   if (rc == depz::ErrorCode::OK) {
     CHECK(rs.available == 0);
   } else {
-    CHECK((rc == depz::ErrorCode::UNAVAILABLE || rc == depz::ErrorCode::NOT_IMPLEMENTED));
+    CHECK(rc == depz::ErrorCode::UNAVAILABLE);
   }
   p.stop();
 }
@@ -704,6 +715,131 @@ TEST_CASE("pipeline: each frame carries the calibration it was rectified with, a
   p.stop();
 }
 
+// Frame::point_time_ns / point_time_offsets_ns (depz_frame_point_time, depz_frame_point_time_offsets; Python:
+// FramePacket.point_time_ns, test_point_time.py) on replays: 720 captured rows, eyes of 36 delivered ones; a
+// Varius V's run along the columns, by its firmware. The rule on every layout and canvas: parity point-time.
+TEST_CASE("frames: the time of a point of a picture, by the recording's eye layout") {
+  class ConstantDisparity : public depz::Stage {
+   public:
+    std::string name() const override { return "disparity"; }
+    uint32_t streams() const override { return DEPZ_STREAM_DISPARITY; }
+    void process(depz::Frame &f) override {
+      const depz_image_t like = f.image(DEPZ_IMAGE_RECTIFIED_LEFT);
+      const std::vector<float> d(static_cast<size_t>(like.width) * static_cast<size_t>(like.height), 1.5f);
+      auto im = depz::detail::record<depz_image_t>();
+      im.data = d.data();
+      im.width = like.width;
+      im.height = like.height;
+      im.stride_bytes = like.width * 4;
+      im.format = DEPZ_PIX_F32;
+      f.put_image(DEPZ_IMAGE_DISPARITY, im);
+    }
+  };
+  const char *dir = std::getenv("DEPZ_CONTRACTS_DIR");
+  struct Clip {
+    const char *name;
+    int turn_left, turn_right;
+  };
+  int ran = 0;
+  for (const Clip &clip : {Clip{"tiny_stereo", 0, 0}, Clip{"tiny_varius_v", 90, -90}, Clip{"tiny_varius_v_f3", -90, -90}}) {
+    const std::string path = dir == nullptr ? std::string() : std::string(dir) + "/recording/" + clip.name + ".mkv";
+    if (path.empty() || !std::ifstream(path).good()) continue;
+    CAPTURE(clip.name);
+    depz::Context ctx = depz::Context::create();
+    depz::ReplayOptions ro = depz::replay_options();
+    ro.replay_mode = DEPZ_REPLAY_EVERY_FRAME;
+    ro.pace_playback = DEPZ_SWITCH_OFF;
+    ro.loop = DEPZ_SWITCH_OFF;
+    {
+      depz::Source alone = depz::mkv_source(ctx, path, &ro);
+      alone.open();
+      const depz::Frame grabbed = alone.grab(2000);
+      CHECK(code_of([&] { (void)grabbed.point_time_ns(1, 1, DEPZ_PICTURE_RAW); }) == depz::ErrorCode::UNAVAILABLE);
+      alone.close();
+    }
+    depz::Source src = depz::mkv_source(ctx, path, &ro);
+    depz::StageHandle stage = depz::make_stage(std::make_unique<ConstantDisparity>());
+    depz::PipelineConfig pc = depz::pipeline_config();
+    pc.output_drop_policy = DEPZ_DROP_BLOCK;
+    pc.streams = DEPZ_STREAM_RAW | DEPZ_STREAM_RECTIFIED | (DEPZ_TEST_WITH_PRIVATE ? DEPZ_STREAM_DISPARITY : 0);
+    depz::Pipeline p = depz::Pipeline::create(src, {&stage}, &pc);
+    p.start();
+    const depz::Frame f = p.next(5000), g = p.next(5000);
+    p.stop();
+    ran++;
+    const depz::FrameTiming t = f.timing();
+    REQUIRE(t.rows == 720);
+    for (const depz_eye eye : {DEPZ_EYE_LEFT, DEPZ_EYE_RIGHT}) {
+      const int turn = eye == DEPZ_EYE_LEFT ? clip.turn_left : clip.turn_right;
+      const depz_image_t im = f.image(eye == DEPZ_EYE_LEFT ? DEPZ_IMAGE_LEFT : DEPZ_IMAGE_RIGHT);
+      const double x = 5, y = 9;
+      const double place = turn == 0 ? (y + 0.5) / im.height : turn == 90 ? (x + 0.5) / im.width : 1 - (x + 0.5) / im.width;
+      const depz::PointTime one = f.point_time_ns(x, y, DEPZ_PICTURE_RAW, eye);
+      REQUIRE(one.valid);
+      CHECK(std::abs(static_cast<double>(one.start_ns - t.exposure_start_ns) -
+                     (place * 720 - 0.5) * static_cast<double>(t.row_time_ns)) <= 1.0);
+      CHECK(one.middle_ns == one.start_ns + t.exposure_ns / 2);
+      CHECK(one.end_ns == one.start_ns + t.exposure_ns);
+      CHECK(one.uncertainty_ns == t.timestamp_uncertainty_ns + t.exposure_uncertainty_ns / 2);
+      const depz_image_t o = f.point_time_offsets_ns(DEPZ_PICTURE_RAW, eye);
+      CHECK(o.width == im.width);
+      CHECK(o.height == im.height);
+      CHECK(o.format == DEPZ_PIX_F32);
+      const float at = static_cast<const float *>(o.data)[9 * o.width + 5];
+      CHECK(std::abs(static_cast<double>(at) - static_cast<double>(one.start_ns - t.exposure_start_ns)) <= 4.0);
+      CHECK(g.point_time_offsets_ns(DEPZ_PICTURE_RAW, eye).data == o.data);  // one map for the frames of a canvas
+    }
+    CHECK(f.point_time_ns(5, 9, DEPZ_PICTURE_RAW).start_ns == f.point_time_ns(5, 9, DEPZ_PICTURE_RAW, DEPZ_EYE_LEFT).start_ns);
+    // a point outside has no time, the others keep theirs
+    const depz::PointTimes many = f.point_time_ns({5, -1, std::nan(""), 5}, {9, 5, 5, 1e9}, DEPZ_PICTURE_RAW);
+    REQUIRE(many.size() == 4);
+    CHECK(many.valid(0));
+    CHECK(many.start_ns[0] == f.point_time_ns(5, 9, DEPZ_PICTURE_RAW).start_ns);
+    for (size_t i = 1; i < 4; i++) {
+      CHECK_FALSE(many.valid(i));
+      CHECK(many.middle_ns[i] == INT64_MIN);
+      CHECK(many.end_ns[i] == depz::PointTime::NO_TIME_NS);
+    }
+    CHECK_FALSE(f.point_time_ns(-3, 5, DEPZ_PICTURE_RAW).valid);
+    // refusals; what is not wanted may be null; no points is no error
+    CHECK(code_of([&] { (void)f.point_time_ns(1, 1, 0); }) == depz::ErrorCode::INVALID_ARGUMENT);
+    CHECK(code_of([&] { (void)f.point_time_ns(1, 1, 4); }) == depz::ErrorCode::INVALID_ARGUMENT);
+    CHECK(code_of([&] { (void)f.point_time_offsets_ns(0); }) == depz::ErrorCode::INVALID_ARGUMENT);
+    CHECK(code_of([&] { (void)f.point_time_ns(1, 1, DEPZ_PICTURE_RAW, 7); }) == depz::ErrorCode::INVALID_ARGUMENT);
+    CHECK(code_of([&] { (void)f.point_time_ns({1, 2}, {1}, DEPZ_PICTURE_RAW); }) == depz::ErrorCode::INVALID_ARGUMENT);
+    const double x = 5, y = 9;
+    int64_t end = 0;
+    CHECK(depz_frame_point_time(f.get(), DEPZ_PICTURE_RAW, DEPZ_EYE_LEFT, &x, &y, 1, nullptr, nullptr, &end) == DEPZ_OK);
+    CHECK(end == many.end_ns[0]);
+    CHECK(depz_frame_point_time(f.get(), DEPZ_PICTURE_RAW, DEPZ_EYE_LEFT, nullptr, nullptr, 0, nullptr, nullptr,
+                                nullptr) == DEPZ_OK);
+    CHECK(depz_frame_point_time(f.get(), DEPZ_PICTURE_RAW, DEPZ_EYE_LEFT, nullptr, &y, 1, nullptr, nullptr, nullptr) ==
+          DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_frame_point_time(nullptr, DEPZ_PICTURE_RAW, DEPZ_EYE_LEFT, &x, &y, 1, &end, nullptr, nullptr) ==
+          DEPZ_E_INVALID_ARGUMENT);
+    CHECK(depz_frame_point_time_offsets(f.get(), DEPZ_PICTURE_RAW, DEPZ_EYE_LEFT, nullptr) == DEPZ_E_INVALID_ARGUMENT);
+    if (!DEPZ_TEST_WITH_PRIVATE) {  // no rectification in the open tree's build
+      CHECK(code_of([&] { (void)f.point_time_ns(1, 1, DEPZ_PICTURE_RECTIFIED); }) == depz::ErrorCode::UNAVAILABLE);
+      continue;
+    }
+    const depz_image_t rectified = f.image(DEPZ_IMAGE_RECTIFIED_LEFT);
+    const depz_image_t left = f.point_time_offsets_ns(DEPZ_PICTURE_RECTIFIED);
+    CHECK(left.width == rectified.width);
+    CHECK(left.height == rectified.height);
+    CHECK(f.point_time_offsets_ns(DEPZ_PICTURE_DEPTH).data == left.data);  // the maps are the left eye's
+    // the right eye saw a depth point at x - disparity: the frame's own offsets, the same memory again
+    const depz_image_t other = f.point_time_offsets_ns(DEPZ_PICTURE_DEPTH, DEPZ_EYE_RIGHT);
+    CHECK(other.data != left.data);
+    CHECK(f.point_time_offsets_ns(DEPZ_PICTURE_DEPTH, DEPZ_EYE_RIGHT).data == other.data);
+    CHECK(g.point_time_offsets_ns(DEPZ_PICTURE_DEPTH, DEPZ_EYE_RIGHT).data != other.data);
+    const double cx = rectified.width / 2, cy = rectified.height / 2;
+    const depz::PointTime there = f.point_time_ns(cx, cy, DEPZ_PICTURE_DEPTH, DEPZ_EYE_RIGHT);
+    CHECK(there.valid);
+    CHECK(there.start_ns == f.point_time_ns(cx - 1.5, cy, DEPZ_PICTURE_RECTIFIED, DEPZ_EYE_RIGHT).start_ns);
+  }
+  if (ran == 0) MESSAGE("skipped: contracts/recording/tiny_*.mkv (DEPZ_CONTRACTS_DIR)");
+}
+
 TEST_CASE("models: a model's asynchronous runs (submit / wait / complete / cancel) in frame order") {
   AsyncModel::Counts counts;
   {
@@ -871,6 +1007,94 @@ TEST_CASE("depth stage: fit_depth_scale / reset_depth_scale refusals, depth_scal
     depz::Pipeline p = depz::Pipeline::create(src, {st});
     CHECK(p.info().depth_scale_kind == DEPZ_DEPTH_SCALE_METRIC);
   }
+}
+
+// depz::Stage and depz::Model reach what their C tables have: a stage's canvas, warmup and text
+// controls; a model's depth_output, engine_info and controls.
+TEST_CASE("extensions: a stage's canvas request, warmup and text control; a relative model with its scale controls") {
+  struct Seen {
+    std::atomic<int> warmups{0};
+    int canvas_w = 0, canvas_h = 0;
+    std::string word;
+  } seen;
+  class Wishes : public depz::Stage {
+   public:
+    explicit Wishes(Seen &s) : seen_(s) {}
+    std::string name() const override { return "wishes"; }
+    bool requested_canvas(depz_canvas_request_t &r) override {
+      r.width = 320;
+      r.height = 192;
+      r.eyes = DEPZ_CANVAS_EYE_LEFT | DEPZ_CANVAS_EYE_RIGHT;
+      return true;
+    }
+    void warmup() override { seen_.warmups++; }
+    void prepare(const depz::StageGeometry &g) override {
+      seen_.canvas_w = g.canvas_width;
+      seen_.canvas_h = g.canvas_height;
+    }
+    void process(depz::Frame &) override {}
+    void set_control_text(const std::string &name, const std::string &value) override { seen_.word = name + "=" + value; }
+
+   private:
+    Seen &seen_;
+  };
+  class Scaled : public OwnModel {
+   public:
+    Scaled() : OwnModel(true) {}
+    std::string slug() const override { return "own-scaled-cpp"; }
+    depz_depth_output depth_output() const override { return DEPZ_DEPTH_OUTPUT_RELATIVE_INVERSE; }
+    void engine_info(depz_running_engine_info_t &out) override {
+      out.has_engine = 1;
+      std::snprintf(out.slug, sizeof out.slug, "own-engine");
+    }
+    std::vector<depz_control_t> controls() override {
+      std::vector<depz_control_t> all;
+      for (const auto &[name, value] : values_) {
+        depz_control_t c{};
+        c.struct_size = sizeof c;
+        std::snprintf(c.name, sizeof c.name, "%s", name.c_str());
+        c.type = DEPZ_CONTROL_FLOAT;
+        c.min = -100;
+        c.max = 100;
+        c.writable = c.has_value = c.has_default = 1;
+        c.value = value;
+        c.default_value = name == "depth_scale" ? 1.0 : 0.0;
+        all.push_back(c);
+      }
+      return all;
+    }
+    void set_control(const std::string &name, double value) override { values_.at(name) = value; }
+
+   private:
+    std::map<std::string, double> values_{{"depth_offset", 0.5}, {"depth_scale", 3.0}};
+  };
+  depz::Context ctx = depz::Context::create();
+  const std::string path = recording();
+  if (!path.empty() && with_private()) {
+    depz::Source src = depz::mkv_source(ctx, path);
+    depz::StageHandle stage = depz::make_stage(std::make_unique<Wishes>(seen));
+    depz::Pipeline p = depz::Pipeline::create(src, {&stage});
+    p.start();
+    p.controls(DEPZ_SCOPE_STAGE, "wishes").set("mode", "fast");
+    p.stop();
+    CHECK(seen.warmups == 1);
+    CHECK(seen.canvas_w == 320);
+    CHECK(seen.canvas_h == 192);
+    CHECK(seen.word == "mode=fast");
+  }
+  depz::Inference model = depz::make_inference(ctx, std::make_unique<Scaled>());
+  auto running = depz::detail::record<depz_running_engine_info_t>();
+  REQUIRE(depz_inference_engine_info(model.get(), &running) == DEPZ_OK);
+  CHECK(running.has_engine == 1);
+  CHECK(std::string(running.slug) == "own-engine");
+  depz::DepthStage depth = depz::make_depth_stage(model);
+  depz::Source src = depz::make_source(ctx, std::make_unique<Synthetic>(1));
+  depz::Pipeline p = depz::Pipeline::create(src, {&depth});
+  CHECK(p.info().depth_scale_kind != DEPZ_DEPTH_SCALE_METRIC);
+  const depz::DepthScale back = depth.reset_depth_scale();
+  CHECK(back.depth_scale == 1.0);
+  CHECK(back.depth_offset == 0.0);
+  CHECK(p.controls(DEPZ_SCOPE_INFERENCE).get("depth_scale").value == 1.0);
 }
 
 // The fit on a catalog model: Depth Anything (relative_inverse) on the golden mono clip. Only

@@ -51,7 +51,7 @@ std::vector<ControlDef> declarations() {
   return d;
 }
 
-// An owner whose store keeps hi > lo (as ZClip's max > min) and can refuse one name.
+// An owner whose store keeps hi > lo (as ZClip's max > min).
 class Fake : public Owner {
  public:
   Fake() : defs_(declarations()) {
@@ -60,13 +60,11 @@ class Fake : public Owner {
   std::span<const ControlDef> definitions() const override { return defs_; }
   std::optional<Value> get(const ControlDef &c) const override { return values_.at(c.name); }
   void store(const ControlDef &c, const Value &v) override {
-    if (c.name == refuse) throw DepzError(DEPZ_E_UNAVAILABLE, "refused", "{}");
     values_[c.name] = v;
     if (c.name == "lo" && values_["hi"].number <= v.number) values_["hi"] = Value::of(std::floor(v.number) + 2);
     stores++;
   }
   std::string owner_name() const override { return "fake"; }
-  std::string refuse;
   int stores = 0;
   std::map<std::string, Value> values_;
 
@@ -105,24 +103,6 @@ TEST_CASE("the value given back is the stored one, an invariant's correction inc
   o.set("hi", 4.0);
   CHECK(o.set("lo", 7.5) == Value::of(7.5));
   CHECK(o.get(o.resolve("hi")) == Value::of(9.0));
-}
-
-TEST_CASE("reset gives every writable control its default and names the refused") {
-  Fake o;
-  o.set("lo", 3.0);
-  o.set("hi", 10.0);
-  o.set("policy", std::string_view("block"));
-  o.refuse = "policy";
-  const std::vector<std::string> refused = o.reset();
-  REQUIRE(refused.size() == 1);
-  CHECK(refused[0] == "policy");
-  CHECK(o.get(o.resolve("lo")) == Value::of(1.0));
-  CHECK(o.get(o.resolve("hi")) == Value::of(50.0));
-  CHECK(o.get(o.resolve("policy")) == Value::of(std::string("block")));
-  CHECK(o.get(o.resolve("fixed")) == Value::of(7.0));
-  o.refuse.clear();
-  CHECK(o.reset().empty());
-  CHECK(o.get(o.resolve("policy")) == Value::of(std::string("drop_oldest")));
 }
 
 TEST_CASE("fill writes the fields up to struct_size, texts cut with their NUL") {

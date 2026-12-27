@@ -36,7 +36,6 @@ class ClockSync {
   // A duration in camera ticks as host nanoseconds (drift applied).
   int64_t ticks_to_ns(int64_t ticks) const;
 
-  int64_t clock_hz() const noexcept { return clock_hz_; }
   int64_t restarts = 0;
   bool dropped = false;  // the last sample was dropped (late by more than max_jump_ns)
 

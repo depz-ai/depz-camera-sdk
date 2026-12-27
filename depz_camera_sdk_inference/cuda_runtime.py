@@ -32,18 +32,16 @@ _LOGGER = logging.getLogger("depz_camera_sdk_inference.cuda_runtime")
 
 _lock = threading.Lock()
 _prepared = False
-PREPARE_CALLS = 0          # how often the work ran (once per process; tests count it)
 
 
 def prepare() -> None:
     """Make the bundled CUDA runtime findable (idempotent: the work runs once
     per process; a no-op off Windows and Linux and without bundled wheels)."""
-    global _prepared, PREPARE_CALLS
+    global _prepared
     with _lock:
         if _prepared:
             return
         _prepared = True
-        PREPARE_CALLS += 1
     if sys.platform == "win32":
         _setup_windows()
     elif sys.platform.startswith("linux"):
@@ -110,8 +108,6 @@ def _setup_windows() -> None:
     import os
     from pathlib import Path
 
-    if not hasattr(os, "add_dll_directory"):
-        return  # Python <3.8 — shouldn't happen given requires-python >=3.10
     import site
     candidate_roots: list[Path] = []
     for sp in site.getsitepackages():

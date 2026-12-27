@@ -589,7 +589,7 @@ struct DepthPending final : depz::base::StagePending {
   bool wait(int64_t timeout_ms) override { return job->wait(timeout_ms); }
   depz_status finish(depz_frame *f) override {
     if (!job->done()) return depz::detail::fail(DEPZ_E_INTERNAL, "a depth frame finished before its run");
-    if (job->code != DEPZ_OK) return depz::detail::fail(job->code, job->message.c_str());
+    if (job->code != DEPZ_OK) return depz::detail::fail(job->code, job->message.c_str(), job->details);
     st->out.swap(job->map);
     // the catalog's models copy their controls at the submit; an own model may read them after
     // it (its complete: a Python model's postprocess) and tells which it applied

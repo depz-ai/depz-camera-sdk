@@ -81,11 +81,16 @@ public struct Settings: Sendable, Equatable {
     public var recalibrationHeldTerms: UInt32
     /// How the SDK reaches cameras on Linux (DEPZ_LINUX_BACKEND; other systems ignore it).
     public var linuxBackend: LinuxBackend
+    /// Time a live camera's frames by its own clock (``FrameTiming/timeSource`` "device_clock"); false:
+    /// every frame by its arrival, with a larger uncertainty; nil: on on Linux. macOS gives a program
+    /// no camera clock (DEPZ_CAMERA_CLOCK).
+    public var cameraClock: Bool?
 
     /// Settings; every argument has the SDK's default.
     public init(cacheDir: String? = nil, calibrationWeb: String = "https://depz.ai", correctionStore: Bool = true,
                 recalibration: RecalibrationMode? = nil, recalibrationHeldTerms: UInt32 = 0,
-                linuxBackend: LinuxBackend = .v4l2) {
+                linuxBackend: LinuxBackend = .v4l2, cameraClock: Bool? = nil) {
+        self.cameraClock = cameraClock
         self.linuxBackend = linuxBackend
         self.cacheDir = cacheDir
         self.calibrationWeb = calibrationWeb
@@ -106,6 +111,7 @@ public struct Settings: Sendable, Equatable {
         s.recalibration = RecalibrationMode.of(native: cfg.recalibration)
         s.recalibrationHeldTerms = cfg.recalibration_held_terms
         s.linuxBackend = LinuxBackend.of(native: cfg.linux_backend)
+        if Int(cfg.camera_clock) != Int(DEPZ_SWITCH_DEFAULT) { s.cameraClock = Int(cfg.camera_clock) == Int(DEPZ_SWITCH_ON) }
         return s
     }
 }
@@ -158,27 +164,57 @@ final class Context: @unchecked Sendable {
     deinit { depz_context_release(raw) }
 }
 
-private struct State {
+struct State {
     var settings: Settings
     var inference: InferenceSettings
+    /// What was wrong in the environment (``Settings/fromEnv()``): every call that needs the
+    /// settings throws it until they are configured.
+    var settingsError: DepzError?
     var made: Context?
+
+    /// The environment's settings; where a variable cannot be read, the defaults and the error.
+    static func ofEnvironment() -> State {
+        var st = State(settings: Settings(), inference: InferenceSettings())
+        do throws(DepzError) { st.settings = try Settings.fromEnv() } catch { st.settingsError = error }
+        // the engines' variables have no wrong value (contracts/settings.json: the default instead)
+        if let i = try? InferenceSettings.fromEnv() { st.inference = i }
+        return st
+    }
+
+    mutating func configure(_ s: Settings) {
+        settingsError = nil
+        if settings != s {
+            settings = s
+            made = nil
+        }
+    }
+
+    mutating func configure(_ i: InferenceSettings) {
+        if inference != i {
+            inference = i
+            made = nil
+        }
+    }
+
+    mutating func context() throws(DepzError) -> Context {
+        if let e = settingsError { throw e }
+        if let c = made { return c }
+        let c = try makeContext(settings, inference)
+        made = c
+        return c
+    }
 }
 
-private let state = Mutex(State(settings: (try? Settings.fromEnv()) ?? Settings(),
-                                inference: (try? InferenceSettings.fromEnv()) ?? InferenceSettings(), made: nil))
+private let state = Mutex(State.ofEnvironment())
 
 /// Puts the settings in force for what is made from now on (Python: configure). What was made
 /// before keeps the context it was made with.
 public func configure(_ settings: Settings) {
-    state.withLock { st in
-        if st.settings != settings {
-            st.settings = settings
-            st.made = nil
-        }
-    }
+    state.withLock { $0.configure(settings) }
 }
 
-/// The settings in force (Python: current_settings).
+/// The settings in force (Python: current_settings). A DEPZ_* variable the SDK cannot read: the
+/// defaults, and every call that needs the settings throws `invalid_argument` until ``configure(_:)``.
 public func currentSettings() -> Settings {
     state.withLock { $0.settings }
 }
@@ -186,12 +222,7 @@ public func currentSettings() -> Settings {
 /// Puts the inference settings in force for the models built from now on (Python:
 /// configure_inference). A model built before keeps the ones it was built with.
 public func configureInference(_ settings: InferenceSettings) {
-    state.withLock { st in
-        if st.inference != settings {
-            st.inference = settings
-            st.made = nil
-        }
-    }
+    state.withLock { $0.configure(settings) }
 }
 
 /// The inference settings in force (Python: current_inference_settings).
@@ -202,14 +233,7 @@ public func currentInferenceSettings() -> InferenceSettings {
 /// The native context of the settings in force.
 func context() throws(DepzError) -> Context {
     let result: Result<Context, DepzError> = state.withLock { st in
-        if let c = st.made { return .success(c) }
-        do throws(DepzError) {
-            let c = try makeContext(st.settings, st.inference)
-            st.made = c
-            return .success(c)
-        } catch {
-            return .failure(error)
-        }
+        do throws(DepzError) { return .success(try st.context()) } catch { return .failure(error) }
     }
     return try result.get()
 }
@@ -224,6 +248,7 @@ private func makeContext(_ s: Settings, _ inference: InferenceSettings) throws(D
     cfg.recalibration = RecalibrationMode.native(s.recalibration)
     cfg.recalibration_held_terms = s.recalibrationHeldTerms
     cfg.linux_backend = s.linuxBackend.native
+    if let on = s.cameraClock { cfg.camera_clock = nativeSwitch(on) }
     var raw: OpaquePointer?
     try withExtendedLifetime(strings) { () throws(DepzError) in try check(depz_context_create(&cfg, &raw)) }
     guard let raw else { throw DepzError(.internal, "depz_context_create: NULL with DEPZ_OK") }

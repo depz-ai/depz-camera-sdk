@@ -200,6 +200,14 @@ if(BUILD_TESTING)
   target_link_libraries(exposure depz_camera_component)
   ament_target_dependencies(exposure rclcpp sensor_msgs diagnostic_msgs)
 
+  # time_offset beside each picture and the cloud's field time, by each recording's eye layout
+  ament_add_gtest(time_offset test/test_time_offset.cpp TIMEOUT 240
+    ENV DEPZ_TEST_RECORDING=${DEPZ_TEST_RECORDING})
+  target_include_directories(time_offset PRIVATE src)
+  target_compile_options(time_offset PRIVATE ${_depz_warn})
+  target_link_libraries(time_offset depz_camera_component)
+  ament_target_dependencies(time_offset rclcpp sensor_msgs diagnostic_msgs)
+
   # calibration:= a file: read, its serial checked, said in /diagnostics; another camera's stops the node
   ament_add_gtest(calibration_file test/test_calibration_file.cpp TIMEOUT 300
     ENV DEPZ_TEST_RECORDING=${DEPZ_TEST_RECORDING})

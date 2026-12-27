@@ -277,11 +277,30 @@ namespace Depz.Camera.Sdk
     {
         private static readonly object CurrentLock = new object();
         private static InferenceSettings? _current;
+        private static depz_context_handle? _configured;   // the context _current was put on
 
-        /// <summary>Puts the inference settings of the current context (Python: configure_inference).</summary>
-        public static unsafe void Configure(InferenceSettings settings)
+        /// <summary>Puts the inference settings of the SDK (Python: configure_inference): in force until the
+        /// next call, whatever <see cref="DepzSdk.Configure"/> does.</summary>
+        public static void Configure(InferenceSettings settings)
         {
             if (settings == null) throw new DepzException(ErrorCode.InvalidArgument, "settings is null");
+            lock (CurrentLock) Apply(DepzSdk.Context(), settings);
+        }
+
+        /// <summary>The context of the settings in force with the inference settings on it: each new
+        /// native context starts with the library's defaults.</summary>
+        private static depz_context_handle Context()
+        {
+            lock (CurrentLock)
+            {
+                var ctx = DepzSdk.Context();
+                if (!ReferenceEquals(ctx, _configured)) Apply(ctx, _current ?? InferenceSettings.FromEnv());
+                return ctx;
+            }
+        }
+
+        private static unsafe void Apply(depz_context_handle ctx, InferenceSettings settings)
+        {
             depz_inference_config_t c;
             NativeMethods.depz_inference_config_init(&c);
             c.tensorrt_opt_level = settings.TensorrtOptLevel;
@@ -289,12 +308,10 @@ namespace Depz.Camera.Sdk
             fixed (byte* p = mi)
             {
                 c.model_index = p;
-                lock (CurrentLock)
-                {
-                    Status.Check(NativeMethods.depz_inference_configure(DepzSdk.Context(), &c));
-                    _current = settings;
-                }
+                Status.Check(NativeMethods.depz_inference_configure(ctx, &c));
             }
+            _current = settings;
+            _configured = ctx;
         }
 
         /// <summary>The inference settings in force: the last <see cref="Configure"/>'s, else
@@ -307,7 +324,7 @@ namespace Depz.Camera.Sdk
         /// <summary>The catalog's models (contracts/models.json).</summary>
         public static unsafe IReadOnlyList<ModelInfo> ListModels()
         {
-            var ctx = DepzSdk.Context();
+            var ctx = Context();
             nuint n;
             Status.Check(NativeMethods.depz_model_count(ctx, &n));
             var list = new List<ModelInfo>((int)n);
@@ -344,7 +361,7 @@ namespace Depz.Camera.Sdk
         /// <summary>Every engine and whether this host runs it, a snapshot.</summary>
         public static unsafe IReadOnlyList<EngineInfo> DescribeEngines()
         {
-            Status.Check(NativeMethods.depz_describe_engines(DepzSdk.Context(), out var l));
+            Status.Check(NativeMethods.depz_describe_engines(Context(), out var l));
             using (l)
             {
                 nuint n;
@@ -368,7 +385,7 @@ namespace Depz.Camera.Sdk
             s.struct_size = (uint)sizeof(depz_model_support_t);
             var a = Utf8.Bytes(slug); var b = Utf8.Bytes(variant); var c = Utf8.Bytes(engine);
             fixed (byte* pa = a) fixed (byte* pb = b) fixed (byte* pc = c)
-                Status.Check(NativeMethods.depz_model_support(DepzSdk.Context(), pa, pb, pc, inputSize?.Width ?? 0, inputSize?.Height ?? 0, &s));
+                Status.Check(NativeMethods.depz_model_support(Context(), pa, pb, pc, inputSize?.Width ?? 0, inputSize?.Height ?? 0, &s));
             var regions = new List<(int, int)>(s.region_size_count);
             for (var i = 0; i < s.region_size_count; i++) regions.Add((s.region_sizes[2 * i], s.region_sizes[2 * i + 1]));
             return new ModelSupport(s.ok != 0, Utf8.Read(s.code, 32), Utf8.Read(s.precision, 8), s.verified != 0, Utf8.Read(s.reason, 512))
@@ -392,7 +409,7 @@ namespace Depz.Camera.Sdk
             s.struct_size = (uint)sizeof(depz_input_sizes_t);
             var a = Utf8.Bytes(slug); var c = Utf8.Bytes(engine);
             fixed (byte* pa = a) fixed (byte* pc = c)
-                Status.Check(NativeMethods.depz_model_input_sizes(DepzSdk.Context(), pa, pc, &s));
+                Status.Check(NativeMethods.depz_model_input_sizes(Context(), pa, pc, &s));
             var sizes = new List<(int, int)>(s.count);
             for (var i = 0; i < s.count; i++) sizes.Add((s.sizes[2 * i], s.sizes[2 * i + 1]));
             return (s.kind == NativeMethods.DEPZ_INPUT_SIZE_ANY ? "any" : "listed", sizes);
@@ -410,7 +427,7 @@ namespace Depz.Camera.Sdk
             fixed (byte* pa = a) fixed (byte* pb = b) fixed (byte* pc = c)
             {
                 var (sa, sb, sc) = ((IntPtr)pa, (IntPtr)pb, (IntPtr)pc);
-                text = Status.Text((buf, cap, needed) => NativeMethods.depz_model_files(DepzSdk.Context(), (byte*)sa, (byte*)sb,
+                text = Status.Text((buf, cap, needed) => NativeMethods.depz_model_files(Context(), (byte*)sa, (byte*)sb,
                     (byte*)sc, w, ht, buf, cap, needed));
             }
             var paths = new List<string>();
@@ -430,8 +447,8 @@ namespace Depz.Camera.Sdk
             depz_model_default_t d;
             d.struct_size = (uint)sizeof(depz_model_default_t);
             var c = Utf8.Bytes(engine);
-            if (mono) Status.Check(NativeMethods.depz_model_default_mono(DepzSdk.Context(), &d));
-            else fixed (byte* pc = c) Status.Check(NativeMethods.depz_model_default(DepzSdk.Context(), pc, &d));
+            if (mono) Status.Check(NativeMethods.depz_model_default_mono(Context(), &d));
+            else fixed (byte* pc = c) Status.Check(NativeMethods.depz_model_default(Context(), pc, &d));
             return d.has_default != 0 ? (Utf8.Read(d.family, 48), Utf8.Read(d.variant, 48)) : null;
         }
 
@@ -458,7 +475,7 @@ namespace Depz.Camera.Sdk
             int cached;
             var a = Utf8.Bytes(slug); var b = Utf8.Bytes(variant); var c = Utf8.Bytes(engine);
             fixed (byte* pa = a) fixed (byte* pb = b) fixed (byte* pc = c)
-                Status.Check(NativeMethods.depz_model_is_cached(DepzSdk.Context(), pa, pb, pc, inputSize?.Width ?? 0, inputSize?.Height ?? 0, &cached));
+                Status.Check(NativeMethods.depz_model_is_cached(Context(), pa, pb, pc, inputSize?.Width ?? 0, inputSize?.Height ?? 0, &cached));
             return cached != 0;
         }
 
@@ -474,10 +491,10 @@ namespace Depz.Camera.Sdk
             fixed (byte* pa = a) fixed (byte* pb = b) fixed (byte* pc = c)
             {
                 var (sa, sb, sc) = ((IntPtr)pa, (IntPtr)pb, (IntPtr)pc);
-                Progress.Run(progress, (fn, user) => NativeMethods.depz_model_download(DepzSdk.Context(), (byte*)sa, (byte*)sb,
+                Progress.Run(progress, (fn, user) => NativeMethods.depz_model_download(Context(), (byte*)sa, (byte*)sb,
                     (byte*)sc, w, ht, fn, user));
                 // the files it fetched (depz_model_files): absolute paths, the entry point first
-                var text = Status.Text((buf, cap, needed) => NativeMethods.depz_model_files(DepzSdk.Context(), (byte*)sa,
+                var text = Status.Text((buf, cap, needed) => NativeMethods.depz_model_files(Context(), (byte*)sa,
                     (byte*)sb, (byte*)sc, w, ht, buf, cap, needed));
                 var paths = new List<string>();
                 if (Json.Parse(text) is List<object?> list)
@@ -503,7 +520,7 @@ namespace Depz.Camera.Sdk
                 var po = (IntPtr)native.Pointer;
                 Progress.Run(progress, (fn, user) =>
                 {
-                    var st = NativeMethods.depz_inference_create_with_options(DepzSdk.Context(), (byte*)sa, (byte*)sb, (byte*)sc,
+                    var st = NativeMethods.depz_inference_create_with_options(Context(), (byte*)sa, (byte*)sb, (byte*)sc,
                         inputSize?.Width ?? 0, inputSize?.Height ?? 0, (depz_engine_options_t*)po, fn, user, out var h);
                     if (st == NativeMethods.DEPZ_OK) made = h; else h.Dispose();
                     return st;
@@ -693,7 +710,7 @@ namespace Depz.Camera.Sdk
             v.struct_size = (uint)sizeof(depz_engine_cache_status_t);
             var a = Utf8.Bytes(family); var b = Utf8.Bytes(variant);
             fixed (byte* pa = a) fixed (byte* pb = b)
-                Status.Check(NativeMethods.depz_engine_cache_status(DepzSdk.Context(), pa, pb, &v));
+                Status.Check(NativeMethods.depz_engine_cache_status(Context(), pa, pb, &v));
             return new EngineCacheStatus(family, variant, v.tensorrt_plans, v.tensorrt_bytes,
                 v.tensorrt_opt_level < 0 ? null : v.tensorrt_opt_level);
         }
@@ -728,7 +745,7 @@ namespace Depz.Camera.Sdk
             int st;
             fixed (byte* pa = a) fixed (byte* pb = b) fixed (byte* pc = c) fixed (byte* pbuf = buf)
             {
-                st = NativeMethods.depz_engine_caches_clear(DepzSdk.Context(), pa, pb, pc, pbuf, (nuint)cap, &needed);
+                st = NativeMethods.depz_engine_caches_clear(Context(), pa, pb, pc, pbuf, (nuint)cap, &needed);
                 if (st == NativeMethods.DEPZ_E_INVALID_ARGUMENT && needed > (nuint)cap)
                     throw new DepzException(ErrorCode.InvalidArgument,
                         "the engine caches were cleared, but the list of what was deleted is longer than the room for it and is lost",
@@ -783,7 +800,7 @@ namespace Depz.Camera.Sdk
                 q.model = pm;
                 q.variant = pv;
                 q.engine = pe;
-                Status.Check(NativeMethods.depz_plan_region(DepzSdk.Context(), &q, &p));
+                Status.Check(NativeMethods.depz_plan_region(Context(), &q, &p));
             }
             if (p.status != NativeMethods.DEPZ_REGION_SUPPORTED && p.status != NativeMethods.DEPZ_REGION_NO_SMALLER_SIZE
                 && p.status != NativeMethods.DEPZ_REGION_NO_INPUT_SIZE)

@@ -576,6 +576,24 @@
         <member name="M:Depz.Camera.Sdk.FramePacket.Dispose">
             <summary>Releases the frame's native reference (the images' Spans end with it).</summary>
         </member>
+        <member name="M:Depz.Camera.Sdk.FramePacket.PointTimeNs(System.Double,System.Double,Depz.Camera.Sdk.Picture,Depz.Camera.Sdk.Eye)">
+            <summary>When the point (x, y) of a picture of this frame was exposed: a rolling shutter gives
+            every row of the sensor its own time, and after the turn of the eyes and the rectification a
+            pixel's row in the picture is not its row in the sensor. Pixel centres are at whole numbers,
+            fractions are allowed. Not valid: outside the picture, a rectified pixel that shows nothing of
+            the eye, no disparity there. <see cref="F:Depz.Camera.Sdk.Picture.Depth"/> in the other eye than <see cref="P:Depz.Camera.Sdk.FramePacket.Eye"/>:
+            when that eye saw the same point (needs the frame's disparity). ErrorCode.Unavailable: a frame
+            without timing (Python: FramePacket.point_time_ns).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.FramePacket.PointTimeNs(System.ReadOnlySpan{System.Double},System.ReadOnlySpan{System.Double},Depz.Camera.Sdk.Picture,Depz.Camera.Sdk.Eye)">
+            <summary>The same for many points at once: x and y of one length.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.FramePacket.PointTimeOffsetsNs(Depz.Camera.Sdk.Picture,Depz.Camera.Sdk.Eye)">
+            <summary>The start of every pixel's exposure as float32 ns after
+            <see cref="P:Depz.Camera.Sdk.FrameTiming.ExposureStartNs"/>, NaN: no time. Offsets, not times: add them to the start
+            as double or long. They stay the same while the rectification and the camera mode do. Valid until
+            this packet is disposed (Python: FramePacket.point_time_offsets_ns).</summary>
+        </member>
         <member name="P:Depz.Camera.Sdk.FramePacket.View">
             <summary>The view window of a wide-angle camera's canvas (fisheye, EUCM, splined) the frame
             was rectified onto, with its mask and outline; null on a pinhole calibration or a frame not
@@ -601,9 +619,6 @@
         </member>
         <member name="F:Depz.Camera.Sdk.ControlScope.Filter">
             <summary>A filter, by its slug.</summary>
-        </member>
-        <member name="F:Depz.Camera.Sdk.ControlScope.Recalibration">
-            <summary>Recalibration.</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.ControlScope.Stage">
             <summary>A stage, by its name.</summary>
@@ -938,6 +953,14 @@
         <member name="P:Depz.Camera.Sdk.DepthInferenceBase.OutputsDepth">
             <summary>Infer writes depth in metres, not disparity.</summary>
         </member>
+        <member name="P:Depz.Camera.Sdk.DepthInferenceBase.DepthOutput">
+            <summary>What that depth is (Python DEPTH_OUTPUT): "metric", or "relative_inverse", an affine
+            function of the inverse depth. A slug of the catalog takes the catalog's.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepthInferenceBase.MetricNeedsIntrinsics">
+            <summary>Its depth is metres only with the canvas's focal length (<see cref="M:Depz.Camera.Sdk.DepthInferenceBase.SetIntrinsics(System.Double,System.Double,System.Double,System.Double)"/>;
+            Python METRIC_NEEDS_INTRINSICS): on a canvas without one it is relative.</summary>
+        </member>
         <member name="P:Depz.Camera.Sdk.DepthInferenceBase.MaxDisparityPx">
             <summary>The model's disparity ceiling in input pixels (Python MAX_DISPARITY_PX); null:
             none or not known. A slug of the catalog takes the catalog's.</summary>
@@ -1255,6 +1278,11 @@
             ObjectDisposedException); <see cref="P:Depz.Camera.Sdk.ImageView.Memory"/> holds a reference of its own and stays
             valid for as long as it is reachable. Read only: the library's frame is shared.</summary>
         </member>
+        <member name="M:Depz.Camera.Sdk.ImageView.Dispose">
+            <summary>Releases a decoded picture (<see cref="M:Depz.Camera.Sdk.FrameSource.DecodeToBgr(System.ReadOnlySpan{System.Byte})"/>,
+            FrameSource.DecodeBgr), which belongs to no frame. An image of a frame: nothing, the frame
+            is disposed.</summary>
+        </member>
         <member name="P:Depz.Camera.Sdk.ImageView.Width">
             <summary>Width, pixels.</summary>
         </member>
@@ -1287,7 +1315,8 @@
         </member>
         <member name="P:Depz.Camera.Sdk.ImageView.Memory">
             <summary>The bytes as Memory, with a native reference of its own: valid while the
-            Memory (or a Span of it) is in use, even after the frame is disposed.</summary>
+            Memory is reachable, even after the frame is disposed. A Span of it keeps nothing: hold the
+            Memory for as long as the Span is read.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.ImageView.ToArray">
             <summary>A copy of the pixels, rows packed (Width * BytesPerPixel apart).</summary>
@@ -1303,7 +1332,8 @@
             known (the camera's own automatic runs, or the frame lies around a change of it).</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.FrameTiming.RowExposureNs(System.Int32)">
-            <summary>Row y's exposure: from ExposureStartNs + y * RowTimeNs for ExposureNs.</summary>
+            <summary>The exposure of captured sensor row y: from ExposureStartNs + y * RowTimeNs for ExposureNs.
+            For a point of a picture use <see cref="M:Depz.Camera.Sdk.FramePacket.PointTimeNs(System.Double,System.Double,Depz.Camera.Sdk.Picture,Depz.Camera.Sdk.Eye)"/>.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.UvcFrameTime">
             <summary>What the UVC payload headers of one frame say about its time (Python:
@@ -1723,7 +1753,12 @@
             <summary>The models, the engines and the cache (Python: the module depz_camera_sdk_inference).</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.DepzInference.Configure(Depz.Camera.Sdk.InferenceSettings)">
-            <summary>Puts the inference settings of the current context (Python: configure_inference).</summary>
+            <summary>Puts the inference settings of the SDK (Python: configure_inference): in force until the
+            next call, whatever <see cref="M:Depz.Camera.Sdk.DepzSdk.Configure(Depz.Camera.Sdk.Settings)"/> does.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.Context">
+            <summary>The context of the settings in force with the inference settings on it: each new
+            native context starts with the library's defaults.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.DepzInference.CurrentInferenceSettings">
             <summary>The inference settings in force: the last <see cref="M:Depz.Camera.Sdk.DepzInference.Configure(Depz.Camera.Sdk.InferenceSettings)"/>'s, else
@@ -2477,6 +2512,67 @@
             <summary>Exactly one frame forward (+1) or back (-1); pause first, or playing on moves past
             it. Stateful stages keep their state. Python: step.</summary>
         </member>
+        <member name="T:Depz.Camera.Sdk.Picture">
+            <summary>A picture of a frame, for the time of its points. The caller always says which: the same
+            pixel has another time in each (Python: picture="raw" / "rectified" / "depth").</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Picture.Raw">
+            <summary>An eye as delivered: <see cref="P:Depz.Camera.Sdk.FramePacket.Left"/>, <see cref="P:Depz.Camera.Sdk.FramePacket.Right"/>.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Picture.Rectified">
+            <summary><see cref="P:Depz.Camera.Sdk.FramePacket.RectifiedLeft"/>, <see cref="P:Depz.Camera.Sdk.FramePacket.RectifiedRight"/>.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Picture.Depth">
+            <summary>The grid of disparity, depth and the point cloud.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.PointTime">
+            <summary>When a point of a picture was exposed, on the host clock of the frame's
+            <see cref="T:Depz.Camera.Sdk.FrameTiming"/>, ns (Python: PointTime).</summary>
+            <param name="StartNs">Start of the point's exposure; <see cref="F:Depz.Camera.Sdk.PointTime.NoTimeNs"/> without a time.</param>
+            <param name="MiddleNs">Its middle: the one to use for a moving camera.</param>
+            <param name="EndNs">Its end, the readout of its row.</param>
+            <param name="UncertaintyNs">How far MiddleNs may be off: mostly common to all points of a frame.</param>
+        </member>
+        <member name="M:Depz.Camera.Sdk.PointTime.#ctor(System.Int64,System.Int64,System.Int64,System.Int64)">
+            <summary>When a point of a picture was exposed, on the host clock of the frame's
+            <see cref="T:Depz.Camera.Sdk.FrameTiming"/>, ns (Python: PointTime).</summary>
+            <param name="StartNs">Start of the point's exposure; <see cref="F:Depz.Camera.Sdk.PointTime.NoTimeNs"/> without a time.</param>
+            <param name="MiddleNs">Its middle: the one to use for a moving camera.</param>
+            <param name="EndNs">Its end, the readout of its row.</param>
+            <param name="UncertaintyNs">How far MiddleNs may be off: mostly common to all points of a frame.</param>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PointTime.StartNs">
+            <summary>Start of the point's exposure; <see cref="F:Depz.Camera.Sdk.PointTime.NoTimeNs"/> without a time.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PointTime.MiddleNs">
+            <summary>Its middle: the one to use for a moving camera.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PointTime.EndNs">
+            <summary>Its end, the readout of its row.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PointTime.UncertaintyNs">
+            <summary>How far MiddleNs may be off: mostly common to all points of a frame.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.PointTime.NoTimeNs">
+            <summary>What the times of a point without one hold.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PointTime.Valid">
+            <summary>The point has a time.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.PointTimes">
+            <summary>The same for many points, one entry each: a point without a time holds
+            <see cref="F:Depz.Camera.Sdk.PointTime.NoTimeNs"/> in all three.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.PointTimes.#ctor(System.Int64[],System.Int64[],System.Int64[],System.Int64)">
+            <summary>The same for many points, one entry each: a point without a time holds
+            <see cref="F:Depz.Camera.Sdk.PointTime.NoTimeNs"/> in all three.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PointTimes.Count">
+            <summary>How many points.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.PointTimes.Valid(System.Int32)">
+            <summary>Point i has a time.</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.RecalibrationMode">
             <summary>What recalibration does while the pipeline runs.</summary>
         </member>
@@ -2905,6 +3001,11 @@
         <member name="P:Depz.Camera.Sdk.Settings.LinuxBackend">
             <summary>How cameras are reached on Linux (DEPZ_LINUX_BACKEND); other systems ignore it.</summary>
         </member>
+        <member name="P:Depz.Camera.Sdk.Settings.CameraClock">
+            <summary>Time a live camera's frames by its own clock (FrameTiming.TimeSource "device_clock"); false:
+            every frame by its arrival, with a larger uncertainty; null: on on Linux, off on Windows, where the
+            clock is read by command (Varius, Minima, Clarity). macOS gives none (DEPZ_CAMERA_CLOCK).</summary>
+        </member>
         <member name="P:Depz.Camera.Sdk.Settings.Log">
             <summary>The SDK's log records (level, logger, message), at or above
             <see cref="P:Depz.Camera.Sdk.Settings.LogLevel"/>; null: the SDK is silent. Called from any thread of the SDK,
@@ -3181,7 +3282,7 @@
             fanned-out frame) decoded with the source's own geometry: BGR8, the whole frame (a stereo one
             both eyes side by side, each turned for a Varius V) (Python: decode_to_bgr). Null: the bytes do
             not decode (a dropped frame), or the source has none (a program's own). A recording before
-            Open with raw bytes: DepzException(InvalidState).</summary>
+            Open with raw bytes: DepzException(InvalidState). Dispose the picture when it is read.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.FrameSource.DecodeToBgr(Depz.Camera.Sdk.RawFrame)">
             <summary>A frame decoded with the source's own geometry (<see cref="M:Depz.Camera.Sdk.FrameSource.DecodeToBgr(System.ReadOnlySpan{System.Byte})"/>
@@ -3197,7 +3298,7 @@
             turned by eyeRotationsDeg.Right; one picture is the left half's sensor (turned by the turn
             of the eye it holds). BGR8. Null: the bytes do not decode (a corrupt JPEG, empty bytes, a
             short YUYV payload). Another turn, or one eye turned and the other not:
-            DepzException(InvalidArgument).</summary>
+            DepzException(InvalidArgument). Dispose the picture when it is read.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.FrameSource.DecodeToGray(System.ReadOnlySpan{System.Byte},System.Int32)">
             <summary>A frame's bytes as grayscale at the CAPTURE size divided by <paramref name="reduce"/>
