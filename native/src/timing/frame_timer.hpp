@@ -113,18 +113,39 @@ class FrameTimer {
     bool in_long;                  // a frame lengthened by its exposure ran
     bool operator==(const Write &) const = default;
   };
-  void pair_locked(const Write &second);  // exposure.write_pair
+  bool pair_locked(const Write &second);  // exposure.write_pair; false: they are no such pair
+  // the row of writes the camera is busy with (exposure.write_queue)
+  struct Row {
+    struct Entries {
+      size_t count = 0;  // the last ones of the control's history are the row's
+      size_t kept = 0;   // of them, the oldest keep the first frame they may be in force in
+      bool operator==(const Entries &) const = default;
+    };
+    int64_t first, last;  // the camera takes the last write from one of these frames
+    std::map<std::string, Entries> entries;
+    bool any_long;  // a frame lengthened by its exposure is in it
+    bool operator==(const Row &) const = default;
+  };
+  void row_locked(const Write &write);
   ExposureLatency latency_in(const Entry &exposure) const;  // of a write while frames of `exposure` run
   // the gain control's value frame `sequence` was taken with, when certain
   std::optional<double> gain_for(int64_t sequence, std::optional<bool> automatic) const;
   std::optional<std::pair<int64_t, std::optional<int64_t>>> latch_frame(int64_t at_ns) const;
-  // (before, after) when a write near the latch leaves `frame` between two values
-  std::optional<std::pair<std::optional<Entry>, Entry>> doubt_at(const std::string &name, int64_t frame) const;
+  // the entries `frame` may have, oldest first, where a write may or may not be in force yet (near the latch
+  // point, in the stream's first frames); empty: no doubt
+  std::vector<Entry> doubt_at(const std::string &name, int64_t frame) const;
   std::pair<int64_t, int64_t> estimate(const std::optional<Entry> &entry, std::optional<bool> automatic,
                                        std::optional<int64_t> period) const;
   std::optional<double> control_at(const std::string &name, int64_t frame) const;
   const Control *entry_at(const std::string &name, int64_t frame) const;
-  std::optional<int64_t> readout_end_ticks(int64_t sequence, const UvcFrameTime &device);
+  struct ReadoutEndTicks {
+    int64_t ticks;
+    int64_t off;  // the frame's last packet from it
+  };
+  // next_pts (FORMAT.md section 5)
+  std::optional<ReadoutEndTicks> readout_end_ticks(int64_t sequence, const UvcFrameTime &device);
+  // whose a buffer's one PTS is: 1 the frame's own, 2 the frame before's, none: not proven
+  std::optional<int64_t> pts_age(const UvcFrameTime &device, std::optional<int64_t> eof) const;
   std::optional<Record> record_for(int64_t sequence, std::optional<bool> auto_exposure) const;
 
   std::optional<TimingModel> model_;
@@ -144,7 +165,9 @@ class FrameTimer {
   // effective -inf for the first value seen
   std::map<std::string, std::vector<Control>> controls_;
   std::optional<int64_t> filter_;
+  std::map<std::string, Row> rows_;  // by control where the two do not wait for each other, else ""
   std::optional<int64_t> prev_seq_;
+  int64_t timed_ = 0;  // frames timed since the stream's start
   std::optional<RefEvent> prev_ref_;
   std::optional<int64_t> prev_ref_ticks_;
   std::optional<std::pair<int64_t, int64_t>> pts_end_;  // (frame i, the end of its readout)

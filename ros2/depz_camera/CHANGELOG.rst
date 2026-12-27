@@ -2,6 +2,10 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.7.2 (2026-12-27)
+------------------
+* Released with SDK 0.7.2 (no driver changes).
+
 0.7.1 (2026-12-27)
 ------------------
 * ``camera_clock`` (default ``true``): ``false`` times the frames by their

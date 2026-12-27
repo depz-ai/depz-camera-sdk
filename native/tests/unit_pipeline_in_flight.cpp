@@ -17,8 +17,10 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <fstream>
 #include <memory>
 #include <mutex>
+#include <nlohmann/json.hpp>
 #include <set>
 #include <string>
 #include <thread>
@@ -820,6 +822,20 @@ struct MovingCalibrationSource {
     depz_source_release(r);
     pixels.assign(size_t(w) * size_t(h) * 3, 128);
   }
+  // The pair of eyes of a case of contracts/calibration/sdk_json_vectors.json; it never moves.
+  MovingCalibrationSource(const char *vectors, const std::string &name, int64_t count) : n(count), move_at(count + 1) {
+    std::ifstream in(vectors);
+    const nlohmann::json all = nlohmann::json::parse(in);
+    for (const auto &c : all.at("cases"))
+      if (c.at("case") == name)
+        REQUIRE(depz_calibration_from_json(c.at("wire").dump().c_str(), &first) == DEPZ_OK);
+    depz_calibration_info_t info{};
+    info.struct_size = sizeof info;
+    REQUIRE(depz_calibration_info(first, &info) == DEPZ_OK);
+    w = 2 * info.image_width;
+    h = info.image_height;
+    pixels.assign(size_t(w) * size_t(h) * 3, 128);
+  }
   ~MovingCalibrationSource() { depz_calibration_release(first); }
 
   static depz_status calibration(void *u, depz_calibration **out) {
@@ -916,6 +932,72 @@ TEST_CASE("frames in flight: an own source's calibration change finishes them (_
     CHECK(source.given == 2);  // the open's and the moved one
     CHECK(got == want);         // no frame lost in flight
     CHECK(slow.finished == source.n);
+    depz_pipeline_stop(p);
+    depz_pipeline_release(p);
+    depz_stage_release(stage);
+    depz_source_release(src);
+    CHECK(slow.outstanding == 0);
+  }
+  depz_context_release(ctx);
+}
+
+// Python: test_view_change_flow.py. DEPZ_DROP_BLOCK, a full queue, one thread that reads and turns
+// the window: the window's command finishes the frames in flight. It does not wait for room that
+// only its caller can make, and what it finished goes out behind the packet that waits. The same
+// with a thread of its own that reads, slower than the source.
+TEST_CASE("frames in flight: a window turned while a packet waits for room: no wait, all frames, in order") {
+  bool own_reader = false;
+  SUBCASE("by the one who reads") {}
+  SUBCASE("by another thread") { own_reader = true; }
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+  {
+    MovingCalibrationSource source(DEPZ_TEST_WIRES, "kb4_stereo", 24);
+    SlowStage slow;
+    slow.delay = std::chrono::milliseconds(20);
+    depz_source *src = source.make(ctx);
+    depz_stage *stage = slow.make();
+    depz_recal_config_t rc;
+    depz_recal_config_init(&rc);
+    rc.mode = DEPZ_RECAL_OFF;
+    depz_pipeline_config_t c;
+    depz_pipeline_config_init(&c);
+    c.output_drop_policy = DEPZ_DROP_BLOCK;
+    c.max_output_queue = 1;
+    c.recalibration = &rc;
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(src, &stage, 1, &c, &p) == DEPZ_OK);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    std::vector<int64_t> got, want;
+    const auto take = [&](size_t count, int pause_ms = 0) {
+      const auto until = Clock::now() + std::chrono::seconds(10);
+      for (const size_t end = got.size() + count; got.size() < end && Clock::now() < until;) {
+        depz_frame *f = nullptr;
+        if (depz_pipeline_get(p, 50, &f) != DEPZ_OK) continue;
+        depz_frame_info_t info{};
+        info.struct_size = sizeof info;
+        REQUIRE(depz_frame_info(f, &info) == DEPZ_OK);
+        got.push_back(info.frame_number);
+        depz_frame_release(f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(pause_ms));
+      }
+    };
+    std::thread reader;
+    if (own_reader) reader = std::thread([&] { take(size_t(source.n), 100); });
+    for (int i = 0; i < 4; i++) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(400));  // the queue is full: the worker waits for room
+      const auto t0 = Clock::now();
+      CHECK(depz_control_set_number(p, DEPZ_SCOPE_VIEW, nullptr, "azimuth_deg", 5.0 * (i + 1)) == DEPZ_OK);
+      CHECK(Clock::now() - t0 < std::chrono::seconds(5));
+      if (!own_reader) take(4);
+    }
+    if (own_reader) reader.join();
+    else take(8);
+    for (int64_t n = 0; n < source.n; n++) want.push_back(n);
+    std::string order;
+    for (const int64_t n : got) order += std::to_string(n) + " ";
+    INFO(order);
+    CHECK(got == want);
     depz_pipeline_stop(p);
     depz_pipeline_release(p);
     depz_stage_release(stage);

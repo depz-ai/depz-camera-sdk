@@ -127,6 +127,17 @@ struct WritePairData {
   AfterFirst entering_long{};  // the other way round
 };
 
+// exposure.write_queue: a write keeps the camera busy for `frames` frames, one that comes sooner waits
+struct WriteQueueData {
+  struct Measured {
+    int64_t frames;
+    int64_t max_period_ns;  // in captures of a nominal period up to this
+    bool each;              // each value of a row is in the light from its turn on; else only the last one ever is
+  };
+  int64_t frames;                                  // where it was not measured: a row's values are in doubt
+  std::optional<Measured> both_eyes{}, one_eye{};  // where it was
+};
+
 struct ExposureData {
   std::optional<double> unit_ns;
   double unit_rel_uncertainty;
@@ -139,6 +150,7 @@ struct ExposureData {
   int64_t auto_longest_uncertainty_ns = 0;
   std::optional<WritePairData> write_pair = std::nullopt;
   std::optional<int64_t> gain_latency_frames = std::nullopt;  // the gain's, where it is not latency_frames
+  std::optional<WriteQueueData> write_queue = std::nullopt;
 };
 
 struct NextPtsData {

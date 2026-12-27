@@ -526,6 +526,14 @@ struct depz_pipeline : depz::detail::Object {
     bool stalled = false;    // its run never finished (engine_stalled): cancelled, never waited for
   };
   std::deque<InFlight> in_flight;
+  // The worker's (Worker::push_out): a frame waits for room, and the frames that a command served
+  // meanwhile finished: they go out behind it (Python: _pushing, _behind).
+  struct Finished {
+    depz::detail::Ref<depz_frame> frame;
+    bool inferred = false;
+  };
+  bool pushing = false;
+  std::deque<Finished> behind;
   int32_t pipeline_depth = 1;
   // How many frames in flight are a photo's snapshot (under qmu; the worker keeps it):
   // for another thread's question (recalibration's deferral while a photo is in flight).

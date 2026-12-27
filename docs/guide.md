@@ -1042,7 +1042,7 @@ on-disk cache.
 `tensorrt-fp16` through JetPack's system TensorRT (`libnvinfer.so.10`, no
 Python package needed; measured on a Jetson AGX Orin with JetPack 6), and the
 installer checks for it; a Jetson's default model on TensorRT is Lite Any
-Stereo S at 1280x736 (on the CPU, the catalog's default). What follows is the reference SDK's Python TensorRT path. Targeted: **JetPack 6** (Ubuntu 22.04, Python 3.10, TensorRT 10.3) and
+Stereo S at 640x384 (on the CPU, the catalog's default). What follows is the reference SDK's Python TensorRT path. Targeted: **JetPack 6** (Ubuntu 22.04, Python 3.10, TensorRT 10.3) and
 **JetPack 7** (Ubuntu 24.04, Python 3.12, TensorRT 10.x) — the Orin
 family, and Thor on JetPack 7. The GPU is driven through TensorRT
 directly, in half precision (FP16); the engine slug is `tensorrt-fp16`.

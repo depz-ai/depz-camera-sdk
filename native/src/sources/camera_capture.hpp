@@ -322,6 +322,7 @@ class CameraCapture {
   DEPZ_PLATFORM_FIELD int64_t clock_misses_ = 0;
   DEPZ_PLATFORM_FIELD bool clock_matched_ = false;
   std::atomic<int64_t> frame_no_{-1};  // also read by note_control
+  std::atomic<bool> timing_written_{false};  // a write of a timing control started since this stream's start
   std::optional<int64_t> frame_no_pts_ns_;
   std::optional<int64_t> utc_offset_ns_;
   int64_t utc_taken_ns_ = 0;

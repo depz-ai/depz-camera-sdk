@@ -375,7 +375,8 @@ if("${CMAKE_CXX_FLAGS}" MATCHES "-fsanitize=")
 endif()
 # The interactions with a correction, a region and a photo: on the contract's recording.
 if(DEPZ_WITH_PRIVATE AND EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
-  target_compile_definitions(unit_pipeline_in_flight PRIVATE DEPZ_TEST_RECORDING="${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
+  target_compile_definitions(unit_pipeline_in_flight PRIVATE DEPZ_TEST_RECORDING="${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv"
+    DEPZ_TEST_WIRES="${DEPZ_CONTRACTS_DIR}/calibration/sdk_json_vectors.json")
 endif()
 add_test(NAME unit.pipeline_in_flight COMMAND unit_pipeline_in_flight)
 set_tests_properties(unit.pipeline_in_flight PROPERTIES LABELS unit TIMEOUT 120)

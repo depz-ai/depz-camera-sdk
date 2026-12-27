@@ -151,7 +151,7 @@ const std::vector<Family> &families() {
        "N2",
        {{"camera-timing/vectors.json",
          {"models", "captures", "synthetic_sync", "synthetic_drift_change", "synthetic_dropped_sample",
-          "synthetic_sequence_back", "synthetic_overflow", "synthetic_frame_records", "synthetic_pair", "exposure"}},
+          "synthetic_sequence_back", "synthetic_overflow", "synthetic_one_pts", "synthetic_frame_records", "synthetic_pair", "exposure"}},
         {"camera-timing/captures.json", {}},
         {"camera-timing/timing.json", {}},
         // the clock read by command: replayed by the closed part's command_clock_tests.cpp (parity.unit)

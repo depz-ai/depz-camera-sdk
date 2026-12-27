@@ -7,11 +7,11 @@ inline constexpr HostClockData kHostClocks[] = {
     {Platform::win32, "windows_qpc"},
     {Platform::darwin, "macos_mach"}};
 inline constexpr FallbackData kFallbacks[] = {
-    {Platform::linux, INT64_C(-1500000), INT64_C(3500000), INT64_C(0)},
+    {Platform::linux, INT64_C(-2600000), INT64_C(3500000), INT64_C(0)},
     {Platform::win32, INT64_C(-1500000), INT64_C(20000000), INT64_C(1)},
     {Platform::darwin, INT64_C(-1500000), INT64_C(20000000), INT64_C(1)}};
 inline constexpr UvcMetaData kUvcMeta = {INT64_C(150000), INT64_C(100000), INT64_C(125000)};
 inline constexpr ClockSyncParams kClockSync = {INT64_C(1000000000), INT64_C(30), INT64_C(3), INT64_C(2000), INT64_C(200000), INT64_C(50000000), INT64_C(3)};
 inline constexpr int64_t kDirectshowUvcUnitNs = INT64_C(100000);
-inline constexpr const char *kTimingSha256 = "beedf5bcfa30e0950a14c4adacbf23042fe8c3fc8393b2efdd10269cab981917";
+inline constexpr const char *kTimingSha256 = "0f83cabc1e4528431c5b2968898139317f2957aaee47791f61333fd47701d39b";
 inline constexpr int64_t kTimingVersion = INT64_C(1);

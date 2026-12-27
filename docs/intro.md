@@ -59,7 +59,7 @@ NVIDIA Jetson (preview). `"depz-camera-sdk[cpu]"`
 runs `tensorrt-fp16` there through JetPack's system TensorRT (`libnvinfer.so.10`;
 no Python package and no `--system-site-packages` needed), with `onnx-cpu`
 beside it; the board's default model on TensorRT is Lite Any Stereo S at
-1280x736 (on the CPU the catalog's default). Both board families have their own section in
+640x384 (on the CPU the catalog's default). Both board families have their own section in
 the guide.
 
 A bare `pip install depz-camera-sdk` is "pure" — no inference engines

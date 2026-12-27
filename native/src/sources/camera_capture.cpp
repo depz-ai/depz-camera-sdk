@@ -116,6 +116,7 @@ void CameraCapture::open() {
   // the camera's own frame records are read as they are BEFORE the stream starts: the first
   // poll then reads only the stream's (closed with this function's records if the open fails)
   std::unique_ptr<FrameRecords> records = open_records();
+  timing_written_ = false;
   try {
     stream_ = o_.open_stream ? o_.open_stream(req) : platform::open_capture_stream(req);
   } catch (const DepzError &e) {
@@ -526,6 +527,8 @@ constexpr std::string_view kTimingControls[] = {"auto_exposure", "power_line_fre
 }  // namespace
 
 std::function<void()> CameraCapture::note_write(std::string_view name, double value, std::optional<double> filter) {
+  if (std::find(std::begin(kTimingControls), std::end(kTimingControls), name) != std::end(kTimingControls))
+    timing_written_ = true;
   const std::shared_ptr<timing::FrameTimer> timer = timer_;
   if (!timer) return [] {};
   // an exposure snaps to the mains filter in force at its write: in a mode of the family's anti-banding
@@ -624,9 +627,13 @@ std::shared_ptr<ExposureControl> CameraCapture::exposure() const {
 }
 
 void CameraCapture::seed_controls(platform::CameraControls &controls) {
-  // CameraSource._open_frame_timing: the timing controls as they read at open, from frame 0
+  // CameraSource._open_frame_timing: the timing controls as they read at open, from frame 0. Linux:
+  // the camera has one user and its stream started just now, so what it holds is what it wrote to
+  // its sensors at the start, unless this source has written since. (macOS: another program may
+  // have started the stream; Windows: the value read is rounded.)
+  const bool at_start = host_clock_ts_ && !timing_written_;
   for (const std::string_view name : kTimingControls)
-    if (const auto v = read_control(controls, name)) timer_->note_control(name, *v, 0);
+    if (const auto v = read_control(controls, name)) timer_->note_control(name, *v, 0, false, std::nullopt, at_start);
 }
 
 // The pump's, at the stream's first frame (CameraSource._open_command_clock).

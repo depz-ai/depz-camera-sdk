@@ -649,7 +649,32 @@ struct Worker {
   // _push_packet: the output queue by the drop policy. seeked: a seek ran while waiting for
   // room (the frame and the frames in flight are from before it: dropped).
   // inferred: it counts in inference_fps (a frame out of the stages; every frame without stages).
+  // A command served while a frame waits for room (a view change) may finish later frames: they go
+  // out behind the waiting one, not from within the command, which would wait for room that only
+  // its caller may make. A seek or a stop drops them with it.
   Out push_out(depz::detail::Ref<depz_frame> f, bool inferred) {
+    if (p->pushing) {
+      p->behind.push_back({std::move(f), inferred});
+      return Out::ok;
+    }
+    struct Pushing {
+      depz_pipeline *p;
+      explicit Pushing(depz_pipeline *pipeline) : p(pipeline) { p->pushing = true; }
+      ~Pushing() {
+        p->behind.clear();
+        p->pushing = false;
+      }
+    } const pushing(p);
+    Out out = put_out(std::move(f), inferred);
+    while (out == Out::ok && !p->behind.empty()) {
+      depz_pipeline::Finished next = std::move(p->behind.front());
+      p->behind.pop_front();
+      out = put_out(std::move(next.frame), next.inferred);
+    }
+    return out;
+  }
+
+  Out put_out(depz::detail::Ref<depz_frame> f, bool inferred) {
     f->canvas_cal.reset();  // the stages' only
     f->sealed = true;
     int64_t dropped = 0;

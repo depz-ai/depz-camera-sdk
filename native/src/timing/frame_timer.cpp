@@ -71,6 +71,7 @@ void FrameTimer::reset_locked() {
   last_end_.reset();
   filter_.reset();
   prev_seq_.reset();
+  timed_ = 0;
   prev_ref_.reset();
   prev_ref_ticks_.reset();
   pts_end_.reset();
@@ -81,6 +82,7 @@ void FrameTimer::reset_locked() {
   auto_latest_.reset();
   last_frame_record_.reset();
   last_write_.reset();
+  rows_.clear();
   last_setting_.reset();
 }
 
@@ -129,9 +131,9 @@ std::function<void()> FrameTimer::note_write(std::string_view name, double value
     };
   }
   auto before = controls_;
-  const std::optional<Write> first = last_write_;
+  const auto first = std::pair(last_write_, rows_);
   note_control_locked(name, value, frame, true, at_ns);
-  return [this, n = std::string(name), before = std::move(before), after = controls_, first, last = last_write_] {
+  return [this, n = std::string(name), before = std::move(before), after = controls_, first, last = std::pair(last_write_, rows_)] {
     std::lock_guard<std::mutex> again(mu_);
     const std::vector<Control> &noted = after.at(n);
     const auto was = before.find(n);
@@ -148,7 +150,7 @@ std::function<void()> FrameTimer::note_write(std::string_view name, double value
       }
     }
     if (!taken) hist.erase(entry);
-    if (last_write_ == last) last_write_ = first;
+    if (std::pair(last_write_, rows_) == last) std::tie(last_write_, rows_) = first;
     if (n == "auto_exposure")
       auto_latest_ = hist.empty() ? std::nullopt : std::optional<bool>(py::trunc_int(*hist.back().value) != kAutoManual);
   };
@@ -206,10 +208,15 @@ void FrameTimer::note_control_locked(std::string_view name, std::optional<double
   if (manual_write && at_ns) {
     // further from the source's frame than the camera's timing can move it: the clocks
     // disagree (a stale last frame, another clock) - the source's frame
-    if (const auto got = latch_frame(*at_ns);
-        got && std::llabs(got->first - frame) <= anti_banding_->latch->max_shift_frames) {
+    const auto got = latch_frame(*at_ns);
+    if (got && std::llabs(got->first - frame) <= anti_banding_->latch->max_shift_frames) {
       frame = got->first;
       other = got->second;
+    } else if (!got && anti_banding_ != nullptr && timed_ < kEventMaxAgeFrames) {
+      // the stream's first frames: the camera clock says not yet which one is being read out, the source's
+      // count is right to one frame either way
+      other = frame - 1;
+      frame = frame + 1;
     }
   }
   double effective =
@@ -221,7 +228,7 @@ void FrameTimer::note_control_locked(std::string_view name, std::optional<double
   if (!hist.empty() && written) {
     // no camera clock: which frame was being read out is known to a frame or so
     const int64_t late = last_end_ ? 0 : late_frames_;
-    const double low = std::min({static_cast<double>(frame + latency.first), other_eff.value_or(effective), effective});
+    const double low = std::min(static_cast<double>(std::min(frame, other.value_or(frame)) + latency.first), effective);
     if (late != 0 || low < effective) {
       effective = std::max(effective, other_eff.value_or(0.0)) + static_cast<double>(late);
       other_eff = low;
@@ -229,7 +236,86 @@ void FrameTimer::note_control_locked(std::string_view name, std::optional<double
   }
   hist.push_back(Control{effective, value, filt, other_eff});
   if (hist.size() > kControlsKept) hist.erase(hist.begin(), hist.end() - kControlsKept);
-  if (manual_write) pair_locked(Write{std::string(name), read_out, frame, other, in_long});
+  if (manual_write)
+    row_locked(Write{std::string(name), read_out, frame, other, in_long});
+  else
+    rows_.clear();
+}
+
+void FrameTimer::row_locked(const Write &write) {
+  const tables::FamilyData *fam = model_ ? family_table(model_->family) : nullptr;
+  if (fam == nullptr || !fam->exposure.write_queue) {
+    pair_locked(write);
+    return;
+  }
+  const tables::ExposureData &ex = fam->exposure;
+  // without the pair's rule the two controls do not wait for each other
+  const std::string key = ex.write_pair ? std::string() : write.name;
+  const int64_t other = write.other.value_or(write.counts);
+  Row now{std::min(write.counts, other), std::max(write.counts, other), {}, write.in_long};
+  if (const auto it = controls_.find("exposure"); anti_banding_ != nullptr && it != controls_.end() && !it->second.empty())
+    now.any_long = now.any_long ||
+                   latency_in(Entry{it->second.back().value, it->second.back().filter}).frames < latency_frames_;
+  auto known = stereo_ ? ex.write_queue->both_eyes : ex.write_queue->one_eye;  // measured, in captures this fast
+  if (known && (!ex.write_latency || now.any_long || nominal_period_.value_or(0) <= 0 ||
+                *nominal_period_ > known->max_period_ns ||
+                first_eye_ != (stereo_ ? ex.write_latency->both_eyes : ex.write_latency->one_eye).frames))
+    known.reset();
+  int64_t busy = known ? known->frames : ex.write_queue->frames;
+  const auto was = rows_.find(key);
+  const bool in_row = was != rows_.end() && now.first <= was->second.last + busy;
+  if (in_row) {
+    now.entries = was->second.entries;
+    if (was->second.any_long) {
+      now.any_long = true;
+      known.reset();
+      busy = ex.write_queue->frames;
+    }
+  }
+  const bool measured = known.has_value();
+  if (in_row) {
+    const int64_t first = was->second.first + busy, last = was->second.last + busy;
+    if (measured && now.last <= first) {
+      now.first = first;
+      now.last = last;
+    } else {  // perhaps: the values before it may have been in the light
+      now.first = std::min(first, now.first);
+      now.last = std::max(last, now.last);
+      for (auto &[name, e] : now.entries) e.kept = e.count;
+    }
+  }
+  Row::Entries &mine = now.entries[write.name];
+  mine.count++;
+  if (!measured) mine.kept = mine.count;
+  rows_.insert_or_assign(key, now);
+  if (!measured) {
+    size_t writes = 0;
+    for (const auto &[name, e] : now.entries) writes += e.count;
+    if (writes == 2 && pair_locked(write)) return;
+    last_write_ = write;
+    if (writes == 1) return;
+  }
+  last_write_ = write;
+  const int64_t late = last_end_ ? 0 : late_frames_;
+  if (known && known->each) now.entries = {{write.name, {1, 0}}};  // the values before it stay in force until its turn
+  for (const auto &[name, e] : now.entries) {
+    std::vector<Control> &hist = controls_[name];
+    const int64_t latency = name == "gain" ? ex.gain_latency_frames.value_or(latency_frames_) : latency_frames_;
+    const auto high = static_cast<double>(now.last + latency + late);
+    for (size_t back = std::min(e.count, hist.size()); back > 0; back--) {
+      Control &c = hist[hist.size() - back];
+      if (std::isinf(c.effective)) continue;
+      if (back <= e.count - e.kept) {
+        c.other = late != 0 || now.first < now.last
+                      ? std::optional<double>(static_cast<double>(now.first + latency))
+                      : std::nullopt;
+        c.effective = high;
+      } else {
+        c.other = std::min(c.other.value_or(c.effective), c.effective);
+        c.effective = std::max(c.effective, high);
+      }
+    }
+  }
 }
 
 ExposureLatency FrameTimer::latency_in(const Entry &exposure) const {
@@ -237,17 +323,17 @@ ExposureLatency FrameTimer::latency_in(const Entry &exposure) const {
                           anti_banding_exposure(&*model_, anti_banding_, exposure.value, exposure.filter));
 }
 
-void FrameTimer::pair_locked(const Write &second) {
+bool FrameTimer::pair_locked(const Write &second) {
   const std::string &name = second.name;
   const std::optional<Write> first = std::exchange(last_write_, second);
   const tables::FamilyData *fam = model_ ? family_table(model_->family) : nullptr;
   if (fam == nullptr || !fam->exposure.write_pair || !first || first->name == name ||
       second.frame - first->frame >= fam->exposure.write_pair->within_frames)
-    return;
+    return false;
   last_write_.reset();  // a third write is no part of it
   Control &a = controls_[first->name].back();
   Control &b = controls_[name].back();
-  if (std::isinf(a.effective) || std::isinf(b.effective)) return;
+  if (std::isinf(a.effective) || std::isinf(b.effective)) return true;
   const tables::WritePairData &rule = *fam->exposure.write_pair;
   const auto extra = static_cast<double>(rule.extra_frames);
   const auto &w = fam->exposure.write_latency;
@@ -265,7 +351,7 @@ void FrameTimer::pair_locked(const Write &second) {
       b.other = late != 0 || first->other
                     ? std::optional<double>(static_cast<double>(std::min(first->counts, other) + *after))
                     : std::nullopt;
-      return;
+      return true;
     }
   }
   if (first->in_long) {  // not measured: in doubt from the earliest frame either may be in force in
@@ -274,7 +360,7 @@ void FrameTimer::pair_locked(const Write &second) {
       if (x) low = std::min(low, *x);
     b.other = low;
     b.effective = static_cast<double>(first->counts + latency_frames_ + rule.extra_frames);
-    return;
+    return true;
   }
   const double from = a.effective;
   if (measured) {
@@ -295,6 +381,7 @@ void FrameTimer::pair_locked(const Write &second) {
       c->effective += extra;
     }
   }
+  return true;
 }
 
 const FrameTimer::Control *FrameTimer::entry_at(const std::string &name, int64_t frame) const {
@@ -306,22 +393,27 @@ const FrameTimer::Control *FrameTimer::entry_at(const std::string &name, int64_t
   return got;
 }
 
-std::optional<std::pair<std::optional<FrameTimer::Entry>, FrameTimer::Entry>> FrameTimer::doubt_at(
-    const std::string &name, int64_t frame) const {
-  auto it = controls_.find(name);
-  if (it == controls_.end()) return std::nullopt;
-  const std::vector<Control> &hist = it->second;
-  for (size_t i = 0; i < hist.size(); i++) {
-    const Control &c = hist[i];
-    if (c.other && std::min(c.effective, *c.other) <= static_cast<double>(frame) &&
-        static_cast<double>(frame) < std::max(c.effective, *c.other)) {
-      std::optional<Entry> before;
-      if (i > 0) before = Entry{hist[i - 1].value, hist[i - 1].filter};
-      if (before && before->value == c.value && before->filter == c.filter) continue;  // written again: no doubt
-      return std::make_pair(before, Entry{c.value, c.filter});
+std::vector<FrameTimer::Entry> FrameTimer::doubt_at(const std::string &name, int64_t frame) const {
+  std::vector<Entry> may;
+  const auto it = controls_.find(name);
+  if (it == controls_.end()) return may;
+  const double at = static_cast<double>(frame);
+  bool still_open = false;
+  for (const Control &c : it->second) {
+    const double low = c.other ? std::min(c.effective, *c.other) : c.effective;
+    const double high = c.other ? std::max(c.effective, *c.other) : c.effective;
+    if (low > at) continue;
+    still_open = still_open || high > at;
+    if (!still_open) {
+      may.assign(1, Entry{c.value, c.filter});  // in force for certain: none before it
+    } else if (std::none_of(may.begin(), may.end(), [&](const Entry &e) {
+                 return e.value == c.value && e.filter == c.filter;  // written again: no doubt
+               })) {
+      may.push_back(Entry{c.value, c.filter});
     }
   }
-  return std::nullopt;
+  if (may.size() < 2) may.clear();
+  return may;
 }
 
 std::pair<int64_t, int64_t> FrameTimer::estimate(const std::optional<Entry> &entry, std::optional<bool> automatic,
@@ -338,7 +430,7 @@ std::pair<int64_t, int64_t> FrameTimer::estimate(const std::optional<Entry> &ent
 
 std::optional<double> FrameTimer::gain_for(int64_t sequence, std::optional<bool> automatic) const {
   const Control *c = entry_at("gain", sequence);
-  if (automatic != false || c == nullptr || !c->filter || doubt_at("gain", sequence)) return std::nullopt;
+  if (automatic != false || c == nullptr || !c->filter || !doubt_at("gain", sequence).empty()) return std::nullopt;
   return c->value;
 }
 
@@ -395,18 +487,59 @@ std::optional<FrameTimer::Record> FrameTimer::record_for(int64_t sequence, std::
 
 // ---- frames -----------------------------------------------------------------------
 
-std::optional<int64_t> FrameTimer::readout_end_ticks(int64_t sequence, const UvcFrameTime &device) {
+namespace {
+constexpr int64_t kPtsPart = 32;  // next_pts: a frame's last packet leaves within 1 / 32 of a frame of its readout's end
+
+// A difference of two u32 tick values, the short way round.
+int64_t signed_ticks(int64_t ticks) { return py::mod(ticks + kU32 / 2, kU32) - kU32 / 2; }
+}  // namespace
+
+std::optional<int64_t> FrameTimer::pts_age(const UvcFrameTime &device, std::optional<int64_t> eof) const {
+  if (!model_ || !device.sync_stc || !device.sync_host_ns) return std::nullopt;
+  const int64_t hz = model_->clock_hz;
+  const int64_t at = signed_ticks(*device.sync_stc - *device.pts);
+  const auto to_ticks = [hz](int64_t ns) {
+    return static_cast<int64_t>(py::floordiv(static_cast<py::i128>(ns) * hz, static_cast<py::i128>(1'000'000'000)));
+  };
+  const int64_t first = at - to_ticks(*device.sync_host_ns - device.buffer_ns);  // the frame's first packet
+  int64_t b = 0;
+  if (eof) {  // the frame's own span: right also when the period has changed
+    const int64_t last = signed_ticks(*eof - *device.pts);
+    const int64_t d = last - first;
+    if (d <= 0) return std::nullopt;
+    b = py::floordiv(2 * last + d, 2 * d);
+  } else {
+    const int64_t d = pts_step_ ? *pts_step_ : to_ticks(nominal_period_.value_or(0));
+    if (d <= 0) return std::nullopt;
+    b = py::floordiv(2 * first + d, 2 * d) + 1;
+    if (b != 1 && b != 2) return std::nullopt;
+    if (4 * std::llabs(first - (b - 1) * d) > d || at < (b - 1) * d - d / kPtsPart || at > b * d + d / kPtsPart)
+      return std::nullopt;
+  }
+  if (b != 1 && b != 2) return std::nullopt;
+  return b;
+}
+
+std::optional<FrameTimer::ReadoutEndTicks> FrameTimer::readout_end_ticks(int64_t sequence, const UvcFrameTime &device) {
   if (!device.pts) return std::nullopt;
   const int64_t pts = *device.pts;
-  const int64_t b = device.first_data_stc ? 1 : 2;
-  const int64_t i = sequence - b;
+  const std::optional<int64_t> eof = device.complete ? device.eof_stc : std::nullopt;
+  const std::optional<int64_t> age = device.first_data_stc ? std::optional<int64_t>(1) : pts_age(device, eof);
+  if (!age) {
+    pts_end_.reset();
+    return std::nullopt;
+  }
+  const int64_t b = *age, i = sequence - b;
   if (pts_end_ && i == pts_end_->first + 1) {
     const int64_t d = py::mod(pts - pts_end_->second, kU32);
-    if (0 < d && d < kU32 / 2) pts_step_ = d;
+    if (0 < d && d < kU32 / 2 && (!eof || std::llabs(signed_ticks(*eof - pts - b * d)) * kPtsPart <= d)) pts_step_ = d;
   }
   pts_end_ = std::make_pair(i, pts);
   if (!pts_step_) return std::nullopt;
-  return py::mod(pts + b * *pts_step_, kU32);
+  const int64_t end = py::mod(pts + b * *pts_step_, kU32);
+  const int64_t off = eof ? std::llabs(signed_ticks(*eof - end)) : 0;
+  if (off * kPtsPart > *pts_step_) return std::nullopt;
+  return ReadoutEndTicks{end, off};
 }
 
 FrameTiming FrameTimer::frame(int64_t sequence, int64_t arrival_ns, const UvcFrameTime *device,
@@ -427,6 +560,7 @@ FrameTiming FrameTimer::frame(int64_t sequence, int64_t arrival_ns, const UvcFra
       dropped = sync_->dropped;
     }
     RefEvent event = m->ref;
+    int64_t off = 0;
     std::optional<int64_t> ticks;
     switch (m->ref) {
       case RefEvent::pts: ticks = device->pts; break;
@@ -437,19 +571,25 @@ FrameTiming FrameTimer::frame(int64_t sequence, int64_t arrival_ns, const UvcFra
       default: break;
     }
     if (m->next_offset_ns) {
-      const std::optional<int64_t> end = readout_end_ticks(sequence, *device);
+      const std::optional<ReadoutEndTicks> end = readout_end_ticks(sequence, *device);
       if (!ticks && end) {
         event = RefEvent::next_pts;
-        ticks = end;
+        ticks = end->ticks;
+        off = end->off;
       }
     }
-    if (ticks && sync_->synced() && !dropped) {
+    std::optional<int64_t> at;
+    if (ticks && sync_->synced() && !dropped) at = *sync_->to_host_ns(*ticks) - delay_;
+    if (at && event == RefEvent::next_pts && (*at - arrival_ns) * kPtsPart > sync_->ticks_to_ns(*pts_step_))
+      at.reset();  // no frame comes before its end: the period has changed
+    if (at) {
       ref = event;
       ref_ticks = ticks;
-      ref_host = *sync_->to_host_ns(*ticks) - delay_;
+      ref_host = *at;
       const int64_t grid = (event == RefEvent::pts || event == RefEvent::next_pts) ? 0 : grid_rms_ns();
       const int64_t u = sync_->uncertainty_ns();
-      ref_unc = py::trunc_int(std::sqrt(static_cast<double>(u * u + grid * grid + delay_unc_ * delay_unc_)));
+      const int64_t o = sync_->ticks_to_ns(off);
+      ref_unc = py::trunc_int(std::sqrt(static_cast<double>(u * u + grid * grid + delay_unc_ * delay_unc_ + o * o)));
     }
   }
 
@@ -473,6 +613,7 @@ FrameTiming FrameTimer::frame(int64_t sequence, int64_t arrival_ns, const UvcFra
   prev_ref_ = ref;
   prev_ref_ticks_ = ref_ticks;
   prev_seq_ = sequence;
+  timed_++;
   const std::optional<int64_t> period = or_else(clock_period_, nominal_period_);
 
   const std::optional<double> auto_v = control_at("auto_exposure", sequence);
@@ -493,13 +634,15 @@ FrameTiming FrameTimer::frame(int64_t sequence, int64_t arrival_ns, const UvcFra
     if (entry != nullptr) in_force = Entry{entry->value, entry->filter};
     std::tie(e, e_unc) = estimate(in_force, automatic, period);
     certain = entry != nullptr && entry->filter.has_value() && entry->value.has_value();
-    if (const auto doubt = doubt_at("exposure", sequence)) {
+    if (const std::vector<Entry> doubt = doubt_at("exposure", sequence); !doubt.empty()) {
       certain = false;
-      // in force from one of two frames: this frame has either value - both covered
-      const auto a = estimate(doubt->first, automatic, period);
-      const auto b = estimate(doubt->second, automatic, period);
-      const int64_t lo = std::min(a.first - a.second, b.first - b.second);
-      const int64_t hi = std::max(a.first + a.second, b.first + b.second);
+      // in force from one of some frames: this frame has any of these values - all covered
+      int64_t lo = std::numeric_limits<int64_t>::max(), hi = std::numeric_limits<int64_t>::min();
+      for (const Entry &x : doubt) {
+        const auto [v, u] = estimate(x, automatic, period);
+        lo = std::min(lo, v - u);
+        hi = std::max(hi, v + u);
+      }
       e = py::floordiv(lo + hi, 2);
       e_unc = py::floordiv(hi - lo + 1, 2);
     }

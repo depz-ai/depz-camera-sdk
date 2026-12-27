@@ -254,18 +254,20 @@ Result run_camera_timing(const std::filesystem::path &contracts) {
     }
   }
 
-  // synthetic_overflow: next_pts (the varius model)
-  for (const json &o : v["synthetic_overflow"]) {
-    Check c(r, "synthetic_overflow " + o["what"].get<std::string>());
-    FrameTimer timer(o["family"].get<std::string>(), o["fourcc"].get<std::string>(), o["eye_h"].get<int32_t>(),
-                     o["stereo"].get<bool>(), o["nominal_period_ns"].get<int64_t>(), timing::Platform::linux,
-                     "linux_monotonic");
-    size_t k = 0;
-    for (const json &row : o["frames"]) {
-      const UvcFrameTime ft = frame_of(row);
-      const auto t = timer.frame(ft.sequence, row[9].get<int64_t>(), &ft);
-      check_timing(c, "frame " + std::to_string(k), t, o["frame_timing"][k], tol);
-      k++;
+  // synthetic_overflow, synthetic_one_pts: next_pts
+  for (const char *key : {"synthetic_overflow", "synthetic_one_pts"}) {
+    for (const json &o : v[key]) {
+      Check c(r, std::string(key) + " " + o["what"].get<std::string>());
+      FrameTimer timer(o["family"].get<std::string>(), o["fourcc"].get<std::string>(), o["eye_h"].get<int32_t>(),
+                       o["stereo"].get<bool>(), o["nominal_period_ns"].get<int64_t>(), timing::Platform::linux,
+                       "linux_monotonic");
+      size_t k = 0;
+      for (const json &row : o["frames"]) {
+        const UvcFrameTime ft = frame_of(row);
+        const auto t = timer.frame(ft.sequence, row[9].get<int64_t>(), &ft);
+        check_timing(c, "frame " + std::to_string(k), t, o["frame_timing"][k], tol);
+        k++;
+      }
     }
   }
 
@@ -358,7 +360,8 @@ Result run_camera_timing(const std::filesystem::path &contracts) {
       for (; k < events.size() && events[k][0].get<int64_t>() <= ft.sequence; k++) {
         const json &e = events[k];
         timer.note_control(e[1].get<std::string>(), e[2].get<double>(), e[0].get<int64_t>(), e[3].get<bool>(),
-                           e[4].is_null() ? std::optional<int64_t>() : e[4].get<int64_t>());
+                           e[4].is_null() ? std::optional<int64_t>() : e[4].get<int64_t>(),
+                           e.size() > 5 && e[5].get<bool>());
       }
       const auto t = timer.frame(ft.sequence, row[9].get<int64_t>(), &ft);
       check_timing(c, "frame " + std::to_string(i), t, s["frame_timing"][i], tol);
@@ -382,7 +385,8 @@ Result run_camera_timing(const std::filesystem::path &contracts) {
       for (; k < events.size() && events[k][0].get<int64_t>() <= seq; k++) {
         const json &e = events[k];
         timer.note_control(e[1].get<std::string>(), e[2].get<double>(), e[0].get<int64_t>(), e[3].get<bool>(),
-                           e[4].is_null() ? std::optional<int64_t>() : e[4].get<int64_t>());
+                           e[4].is_null() ? std::optional<int64_t>() : e[4].get<int64_t>(),
+                           e.size() > 5 && e[5].get<bool>());
       }
       const auto t = timer.frame(seq, s["arrival_ns"][i].get<int64_t>());
       check_timing(c, "frame " + std::to_string(seq), t, s["frame_timing"][i], tol);

@@ -765,13 +765,12 @@ TEST_CASE("the exposure of the frames: from the controls read at open and read b
   }
 }
 
-TEST_CASE("the manual exposure another program left is not known, also when a write comes before the first frame") {
-  // the reference: test_camera_source_timing.py test_the_manual_exposure_another_program_left. The camera may take
-  // such a write one frame sooner than it counts: no frame may claim the value before it.
+TEST_CASE("the manual exposure another program left is known from the first frame, unless the source wrote first") {
+  // the reference: test_camera_source_timing.py test_the_manual_exposure_another_program_left
   if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
   constexpr int64_t kPeriod = 33333333;
-  for (const bool writes : {false, true}) {
-    CAPTURE(writes);
+  for (const std::string written : {"", "brightness", "power_line_frequency", "gain", "exposure", "auto_exposure"}) {
+    CAPTURE(written);
     Script s;
     s.height = 720;
     auto controls = std::make_shared<TableControls>();
@@ -787,26 +786,61 @@ TEST_CASE("the manual exposure another program left is not known, also when a wr
                                                           fanned(f);
                                                         };
                                                       }));
+    cap.note_write("exposure", 32, 1.0);  // before the stream: the camera takes it at the start
     cap.open();
+    if (!written.empty()) cap.note_write(written, static_cast<double>(controls->values.at(written == "brightness" ? "gain" : written)), 1.0)();
     cap.set_controls(controls);
-    if (writes) cap.note_write("exposure", 128, 1.0);
     {
       std::lock_guard<std::mutex> lock(s.mu);
-      for (int k = 0; k < 8; k++) s.frames.push_back(frame(jpeg('a'), INT64_C(1000000000) + k * kPeriod));
+      for (int k = 0; k < 4; k++) s.frames.push_back(frame(jpeg('a'), INT64_C(1000000000) + k * kPeriod));
     }
-    REQUIRE(fanned.wait(8) == 8);
+    REQUIRE(fanned.wait(4) == 4);
     cap.close();
-    for (size_t k = 0; k < fanned.got.size(); k++) {
-      CAPTURE(k);
-      const auto &t = fanned.got[k].timing;
-      REQUIRE(t);
-      if (k < 4 || !writes) {
-        CHECK(t->exposure_uncertainty_ns > 10000000);
+    for (const depz::recording::RecFrame &f : fanned.got) {
+      REQUIRE(f.timing);
+      if (written.empty() || written == "brightness") {
+        CHECK(std::llabs(f.timing->exposure_ns - 1247000) < 5000);
+        CHECK(f.timing->exposure_uncertainty_ns < 250000);
       } else {
-        CHECK(std::llabs(t->exposure_ns - 4987000) < 5000);
-        CHECK(t->exposure_uncertainty_ns < 250000);
+        CHECK(f.timing->exposure_uncertainty_ns > 10000000);
       }
     }
+  }
+}
+
+TEST_CASE("a write before the first frame is in doubt a frame either way: no frame is sure of a value it may not have") {
+  // the reference: test_camera_source_timing.py test_a_write_before_the_first_frame_is_in_doubt_a_frame_either_way
+  if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
+  constexpr int64_t kPeriod = 33333333, kHeld = 1247000, kNew = 4987000;
+  Script s;
+  s.height = 720;
+  auto controls = std::make_shared<TableControls>();
+  controls->values = {{"auto_exposure", 1}, {"exposure", 32}, {"power_line_frequency", 1}, {"gain", 0}};
+  Fanned fanned;
+  depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false,
+                                                    [&](depz::sources::CaptureOptions &o) {
+                                                      o.camera_family = "varius";
+                                                      o.height = 720;
+                                                      o.fps = 30;
+                                                      o.stereo = true;
+                                                      o.fanout = [&](const depz::recording::RecFrame &f) { fanned(f); };
+                                                    }));
+  cap.open();
+  cap.set_controls(controls);
+  cap.note_write("exposure", 128, 1.0);
+  {
+    std::lock_guard<std::mutex> lock(s.mu);
+    for (int k = 0; k < 8; k++) s.frames.push_back(frame(jpeg('a'), INT64_C(1000000000) + k * kPeriod));
+  }
+  REQUIRE(fanned.wait(8) == 8);
+  cap.close();
+  for (size_t k = 0; k < fanned.got.size(); k++) {
+    CAPTURE(k);
+    const auto &t = fanned.got[k].timing;
+    REQUIRE(t);
+    if (k < 5) CHECK(std::llabs(t->exposure_ns - kHeld) <= t->exposure_uncertainty_ns);
+    if (k >= 3) CHECK(std::llabs(t->exposure_ns - kNew) <= t->exposure_uncertainty_ns);
+    CHECK((t->exposure_uncertainty_ns < 250000) == (k < 3 || k >= 5));
   }
 }
 

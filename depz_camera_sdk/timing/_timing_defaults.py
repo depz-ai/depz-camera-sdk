@@ -74,13 +74,17 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
  'fallback': {'about': 'No camera clock (Windows and macOS today, Linux without the metadata node): the '
                        'frame is timed by its arrival - the host clock when the capture library handed the '
                        "frame over - and 'last_row_offset_ns' puts the readout of its last row there (last "
-                       'row = arrival + offset). Measured on Linux (v1: arrival - PTS 32..38 ms with readout '
-                       '33.3 ms, Odin 1080p); not measured on Windows (DirectShow) and macOS (AVFoundation), '
-                       "hence their large uncertainty until the LED test. 'late_frames': how many frames the "
-                       "one the host has may be behind the camera's more than on Linux (ASSUMED 1 on Windows "
-                       'and macOS, not measured): so much longer a written exposure or gain stays in doubt '
-                       'while there is no camera clock.',
-              'linux': {'last_row_offset_ns': -1500000,
+                       "row = arrival + offset). Linux, MJPG, measured 2026-12-27 against the camera's clock "
+                       '(an Odin and a Varius, 26 opens, 6315 frames): the median of an open lies between '
+                       '-2.8 and -2.5 ms, 99 % of the frames within 2.1 ms of -2.6. A typical value, not a '
+                       'bound: a loaded computer hands frames over later, by tens of ms, and raw frames '
+                       "(YUYV) come later (an Odin's 1280x720 at 10 fps: 28 ms after the last row), so they "
+                       'are given up to that much too late. Not measured on Windows (DirectShow) and macOS '
+                       "(AVFoundation), hence their large uncertainty until the LED test. 'late_frames': how "
+                       "many frames the one the host has may be behind the camera's more than on Linux "
+                       '(ASSUMED 1 on Windows and macOS, not measured): so much longer a written exposure or '
+                       'gain stays in doubt while there is no camera clock.',
+              'linux': {'last_row_offset_ns': -2600000,
                         'uncertainty_ns': 3500000,
                         'late_frames': 0,
                         'provisional': True},
@@ -127,6 +131,11 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                     'unit_rel_uncertainty': 0.001,
                                     'readback_under_auto': False,
                                     'latency_frames': 4,
+                                    'write_queue': {'frames': 2,
+                                                    'provisional': True,
+                                                    'why': "ASSUMED, the Varius' number: not measured on "
+                                                           'this family, so every value of a row is in '
+                                                           'doubt.'},
                                     'gain_latency_frames': 2,
                                     'period_rule': {'nominal_period_ns': 34073200,
                                                     'overhead_ns': 110000,
@@ -515,6 +524,38 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                                   'rounds it to steps of the mains half period '
                                                   '(anti_banding.mains_rows). CODE (81:5BAC) and MEASURED '
                                                   'with a light.',
+                                      'write_queue': {'frames': 2,
+                                                      'both_eyes': {'frames': 2,
+                                                                    'shown': 'last',
+                                                                    'max_period_ns': 34000000},
+                                                      'provisional': True,
+                                                      'why': 'Writes of the exposure or the gain (either, '
+                                                             'also the same one again) that come faster than '
+                                                             'the camera takes them. MEASURED on RN198NKBJR, '
+                                                             '2026-12-27, firmware as shipped, steady lamp, '
+                                                             '2560x720 MJPEG 30 fps, two eyes, by the '
+                                                             "picture's brightness, writes at random moments "
+                                                             'with the camera clock (and on a second camera, '
+                                                             'RNIVBOJTEV, the same day: 122 trials, none '
+                                                             'differed): a second write 0, 1 or 2 frames '
+                                                             'after the first: nothing changes before N+6, '
+                                                             'then the last value (the first is never in the '
+                                                             'light); 3 frames after: each like one alone '
+                                                             '(exposure twice 112 trials, gain twice 36, an '
+                                                             'exposure and a gain 96). Three writes at 0,0,0 '
+                                                             '/ 0,1,3 / 0,2,4: N+8; four at 0,0,0,0 / '
+                                                             '0,1,3,5: N+10; at 0,1,5,6: the second value at '
+                                                             'N+6, the last at N+11 (108 trials). So a write '
+                                                             'keeps the camera busy for `frames` frames and '
+                                                             'one that comes by the end of them waits its '
+                                                             'turn. The number of frames a write keeps it '
+                                                             "busy is the write's two frames "
+                                                             '(write_latency.why). And two pairs 4 frames '
+                                                             "apart, as the SDK's automatic exposure writes "
+                                                             'them at its start: one row, N+10 (19 of 20 '
+                                                             'trials; the other at 6 frames). Not measured: '
+                                                             'one eye, the slower modes, frames lengthened '
+                                                             'by their exposure: such a row is in doubt.'},
                                       'write_pair': {'within_frames': 2,
                                                      'first_extra_frames': 2,
                                                      'extra_frames': 2,
@@ -691,6 +732,29 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                                           '59.83 and 66.49 ms. Never measured on this '
                                                           'family. The whole rows make it 0.7 ms shorter to '
                                                           '0.2 ms longer in the slower modes.',
+                                      'write_queue': {'both_eyes': {'frames': 2,
+                                                                    'shown': 'last',
+                                                                    'max_period_ns': 34000000},
+                                                      'one_eye': {'frames': 1,
+                                                                  'shown': 'last',
+                                                                  'max_period_ns': 34000000},
+                                                      'why': 'MEASURED (BR2KNT97Z6, firmware as shipped, '
+                                                             '2026-12-27, steady light, MJPEG 30 fps, writes '
+                                                             'at random moments with the camera clock, by '
+                                                             "the picture's brightness, "
+                                                             'research/write_bursts_2026-12): two eyes, '
+                                                             "2560x720, 312 trials: the Varius' rule to the "
+                                                             'frame (the second write 0, 1 or 2 frames after '
+                                                             'the first: N+6, only the last value; 3 or 4 '
+                                                             'after: each like one alone; three in a row '
+                                                             'N+8, four N+10). One eye, 1280x720, 235 '
+                                                             'trials: the same with one frame for a write, '
+                                                             'from N+3: 0 or 1 frame after: N+4, only the '
+                                                             'last value; 2, 3 or 4 after: each like one '
+                                                             'alone; three at 0,0,1: N+5, four at 0,0,1,2: '
+                                                             'N+6. No trial differed. Not measured: slower '
+                                                             'modes, frames lengthened by their exposure: '
+                                                             'such a row is in doubt.'},
                                       'write_pair': {'within_frames': 2,
                                                      'first_extra_frames': 2,
                                                      'extra_frames': 2,
@@ -888,6 +952,30 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                                            'code 9984 (6 half periods) in 3840x1080, which '
                                                            'this table cannot make; the code may have been '
                                                            'left from another mode or program (ASSUMED).',
+                                       'write_queue': {'both_eyes': {'frames': 2,
+                                                                     'shown': 'each',
+                                                                     'max_period_ns': 67000000},
+                                                       'one_eye': {'frames': 1,
+                                                                   'shown': 'each',
+                                                                   'max_period_ns': 67000000},
+                                                       'why': 'MEASURED (CNRC38BA3Y, firmware as shipped, '
+                                                              '2026-12-27, steady light, MJPEG 30 fps, '
+                                                              'writes at random moments with the camera '
+                                                              "clock, by the picture's brightness, "
+                                                              'research/write_bursts_2026-12): the writes '
+                                                              "wait like the Varius', but every value "
+                                                              'reaches the light, from its own turn on until '
+                                                              "the next one's. Two eyes, 3840x1080, 337 "
+                                                              'trials: a second write 0, 1 or 2 frames after '
+                                                              'the first at N+5, the first at N+3; three in '
+                                                              'a row N+3, N+5, N+7; four N+3, N+5, N+7, N+9. '
+                                                              'One eye, 1920x1080, 225 trials: one frame for '
+                                                              'a write: N+3, N+4, N+5, N+6. The same with '
+                                                              'two eyes at 20 fps (56 trials) and at 15 '
+                                                              '(30), with one eye at 15 (56). No trial '
+                                                              'differed. Not measured: frames lengthened by '
+                                                              'their exposure, other slower modes: such a '
+                                                              'row is in doubt.'},
                                        'write_pair': {'within_frames': 2,
                                                       'first_extra_frames': 0,
                                                       'extra_frames': 2,
@@ -927,8 +1015,9 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                                                 'N+2 (20 of 20). So the write does not fit '
                                                                 '0.9 ms of blanking and fits 7.6: needs_ns '
                                                                 'is the middle. The same N+3 at 20, 15 and '
-                                                                '10 fps, and with one eye at 30 fps. '
-                                                                'ASSUMED: one eye in the slower modes.'}},
+                                                                '10 fps, and with one eye at 30 fps, and '
+                                                                '(2026-12-27, 56 trials) at 15. ASSUMED: one '
+                                                                'eye in the other slower modes.'}},
                           'readout_period_ns': 33454833,
                           'next_pts': {'offset_ns': -300000,
                                        'offset_uncertainty_ns': 300000,
@@ -958,4 +1047,4 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
 
 # SHA-256 of contracts/camera-timing/timing.json (its text, LF line ends): which constants a
 # recording was timed with (its TIMING_MODEL tag, contracts/recording/FORMAT.md)
-TIMING_SHA256 = 'beedf5bcfa30e0950a14c4adacbf23042fe8c3fc8393b2efdd10269cab981917'
+TIMING_SHA256 = '0f83cabc1e4528431c5b2968898139317f2957aaee47791f61333fd47701d39b'
