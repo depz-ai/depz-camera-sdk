@@ -187,7 +187,7 @@ public final class EngineSession: @unchecked Sendable {
     /// The model file.
     public let modelPath: String
 
-    /// Opens modelPath on engine. An unknown engine or a file it refuses: `not_found`.
+    /// Opens modelPath on engine. An unknown engine: `invalid_argument`.
     public init(engine: String, modelPath: String, options: [String: JSONValue]? = nil) throws(DepzError) {
         var out: OpaquePointer?
         try withCString(engine, "engine") { (e) throws(DepzError) in
@@ -457,7 +457,15 @@ final class EngineBox: @unchecked Sendable {
                 opts = o
             }
             let session = try engine.open(modelPath: String(cString: path), options: opts)
-            out.pointee = Unmanaged.passRetained(SessionBox(session)).toOpaque()  // freed by close
+            let box = SessionBox(session)
+            do {
+                // the C calls that count them have no error to give: one of the program's is the open's
+                try box.listAll()
+            } catch {
+                session.close()
+                throw error
+            }
+            out.pointee = Unmanaged.passRetained(box).toOpaque()  // freed by close
         }
     }
 }
@@ -478,6 +486,12 @@ final class SessionBox: @unchecked Sendable {
         let l = try outputs ? (session.outputs() ?? []) : session.inputs()
         listed.withLock { if outputs { $0.outputs = l } else { $0.inputs = l } }
         return l
+    }
+
+    /// Both lists read once.
+    func listAll() throws {
+        _ = try list(outputs: false)
+        _ = try list(outputs: true)
     }
 
     func count(outputs: Bool) -> Int {

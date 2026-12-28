@@ -59,8 +59,10 @@ typedef struct {
   int64_t frame_number;          /* the pipeline's counter (0 for a grabbed frame) */
   int64_t pts_us;                /* source-local time of the capture library */
   int64_t source_frame_index;    /* index in a recording; -1 live */
-  int64_t sequence;              /* a grabbed frame's grab counter (1 for the first grab, never reset);
-                                  * -1 in a pipeline frame */
+  int64_t sequence;              /* a grabbed frame: the source's frame counter, from 1, never reset
+                                  * (a camera: the frames captured, a gap is frames this program did
+                                  * not take or that came damaged; a recording, an own source: the
+                                  * grabs); -1 in a pipeline frame */
   depz_eye eye;                  /* the eye depth and point cloud are in */
   int32_t right_shift_px;        /* the pipeline's disparity offset */
   int32_t is_snapshot;

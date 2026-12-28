@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 using System;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using Xunit;
 
 namespace Depz.Camera.Sdk.Tests
@@ -45,7 +47,15 @@ namespace Depz.Camera.Sdk.Tests
             Assert.Equal(new[] { Serial }, DepzSdk.ScanCameras(web: false).Select(c => c.Serial).ToArray());
             using var info = DepzSdk.FindCamera(Serial, web: false);
             Assert.Equal(Serial, info.Serial);
-            Assert.Equal(DepzSdk.CameraFamilyModes(info.CameraFamily), info.Modes);
+            // the family's modes, and behind them the ones its firmware adds (the stand-in is on the oldest
+            // firmware a Varius may have, 4: contracts/cameras/family_modes.json, fast_modes)
+            var family = DepzSdk.CameraFamilyModes(info.CameraFamily);
+            Assert.Equal(family, info.Modes.Take(family.Count).ToList());
+            using var doc = JsonDocument.Parse(File.ReadAllText(Repo.Contracts("cameras", "family_modes.json")));
+            var fast = doc.RootElement.GetProperty("fast_modes").GetProperty("families").GetProperty(info.CameraFamily!)
+                .GetProperty("modes").EnumerateArray().Select(m => m.GetProperty("slug").GetString()!).ToArray();
+            Assert.NotEmpty(fast);
+            Assert.Equal(fast, info.Modes.Skip(family.Count).Select(m => m.Slug).ToArray());
         }
 
         [Fact]
@@ -69,6 +79,40 @@ namespace Depz.Camera.Sdk.Tests
                 }
                 finally { src.Close(); }
             }
+        }
+
+        /// <summary>A calibration of one eye given to a stereo camera's source is the source's and
+        /// the pipeline's built on it, null the camera's own again; on an open source: InvalidState.</summary>
+        [Fact]
+        public void A_camera_sources_base_calibration_is_the_one_given()
+        {
+            using var camera = DepzSdk.FindCamera(Serial);
+            var wire = JsonDocument.Parse(File.ReadAllText(Repo.Contracts("calibration", "sdk_json_vectors.json"))).RootElement
+                .GetProperty("cases").EnumerateArray().Single(c => c.GetProperty("case").GetString() == "opencv5_mono")
+                .GetProperty("wire").GetRawText();
+            using var own = camera.BaseCalibration;
+            Assert.True(own.IsStereo);
+            using var given = Calibration.FromJson(wire);
+            using var src = new CameraSource(camera);
+            using (var pipe = new Pipeline(src, Array.Empty<Stage>(), new PipelineConfig { Streams = Streams.Raw }))
+            {
+                // built, not started: the pipeline reads the source's base as it is now
+                src.SetBaseCalibration(given);
+                using (var c = pipe.ActiveCalibration) Assert.Equal((false, given.LensModel), (c.IsStereo, c.LensModel));
+                src.SetBaseCalibration(null);
+                using (var c = pipe.ActiveCalibration)
+                {
+                    Assert.Equal((true, own.LensModel), (c.IsStereo, c.LensModel));
+                    Assert.Equal(own.BaselineM, c.BaselineM, 9);
+                }
+            }
+            src.Open();
+            try
+            {
+                var e = Assert.Throws<DepzException>(() => src.SetBaseCalibration(given));
+                Assert.Equal(ErrorCode.InvalidState, e.Code);
+            }
+            finally { src.Close(); }
         }
 
         [Fact]

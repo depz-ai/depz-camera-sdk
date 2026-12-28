@@ -373,6 +373,53 @@ TEST_CASE("the camera specifications: one default mode per family, offered modes
   CHECK(cameras::spec_by_camera_family("webcam") == nullptr);
 }
 
+TEST_CASE("the fast modes of a newer firmware: a plain Varius from 4 on, a Minima from 3 on, no Varius V") {
+  const cameras::CameraModel *varius = cameras::camera_model_of_serial("VR00000001");
+  const cameras::CameraModel *turned = cameras::camera_model_of_serial("RV00000001");
+  REQUIRE(varius != nullptr);
+  REQUIRE(turned != nullptr);
+  const cameras::FamilyData *today = cameras::spec_by_camera_family("varius");
+  CHECK(cameras::spec_of_camera(varius, 3) == today);
+  REQUIRE(cameras::spec_of_camera(varius, 4) != nullptr);
+  CHECK(cameras::spec_of_camera(varius, 4) != today);
+  CHECK(cameras::find_mode(*cameras::spec_of_camera(varius, 4), "1280x720@60/MJPG/stereo") != nullptr);
+  CHECK(cameras::spec_of_camera(turned, 99) == today);
+  const cameras::CameraModel *minima = cameras::camera_model_of_serial("AN00000001");
+  REQUIRE(minima != nullptr);
+  const cameras::FamilyData *minima_today = cameras::spec_by_camera_family("minima");
+  CHECK(cameras::spec_of_camera(minima, 2) == minima_today);
+  REQUIRE(cameras::spec_of_camera(minima, 3) != nullptr);
+  CHECK(cameras::spec_of_camera(minima, 3) != minima_today);
+  CHECK(cameras::find_mode(*cameras::spec_of_camera(minima, 3), "640x360@90/MJPG/stereo") != nullptr);
+  CHECK(cameras::spec_of_camera(varius, std::nullopt) == today);
+  CHECK(cameras::spec_of_camera(nullptr, 1) == nullptr);
+  cameras::FamilyData from_4 = *today;
+  from_4.fast_modes_firmware = 4;
+  CHECK(cameras::has_fast_modes(from_4, *varius, 4));
+  CHECK_FALSE(cameras::has_fast_modes(from_4, *varius, 3));
+  CHECK_FALSE(cameras::has_fast_modes(from_4, *varius, std::nullopt));
+  CHECK_FALSE(cameras::has_fast_modes(from_4, *turned, 9));
+  const cameras::FamilyData fast = cameras::with_fast_modes(from_4);
+  CHECK(cameras::find_mode(from_4, "1280x720@60/MJPG/stereo") == nullptr);
+  REQUIRE(cameras::find_mode(fast, "1280x720@60/MJPG/stereo") != nullptr);
+  CHECK(cameras::find_mode(fast, "640x360@90/MJPG/stereo")->fps == 90.0);
+  CHECK(cameras::removed_mode(fast, "640x352@90/MJPG") != nullptr);
+  CHECK(cameras::default_mode(fast).fps == 30.0);
+  // a withdrawn mode: no camera's, a recording's
+  cameras::FamilyData without = from_4;
+  REQUIRE(without.n_fast_modes > 0);
+  const std::string last = without.modes[without.n_modes + without.n_fast_modes - 1].slug;
+  without.n_fast_modes -= 1;
+  without.n_withdrawn = 1;
+  CHECK(cameras::find_mode(cameras::with_fast_modes(without), last) == nullptr);
+  CHECK(cameras::find_mode(cameras::with_known_modes(without), last) != nullptr);
+  // a recording says itself what its camera had
+  CHECK(cameras::spec_of_recording("varius", "640x360@30/MJPG/stereo") == today);
+  CHECK(cameras::find_mode(*cameras::spec_of_recording("varius", "640x360@90/MJPG/stereo"), "640x360@90/MJPG/stereo") !=
+        nullptr);
+  CHECK(cameras::spec_of_recording("webcam", "640x360@90/MJPG/stereo") == nullptr);
+}
+
 TEST_CASE("depth from disparity and the point cloud (float32 as NumPy)") {
   const json &d = fx()["depth"];
   const int32_t w = d["width"].get<int32_t>(), h = d["height"].get<int32_t>();

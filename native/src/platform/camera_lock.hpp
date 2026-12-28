@@ -34,8 +34,9 @@ namespace depz::platform {
 std::optional<std::string> camera_lock_key(const std::optional<std::string> &usb_port,
                                            const std::string &serial);
 
-// The folder of the lock files on this system (made when missing).
-std::string camera_lock_dir();
+// The folder of the lock files on this system (made when missing). *per_user: the shared one cannot
+// be used, and this is the user's own (the lock then holds between this user's programs only).
+std::string camera_lock_dir(bool *per_user = nullptr);
 
 // A held lock (shared or exclusive); released by its destructor or release().
 class CameraLock {

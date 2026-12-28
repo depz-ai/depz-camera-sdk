@@ -25,14 +25,19 @@ Consumers subdivide the root by purpose:
     openvino_cache = cache_root / "openvino"
 """
 
+import logging
 import os
+import stat
 import sys
+import time
 from pathlib import Path
-from typing import Mapping
+from typing import Callable, Mapping
 
 from ._settings import current_settings, platform_environ
 
 __all__ = ["get_cache_dir"]
+
+_LOG = logging.getLogger(__name__)
 
 
 def _platform_cache_dir(platform: str, env: Mapping[str, str],
@@ -66,3 +71,46 @@ def get_cache_dir() -> Path:
     whoever writes into it creates it."""
     chosen = current_settings().cache_dir
     return Path(os.path.abspath(chosen)) if chosen else default_cache_dir()
+
+
+# What the SDK prepares and can make again (view tables, optimized graphs, plans) goes when nobody
+# has used it for this long. Unused, not "of another version": two environments with different SDK
+# versions may take turns on one cache, and a use renews the file's time.
+UNUSED_S = 30 * 86400.0
+_AT_ONCE = 16           # files per call: it follows a build and must not hold a start up
+
+
+def _drop_unused(folder: Path, ours: Callable[[str], bool], companion: str = "") -> int:
+    """Delete the files of ``folder`` whose name ``ours`` accepts and that were last used (their
+    modification time) more than :data:`UNUSED_S` ago, the oldest first, with each its
+    ``<name><companion>``. Files only, of this folder only; a link is neither deleted nor followed.
+    Called after a new file was put there. Returns how many went; never raises."""
+    dropped = 0
+    try:
+        st = os.lstat(folder)
+        # (0x400: a reparse point, a Windows junction)
+        if not stat.S_ISDIR(st.st_mode) or getattr(st, "st_file_attributes", 0) & 0x400:
+            return 0
+        before = time.time() - UNUSED_S
+        old = []
+        with os.scandir(folder) as entries:
+            for e in entries:
+                if ours(e.name) and e.is_file(follow_symlinks=False):
+                    used = e.stat(follow_symlinks=False).st_mtime
+                    if used < before:
+                        old.append((used, e.name))
+        for _used, name in sorted(old)[:_AT_ONCE]:
+            try:
+                os.unlink(folder / name)
+                dropped += 1
+                if companion:
+                    os.unlink(folder / (name + companion))
+            except FileNotFoundError:
+                pass
+            except OSError as e:            # in use (Windows), read-only: it stays
+                _LOG.debug("not deleted: %s", e)
+        if dropped:
+            _LOG.info("%s: %d file(s) not used for 30 days deleted", folder, dropped)
+    except Exception:
+        _LOG.debug("clean-up of %s failed", folder, exc_info=True)
+    return dropped

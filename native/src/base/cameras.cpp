@@ -11,6 +11,7 @@
 // Also the base module's table of closed entry points.
 #include <depz/depz.h>
 
+#include <atomic>
 #include <cstring>
 #include <mutex>
 #include <set>
@@ -137,7 +138,13 @@ std::optional<Refusal> read_hold(depz_context *ctx, const Device &d, depz::platf
   const std::optional<std::string> key = depz::platform::camera_lock_key(d.usb_port, d.serial);
   if (!key) return std::nullopt;
   try {
-    held = depz::platform::CameraLock::try_shared(*key, depz::platform::camera_lock_dir());
+    bool per_user = false;
+    const std::string dir = depz::platform::camera_lock_dir(&per_user);
+    if (static std::atomic<bool> said{false}; per_user && !said.exchange(true))
+      depz::detail::log(ctx, DEPZ_LOG_WARNING, depz::detail::loggers::camera_info,
+                        "the shared folder of camera locks cannot be used: " + dir +
+                            " instead (the locks hold between this user's programs only)");
+    held = depz::platform::CameraLock::try_shared(*key, dir);
   } catch (const std::exception &e) {
     depz::detail::log(ctx, DEPZ_LOG_WARNING, depz::detail::loggers::camera_info,
                       "camera " + (d.serial.empty() ? d.os_id : d.serial) + ": its write lock cannot be used (" +
@@ -469,8 +476,7 @@ DEPZ_API depz_status depz_camera_on_usb_port(depz_context *ctx, const char *usb_
                   ("camera_model must be a CameraModel of the catalog or its id (\"v_BC6C\"), got " +
                    json(camera_model_id != nullptr ? camera_model_id : "").dump()).c_str(),
                   json{{"camera_model", camera_model_id != nullptr ? camera_model_id : ""}}.dump());
-    const cam::FamilyData *spec = cam::spec_by_camera_family(model->camera_family);
-    if (spec == nullptr)
+    if (cam::spec_by_camera_family(model->camera_family) == nullptr)
       return fail(DEPZ_E_UNKNOWN_CAMERA_FAMILY, ("no camera spec for the family " + model->camera_family).c_str(),
                   json{{"camera_family", model->camera_family}}.dump());
     const bool usbfs = usbfs_backend(ctx);
@@ -490,7 +496,7 @@ DEPZ_API depz_status depz_camera_on_usb_port(depz_context *ctx, const char *usb_
     const cam::NameReading named = cam::read_name(found->name);
     c->port_firmware = cam::carried_firmware(model, named.serial_base.value_or(""), named.firmware);
     c->eyes = cam::eye_layout(model, c->port_firmware);
-    c->spec = spec;
+    c->spec = cam::spec_of_camera(model, c->port_firmware);
     c->usbfs = usbfs;
     c->read_only = true;  // nothing is written into it (no stored correction)
     c->by_port = true;

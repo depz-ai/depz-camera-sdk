@@ -80,6 +80,10 @@ ListedCamera AppDevices::add(ListedCamera listed, std::shared_ptr<void> hold, Al
         break;
       }
     bool replaced = false;
+    if (same && !same_serial_text(same->serial, listed.serial)) {  // another camera had this node
+      post(DEPZ_CAMERA_EVENT_DETACHED, *same, drops);
+      replaced = true;
+    }
     for (auto it = entries_.begin(); it != entries_.end();) {
       if (same_serial_text(it->listed.serial, listed.serial)) {
         post(DEPZ_CAMERA_EVENT_DETACHED, it->listed, drops);

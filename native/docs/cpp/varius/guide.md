@@ -54,7 +54,22 @@ The modes the SDK offers (each the sensor's whole picture, at one scale), by the
 | `640x360@7.5/YUYV/stereo` | 1280×360 | 640×360 | 7.5 | YUYV | scale |  |
 | `640x360@5/YUYV/stereo` | 1280×360 | 640×360 | 5 | YUYV | scale |  |
 
-The firmware also advertises 63 modes the SDK does not offer (a crop of the sensor's picture, or squeezed unevenly): asking for one, or opening a recording made in one, is refused with the error `mode_not_offered`.
+From firmware 4 on the camera also has these faster modes; the default stays `640x360@30/MJPG/stereo`:
+
+| Mode | Raw frame | Eye | fps | Format | Geometry | Default |
+|---|---|---|---|---|---|---|
+| `1280x720@60/MJPG/stereo` | 2560×720 | 1280×720 | 60 | MJPG | native |  |
+| `640x360@90/MJPG/stereo` | 1280×360 | 640×360 | 90 | MJPG | scale |  |
+| `1280x720@60/MJPG` | 1280×720 | 1280×720 | 60 | MJPG | native |  |
+| `640x360@90/MJPG` | 640×360 | 640×360 | 90 | MJPG | scale |  |
+
+In dim light the camera's own automatic exposure lowers their rate, as it lowers 30 fps (to about 25 fps in a dim room); a short manual exposure keeps it.
+
+The firmware also advertises 65 modes the SDK does not offer (a crop of the sensor's picture, or squeezed unevenly): asking for one, or opening a recording made in one, is refused with the error `mode_not_offered`.
+
+## Firmware
+
+The SDK uses a DEPZ Varius from firmware 4 on; an older one is refused (`legacy_camera`) until it is updated, once: in the DEPZ viewer, or on a computer without it with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). An Android device cannot do it: update the camera from a computer.
 
 ## Controls
 

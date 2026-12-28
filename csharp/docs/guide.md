@@ -10,8 +10,9 @@ foreach (var c in DepzSdk.ScanCameras())
     Console.WriteLine($"{c.Serial} {c.Name}: {c.State}");
 
 using var model = DepzInference.BuildInference("sgbm", "360x640");
+using var stage = new DepthStage(model);
 using var pipeline = new Pipeline(new CameraSource(DepzSdk.FindCamera()),
-    new Stage[] { new DepthStage(model) }, new PipelineConfig { Streams = Streams.Depth });
+    new Stage[] { stage }, new PipelineConfig { Streams = Streams.Depth });
 pipeline.Start();
 using var frame = pipeline.Get(TimeSpan.FromSeconds(5));
 ReadOnlySpan<float> row = frame!.Depth!.Row<float>(180);   // metres, zero copy

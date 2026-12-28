@@ -10,7 +10,8 @@
 //    "clock_domain": "<the capture's clock name>",
 //    "controls": true, "ptz": false,
 //    "profile": "<a camera profile of tools/virtual_camera (schema 2), relative or absolute>",
-//    "failures": {"busy_opens": 0, "unplug_after_frames": null, "corrupt_every": 0}}
+//    "failures": {"busy_opens": 0, "unplug_after_frames": null, "corrupt_every": 0,
+//                 "headerless_starts": 0}}
 // "recording" or "calibration" is required; every other key is optional.
 //
 // Set, the listing gives this one camera and no other, also while DEPZ_TEST_NO_DEVICES
@@ -62,7 +63,8 @@
 //   "unplug_after_frames" frames as an unplugged camera's (capture_stopped, details os_id,
 //   errno ENODEV; a reopen is a new stream, as after a replug); every "corrupt_every"-th
 //   frame of a stream comes damaged (MJPG: a JPEG with no image; YUYV: cut short), which
-//   decoding skips.
+//   decoding skips; the first "headerless_starts" streams (after the busy ones) send JPEGs with other
+//   data in the place of their header, the whole stream long (MJPG only), as a Varius now and then.
 // A file (or its recording) that cannot be read or is not of this form: DepzError
 // invalid_argument naming the file (a test's mistake). Never set in a program: not part of
 // the SDK's interface (contracts/sdk/porting.md "Test-only switches").
@@ -87,6 +89,7 @@ struct StandInFailures {
   int64_t busy_opens = 0;                    // the first opens of the stream refused: busy
   std::optional<int64_t> unplug_after_frames;  // each stream stops after this many frames
   int64_t corrupt_every = 0;                 // every n-th frame of a stream damaged; 0: none
+  int64_t headerless_starts = 0;             // the first streams' JPEGs without their header
 };
 
 // A control of the profile (its V4L2 description).

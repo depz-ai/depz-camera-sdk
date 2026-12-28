@@ -828,7 +828,8 @@ typedef struct {
   depz_status (*warmup)(void *user);
   /* The canvas intrinsics, when they change. NULL: not needed. */
   depz_status (*set_intrinsics)(void *user, double fx, double fy, double cx, double cy);
-  /* As depz_inference_infer. Required. */
+  /* As depz_inference_infer. A stereo model given no right eye there gets right = NULL and
+   * decides itself. Required. */
   depz_status (*infer)(void *user, const depz_image_t *left, const depz_image_t *right, float *out,
                        int32_t out_stride_bytes);
   /* The last reference went: free user. */

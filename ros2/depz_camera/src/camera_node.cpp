@@ -221,25 +221,9 @@ std::shared_ptr<Connection> CameraNode::start_connection(depz::Source source)
     config.streams |= DEPZ_STREAM_RAW;
   }
   if (cloud) {config.streams |= DEPZ_STREAM_CLOUD;}
-  depz::RecalibrationConfig recalibration = depz::recalibration_config();
-  // a pair from ROS: no camera to measure and correct, and a paused simulator is not a failed
-  // camera
-  if (input_) {
-    recalibration.mode = DEPZ_RECAL_OFF;
-    config.no_frames_after_s = -1.0;
-  } else if (config_.replay()) {
-    recalibration.mode = DEPZ_RECAL_OFF;  // a recording plays as it was recorded (the SDK's rule)
-  } else {
-    // off: the stored correction stays in force, nothing is measured into it; memory: corrected
-    // while the node runs, never stored; store: corrected and stored in the camera (and on the
-    // website, unless recalibration_web_copy:=false)
-    recalibration.mode =
-      config_.recalibration == "off" ? DEPZ_RECAL_OFF : DEPZ_RECAL_CONTINUOUS;
-    const bool store = config_.recalibration == "store";
-    recalibration.persist = store ? DEPZ_SWITCH_ON : DEPZ_SWITCH_OFF;
-    recalibration.web_copy = store && config_.recalibration_web_copy ? DEPZ_SWITCH_ON :
-      DEPZ_SWITCH_OFF;
-  }
+  const depz::RecalibrationConfig recalibration = recalibration_of(config_);
+  // a paused simulator is not a failed camera
+  if (input_) {config.no_frames_after_s = -1.0;}
   config.recalibration = &recalibration;
   depz::Pipeline pipeline = depz::Pipeline::create(source, stages_, &config);
   // before start: the first frame is rectified with it
@@ -363,6 +347,8 @@ void CameraNode::use_calibration_file(depz::Pipeline & pipeline)
   } catch (const depz::DepzError & e) {  // the source tells it when it opens: not checked here
     if (e.code() != depz::ErrorCode::UNAVAILABLE) {throw;}
   }
+  // a recording would put its own calibration back with its first frame
+  pipeline.controls(DEPZ_SCOPE_PIPELINE).set("replay_calibration_mode", "none");
   pipeline.set_calibration(calibration_file_->calibration);
 }
 

@@ -79,8 +79,8 @@ namespace Depz.Camera.Sdk.Tests
         [Fact]
         public void A_scan_without_the_web_and_a_find_of_an_absent_serial()
         {
-            var all = DepzSdk.ScanCameras(web: false);
-            Assert.All(all, c => Assert.Equal(c.Camera != null, c.State == CameraState.Usable));
+            Assert.Equal("1", Environment.GetEnvironmentVariable("DEPZ_TEST_NO_DEVICES"));
+            Assert.Empty(DepzSdk.ScanCameras(web: false));   // tests.runsettings: no attached camera is seen
             Assert.Equal(ErrorCode.CameraNotFound, CodeOf(() => DepzSdk.FindCamera("ZZ00000000", web: false).Dispose()));
         }
 

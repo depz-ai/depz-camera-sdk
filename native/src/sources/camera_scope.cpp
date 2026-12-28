@@ -185,6 +185,8 @@ void CameraScope::set(const std::string &name, double value) {
   if (s_.kind == CameraScopeSource::Kind::program) {
     // Pipeline._camera_control_set: the program's handle gets float(value) as it is
     if (!s_.program.set) throw DepzError(DEPZ_E_UNAVAILABLE, no_handle_message(), ojson{{"name", name}}.dump());
+    if (!std::isfinite(value))
+      throw DepzError(DEPZ_E_INVALID_ARGUMENT, "the value of " + name + " must be a finite number", ojson{{"name", name}}.dump());
     if (!s_.program.set(name, value))
       throw DepzError(DEPZ_E_UNAVAILABLE, "the camera refused " + name + "=" + ojson(value).dump(),
                       ojson{{"name", name}, {"value", value}}.dump());
@@ -192,7 +194,7 @@ void CameraScope::set(const std::string &name, double value) {
   }
   if (!s_.handle) throw DepzError(DEPZ_E_UNAVAILABLE, no_handle_message(), ojson{{"name", name}}.dump());
   if (!std::isfinite(value) || std::fabs(value) >= 9.2e18)
-    throw DepzError(DEPZ_E_INVALID_ARGUMENT, "a control's value must be a finite number", ojson{{"name", name}}.dump());
+    throw DepzError(DEPZ_E_INVALID_ARGUMENT, "the value of " + name + " must be a finite number", ojson{{"name", name}}.dump());
   bool ok = false;
   try {
     if (s_.exposure) ok = s_.exposure->set(name, value);  // (a write it makes is told to the frame timer there)

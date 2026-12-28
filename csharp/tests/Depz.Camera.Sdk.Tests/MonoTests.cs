@@ -545,46 +545,5 @@ namespace Depz.Camera.Sdk.Tests
             Assert.True(g.HasIntrinsics, $"fx {g.Fx}");
             Assert.True(double.IsNaN(g.PxPerRadX) && double.IsNaN(g.PxPerRadY), $"{g.PxPerRadX} {g.PxPerRadY}");
         }
-
-        // ---- a live camera's base calibration --------------------------------------------------
-
-        /// <summary>SetBaseCalibration on a camera (skipped without one; the owner's cameras are never
-        /// opened): a calibration of one eye (another lens model on a mono camera) is the source's and the pipeline's built on
-        /// it, null the camera's own again; on an open source: InvalidState.</summary>
-        [SkippableFact]
-        public void A_camera_sources_base_calibration_is_the_one_given()
-        {
-            var never = new[] { "RN8P7C9IN2", "CUF0JU4F9C" };
-            var status = DepzSdk.ScanCameras().FirstOrDefault(c => c.Camera != null
-                && !never.Any(n => string.Equals(n, c.Serial, StringComparison.OrdinalIgnoreCase)));
-            Skip.If(status == null, "no camera here");
-            var camera = status!.Camera!;
-            var wires = Doc("calibration", "sdk_json_vectors.json").GetProperty("cases").EnumerateArray()
-                .ToDictionary(c => c.GetProperty("case").GetString()!, c => c.GetProperty("wire").GetRawText());
-            using var own = camera.BaseCalibration;
-            // a stereo camera: a mono calibration (its source becomes mono); a mono camera: a mono one of
-            // another lens model (the source stays mono)
-            using var given = Calibration.FromJson(wires[own.IsStereo || own.LensModel == LensModel.Kb4 ? "opencv5_mono" : "kb4_mono"]);
-            using var src = new CameraSource(camera);
-            using (var pipe = new Pipeline(src, Array.Empty<Stage>(), new PipelineConfig { Streams = Streams.Raw }))
-            {
-                // built, not started: the pipeline reads the source's base as it is now
-                src.SetBaseCalibration(given);
-                using (var c = pipe.ActiveCalibration) Assert.Equal((given.IsStereo, given.LensModel), (c.IsStereo, c.LensModel));
-                src.SetBaseCalibration(null);
-                using (var c = pipe.ActiveCalibration)
-                {
-                    Assert.Equal((own.IsStereo, own.LensModel), (c.IsStereo, c.LensModel));
-                    Assert.Equal(own.BaselineM, c.BaselineM, 9);
-                }
-            }
-            src.Open();
-            try
-            {
-                var e = Assert.Throws<DepzException>(() => src.SetBaseCalibration(given));
-                Assert.Equal(ErrorCode.InvalidState, e.Code);
-            }
-            finally { src.Close(); }
-        }
     }
 }

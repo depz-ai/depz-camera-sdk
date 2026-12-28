@@ -64,6 +64,7 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_E_ENGINE_WRONG_DEVICE = 41;
     internal const int DEPZ_E_ENGINE_DEVICE_LOST = 42;
     internal const int DEPZ_E_ENGINE_STALLED = 43;
+    internal const int DEPZ_E_ENGINE_OUT_OF_MEMORY = 44;
     internal const int DEPZ_LOG_DEBUG = 10;
     internal const int DEPZ_LOG_INFO = 20;
     internal const int DEPZ_LOG_WARNING = 30;

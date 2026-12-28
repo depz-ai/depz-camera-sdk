@@ -40,6 +40,8 @@
 
 #include <depz/depz.hpp>
 
+#include "gpu_engine.hpp"
+
 #ifndef DEPZ_CAMERA_PACKAGE_VERSION
 #error "DEPZ_CAMERA_PACKAGE_VERSION is the <version> of package.xml: CMakeLists.txt defines it"
 #endif
@@ -206,7 +208,8 @@ Findings no_camera(const std::vector<std::string> & nodes)
 
 // A camera that the SDK lists and cannot use: its error code says why, and the README's section for
 // it says what to do.
-Finding refused_camera(const depz::CameraStatus & camera)
+Finding refused_camera(
+  const depz::CameraStatus & camera, const std::vector<std::string> & nodes)
 {
   const std::string what = "camera " + camera.name + " " + camera.serial + " is refused: " +
     camera.message;
@@ -215,8 +218,14 @@ Finding refused_camera(const depz::CameraStatus & camera)
       "sudo usermod -aG video $USER, then log in again; or: " + std::string(kReloadRules)};
   }
   if (camera.code == depz::ErrorCode::CAMERA_BUSY) {
+    // sudo: another user's program too
+    std::string list = "sudo lsof";
+    for (const std::string & node : nodes) {
+      list += " " + node;
+    }
     return {Level::FAIL, what,
-      "close the program that holds it: `lsof /dev/video2` names it (see the WARN below)"};
+      nodes.empty() ? "close the program that holds it" :
+      "close the program that holds it: `" + list + "` names it"};
   }
   return {Level::FAIL, what, "README 'The SDK refuses the camera'"};
 }
@@ -262,7 +271,7 @@ Findings cameras(const depz::Context & ctx)
   for (const depz::CameraStatus & camera : seen) {
     if (camera.usable()) {
       usable += (usable.empty() ? "" : "; ") + camera.name + " " + camera.serial;
-    } else {problems.push_back(refused_camera(camera));}
+    } else {problems.push_back(refused_camera(camera, nodes));}
   }
   Findings found;
   if (!usable.empty()) {found.push_back({Level::OK, "cameras the SDK can use: " + usable, ""});}
@@ -307,6 +316,11 @@ Findings depth_engines(const depz::Context & ctx)
     if (!engine.explicit_only) {runs += (runs.empty() ? "" : ", ") + std::string(engine.slug);}
     nvidia_engine_runs = nvidia_engine_runs || engine.engine_class == DEPZ_ENGINE_CLASS_NVIDIA;
   }
+  if (nvidia_gpu && !nvidia_engine_runs && !depz_ros2::kHasGpuPack) {
+    return {{Level::WARN,
+      "an NVIDIA GPU is here and no engine for it: depth runs on the classical matcher sgbm",
+      depz_ros2::kGpuEngineAdvice}};
+  }
   if (nvidia_gpu && !nvidia_engine_runs && driver > 0 && driver < kOldestDriverOfTheGpuPack) {
     return {{Level::WARN,
       "NVIDIA driver " + std::to_string(driver) + " is older than " +
@@ -322,7 +336,8 @@ Findings depth_engines(const depz::Context & ctx)
       "(1.5 GB; README 'Optional: depth on the GPU')"}};
   }
   return {{Level::OK, "depth engines the SDK runs: " + (runs.empty() ? std::string("none") : runs),
-    nvidia_gpu ? "" : "no NVIDIA GPU: the classical matcher sgbm"}};
+    nvidia_gpu || depz_ros2::gpu_engine_runs(ctx) ? "" :
+    "no GPU engine runs: the classical matcher sgbm"}};
 }
 
 // ---- recalibration ------------------------------------------------------------------------------

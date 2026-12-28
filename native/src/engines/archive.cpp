@@ -174,6 +174,10 @@ using FilePtr = std::unique_ptr<FILE, FileCloser>;
 void tar_write(const std::string &tar_path, const std::string &root, const std::vector<std::string> &rel_paths) {
   FilePtr out(u8::fopen(tar_path, "wb"));
   if (!out) throw EngineError(DEPZ_E_IO_ERROR, "the archive cannot be written", {{"path", tar_path}});
+  const auto put = [&out, &tar_path](const char *data, size_t n) {
+    if (std::fwrite(data, 1, n, out.get()) != n)
+      throw EngineError(DEPZ_E_IO_ERROR, "the archive cannot be written", {{"path", tar_path}});
+  };
   static thread_local char buf[1 << 16];
   for (const auto &rel : rel_paths) {
     if (!safe_relative(rel)) throw EngineError(DEPZ_E_INVALID_ARGUMENT, "a path to pack leaves its root", {{"path", rel}});
@@ -204,23 +208,24 @@ void tar_write(const std::string &tar_path, const std::string &root, const std::
     for (unsigned char ch : h) sum += ch;
     std::snprintf(h + 148, 8, "%06o", sum);
     h[155] = ' ';
-    if (std::fwrite(h, 1, 512, out.get()) != 512) throw EngineError(DEPZ_E_IO_ERROR, "the archive cannot be written");
+    put(h, sizeof h);
     FilePtr in(u8::fopen(u8::str(src), "rb"));
     if (!in) throw EngineError(DEPZ_E_IO_ERROR, "a file cannot be read", {{"path", u8::str(src)}});
     uint64_t left = size;
     while (left > 0) {
       const size_t n = std::fread(buf, 1, static_cast<size_t>(std::min<uint64_t>(sizeof buf, left)), in.get());
       if (n == 0) throw EngineError(DEPZ_E_IO_ERROR, "a file changed while it was packed", {{"path", u8::str(src)}});
-      std::fwrite(buf, 1, n, out.get());
+      put(buf, n);
       left -= n;
     }
     const size_t pad = static_cast<size_t>((512 - size % 512) % 512);
     static const char zeros[512] = {};
-    std::fwrite(zeros, 1, pad, out.get());
+    put(zeros, pad);
   }
   static const char end[1024] = {};
-  std::fwrite(end, 1, sizeof end, out.get());
-  if (std::fflush(out.get()) != 0) throw EngineError(DEPZ_E_IO_ERROR, "the archive cannot be written");
+  put(end, sizeof end);
+  if (std::fclose(out.release()) != 0)
+    throw EngineError(DEPZ_E_IO_ERROR, "the archive cannot be written", {{"path", tar_path}});
 }
 
 std::vector<std::string> tar_extract(const std::string &tar_path, const std::string &dir) {

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- The environment every test process starts with, however the tests are started (the project's
+     RunSettingsFilePath): no attached camera is listed, read or opened. A live camera's path is
+     tested on the native SDK's stand-in camera (StandInCameraTests). -->
+<RunSettings>
+  <RunConfiguration>
+    <EnvironmentVariables>
+      <DEPZ_TEST_NO_DEVICES>1</DEPZ_TEST_NO_DEVICES>
+    </EnvironmentVariables>
+  </RunConfiguration>
+</RunSettings>

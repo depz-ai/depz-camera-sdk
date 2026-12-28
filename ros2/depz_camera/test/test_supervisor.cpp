@@ -98,6 +98,7 @@ TEST_F(Lifecycle, a_camera_that_never_comes_fails_with_exit_1_after_reconnect_ti
 }
 
 TEST_F(Lifecycle, a_node_that_waits_for_a_camera_is_destroyed_at_once) {
+  const Clock::time_point start = Clock::now();
   EXPECT_EQ(
     exit_code_within(
       1.5,
@@ -106,6 +107,7 @@ TEST_F(Lifecycle, a_node_that_waits_for_a_camera_is_destroyed_at_once) {
         rclcpp::Parameter("reconnect_period_s", 30.0)}),
     // still looking, with a pause of 30 s ahead of it: the destructor must not wait for it
     -1);
+  EXPECT_LT(std::chrono::duration<double>(Clock::now() - start).count(), 15.0);
 }
 
 }  // namespace

@@ -173,14 +173,14 @@ namespace Depz.Camera.Sdk.Tests
             Assert.Equal(1, stage.Frames);
         }
 
-        [SkippableFact]
+        [Fact]
         public void An_own_stages_controls_are_the_pipelines()
         {
             var stage = new ShiftStage();
             using var pipe = new Pipeline(new Synthetic(1), new Stage[] { stage }, new PipelineConfig { Streams = Streams.Disparity });
             pipe.Start();
             var ctl = pipe.Controls(ControlScope.Stage, "shift");
-            Assert.Equal("gain", NativeGap.Need(() => ctl.List()).Single().Name);
+            Assert.Equal("gain", ctl.List().Single().Name);
             ctl.Set("gain", 2.0);
             Assert.Equal(2.0, stage.Gain);
             Assert.Equal(ErrorCode.NotFound, Assert.Throws<DepzException>(() => ctl.Set("nope", 1.0)).Code);
@@ -203,6 +203,7 @@ namespace Depz.Camera.Sdk.Tests
                     Name = "mode", Type = ControlType.Enum, Value = 1,
                     EnumValues = new[] { new EnumMember(0, null, "manual"), new EnumMember(1, null, "auto") },
                 },
+                new Control { Name = "unread", Type = ControlType.Float, Min = 0, Max = 8, HasValue = false, HasDefault = false },
             };
             protected override bool HasCameraControlHandle => true;
             protected override double? CameraControlGet(string name) => name == "gain" ? Gain : (double?)null;
@@ -222,7 +223,9 @@ namespace Depz.Camera.Sdk.Tests
             using var pipe = new Pipeline(src, Array.Empty<Stage>());
             var cam = pipe.Controls(ControlScope.Camera);
             var list = cam.List();
-            Assert.Equal(new[] { "gain", "mode" }, list.Select(c => c.Name));
+            Assert.Equal(new[] { "gain", "mode", "unread" }, list.Select(c => c.Name));
+            Assert.Equal(new[] { true, true, false }, list.Select(c => c.HasValue));
+            Assert.Equal(new[] { true, true, false }, list.Select(c => c.HasDefault));
             Assert.Equal("auto", list[1].EnumValues[1].Label);
             cam.Set("gain", 2.5);                       // as given: not rounded
             Assert.Equal(2.5, src.Gain);
@@ -262,6 +265,14 @@ namespace Depz.Camera.Sdk.Tests
             private static void Fail() => throw new InvalidOperationException("boom in a stage");
         }
 
+        /// <summary>A message longer than the 255 bytes depz_error_t takes.</summary>
+        sealed class ThrowingLong : Stage
+        {
+            public override string Name => "throwing_long";
+            public override Streams Streams => Streams.Disparity;
+            public override void Process(StageFrame frame) => throw new InvalidOperationException(new string('\u00e9', 200) + " the end");
+        }
+
         static ErrorInfo LastErrorAfterARun(Stage stage)
         {
             using var pipe = new Pipeline(new Synthetic(3), new[] { stage }, new PipelineConfig { Streams = Streams.Raw | Streams.Disparity });
@@ -285,6 +296,10 @@ namespace Depz.Camera.Sdk.Tests
             Assert.NotNull(depz.Detail);
             Assert.Contains("a stage says no", depz.Detail);
             Assert.Contains(nameof(DepzException), depz.Detail);
+            var cut = LastErrorAfterARun(new ThrowingLong());
+            Assert.DoesNotContain("the end", cut.Message);
+            Assert.NotNull(cut.Detail);
+            Assert.Contains("the end", cut.Detail);
             using var clean = new Pipeline(new Synthetic(3), Array.Empty<Stage>(), new PipelineConfig { Streams = Streams.Raw });
             clean.Start();
             while (clean.Get(TimeSpan.FromSeconds(5)) is { } p) p.Dispose();
@@ -322,6 +337,19 @@ namespace Depz.Camera.Sdk.Tests
             Assert.Equal(new long[] { 1000, 2000 }, pts);
             var e = Assert.Throws<DepzException>(() => pipe.Get(TimeSpan.FromSeconds(1)));
             Assert.Equal(ErrorCode.CameraNotFound, e.Code);
+        }
+
+        [Fact]
+        public void WaitPhoto_after_a_failure_throws_it()
+        {
+            using var pipe = new Pipeline(new GoneAfterTwo(), Array.Empty<Stage>(), new PipelineConfig { Streams = Streams.Raw, PhotoMode = true });
+            pipe.Start();
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (pipe.IsRunning && DateTime.UtcNow < deadline) Thread.Sleep(10);
+            Assert.False(pipe.IsRunning);
+            Assert.Equal(ErrorCode.CameraNotFound, Assert.Throws<DepzException>(() => pipe.WaitPhoto(TimeSpan.FromSeconds(1))).Code);
+            pipe.Stop();
+            Assert.Null(pipe.WaitPhoto(TimeSpan.FromSeconds(1)));
         }
 
         [Fact]

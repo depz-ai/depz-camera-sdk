@@ -165,6 +165,11 @@ struct depz_source : depz::detail::Object {
   bool was_opened = false;  // a camera closed after an open: its grab is the reference's reopen gap
   depz_source_info_t info{};  // written by an open, under `mutex` and capture_mu
   int64_t grabs = 0;
+  // A camera whose stream has no JPEG headers (CameraCapture::take_headerless): started again by the
+  // grab, under `mutex`, or by the pipeline that runs on the source (its reset: an open can hang).
+  int headerless_restarts = 0;  // the grab's, in a row; a frame clears it
+  bool take_headerless();       // any thread
+  void note_headerless_restart(int number);  // says it
   // A camera frame that did not decode (dropped by the grab, which says DEPZ_E_TIMEOUT): how
   // many, and the last one's sequence - the pipeline's worker warns of each, as the
   // reference's ("decode failed (frame N)").
@@ -522,7 +527,7 @@ struct depz_pipeline : depz::detail::Object {
     size_t stage = 0;  // the stage whose pending it waits for
     std::unique_ptr<depz::base::StagePending> pending;
     int64_t submit_ns = 0;
-    int64_t pending_ns = 0;  // when the stage of `pending` was handed the frame (the stall's clock)
+    int64_t pending_ns = 0;  // when the stage of `pending` was handed the frame (Worker::awake_ns)
     bool stalled = false;    // its run never finished (engine_stalled): cancelled, never waited for
   };
   std::deque<InFlight> in_flight;

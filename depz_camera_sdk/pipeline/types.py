@@ -1038,11 +1038,11 @@ class PipelineConfig:
         if self.recalibration is not None and not isinstance(self.recalibration,
                                                              RecalibrationConfig):
             raise DepzError(ErrorCode.INVALID_ARGUMENT, "recalibration must be a RecalibrationConfig or None")
-        if self.no_frames_after_s is not None and not self.no_frames_after_s > 0:
-            raise DepzError(ErrorCode.INVALID_ARGUMENT, "no_frames_after_s must be a positive number of seconds or None")
-        if self.engine_stall_after_s is not None and not self.engine_stall_after_s > 0:
-            raise DepzError(ErrorCode.INVALID_ARGUMENT,
-                            "engine_stall_after_s must be a positive number of seconds or None")
+        for name in ("no_frames_after_s", "engine_stall_after_s"):
+            value = getattr(self, name)
+            if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float, np.number))
+                                      or not value > 0):
+                raise DepzError(ErrorCode.INVALID_ARGUMENT, f"{name} must be a positive number of seconds or None")
         if self.canvas_size is not None:
             size = self.canvas_size
             if (isinstance(size, (str, bytes)) or not hasattr(size, "__len__") or len(size) != 2

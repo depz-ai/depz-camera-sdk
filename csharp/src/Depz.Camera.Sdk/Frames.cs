@@ -296,7 +296,8 @@ namespace Depz.Camera.Sdk
         /// <summary>Source-local time of the capture library, µs.</summary>
         public long PtsUs { get; }
 
-        /// <summary>The grab counter (1 for the first grab).</summary>
+        /// <summary>The source's frame counter, from 1, never reset. A camera: the frames captured, a gap is
+        /// frames this program did not take or that came damaged. A recording: the grabs.</summary>
         public long Sequence { get; }
 
         /// <summary>Index in a recording; null live.</summary>
@@ -400,7 +401,8 @@ namespace Depz.Camera.Sdk
         public ImageView? PointCloud => Image(ImageKind.PointCloud);
 
         /// <summary>The region the model ran on (fractions of the rectified frame); null: the whole frame.</summary>
-        public InferenceRoi? Roi => _i.has_roi != 0 ? new InferenceRoi(_i.roi_x, _i.roi_y, _i.roi_w, _i.roi_h) : null;
+        public (double X, double Y, double W, double H)? Roi =>
+            _i.has_roi != 0 ? (_i.roi_x, _i.roi_y, _i.roi_w, _i.roi_h) : ((double X, double Y, double W, double H)?)null;
 
         /// <summary>The pipeline's disparity offset.</summary>
         public int RightShiftPx => _i.right_shift_px;

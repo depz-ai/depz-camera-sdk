@@ -20,6 +20,9 @@ namespace depz::timing {
 
 // The contract's entry of `family` ('like' resolved), or null.
 const tables::FamilyData *family_table(std::string_view family) noexcept;
+// The same for a mode: a fast mode (timing.json fast_modes) of that height and rate has a table of its own.
+const tables::FamilyData *mode_table(std::string_view family, int32_t eye_h,
+                                     std::optional<int64_t> nominal_period_ns) noexcept;
 
 // nominal_period_ns: the mode's; a family whose readout scales with the frame period
 // (readout_period_ns) reads out slower in a slower mode (row time, offsets scale).

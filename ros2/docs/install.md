@@ -35,7 +35,7 @@ terminal now has ROS switched on.
 Download the file of your distribution from the SDK's release, `ros-jazzy-depz-camera_<version>-1noble_amd64.deb`
 (Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); on ARM64 the `_arm64.deb` beside it,
 `ros-jazzy-depz-camera_<version>-1noble_arm64.deb` or `ros-humble-depz-camera_<version>-1jammy_arm64.deb`;
-this package is version **0.7.2**. Install it with `apt`, which also takes the few ROS packages it needs:
+this package is version **0.7.3**. Install it with `apt`, which also takes the few ROS packages it needs:
 
 <!-- doc-check: skip — apt installs the file the user downloaded -->
 ```bash
@@ -84,7 +84,7 @@ ros2 run depz_camera doctor
 ```text
 OK    versions: package <version>, SDK library <version>, ROS jazzy
 OK    cameras the SDK can use: DEPZ Varius <serial>
-OK    depth engines the SDK runs: none  — no NVIDIA GPU: the classical matcher sgbm
+OK    depth engines the SDK runs: none  — no GPU engine runs: the classical matcher sgbm
 OK    recalibration: the node's parameter recalibration, default memory  — corrected while the node runs, never stored; README 'Recalibration'
 WARN  compressed_image_transport is not installed (colour images as JPEG)  — sudo apt install ros-jazzy-image-transport-plugins
 OK    releases: this is SDK <version>  — newer versions: https://github.com/depz-ai/depz-camera-sdk/releases (doctor makes no network call)

@@ -148,8 +148,8 @@ std::map<std::string, int64_t> g_opens;
 
 class StandInStream final : public CaptureStream {
  public:
-  StandInStream(const StreamRequest &r, const StandInCamera &cam)
-      : os_id_(r.os_id), clock_domain_(cam.clock_domain), failures_(cam.failures),
+  StandInStream(const StreamRequest &r, const StandInCamera &cam, bool headerless)
+      : os_id_(r.os_id), clock_domain_(cam.clock_domain), failures_(cam.failures), headerless_(headerless),
         period_(std::chrono::nanoseconds(static_cast<int64_t>(1e9 / measured_fps(r, cam)))),
         next_(std::chrono::steady_clock::now()) {
     if (!cam.recording.empty()) {
@@ -194,6 +194,10 @@ class StandInStream final : public CaptureStream {
                   .count();
     f.sequence = ++sequence_;
     if (failures_.corrupt_every > 0 && sequence_ % failures_.corrupt_every == 0) f.payload = damaged(f.payload);
+    // (the second half's first bytes in the header's place: length and end mark as always)
+    if (headerless_ && fourcc_ == "MJPG")
+      f.payload.replace(0, std::min<size_t>(656, f.payload.size() / 4), f.payload, f.payload.size() / 2,
+                        std::min<size_t>(656, f.payload.size() / 4));
     return f;
   }
   void close() override { closed_ = true; }
@@ -218,6 +222,7 @@ class StandInStream final : public CaptureStream {
   std::string os_id_;
   std::string clock_domain_;
   StandInFailures failures_;
+  bool headerless_;
   std::chrono::nanoseconds period_;
   std::chrono::steady_clock::time_point next_;
   std::unique_ptr<recording::MkvReader> reader_;  // read by next() alone (the pump's thread)
@@ -433,11 +438,12 @@ std::optional<StandInCamera> stand_in_camera() {
     const json &f = doc["failures"];
     if (!f.is_object()) refuse(file, "\"failures\" is not an object");
     for (const auto &[k, v] : f.items())
-      if (k != "busy_opens" && k != "unplug_after_frames" && k != "corrupt_every")
-        refuse(file, "no failure \"" + k + "\" (busy_opens, unplug_after_frames, corrupt_every)");
+      if (k != "busy_opens" && k != "unplug_after_frames" && k != "corrupt_every" && k != "headerless_starts")
+        refuse(file, "no failure \"" + k + "\" (busy_opens, unplug_after_frames, corrupt_every, headerless_starts)");
     if (f.contains("busy_opens")) s.failures.busy_opens = count_of(f, "busy_opens", file);
     if (f.contains("unplug_after_frames") && !f["unplug_after_frames"].is_null())
       s.failures.unplug_after_frames = count_of(f, "unplug_after_frames", file);
+    if (f.contains("headerless_starts")) s.failures.headerless_starts = count_of(f, "headerless_starts", file);
     if (f.contains("corrupt_every")) s.failures.corrupt_every = count_of(f, "corrupt_every", file);
   }
 
@@ -468,7 +474,8 @@ std::unique_ptr<CaptureStream> open_stand_in_stream(const StreamRequest &r, cons
   }
   // busy: as V4L2's open of a camera another program streams (linux_v4l2.cpp, EBUSY: one attempt)
   if (opens <= camera.failures.busy_opens) throw errno_open_refusal(r, EBUSY, 1, errno_text(EBUSY));
-  return std::make_unique<StandInStream>(r, camera);
+  return std::make_unique<StandInStream>(
+      r, camera, opens - camera.failures.busy_opens <= camera.failures.headerless_starts);
 }
 
 std::shared_ptr<CameraControls> open_stand_in_controls(const StandInCamera &camera, const std::string &camera_family) {

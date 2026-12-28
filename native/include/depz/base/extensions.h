@@ -169,12 +169,12 @@ static inline void depz_decode_options_init(depz_decode_options_t *o) {
 }
 
 /* A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's
- * own source: YUYV ("YUYV" in any case, width x height its size), else MJPEG (it
+ * own source: YUYV and NV12 (in any case, width x height their size), else MJPEG (it
  * reads its own size; as the reference, every other fourcc is read as MJPEG), each
  * eye then turned (opt; NULL: the defaults). *out: a new frame with the picture as
  * its DEPZ_IMAGE_RAW (BGR8), nothing else; the caller releases it
  * (depz_frame_release, c_api.md section 4). Bytes that do not decode (a corrupt
- * JPEG, empty bytes, a short YUYV payload; an ordinary dropped frame, Python's
+ * JPEG, empty bytes, a short YUYV or NV12 payload; an ordinary dropped frame, Python's
  * None): DEPZ_E_UNAVAILABLE. A rotation not 0, 90 or -90, or one eye turned and the
  * other not: DEPZ_E_INVALID_ARGUMENT
  * (the reference's message); fourcc or out NULL: DEPZ_E_INVALID_ARGUMENT. Python:

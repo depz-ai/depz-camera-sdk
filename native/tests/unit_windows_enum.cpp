@@ -18,11 +18,35 @@
 #include <vector>
 
 #include "common/abi.hpp"
+#include "live_camera.hpp"
 #include "platform/windows_enum.hpp"
 #include "platform/windows_media_source.hpp"
 #include "platform/windows_mf.hpp"
 
 namespace win = depz::platform::win;
+
+TEST_CASE("a live test's camera by its place: never one no test may touch, nor one that tells no serial") {
+  auto camera = [](const char *os_id, const char *serial, const char *label, const char *usb_serial) {
+    depz::platform::ListedCamera c;
+    c.os_id = os_id;
+    c.serial = serial;
+    c.label = label;
+    c.usb_serial = usb_serial;
+    return c;
+  };
+  const std::vector<depz::platform::ListedCamera> attached = {
+      camera("a", "RRX6L1PSJ4", "DEPZ Minima RRX6L1PSJ4-3-1-81-0000", "RRX6L1PSJ4-3-1-81-0000"),
+      camera("b", "rn8p7c9in2", "", ""),
+      camera("c", "", "DEPZ Clarity CUF0JU4F9C-1-1-81-0000", ""),
+      camera("d", "", "DEPZ Varius", "RN8P7C9IN2-01-002-003"),
+      camera("e", "", "DEPZ Varius", "")};
+  CHECK(live_refusal(attached, "a") == "");
+  for (const char *os_id : {"b", "c", "d"}) CHECK(live_refusal(attached, os_id) == "no test may touch this camera");
+  CHECK(live_refusal(attached, "e") == "this camera tells no serial");
+  CHECK(live_refusal(attached, "f") != "");
+  CHECK_FALSE(no_test_may_touch(nullptr));
+  CHECK_FALSE(no_test_may_touch("RRX6L1PSJ4"));
+}
 
 TEST_CASE("REG_MULTI_SZ: NUL-separated, an empty string ends it, UTF-16 to UTF-8") {
   const std::u16string raw = std::u16string(u"USB\\ROOT_HUB30\\4&1\0", 19) +
@@ -223,7 +247,7 @@ int live_has_interfaces(IUnknown *source) {
 #if defined(_WIN32)
 namespace {
 // The request of DEPZ_TEST_CAMERA_WINDOWS_MODE ("MJPG,2560,720,30") for the
-// first DEPZ camera; none without the variable.
+// first DEPZ camera a test may open (live_camera.hpp); none without the variable.
 std::optional<depz::platform::StreamRequest> live_request() {
   const char *mode = std::getenv("DEPZ_TEST_CAMERA_WINDOWS_MODE");
   if (mode == nullptr || !*mode) return std::nullopt;
@@ -231,13 +255,10 @@ std::optional<depz::platform::StreamRequest> live_request() {
   int w = 0, h = 0;
   double fps = 0;
   REQUIRE(std::sscanf(mode, "%4[A-Z0-9],%d,%d,%lf", fourcc, &w, &h, &fps) == 4);
-  const auto inputs = win::video_inputs();
-  int at = -1;
-  for (size_t i = 0; i < inputs.size() && at < 0; i++)
-    if (inputs[i].friendly_name.rfind("DEPZ ", 0) == 0) at = static_cast<int>(i);
-  REQUIRE(at >= 0);
   depz::platform::StreamRequest r;
-  r.os_id = win::encode_os_id(at, 0, inputs[static_cast<size_t>(at)].friendly_name);
+  for (const auto &c : depz::platform::list_attached())
+    if (r.os_id.empty() && live_refusal(c).empty()) r.os_id = c.os_id;
+  REQUIRE_FALSE(r.os_id.empty());
   r.fourcc = fourcc;
   r.width = w;
   r.height = h;

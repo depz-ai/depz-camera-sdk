@@ -47,13 +47,11 @@ def jetson_model() -> Optional[str]:
     """The NVIDIA Jetson board's name ("NVIDIA Jetson" when only L4T says so), or None off-Jetson."""
     if not sys.platform.startswith("linux"):
         return None
-    if os.path.exists(TEGRA_RELEASE):
-        return "NVIDIA Jetson"
     from depz_camera_sdk import system
     model = system.read_device_tree(system.DT_MODEL)
     if "jetson" in model.lower():
         return model.strip("\x00 \n")
-    return None
+    return "NVIDIA Jetson" if os.path.exists(TEGRA_RELEASE) else None
 
 
 def is_jetson() -> bool:
@@ -145,15 +143,23 @@ def _cpu_speed(cpu: int, root: str = _CPU_SYSFS) -> Optional[int]:
 
 def _cpu_clusters(cpus=None, root: str = _CPU_SYSFS) -> "tuple[tuple[int, ...], ...]":
     """``cpus`` (default: the cores this process may use) grouped by speed, fastest
-    first; one group when the speeds are equal or unknown."""
+    first; one group when the speeds are equal or unknown. Cores nearly as fast as a
+    group's fastest (``engines.json`` ``default_threads.same_speed_within``) are of it: a
+    desktop processor's few favoured cores are a little faster than its other big ones."""
     if cpus is None:
         cpus = _affinity()
     cpus = sorted(cpus)
     speed = {c: _cpu_speed(c, root) for c in cpus}
     if not cpus or any(v is None for v in speed.values()):
         return (tuple(cpus),) if cpus else ()
-    return tuple(tuple(c for c in cpus if speed[c] == v)
-                 for v in sorted(set(speed.values()), reverse=True))
+    from . import _model_base as _mb
+    within = 1.0 - float(_mb.ENGINES["default_threads"]["same_speed_within"])
+    fastest: "list[int]" = []               # of each group
+    for v in sorted(set(speed.values()), reverse=True):
+        if not fastest or v < fastest[-1] * within:
+            fastest.append(v)
+    below = [f * within for f in fastest]
+    return tuple(tuple(c for c in cpus if low <= speed[c] <= top) for top, low in zip(fastest, below))
 
 
 # ── the CPUs this process may use (contracts/models/engines.json "default_threads") ──

@@ -198,14 +198,23 @@ namespace Depz.Camera.Sdk.Interop
 
         /// <summary>The exception a program's callback raised that the library reported as (code,
         /// message): its message as given, or with the library's "Type: " in front; null when no
-        /// callback of this process raised it.</summary>
+        /// callback of this process raised it. A message depz_error_t cut (its field takes 255 bytes) is
+        /// compared as far as it goes.</summary>
         public static Exception? RaisedFor(int code, string message)
         {
+            // cut at a whole character: up to 3 bytes short of the 255
+            var cut = System.Text.Encoding.UTF8.GetByteCount(message) >= 252;
+            var type = message.IndexOf(": ", StringComparison.Ordinal);
             lock (RaisedLock)
             {
                 foreach (var r in Raised)
-                    if (r.Code == code && (r.Message == message || message.EndsWith(": " + r.Message, StringComparison.Ordinal)))
+                {
+                    if (r.Code != code) continue;
+                    if (r.Message == message || message.EndsWith(": " + r.Message, StringComparison.Ordinal)) return r.Ex;
+                    if (cut && (r.Message.StartsWith(message, StringComparison.Ordinal)
+                                || type >= 0 && r.Message.StartsWith(message.Substring(type + 2), StringComparison.Ordinal)))
                         return r.Ex;
+                }
             }
             return null;
         }

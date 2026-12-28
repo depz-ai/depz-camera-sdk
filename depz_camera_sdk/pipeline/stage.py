@@ -65,7 +65,7 @@ class CanvasRequest:
         if isinstance(shift, bool) or not isinstance(shift, (int, np.integer)) or shift < 0:
             raise DepzError(ErrorCode.INVALID_ARGUMENT, f"right_shift_px must be a whole number >= 0, got {shift!r}")
         object.__setattr__(self, "right_shift_px", int(shift))
-        if shift and eyes != ("left", "right"):
+        if shift and self.eyes != ("left", "right"):
             raise DepzError(ErrorCode.INVALID_ARGUMENT, "right_shift_px needs both eyes")
 
     @property
@@ -157,7 +157,7 @@ class StageFrame:
         self._pending_at = -1
         self._pending: "Optional[StagePending]" = None
         self._t_submit_ns = 0
-        self._t_pending_ns = 0          # when its stage's run in flight was handed its input
+        self._t_pending_ns = 0          # when its stage's run in flight was handed its input (Pipeline._awake_ns)
         self._failed = False            # a stage raised: the frame is dropped
 
 

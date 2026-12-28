@@ -240,7 +240,8 @@ struct JSONParser {
     }
 
     mutating func hex4() throws(DepzError) -> UInt32 {
-        guard i + 4 <= b.count, let v = UInt32(String(decoding: b[i..<i + 4], as: UTF8.self), radix: 16) else {
+        // digits alone: UInt32(_:radix:) takes a sign too
+        guard i + 4 <= b.count, b[i..<i + 4].allSatisfy({ ($0 >= 0x30 && $0 <= 0x39) || ($0 | 0x20 >= 0x61 && $0 | 0x20 <= 0x66) }), let v = UInt32(String(decoding: b[i..<i + 4], as: UTF8.self), radix: 16) else {
             throw fail("a bad \\u escape")
         }
         i += 4

@@ -19,28 +19,28 @@ NuGet package's `netstandard2.1` build, byte for byte, with the same native libr
 choose **Add package from git URL...**, and enter:
 
 ```
-https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.7.2
+https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.7.3
 ```
 
 or add it to `Packages/manifest.json`:
 
 ```json
-"com.depz.camera-sdk": "https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.7.2"
+"com.depz.camera-sdk": "https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.7.3"
 ```
 
-The URL is pinned to the release tag (`#v0.7.2`); never point it at a branch. The public
+The URL is pinned to the release tag (`#v0.7.3`); never point it at a branch. The public
 repository carries the package as released, native libraries included: the same files as the
 release's tarball. Only final releases are in that repository. A release candidate such as
 `0.3.0rc2` has no `#v0.3.0rc2` there: install its tarball instead.
 
 **From the GitHub Release (a tarball).** Every release, candidates included, attaches
-`com.depz.camera-sdk-<version>.tgz` (`v0.7.2`: `com.depz.camera-sdk-0.7.2.tgz`). In Unity, open
+`com.depz.camera-sdk-<version>.tgz` (`v0.7.3`: `com.depz.camera-sdk-0.7.3.tgz`). In Unity, open
 **Window > Package Manager**, click **+**, choose **Add package from tarball...**, and pick the
 file. To keep the file with the project, put it under `Packages/` and reference it in
 `Packages/manifest.json`:
 
 ```json
-"com.depz.camera-sdk": "file:com.depz.camera-sdk-0.7.2.tgz"
+"com.depz.camera-sdk": "file:com.depz.camera-sdk-0.7.3.tgz"
 ```
 
 OpenUPM and the Asset Store come later.
@@ -60,8 +60,9 @@ foreach (var c in DepzSdk.ScanCameras())
     Debug.Log($"{c.Serial} {c.Name}: {c.State}");
 
 using var model = DepzInference.BuildInference("sgbm", "360x640");
+using var stage = new DepthStage(model);
 using var pipeline = new Pipeline(new CameraSource(DepzSdk.FindCamera()),
-    new Stage[] { new DepthStage(model) }, new PipelineConfig { Streams = Streams.Depth });
+    new Stage[] { stage }, new PipelineConfig { Streams = Streams.Depth });
 pipeline.Start();
 using var frame = pipeline.Get(TimeSpan.FromSeconds(5));
 ReadOnlySpan<float> row = frame!.Depth!.Row<float>(180);   // metres, zero copy

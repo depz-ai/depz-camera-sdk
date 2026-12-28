@@ -663,6 +663,13 @@ TEST_CASE("view: a pipeline's view scope (Python: controls('view'), FramePacket.
     REQUIRE(depz_pipeline_info(p, &info) == DEPZ_OK);
     CHECK(std::isnan(info.canvas_intrinsics_fx));  // a view window's images: no camera-frame projection
 
+    // a bool is 0 / 1, as in every scope
+    REQUIRE(depz_controls_set_many_json(p, DEPZ_SCOPE_VIEW, nullptr, R"({"coverage": true})", refused, sizeof refused,
+                                        &n) == DEPZ_OK);
+    CHECK(std::string(refused) == "[]");
+    REQUIRE(depz_control_get(p, DEPZ_SCOPE_VIEW, nullptr, "coverage", &c) == DEPZ_OK);
+    CHECK(c.value == 1.0);
+
     // a stereographic window on a stereo pair: refused, the window in force stays
     CHECK(depz_control_set_text(p, DEPZ_SCOPE_VIEW, nullptr, "projection", "stereographic") ==
           DEPZ_E_INVALID_ARGUMENT);

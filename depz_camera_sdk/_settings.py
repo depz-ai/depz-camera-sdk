@@ -112,13 +112,14 @@ class Settings:
     camera_clock: Optional[bool] = _setting(
         None, "DEPZ_CAMERA_CLOCK", "on or off",
         "time the frames of a live camera by the camera's own clock: on or off (each frame by its "
-        "arrival); None (the variable unset or empty): on on Linux, off on Windows, where the clock is "
-        "read by command. macOS gives none. The variable off / none / 0: off; anything else: on")
+        "arrival); None (the variable unset or empty): on where the SDK can read it, Linux and Windows "
+        "(there by command). macOS gives none. The variable off / none / 0: off; anything else: on")
     """Time a live camera's frames by its own clock (``FrameTiming.time_source``
     ``"device_clock"``). ``False``: every frame by its arrival (``"arrival"``, with
-    a larger ``timestamp_uncertainty_ns``). ``None``: on on Linux, off on Windows,
+    a larger ``timestamp_uncertainty_ns``). ``None``: on on Linux; on Windows,
     where the clock of a Varius, a Minima and a Clarity is read by command beside
-    the stream (tried on one camera only). macOS gives a program no camera clock:
+    the stream (modes up to 40 fps), on by default for some camera families
+    only (docs/guide.md). macOS gives a program no camera clock:
     always by arrival. A source keeps what was in force when it was made."""
 
     def __post_init__(self) -> None:

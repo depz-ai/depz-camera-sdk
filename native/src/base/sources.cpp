@@ -320,12 +320,16 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
       };
     }
     // depz_config_t.camera_clock: the clock beside the stream unless it is off; the one read by
-    // command (Windows; the closed part's) only when it is on
+    // command (the closed part's) when it is on, or by default for the families the contract names
     const depz_switch clock = s.ctx->config.camera_clock;
     o.camera_clock = clock != DEPZ_SWITCH_OFF;
+    const bool turned = c.eyes.rotations[0] != 0 || c.eyes.rotations[1] != 0;
+    const bool by_default = depz::sources::command_clock_by_default(c.camera_family, turned);
     if (const auto *h = depz::closed::base_hooks();
-        clock == DEPZ_SWITCH_ON && h != nullptr && h->command_clock != nullptr && usb_port) {
+        (clock == DEPZ_SWITCH_ON || (clock == DEPZ_SWITCH_DEFAULT && by_default)) &&
+        h != nullptr && h->command_clock != nullptr && usb_port) {
       auto open_clock = h->command_clock;
+      o.hold_command_clock = true;  // released at the end of this open
       o.open_command_clock = [open_clock, port = *usb_port](int64_t hz, std::function<void(const std::string &)> gave_up) {
         return open_clock(port, hz, std::move(gave_up));
       };
@@ -405,6 +409,7 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
       initial(*controls, nullptr, later, observed_writes(c, *s.capture, controls, log));
     }
   }
+  s.capture->release_command_clock();
   int32_t w = s.capture->capture_width(), h = s.capture->capture_height();
   if (s.out_eye_w > 0) {
     w = m.stereo ? 2 * s.out_eye_w : s.out_eye_w;
@@ -454,6 +459,7 @@ depz_status grab_camera(depz_source &s, int32_t timeout_ms, depz::detail::Ref<de
   if (img.empty()) {
     s.undecoded_sequence.store(got->sequence);
     s.undecoded.fetch_add(1);
+    if (cap.fourcc() == "MJPG") cap.note_damaged(got->sequence);  // lost all the same
     return fail(DEPZ_E_TIMEOUT, "the frame did not decode (a damaged frame: dropped)");
   }
   if (got->setting)  // CameraSource._meter: the picture as delivered, in place
@@ -683,6 +689,19 @@ struct SourceLock {
 };
 }  // namespace
 
+bool depz_source::take_headerless() {
+  std::lock_guard<std::mutex> lock(capture_mu);
+  return capture && capture->take_headerless();
+}
+
+void depz_source::note_headerless_restart(int number) {
+  depz::detail::log(ctx.get(), DEPZ_LOG_WARNING, depz::detail::loggers::camera_source,
+                    "camera " + (camera->serial.empty() ? camera->os_id : camera->serial) +
+                        ": the stream started without JPEG headers (its first " +
+                        std::to_string(depz::sources::kHeaderlessFrames) + " frames): stopped and started again (" +
+                        std::to_string(number) + " of " + std::to_string(depz::sources::kHeaderlessRestarts) + ")");
+}
+
 depz_status depz_source::grab_frame(int32_t timeout_ms, bool seal, depz_frame **out) {
   // an open or a close that waits for the lock goes first (lock_waiters): otherwise a
   // worker grabbing in a loop re-takes it at once, and the close waits for its turn
@@ -701,7 +720,25 @@ depz_status depz_source::grab_frame(int32_t timeout_ms, bool seal, depz_frame **
   if (kind == Kind::recording) {
     if ((s = grab_recording(*this, timeout_ms, f)) != DEPZ_OK) return s;
   } else if (kind == Kind::camera) {
-    if ((s = grab_camera(*this, timeout_ms, f)) != DEPZ_OK) return s;
+    while ((s = grab_camera(*this, timeout_ms, f)) != DEPZ_OK) {
+      // CameraSource.grab: a stream without JPEG headers is closed and opened here (a pipeline
+      // that runs on the source asks for it, and does it itself)
+      if (s != DEPZ_E_TIMEOUT || owned_by_pipeline.load() || !take_headerless() ||
+          headerless_restarts >= depz::sources::kHeaderlessRestarts)
+        return s;
+      note_headerless_restart(++headerless_restarts);
+      is_open = false;
+      capture->close();
+      close_controls();
+      depz_source_info_t again{};
+      if ((s = open_camera(*this, again)) != DEPZ_OK) return s;
+      {
+        std::lock_guard<std::mutex> info_lock(capture_mu);
+        info = again;
+      }
+      is_open = true;
+    }
+    headerless_restarts = 0;
   } else {
     depz_image_t img{};
     img.struct_size = sizeof img;
@@ -779,7 +816,9 @@ depz_status depz_source::grab_frame(int32_t timeout_ms, bool seal, depz_frame **
     eye.data = keep.data();
     if ((s = f->put(DEPZ_IMAGE_LEFT, eye)) != DEPZ_OK) return s;
   }
-  f->info.sequence = ++grabs;  // 1 for the first grab, as the reference's RawFrame.sequence
+  // as the reference's RawFrame.sequence: a camera's is the capture's count, others count the grabs
+  ++grabs;
+  f->info.sequence = kind == Kind::camera ? f->source_sequence : grabs;
   if (kind == Kind::custom) f->source_sequence = f->info.sequence;
   f->info.eye = DEPZ_EYE_DEFAULT;
   if (seal) f->sealed = true;
@@ -946,10 +985,10 @@ DEPZ_API depz_status depz_decode_bgr(const void *data, size_t size, const char *
       std::memcpy(&o, opt, std::min<size_t>(opt->struct_size, sizeof o));
       o.struct_size = sizeof o;
     }
-    // FrameSource.decode_to_bgr: YUYV, else the bytes are read as MJPEG
+    // FrameSource.decode_to_bgr: YUYV and NV12, else the bytes are read as MJPEG
     std::string fc(fourcc);
     for (char &ch : fc) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-    if (fc != "YUYV") fc = "MJPG";
+    if (fc != "YUYV" && fc != "NV12") fc = "MJPG";
     // the reference puts a decoded picture's eyes upright only: bytes that do not decode are a
     // dropped frame whatever the layout; a picture with a layout it does not know is refused
     // (rotate_eyes' DepzError, thrown once the bytes decode)
@@ -976,7 +1015,9 @@ DEPZ_API depz_status depz_source_open(depz_source *s) {
   return guarded([&]() -> depz_status {
     if (s == nullptr) return depz::detail::null_argument("s");
     const SourceLock lock(*s);
-    if (s->is_open) return DEPZ_OK;
+    if (s->is_open && s->kind != depz_source::Kind::recording) return DEPZ_OK;
+    s->headerless_restarts = 0;
+    s->is_open = false;  // a recording open already starts over (Replay::open closes it), as MkvSource.open
     depz_source_info_t info{};
     info.struct_size = sizeof info;
     depz_status st = s->kind == depz_source::Kind::recording ? open_recording(*s, info)
@@ -1487,7 +1528,7 @@ depz_status decode_geometry(const depz_source &s, DecodeGeometry &g) {
     // CameraSource: the capture's size and fourcc while open (none after close: the
     // reference's _release_device clears them), the eye rotation from the first open on
     const depz::cameras::ModeData &m = *s.mode;
-    g.stereo = m.stereo;
+    g.stereo = s.camera_stereo();  // as a grabbed frame is turned (grab_camera); the sizes are the mode's
     g.fourcc = m.fourcc;
     std::lock_guard<std::mutex> lock(s.capture_mu);
     if (s.capture) {

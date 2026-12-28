@@ -177,6 +177,8 @@ TEST_CASE("a recording replays: frames, eyes, payload, timing, the end") {
   CHECK(tracks.contains("frame_timing"));
   const json cam = json::parse(text(depz_source_embedded_camera_json, s));
   CHECK(cam["serial"] == (*want)["source_info"]["serial"]);
+  REQUIRE(depz_source_close(s) == DEPZ_OK);
+  CHECK(json::parse(text(depz_source_recording_tracks_json, s)) == tracks);  // kept after the close
   depz_source_release(s);
 }
 
@@ -1407,6 +1409,17 @@ TEST_CASE("a realtime replay paused after its pump reached the end: the slot is 
   REQUIRE(depz_source_replay_seek_frame(s, 1) == DEPZ_OK);  // a seek clears the end
   CHECK(replay_info(s).at_eof == 0);
   CHECK(grab_index(s, 2000) == 1);
+  depz_source_release(s);
+}
+
+TEST_CASE("an open replay opened again starts over") {
+  Context c;
+  depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"), DEPZ_REPLAY_EVERY_FRAME);
+  REQUIRE(depz_source_open(s) == DEPZ_OK);
+  CHECK(grab_index(s, 2000) == 0);
+  CHECK(grab_index(s, 2000) == 1);
+  REQUIRE(depz_source_open(s) == DEPZ_OK);  // it was a no-op: the next frame was 2
+  CHECK(grab_index(s, 2000) == 0);
   depz_source_release(s);
 }
 
@@ -5067,6 +5080,18 @@ TEST_CASE("metrics of a depth pipeline: the rectify latency of every frame, besi
   Context c;
   depz_inference *inf = nullptr;
   REQUIRE(depz_inference_create(c.ctx, "sgbm", "360x640", nullptr, 640, 360, nullptr, nullptr, &inf) == DEPZ_OK);
+  {  // without the right eye: refused by the matcher (a program's own model decides itself: abi_tests.cpp)
+    const std::vector<uint8_t> bgr(640 * 360 * 3, 0);
+    std::vector<float> none(640 * 360);
+    depz_image_t im{};
+    im.struct_size = sizeof im;
+    im.width = 640;
+    im.height = 360;
+    im.stride_bytes = 640 * 3;
+    im.format = DEPZ_PIX_BGR8;
+    im.data = bgr.data();
+    CHECK(depz_inference_infer(inf, &im, nullptr, none.data(), 640 * 4) == DEPZ_E_MODEL_NEEDS_STEREO);
+  }
   depz_stage *depth = nullptr;
   REQUIRE(depz_depth_stage_create(inf, &depth) == DEPZ_OK);
   depz_inference_release(inf);

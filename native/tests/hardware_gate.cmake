@@ -52,6 +52,9 @@ foreach(f IN LISTS tests)
     continue()
   endif()
   string(SUBSTRING "${rest}" 0 ${at} head)
+  if(text MATCHES "live_request\\(\\) {" AND NOT text MATCHES "live_refusal\\(c\\)")
+    list(APPEND problems "${f}: live_request() does not ask live_refusal")
+  endif()
   if(head MATCHES "${CAMERA_CALLS}")
     list(APPEND problems "${f}: calls a camera before its first TEST_CASE")
   endif()
@@ -66,6 +69,13 @@ foreach(f IN LISTS tests)
       string(SUBSTRING "${rest}" 0 ${len} chunk)
     endif()
     string(REGEX MATCH "TEST_CASE\\(\"[^\"]*\"" name "${chunk}")
+    # a camera the environment names: through the one rule of the cameras no test may touch
+    # (test_camera.hpp's no_test_may_touch, live_camera.hpp's live_refusal, unit_windows_enum.cpp's
+    # live_request on it); "999:none" is no camera
+    if(chunk MATCHES "getenv\\(\"DEPZ_TEST_CAMERA" AND
+       NOT chunk MATCHES "no_test_may_touch\\(|live_refusal\\(|live_request\\(\\)|\"999:none\"")
+      list(APPEND problems "${f}: ${name}) takes the camera the environment names without no_test_may_touch / live_refusal")
+    endif()
     if(chunk MATCHES "${CAMERA_CALLS}" AND NOT chunk MATCHES "getenv\\(\"DEPZ_TEST_CAMERA")
       set(ok TRUE)
       if(chunk MATCHES "depz_scan_cameras|depz_find_camera|depz::scan_cameras|depz::find_camera|open_capture_stream|open_mf_stream")

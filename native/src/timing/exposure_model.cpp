@@ -63,6 +63,16 @@ const tables::FamilyData *family_table(std::string_view family) noexcept {
   return nullptr;
 }
 
+const tables::FamilyData *mode_table(std::string_view family, int32_t eye_h,
+                                     std::optional<int64_t> nominal_period_ns) noexcept {
+  if (nominal_period_ns && *nominal_period_ns != 0)
+    for (const tables::FastModeData &m : tables::kFastModes)
+      if (family == m.table.name && m.eye_h == eye_h &&
+          std::abs(static_cast<double>(*nominal_period_ns) - 1e9 / m.fps) < 100000.0)
+        return &m.table;
+  return family_table(family);
+}
+
 double readout_stretch(const tables::FamilyData *t, std::optional<int64_t> nominal_period_ns) {
   if (t == nullptr || t->readout_period_ns == 0 || !nominal_period_ns ||
       *nominal_period_ns <= t->readout_period_ns + 100'000)
@@ -73,7 +83,7 @@ double readout_stretch(const tables::FamilyData *t, std::optional<int64_t> nomin
 std::optional<TimingModel> timing_model(std::string_view family, std::string_view fourcc, int32_t eye_h,
                                         bool stereo, std::optional<int64_t> nominal_period_ns,
                                         bool turned_eyes) {
-  const tables::FamilyData *t = family_table(family);
+  const tables::FamilyData *t = mode_table(family, eye_h, nominal_period_ns);
   if (t == nullptr || eye_h <= 0) return std::nullopt;
   const std::string fc = upper(fourcc);
   const tables::ReadoutData *ro = nullptr;
@@ -255,8 +265,11 @@ std::pair<int64_t, int64_t> exposure_estimate(const TimingModel *model, std::opt
   std::optional<double> limit;
   if (period_ns) limit = static_cast<double>(*period_ns);
   std::optional<tables::PeriodRuleData> rule = period_rule_of(model);
+  double longer = 2 * row;  // than the rule's own frame by more than this: another frame
+  if (rule && mode_period_ns && *mode_period_ns != 0 && *mode_period_ns < rule->nominal_period_ns + 100000)
+    longer = std::max(longer, static_cast<double>(*mode_period_ns - rule->nominal_period_ns));  // "90 fps" is 90.7
   if (rule && mode_period_ns && *mode_period_ns != 0 &&
-      static_cast<double>(*mode_period_ns) > static_cast<double>(rule->nominal_period_ns) + 2 * row) {
+      static_cast<double>(*mode_period_ns) > static_cast<double>(rule->nominal_period_ns) + longer) {
     rule.reset();  // the mode sets the period
     limit = static_cast<double>(*mode_period_ns);
   }
@@ -268,7 +281,7 @@ std::pair<int64_t, int64_t> exposure_estimate(const TimingModel *model, std::opt
     e = *control_value * *unit;
     u = *e * ex.unit_rel_uncertainty + row / 2;
   } else if (rule && auto_exposure && has_period) {
-    if (static_cast<double>(*period_ns) > static_cast<double>(rule->nominal_period_ns) + 2 * row) {
+    if (static_cast<double>(*period_ns) > static_cast<double>(rule->nominal_period_ns) + longer) {
       e = static_cast<double>(*period_ns - rule->overhead_ns);
       u = static_cast<double>(rule->overhead_uncertainty_ns);
     } else {

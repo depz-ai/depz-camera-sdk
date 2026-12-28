@@ -240,6 +240,7 @@ std::string Fetcher::url_of(const ComponentFile &f) const {
   if (base.find("://") == std::string::npos) {
     std::string p = u8::generic(fs::absolute(u8::path(base)));
     if (p.empty() || p[0] != '/') p = "/" + p;  // Windows: C:/x -> file:///C:/x
+    for (size_t i = p.find('%'); i != std::string::npos; i = p.find('%', i + 1)) p.insert(i + 1, "25");  // read back as %
     base = "file://" + p;
   }
   if (base.back() != '/') base += '/';
@@ -411,6 +412,19 @@ std::vector<std::string> Fetcher::gpu_missing(const Component &c, const Componen
   return out;
 }
 
+namespace {
+
+// A temporary folder of this run, gone with it whatever ends it (a full disk).
+struct TempFolder {
+  fs::path p;
+  ~TempFolder() {
+    std::error_code e;
+    fs::remove_all(p, e);
+  }
+};
+
+}  // namespace
+
 void Fetcher::add_gpu_files(const Component &c, const ComponentFile &f, const std::string &archive,
                             const std::vector<std::string> &gpu) {
   const fs::path final_dir = u8::path(dir_) / "_runtimes" / c.dir_name(f);
@@ -418,6 +432,7 @@ void Fetcher::add_gpu_files(const Component &c, const ComponentFile &f, const st
   std::error_code ec;
   fs::remove_all(tmp, ec);
   fs::create_directories(tmp);
+  const TempFolder cleanup{tmp};
   std::vector<std::string> globs;
   for (const auto &k : gpu)
     for (const auto &g : f.gpu_sm.at(k).files) globs.push_back(g);
@@ -435,7 +450,6 @@ void Fetcher::add_gpu_files(const Component &c, const ComponentFile &f, const st
   record["gpu_sm"] = std::vector<std::string>(kept.begin(), kept.end());
   write_atomic(final_dir / kComponentRecord, record.dump(1) + "\n");
   record_verified(final_dir);
-  fs::remove_all(tmp, ec);
 }
 
 void Fetcher::extract_component(const Component &c, const ComponentFile &f, const std::string &archive,
@@ -445,6 +459,7 @@ void Fetcher::extract_component(const Component &c, const ComponentFile &f, cons
   std::error_code ec;
   fs::remove_all(tmp, ec);  // a leftover of an interrupted install of this process id
   fs::create_directories(tmp);
+  const TempFolder cleanup{tmp};
   std::vector<std::string> written;
   if (f.format == "file") {  // the download is the library itself (Rockchip's librknnrt.so)
     if (f.library.empty() || !is_component_dir_name(f.library))
@@ -723,6 +738,7 @@ void Fetcher::pack(const std::vector<std::string> &packs, const std::string &arc
   std::error_code ec;
   fs::remove_all(staging, ec);
   fs::create_directories(staging / "files");
+  const TempFolder cleanup{staging};
   json files = json::array();
   std::vector<std::string> members = {kPackAbout};
   for (const auto &p : planned) {
@@ -736,9 +752,13 @@ void Fetcher::pack(const std::vector<std::string> &packs, const std::string &arc
   write_atomic(staging / kPackAbout, about.dump(1) + "\n");
   std::sort(members.begin(), members.end());
   const std::string tmp_archive = archive_path + ".tmp" + std::to_string(process_id());
-  tar_write(tmp_archive, u8::str(staging), members);
-  fs::rename(u8::path(tmp_archive), u8::path(archive_path));
-  fs::remove_all(staging, ec);
+  try {
+    tar_write(tmp_archive, u8::str(staging), members);
+    fs::rename(u8::path(tmp_archive), u8::path(archive_path));
+  } catch (...) {
+    fs::remove(u8::path(tmp_archive), ec);
+    throw;
+  }
 }
 
 void Fetcher::install_from(const std::string &archive_path) {
@@ -749,13 +769,7 @@ void Fetcher::install_from(const std::string &archive_path) {
   std::error_code ec;
   fs::remove_all(staging, ec);
   fs::create_directories(staging);
-  struct Cleanup {
-    fs::path p;
-    ~Cleanup() {
-      std::error_code e;
-      fs::remove_all(p, e);
-    }
-  } cleanup{staging};
+  const TempFolder cleanup{staging};
   tar_extract(archive_path, u8::str(staging));
   if (!fs::exists(staging / kPackAbout))
     throw EngineError(DEPZ_E_INVALID_ARGUMENT, "not an archive of `depz engines pack`", {{"path", archive_path}});
@@ -889,6 +903,9 @@ size_t Fetcher::prune() {
       stats_.downloads_removed++;
     }
   }
+  // What a run that was killed left half unpacked (the folder's lock is held: no run is at work).
+  std::error_code ec;
+  fs::remove_all(u8::path(dir_) / "_tmp", ec);
   size_t removed = 0;
   const fs::path runtimes = u8::path(dir_) / "_runtimes";
   if (!fs::exists(runtimes)) return 0;

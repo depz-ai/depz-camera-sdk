@@ -312,11 +312,22 @@ uint32_t frame_interval(const UvcFrame &frame, double fps) {
 Mode find_mode(const UvcDescriptors &uvc, const std::string &fourcc, int width, int height, double fps) {
   std::string want = fourcc;
   for (char &c : want) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  // a size may be there in several frames, each with rates of its own: the nearest rate, the first of equals
+  std::optional<Mode> best;
+  double best_off = 0;
   for (const UvcFormat &f : uvc.formats) {
     if (f.fourcc != want) continue;
-    for (const UvcFrame &fr : f.frames)
-      if (fr.width == width && fr.height == height) return Mode{&f, &fr, frame_interval(fr, fps)};
+    for (const UvcFrame &fr : f.frames) {
+      if (fr.width != width || fr.height != height) continue;
+      const uint32_t interval = frame_interval(fr, fps);
+      const double off = fps > 0 ? std::abs(static_cast<double>(interval) - 1e7 / fps) : 0;
+      if (!best || off < best_off) {
+        best = Mode{&f, &fr, interval};
+        best_off = off;
+      }
+    }
   }
+  if (best) return *best;
   throw DepzError(DEPZ_E_MODE_NOT_OFFERED,
                   "the camera offers no " + want + " " + std::to_string(width) + "x" + std::to_string(height),
                   json{{"fourcc", want}, {"width", width}, {"height", height}}.dump());

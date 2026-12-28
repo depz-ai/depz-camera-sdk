@@ -1540,8 +1540,9 @@ from the device since the source was created, frames lost in the
 current stream (gaps in the driver's frame sequence; a frame without
 a camera-clock record counts a gap in the kernel's frame times only
 by the period the camera clock measured, never by the mode's nominal
-one; Linux only; and, on every system, a JPEG that came without its
-end), packets without a timestamp (skipped).
+one; Linux only; and, on every system, a JPEG that came with a part
+missing: seen before anyone gets the frame, or when it is
+decoded), packets without a timestamp (skipped).
 
 #### CameraSource.camera_info *(property)*
 
@@ -1654,6 +1655,11 @@ During a :meth:`Pipeline.reset_camera_source` reopen gap the
 source is transiently closed — grab() returns ``None`` then, so
 the pipeline worker rides through the reset. A never-opened
 source raises — that's a caller bug, not a transient state.
+
+A stream whose first frames come without a JPEG header (the camera
+sends such a one now and then, for as long as it runs) is stopped
+and started again here, up to :data:`HEADERLESS_RESTARTS` times in a
+row: this call then takes as long as the open. An open that fails raises.
 
 #### CameraSource.close
 
@@ -5162,8 +5168,8 @@ range_factor_m(self, rectify_alpha: Optional[float] = None) -> Optional[float]
 
 ``focal · baseline / frame width`` in metres — the one number that turns a stereo
 model's pixel limits into distances at any frame size (the focal length scales with the
-frame): ``depth = range_factor_m · frame_width / disparity``; with
-``inference.resolution_meta.working_range_m`` the nearest and farthest usable distance.
+frame): ``depth = range_factor_m · frame_width / disparity``; at a
+model's largest and smallest usable disparity, the nearest and farthest usable distance.
 
 The focal length is the RECTIFIED one, which depends on ``rectify_alpha``: given, the
 factor a pipeline rectifying with that value will have (``-1``: automatic); ``None``: as
@@ -6075,7 +6081,8 @@ recording made by an unknown unit).
 #### CameraInfo.modes *(property)*
 
 The capture modes this camera offers (each eye the sensor's
-whole picture at one scale; exactly one ``is_default``). Pass one
+whole picture at one scale; exactly one ``is_default``): its
+family's, and those its firmware adds. Pass one
 to :class:`CameraSource`; :meth:`mode` finds one by its slug.
 
 #### CameraInfo.controls *(property)*
@@ -6183,10 +6190,10 @@ mode (an open camera's ``list_camera_controls`` has those of the mode it runs in
 camera_family_modes(camera_family: str) -> tuple[depz_camera_sdk.CaptureMode, ...]
 ```
 
-The capture modes the SDK offers for a camera family (width, height,
-fps, fourcc, the default one, mono or stereo) — what
-:attr:`CameraInfo.modes` has, without a camera attached. ``()`` for an
-unknown family.
+The capture modes the SDK offers for every camera of a family (width,
+height, fps, fourcc, the default one, mono or stereo), without a camera
+attached. A camera with a newer firmware may have more:
+:attr:`CameraInfo.modes`. ``()`` for an unknown family.
 
 ### add_usb_device
 

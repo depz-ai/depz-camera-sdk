@@ -139,7 +139,7 @@ TEST_CASE("a calibration alone: the Minima AN8OTLFRM4, grey YUYV frames of the m
   REQUIRE(cam.has_value());
   CHECK(cam->listed.serial == "AN8OTLFRM4");
   CHECK(cam->listed.name == "DEPZ Minima");
-  CHECK(cam->listed.label == "DEPZ Minima AN8OTLFRM4-2-2-81-fef2");
+  CHECK(cam->listed.label == "DEPZ Minima AN8OTLFRM4-3-2-81-fef2");
   CHECK(cam->listed.pid == std::optional<std::string>("e00b"));
   CHECK(cam->listed.os_id == kStandInOsId);
   CHECK(json::parse(cam->calibration_json) == calib_stub());
@@ -251,11 +251,11 @@ TEST_CASE("controls: the family's of this system at their defaults; writes round
   REQUIRE(c != nullptr);
   CHECK(c->get("gain") == std::optional<int64_t>(32));           // the table's default
   CHECK(c->get("auto_exposure") == std::optional<int64_t>(3));   // aperture priority
-  CHECK(c->set("gain", 100));
-  CHECK(c->get("gain") == std::optional<int64_t>(100));
-  CHECK_FALSE(c->set("gain", 131));                              // above its range (0..130)
+  CHECK(c->set("gain", 60));
+  CHECK(c->get("gain") == std::optional<int64_t>(60));
+  CHECK_FALSE(c->set("gain", 63));                               // above its range (0..62)
   CHECK_FALSE(c->set("gain", -1));
-  CHECK(c->get("gain") == std::optional<int64_t>(100));
+  CHECK(c->get("gain") == std::optional<int64_t>(60));
   CHECK_FALSE(c->set("auto_exposure", 2));                       // not a member (1, 3)
   CHECK_FALSE(c->set("white_balance_auto", 2));                  // a bool
   // the exposure is locked while auto exposure is on
@@ -278,7 +278,7 @@ TEST_CASE("controls: the family's of this system at their defaults; writes round
   CHECK_FALSE(c->get("gain").has_value());
   CHECK_FALSE(c->set("gain", 1));
   const std::shared_ptr<CameraControls> again = open_stand_in_controls(*cam, "minima");
-  CHECK(again->get("gain") == std::optional<int64_t>(100));
+  CHECK(again->get("gain") == std::optional<int64_t>(60));
   // another configuration is another camera: its own memory
   si.set(json{{"calibration", calib_stub()}, {"ptz", true}}, "ptz.json");
   const std::optional<StandInCamera> ptz = stand_in_camera();
@@ -337,6 +337,18 @@ TEST_CASE("failures: busy at open, unplugged mid-stream, damaged frames - as the
         CHECK(std::string(e.what()) == std::string("the camera's stream stopped (") + kStandInOsId + ")");
         CHECK(json::parse(e.details()) == json{{"os_id", kStandInOsId}, {"errno", ENODEV}});
       }
+    }
+  }
+  SUBCASE("headerless: the first streams' JPEGs have other data in their header's place, the next are whole") {
+    if (rec) {
+      StandIn si(json{{"recording", *rec}, {"failures", {{"headerless_starts", 1}}}});
+      const StandInCamera cam = *stand_in_camera();
+      const std::string bad = next_frame(*open_stand_in_stream(request(200), cam)).payload;
+      const std::string good = next_frame(*open_stand_in_stream(request(200), cam)).payload;
+      CHECK(bad.size() == good.size());
+      CHECK(good.substr(0, 2) == "\xff\xd8");
+      CHECK(bad.substr(0, 2) != "\xff\xd8");
+      CHECK(bad.substr(bad.size() / 2) == good.substr(good.size() / 2));
     }
   }
   SUBCASE("damaged: every n-th frame does not decode (MJPG: no picture; YUYV: cut short), the rest do") {

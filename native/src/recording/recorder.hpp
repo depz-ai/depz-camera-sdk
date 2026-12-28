@@ -161,6 +161,7 @@ class Recorder {
   mutable std::mutex mu_;
   std::condition_variable cv_, idle_cv_;
   std::deque<Item> queue_;
+  std::deque<Item> late_;  // calibration packets a full queue had no room for: before the next frame
   size_t unfinished_ = 0;
   std::thread thread_;
   bool running_ = false, paused_ = false;
@@ -170,7 +171,8 @@ class Recorder {
 
   // writer thread
   std::unique_ptr<MkvWriter> writer_;
-  std::optional<int64_t> first_pts_us_;
+  std::optional<int64_t> first_pts_us_;  // the recording's time 0 (in the tags)
+  bool started_ = false;                 // a frame is written, and the start packets with it
   int64_t last_rel_us_ = 0;
   // A source that goes back in time (a looping or seeked replay) is moved on by this
   // much: written time only increases; the jump is marked as a pause.

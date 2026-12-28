@@ -39,7 +39,8 @@ try
     variant ??= "360x640";
     Console.WriteLine($"model {model} {variant} on {engine ?? "-"}");
     using var inference = DepzInference.BuildInference(model, variant, engine);
-    using var pipeline = new Pipeline(source, new Stage[] { new DepthStage(inference) },
+    using var stage = new DepthStage(inference);
+    using var pipeline = new Pipeline(source, new Stage[] { stage },
         new PipelineConfig { Streams = Streams.Depth, MaxOutputQueue = 2, OutputDropPolicy = DropPolicy.Block });
     pipeline.Start();
     var n = 0;

@@ -16,13 +16,20 @@ using json = nlohmann::json;
 
 json opt(const OptText &t) { return t ? json(*t) : json(nullptr); }
 
+// The end of every refusal of a camera that waits for a firmware update (the reference's words).
+std::string how_to_update(const std::string &serial) {
+  return "update it in the DEPZ viewer, or with 'python -m depz_camera_tools.update_firmware " + serial +
+         "' (pip install -U depz-camera-tools)";
+}
+
 }  // namespace
 
 std::optional<Refusal> refuse_identity(const DeviceFacts &d) {
   const CameraIdentity v = camera_identity(d.vid, d.pid, std::nullopt, d.label, d.usb_serial);
   if (v.kind == "legacy") {
     const std::string serial = v.serial.value_or("");
-    return Refusal{DEPZ_E_LEGACY_CAMERA, "camera " + serial + " has old firmware", json{{"serial", serial}}.dump(),
+    return Refusal{DEPZ_E_LEGACY_CAMERA, "camera " + serial + " has old firmware: " + how_to_update(serial),
+                   json{{"serial", serial}}.dump(),
                    serial};
   }
   if (v.kind == "unrecognised") {
@@ -52,7 +59,7 @@ std::optional<Refusal> refuse_identity(const DeviceFacts &d) {
       const int least = *min_firmware(model);
       return Refusal{DEPZ_E_LEGACY_CAMERA,
                      "camera " + serial + " has firmware " + std::to_string(*firmware) +
-                         "; it is used from firmware " + std::to_string(least) + " on",
+                         "; it is used from firmware " + std::to_string(least) + " on: " + how_to_update(serial),
                      json{{"serial", serial}, {"firmware", *firmware}, {"min_firmware", least}}.dump(), serial};
     }
   }
@@ -70,11 +77,12 @@ std::optional<Refusal> resolve_device(const DeviceFacts &d, const ReadCalibratio
   if (read_calibration)
     if (auto refused = read_calibration()) return refused;
   const CameraModel *model = camera_model_of_serial(d.serial);
-  const FamilyData *spec = model ? spec_by_camera_family(model->camera_family) : nullptr;
+  const std::optional<int> firmware = record_firmware(d.label, d.usb_serial);
+  const FamilyData *spec = spec_of_camera(model, firmware);
   if (spec == nullptr)
     return Refusal{DEPZ_E_UNKNOWN_CAMERA_FAMILY, "the serial of camera " + d.serial + " names no model this SDK knows",
                    "{}", d.serial};
-  out = Resolved{model->camera_family, eye_layout(model, record_firmware(d.label, d.usb_serial)), spec};
+  out = Resolved{model->camera_family, eye_layout(model, firmware), spec};
   return std::nullopt;
 }
 

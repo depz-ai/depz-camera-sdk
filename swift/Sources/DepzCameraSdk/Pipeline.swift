@@ -344,7 +344,7 @@ public final class Pipeline {
         guard let out else { throw DepzError(.internal, "depz_pipeline_create: NULL with DEPZ_OK") }
         raw = out
         self.source = source.source
-        isReplay = !source.isLive
+        isReplay = source.isSeekable
     }
 
     deinit {

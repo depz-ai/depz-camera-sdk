@@ -3,10 +3,15 @@
 // Decoding through OpenCV, as the reference: see decode.hpp.
 #include "sources/decode.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cstring>
+#include <map>
 #include <opencv2/core.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -49,12 +54,184 @@ cv::Mat upright(const cv::Mat &m, const EyeLayout &eyes, bool stereo) {
 
 bool sensor_rotation(int32_t r) { return r == 0 || r == 90 || r == -90; }
 
+// base._JpegScan: what a baseline JPEG with restart intervals (every DEPZ camera's) says of its
+// picture data - where it starts, how many blocks (MCUs) it has and how many an interval, the code
+// tables. A hole in the data (a lost USB packet) takes a restart mark with it, or lies inside an
+// interval: then the decoder makes the blocks it has no data for gray, to the interval's end.
+class JpegScan {
+ public:
+  // None: another kind of JPEG (no restart intervals, progressive, one component).
+  static std::optional<JpegScan> of(std::string_view p) {
+    JpegScan s;
+    std::string_view frame;
+    size_t i = 2;
+    while (i + 4 <= p.size() && byte(p, i) == 0xFF) {
+      const int mark = byte(p, i + 1);
+      const size_t n = word(p, i + 2);
+      std::string_view seg = n > 2 ? p.substr(i + 4, n - 2) : std::string_view();
+      i += 2 + n;
+      if (mark == 0xDD && seg.size() >= 2) {
+        s.interval_ = word(seg, 0);
+      } else if (mark == 0xC0) {
+        frame = seg;
+      } else if (mark == 0xC4) {
+        while (seg.size() >= 17) {
+          size_t size = 17;
+          for (size_t k = 1; k < 17; k++) size += byte(seg, k);
+          s.tables_[byte(seg, 0)] = seg.substr(1, size - 1);
+          seg = size < seg.size() ? seg.substr(size) : std::string_view();
+        }
+      } else if (mark == 0xDA) {
+        if (s.interval_ == 0 || frame.size() != 15 || byte(frame, 5) != 3 || seg.size() != 10 || byte(seg, 0) != 3)
+          return std::nullopt;
+        s.height_ = static_cast<int>(word(frame, 1));
+        s.width_ = static_cast<int>(word(frame, 3));
+        int across = 0, down = 0;
+        for (const size_t k : {6, 9, 12}) {
+          across = std::max(across, byte(frame, k + 1) >> 4);
+          down = std::max(down, byte(frame, k + 1) & 15);
+        }
+        for (size_t c = 0; c < 3; c++) {
+          int blocks = 0;
+          for (const size_t k : {6, 9, 12})
+            if (byte(frame, k) == byte(seg, 1 + 2 * c)) blocks = (byte(frame, k + 1) >> 4) * (byte(frame, k + 1) & 15);
+          const int tables = byte(seg, 2 + 2 * c);
+          s.parts_[c] = {blocks, tables >> 4, 0x10 | (tables & 15)};
+          if (blocks == 0) return std::nullopt;
+        }
+        if (s.width_ == 0 || s.height_ == 0) return std::nullopt;
+        s.mcu_w_ = 8 * across;
+        s.mcu_h_ = 8 * down;
+        s.across_ = static_cast<size_t>((s.width_ + s.mcu_w_ - 1) / s.mcu_w_);
+        s.mcus_ = s.across_ * static_cast<size_t>((s.height_ + s.mcu_h_ - 1) / s.mcu_h_);
+        s.start_ = i;
+        s.read_marks(p);
+        return s;
+      }
+    }
+    return std::nullopt;
+  }
+
+  // every restart mark there, in order, and the end mark
+  bool is_whole() const { return whole_; }
+
+  // Data gone inside an interval. One whose last block is that gray is read once more, by its codes
+  // only (up to kSuspects of them: a gray wall can look so).
+  bool has_gap(std::string_view p, const cv::Mat &bgr) const {
+    if (bgr.cols != width_ || bgr.rows != height_ || bgr.type() != CV_8UC3) return false;
+    int suspects = 0;
+    std::map<int, std::vector<uint16_t>> codes;
+    for (size_t k = 0; k < ends_.size() && suspects < kSuspects; k++) {
+      const size_t last = std::min((k + 1) * interval_, mcus_) - 1;
+      if (!gray(bgr, last)) continue;
+      suspects++;
+      if (codes.empty()) {
+        for (const auto &[id, t] : tables_) codes[id] = lookup(t);
+        for (const Part &c : parts_)
+          if (!codes.count(c.dc) || !codes.count(c.ac)) return false;
+      }
+      const size_t start = k == 0 ? start_ : ends_[k - 1] + 2;
+      if (!holds(p.substr(start, ends_[k] - start), codes, std::min(interval_, mcus_ - k * interval_))) return true;
+    }
+    return false;
+  }
+
+ private:
+  struct Part {
+    int blocks, dc, ac;
+  };
+  static constexpr int kSuspects = 8;
+  static int byte(std::string_view p, size_t i) { return static_cast<unsigned char>(p[i]); }
+  static size_t word(std::string_view p, size_t i) { return static_cast<size_t>(byte(p, i) << 8 | byte(p, i + 1)); }
+
+  void read_marks(std::string_view p) {
+    const size_t want = (mcus_ + interval_ - 1) / interval_ - 1;
+    for (size_t i = start_; i + 1 < p.size(); i++) {
+      const void *at = std::memchr(p.data() + i, 0xFF, p.size() - 1 - i);
+      if (at == nullptr) return;
+      i = static_cast<size_t>(static_cast<const char *>(at) - p.data());
+      const int mark = byte(p, i + 1);
+      if (mark == 0xD9) {
+        whole_ = ends_.size() == want;
+        ends_.push_back(i);
+        return;
+      }
+      if ((mark & 0xF8) != 0xD0) continue;
+      if (ends_.size() >= want || static_cast<size_t>(mark - 0xD0) != ends_.size() % 8) return;
+      ends_.push_back(i);
+    }
+  }
+
+  bool gray(const cv::Mat &bgr, size_t mcu) const {
+    const int x = std::min(static_cast<int>(mcu % across_) * mcu_w_ + mcu_w_ / 2, width_ - 1);
+    const int y0 = static_cast<int>(mcu / across_) * mcu_h_;
+    for (int k = 2; k < mcu_h_ - 2; k++) {
+      const cv::Vec3b &v = bgr.at<cv::Vec3b>(std::min(y0 + k, height_ - 1), x);
+      if (v[0] != 128 || v[1] != 128 || v[2] != 128) return false;
+    }
+    return true;
+  }
+
+  // length << 8 | symbol by the next 16 bits; 0: no code
+  static std::vector<uint16_t> lookup(std::string_view table) {
+    std::vector<uint16_t> out(0x10000, 0);
+    size_t at = 0, k = 16;
+    for (int length = 1; length <= 16; length++)
+      for (int n = byte(table, static_cast<size_t>(length - 1)); n > 0 && k < table.size(); n--, k++)
+        for (size_t left = size_t{1} << (16 - length); left > 0 && at < out.size(); left--)
+          out[at++] = static_cast<uint16_t>(length << 8 | byte(table, k));
+    return out;
+  }
+
+  // Whether the coded bytes of one interval hold `mcus` blocks.
+  bool holds(std::string_view coded, const std::map<int, std::vector<uint16_t>> &codes, size_t mcus) const {
+    std::vector<unsigned char> data;
+    data.reserve(coded.size() + 4);
+    for (size_t i = 0; i < coded.size(); i++) {
+      data.push_back(static_cast<unsigned char>(coded[i]));
+      if (byte(coded, i) == 0xFF && i + 1 < coded.size() && coded[i + 1] == 0) i++;  // stuffing
+    }
+    const size_t bits = 8 * data.size();
+    data.resize(data.size() + 4, 0);
+    size_t at = 0;
+    const auto code = [&](const std::vector<uint16_t> &t) {
+      const size_t i = at >> 3;
+      return t[((static_cast<uint32_t>(data[i]) << 16 | static_cast<uint32_t>(data[i + 1]) << 8 | data[i + 2]) >>
+                (8 - (at & 7))) & 0xFFFF];
+    };
+    for (size_t m = 0; m < mcus; m++)
+      for (const Part &c : parts_) {
+        const std::vector<uint16_t> &dc = codes.at(c.dc), &ac = codes.at(c.ac);
+        for (int b = 0; b < c.blocks; b++) {
+          uint16_t v = code(dc);
+          at += static_cast<size_t>(v >> 8) + (v & 0xFF);
+          for (int k = 1; v != 0 && k < 64 && at <= bits;) {
+            v = code(ac);
+            at += static_cast<size_t>(v >> 8) + (v & 15);
+            if ((v & 15) == 0 && (v & 0xFF) != 0xF0) break;
+            k += ((v >> 4) & 15) + 1;
+          }
+          if (v == 0 || at > bits) return false;
+        }
+      }
+    return true;
+  }
+
+  int width_ = 0, height_ = 0, mcu_w_ = 0, mcu_h_ = 0;
+  size_t interval_ = 0, start_ = 0, across_ = 0, mcus_ = 0;
+  std::array<Part, 3> parts_{};
+  std::map<int, std::string_view> tables_;  // DHT's class and number -> its 16 counts and symbols
+  std::vector<size_t> ends_;                // where the restart marks and the end mark stand
+  bool whole_ = false;
+};
+
 }  // namespace
 
 bool jpeg_is_whole(std::string_view payload) {
   using namespace std::string_view_literals;
   constexpr std::string_view kStart = "\xff\xd8"sv, kEnd = "\xff\xd9"sv;
   if (payload.substr(0, 2) != kStart) return false;
+  if (const std::optional<JpegScan> scan = JpegScan::of(payload)) return scan->is_whole();
   return payload.substr(payload.size() - 2) == kEnd || payload.rfind(kEnd) != std::string_view::npos;
 }
 
@@ -106,6 +283,7 @@ Bgr decode_to_bgr(std::string_view payload, std::string_view fourcc, int32_t wid
     } catch (const cv::Exception &) {
       return {};
     }
+    if (const std::optional<JpegScan> scan = JpegScan::of(payload); scan && scan->has_gap(payload, bgr)) return {};
   }
   if (bgr.empty()) return {};
   if (out_width > 0 && out_height > 0 && (out_width != bgr.cols || out_height != bgr.rows)) {

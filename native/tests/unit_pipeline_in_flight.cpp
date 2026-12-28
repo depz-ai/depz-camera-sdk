@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "base/async_stage.hpp"
+#include "base/awake_clock.hpp"
 #include "base/objects.hpp"
 #include "inference/objects.hpp"
 
@@ -222,6 +223,22 @@ struct Run {
 };
 
 }  // namespace
+
+// The reference's test_pipeline_sleep.py: engine_stalled after 1069 s of a Mac's sleep.
+TEST_CASE("the awake clock: a computer's sleep is not an engine's time (contracts/sdk/pipeline.md, rule 9)") {
+  constexpr int64_t kTick = 100'000'000;  // the worker looks every 100 ms
+  depz::base::AwakeClock clock;
+  int64_t now = 5'000'000'000'000;
+  const int64_t submitted = clock.read(now);
+  for (int i = 0; i < 50; ++i) clock.read(now += kTick);
+  CHECK(clock.read(now) - submitted == 50 * kTick);
+  now += 1'069'000'000'000;
+  const int64_t woken = clock.read(now) - submitted;
+  CHECK(woken == 50 * kTick + depz::base::AwakeClock::kStepNs);
+  // It goes on from there: an engine that hangs is found by the time awake.
+  for (int i = 0; i < 300; ++i) clock.read(now += kTick);
+  CHECK(clock.read(now) - submitted == woken + 300 * kTick);
+}
 
 TEST_CASE("frames in flight: the runs overlap, at most pipeline_depth in flight, packets in frame order") {
   Source source;
@@ -790,6 +807,31 @@ TEST_CASE("frames in flight: a photo's frame in flight is counted for recalibrat
   REQUIRE(depz_pipeline_wait_photo(run.p, 5000, &photo) == DEPZ_OK);
   depz_frame_release(photo);
   std::lock_guard<std::mutex> lock(run.p->qmu);
+  CHECK(run.p->snapshots_in_flight == 0);
+}
+
+TEST_CASE("frames in flight: a photo dropped by a change is taken again (_ask_photo_again)") {
+  // depz_pipeline_wait_photo waited until the pipeline stopped: the request was used up at submit
+  // and its frame was thrown away with the others.
+  SlowStage slow;
+  slow.runs = 1;
+  slow.delay = std::chrono::milliseconds(1);
+  slow.gate_open = false;
+  RecordingRun run(slow, true);
+  REQUIRE(depz_pipeline_request_photo(run.p) == DEPZ_OK);
+  const std::set<int64_t> before = held(slow, 1);
+  REQUIRE(depz_pipeline_apply_correction(run.p, 0.001, 0.0, 0.0, 0.0) == DEPZ_OK);
+  slow.open_gate();
+  depz_frame *photo = nullptr;
+  REQUIRE(depz_pipeline_wait_photo(run.p, 5000, &photo) == DEPZ_OK);
+  depz_frame_info_t info{};
+  info.struct_size = sizeof info;
+  REQUIRE(depz_frame_info(photo, &info) == DEPZ_OK);
+  CHECK(info.is_snapshot == 1);
+  CHECK(before.count(info.frame_number) == 0);  // a frame of the new calibration
+  depz_frame_release(photo);
+  std::lock_guard<std::mutex> lock(run.p->qmu);
+  CHECK_FALSE(run.p->photo_pending);  // one photo, not one more
   CHECK(run.p->snapshots_in_flight == 0);
 }
 

@@ -22,6 +22,8 @@
 
 namespace depz::cameras {
 
+struct CameraModel;
+
 struct ModeData {
   const char *slug;   // "640x360@30/MJPG/stereo"
   int32_t width, height;  // the raw frame (both eyes side by side when stereo)
@@ -76,10 +78,30 @@ struct FamilyData {
   // CameraSpec.white_balance_settle_frames: the frames of a new stream before its white balance is
   // locked; 0: a lock holds as it is
   int32_t white_balance_settle_frames;
+  // CameraSpec.fast_modes: the modes a newer firmware adds, right behind modes[n_modes - 1], and what it
+  // adds to the removed ones; from firmware number fast_modes_firmware on (0: no firmware has them yet)
+  size_t n_fast_modes = 0;
+  size_t n_fast_removed = 0;
+  int64_t fast_modes_firmware = 0;
+  // CameraSpec.withdrawn_modes: behind the fast ones; for recordings only, no camera offers them
+  size_t n_withdrawn = 0;
 };
 
 // The spec of a camera family ("varius", ...), or nullptr.
 const FamilyData *spec_by_camera_family(std::string_view camera_family) noexcept;
+// The spec of a camera of this catalog model on this firmware number: its family's, with the fast modes
+// when the firmware has them; never for a camera with turned eyes or an unknown firmware (Python:
+// camera_spec.spec_of_camera). nullptr for no model and an unknown family.
+const FamilyData *spec_of_camera(const CameraModel *model, std::optional<int64_t> firmware) noexcept;
+// Its rule, for any table (a test's).
+bool has_fast_modes(const FamilyData &f, const CameraModel &model, std::optional<int64_t> firmware) noexcept;
+// A family's spec with its fast modes counted among modes and removed.
+FamilyData with_fast_modes(const FamilyData &f) noexcept;
+// A family's spec with every mode a recording can be of: the fast and the withdrawn ones too.
+FamilyData with_known_modes(const FamilyData &f) noexcept;
+// The spec a recording is read with: its family's, with_known_modes when it was made in one of those (Python:
+// spec_of_recording). nullptr for an unknown family.
+const FamilyData *spec_of_recording(std::string_view camera_family, std::string_view mode_slug) noexcept;
 // The family's default mode (exactly one per family; the generator's reference checks it).
 const ModeData &default_mode(const FamilyData &f) noexcept;
 // An offered mode by its slug, or nullptr (also for a removed one: see removed_mode).

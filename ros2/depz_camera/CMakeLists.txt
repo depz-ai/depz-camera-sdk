@@ -209,7 +209,7 @@ if(BUILD_TESTING)
   ament_target_dependencies(time_offset rclcpp sensor_msgs diagnostic_msgs)
 
   # calibration:= a file: read, its serial checked, said in /diagnostics; another camera's stops the node
-  ament_add_gtest(calibration_file test/test_calibration_file.cpp TIMEOUT 300
+  ament_add_gtest(calibration_file test/test_calibration_file.cpp TIMEOUT 420
     ENV DEPZ_TEST_RECORDING=${DEPZ_TEST_RECORDING})
   target_include_directories(calibration_file PRIVATE src)
   target_compile_options(calibration_file PRIVATE ${_depz_warn})

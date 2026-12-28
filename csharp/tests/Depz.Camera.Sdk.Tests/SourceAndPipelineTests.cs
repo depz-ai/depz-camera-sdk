@@ -235,15 +235,36 @@ namespace Depz.Camera.Sdk.Tests
             Assert.Equal(first, again);
         }
 
-        [SkippableFact]
+        [Fact]
         public void Settings_reach_the_library()
         {
             var s = Settings.FromEnv();
             Assert.NotNull(s.CalibrationWeb);
             DepzSdk.Configure(NoStore with { Recalibration = RecalibrationMode.Off });
             using var pipe = RawPipeline();
+            // made with them: a later Configure is for what is made after it
+            DepzSdk.Configure(NoStore with { Recalibration = RecalibrationMode.Continuous });
             pipe.Start();
-            Assert.Equal(RecalibrationMode.Off, NativeGap.Need(() => pipe.Recalibration.Status()).Mode);
+            var status = pipe.Recalibration.Status();
+            Assert.Equal(RecalibrationMode.Off, status.Mode);
+            Assert.Null(status.Error);
+        }
+
+        [SkippableFact]
+        public void A_region_set_while_it_runs_is_in_force_and_named_by_its_packets()
+        {
+            using var inference = DepzInference.BuildInference("sgbm", "360x640");
+            using var stage = new DepthStage(inference);
+            using var pipe = new Pipeline(Sample(), new Stage[] { stage },
+                new PipelineConfig { Streams = Streams.Depth, MaxOutputQueue = 1, OutputDropPolicy = DropPolicy.Block });
+            pipe.Start();
+            using (var p = pipe.Get(TimeSpan.FromSeconds(30))) Assert.Null(p!.Roi);
+            pipe.SetRoi(new InferenceRoi(0.25, 0.125, 0.5, 0.625) { FrameWidth = 640 });
+            (double, double, double, double)? on = null;
+            for (var i = 0; i < 5 && on == null; i++)
+                using (var p = pipe.Get(TimeSpan.FromSeconds(30))) on = p?.Roi;
+            Assert.Equal((0.25, 0.125, 0.5, 0.625), on);
+            Assert.Equal(640, pipe.Info.Roi!.FrameWidth);
         }
     }
 }

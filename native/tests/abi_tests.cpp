@@ -9,6 +9,8 @@
 
 #include <depz/depz.hpp>
 
+#include "test_camera.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -222,8 +224,8 @@ TEST_CASE("status names are those of errors.json") {
   CHECK(std::string(depz_status_name(DEPZ_E_CAMERA_NOT_FOUND)) == "camera_not_found");
   CHECK(std::string(depz_status_name(DEPZ_E_NOT_IMPLEMENTED)) == "not_implemented");
   CHECK(std::string(depz_status_name(DEPZ_E_UNSUPPORTED_VERSION)) == "unsupported_version");
-  for (depz_status s = 1; s <= DEPZ_E_ENGINE_STALLED; s++) CHECK(std::string(depz_status_name(s)) != "unknown");
-  CHECK(std::string(depz_status_name(DEPZ_E_ENGINE_STALLED + 1)) == "unknown");
+  for (depz_status s = 1; s <= DEPZ_E_ENGINE_OUT_OF_MEMORY; s++) CHECK(std::string(depz_status_name(s)) != "unknown");
+  CHECK(std::string(depz_status_name(DEPZ_E_ENGINE_OUT_OF_MEMORY + 1)) == "unknown");
   CHECK(std::string(depz_status_name(-1)) == "unknown");
 }
 
@@ -2150,6 +2152,36 @@ TEST_CASE("engines: a registry of slugs") {
   CHECK(depz_engine_open("abi-test-engine", "m", &s) == DEPZ_E_INVALID_ARGUMENT);  // no such engine now
 }
 
+TEST_CASE("an own stereo model run without a right eye decides itself, as the reference's DepthInferenceBase.submit") {
+  Context c;
+  depz_model_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.slug = "own-pair";
+  int without = 0;
+  vt.user = &without;
+  vt.infer = [](void *user, const depz_image_t *, const depz_image_t *right, float *out, int32_t) {
+    if (right == nullptr) ++*static_cast<int *>(user);
+    out[0] = 7.0f;
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  depz_inference *inf = nullptr;
+  REQUIRE(depz_inference_create_custom(c.ctx, &vt, &inf) == DEPZ_OK);
+  const std::vector<uint8_t> bgr(2 * 2 * 3, 0);
+  depz_image_t im{};
+  im.struct_size = sizeof im;
+  im.width = im.height = 2;
+  im.stride_bytes = 6;
+  im.format = DEPZ_PIX_BGR8;
+  im.data = bgr.data();
+  std::vector<float> out(4, 0.0f);
+  CHECK(depz_inference_infer(inf, &im, nullptr, out.data(), 8) == DEPZ_OK);
+  CHECK(without == 1);
+  CHECK(out[0] == 7.0f);
+  CHECK(depz_inference_infer(inf, &im, &im, out.data(), 8) == DEPZ_OK);
+  CHECK(without == 1);
+  depz_inference_release(inf);
+}
+
 TEST_CASE("an own model: the depth stage needs two eyes for a stereo model") {
   Context c;
   depz_model_vtable_t vt{};
@@ -3247,6 +3279,16 @@ TEST_CASE("controls: a program's source's camera controls through its vtable (Pi
   CHECK(set_many(p, R"({"gain": 4.5, "mode": 0, "pan_absolute": 1})") == R"(["pan_absolute"])");
   REQUIRE(cs.writes.size() == 1);
   CHECK(cs.writes[0].first == "mode");
+  // a bool is 0 / 1, also when it is compared with what the camera has
+  cs.writes.clear();
+  CHECK(set_many(p, R"({"mode": false})") == "[]");
+  CHECK(cs.writes.empty());
+  CHECK(set_many(p, R"({"mode": true})") == "[]");
+  REQUIRE(cs.writes.size() == 1);
+  CHECK(cs.writes[0].second == 1.0);
+  // no finite number: refused before the handle sees it
+  CHECK(depz_control_set_number(p, DEPZ_SCOPE_CAMERA, nullptr, "gain", std::nan("")) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(cs.writes.size() == 1);
   cs.refuses = true;
   CHECK(set_many(p, R"({"gain": 6})") == R"(["gain"])");
   depz_pipeline_release(p);
@@ -3761,12 +3803,12 @@ TEST_CASE("cameras: a stand-in camera is scanned and listed; its calibration hoo
     fs::create_directories(p.parent_path());
     std::ofstream(p) << text;
   };
-  const std::string label = "DEPZ Minima AN8OTLFRM4-2-2-81-fef2";  // a real Minima's (the boards' crash)
+  const std::string label = "DEPZ Minima AN8OTLFRM4-3-2-81-fef2";  // a real Minima's (the boards' crash)
   const fs::path usb = root / "devices" / "usb9" / "9-1";
   put(usb / "idVendor", "1bcf\n");
   put(usb / "idProduct", "e00b\n");
   put(usb / "product", label + "\n");
-  put(usb / "serial", "AN8OTLFRM4-2-2-81-fef2\n");
+  put(usb / "serial", "AN8OTLFRM4-3-2-81-fef2\n");
   put(usb / "9-1:1.0" / "interface", label + "\n");
   const fs::path v4l = root / "class" / "video4linux" / "video97";
   put(v4l / "index", "0\n");
@@ -4026,12 +4068,12 @@ TEST_CASE("settings: linux_backend usbfs lists the cameras by their usbfs nodes"
     fs::create_directories(p.parent_path());
     std::ofstream(p) << text;
   };
-  const std::string label = "DEPZ Minima AN8OTLFRM4-2-2-81-fef2";
+  const std::string label = "DEPZ Minima AN8OTLFRM4-3-2-81-fef2";
   const fs::path dev = root / "bus" / "usb" / "devices" / "3-2";
   put(dev / "idVendor", "1bcf\n");
   put(dev / "idProduct", "e00b\n");
   put(dev / "product", label + "\n");
-  put(dev / "serial", "AN8OTLFRM4-2-2-81-fef2\n");
+  put(dev / "serial", "AN8OTLFRM4-3-2-81-fef2\n");
   put(dev / "busnum", "3\n");
   put(dev / "devnum", "7\n");
   put(dev / "3-2:1.0" / "bInterfaceClass", "0e\n");
@@ -4098,6 +4140,7 @@ TEST_CASE("cameras: the scan, the list, a refused camera's reason, a camera's mo
   }
   if (DEPZ_TEST_WITH_PRIVATE) {
     const char *serial = std::getenv("DEPZ_TEST_CAMERA_SERIAL");
+    REQUIRE_FALSE(no_test_may_touch(serial));
     if (serial == nullptr || *serial == '\0') {
       MESSAGE("skipped: a build with the closed part reads the camera's flash as it resolves it; "
               "DEPZ_TEST_CAMERA_SERIAL names the one camera it may read");
@@ -4144,6 +4187,7 @@ TEST_CASE("cameras: the scan, the list, a refused camera's reason, a camera's mo
 // (and, with the closed part, the camera's flash record as it is found).
 TEST_CASE("cameras: a live camera's frames (DEPZ_TEST_CAMERA_SERIAL)") {
   const char *serial = std::getenv("DEPZ_TEST_CAMERA_SERIAL");
+  REQUIRE_FALSE(no_test_may_touch(serial));
   if (serial == nullptr || *serial == '\0') return;
   Context c;
   depz_camera *cam = nullptr;
@@ -4196,6 +4240,7 @@ TEST_CASE("cameras: a live camera's frames (DEPZ_TEST_CAMERA_SERIAL)") {
 // Only when DEPZ_TEST_CAMERA_SERIAL names an attached usable stereo one; reads only.
 TEST_CASE("cameras: a mono base calibration makes a stereo camera's source mono (DEPZ_TEST_CAMERA_SERIAL)") {
   const char *serial = std::getenv("DEPZ_TEST_CAMERA_SERIAL");
+  REQUIRE_FALSE(no_test_may_touch(serial));
   if (serial == nullptr || *serial == '\0' || !DEPZ_TEST_WITH_PRIVATE) return;
   Context c;
   depz_camera *cam = nullptr;

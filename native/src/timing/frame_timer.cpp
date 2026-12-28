@@ -189,9 +189,9 @@ void FrameTimer::note_control_locked(std::string_view name, std::optional<double
   const int64_t read_out = frame;
   std::optional<int64_t> filt;
   std::optional<int64_t> other;
-  const tables::FamilyData *fam = model_ ? family_table(model_->family) : nullptr;
-  if (name == "gain" && fam != nullptr && fam->exposure.gain_latency_frames)
-    latency = {*fam->exposure.gain_latency_frames, *fam->exposure.gain_latency_frames};
+  const tables::ExposureData *ex = model_ ? model_->exposure : nullptr;  // the mode's own
+  if (name == "gain" && ex != nullptr && ex->gain_latency_frames)
+    latency = {*ex->gain_latency_frames, *ex->gain_latency_frames};
   const bool manual_write = written && auto_latest_ == false && (name == "exposure" || name == "gain");
   const bool by_start = at_start && stereo_ && auto_latest_ == false;
   if (name == "exposure" && anti_banding_ != nullptr && (written || by_start)) filt = filter_;
@@ -243,12 +243,11 @@ void FrameTimer::note_control_locked(std::string_view name, std::optional<double
 }
 
 void FrameTimer::row_locked(const Write &write) {
-  const tables::FamilyData *fam = model_ ? family_table(model_->family) : nullptr;
-  if (fam == nullptr || !fam->exposure.write_queue) {
+  if (!model_ || model_->exposure == nullptr || !model_->exposure->write_queue) {
     pair_locked(write);
     return;
   }
-  const tables::ExposureData &ex = fam->exposure;
+  const tables::ExposureData &ex = *model_->exposure;  // the mode's own
   // without the pair's rule the two controls do not wait for each other
   const std::string key = ex.write_pair ? std::string() : write.name;
   const int64_t other = write.other.value_or(write.counts);
@@ -326,17 +325,17 @@ ExposureLatency FrameTimer::latency_in(const Entry &exposure) const {
 bool FrameTimer::pair_locked(const Write &second) {
   const std::string &name = second.name;
   const std::optional<Write> first = std::exchange(last_write_, second);
-  const tables::FamilyData *fam = model_ ? family_table(model_->family) : nullptr;
-  if (fam == nullptr || !fam->exposure.write_pair || !first || first->name == name ||
-      second.frame - first->frame >= fam->exposure.write_pair->within_frames)
+  const tables::ExposureData *ex = model_ ? model_->exposure : nullptr;  // the mode's own
+  if (ex == nullptr || !ex->write_pair || !first || first->name == name ||
+      second.frame - first->frame >= ex->write_pair->within_frames)
     return false;
   last_write_.reset();  // a third write is no part of it
   Control &a = controls_[first->name].back();
   Control &b = controls_[name].back();
   if (std::isinf(a.effective) || std::isinf(b.effective)) return true;
-  const tables::WritePairData &rule = *fam->exposure.write_pair;
+  const tables::WritePairData &rule = *ex->write_pair;
   const auto extra = static_cast<double>(rule.extra_frames);
-  const auto &w = fam->exposure.write_latency;
+  const auto &w = ex->write_latency;
   const bool measured = w && stereo_ && first_eye_ == w->both_eyes.frames;
   const Control &exposure = first->name == "exposure" ? a : b;
   const bool new_long = anti_banding_ != nullptr &&

@@ -477,7 +477,8 @@ class PooledEngine(InferenceEngine):
         DepzError's ``runtime_message`` or its ``__cause__``) is ``engine_device_lost``, and an
         engine's own ``engine_stalled`` (a run it gave up waiting for) stays too: the engine is
         lost, every later run fails the same, nothing is re-created here (the program makes a
-        new engine when it chooses to)."""
+        new engine when it chooses to). Too little memory on the device is
+        ``engine_out_of_memory``, and the engine is not lost by it."""
         from . import placement
         lost = self._lost_error()
         if lost is not None:
@@ -486,12 +487,7 @@ class PooledEngine(InferenceEngine):
         if isinstance(e, DepzError) and e.code in (ErrorCode.ENGINE_STALLED, ErrorCode.ENGINE_DEVICE_LOST):
             self._lost = e
             return DepzError(e.code, e.message, dict(e.details))
-        texts = [str(e)]
-        if isinstance(e, DepzError) and e.details.get("runtime_message"):
-            texts.append(str(e.details["runtime_message"]))
-        if e.__cause__ is not None:
-            texts.append(str(e.__cause__))
-        said = next((text for text in texts if placement.device_lost(engine, text)), None)
+        said = next((t for t in placement.error_texts(e) if placement.device_lost(engine, t)), None)
         if said is not None:
             err = placement.device_lost_error(engine, said, getattr(self, "model_path", None))
             err.__cause__ = e
@@ -500,7 +496,8 @@ class PooledEngine(InferenceEngine):
             logging.getLogger(f"depz_camera_sdk_inference.engines.{self._ENGINE_NAME}").error(
                 "%s: the device failed during a run; the engine is lost: %s", engine, err.details["cause"])
             return DepzError(err.code, err.message, dict(err.details))
-        return _engine_error(e, self._ENGINE_NAME)
+        return (placement.as_out_of_memory(engine, e, getattr(self, "model_path", None))
+                or _engine_error(e, self._ENGINE_NAME))
 
     def _lost_error(self) -> "Optional[DepzError]":
         """The error every run of a lost engine fails with (a fresh copy), or None."""

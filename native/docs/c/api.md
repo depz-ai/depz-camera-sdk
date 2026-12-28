@@ -152,7 +152,8 @@ enum depz_status_code {
   DEPZ_E_CALIBRATION_FAILED = 40,
   DEPZ_E_ENGINE_WRONG_DEVICE = 41,
   DEPZ_E_ENGINE_DEVICE_LOST = 42,
-  DEPZ_E_ENGINE_STALLED = 43
+  DEPZ_E_ENGINE_STALLED = 43,
+  DEPZ_E_ENGINE_OUT_OF_MEMORY = 44
   /* END errors.json */
 };
 ```
@@ -338,8 +339,8 @@ typedef struct {
   depz_linux_backend linux_backend;
   /* Time a live camera's frames by the camera's own clock (depz_frame_timing's time_source
    * "device_clock"); DEPZ_SWITCH_OFF: every frame by its arrival, with a larger uncertainty.
-   * Default: on on Linux, off on Windows, where the clock is read by command beside the
-   * stream (Varius, Minima, Clarity). macOS gives none (DEPZ_CAMERA_CLOCK: off / none / 0:
+   * Default: on on Linux; on Windows, where the clock is read by command beside the stream,
+   * on by default for some camera families only (docs/guide.md). macOS gives none (DEPZ_CAMERA_CLOCK: off / none / 0:
    * off; empty: the default; anything else: on). */
   depz_switch camera_clock;
 } depz_config_t;
@@ -918,8 +919,9 @@ See [`depz_mode_t`](#depz_mode_t).
 DEPZ_API depz_status depz_camera_family_modes_count(const char *camera_family, size_t *n);
 ```
 
-A camera family's offered capture modes, without a camera (Python:
-spec_by_camera_family(f).modes). camera_family: "varius", "minima",
+The capture modes offered for every camera of a family, without a camera (Python:
+spec_by_camera_family(f).modes); a camera with a newer firmware may have more
+(depz_camera_mode_at: a frame size then has several rates). camera_family: "varius", "minima",
 "clarity", "odin", "odin_mini"; another has none (n = 0), as the family
 controls (depz_camera_family_controls_count).
 
@@ -1240,8 +1242,10 @@ typedef struct {
   int64_t frame_number;          /* the pipeline's counter (0 for a grabbed frame) */
   int64_t pts_us;                /* source-local time of the capture library */
   int64_t source_frame_index;    /* index in a recording; -1 live */
-  int64_t sequence;              /* a grabbed frame's grab counter (1 for the first grab, never reset);
-                                  * -1 in a pipeline frame */
+  int64_t sequence;              /* a grabbed frame: the source's frame counter, from 1, never reset
+                                  * (a camera: the frames captured, a gap is frames this program did
+                                  * not take or that came damaged; a recording, an own source: the
+                                  * grabs); -1 in a pipeline frame */
   depz_eye eye;                  /* the eye depth and point cloud are in */
   int32_t right_shift_px;        /* the pipeline's disparity offset */
   int32_t is_snapshot;
@@ -1663,7 +1667,7 @@ typedef struct {
                                     was made (across a reopen) */
   int64_t frames_lost;           /* a camera: frames lost in the current stream: gaps in the
                                     driver's frame sequence (Linux only), and JPEGs that came
-                                    without their end (part of the picture is missing: dropped) */
+                                    with a part of the picture missing (dropped) */
   int64_t packets_without_time;  /* a camera: packets without a timestamp (skipped) */
 } depz_source_stats_t;
 ```
@@ -4012,12 +4016,12 @@ DEPZ_API depz_status depz_decode_bgr(const void *data, size_t size, const char *
 ```
 
 A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's
-own source: YUYV ("YUYV" in any case, width x height its size), else MJPEG (it
+own source: YUYV and NV12 (in any case, width x height their size), else MJPEG (it
 reads its own size; as the reference, every other fourcc is read as MJPEG), each
 eye then turned (opt; NULL: the defaults). \*out: a new frame with the picture as
 its DEPZ_IMAGE_RAW (BGR8), nothing else; the caller releases it
 (depz_frame_release, c_api.md section 4). Bytes that do not decode (a corrupt
-JPEG, empty bytes, a short YUYV payload; an ordinary dropped frame, Python's
+JPEG, empty bytes, a short YUYV or NV12 payload; an ordinary dropped frame, Python's
 None): DEPZ_E_UNAVAILABLE. A rotation not 0, 90 or -90, or one eye turned and the
 other not: DEPZ_E_INVALID_ARGUMENT
 (the reference's message); fourcc or out NULL: DEPZ_E_INVALID_ARGUMENT. Python:
@@ -5535,7 +5539,8 @@ typedef struct {
   depz_status (*warmup)(void *user);
   /* The canvas intrinsics, when they change. NULL: not needed. */
   depz_status (*set_intrinsics)(void *user, double fx, double fy, double cx, double cy);
-  /* As depz_inference_infer. Required. */
+  /* As depz_inference_infer. A stereo model given no right eye there gets right = NULL and
+   * decides itself. Required. */
   depz_status (*infer)(void *user, const depz_image_t *left, const depz_image_t *right, float *out,
                        int32_t out_stride_bytes);
   /* The last reference went: free user. */

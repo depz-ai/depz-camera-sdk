@@ -97,6 +97,8 @@ struct CaptureOptions {
   // (next_pts); may give none. Empty: none.
   std::function<std::unique_ptr<CommandClockSource>(int64_t clock_hz, std::function<void(const std::string &)> gave_up)>
       open_command_clock;
+  // true: it waits for release_command_clock (the open still reads and writes the controls after the stream started)
+  bool hold_command_clock = false;
   // The pts_us origin of an earlier stream of the same source (its
   // t0_monotonic_ns): pts_us goes on across a reopen (CameraSource; R10-15).
   std::optional<int64_t> t0_monotonic_ns;
@@ -152,6 +154,13 @@ R settle(const OpenRetry &retry, Attempt &&attempt, Settling &&settling) {
     else std::this_thread::sleep_for(std::chrono::milliseconds(retry.pauses_ms[i]));
   }
 }
+
+// A stream can start without the header in front of its JPEGs, for its whole length (the reference:
+// HEADERLESS_FRAMES): so many frames in a row, the stream's first, without a JPEG's start mark say
+// so (one alone is a damaged frame), and the stream is stopped and started again so many times
+// before it is left as it is.
+inline constexpr int kHeaderlessFrames = 3;
+inline constexpr int kHeaderlessRestarts = 3;
 
 class CameraCapture;
 struct ExposureControl;  // exposure_control.hpp
@@ -225,12 +234,17 @@ class CameraCapture {
   };
   std::optional<NoFirstFrame> no_first_frame(int32_t timeout_ms);
   void close();
+  // This stream has no JPEG headers: a grab returns at once, once; take_headerless tells whoever
+  // starts it again (the source's grab, the pipeline's worker), once.
+  bool take_headerless();
   bool is_open() const noexcept { return pump_.joinable(); }
   // While open_capture still owns this capture's open (its first frame awaited, the
   // controls beside it opened): a stop of the stream then is that try's failure, told
   // by the open (tried again or raised), so the pump logs it as a warning, as the
   // reference's failed open attempt; once the open returned, a stop is an error.
   void set_opening(bool opening) noexcept { opening_.store(opening); }
+  // The open is done with the controls (CaptureOptions::hold_command_clock): the clock from the next frame on.
+  void release_command_clock() noexcept { command_clock_held_.store(false); }
   const CaptureOptions &options() const noexcept { return o_; }
 
   // The latest frame, waiting up to timeout_ms; none within the time. The pump's
@@ -265,8 +279,10 @@ class CameraCapture {
   // A recording's stats (Python: CameraSource.stats): frames read and packets without
   // time since the source was made (the options' counts before this stream added),
   // frames lost in this stream (the frame timer's gaps in the camera's sequence, and JPEGs
-  // that came without their end).
+  // with a part missing: cut_, damaged_).
   std::array<int64_t, 3> recording_stats() const;
+  // A frame of this stream did not decode: lost, once per sequence (CameraSource.decode_to_bgr).
+  void note_damaged(int64_t sequence);
   // Whether this stream's exposures come from the camera's own record of each frame
   // (a DEPZ Odin with the firmware feature frame-info, on Linux) - while the thread that
   // reads them runs (Python: CameraSource.frame_records_active). Any thread.
@@ -311,7 +327,7 @@ class CameraCapture {
   std::unique_ptr<platform::CaptureStream> stream_;
   std::unique_ptr<platform::FrameClock> clock_;
   std::unique_ptr<CommandClockSource> command_clock_;  // the pump's, while the stream runs
-  bool command_clock_due_ = false;                     // to open at the stream's first frame
+  bool command_clock_due_ = false;                     // to open at the first frame after the open
   std::shared_ptr<timing::FrameTimer> timer_;  // (shared: a write under way may outlive the stream)
   std::unique_ptr<FrameRecordPoller> poller_;  // this stream's, while the records are read
   int32_t capture_w_ = 0, capture_h_ = 0;
@@ -340,10 +356,14 @@ class CameraCapture {
   bool clock_open_ = false;
   std::optional<std::pair<depz_status, std::string>> pump_error_;
   int64_t grabbed_ = 0, dropped_ = 0, without_time_ = 0;
-  int64_t cut_ = 0;  // JPEGs that came without their end, in this stream: dropped
+  int64_t cut_ = 0;  // JPEGs with a part missing, in this stream: dropped before anyone gets them
+  bool headerless_ = false;  // under mu_: found, and nobody told yet
+  int64_t damaged_ = 0;             // and those found so by their decode (note_damaged)
+  int64_t damaged_sequence_ = -1;  // the last of them
   DEPZ_PLATFORM_FIELD std::optional<int64_t> cut_logged_ns_;  // the pump's
   std::atomic<bool> stop_{false};
   std::atomic<bool> opening_{false};  // set_opening
+  std::atomic<bool> command_clock_held_{false};
   void log_stop(const char *what);
   void note_cut(const recording::RecFrame &raw, int64_t arrival_ns);
   std::thread pump_;

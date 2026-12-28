@@ -28,6 +28,7 @@
 #include "base/objects.hpp"
 #include "cameras/camera_specs.hpp"
 #include "platform/capture_stream.hpp"
+#include "common/closed.hpp"
 #include "sources/camera_capture.hpp"
 
 namespace fs = std::filesystem;
@@ -527,46 +528,60 @@ TEST_CASE("a camera: its counters, anchors at the first frame, the pump's counts
 }
 
 // depz_config_t.camera_clock (CameraSource._open_frame_timing, _plan_command_clock): the clock beside the
-// stream unless it is off, the one read by command (Windows) only when it is on.
+// stream unless it is off, the one read by command (Windows) when it is on or by default there.
 TEST_CASE("the context's camera_clock is what a camera's capture gets") {
-  for (const depz_switch clock : {DEPZ_SWITCH_DEFAULT, DEPZ_SWITCH_ON, DEPZ_SWITCH_OFF}) {
-    CAPTURE(clock);
-    depz_config_t cfg;
-    depz_config_init(&cfg);
-    CHECK(cfg.camera_clock == DEPZ_SWITCH_DEFAULT);
-    cfg.camera_clock = clock;
-    cfg.calibration_web = "";
-    cfg.correction_store = DEPZ_SWITCH_OFF;
-    depz_context *ctx = nullptr;
-    REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
-    auto camera = depz::detail::Ref<depz_camera>::adopt(new depz_camera());
-    camera->ctx = depz::detail::Ref<depz_context>::share(ctx);
-    camera->serial = "CFAB12CD34";
-    camera->camera_family = "varius";
-    camera->os_id = "/dev/video-depz-stand-in";
-    camera->usb_port = "1-2";
-    camera->spec = depz::cameras::spec_by_camera_family("varius");
-    depz_source *s = nullptr;
-    REQUIRE(depz_source_create_camera(camera.get(), nullptr, 0, 0, &s) == DEPZ_OK);
-    bool beside = false, by_command = false;
-    s->stand_in = [&](depz::sources::CaptureOptions &o) {
-      beside = o.camera_clock;
-      by_command = o.open_command_clock != nullptr;
-      o.open_stream = [](const depz::platform::StreamRequest &) -> std::unique_ptr<depz::platform::CaptureStream> {
-        throw depz::detail::DepzError(DEPZ_E_CAMERA_BUSY, "a stand-in that never opens");
-      };
-    };
-    s->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
-    CHECK(depz_source_open(s) == DEPZ_E_CAMERA_BUSY);
-    CHECK(beside == (clock != DEPZ_SWITCH_OFF));
-#if !defined(_WIN32)
-    CHECK_FALSE(by_command);
-#else
-    if (clock != DEPZ_SWITCH_ON) CHECK_FALSE(by_command);  // on: the closed part's, none in an open-only build
+#if defined(_WIN32)
+  for (const char *family : {"clarity", "minima", "varius"}) CHECK(depz::sources::command_clock_by_default(family, false));
+  CHECK_FALSE(depz::sources::command_clock_by_default("varius", true));  // a Varius V was not tried
 #endif
-    depz_source_release(s);
-    camera = {};
-    depz_context_release(ctx);
+  for (const std::string kind : {"minima", "varius", "clarity", "varius v"}) {
+    const bool turned = kind == "varius v";
+    const std::string family = turned ? "varius" : kind;
+    for (const depz_switch clock : {DEPZ_SWITCH_DEFAULT, DEPZ_SWITCH_ON, DEPZ_SWITCH_OFF}) {
+      CAPTURE(clock);
+      CAPTURE(kind);
+      depz_config_t cfg;
+      depz_config_init(&cfg);
+      CHECK(cfg.camera_clock == DEPZ_SWITCH_DEFAULT);
+      cfg.camera_clock = clock;
+      cfg.calibration_web = "";
+      cfg.correction_store = DEPZ_SWITCH_OFF;
+      depz_context *ctx = nullptr;
+      REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
+      auto camera = depz::detail::Ref<depz_camera>::adopt(new depz_camera());
+      camera->ctx = depz::detail::Ref<depz_context>::share(ctx);
+      camera->serial = turned ? "VVAB12CD34" : "CFAB12CD34";
+      camera->camera_family = family;
+      if (turned) camera->eyes.rotations = {90, -90};
+      camera->os_id = "/dev/video-depz-stand-in";
+      camera->usb_port = "1-2";
+      camera->spec = depz::cameras::spec_by_camera_family(family);
+      depz_source *s = nullptr;
+      REQUIRE(depz_source_create_camera(camera.get(), nullptr, 0, 0, &s) == DEPZ_OK);
+      bool beside = false, by_command = false;
+      s->stand_in = [&](depz::sources::CaptureOptions &o) {
+        beside = o.camera_clock;
+        by_command = o.open_command_clock != nullptr;
+        o.open_stream = [](const depz::platform::StreamRequest &) -> std::unique_ptr<depz::platform::CaptureStream> {
+          throw depz::detail::DepzError(DEPZ_E_CAMERA_BUSY, "a stand-in that never opens");
+        };
+      };
+      s->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
+      CHECK(depz_source_open(s) == DEPZ_E_CAMERA_BUSY);
+      CHECK(beside == (clock != DEPZ_SWITCH_OFF));
+#if !defined(_WIN32)
+      CHECK_FALSE(by_command);
+#else
+      // on: the closed part's, none in an open-only build (its hooks are not exported by depz.dll: the build says it)
+      if (clock == DEPZ_SWITCH_OFF || (clock == DEPZ_SWITCH_DEFAULT && !depz::sources::command_clock_by_default(family, turned)))
+        CHECK_FALSE(by_command);
+      else
+        CHECK(by_command == (DEPZ_TEST_WITH_PRIVATE != 0));
+#endif
+      depz_source_release(s);
+      camera = {};
+      depz_context_release(ctx);
+    }
   }
 }
 

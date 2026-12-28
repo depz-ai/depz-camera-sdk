@@ -532,9 +532,14 @@ DEPZ_INFERENCE_API depz_status depz_describe_engines(depz_context *ctx, depz_eng
       if (depz_status bad = pack_engine_info(loader.describe(slug), info)) return bad;
       list->engines.push_back(info);
     }
-    Registry &r = registry();
-    std::lock_guard<std::mutex> lock(r.mutex);
-    for (auto &e : r.engines) {
+    // Outside the lock: the info asks the program (is_available), which may call back in here.
+    std::vector<std::shared_ptr<DepzEngine>> own;
+    {
+      Registry &r = registry();
+      std::lock_guard<std::mutex> lock(r.mutex);
+      own = r.engines;
+    }
+    for (auto &e : own) {
       depz_engine_info_t info{};
       if (depz_status bad = program_engine_info(*e, info)) return bad;
       list->engines.push_back(info);

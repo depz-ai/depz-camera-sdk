@@ -16,6 +16,8 @@
 
 #include <stdexcept>
 
+#include "gpu_engine.hpp"
+
 namespace depz_ros2
 {
 namespace
@@ -24,23 +26,6 @@ namespace
 // What depth_model:=default is where no GPU engine runs: the classical matcher at the camera's 640
 // x 360 (it has several sizes).
 constexpr const char * kNoGpuModel = "sgbm", * kNoGpuVariant = "360x640";
-
-// Whether the SDK, asked for no engine, runs a neural model on a GPU. The SDK's own rule
-// (engines.json "order", the order describe_engines lists in) takes the first engine this host runs
-// and does not keep for a request by name; a GPU is an engine of the class igpu or nvidia. One
-// whose files are there but whose device or driver is not (a pack installed on a computer without
-// the card) is probed, as the SDK finds out when it opens it, and the next one is looked at.
-bool gpu_engine_runs(const depz::Context & ctx)
-{
-  for (const depz::EngineInfo & e : depz::describe_engines(ctx)) {
-    if (!e.available || e.explicit_only) {continue;}
-    if (e.engine_class != DEPZ_ENGINE_CLASS_IGPU && e.engine_class != DEPZ_ENGINE_CLASS_NVIDIA) {
-      return false;
-    }
-    if (depz::probe_engine(e.slug).usable == 1) {return true;}
-  }
-  return false;
-}
 
 }  // namespace
 
@@ -58,10 +43,10 @@ DepthRequest resolve_depth(
         log,
         "depth: no GPU engine runs on this computer and the recommended neural model gives about "
         "1 frame a second on the CPU: %s %s, the classical matcher, runs instead. For the neural "
-        "model install a GPU engine pack "
-        "(depz engines install cuda13-bundled --accept-license nvidia) and start again.",
+        "model %s and start again.",
         kNoGpuModel,
-        kNoGpuVariant);
+        kNoGpuVariant,
+        kGpuEngineAdvice);
       slug = kNoGpuModel, variant = kNoGpuVariant;
     } else if (recommended.has_default) {
       slug = recommended.family;
@@ -75,16 +60,22 @@ DepthRequest resolve_depth(
       }
     }
   }
-  std::string choices;  // the model's variants, for the error below
+  std::string choices, models;  // the model's variants, the catalog's models: for the errors
+  bool known = false;
   if (variant.empty()) {
     for (const depz::ModelInfo & m : depz::list_models(ctx)) {
+      models += std::string(models.empty() ? "" : ", ") + m.slug;
       if (m.slug != slug) {continue;}
+      known = true;
       variant = !m.default_variant.empty() ? m.default_variant : m.variants.size() ==
         1 ? m.variants[0].slug : "";
       for (const depz::ModelVariantInfo & v : m.variants) {
         choices += std::string(choices.empty() ? "" : ", ") + v.slug;
       }
     }
+  }
+  if (variant.empty() && !known) {
+    throw std::runtime_error("no depth_model " + slug + " (one of: " + models + ")");
   }
   if (variant.empty()) {
     throw std::runtime_error(

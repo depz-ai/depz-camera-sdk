@@ -11,18 +11,25 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <chrono>
 #include <mutex>
 #include <sstream>
 #include <system_error>
+#include <thread>
 
 #if defined(_WIN32)
 #include <io.h>
 #else
+#include <fcntl.h>
 #include <unistd.h>
+
+#include <cerrno>
+#include <random>
 #endif
 
 #include "engines/archive.hpp"
 #include "engines/errors.hpp"
+#include "engines/fetcher.hpp"
 #include "engines/file_lock.hpp"
 #include "engines/sha256.hpp"
 #include "net/http.hpp"
@@ -42,6 +49,7 @@ struct Resolver {
   std::mutex mutex;
   std::string url;                          // "" : kResolver
   std::map<std::string, std::string> links;  // slug -> link (the per-process cache)
+  std::vector<int> retry_delays_ms = kModelRetryDelaysMs;
 };
 
 Resolver &resolver() {
@@ -90,11 +98,20 @@ std::string unique_temp_path(const std::string &target) {
     if (i > 100) throw EngineError(DEPZ_E_IO_ERROR, "no temporary file next to the target", {{"path", target}});
   }
 #else
-  std::string tmpl = target + ".XXXXXX.part";
-  const int fd = mkstemps(tmpl.data(), 5);
-  if (fd < 0) throw EngineError(DEPZ_E_IO_ERROR, "no temporary file next to the target", {{"path", target}});
-  close(fd);
-  return tmpl;
+  // With the permissions of any new file (mkstemp's are the owner's only): it becomes the model,
+  // and a cache folder two users share is read by both.
+  std::random_device random;
+  for (;;) {
+    char name[16];
+    std::snprintf(name, sizeof name, ".%08x", static_cast<unsigned>(random()));
+    const std::string p = target + name + ".part";
+    const int fd = open(p.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0666);
+    if (fd >= 0) {
+      close(fd);
+      return p;
+    }
+    if (errno != EEXIST) throw EngineError(DEPZ_E_IO_ERROR, "no temporary file next to the target", {{"path", target}});
+  }
 #endif
 }
 
@@ -191,11 +208,11 @@ std::pair<uint64_t, std::string> http_download(const std::string &url, const std
   return {done, sha.hex()};
 }
 
-// _fetch: the slug resolved, the payload streamed into dest; a link kept from before that
+// _fetch_once: the slug resolved, the payload streamed into dest; a link kept from before that
 // answers 403 / 404 (an expired signed link, a moved file) is resolved once again.
-std::pair<uint64_t, std::string> fetch_slug(const ModelFile &f, const std::string &dest,
-                                            const DownloadProgress &progress, const std::string &index,
-                                            const LogSink &log) {
+std::pair<uint64_t, std::string> fetch_slug_once(const ModelFile &f, const std::string &dest,
+                                                 const DownloadProgress &progress, const std::string &index,
+                                                 const LogSink &log) {
   bool was_kept = false;
   if (index.empty()) {
     std::lock_guard<std::mutex> lock(resolver().mutex);
@@ -228,6 +245,29 @@ std::pair<uint64_t, std::string> fetch_slug(const ModelFile &f, const std::strin
       throw EngineError(DEPZ_E_DOWNLOAD_FAILED, why, d);
     throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "download of slug '" + f.slug + "' failed: " + why, d);
   }
+}
+
+// _fetch: tried again after each wait when it broke on the way (no answer, a cut, a 5xx, 408 or
+// 429; another 4xx is the answer): a name lookup that fails once must not cost a board its engine.
+std::pair<uint64_t, std::string> fetch_slug(const ModelFile &f, const std::string &dest,
+                                            const DownloadProgress &progress, const std::string &index,
+                                            const LogSink &log) {
+  std::vector<int> delays;
+  {
+    std::lock_guard<std::mutex> lock(resolver().mutex);
+    delays = resolver().retry_delays_ms;
+  }
+  for (const int delay : delays) {
+    try {
+      return fetch_slug_once(f, dest, progress, index, log);
+    } catch (const EngineError &e) {
+      const std::string where = index.empty() ? kResolver : index;
+      if (e.code() != DEPZ_E_DOWNLOAD_FAILED || !engines::download_retryable(where, e.details(), e.what())) throw;
+      if (log) log(20, std::string(e.what()) + ": trying again in " + std::to_string(delay) + " ms");
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+  }
+  return fetch_slug_once(f, dest, progress, index, log);
 }
 
 void write_meta(const std::string &target, uint64_t size, const std::string &sha256, const std::string &slug) {
@@ -352,6 +392,11 @@ void set_resolver_url_for_tests(const std::string &url) {
   std::lock_guard<std::mutex> lock(resolver().mutex);
   resolver().url = url;
   resolver().links.clear();
+}
+
+void set_retry_delays_for_tests(const std::vector<int> &ms) {
+  std::lock_guard<std::mutex> lock(resolver().mutex);
+  resolver().retry_delays_ms = ms;
 }
 
 }  // namespace depz::models

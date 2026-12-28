@@ -44,7 +44,9 @@ namespace Depz.Camera.Sdk.Unity.Editor
             var engines = Path.GetFullPath(Path.Combine(PackageRoot, of.Value.Folder, "depz-engines"));
             if (!Directory.Exists(engines)) return;   // a package without engine plugins for the target
             var output = report.summary.outputPath;
-            var root = Directory.Exists(output) ? output : Path.GetDirectoryName(output);
+            // the .app on macOS, else the player's own <name>_Data: another player may lie beside it
+            var data = Path.Combine(Path.GetDirectoryName(output), Path.GetFileNameWithoutExtension(output) + "_Data");
+            var root = Directory.Exists(output) ? output : Directory.Exists(data) ? data : Path.GetDirectoryName(output);
             var found = Directory.GetFiles(root, of.Value.Inference, SearchOption.AllDirectories)
                 .Where(p => !p.Replace('\\', '/').Contains("/depz-engines/")).ToArray();
             if (found.Length != 1)

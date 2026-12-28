@@ -3131,7 +3131,9 @@ TEST_CASE("fetcher: prune removes only what no ref names, only when asked") {
   Fetcher(fetcher(m, dir.str(), w.str(), "sdk-b")).install({"gpu"});  // another SDK install
   const std::string a = "ort-a-1.2.3-" + wa.sha.substr(0, 16), b = "ort-b-1.3.0-" + wb.sha.substr(0, 16);
   Fetcher f(fetcher(m, dir.str(), w.str()));
+  write_file(dir.path / "_tmp" / "ort-a.4242" / "half.so", "half");  // a killed install's
   CHECK(f.prune() == 0);  // both referenced
+  CHECK_FALSE(fs::exists(dir.path / "_tmp"));
   fs::remove(dir.path / "_refs" / "sdk-b.json");  // that SDK went away
   CHECK(fs::exists(dir.path / "_runtimes" / b));  // nothing removed until prune runs
   CHECK(f.prune() == 1);
@@ -3282,6 +3284,46 @@ TEST_CASE("fetcher: a disk that takes no more bytes is io_error with the file, n
           if (e.code() != DEPZ_E_IO_ERROR) return 3;
           return e.details().value("path", "").find(wheel.sha + ".part") != std::string::npos ? 0 : 4;
         }) == 0);
+}
+
+TEST_CASE("fetcher: an archive that cannot be written is an io_error, and nothing of it stays") {
+  TempDir w, dir, tars;
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  const std::string archive = (tars.path / "engines.tar").string();
+  CHECK(in_child([&] {
+          std::signal(SIGXFSZ, SIG_IGN);  // a file past the limit: the write fails (EFBIG)
+          const rlimit limit{wheel.size + 600, wheel.size + 600};  // the vendor's file fits, the tar does not
+          if (setrlimit(RLIMIT_FSIZE, &limit) != 0) return 2;
+          Fetcher f(fetcher(m, dir.str(), w.str()));
+          return expect_error([&] { f.pack({"cpu"}, archive); }).code() == DEPZ_E_IO_ERROR ? 0 : 3;
+        }) == 0);
+  CHECK(fs::is_empty(tars.path));
+  CHECK(fs::is_empty(dir.path / "_tmp"));
+}
+
+TEST_CASE("fetcher: a mirror folder with a percent sign in its name") {
+  TempDir w, dir;
+  for (const char *name : {"a%20b", "100%set"}) {
+    const fs::path mirror = w.path / name;
+    fs::create_directories(mirror);
+    const Wheel wheel = make_wheel(mirror, "1.2.3");
+    const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+    Fetcher f(fetcher(m, (dir.path / name).string(), mirror.string()));
+    f.install({"cpu"});
+    CHECK(f.stats().components_installed == 1);
+    // the same as a URL the user wrote with a bare % in it
+    std::string got;
+    depz::net::FetchRequest r;
+    r.url = "file://" + (w.path / "100%set.bin").string();
+    write_file(w.path / "100%set.bin", "x");
+    r.sink = [&](const void *d, size_t n) {
+      got.append(static_cast<const char *>(d), n);
+      return true;
+    };
+    depz::net::fetch(r);
+    CHECK(got == "x");
+  }
 }
 
 TEST_CASE("fetcher: pack, then install --from into an empty directory, is the tree of a direct install") {

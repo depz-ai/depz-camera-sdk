@@ -54,7 +54,7 @@ std::string hex(HRESULT hr) {
 template <class I>
 class ComPropertySet final : public DshowPropertySet {
  public:
-  ComPropertySet(std::shared_ptr<MediaSource> source, Com<I> iface, std::mutex &gate)
+  ComPropertySet(std::shared_ptr<MediaSource> source, Com<I> iface, RequestGate &gate)
       : source_(std::move(source)), iface_(std::move(iface)), gate_(gate) {}
   ~ComPropertySet() override {
     ensure_com();
@@ -63,14 +63,14 @@ class ComPropertySet final : public DshowPropertySet {
   std::pair<int32_t, int32_t> get(int32_t property) override {
     ensure_com();
     long value = 0, flags = 0;
-    std::lock_guard<std::mutex> one(gate_);
+    std::lock_guard<RequestGate> one(gate_);
     const HRESULT hr = iface_->Get(property, &value, &flags);
     if (hr != S_OK) throw std::runtime_error("Get(" + std::to_string(property) + ") failed: " + hex(hr));
     return {static_cast<int32_t>(value), static_cast<int32_t>(flags)};
   }
   void set(int32_t property, int32_t value, int32_t flags) override {
     ensure_com();
-    std::lock_guard<std::mutex> one(gate_);
+    std::lock_guard<RequestGate> one(gate_);
     const HRESULT hr = iface_->Set(property, value, flags);
     if (hr != S_OK) throw std::runtime_error("Set(" + std::to_string(property) + ") failed: " + hex(hr));
   }
@@ -78,12 +78,12 @@ class ComPropertySet final : public DshowPropertySet {
  private:
   std::shared_ptr<MediaSource> source_;
   Com<I> iface_;
-  std::mutex &gate_;  // the camera's: request_gate.hpp
+  RequestGate &gate_;  // the camera's: request_gate.hpp
 };
 
 template <class I>
 std::unique_ptr<DshowPropertySet> property_set(const std::shared_ptr<MediaSource> &source, REFIID iid,
-                                                std::mutex &gate) {
+                                                RequestGate &gate) {
   Com<I> p;
   if (FAILED(source->unknown()->QueryInterface(iid, reinterpret_cast<void **>(p.put()))) || !p) return nullptr;
   return std::make_unique<ComPropertySet<I>>(source, std::move(p), gate);
@@ -104,7 +104,7 @@ std::string gate_name(const std::string &os_id) {
 std::unique_ptr<CameraControls> open_windows_controls(const std::string &os_id) {
   ensure_com();
   std::shared_ptr<MediaSource> source = open_media_source(os_id);  // throws DepzError
-  std::mutex &gate = request_gate(gate_name(os_id));
+  RequestGate &gate = request_gate(gate_name(os_id));
   auto vpa = property_set<IAMVideoProcAmp>(source, IID_IAMVideoProcAmp, gate);
   auto cc = property_set<IAMCameraControl>(source, IID_IAMCameraControl, gate);
   if (!vpa && !cc)

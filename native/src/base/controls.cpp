@@ -144,7 +144,7 @@ std::vector<depz::controls::ControlDef> mode_exposure_rows(const cameras::Family
 // recorded mode (not known: the family's default) under the recorded mains filter.
 std::vector<depz::controls::ControlDef> recorded_exposure_rows(const std::string &family, const std::string &mode,
                                                                const ojson &recorded) {
-  const cameras::FamilyData *f = cameras::spec_by_camera_family(family);
+  const cameras::FamilyData *f = cameras::spec_of_recording(family, mode);
   if (f == nullptr || recorded.empty()) return {};
   const cameras::ModeData *m = cameras::find_mode(*f, mode);
   const auto mains = recorded.find("power_line_frequency");
@@ -511,16 +511,14 @@ depz_status scope_set(depz_pipeline *p, depz_scope sc, const char *slug, const c
 }
 
 // Writes values in the camera's order (ControlSet.set_many); the names not applied.
-std::vector<std::string> camera_set_many(depz_pipeline *p, CameraScope &cam, const ojson &values) {
+std::vector<std::string> camera_set_many(depz_pipeline *p, CameraScope &cam, ojson values) {
+  for (auto &v : values)
+    if (v.is_boolean()) v = v.get<bool>() ? 1.0 : 0.0;  // before it is compared with what the camera has
   std::vector<std::string> refused;
   for (const auto &[n, v] : depz::sources::writes_of(cam.list(), values)) {
     try {
-      if (!v.is_number() || v.is_boolean()) {
-        if (!v.is_boolean()) throw depz::detail::DepzError(DEPZ_E_INVALID_ARGUMENT, "not a number");
-        cam.set(n, v.get<bool>() ? 1.0 : 0.0);
-      } else {
-        cam.set(n, v.get<double>());
-      }
+      if (!v.is_number()) throw depz::detail::DepzError(DEPZ_E_INVALID_ARGUMENT, "not a number");
+      cam.set(n, v.get<double>());
       note_recording(p);
     } catch (const depz::detail::DepzError &) {
       refused.push_back(n);
@@ -610,7 +608,7 @@ depz_status scope_many(depz_pipeline *p, depz_scope sc, const char *slug, const 
     if (view_off_worker(p, sc, true)) {
       std::vector<std::pair<std::string, depz::controls::Value>> asked;
       for (const auto &[n, v] : values.items()) {
-        if (v.is_boolean()) refused.push_back(n);
+        if (v.is_boolean()) asked.emplace_back(n, depz::controls::Value::of(v.get<bool>() ? 1.0 : 0.0));
         else if (v.is_number()) asked.emplace_back(n, depz::controls::Value::of(v.get<double>()));
         else if (v.is_string()) asked.emplace_back(n, depz::controls::Value::of(v.get<std::string>()));
         else refused.push_back(n);

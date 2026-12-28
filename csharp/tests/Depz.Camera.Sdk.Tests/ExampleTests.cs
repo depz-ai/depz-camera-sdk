@@ -34,7 +34,7 @@ namespace Depz.Camera.Sdk.Tests
             var (code, o, e) = Run("ListCameras");
             Assert.True(code == 0, e);
             Assert.Contains($"DEPZ SDK {DepzSdk.Version}", o);
-            Assert.Contains($"cameras: {DepzSdk.ScanCameras().Count}", o);
+            Assert.Contains("cameras: 0", o);   // tests.runsettings: no attached camera is seen
         }
 
         [SkippableFact]

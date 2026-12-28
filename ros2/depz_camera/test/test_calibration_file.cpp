@@ -22,6 +22,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -34,6 +35,7 @@
 #include <depz/depz.hpp>
 #include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/image.hpp>
 
 #include "calibration_file.hpp"
@@ -45,6 +47,7 @@ namespace
 
 using depz_test::kNamespace;
 using diagnostic_msgs::msg::DiagnosticArray;
+using sensor_msgs::msg::CameraInfo;
 using sensor_msgs::msg::Image;
 using Clock = std::chrono::steady_clock;
 
@@ -111,9 +114,25 @@ protected:
   }
 
   // The recording's calibration as a file that names the camera `serial` ("": none).
-  std::string file(const std::string & serial)
+  // `moved`: the right eye twice as far from the left one.
+  std::string file(const std::string & serial, bool moved = false)
   {
     std::string text = json_;
+    if (moved) {
+      // the right eye's translation: the largest one of the file
+      size_t at = std::string::npos, end = 0;
+      double x = 0.0;
+      for (size_t t = text.find("\"translation\""); t != std::string::npos;
+        t = text.find("\"translation\"", t + 1))
+      {
+        const size_t from = text.find(':', text.find("\"x\"", t)) + 1;
+        size_t used = 0;
+        const double value = std::stod(text.substr(from, 40), &used);
+        if (std::abs(value) > std::abs(x)) {x = value, at = from, end = from + used;}
+      }
+      if (at == std::string::npos) {throw std::runtime_error("no translation in the calibration");}
+      text.replace(at, end - at, std::to_string(2 * x));
+    }
     if (!serial.empty()) {text.insert(1, "\"depz\": {\"serial\": \"" + serial + "\"}, ");}
     files_.push_back(
       std::filesystem::temp_directory_path() /
@@ -127,6 +146,7 @@ protected:
   {
     int exit_code = -1;
     bool image = false;
+    double baseline = 0.0;  // of the right eye's camera_info, m
     std::map<std::string, std::string> values;  // the node's last /diagnostics values
   };
 
@@ -142,6 +162,7 @@ protected:
       [&exit_code](int code) {exit_code = code;});
     const auto probe = std::make_shared<depz_test::Probe>();
     probe->listen<Image>(kNamespace + "/left/image_rect");
+    probe->listen<CameraInfo>(kNamespace + "/right/camera_info");
     probe->listen<DiagnosticArray>("/diagnostics");
     rclcpp::executors::SingleThreadedExecutor executor;
     executor.add_node(camera);
@@ -158,11 +179,18 @@ protected:
     const Clock::time_point until = Clock::now() + std::chrono::seconds(60);
     while (Clock::now() < until && exit_code < 0) {
       executor.spin_some();
-      if (probe->latest<Image>(kNamespace + "/left/image_rect") && values().count(key)) {break;}
+      if (probe->latest<Image>(kNamespace + "/left/image_rect") &&
+        probe->latest<CameraInfo>(kNamespace + "/right/camera_info") && values().count(key))
+      {
+        break;
+      }
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     out.exit_code = exit_code;
     out.image = probe->latest<Image>(kNamespace + "/left/image_rect") != nullptr;
+    if (const auto info = probe->latest<CameraInfo>(kNamespace + "/right/camera_info")) {
+      out.baseline = -info->p[3] / info->p[0];
+    }
     out.values = values();
     return out;
   }
@@ -179,6 +207,13 @@ TEST_F(CalibrationParameters, the_cameras_own_file_is_used_and_said_in_diagnosti
     EXPECT_TRUE(r.image) << "no image";
     EXPECT_EQ(r.values.count("calibration") ? r.values.at("calibration") : "", "file " + path);
   }
+}
+
+TEST_F(CalibrationParameters, the_pictures_are_rectified_with_the_files_calibration) {
+  const Run own = run({}, "calibration");
+  const Run moved = run({rclcpp::Parameter("calibration", file(serial_, true))}, "calibration");
+  ASSERT_GT(own.baseline, 0.0);
+  EXPECT_NEAR(moved.baseline / own.baseline, 2.0, 0.05);
 }
 
 TEST_F(CalibrationParameters, another_cameras_file_stops_the_node) {

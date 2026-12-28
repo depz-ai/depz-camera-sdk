@@ -20,11 +20,14 @@ lives on each :class:`CameraInfo`, read from the camera itself. Spec describes t
 __all__: list = []          # internal: the API is the package's __all__
 
 
-from dataclasses import dataclass
-from typing import Optional
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Optional
 
 from .._controls import Control
 from ..errors import DepzError, ErrorCode
+
+if TYPE_CHECKING:
+    from depz_camera_metadata_codec.codec import CameraModel
 
 
 # ───────────────────────────── Mode geometry ─────────────────────────
@@ -261,21 +264,56 @@ class CameraSpec:
     one raises :class:`DepzError` (``mode_not_offered``); removing them from the
     camera's USB descriptors needs a firmware change."""
 
+    fast_modes: tuple[CaptureMode, ...] = ()
+    """Modes faster than 30 frames per second that only a newer firmware has: a camera offers them
+    besides :attr:`modes` from :attr:`fast_modes_firmware` on (:func:`spec_of_camera`). The default
+    mode is never one of them."""
+
+    fast_removed_modes: tuple[CaptureMode, ...] = ()
+    """What :attr:`removed_modes` are to :attr:`modes`, of the same firmware."""
+
+    fast_modes_firmware: Optional[int] = None
+    """The first firmware number of the family whose cameras have :attr:`fast_modes`; ``None``: no
+    firmware has them yet, no camera offers one. The number is the flasher's (``fast_modes_from`` of
+    the family's ``model.json``, by ``codec.FAST_MODES_FIRMWARE``)."""
+
+    withdrawn_modes: tuple[CaptureMode, ...] = ()
+    """Modes a released SDK offered and this one no longer does: no camera offers them, but a recording made
+    in one opens and keeps the exposures of its rate (:func:`spec_of_recording`)."""
+
     def __post_init__(self) -> None:
         if not self.modes:
             return
-        for m in self.modes:
+        for m in self.modes + self.fast_modes + self.withdrawn_modes:
             kind = self.mode_kind(m)
             if kind not in OFFERED_KINDS:
                 raise DepzError(ErrorCode.INVALID_ARGUMENT,
                     f"spec {self.camera_family!r}: mode {m.slug} is a {kind} of the "
                     f"sensor's picture; only {OFFERED_KINDS} may be offered "
                     f"(put it in removed_modes)")
-        for m in self.removed_modes:
+        for m in self.removed_modes + self.fast_removed_modes:
             if self.mode_kind(m) in OFFERED_KINDS:
                 raise DepzError(ErrorCode.INVALID_ARGUMENT,
                     f"spec {self.camera_family!r}: removed mode {m.slug} is a whole "
                     f"picture at one scale; offer it instead")
+
+    def has_fast_modes(self, model: "CameraModel", firmware: Optional[int]) -> bool:
+        """Whether a camera of this family, ``model`` its catalog model, has the fast modes on this
+        firmware number. An unknown firmware (``None``) has not, and a camera with turned eyes (a
+        Varius V) never: its turned sensor needs a longer pause between lines (no 60 fps at 720
+        rows) and gives a broken picture with the rows binned (no 90 fps)."""
+        return bool(self.fast_modes) and self.fast_modes_firmware is not None and firmware is not None \
+            and firmware >= self.fast_modes_firmware and not any(model.eye_rotations_deg)
+
+    def with_fast_modes(self) -> "CameraSpec":
+        """The spec of a camera whose firmware has the fast modes: they follow the others."""
+        return replace(self, modes=self.modes + self.fast_modes, fast_modes=(),
+                       removed_modes=self.removed_modes + self.fast_removed_modes, fast_removed_modes=())
+
+    def with_known_modes(self) -> "CameraSpec":
+        """The spec a recording is read with: the fast modes and the withdrawn ones follow the others."""
+        fast = self.with_fast_modes()
+        return replace(fast, modes=fast.modes + fast.withdrawn_modes, withdrawn_modes=())
 
     def geometry_of(self, mode: CaptureMode) -> ModeGeometry:
         """The :class:`ModeGeometry` of ``mode``: its own, else that of the
@@ -302,9 +340,24 @@ class CameraSpec:
 
     def check_offered(self, mode: CaptureMode, what: str = "") -> None:
         """Raise :class:`DepzError` (``mode_not_offered``) unless an eye of ``mode`` is
-        the sensor's whole picture at one scale. ``what`` (e.g. a
-        recording's path) prefixes the message."""
+        the sensor's whole picture at one scale, and for a fast mode this
+        camera's firmware does not have (the camera would send the frame size
+        at another rate). ``what`` (e.g. a recording's path) prefixes the message."""
         kind = self.mode_kind(mode)
+        if any(m.slug == mode.slug for m in self.withdrawn_modes):
+            raise DepzError(
+                ErrorCode.MODE_NOT_OFFERED,
+                f"{what + ': ' if what else ''}the SDK no longer offers the capture mode {mode.slug} of the "
+                f"{self.camera_family}",
+                {"mode": mode.slug, "camera_family": self.camera_family,
+                 "offered": [m.slug for m in self.modes]})
+        if self.fast_modes_firmware is not None and any(m.slug == mode.slug for m in self.fast_modes):
+            raise DepzError(
+                ErrorCode.MODE_NOT_OFFERED,
+                f"{what + ': ' if what else ''}this {self.camera_family} does not have the capture "
+                f"mode {mode.slug}: its firmware is not one with the fast modes",
+                {"mode": mode.slug, "camera_family": self.camera_family,
+                 "offered": [m.slug for m in self.modes]})
         if kind in OFFERED_KINDS:
             return
         why = {"anisotropic": "the whole picture squeezed unevenly",
@@ -383,17 +436,16 @@ def split_advertised(advertised: "tuple[CaptureMode, ...] | list[CaptureMode]",
                      geometry: "dict[tuple[int, int, bool], ModeGeometry]",
                      sensor_eye: tuple[int, int],
                      ) -> tuple[tuple[CaptureMode, ...], tuple[CaptureMode, ...]]:
-    """``(modes, removed_modes)`` of a spec from the modes its firmware
+    """``(modes, removed_modes)`` of a spec (or its fast ones) from the modes its firmware
     advertises and the measured geometry of each frame size, keyed
     ``(width, height, stereo)`` (one geometry for every rate and format of
     a frame size). Each mode gets its geometry; the ones whose eye is the
     sensor's whole picture at one scale are offered, the others removed.
     Order is kept."""
-    from dataclasses import replace as _replace
     offered, removed = [], []
     for m in advertised:
         g = geometry[(m.width, m.height, m.stereo)]
-        m = _replace(m, geometry=g)
+        m = replace(m, geometry=g)
         kind = g.kind(m.eye_w, m.eye_h, *sensor_eye)
         (offered if kind in OFFERED_KINDS else removed).append(m)
     return tuple(offered), tuple(removed)
@@ -425,6 +477,25 @@ def spec_by_camera_family(camera_family: Optional[str],
     return next((s for s in registry if s.camera_family == camera_family), None)
 
 
+def spec_of_camera(model: "Optional[CameraModel]", firmware: Optional[int]) -> Optional[CameraSpec]:
+    """The spec of a camera of this catalog model on this firmware number: its family's, with the fast
+    modes when that firmware has them (:meth:`CameraSpec.has_fast_modes`). ``None`` for no model and an
+    unknown family."""
+    if model is None:
+        return None
+    spec = spec_by_camera_family(model.camera_family)
+    return spec.with_fast_modes() if spec is not None and spec.has_fast_modes(model, firmware) else spec
+
+
+def spec_of_recording(camera_family: Optional[str], mode_slug: str) -> Optional[CameraSpec]:
+    """The spec a recording is read with: its camera family's, with the fast and the withdrawn modes when it
+    was made in one (``mode_slug``: its ``CAPTURE_MODE``) - the file says what the camera had."""
+    spec = spec_by_camera_family(camera_family)
+    if spec is not None and any(m.slug == mode_slug for m in spec.fast_modes + spec.fast_removed_modes + spec.withdrawn_modes):
+        return spec.with_known_modes()
+    return spec
+
+
 def camera_family_controls(camera_family: str) -> "tuple[Control, ...]":
     """The controls of a camera family on this host (names, ranges,
     defaults, automatic switches; ``value`` is ``None``) — what
@@ -445,10 +516,10 @@ def camera_family_controls(camera_family: str) -> "tuple[Control, ...]":
 
 
 def camera_family_modes(camera_family: str) -> "tuple[CaptureMode, ...]":
-    """The capture modes the SDK offers for a camera family (width, height,
-    fps, fourcc, the default one, mono or stereo) — what
-    :attr:`CameraInfo.modes` has, without a camera attached. ``()`` for an
-    unknown family."""
+    """The capture modes the SDK offers for every camera of a family (width,
+    height, fps, fourcc, the default one, mono or stereo), without a camera
+    attached. A camera with a newer firmware may have more:
+    :attr:`CameraInfo.modes`. ``()`` for an unknown family."""
     spec = spec_by_camera_family(camera_family)
     return spec.modes if spec is not None else ()
 

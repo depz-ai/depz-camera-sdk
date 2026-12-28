@@ -466,6 +466,9 @@ MkvWriter::MkvWriter(const std::string &path, MkvVideo video, std::vector<std::s
     throw DepzError(DEPZ_E_IO_ERROR, "cannot create the recording " + path + ": " + std::strerror(err),
                     "{\"path\": " + json_string(path) + ", \"errno\": " + std::to_string(err) + "}");
   }
+  // No buffer (the writer hands over whole clusters): a write that fails has failed here, and
+  // nothing of it waits to come out before the next one.
+  std::setvbuf(f_, nullptr, _IONBF, 0);
   std::random_device rd;
   std::mt19937_64 gen((static_cast<uint64_t>(rd()) << 32) ^ rd());
   for (int k = 0; k < 24; k++) {
@@ -501,16 +504,24 @@ void MkvWriter::add_attachment(const std::string &name, const std::string &mimet
 }
 
 void MkvWriter::out(const std::string &bytes) {
+  if (seek_back_) {
+    if (depz::file64::seek(f_, static_cast<int64_t>(pos_), SEEK_SET) != 0) io_error(path_, "cannot write after a failed write");
+    seek_back_ = false;
+  }
   if (!bytes.empty() && std::fwrite(bytes.data(), 1, bytes.size(), f_) != bytes.size()) {
     const int err = errno;
     std::clearerr(f_);
+    seek_back_ = true;
     io_error(path_, std::string("cannot write: ") + std::strerror(err));
   }
   pos_ += bytes.size();
 }
 
 void MkvWriter::write_header() {
-  header_ = true;
+  if (pos_ != 0) {  // a header that failed part way: from the start of the file again
+    pos_ = 0;
+    seek_back_ = true;
+  }
   out(element(kEbml, uint_element(kEbmlVersion, 1) + uint_element(kEbmlReadVersion, 1) +
                          uint_element(kEbmlMaxIdLength, 4) + uint_element(kEbmlMaxSizeLength, 8) +
                          element(kDocType, "matroska") + uint_element(kDocTypeVersion, 4) +
@@ -566,6 +577,7 @@ void MkvWriter::write_header() {
     out(element(kAttachments, files));
   }
   clusters_at_ = pos_;
+  header_ = true;
 }
 
 static int64_t to_ms(int64_t us) {  // libavformat's av_rescale_q: halves away from zero

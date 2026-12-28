@@ -3042,10 +3042,10 @@ The eye depth and the point cloud are in.
 #### FramePacket.roi *(property)*
 
 ```swift
-public var roi: InferenceRoi? { get }
+public var roi: FrameRect? { get }
 ```
 
-The region the model ran on, when any.
+The region the model ran on, when any (Python: FramePacket.roi).
 
 #### FramePacket.timing
 
@@ -3195,7 +3195,7 @@ Source-local time of the capture library.
 public var sequence: Int64 { get }
 ```
 
-The grab counter (1 for the first grab, never reset).
+The source's frame counter, from 1, never reset. A camera: the frames captured, a gap is frames this program did not take or that came damaged. A recording: the grabs.
 
 #### RawFrame.sourceFrameIdx *(property)*
 
@@ -4695,6 +4695,7 @@ public enum ErrorCode: Int32, Sendable, CaseIterable, CustomStringConvertible {
     case engineWrongDevice = 41
     case engineDeviceLost = 42
     case engineStalled = 43
+    case engineOutOfMemory = 44
 }
 ```
 
@@ -4741,8 +4742,9 @@ A stable error code (contracts/errors.json). Its frozen value is the C status; `
 - `invalidData`: a file or record the call reads does not follow its format (a JSON file of the wrong shape, a lens-model file, settings read from a file); not an argument of the call and not a calibration string (calibration_malformed)
 - `calibrationFailed`: a calibration or a correction could not be computed from what was given: too few usable board views, the cameras never see the board together, the solver found no start, a correction larger than a camera can drift; nothing was changed
 - `engineWrongDevice`: an inference engine would run the model, or a part of it, on another device than its own: ONNX Runtime nodes assigned to the CPU under a GPU provider, a provider that did not take the model, OpenVINO compiled for another device, a DirectML software adapter, MNN another backend, an RKNN layer on the CPU (contracts/models/engines.json placement). Nothing runs. details: engine, device, actual (what the runtime reported), and for ONNX Runtime cpu_nodes and cpu_ops
-- `engineDeviceLost`: the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable, an Intel GPU reset under OpenVINO): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the line of the runtime's text that says so, else its first line)
+- `engineDeviceLost`: the device under an inference engine failed during a run or while the engine was made (a DirectML device removed or reset, a CUDA error that leaves the context unusable, an Intel GPU reset under OpenVINO): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the line of the runtime's text that says so, else its first line)
 - `engineStalled`: an inference engine has not finished a run for much longer than its runs take: no result for PipelineConfig.engine_stall_after_s (default 30 s) or 20 times the measured time of a run, whichever is longer (a GPU driver hang, a device that stopped answering). The pipeline cancels the run once without waiting for it and ends its worker with this error in last_error (is_running false); the stuck run is left behind and no other engine is chosen; a new pipeline builds a new engine. details: stage, engine, seconds (how long the run has waited), limit_s. An engine that waits for its runtime itself (OpenVINO: start_async + wait_for) fails the run with this error after the same limit (floor 30 s), cancels it once on a thread of its own and stays failed: every later run of it fails the same (details: engine, device, model, seconds, limit_s)
+- `engineOutOfMemory`: the device has too little free memory for the model at this input size: making the engine or a run of it failed for want of memory (contracts/models/engines.json placement.out_of_memory). No other engine or size is taken: choose a smaller input size or a lighter model, or free the device's memory. A run that failed so does not end the engine: a later run may succeed. details: engine, model, cause (the runtime's line that says so)
 
 #### ErrorCode.name *(property)*
 
@@ -4755,7 +4757,7 @@ The code's name as in errors.json ("camera_busy").
 #### ErrorCode.meaning *(property)*
 
 ```swift
-public var meaning: String { get set }
+public var meaning: String { get }
 ```
 
 What the code means (errors.json).
@@ -5760,7 +5762,7 @@ The model file.
 public init(engine: String, modelPath: String, options: [String: JSONValue]? = nil) throws(DepzError)
 ```
 
-Opens modelPath on engine. An unknown engine or a file it refuses: `not_found`.
+Opens modelPath on engine. An unknown engine: `invalid_argument`.
 
 #### EngineSession.inputs
 

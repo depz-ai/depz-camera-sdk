@@ -3,7 +3,14 @@
 // The camera specifications as data: camera_specs.hpp.
 #include "cameras/camera_specs.hpp"
 
+#include <algorithm>
+#include <array>
+#include <iterator>
+#include <utility>
+
 #include <nlohmann/json.hpp>
+
+#include "cameras/camera_models.hpp"
 
 namespace depz::cameras {
 
@@ -15,6 +22,56 @@ const FamilyData *spec_by_camera_family(std::string_view camera_family) noexcept
   for (const FamilyData &f : kFamilies)
     if (camera_family == f.camera_family) return &f;
   return nullptr;
+}
+
+FamilyData with_fast_modes(const FamilyData &f) noexcept {
+  FamilyData out = f;
+  out.n_modes += std::exchange(out.n_fast_modes, 0);
+  out.n_removed += std::exchange(out.n_fast_removed, 0);
+  return out;
+}
+
+FamilyData with_known_modes(const FamilyData &f) noexcept {
+  FamilyData out = with_fast_modes(f);
+  out.n_modes += std::exchange(out.n_withdrawn, 0);
+  return out;
+}
+
+namespace {
+
+using Families = std::array<FamilyData, std::size(kFamilies)>;
+
+Families families_with(FamilyData (*more)(const FamilyData &) noexcept) noexcept {
+  Families a{};
+  std::transform(std::begin(kFamilies), std::end(kFamilies), a.begin(), more);
+  return a;
+}
+
+const FamilyData *family_of(const Families &all, std::string_view camera_family) noexcept {
+  for (const FamilyData &f : all)
+    if (camera_family == f.camera_family) return &f;
+  return nullptr;
+}
+
+}  // namespace
+
+bool has_fast_modes(const FamilyData &f, const CameraModel &model, std::optional<int64_t> firmware) noexcept {
+  return f.n_fast_modes != 0 && f.fast_modes_firmware != 0 && firmware && *firmware >= f.fast_modes_firmware &&
+         model.eye_rotations_deg[0] == 0 && model.eye_rotations_deg[1] == 0;
+}
+
+const FamilyData *spec_of_camera(const CameraModel *model, std::optional<int64_t> firmware) noexcept {
+  static const Families fast = families_with(with_fast_modes);
+  const FamilyData *f = model != nullptr ? spec_by_camera_family(model->camera_family) : nullptr;
+  return f != nullptr && has_fast_modes(*f, *model, firmware) ? family_of(fast, f->camera_family) : f;
+}
+
+const FamilyData *spec_of_recording(std::string_view camera_family, std::string_view mode_slug) noexcept {
+  const FamilyData *f = spec_by_camera_family(camera_family);
+  if (f == nullptr || find_mode(*f, mode_slug) != nullptr || removed_mode(*f, mode_slug) != nullptr) return f;
+  static const Families known = families_with(with_known_modes);
+  const FamilyData *all = family_of(known, camera_family);
+  return find_mode(*all, mode_slug) != nullptr || removed_mode(*all, mode_slug) != nullptr ? all : f;
 }
 
 const ModeData &default_mode(const FamilyData &f) noexcept {

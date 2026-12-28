@@ -65,6 +65,7 @@ namespace Depz.Camera.Sdk.Samples
         private Pipeline _pipeline;
         private Thread _worker;
         private volatile bool _stop;
+        private volatile bool _failed;   // the worker ended with an error (_status), not reported yet
 
         // three buffers: the worker fills _buffers[_back], the main thread shows _buffers[_front],
         // _ready holds the third (the newest finished one) plus FreshBit
@@ -199,6 +200,7 @@ namespace Depz.Camera.Sdk.Samples
             catch (DepzException e)
             {
                 _status = "failed: " + e.Code.Value() + ": " + e.Message;
+                _failed = true;   // after the status: Update reports it
             }
         }
 
@@ -236,6 +238,13 @@ namespace Depz.Camera.Sdk.Samples
                 _texture.LoadRawTextureData(_buffers[_front]);
                 _texture.Apply(false);
                 _shown++;
+            }
+            if (_failed)
+            {
+                _failed = false;   // reported once; the status stays on the screen
+                Debug.LogError("DEPZ live depth: " + _status);
+                if (Application.isBatchMode) Application.Quit(1);
+                return;
             }
             if (MaxFrames > 0 && Volatile.Read(ref _frames) >= MaxFrames || _status == "end of the recording")
                 Finish();
@@ -299,6 +308,7 @@ namespace Depz.Camera.Sdk.Samples
             _worker?.Join(2000);
             _pipeline?.Stop();
             _pipeline?.Dispose();
+            _depth?.Dispose();
             _inference?.Dispose();
             if (_texture != null) Destroy(_texture);
         }

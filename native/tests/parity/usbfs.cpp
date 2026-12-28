@@ -301,20 +301,20 @@ Result run_usbfs(const std::filesystem::path &contracts) {
     check(r, got == want, "alt_choice " + c.dump() + ": " + got);
   }
   // negotiation
-  for (const json &c : doc.at("negotiation")) {
+  const auto negotiation = [&](const uvc::UvcDescriptors &of, const json &c) {
     Replay ep0(c.at("requests"));
     const json &m = c.at("mode");
     std::string got;
     json result;
     try {
-      const uvc::Negotiated n = uvc::negotiate(ep0, u, m.at("fourcc"), m.at("width"), m.at("height"),
+      const uvc::Negotiated n = uvc::negotiate(ep0, of, m.at("fourcc"), m.at("width"), m.at("height"),
                                                m.at("fps").get<double>(), speed_of(c.at("speed")), "/dev/bus/usb/001/002");
       result = {{"format_index", n.format.index},
                 {"frame_index", n.frame.index},
                 {"frame_interval", n.probe.dwFrameInterval},
                 {"max_frame_size", n.max_frame_size()},
                 {"max_payload_transfer_size", n.probe.dwMaxPayloadTransferSize},
-                {"committed_hex", hex(n.probe.pack(static_cast<size_t>(uvc::probe_size(u.bcd_uvc))))},
+                {"committed_hex", hex(n.probe.pack(static_cast<size_t>(uvc::probe_size(of.bcd_uvc))))},
                 {"alt", n.alt ? json(n.alt->alt) : json(nullptr)},
                 {"transfer", n.transfer},
                 {"packet_size", n.packet_size},
@@ -330,6 +330,20 @@ Result run_usbfs(const std::filesystem::path &contracts) {
         ok = ok && result.contains(it.key()) && result.at(it.key()) == it.value();
     }
     check(r, ok, "negotiation '" + c.at("what").get<std::string>() + "': " + (got.empty() ? result.dump() : got) + " " + ep0.mismatch);
+  };
+  for (const json &c : doc.at("negotiation")) negotiation(u, c);
+  // a frame size in several frame descriptors: found by its rate too
+  for (const auto &[family, w] : doc.at("fast_modes").items()) {
+    const uvc::UvcDescriptors fast = uvc::parse_descriptors(unhex(w.at("descriptors_hex")));
+    for (const json &m : w.at("found")) {
+      const uvc::Mode got = uvc::find_mode(fast, "MJPG", m.at("width"), m.at("height"), m.at("fps"));
+      check(r, got.format->index == m.at("format_index") && got.frame->index == m.at("frame_index") &&
+                   got.interval == m.at("frame_interval"),
+            "find_mode of a " + family + " " + m.dump() + ": frame " + std::to_string(got.frame->index) + ", interval " +
+                std::to_string(got.interval));
+    }
+    // and asked for with that frame's index and the mode's own interval
+    for (const json &c : w.at("negotiation")) negotiation(fast, c);
   }
   // reassembly
   for (const json &c : doc.at("reassembly")) {

@@ -31,6 +31,7 @@
 #include <rclcpp/rclcpp.hpp>
 
 #include "camera_node.hpp"
+#include "node_config.hpp"
 #include "probe.hpp"
 
 namespace
@@ -100,6 +101,36 @@ TEST_F(Recalibration, diagnostics_give_its_mode_and_state) {
     EXPECT_EQ(v.at("recalibration_stored"), "no") << value;
     EXPECT_FALSE(v.at("recalibration_state").empty());
   }
+}
+
+// What a camera's pipeline is made with: only store writes into the camera or on the website.
+TEST(RecalibrationOf, a_camera_is_corrected_and_stored_as_the_parameters_say) {
+  struct Case
+  {
+    std::string recalibration;
+    bool web_copy;
+    int mode, persist, web;
+  };
+  for (const Case & c : std::vector<Case>{
+      {"off", true, DEPZ_RECAL_OFF, DEPZ_SWITCH_OFF, DEPZ_SWITCH_OFF},
+      {"memory", true, DEPZ_RECAL_CONTINUOUS, DEPZ_SWITCH_OFF, DEPZ_SWITCH_OFF},
+      {"store", true, DEPZ_RECAL_CONTINUOUS, DEPZ_SWITCH_ON, DEPZ_SWITCH_ON},
+      {"store", false, DEPZ_RECAL_CONTINUOUS, DEPZ_SWITCH_ON, DEPZ_SWITCH_OFF}})
+  {
+    depz_ros2::NodeConfig config;
+    config.recalibration = c.recalibration;
+    config.recalibration_web_copy = c.web_copy;
+    const auto r = depz_ros2::recalibration_of(config);
+    EXPECT_EQ(static_cast<int>(r.mode), c.mode) << c.recalibration;
+    EXPECT_EQ(static_cast<int>(r.persist), c.persist) << c.recalibration;
+    EXPECT_EQ(static_cast<int>(r.web_copy), c.web) << c.recalibration;
+    config.recording = "a.mkv";
+    EXPECT_EQ(static_cast<int>(depz_ros2::recalibration_of(config).mode), DEPZ_RECAL_OFF);
+    config.recording.clear();
+    config.from_ros = true;
+    EXPECT_EQ(static_cast<int>(depz_ros2::recalibration_of(config).mode), DEPZ_RECAL_OFF);
+  }
+  EXPECT_EQ(depz_ros2::NodeConfig().recalibration, "memory");
 }
 
 TEST_F(Recalibration, another_value_is_refused_when_the_node_starts) {

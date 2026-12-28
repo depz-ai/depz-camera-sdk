@@ -9,12 +9,15 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <set>
 #include <string>
 #include <system_error>
 
 #include <depz/depz.h>
 
+#include "cameras/camera_models.hpp"
+#include "cameras/camera_specs.hpp"
 #include "parity.hpp"
 #include "platform/camera_listing.hpp"
 
@@ -227,6 +230,40 @@ Result run_camera_family_modes(const std::filesystem::path &contracts) {
   for (const auto &[family, removed] : doc.at("removed").items()) {
     Check c(r, "camera-family-modes " + family + " removed");
     for (const auto &w : removed) check_lookup(c, family, w.at("slug").get<std::string>(), w);
+  }
+  const ojson &fast = doc.at("fast_modes");
+  for (const auto &[family, w] : fast.at("families").items()) {
+    Check c(r, "camera-family-modes " + family + " fast");
+    const cameras::FamilyData *f = cameras::spec_by_camera_family(family);
+    const auto same = [&](const cameras::ModeData *rows, size_t n, const ojson &want) {
+      if (!c.equal("count", n, want.size())) return;
+      for (size_t i = 0; i < n; i++) {
+        c.equal("slug", std::string(rows[i].slug), want[i].at("slug").get<std::string>());
+        c.equal("kind", std::string(rows[i].kind), want[i].at("kind").get<std::string>());
+        c.truth("rate and scale", rows[i].fps == want[i].at("fps").get<double>() &&
+                                      rows[i].scale_x == want[i].at("scale_x").get<double>());
+      }
+    };
+    same(f->modes + f->n_modes, f->n_fast_modes, w.at("modes"));
+    same(f->removed + f->n_removed, f->n_fast_removed, w.at("removed"));
+  }
+  {
+    Check c(r, "camera-family-modes fast rule");
+    for (const auto &w : fast.at("rule")) {
+      const cameras::CameraModel *model =
+          cameras::camera_model_of_serial(w.at("serial_prefix").get<std::string>() + "00000000");
+      if (!c.truth("model", model != nullptr)) continue;
+      cameras::FamilyData f = *cameras::spec_by_camera_family(model->camera_family);
+      f.fast_modes_firmware = w.at("from_firmware").is_null() ? 0 : w.at("from_firmware").get<int64_t>();
+      const std::optional<int64_t> firmware =
+          w.at("firmware").is_null() ? std::nullopt : std::optional<int64_t>(w.at("firmware").get<int64_t>());
+      const bool has = cameras::has_fast_modes(f, *model, firmware);
+      c.equal(w.dump().substr(0, 80), has, w.at("has").get<bool>());
+      if (has) f = cameras::with_fast_modes(f);
+      ojson offered = ojson::array();
+      for (size_t i = 0; i < f.n_modes; i++) offered.push_back(f.modes[i].slug);
+      c.equal("offered", offered.dump(), w.at("offered").dump());
+    }
   }
   {
     Check c(r, "camera-family-modes lookups");

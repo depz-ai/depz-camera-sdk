@@ -62,6 +62,18 @@ def family_table(family: str) -> Optional[dict]:
     return entry
 
 
+def mode_table(family: str, eye_h: int, nominal_period_ns: Optional[int]) -> Optional[dict]:
+    """:func:`family_table` for a mode: with the ``entry`` of the ``fast_modes`` row of that height
+    and rate (the nominal period within 0.1 ms) merged over it, where the family has one
+    (FORMAT.md section 4: in a fast mode the sensor runs on another clock, line and frame)."""
+    t = family_table(family)
+    if t is not None and nominal_period_ns:
+        for m in t.get("fast_modes") or ():
+            if m["eye_h"] == eye_h and abs(nominal_period_ns - 1e9 / m["fps"]) < 100_000:
+                return _merge(t, m["entry"])
+    return t
+
+
 @dataclass(frozen=True, slots=True)
 class TimingModel:
     """The model of one capture: a family, a FourCC, a frame height."""
@@ -122,10 +134,11 @@ def timing_model(family: str, fourcc: str, eye_h: int, stereo: bool,
     """The model of a capture, or None when the contract has no readout for
     ``family`` / ``fourcc``. ``nominal_period_ns``: the mode's (1 / its frame rate; None:
     unknown) - a family whose readout scales with the frame period (``readout_period_ns``)
-    reads out slower in a slower mode: its row time, offset and their uncertainties scale.
+    reads out slower in a slower mode: its row time, offset and their uncertainties scale. A fast
+    mode has numbers of its own (:func:`mode_table`).
     ``turned_eyes``: the camera's firmware turns one sensor's picture (a Varius V on firmware 3 and
     later)."""
-    t = family_table(family)
+    t = mode_table(family, eye_h, nominal_period_ns)
     if t is None or eye_h <= 0:
         return None
     ro = (t.get("readout") or {}).get(fourcc.upper())
@@ -349,14 +362,17 @@ def exposure_estimate(model: Optional[TimingModel], *, auto: Optional[bool],
     rule = period_rule_of(model)
     if auto is False and snapped is not None:
         return snapped
-    if rule and mode_period_ns and mode_period_ns > rule["nominal_period_ns"] + 2 * row:
+    longer = 2 * row                             # than the rule's own frame by more than this: another frame
+    if rule and mode_period_ns and mode_period_ns < rule["nominal_period_ns"] + 100_000:
+        longer = max(longer, mode_period_ns - rule["nominal_period_ns"])     # "90 fps" is 90.7 in the camera
+    if rule and mode_period_ns and mode_period_ns > rule["nominal_period_ns"] + longer:
         rule, limit = None, mode_period_ns       # the mode sets the period
     e = u = None
     if control_value is not None and unit and (auto is False or (auto is True and ex.get("readback_under_auto"))):
         e = control_value * unit
         u = e * ex.get("unit_rel_uncertainty", 0.0) + row / 2
     elif rule and auto is not None and period_ns:
-        if period_ns > rule["nominal_period_ns"] + 2 * row:
+        if period_ns > rule["nominal_period_ns"] + longer:
             e = period_ns - rule["overhead_ns"]
             u = rule["overhead_uncertainty_ns"]
         else:

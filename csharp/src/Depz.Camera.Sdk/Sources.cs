@@ -72,6 +72,9 @@ namespace Depz.Camera.Sdk
         private depz_source_handle? _native;
         private bool _open;
 
+        /// <summary>The settings in force when it was made: its own from then on.</summary>
+        private protected readonly Settings MadeWith = DepzSdk.CurrentSettings;
+
         internal FrameSource() { }
 
         /// <summary>The native source, made on first use (construction does no I/O).</summary>
@@ -454,7 +457,7 @@ namespace Depz.Camera.Sdk
             o.pace_playback = PacePlayback ? NativeMethods.DEPZ_SWITCH_ON : NativeMethods.DEPZ_SWITCH_OFF;
             var p = Utf8.Bytes(Path);
             depz_source_handle s;
-            fixed (byte* pp = p) Status.Check(NativeMethods.depz_source_create_recording(DepzSdk.Context(), pp, &o, out s));
+            fixed (byte* pp = p) Status.Check(NativeMethods.depz_source_create_recording(DepzSdk.Context(MadeWith), pp, &o, out s));
             _created = true;
             return s;
         }
@@ -860,7 +863,7 @@ namespace Depz.Camera.Sdk
                 vt.camera_control_set = Callbacks.SourceControlSet;
             }
             vt.user = UserPtr.Alloc(this);
-            var st = NativeMethods.depz_source_create_custom(DepzSdk.Context(), &vt, out var s);
+            var st = NativeMethods.depz_source_create_custom(DepzSdk.Context(MadeWith), &vt, out var s);
             if (st != NativeMethods.DEPZ_OK)
             {
                 UserPtr.Free(vt.user);   // a create that fails does not call release
@@ -910,8 +913,6 @@ namespace Depz.Camera.Sdk
                     var list = UserPtr.Get<CustomFrameSource>(user)._listed;
                     if (i >= (nuint)list.Count) return NativeMethods.DEPZ_E_INVALID_ARGUMENT;
                     list[(int)i].To(o);
-                    o->has_value = 1;    // a Control's Value is a value
-                    o->has_default = 1;
                     return NativeMethods.DEPZ_OK;
                 }
                 catch (Exception ex) { return Status.FromException(ex); }

@@ -269,8 +269,9 @@ typedef struct {
 DEPZ_API depz_status depz_camera_mode_count(const depz_camera *c, size_t *n);
 DEPZ_API depz_status depz_camera_mode_at(const depz_camera *c, size_t i, depz_mode_t *out);
 
-/* A camera family's offered capture modes, without a camera (Python:
- * spec_by_camera_family(f).modes). camera_family: "varius", "minima",
+/* The capture modes offered for every camera of a family, without a camera (Python:
+ * spec_by_camera_family(f).modes); a camera with a newer firmware may have more
+ * (depz_camera_mode_at: a frame size then has several rates). camera_family: "varius", "minima",
  * "clarity", "odin", "odin_mini"; another has none (n = 0), as the family
  * controls (depz_camera_family_controls_count). */
 DEPZ_API depz_status depz_camera_family_modes_count(const char *camera_family, size_t *n);

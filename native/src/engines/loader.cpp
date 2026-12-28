@@ -421,9 +421,11 @@ std::string sdk_plugin_dir() {
   if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                           reinterpret_cast<LPCWSTR>(&sdk_plugin_dir), &self))
     return "";
-  wchar_t buf[MAX_PATH];
-  const DWORD n = GetModuleFileNameW(self, buf, MAX_PATH);
-  return u8::str(fs::path(std::wstring(buf, n)).parent_path() / "depz-engines");
+  std::wstring file(32768, L'\0');  // Windows' longest path (MAX_PATH cut a long one short)
+  const DWORD n = GetModuleFileNameW(self, file.data(), static_cast<DWORD>(file.size()));
+  if (n == 0 || n >= file.size()) return "";
+  file.resize(n);
+  return u8::str(fs::path(file).parent_path() / "depz-engines");
 #else
   Dl_info info{};
   if (dladdr(reinterpret_cast<void *>(&sdk_plugin_dir), &info) == 0 || info.dli_fname == nullptr) return "";
@@ -951,15 +953,18 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
   // dlopen would die with SIGBUS on it); the reason says which file and how to put it back.
   auto damaged = [&](const Component &c, const ComponentLocation &l) {
     const ComponentFile *row = c.for_platform(platform_);
-    const bool bundled = row != nullptr && row->bundled();
-    const std::string fix = bundled ? std::string("reinstall the SDK") : "depz engines install " + pack->name;
+    const bool bundled = row != nullptr && row->bundled(), system = row != nullptr && row->system();
+    const std::string fix =
+        bundled  ? std::string("reinstall the SDK")
+        : system ? "reinstall " + (row->system_package.empty() ? std::string("the system's runtime") : row->system_package)
+                 : "depz engines install " + pack->name;
     s.reason = "the installed " + c.name + " runtime is damaged (" + u8::str(u8::path(l.damaged_file).filename()) +
                ": " + l.damaged_why + "): " + fix;
     s.installed = true;
     s.details["component"] = c.name;
     s.details["damaged_file"] = l.damaged_file;
     s.details["damaged"] = l.damaged_why;
-    if (!bundled) s.details["install"] = "depz engines install " + pack->name;
+    if (!bundled && !system) s.details["install"] = "depz engines install " + pack->name;
   };
   // The components: an ONNX Runtime flavour is chosen once per process; any other must be there.
   for (const auto &cn : pack->components) {
@@ -1083,7 +1088,7 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
       s.details["library"] = l.refused_library;
       s.details["accepted"] = {{"min", min}, {"below", c->below_for(row)}};
       if (!c->below_reason.empty()) s.details["below_reason"] = c->below_reason;
-      s.details["install"] = "depz engines install " + pack->name;
+      if (row == nullptr || !row->system()) s.details["install"] = "depz engines install " + pack->name;
       return s;
     }
     if (l.dir.empty() && !l.damaged_file.empty()) {
@@ -1643,24 +1648,26 @@ std::shared_ptr<DepzEngine> Loader::engine(const std::string &slug) {
 }
 
 std::vector<std::pair<depz_log_level, std::string>> Loader::take_logs(const std::string &kind) {
-  depz_engine_plugin_take_log_fn take = nullptr;
+  std::vector<depz_engine_plugin_take_log_fn> takes;
   {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    auto it = plugins_.find(kind);
-    if (it != plugins_.end() && it->second.valid && it->second.take_log != nullptr)
-      take = reinterpret_cast<depz_engine_plugin_take_log_fn>(it->second.take_log);
+    // by the kind, not the file: a kind may have a second build of its plugin ("tensorrt11")
+    for (const auto &[file, plugin] : plugins_)
+      if (file.rfind(kind, 0) == 0 && file.find_first_not_of("0123456789", kind.size()) == std::string::npos &&
+          plugin.valid && plugin.take_log != nullptr)
+        takes.push_back(reinterpret_cast<depz_engine_plugin_take_log_fn>(plugin.take_log));
   }
   std::vector<std::pair<depz_log_level, std::string>> out;
-  if (take == nullptr) return out;
   // The plugin's queue is per thread: called on the thread that opened. A line longer than the
   // buffer arrives cut short (the plugin hands each line once).
   std::vector<char> buf(4096);
-  for (int i = 0; i < 64; i++) {
-    depz_log_level level = DEPZ_LOG_WARNING;
-    const size_t n = take(&level, buf.data(), buf.size());
-    if (n == 0) break;
-    out.emplace_back(level, buf.data());
-  }
+  for (const auto take : takes)
+    for (int i = 0; i < 64; i++) {
+      depz_log_level level = DEPZ_LOG_WARNING;
+      const size_t n = take(&level, buf.data(), buf.size());
+      if (n == 0) break;
+      out.emplace_back(level, buf.data());
+    }
   return out;
 }
 

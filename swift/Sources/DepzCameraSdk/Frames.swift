@@ -393,9 +393,9 @@ public final class FramePacket: @unchecked Sendable, CustomStringConvertible {
     /// The eye depth and the point cloud are in.
     public var eye: Eye { Int(info.eye) == Int(DEPZ_EYE_RIGHT) ? .right : .left }
 
-    /// The region the model ran on, when any.
-    public var roi: InferenceRoi? {
-        info.has_roi != 0 ? InferenceRoi(unchecked: info.roi_x, info.roi_y, info.roi_w, info.roi_h, 0) : nil
+    /// The region the model ran on, when any (Python: FramePacket.roi).
+    public var roi: FrameRect? {
+        info.has_roi != 0 ? FrameRect(x: info.roi_x, y: info.roi_y, w: info.roi_w, h: info.roi_h) : nil
     }
 
     /// When its rows were exposed; nil when not known.
@@ -435,7 +435,8 @@ public final class RawFrame: @unchecked Sendable {
 
     /// Source-local time of the capture library.
     public var ptsUs: Int64 { info.pts_us }
-    /// The grab counter (1 for the first grab, never reset).
+    /// The source's frame counter, from 1, never reset. A camera: the frames captured, a gap is frames
+    /// this program did not take or that came damaged. A recording: the grabs.
     public var sequence: Int64 { info.sequence }
     /// Index in a recording; nil live.
     public var sourceFrameIdx: Int64? { info.source_frame_index >= 0 ? info.source_frame_index : nil }

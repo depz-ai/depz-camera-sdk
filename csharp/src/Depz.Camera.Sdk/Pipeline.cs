@@ -172,6 +172,7 @@ namespace Depz.Camera.Sdk
         private readonly FrameSource _source;
         private readonly Stage[] _stages;
         private readonly PipelineConfig _config;
+        private readonly Settings _settings = DepzSdk.CurrentSettings;   // in force when it was made: its own from then on
         private depz_pipeline_handle? _native;
         private bool _started, _stopped;
 
@@ -216,7 +217,7 @@ namespace Depz.Camera.Sdk
             cfg.no_frames_after_s = c.NoFramesAfterS ?? -1.0;
             cfg.engine_stall_after_s = c.EngineStallAfterS ?? -1.0;
             if (c.CanvasSize is { } cs) { cfg.canvas_width = cs.Width; cfg.canvas_height = cs.Height; }
-            var recal = (c.Recalibration ?? DepzSdk.CurrentSettings.RecalibrationConfigFor(_source.IsLive)).ToNative();
+            var recal = (c.Recalibration ?? _settings.RecalibrationConfigFor(_source.IsLive)).ToNative();
             cfg.recalibration = &recal;
             depz_roi_t roi;
             if (c.Roi != null)
@@ -304,10 +305,12 @@ namespace Depz.Camera.Sdk
         /// <summary>The packet of the photo RequestPhoto asked for: the next one with
         /// IsSnapshot, the preview packets before it dropped. null when the timeout passes
         /// (null: no limit), the pipeline stops or a replay ends. Outside photo mode no packet
-        /// is a photo: use Get. Python: wait_photo(timeout).</summary>
+        /// is a photo: use Get. After a failure ended the run a photo made before it still comes,
+        /// then the failure is thrown. Python: wait_photo(timeout).</summary>
         public FramePacket? WaitPhoto(TimeSpan? timeout = null)
         {
-            if (!IsRunning) return null;
+            // as Get: a run that failed may have left the photo queued
+            if (_native == null || !_started || _stopped) return null;
             var st = NativeMethods.depz_pipeline_wait_photo(_native!, Status.Timeout(timeout), out var f);
             if (st == NativeMethods.DEPZ_E_END_OF_STREAM) { _source.AtEof = true; f.Dispose(); return null; }
             if (st == NativeMethods.DEPZ_E_TIMEOUT || st == NativeMethods.DEPZ_E_INVALID_STATE) { f.Dispose(); return null; }

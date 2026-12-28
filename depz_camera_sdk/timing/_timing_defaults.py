@@ -625,8 +625,105 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                                                'writes). Not measured: 20, 7.5 and 5 fps, '
                                                                'one eye at 25 fps (4.1 ms, near the limit), '
                                                                'a longer exposure after a stretched frame.'}},
-                         'eye_offset_uncertainty_ns': 200000},
+                         'eye_offset_uncertainty_ns': 200000,
+                         'fast_modes_about': 'The modes faster than 30 frames per second '
+                                             "(contracts/cameras.json fast_modes: a newer firmware's; all "
+                                             "MJPEG). 'entry' is merged over the family's entry, as a "
+                                             "family's own keys over its 'like', in a mode of 'eye_h' rows "
+                                             "whose nominal period is that of 'fps' (within 0.1 ms): the "
+                                             'sensor runs on another clock, line and frame there. Classes: '
+                                             'MEASURED on one Varius (RN198NKBJR, 2026-12-26, trial image '
+                                             'S7; strobe and a steady lamp), CODE (the clock rule 0.6 MHz x '
+                                             'multiplier / line / frame), ASSUMED. The firmware itself is '
+                                             'not released: measure again on it.',
+                         'fast_modes': [{'fps': 60,
+                                         'eye_h': 720,
+                                         'why': 'Line 1420 clocks of 64.8 MHz, frame 760 rows: 60.04 fps '
+                                                '(CODE; MEASURED 60.02 to 60.05). MEASURED: the exposure is '
+                                                'the rule of anti_banding with 456 / 380 rows per half '
+                                                'period at 50 / 60 Hz (9.99 / 8.33 ms, the light 31 to 60 us '
+                                                'longer, a 50 us flash included); 512 and more stretch the '
+                                                'frame. Of a write: one value alone N+3 (31 of 40; N+4 late '
+                                                'in the frame, from about 0.8 of the period on: the latch '
+                                                'point 2.2 ms before the last row), a pair: 80 of 80 with '
+                                                'two frames that have the first value only. ASSUMED: the end '
+                                                'of the readout 9 rows before PTS(N+1), as at 30 fps; one '
+                                                'eye; leaving and entering a longer frame.',
+                                         'entry': {'row_time_ns': 21913.58,
+                                                   'readout_period_ns': 16654321,
+                                                   'next_pts': {'offset_ns': -200000},
+                                                   'exposure': {'period_rule': {'nominal_period_ns': 16654321,
+                                                                                'overhead_ns': 153395,
+                                                                                'max_in_frame_ns': 16500926},
+                                                                'anti_banding': {'latch': {'before_last_row_ns': 2200000,
+                                                                                           'uncertainty_ns': 1000000},
+                                                                                 'mains_rows': {'auto_longest_half_periods': {'0': 1,
+                                                                                                                              '1': 1,
+                                                                                                                              '2': 1}}},
+                                                                'write_latency': {'both_eyes': {'needs_ns': 8500000,
+                                                                                                'frames': 3,
+                                                                                                'frames_fit': 2}},
+                                                                'write_pair': {'first_extra_frames': 0,
+                                                                               'extra_frames': 2,
+                                                                               'leaving_long': {'exposure': None,
+                                                                                                'gain': None}},
+                                                                'write_queue': {'both_eyes': None,
+                                                                                'one_eye': None,
+                                                                                'why': 'Rows of quick writes '
+                                                                                       'were not measured in '
+                                                                                       'this mode: every '
+                                                                                       'value of a row is in '
+                                                                                       'doubt.'}}}},
+                                        {'fps': 90,
+                                         'eye_h': 360,
+                                         'why': 'Rows binned in pairs in the sensor: a row of the frame is '
+                                                'one row of its readout. Line 1420 clocks of 51 MHz, frame '
+                                                '396 rows (CODE): MEASURED 11025.88 us (90.70 fps), a row '
+                                                "27.852 +-0.005 us, the last row's readout 179 us before "
+                                                'PTS(N+1) (known but for whole flash periods of 7.1 ms; the '
+                                                'other choices are out of question). Exposure: 359 / 299 '
+                                                'rows per half period at 50 / 60 Hz (9.996 / 8.325 ms), both '
+                                                'fit; 512 and more stretch the frame. Of a write: the right '
+                                                'eye N+3 (31 of 40; N+4 late in the frame, from 0.55 to 0.7 '
+                                                'of the period on: the latch point about 2.9 ms before the '
+                                                'last row), the left one frame later (80 of 80): '
+                                                "first_eye_needs_ns is below this mode's blanking of 1.0 ms. "
+                                                'A pair: the right eye has two frames with the first value '
+                                                "only, the left has both 3 frames after the right eye's "
+                                                'first change: in doubt from the first frame to the last. '
+                                                'ASSUMED: the first data 8 rows after row 0; one eye; '
+                                                'leaving and entering a longer frame.',
+                                         'entry': {'sensor_rows': 360,
+                                                   'row_time_ns': 27843.14,
+                                                   'readout_period_ns': 11025883,
+                                                   'next_pts': {'offset_ns': -179000},
+                                                   'exposure': {'period_rule': {'nominal_period_ns': 11025883,
+                                                                                'overhead_ns': 194902,
+                                                                                'max_in_frame_ns': 10830981},
+                                                                'anti_banding': {'latch': {'before_last_row_ns': 2900000,
+                                                                                           'uncertainty_ns': 1200000},
+                                                                                 'mains_rows': {'auto_longest_half_periods': {'0': 1,
+                                                                                                                              '1': 1,
+                                                                                                                              '2': 1}}},
+                                                                'write_latency': {'both_eyes': {'needs_ns': 8500000,
+                                                                                                'frames': 4,
+                                                                                                'frames_fit': 3,
+                                                                                                'first_eye_needs_ns': 500000}},
+                                                                'write_pair': {'extra_frames': 2,
+                                                                               'leaving_long': {'exposure': None,
+                                                                                                'gain': None}},
+                                                                'write_queue': {'both_eyes': None,
+                                                                                'one_eye': None,
+                                                                                'why': 'Rows of quick writes '
+                                                                                       'were not measured in '
+                                                                                       'this mode: every '
+                                                                                       'value of a row is in '
+                                                                                       'doubt.'}}}}]},
               'minima': {'like': 'varius',
+                         'fast_modes_why': "The Varius' (like): the same sensor and settings. For this "
+                                           'family by the emulator only (2026-12-27: rows, periods, the '
+                                           'exposures 456 / 380 and 359 / 299 rows, the automatic at one '
+                                           'half period); nothing of it was measured on a Minima.',
                          'controller': 'Sunplus SPCA2688',
                          'exposure': {'unit_ns': None,
                                       'unit_why': 'There is none (CODE): the firmware does not take the UVC '
@@ -831,6 +928,7 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                                "table and sensor. Provisional until a Minima's rows are "
                                                'timed at a slow rate.'},
               'clarity': {'like': 'varius',
+                          'fast_modes': None,
                           'sensor_rows': 1080,
                           'row_time_ns': 30170,
                           'row_time_uncertainty_ns': 30,
@@ -1047,4 +1145,4 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
 
 # SHA-256 of contracts/camera-timing/timing.json (its text, LF line ends): which constants a
 # recording was timed with (its TIMING_MODEL tag, contracts/recording/FORMAT.md)
-TIMING_SHA256 = '0f83cabc1e4528431c5b2968898139317f2957aaee47791f61333fd47701d39b'
+TIMING_SHA256 = '1c949f6d091a9d098f6c2a41943164a405082f62b640390582ca42fc2f31e65a'

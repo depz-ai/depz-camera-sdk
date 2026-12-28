@@ -56,8 +56,9 @@ class RawFrame:
     ``source.t0_monotonic_ns`` for absolute time."""
 
     sequence: int
-    """Monotonic counter incremented per ``grab()``. Useful for debugging
-    gaps; not the same as ``source_frame_idx``."""
+    """The source's frame counter, from 1, never reset. A camera: the frames
+    captured, a gap is frames this program did not take or that came damaged.
+    A recording: the grabs; not the same as ``source_frame_idx``."""
 
     source_frame_idx: Optional[int] = None
     """Replay-only: index in the recording's frame index, set by
@@ -291,7 +292,7 @@ class SourceStats:
     frames_lost: int = 0
     """Frames the camera sent that the capture did not deliver in the
     current stream: gaps in the driver's frame sequence (Linux only), and
-    JPEGs that came without their end (part of the picture is missing)."""
+    JPEGs that came with a part of the picture missing."""
 
     packets_without_time: int = 0
     """Packets the capture library gave without a timestamp (skipped)."""

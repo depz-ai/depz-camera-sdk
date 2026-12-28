@@ -44,7 +44,7 @@ terminal now has ROS switched on.
 Download the file of your distribution from the SDK's release, `ros-jazzy-depz-camera_<version>-1noble_amd64.deb`
 (Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); on ARM64 the `_arm64.deb` beside it,
 `ros-jazzy-depz-camera_<version>-1noble_arm64.deb` or `ros-humble-depz-camera_<version>-1jammy_arm64.deb`;
-this package is version **0.7.2**. Install it with `apt`, which also takes the few ROS packages it needs:
+this package is version **0.7.3**. Install it with `apt`, which also takes the few ROS packages it needs:
 
 <!-- doc-check: skip — apt installs the file the user downloaded -->
 ```bash
@@ -93,7 +93,7 @@ ros2 run depz_camera doctor
 ```text
 OK    versions: package <version>, SDK library <version>, ROS jazzy
 OK    cameras the SDK can use: DEPZ Varius <serial>
-OK    depth engines the SDK runs: none  — no NVIDIA GPU: the classical matcher sgbm
+OK    depth engines the SDK runs: none  — no GPU engine runs: the classical matcher sgbm
 OK    recalibration: the node's parameter recalibration, default memory  — corrected while the node runs, never stored; README 'Recalibration'
 WARN  compressed_image_transport is not installed (colour images as JPEG)  — sudo apt install ros-jazzy-image-transport-plugins
 OK    releases: this is SDK <version>  — newer versions: https://github.com/depz-ai/depz-camera-sdk/releases (doctor makes no network call)
@@ -1110,7 +1110,8 @@ Run `ros2 run depz_camera doctor` first: it checks the computer and the package 
 | `2 DEPZ cameras are attached (…): name one with the serial parameter` | [Several cameras, and no serial named](#several-cameras-and-no-serial-named) |
 | `no permission to open the camera` or `no permission to use the USB device` | [No permission to open the camera](#no-permission-to-open-the-camera) |
 | `no camera yet: … Device or resource busy` | [The camera is open in another program](#the-camera-is-open-in-another-program) |
-| `has firmware … it is used from firmware …`, `has no calibration`, `names no model this SDK knows` | [The SDK refuses the camera](#the-sdk-refuses-the-camera) |
+| `has firmware … it is used from firmware …` | [Update the camera's firmware](#update-the-cameras-firmware) |
+| `has no calibration`, `names no model this SDK knows` | [The SDK refuses the camera](#the-sdk-refuses-the-camera) |
 | Depth about 1 frame a second, or full of holes | [Depth is slow, or full of holes](#depth-is-slow-or-full-of-holes) |
 | `engine pack not installed`, `depth_variant is needed` | [A depth model does not start](#a-depth-model-does-not-start) |
 | About 16 frames a second from the camera | [Few frames a second in a dim room](#few-frames-a-second-in-a-dim-room) |
@@ -1198,7 +1199,7 @@ and takes the camera when the other program lets go. Find the owner and close it
 <!-- doc-check: skip — system tools, nothing of this repository to check -->
 ```bash
 v4l2-ctl --list-devices        # which /dev/videoN is the camera
-lsof /dev/video2               # the programs that have it open
+sudo lsof /dev/video2          # the programs that have it open
 ```
 
 A program that writes the camera (a firmware update, a new name, a calibration) holds it for as long as it writes: the
@@ -1208,7 +1209,7 @@ second line says so, and the node goes on by itself when the write is done.
 
 <!-- doc-check: skip — the SDK's own refusals, as the node prints them -->
 ```text
-[FATAL] camera SERIAL has firmware 1; it is used from firmware 3 on
+[FATAL] camera SERIAL has firmware 1; it is used from firmware 4 on: update it in the DEPZ viewer, or with 'python -m depz_camera_tools.update_firmware SERIAL' (pip install -U depz-camera-tools)
 [FATAL] camera SERIAL has no calibration (number 0)
 [FATAL] no calibration of camera SERIAL verifies against its crc [flash: …; web: …]
 [FATAL] the serial of camera SERIAL names no model this SDK knows
@@ -1218,14 +1219,53 @@ The camera is there and the SDK will not use it; waiting would not change that, 
 code 1 (`exit_on_failure`). In a container (`container:=true`) it does not end the process: its status in `/diagnostics` is
 `ERROR`, `state` `FAILED`, `last_error` the same words, and the other cameras go on.
 
-- `has firmware 1; it is used from firmware 3 on`: an old camera. Update its firmware with the DEPZ camera viewer; the node
-  never writes firmware. Then start the node again.
+- `has firmware 1; it is used from firmware 4 on`: the camera needs a firmware update, once; the node never writes firmware.
+  See [Update the camera's firmware](#update-the-cameras-firmware).
 - `has no calibration`, or `no calibration … verifies against its crc`: the SDK reads the calibration from the camera
   and, when that copy cannot be used, asks depz.ai for it. The bracket lists each source it tried (the camera's flash, depz.ai) and what it said; a
   `web:` entry that says the server could not be reached is a computer with no way to depz.ai. If the bracket does not explain
   it, report the line to DEPZ.
 - `names no model this SDK knows`: a camera model newer than the SDK release the package is built against. Take the latest
   release ([Install](#install)).
+
+### Update the camera's firmware
+
+From version 0.7.3 on a DEPZ Varius needs firmware 4 (a Varius V: firmware 3) and a DEPZ Minima firmware 3. An older one is not used until it is updated.
+The update takes about half a minute and keeps the camera's serial, calibration and correction; picture settings saved in
+the camera (exposure, white balance ...) return to their defaults. **Do not unplug the camera and do not switch the
+computer off while it runs.**
+
+On the robot, also without a screen (Python 3.10 or newer; x86_64 or ARM64):
+
+1. Stop the node, and every other program that uses the camera. If the node runs in Docker, do the next steps on the
+   computer itself, not in the Docker container: the camera leaves the USB bus and comes back during the update, and the container
+   does not see it come back. The user needs the same camera access as the node (the group `video`).
+2. Install the tools in a Python environment of their own, apart from ROS:
+
+   <!-- doc-check: skip — writes a camera's firmware; needs the network -->
+   ```bash
+   sudo apt install python3-venv
+   python3 -m venv ~/depz-tools
+   ~/depz-tools/bin/pip install -U depz-camera-tools
+   ```
+
+3. Update the camera. It shows what the camera runs and asks before it writes:
+
+   <!-- doc-check: skip — writes a camera's firmware -->
+   ```bash
+   ~/depz-tools/bin/python -m depz_camera_tools.update_firmware
+   ```
+
+   With several cameras add the serial of the one to update. In a script add `--yes`: without a terminal and without `--yes` it
+   writes nothing. Exit status: 0 the firmware is current, 1 the update failed (the text says what to do), 2 wrong command
+   line, 3 not confirmed, 4 not possible (no such camera, in use, ...); with 3 and 4 nothing was written.
+4. Start the node again.
+
+If the update was interrupted, leave the camera plugged in and run the same command with `--restore` on the same computer: it
+puts the previous firmware back from the backup made before the update.
+
+Or use another computer: plug the camera into one with the DEPZ viewer (Linux, Windows or macOS), take **Update** there, and
+plug the camera back into the robot.
 
 ### Depth is slow, or full of holes
 

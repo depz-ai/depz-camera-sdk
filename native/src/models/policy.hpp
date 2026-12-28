@@ -44,6 +44,8 @@ struct CompatEntry {
   std::string family, engine, status;
   std::optional<std::string> precision, reason, min_input;
   std::vector<SizeLimit> refused_from;
+  // compat.json graph_fusion_off_from: from this size on the engine runs without its provider's graph fusion
+  std::optional<Size> graph_fusion_off_from;
   std::map<std::string, DevicePrecision> precision_by_device;
   bool verified = true;  // compat.json "verified": false - limits without verifying the family
   // compat.json verified_on: the GPU archs ("sm_120") `precision` is verified on (empty: every

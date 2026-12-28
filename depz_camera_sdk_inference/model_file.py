@@ -8,6 +8,7 @@ Re-exported by :mod:`.base` for code that imports from there."""
 import hashlib
 import json
 import logging
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -52,6 +53,12 @@ _SLUG_RESOLVER_URL = "https://depz.ai/api/public/get-model-file-link"
 
 
 _slug_cache: dict[str, str] = {}
+
+
+# The waits between the tries of one download (native: kModelRetryDelaysMs): a name lookup or a
+# server that fails once must not cost a board its engine (build_inference takes the next one).
+# Short: without a network, each engine's file is waited for so long.
+_RETRY_DELAYS_S: "tuple[float, ...]" = (1.0, 3.0)
 
 
 # Model grade/tag metadata lives inline next to each variant
@@ -335,6 +342,23 @@ class ModelFile:
     def _fetch(self, dest: Path,
                progress_cb: "Optional[Callable[[int, int], None]]",
                timeout: float) -> tuple[int, str]:
+        """:meth:`_fetch_once`, tried again after each of :data:`_RETRY_DELAYS_S` when it broke
+        on the way: no answer, a cut, a 5xx, 408 or 429 (another 4xx is the answer)."""
+        for delay in _RETRY_DELAYS_S:
+            try:
+                return self._fetch_once(dest, progress_cb, timeout)
+            except DepzError as e:
+                status = e.details.get("status")
+                if e.code is not ErrorCode.DOWNLOAD_FAILED or (
+                        status is not None and status < 500 and status not in (408, 429)):
+                    raise
+                _LOGGER.info("%s: trying again in %g s", e.message, delay)
+            time.sleep(delay)
+        return self._fetch_once(dest, progress_cb, timeout)
+
+    def _fetch_once(self, dest: Path,
+                    progress_cb: "Optional[Callable[[int, int], None]]",
+                    timeout: float) -> tuple[int, str]:
         """Resolve the slug and stream the payload into ``dest``;
         returns ``(size, sha256)`` of what was written. A link taken
         from the per-process cache that answers 403/404 (expired signed

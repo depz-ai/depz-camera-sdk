@@ -28,6 +28,7 @@
 #include <map>
 
 #include "common/abi.hpp"
+#include "live_camera.hpp"
 #include "platform/camera_listing.hpp"
 #include "platform/camera_controls.hpp"
 #include "platform/capture_stream.hpp"
@@ -229,6 +230,7 @@ TEST_CASE("a camera's stream: frames in order, timed, decodable") {
   std::stringstream ss(spec);
   for (std::string part; std::getline(ss, part, ',');) f.push_back(part);
   REQUIRE(f.size() == 7);
+  REQUIRE(live_refusal(depz::platform::list_attached(), f[0]) == "");
   depz::sources::CaptureOptions o;
   o.node = f[0];
   o.camera_family = f[1];

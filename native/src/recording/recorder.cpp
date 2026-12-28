@@ -158,14 +158,21 @@ void Recorder::start() {
 }
 
 void Recorder::feed(RecFrame frame) {
-  {
-    std::lock_guard<std::mutex> lock(mu_);
-    if (!running_ || paused_) return;
+  // One lock for the check and the queueing: a pause's mark comes after every frame let through.
+  std::lock_guard<std::mutex> lock(mu_);
+  if (!running_ || paused_) return;
+  while (!late_.empty() && queue_.size() < o_.max_queue) {
+    queue_.push_back(std::move(late_.front()));
+    late_.pop_front();
+    unfinished_++;
   }
-  if (!put(std::move(frame), false)) {
-    std::lock_guard<std::mutex> lock(mu_);
+  if (queue_.size() < o_.max_queue) {
+    queue_.push_back(std::move(frame));
+    unfinished_++;
+  } else {
     dropped_++;
   }
+  cv_.notify_all();
 }
 
 void Recorder::fail(depz_status code, std::string message) {
@@ -182,14 +189,16 @@ void Recorder::count_drop() {
 }
 
 void Recorder::write_calibration(const ojson &packet, int64_t pts_us) {
-  {
-    std::lock_guard<std::mutex> lock(mu_);
-    if (!running_) return;
+  Packet item{"calibration", recording_json(packet), pts_us};
+  std::lock_guard<std::mutex> lock(mu_);
+  if (!running_) return;
+  if (!late_.empty() || queue_.size() >= o_.max_queue) {  // never lost: the frames after it are in its force
+    late_.push_back(std::move(item));
+    return;
   }
-  if (!put(Packet{"calibration", recording_json(packet), pts_us}, false)) {
-    std::lock_guard<std::mutex> lock(mu_);
-    metadata_dropped_++;
-  }
+  queue_.push_back(std::move(item));
+  unfinished_++;
+  cv_.notify_all();
 }
 
 void Recorder::note_controls() {
@@ -218,13 +227,15 @@ void Recorder::resume() {
   {
     std::lock_guard<std::mutex> lock(mu_);
     if (!paused_) return;
-    paused_ = false;
-    if (!running_) return;
+    if (!running_) {
+      paused_ = false;
+      return;
+    }
   }
-  if (!put(Mark{false}, true)) {
-    std::lock_guard<std::mutex> lock(mu_);
-    metadata_dropped_++;
-  }
+  const bool marked = put(Mark{false}, true);  // before the first frame
+  std::lock_guard<std::mutex> lock(mu_);
+  if (!marked) metadata_dropped_++;
+  paused_ = false;
 }
 
 void Recorder::wait_idle() {
@@ -349,20 +360,26 @@ void Recorder::loop_inner() {
     unfinished_--;
     if (unfinished_ == 0) idle_cv_.notify_all();
   }
-  if (first_pts_us_) write_stats();  // the counters at the end
+  std::deque<Item> late;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    late.swap(late_);
+  }
+  for (Item &item : late) dispatch(item);
+  if (started_) write_stats();  // the counters at the end
   writer_->close();
   writer_.reset();
 }
 
 void Recorder::dispatch(Item &item) {
   if (auto *p = std::get_if<Packet>(&item)) {
-    if (!first_pts_us_) early_.push_back(std::move(*p));  // written at time 0 with the first frame
+    if (!started_) early_.push_back(std::move(*p));  // written at time 0 with the first frame
     else mux(p->track, std::max<int64_t>(0, p->pts_us - *first_pts_us_ + pts_offset_us_), p->payload);
     return;
   }
   if (auto *f = std::get_if<Fail>(&item)) throw DepzError(f->code, f->message);
   if (auto *m = std::get_if<Mark>(&item)) {
-    if (!first_pts_us_) return;  // nothing recorded yet: nothing paused
+    if (!started_) return;  // nothing recorded yet: nothing paused
     if (m->paused) {
       resume_pending_ = false;
       mux("recording", last_rel_us_, recording_json(ojson{{"paused", true}}));
@@ -372,13 +389,15 @@ void Recorder::dispatch(Item &item) {
     return;
   }
   auto &raw = std::get<RecFrame>(item);
-  const bool first = !first_pts_us_;
   // the counters' base at the first frame: read before the frame counts as written (a
   // caller that waits for it may let the source read the next one)
-  if (first) stats_base_ = source_counts();
+  if (!started_) stats_base_ = source_counts();
   if (!mux_frame(raw)) return;
   const int64_t rel = last_rel_us_;
-  if (first) write_start();
+  if (!started_) {  // the first frame written (one before it may have failed)
+    write_start();
+    started_ = true;
+  }
   if (resume_pending_) {
     resume_pending_ = false;
     mux("recording", rel, recording_json(ojson{{"paused", false}}));

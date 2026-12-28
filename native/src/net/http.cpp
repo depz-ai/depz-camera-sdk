@@ -66,7 +66,9 @@ std::string file_url_path(const std::string &url) {
     throw EngineError(DEPZ_E_INVALID_ARGUMENT, "a file:// URL names a host", {{"url", url}});
   std::string out;
   for (size_t i = 0; i < rest.size(); i++) {
-    if (rest[i] == '%' && i + 2 < rest.size()) {
+    // (a % that no two hex digits follow is itself: a folder named "100%set")
+    if (rest[i] == '%' && i + 2 < rest.size() && std::isxdigit(static_cast<unsigned char>(rest[i + 1])) &&
+        std::isxdigit(static_cast<unsigned char>(rest[i + 2]))) {
       out += static_cast<char>(std::stoi(rest.substr(i + 1, 2), nullptr, 16));
       i += 2;
     } else {

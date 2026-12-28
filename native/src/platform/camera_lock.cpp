@@ -18,6 +18,7 @@
 
 #else
 #include <fcntl.h>
+#include <pwd.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -82,7 +83,8 @@ CameraLock &CameraLock::operator=(CameraLock &&o) noexcept {
 
 #if defined(_WIN32)
 
-std::string camera_lock_dir() {
+std::string camera_lock_dir(bool *per_user) {
+  if (per_user != nullptr) *per_user = false;
   const std::string forced = env("DEPZ_CAMERA_LOCK_DIR");
   std::error_code ec;
   if (!forced.empty()) {
@@ -104,6 +106,7 @@ std::string camera_lock_dir() {
     }
   }
   if (fs::is_directory(dir, ec)) return u8::str(dir);
+  if (per_user != nullptr) *per_user = true;
   const fs::path user = u8::path(env("LOCALAPPDATA")) / "DEPZ" / "camlocks";
   fs::create_directories(user, ec);
   return u8::str(user);
@@ -219,7 +222,8 @@ bool try_lock(int fd, bool exclusive) {
 
 }  // namespace
 
-std::string camera_lock_dir() {
+std::string camera_lock_dir(bool *per_user) {
+  if (per_user != nullptr) *per_user = false;
   const std::string forced = env("DEPZ_CAMERA_LOCK_DIR");
   std::error_code ec;
   if (!forced.empty()) {
@@ -228,7 +232,13 @@ std::string camera_lock_dir() {
   }
   if (mkdir(kPosixDir, 01777) == 0) (void)chmod(kPosixDir, 01777);  // whatever the umask
   if (usable_dir(kPosixDir)) return kPosixDir;
-  const fs::path user = fs::path(env("HOME")) / ".cache" / "depz" / "camlocks";
+  if (per_user != nullptr) *per_user = true;
+  std::string home = env("HOME");
+  if (home.empty()) {  // a service without it: the user's own (Python's expanduser)
+    const struct passwd *pw = getpwuid(getuid());
+    if (pw != nullptr && pw->pw_dir != nullptr) home = pw->pw_dir;
+  }
+  const fs::path user = fs::path(home) / ".cache" / "depz" / "camlocks";
   fs::create_directories(user, ec);
   return user.string();
 }

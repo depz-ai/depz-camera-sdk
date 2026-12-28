@@ -96,6 +96,7 @@ endif()
 # The source's pump, generic over the kinds: counters, anchors, fan-out (sources.h).
 add_executable(abi_source_calls abi_source_calls.cpp)
 target_link_libraries(abi_source_calls PRIVATE depz_depth depz_doctest depz_warnings depz::internal depz_timing)
+target_compile_definitions(abi_source_calls PRIVATE DEPZ_TEST_WITH_PRIVATE=$<BOOL:${DEPZ_WITH_PRIVATE}>)
 if(EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
   add_test(NAME abi.source-calls COMMAND abi_source_calls)
   set_tests_properties(abi.source-calls PROPERTIES LABELS abi TIMEOUT 120

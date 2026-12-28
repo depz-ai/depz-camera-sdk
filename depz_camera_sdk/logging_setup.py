@@ -287,6 +287,20 @@ def reset_logging_for_tests() -> None:
 _SESSION_NAME_RE = re.compile(r"^\d{8}-\d{6}-\d+$")
 
 
+def _runs(pid: int) -> bool:
+    """Whether a process of this number runs. Windows: False - a log file that is open there cannot
+    be deleted anyway."""
+    if os.name == "nt" or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except PermissionError:                 # another user's
+        return True
+    except (OSError, OverflowError):
+        return False
+    return True
+
+
 def _prune_sessions(log_root: Path, *, keep: int, current: Path) -> None:
     """Best-effort: keep the newest ``keep`` session dirs (by name — the
     timestamp prefix sorts chronologically), never touching ``current``.
@@ -294,7 +308,8 @@ def _prune_sessions(log_root: Path, *, keep: int, current: Path) -> None:
     Only directories whose name matches the session pattern are
     considered, and only log files (``*.log``, rotated ``*.log.N``) are
     deleted from them; a session dir holding anything else is left in
-    place with that content. Failures are logged at DEBUG and ignored —
+    place with that content, and so is one whose program still runs (a
+    viewer open for days). Failures are logged at DEBUG and ignored —
     pruning must never take down startup."""
     try:
         sessions = sorted(
@@ -305,7 +320,7 @@ def _prune_sessions(log_root: Path, *, keep: int, current: Path) -> None:
     except OSError:
         return
     for stale in sessions[keep:]:
-        if stale == current:
+        if stale == current or _runs(int(stale.name.rsplit("-", 1)[1])):
             continue
         try:
             for f in stale.iterdir():

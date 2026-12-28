@@ -139,6 +139,7 @@ class MkvWriter {
   uint64_t duration_at_ = 0;     // file offset of the Duration's float
   uint64_t info_at_ = 0, tracks_at_ = 0, attachments_at_ = 0, tags_at_ = 0, clusters_at_ = 0;
   uint64_t pos_ = 0;             // bytes written
+  bool seek_back_ = false;       // a write failed part way: the next one starts at pos_ again
   // the cluster being filled
   std::string cluster_;
   int64_t cluster_time_ = -1;

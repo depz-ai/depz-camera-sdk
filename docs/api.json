@@ -32,7 +32,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/pipeline.py",
-            "line": 318
+            "line": 341
           },
           "exported_as": [
             "depz_camera_sdk.Pipeline",
@@ -3825,7 +3825,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/base.py",
-            "line": 253
+            "line": 396
           },
           "exported_as": [
             "depz_camera_sdk.FrameSource",
@@ -4186,7 +4186,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/camera_source.py",
-            "line": 137
+            "line": 146
           },
           "exported_as": [
             "depz_camera_sdk.CameraSource",
@@ -4226,7 +4226,7 @@
                 }
               ],
               "returns": "depz_camera_sdk.SourceStats",
-              "doc": "The capture's counters now (:class:`SourceStats`): frames read\nfrom the device since the source was created, frames lost in the\ncurrent stream (gaps in the driver's frame sequence; a frame without\na camera-clock record counts a gap in the kernel's frame times only\nby the period the camera clock measured, never by the mode's nominal\none; Linux only; and, on every system, a JPEG that came without its\nend), packets without a timestamp (skipped)."
+              "doc": "The capture's counters now (:class:`SourceStats`): frames read\nfrom the device since the source was created, frames lost in the\ncurrent stream (gaps in the driver's frame sequence; a frame without\na camera-clock record counts a gap in the kernel's frame times only\nby the period the camera clock measured, never by the mode's nominal\none; Linux only; and, on every system, a JPEG that came with a part\nmissing: seen before anyone gets the frame, or when it is\ndecoded), packets without a timestamp (skipped)."
             },
             {
               "name": "camera_info",
@@ -4358,7 +4358,7 @@
                 }
               ],
               "returns": "Optional[depz_camera_sdk.RawFrame]",
-              "doc": "Pop the latest available frame (drops older ones).\n\nBlocks up to `timeout` seconds for a frame to appear if buffer\nempty. Returns None on timeout (camera momentarily silent).\n\nRaises :class:`DepzError` (``capture_stopped``) once the capture thread has died (device\nerror, stream ended) and its last frame has been handed out —\nthe camera will not produce another frame until it is reopened,\nand a silent ``None`` forever would look like a healthy but idle\npipeline.\n\nDuring a :meth:`Pipeline.reset_camera_source` reopen gap the\nsource is transiently closed — grab() returns ``None`` then, so\nthe pipeline worker rides through the reset. A never-opened\nsource raises — that's a caller bug, not a transient state."
+              "doc": "Pop the latest available frame (drops older ones).\n\nBlocks up to `timeout` seconds for a frame to appear if buffer\nempty. Returns None on timeout (camera momentarily silent).\n\nRaises :class:`DepzError` (``capture_stopped``) once the capture thread has died (device\nerror, stream ended) and its last frame has been handed out —\nthe camera will not produce another frame until it is reopened,\nand a silent ``None`` forever would look like a healthy but idle\npipeline.\n\nDuring a :meth:`Pipeline.reset_camera_source` reopen gap the\nsource is transiently closed — grab() returns ``None`` then, so\nthe pipeline worker rides through the reset. A never-opened\nsource raises — that's a caller bug, not a transient state.\n\nA stream whose first frames come without a JPEG header (the camera\nsends such a one now and then, for as long as it runs) is stopped\nand started again here, up to :data:`HEADERLESS_RESTARTS` times in a\nrow: this call then takes as long as the open. An open that fails raises."
             },
             {
               "name": "close",
@@ -4570,7 +4570,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/mkv_source.py",
-            "line": 228
+            "line": 231
           },
           "exported_as": [
             "depz_camera_sdk.MkvSource",
@@ -5014,7 +5014,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 227
+            "line": 228
           },
           "exported_as": [
             "depz_camera_sdk.SourceInfo"
@@ -5093,7 +5093,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 279
+            "line": 280
           },
           "exported_as": [
             "depz_camera_sdk.SourceStats"
@@ -5110,7 +5110,7 @@
               "name": "frames_lost",
               "type": "int",
               "default": 0,
-              "doc": "Frames the camera sent that the capture did not deliver in the\ncurrent stream: gaps in the driver's frame sequence (Linux only), and\nJPEGs that came without their end (part of the picture is missing)."
+              "doc": "Frames the camera sent that the capture did not deliver in the\ncurrent stream: gaps in the driver's frame sequence (Linux only), and\nJPEGs that came with a part of the picture missing."
             },
             {
               "name": "packets_without_time",
@@ -5190,7 +5190,7 @@
             {
               "name": "sequence",
               "type": "int",
-              "doc": "Monotonic counter incremented per ``grab()``. Useful for debugging\ngaps; not the same as ``source_frame_idx``."
+              "doc": "The source's frame counter, from 1, never reset. A camera: the frames\ncaptured, a gap is frames this program did not take or that came damaged.\nA recording: the grabs; not the same as ``source_frame_idx``."
             },
             {
               "name": "source_frame_idx",
@@ -5286,7 +5286,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 110
+            "line": 111
           },
           "exported_as": [
             "depz_camera_sdk.FrameTiming"
@@ -5418,7 +5418,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 198
+            "line": 199
           },
           "exported_as": [
             "depz_camera_sdk.PointTime"
@@ -5849,7 +5849,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.7.2",
+          "value": "0.7.3",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -6044,7 +6044,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 655
+            "line": 672
           },
           "exported_as": [
             "depz_camera_sdk_inference.build_inference"
@@ -6088,7 +6088,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 629
+            "line": 646
           },
           "exported_as": [
             "depz_camera_sdk_inference.download_model"
@@ -6126,7 +6126,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 391
+            "line": 408
           },
           "exported_as": [
             "depz_camera_sdk_inference.is_model_cached"
@@ -6153,7 +6153,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 206
+            "line": 217
           },
           "exported_as": [
             "depz_camera_sdk_inference.input_size_support"
@@ -6621,7 +6621,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/model_file.py",
-            "line": 136
+            "line": 143
           },
           "exported_as": [
             "depz_camera_sdk_inference.ModelFile"
@@ -6979,7 +6979,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/host.py",
-            "line": 104
+            "line": 102
           },
           "exported_as": [
             "depz_camera_sdk_inference.host_info"
@@ -7859,7 +7859,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/caches.py",
-            "line": 96
+            "line": 97
           },
           "exported_as": [
             "depz_camera_sdk_inference.engine_cache_status",
@@ -7965,7 +7965,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/caches.py",
-            "line": 146
+            "line": 147
           },
           "exported_as": [
             "depz_camera_sdk_inference.clear_engine_caches",
@@ -7999,7 +7999,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/packs.py",
-            "line": 1096
+            "line": 1104
           },
           "exported_as": [
             "depz_camera_sdk_inference.install_engines",
@@ -8033,7 +8033,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/packs.py",
-            "line": 1163
+            "line": 1171
           },
           "exported_as": [
             "depz_camera_sdk_inference.install_engines_from",
@@ -8110,7 +8110,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/packs.py",
-            "line": 1130
+            "line": 1138
           },
           "exported_as": [
             "depz_camera_sdk_inference.list_engine_packs",
@@ -8133,7 +8133,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/packs.py",
-            "line": 1141
+            "line": 1149
           },
           "exported_as": [
             "depz_camera_sdk_inference.verify_engine_packs",
@@ -8156,7 +8156,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/packs.py",
-            "line": 1151
+            "line": 1159
           },
           "exported_as": [
             "depz_camera_sdk_inference.prune_engine_packs",
@@ -8531,7 +8531,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.7.2",
+          "value": "0.7.3",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -11848,7 +11848,7 @@
                 }
               ],
               "returns": "Optional[float]",
-              "doc": "``focal · baseline / frame width`` in metres — the one number that turns a stereo\nmodel's pixel limits into distances at any frame size (the focal length scales with the\nframe): ``depth = range_factor_m · frame_width / disparity``; with\n``inference.resolution_meta.working_range_m`` the nearest and farthest usable distance.\n\nThe focal length is the RECTIFIED one, which depends on ``rectify_alpha``: given, the\nfactor a pipeline rectifying with that value will have (``-1``: automatic); ``None``: as\nthis calibration is set. This calibration is not changed. ``None`` for a mono\ncalibration or one without a usable geometry."
+              "doc": "``focal · baseline / frame width`` in metres — the one number that turns a stereo\nmodel's pixel limits into distances at any frame size (the focal length scales with the\nframe): ``depth = range_factor_m · frame_width / disparity``; at a\nmodel's largest and smallest usable disparity, the nearest and farthest usable distance.\n\nThe focal length is the RECTIFIED one, which depends on ``rectify_alpha``: given, the\nfactor a pipeline rectifying with that value will have (``-1``: automatic); ``None``: as\nthis calibration is set. This calibration is not changed. ``None`` for a mono\ncalibration or one without a usable geometry."
             },
             {
               "name": "lens_model",
@@ -12631,7 +12631,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/calibration/view.py",
-            "line": 793
+            "line": 805
           },
           "exported_as": [
             "depz_camera_sdk.ViewGeometry",
@@ -13537,7 +13537,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 695
+            "line": 705
           },
           "exported_as": [
             "depz_camera_sdk.scan_cameras",
@@ -13572,7 +13572,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 714
+            "line": 724
           },
           "exported_as": [
             "depz_camera_sdk.find_camera",
@@ -13623,7 +13623,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 633
+            "line": 643
           },
           "exported_as": [
             "depz_camera_sdk.CameraStatus",
@@ -13688,7 +13688,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 758
+            "line": 768
           },
           "exported_as": [
             "depz_camera_sdk.camera_calibration",
@@ -13711,7 +13711,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 793
+            "line": 803
           },
           "exported_as": [
             "depz_camera_sdk.stored_correction",
@@ -13734,7 +13734,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 821
+            "line": 831
           },
           "exported_as": [
             "depz_camera_sdk.clear_correction",
@@ -13761,7 +13761,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 860
+            "line": 870
           },
           "exported_as": [
             "depz_camera_sdk.camera_on_usb_port",
@@ -13835,7 +13835,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 122
+            "line": 129
           },
           "exported_as": [
             "depz_camera_sdk.CameraInfo",
@@ -13875,7 +13875,7 @@
               "name": "modes",
               "kind": "property",
               "returns": "tuple[depz_camera_sdk.CaptureMode, ...]",
-              "doc": "The capture modes this camera offers (each eye the sensor's\nwhole picture at one scale; exactly one ``is_default``). Pass one\nto :class:`CameraSource`; :meth:`mode` finds one by its slug."
+              "doc": "The capture modes this camera offers (each eye the sensor's\nwhole picture at one scale; exactly one ``is_default``): its\nfamily's, and those its firmware adds. Pass one\nto :class:`CameraSource`; :meth:`mode` finds one by its slug."
             },
             {
               "name": "controls",
@@ -13982,7 +13982,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 110
+            "line": 117
           },
           "exported_as": [
             "depz_camera_sdk.CalibrationSource",
@@ -14022,7 +14022,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_spec.py",
-            "line": 428
+            "line": 499
           },
           "exported_as": [
             "depz_camera_sdk.camera_family_controls",
@@ -14044,13 +14044,13 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_spec.py",
-            "line": 447
+            "line": 518
           },
           "exported_as": [
             "depz_camera_sdk.camera_family_modes",
             "depz_camera_sdk.cameras.camera_family_modes"
           ],
-          "doc": "The capture modes the SDK offers for a camera family (width, height,\nfps, fourcc, the default one, mono or stereo) — what\n:attr:`CameraInfo.modes` has, without a camera attached. ``()`` for an\nunknown family."
+          "doc": "The capture modes the SDK offers for every camera of a family (width,\nheight, fps, fourcc, the default one, mono or stereo), without a camera\nattached. A camera with a newer firmware may have more:\n:attr:`CameraInfo.modes`. ``()`` for an unknown family."
         },
         {
           "name": "add_usb_device",
@@ -14066,7 +14066,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/app_devices.py",
-            "line": 257
+            "line": 260
           },
           "exported_as": [
             "depz_camera_sdk.add_usb_device",
@@ -14088,7 +14088,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/app_devices.py",
-            "line": 292
+            "line": 295
           },
           "exported_as": [
             "depz_camera_sdk.remove_usb_device",
@@ -14111,7 +14111,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/app_devices.py",
-            "line": 301
+            "line": 304
           },
           "exported_as": [
             "depz_camera_sdk.wait_camera_event",
@@ -14244,7 +14244,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_spec.py",
-            "line": 96
+            "line": 99
           },
           "exported_as": [
             "depz_camera_sdk.CaptureMode"
@@ -14354,7 +14354,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_spec.py",
-            "line": 39
+            "line": 42
           },
           "exported_as": [
             "depz_camera_sdk.ModeGeometry"
@@ -14441,7 +14441,7 @@
           "module": "depz_camera_sdk.cameras",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 614
+            "line": 624
           },
           "exported_as": [
             "depz_camera_sdk.cameras.CameraState"
@@ -15445,7 +15445,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cache_dir.py",
-            "line": 62
+            "line": 67
           },
           "exported_as": [
             "depz_camera_sdk.get_cache_dir"
@@ -15461,7 +15461,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.7.2",
+          "value": "0.7.3",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]
@@ -15949,7 +15949,7 @@
               "name": "camera_clock",
               "type": "Optional[bool]",
               "default": null,
-              "doc": "Time a live camera's frames by its own clock (``FrameTiming.time_source``\n``\"device_clock\"``). ``False``: every frame by its arrival (``\"arrival\"``, with\na larger ``timestamp_uncertainty_ns``). ``None``: on on Linux, off on Windows,\nwhere the clock of a Varius, a Minima and a Clarity is read by command beside\nthe stream (tried on one camera only). macOS gives a program no camera clock:\nalways by arrival. A source keeps what was in force when it was made."
+              "doc": "Time a live camera's frames by its own clock (``FrameTiming.time_source``\n``\"device_clock\"``). ``False``: every frame by its arrival (``\"arrival\"``, with\na larger ``timestamp_uncertainty_ns``). ``None``: on on Linux; on Windows,\nwhere the clock of a Varius, a Minima and a Clarity is read by command beside\nthe stream (modes up to 40 fps), on by default for some camera families\nonly (docs/guide.md). macOS gives a program no camera clock:\nalways by arrival. A source keeps what was in force when it was made."
             }
           ],
           "members": [
@@ -16010,7 +16010,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/_settings.py",
-            "line": 222
+            "line": 223
           },
           "exported_as": [
             "depz_camera_sdk.configure"
@@ -16025,7 +16025,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/_settings.py",
-            "line": 212
+            "line": 213
           },
           "exported_as": [
             "depz_camera_sdk.current_settings"
@@ -16138,7 +16138,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/errors.py",
-            "line": 139
+            "line": 141
           },
           "exported_as": [
             "depz_camera_sdk.DepzError"
@@ -16340,6 +16340,10 @@
             {
               "name": "ENGINE_STALLED",
               "value": "engine_stalled"
+            },
+            {
+              "name": "ENGINE_OUT_OF_MEMORY",
+              "value": "engine_out_of_memory"
             }
           ],
           "members": []

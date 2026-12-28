@@ -155,8 +155,8 @@ configure. To switch lines, recreate the environment.
 
 Two ARM64 board families have their own accelerator and their own
 section below: [NVIDIA Jetson](#nvidia-jetson-tensorrt) (a preview: JetPack 6 and 7, GPU
-through TensorRT — `[cpu]` in
-an environment that can see JetPack's packages) and [Rockchip](#rockchip-npu-rknn) (NPU through RKNN2 —
+through JetPack's own TensorRT — `[cpu]`, in any
+environment) and [Rockchip](#rockchip-npu-rknn) (NPU through RKNN2 —
 `[cpu,rknn]`). The Raspberry Pi 4 and 5 and the Arduino VENTUNO Q have no accelerator the SDK
 uses: `[cpu]`, and depth runs on the CPU with MNN (their default engine). Measured with Lite
 Any Stereo S at 320x192, the boards' default model: a Pi 4 about 2.7 depth frames per second;
@@ -568,9 +568,9 @@ from its USB name and USB serial number, its calibration from the
 name, the camera's flash record or, where neither gives it, from depz.ai (see
 [The camera's name and calibration](#the-cameras-name-and-calibration)) — or build
 one yourself with `CameraInfo.from_dict(payload, os_id=...)` when
-you want a calibration of your own. A camera with firmware older than
-that scheme raises `DepzError` (`legacy_camera`): it has to be updated in the DEPZ
-viewer first.
+you want a calibration of your own. A camera whose firmware is too old
+raises `DepzError` (`legacy_camera`): it has to be
+[updated](#updating-the-cameras-firmware) first.
 
 Internally runs a **pump thread** that reads from V4L2 / DirectShow /
 AVFoundation at full rate and hands the latest frame to the pipeline
@@ -716,7 +716,12 @@ configure(Settings.from_env())          # the environment as it is now
 ```
 
 Every component (model downloader, engine caches) writes under that
-root. Nothing about a camera is kept there: a camera carries its
+root. Files the SDK prepared there to start faster (view tables of
+wide-angle lenses; optimized graphs and plans made for another version of
+an engine) are deleted by themselves once nobody has used them for 30
+days; downloaded models stay. To empty the engines' caches by hand call
+`clear_engine_caches()`; the whole folder may be deleted while no DEPZ
+program runs (the models are then downloaded again). Nothing about a camera is kept there: a camera carries its
 calibration, and the correction of it, itself. Next to each downloaded
 file sits `<file>.meta.json` (size, sha256, source slug) — the cache
 check uses it to notice a damaged file — and `<file>.lock`.
@@ -1038,33 +1043,29 @@ on-disk cache.
 
 ### NVIDIA Jetson (TensorRT)
 
-**A preview** (published as it is; a Jetson does not gate a release). The installed (client) SDK runs
-`tensorrt-fp16` through JetPack's system TensorRT (`libnvinfer.so.10`, no
-Python package needed; measured on a Jetson AGX Orin with JetPack 6), and the
-installer checks for it; a Jetson's default model on TensorRT is Lite Any
-Stereo S at 640x384 (on the CPU, the catalog's default). What follows is the reference SDK's Python TensorRT path. Targeted: **JetPack 6** (Ubuntu 22.04, Python 3.10, TensorRT 10.3) and
+**A preview** (published as it is; a Jetson does not gate a release). Targeted: **JetPack 6** (Ubuntu 22.04, Python 3.10, TensorRT 10.3) and
 **JetPack 7** (Ubuntu 24.04, Python 3.12, TensorRT 10.x) — the Orin
-family, and Thor on JetPack 7. The GPU is driven through TensorRT
+family, and Thor on JetPack 7. JetPack 7.2.2 brings TensorRT 11, on which
+`tensorrt-fp16` runs Lite Any Stereo S and M. Measured on a Jetson AGX Orin with JetPack 6. The GPU is driven through TensorRT
 directly, in half precision (FP16); the engine slug is `tensorrt-fp16`.
-No ONNX Runtime GPU build is involved.
+No ONNX Runtime GPU build is involved. A Jetson's default model on TensorRT is Lite Any
+Stereo S at 640x384 (on the CPU, the catalog's default).
 
-TensorRT's Python package is part of JetPack and belongs to the
-**system** Python, so the environment must be created from it and be
-allowed to see system packages:
+The SDK loads JetPack's system TensorRT library itself
+(`/usr/lib/aarch64-linux-gnu/libnvinfer.so.10`, or `.so.11` on JetPack 7.2.2). It
+needs no TensorRT Python package, so an ordinary virtual environment will do,
+without `--system-site-packages`:
 
 ```bash
-sudo apt install python3-libnvinfer        # already there on a full JetPack install
-python3 -m venv --system-site-packages .venv
-source .venv/bin/activate
+sudo apt install nvidia-jetpack            # TensorRT's libraries; already there on a full JetPack install
+python3 -m venv .venv && source .venv/bin/activate
 pip install "depz-camera-sdk[cpu]"
 python -c "import depz_camera_sdk_inference as d; print([e.slug for e in d.describe_engines() if e.unavailable_reason is None])"
-# ['tensorrt-fp16', 'onnx-cpu']
+# the list starts with 'tensorrt-fp16'; 'mnn' and 'onnx-cpu' (the CPU) follow
 ```
 
-(The viewer's one-line installer does the same on its own when it finds
-a Jetson.) `[cpu]` adds ONNX Runtime for the CPU device; packages
-installed into the environment — numpy, OpenCV — take precedence over
-JetPack's older copies.
+`[cpu]` adds ONNX Runtime for the CPU device. The viewer's one-line installer
+finds a Jetson on its own and checks for TensorRT.
 
 What to expect:
 
@@ -1131,22 +1132,23 @@ pip install "depz-camera-sdk[openvino,cuda13-bundled,tensorrt13]"   # CUDA 13 li
 ### Rockchip NPU (RKNN)
 
 Supported: Rockchip processors served by the **RKNN2** runtime —
-RK3588, RK3588S, RK3576, RK3568, RK3566, RK3562, RV1126B, … (Rockchip
-extends the list with every release; the older RK1808 / RK3399Pro /
-RV1109 / RV1126 use the previous-generation RKNN and are not
-supported). The engine slug is `rknn-npu`.
+RK3588, RK3588S, RK3582, RK3576, RK3568, RK3566 and RK3562. Verified on the
+RK3588 (Orange Pi 5B), the RK3576 (Radxa ROCK 4D) and the RK3566 (Radxa
+ZERO 3); the RK3562's files are built, but not yet measured on a board. Not
+supported: the INT8-only NPUs (RV1126B, RV1106, RV1103) and the older RK1808 / RK3399Pro /
+RV1109 / RV1126, which use the previous-generation RKNN. The engine slug is `rknn-npu`.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install "depz-camera-sdk[cpu,rknn]"     # Python 3.10 – 3.12
+pip install "depz-camera-sdk[cpu,rknn]"     # Python 3.10 or newer
 python -c "import depz_camera_sdk_inference as d; print([e.slug for e in d.describe_engines() if e.unavailable_reason is None])"
-# ['rknn-npu', 'onnx-cpu']
+# ['rknn-npu', 'mnn', 'onnx-cpu']
 ```
 
 The board's Linux image must provide the NPU kernel driver (images from
 the board vendors and ubuntu-rockchip do). The RKNN runtime library comes
-from the image (`/usr/lib/librknnrt.so`, RKNN runtime 2.3 or newer) or, on
-an image without it (ubuntu-rockchip 22.04, for one), from the `rknn`
+from the image (`/usr/lib/librknnrt.so`, RKNN runtime 2.5.0 or newer) or, on
+an image without it (Armbian, ubuntu-rockchip 22.04) or with an older one (Radxa OS has 2.3.0), from the `rknn`
 engine pack: the `[rknn]` extra installs nothing, so install the pack once
 per machine (you accept Rockchip's RKNN SDK licence):
 
@@ -1677,13 +1679,12 @@ resolution crops), 10.3 % → 0.7 % (C-Fast-FoundationStereo).
 **Bring near objects into range — `disparity_offset_px`.**
 
 ```python
-from depz_camera_sdk_inference.resolution_meta import (
-    disparity_offset_for_range, working_range_m)
-
-offset = disparity_offset_for_range(1280, range_factor_m, farthest_m=0.8)
+frame_width = 1280                      # the whole frame's width at the model's pixel density
+farthest_m = 0.8                        # nothing in the scene is farther than this
+focal_baseline = pipe.active_calibration.range_factor_m() * frame_width   # pixels · metres
+offset = max(0, int(focal_baseline / farthest_m) - 16)   # 16 px of margin
 pipe.controls("stage:depth").set("disparity_offset_px", offset)
-working_range_m(1280, range_factor_m, max_disparity_px=188,
-                disparity_error_px=0.34, disparity_offset_px=offset)
+nearest_m = focal_baseline / (188 + offset)   # 188: the model's max_disparity_px
 ```
 
 The right eye's window is taken `offset` pixels to the left, so the
@@ -1699,8 +1700,8 @@ about one point.
 > threshold on the output catches 8–20 %). Use an offset only for scenes
 > known to end before that distance: a table, a bin, a conveyor.
 
-`range_factor_m` is `focal_px · baseline_m / frame_width_px` of the
-camera. Verified for Lite Any Stereo only
+`Calibration.range_factor_m()` is `focal_px · baseline_m / frame_width_px`
+of the camera (`None` for a one-eyed one). Verified for Lite Any Stereo only
 (`inference.DISPARITY_OFFSET_VERIFIED`); C-Fast-FoundationStereo loses
 accuracy with an offset and rarely needs one.
 
@@ -1903,15 +1904,21 @@ depz_camera_sdk.configure(replace(depz_camera_sdk.current_settings(), camera_clo
 ```
 
 `False`: every frame is timed by its arrival, and says so (`time_source` `"arrival"`, a larger
-`timestamp_uncertainty_ns`). `None`, the default: on on Linux, off on Windows. macOS gives a program no camera
-clock, whatever the setting.
+`timestamp_uncertainty_ns`). `None`, the default: on on Linux; on Windows on for a
+Minima, a Varius and a Clarity, off for a Varius V. macOS gives a program no camera clock, whatever the setting.
 
-On Windows `camera_clock=True` times the frames of a Varius, a Minima and a Clarity by the camera's own clock,
-read by command beside the stream, in modes up to 40 fps. The first second or so of a
-stream is timed by arrival; `time_source` of each frame says which clock was used. If the camera
-does not answer, or not in time, the log says so once and frames are timed by their arrival until
-the stream is opened again. Tried so far with one real camera, a Minima at 2560x720 and 30 fps in a
-Windows 11 virtual machine.
+On Windows the clock of a Varius, a Minima or a Clarity is read by command beside the stream, while
+the camera delivers up to 40 frames a second (a 60 fps mode slowed down by a long exposure too): by default, for a Varius V only with `camera_clock=True` (`DEPZ_CAMERA_CLOCK=on`).
+`time_source` of each frame says which clock was used: the first second or two of a stream (and some 4 seconds after a fast mode slows down), a frame that Windows hands
+over a whole frame late, and about three seconds after a lost frame are timed by arrival. With a Varius so are some
+frames after a change of exposure or gain, and many while a program changes them several times a second. If the camera
+answers too late, the log says so once and frames are timed by their arrival until the stream is opened again. If it does not answer at all, reading or changing one of its settings
+(exposure, gain) may wait up to 5 seconds, once: the program then reads no camera clock on that USB port again. After an
+answer that is only very late (up to 2 seconds), such a wait can happen once each time the stream is opened.
+Tried on Windows with one Minima (firmware 2 and 3, on a PC), one Clarity and one Varius (firmware 4), both in a
+virtual machine. With a Varius the same requests were also tried on Linux and compared with the camera's own time stamps:
+every time was right within its stated uncertainty. A Varius V uses the same method but was not tried, so it is off for it by default and its
+frames are timed by arrival.
 
 ### When a point of the picture was exposed
 
@@ -2062,7 +2069,7 @@ What each code means and what a program usually does about it (the list is
 | --- | --- | --- |
 | `aborted` | cancelled on request (a stop, a progress callback) | nothing: not a fault |
 | `download_failed` | a model download failed (`details.status`, size, hash) | retry when online |
-| `legacy_camera` | old firmware without its calibration | update the camera (the DEPZ viewer does) |
+| `legacy_camera` | the camera's firmware is too old (`details.firmware`, `details.min_firmware`) | [update the camera](#updating-the-cameras-firmware) |
 | `invalid_serial` | not a valid DEPZ serial, or the wrong USB product id | contact DEPZ |
 | `unrecognised_camera` | a DEPZ name or USB serial of no known form | contact DEPZ |
 | `camera_not_found` | no DEPZ camera, or none with that serial | ask for the camera to be plugged in |
@@ -2081,7 +2088,7 @@ What each code means and what a program usually does about it (the list is
 | `mode_not_offered` | a capture mode the SDK does not offer (`details.offered`) | one of `details.offered` |
 | `calibration_malformed` / `calibration_web` | a calibration that does not follow its format / the calibration API | report it / retry online |
 | `flash_device` / `firmware_image` / `flash_aborted` / `unsupported_platform` | firmware writing (depz-camera-tools) | see `details` |
-| `unavailable` | not on this system: `details.package` not installed (`pip install "depz-camera-sdk[cpu]"`, `[openvino]`, `[cuda12-bundled]`, `[cuda13-bundled]`, `[dml]`, `[tensorrt12]`, `[tensorrt13]`; Jetson: JetPack's `python3-libnvinfer` in a venv made with `--system-site-packages`; Rockchip: `librknnrt.so` from the board's NPU support), `details.missing` CUDA libraries, an engine that fell back to the CPU | install what `details` names |
+| `unavailable` | not on this system: `details.package` not installed (`pip install "depz-camera-sdk[cpu]"`, `[openvino]`, `[cuda12-bundled]`, `[cuda13-bundled]`, `[dml]`, `[tensorrt12]`, `[tensorrt13]`; Jetson: JetPack's TensorRT libraries (`sudo apt install nvidia-jetpack`); Rockchip: `librknnrt.so` from the board's NPU support), `details.missing` CUDA libraries, an engine that fell back to the CPU | install what `details` names |
 | `invalid_argument` / `not_found` / `io_error` / `timeout` | a wrong argument, a missing file or key, the OS refused, too slow | fix the call / retry |
 | `invalid_state` | not allowed now (a pipeline started twice, a source read while a pipeline owns it) | fix the order of calls |
 | `busy` | another job holds what is needed (a flash, an update) | retry when it ends |
@@ -2093,7 +2100,8 @@ What each code means and what a program usually does about it (the list is
 | `calibration_failed` | a calibration or correction could not be computed (too few usable board views, the cameras never see the board together, a correction larger than a camera can drift); nothing changed | capture more and more varied views, or check the reference distances |
 | `engine_wrong_device` | the engine's runtime would run the model, or part of it, on another device than the engine's (ONNX Runtime nodes on the CPU, DirectML on the software adapter, OpenVINO compiled for another device, an RKNN layer on the board's CPU); nothing runs, nothing falls back. `details` say what would have run where (`actual`, `cpu_nodes`, `cpu_ops`) | choose another engine (`describe_engines()`), or the CPU engine knowingly; with no engine named it is raised too (the SDK does not go on to the next engine) |
 | `engine_stalled` | an engine has not finished a run for `engine_stall_after_s` (30 s) or 20 times its measured run time, whichever is longer (a GPU driver hang, a device that stopped answering): the pipeline ends (`Pipeline.last_error`, `is_running` False); an OpenVINO engine also fails the run itself and every later one | stop the pipeline and start a new one (it builds a new engine); if it comes back, update the GPU driver or run on another device |
-| `engine_device_lost` | the device under an engine failed during a run (a DirectML device removed or reset, a CUDA illegal address); the engine is dead and every later run of it fails the same | make a new engine (`build_inference` again) when you choose to, on the same device or another |
+| `engine_out_of_memory` | the device has too little free memory for the model at this input size: the engine could not be made, or a run failed for want of memory. No other engine or size is taken | choose a smaller input size or a lighter model, or free the device's memory; an engine that was made may run again |
+| `engine_device_lost` | the device under an engine failed during a run or while it was made (a DirectML device removed or reset, a CUDA illegal address); the engine is dead and every later run of it fails the same | make a new engine (`build_inference` again) when you choose to, on the same device or another |
 | `internal` | a bug | report it with the log |
 
 The SDK logs under `depz_camera_sdk.<module>` (`logging`; nothing is configured at import —
@@ -2189,7 +2197,9 @@ properties. Defaults already cover most things — sane no-ops for
 `add_fanout`, `camera_controls`, `seek_relative_us`, etc. If your bytes
 are MJPG, YUYV or NV12, the default `decode_to_bgr` works. `grab()` returns
 `None` when there is nothing right now and raises when the source can
-never deliver again. A source with its own capture thread returns
+never deliver again. Give each frame a `pts_us` later than the last one's: a recording takes a frame that is
+not later as a jump back in time, marks a pause there and moves the later frames on. On Windows stamp with
+`time.perf_counter()`: `time.monotonic()` up to Python 3.12 may repeat a value for 16 ms. A source with its own capture thread returns
 `True` from `add_fanout(cb)` and calls `cb` for every frame; otherwise
 the pipeline feeds the recorder itself.
 
@@ -2271,10 +2281,51 @@ A device the SDK does not open says why (a `DepzError`; its `code`):
 
 | Code | The device |
 | --- | --- |
-| `legacy_camera` | has old firmware (a name `DEPZ <Model> v<version> <serial>`): update it in the DEPZ viewer |
+| `legacy_camera` | has old firmware (a name `DEPZ <Model> v<version> <serial>`, or a number F below the first its model is used from): [update it](#updating-the-cameras-firmware) |
 | `unrecognised_camera` | has any other DEPZ name or USB serial number: no update helps |
 | `invalid_serial` | is a camera of the scheme whose serial is not a valid DEPZ serial, or whose USB product id is not the one of its serial's variant |
 | `no_calibration` | has no calibration (number 0), or none that gives its crc could be read; `details["tried"]` lists every source that was tried |
+
+### Updating the camera's firmware
+
+A camera model is used from a certain firmware number on; an older camera is refused (`legacy_camera`) until it is
+updated. SDK 0.7.3 needs firmware 4 on a DEPZ Varius (it brings 60 frames per second at 1280×720 and 90 at
+640×360 per eye), 3 on a Varius V, 3 on a Minima (the same rates) and 1 on a Clarity. Recordings made with an older firmware still
+play. A camera that cannot be updated now goes on working with SDK 0.7.2, which opens the older firmware.
+
+One update takes about half a minute. It keeps the camera's serial, calibration and correction; picture settings saved
+in the camera (exposure, white balance ...) return to their defaults. A backup of the camera is stored on the computer
+first. **Do not unplug the camera and do not switch the computer off while it runs.**
+
+**In the DEPZ viewer** (Linux, Windows, macOS): plug the camera in, open the viewer and take **Update**.
+
+**Without the viewer** - a board without a screen, a server, a script (Python 3.10 or newer; the package has wheels for
+Linux x86_64 and ARM64, Windows and macOS):
+
+<!-- doc-check: skip — writes a camera's firmware -->
+```bash
+pip install -U depz-camera-tools
+python -m depz_camera_tools.update_firmware            # one camera attached
+python -m depz_camera_tools.update_firmware SERIAL     # a certain one
+```
+
+Stop every program that uses the camera first. Run the command on the computer itself, not in a Docker container: the camera
+leaves the USB bus and comes back during the update. On Linux the user needs access to `/dev/video*`, as for reading
+frames (over SSH: the group `video`). The command shows what the camera runs and asks before it writes; for a
+script add `--yes`. Without a terminal and without `--yes` it writes nothing. Its exit status:
+
+| Status | Meaning |
+| --- | --- |
+| 0 | the camera runs the current firmware: updated now, or nothing to update |
+| 1 | the update failed; the text says what to do with the camera |
+| 2 | wrong command line |
+| 3 | not confirmed; nothing was written |
+| 4 | not possible (no such camera, several and none named, in use, no update for it); nothing was written |
+
+If an update was interrupted, leave the camera plugged in and run `python -m depz_camera_tools.update_firmware --restore`
+on the same computer: it puts the previous firmware back from the backup.
+
+**Android** cannot write a camera's firmware: plug the camera into a computer once and update it there.
 
 ### Calibration wire format
 

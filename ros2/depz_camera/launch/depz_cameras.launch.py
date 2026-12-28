@@ -261,6 +261,13 @@ def cameras(context):
             'calibration:= is the file of one camera: with several, give each node its own '
             'in params_file (README, A calibration from a file)'
         )
+    if all(p.get('input') == 'ros' for _, p, _ in cameras):
+        for name, value in (('calibration', calibration), ('parent_frame', mount['parent_frame'])):
+            if value:
+                raise RuntimeError(
+                    f'{name}:= is for a camera or a recording: with ros: the calibration and the '
+                    'frames are those of the node that sends the pictures'
+                )
     live = {
         **mount,
         # one not given is not set; launch_ros reads the type of a substitution as YAML

@@ -38,6 +38,7 @@
 #include <dlfcn.h>
 #endif
 
+#include "base/awake_clock.hpp"
 #include "base/canvas.hpp"
 #include "base/in_flight.hpp"
 #include "common/stage_geometry.hpp"
@@ -52,6 +53,7 @@
 #include "recording/recorder.hpp"
 #include "recording/replay.hpp"
 #include "common/thread_name.hpp"
+#include "sources/camera_capture.hpp"
 
 using depz::detail::fail;
 using depz::detail::guarded;
@@ -477,6 +479,22 @@ void count_snapshot(depz_pipeline *p, const depz_pipeline::InFlight &e, int32_t 
   p->snapshots_in_flight += delta;
 }
 
+// A frame thrown away unread (under qmu): when it was the photo asked for, the next frame is it
+// (Python: _ask_photo_again) - depz_pipeline_wait_photo waits for one.
+void ask_photo_again(depz_pipeline *p, const depz_frame &dropped) {
+  if (dropped.info.is_snapshot != 0 && p->config.photo_mode == DEPZ_SWITCH_ON) p->photo_pending = true;
+}
+
+// The oldest frame in flight is dropped unread.
+depz_pipeline::InFlight drop_front(depz_pipeline *p) {
+  depz_pipeline::InFlight e = std::move(p->in_flight.front());
+  p->in_flight.pop_front();
+  count_snapshot(p, e, -1);
+  std::lock_guard<std::mutex> lock(p->qmu);
+  ask_photo_again(p, *e.frame.get());
+  return e;
+}
+
 void set_in_flight_metric(depz_pipeline *p) {
   std::lock_guard<std::mutex> lock(p->mmu);
   p->metrics.in_flight = static_cast<int32_t>(p->in_flight.size());
@@ -523,6 +541,9 @@ struct Worker {
   // frame's run has finished (Python: _run_time_s, _run_measured).
   double run_time_s = -1;
   bool run_measured = false;
+  // Python: _awake_ns, the clock of InFlight::pending_ns and of the stall's wait.
+  depz::base::AwakeClock awake;
+  int64_t awake_ns() { return awake.read(now_ns()); }
   // An engine that stopped answering (Out::stalled): the worker's end.
   StoredError stall;
 
@@ -552,7 +573,7 @@ struct Worker {
     depz_pipeline::InFlight &e = p->in_flight.front();
     const double limit = stall_limit_s();
     if (!e.pending || limit < 0 || e.pending->done()) return Out::ok;
-    const double waited = static_cast<double>(now_ns() - e.pending_ns) / 1e9;
+    const double waited = static_cast<double>(awake_ns() - e.pending_ns) / 1e9;
     if (waited < limit) return Out::ok;
     depz_stage &st = *p->stages[e.stage].get();
     std::string engine;
@@ -632,7 +653,7 @@ struct Worker {
       if (pending) {
         e.pending = std::move(pending);
         e.stage = i;
-        e.pending_ns = now_ns();
+        e.pending_ns = awake_ns();
         return true;
       }
     }
@@ -731,7 +752,7 @@ struct Worker {
         {
           std::lock_guard<std::mutex> controls_lock(p->ctlmu);  // as process: controls change between frames
           depz_stage &st = *p->stages[e.stage].get();
-          measure_run(static_cast<double>(t_done - e.pending_ns) / 1e9);
+          measure_run(static_cast<double>(awake_ns() - e.pending_ns) / 1e9);
           const depz_status s = depz::detail::call_extension("stage.process", [&] { return e.pending->finish(e.frame.get()); });
           e.pending.reset();
           if (gave_up(s)) return Out::stalled;
@@ -803,8 +824,49 @@ void run_worker(depz_pipeline *p) {
   int64_t last_frame_ns = now_ns();
   bool no_frames_reported = false;
   int stall_resets = 0;  // the automatic reopens in this stall (Python: _stall_resets)
+  int headerless_restarts = 0;  // of a stream without JPEG headers, in a row (Python: _headerless_restarts)
   bool given_up = false;
   StoredError end;
+  // Python: _auto_reopen. False: the reopen failed, the worker ends with its error.
+  auto auto_reopen = [&]() -> bool {
+    // depz_pipeline_reset_camera_source in short waits: the reopen runs on its own
+    // thread under the pipeline's mutex, which a stop holds while it waits for this worker
+    // The reopen itself may hang (a camera that sends nothing can block its open): past the
+    // limit a get with no limit gives no_frames (Python: _reopen_hangs) while this waits on.
+    const int64_t reopen_ns = now_ns();
+    bool reopen_given_up = false;
+    depz_status r = DEPZ_E_TIMEOUT;
+    while (r == DEPZ_E_TIMEOUT && !p->stopping.load()) {
+      r = depz_pipeline_reset_camera_source(p, 200, nullptr);
+      if (r == DEPZ_E_TIMEOUT && !reopen_given_up && no_frames_after_s >= 0 &&
+          static_cast<double>(now_ns() - reopen_ns) / 1e9 >= no_frames_after_s) {
+        reopen_given_up = true;
+        no_frames_reported = true;
+        StoredError e{DEPZ_E_NO_FRAMES,
+                      "the camera delivers no frames and the pipeline's reopen of it has not finished in " +
+                          depz::cnum::printf_double("%g", no_frames_after_s) +
+                          " s: stop and start again, or replug the camera",
+                      "{\"seconds\": " + depz::cnum::printf_double("%f", no_frames_after_s) +
+                          ", \"camera_resets\": " + std::to_string(stall_resets) + "}"};
+        plog(p, DEPZ_LOG_WARNING, "the camera's automatic reopen has not finished: given up");
+        set_last(p, e);
+        std::lock_guard<std::mutex> lock(p->qmu);
+        p->stall_given_up = true;
+        p->stall_error = std::move(e);
+        p->qcv.notify_all();
+      }
+    }
+    if (r != DEPZ_OK && r != DEPZ_E_TIMEOUT) {
+      end = StoredError::of_thread(r);
+      set_last(p, end);
+      plog(p, DEPZ_LOG_ERROR, std::string("pipeline worker crashed: the camera's reopen failed: ") +
+                                  depz_status_name(r) + ": " + end.message);
+      return false;
+    }
+    last_frame_ns = now_ns();
+    given_up = reopen_given_up;  // (cleared with the get's state by the next frame)
+    return true;
+  };
   while (!p->stopping.load()) {
     run_commands(p);
     depz_frame *raw = nullptr;
@@ -865,6 +927,12 @@ void run_worker(depz_pipeline *p) {
       // get with no limit gives no_frames). A reopen that fails ends the worker with its error.
       if (reset_under_way(p)) last_frame_ns = now_ns();  // a reopen is no stall (also a program's)
       const double idle_s = static_cast<double>(now_ns() - last_frame_ns) / 1e9;
+      // Python: _check_headerless - at once, without the wait
+      if (live && !in_reset && src->take_headerless() && headerless_restarts < depz::sources::kHeaderlessRestarts) {
+        src->note_headerless_restart(++headerless_restarts);
+        if (!auto_reopen()) break;
+        continue;
+      }
       if (live && no_frames_after_s >= 0 && !given_up && idle_s >= no_frames_after_s) {
         const std::string seconds = depz::cnum::printf_double("%f", no_frames_after_s);
         no_frames_reported = true;
@@ -878,41 +946,7 @@ void run_worker(depz_pipeline *p) {
                                   "the camera has delivered no frame for " + depz::cnum::printf_double("%.0f", idle_s) +
                                       " s (the stream is open): the pipeline reopens it",
                                   "{\"seconds\": " + seconds + "}"});
-          // depz_pipeline_reset_camera_source in short waits: the reopen runs on its own
-          // thread under the pipeline's mutex, which a stop holds while it waits for this worker
-          // The reopen itself may hang (a camera that sends nothing can block its open): past the
-          // limit a get with no limit gives no_frames (Python: _reopen_hangs) while this waits on.
-          const int64_t reopen_ns = now_ns();
-          bool reopen_given_up = false;
-          depz_status r = DEPZ_E_TIMEOUT;
-          while (r == DEPZ_E_TIMEOUT && !p->stopping.load()) {
-            r = depz_pipeline_reset_camera_source(p, 200, nullptr);
-            if (r == DEPZ_E_TIMEOUT && !reopen_given_up &&
-                static_cast<double>(now_ns() - reopen_ns) / 1e9 >= no_frames_after_s) {
-              reopen_given_up = true;
-              StoredError e{DEPZ_E_NO_FRAMES,
-                            "the camera delivers no frames and the pipeline's reopen of it has not finished in " +
-                                depz::cnum::printf_double("%g", no_frames_after_s) +
-                                " s: stop and start again, or replug the camera",
-                            "{\"seconds\": " + seconds + ", \"camera_resets\": " + std::to_string(stall_resets) +
-                                "}"};
-              plog(p, DEPZ_LOG_WARNING, "the camera's automatic reopen has not finished: given up");
-              set_last(p, e);
-              std::lock_guard<std::mutex> lock(p->qmu);
-              p->stall_given_up = true;
-              p->stall_error = std::move(e);
-              p->qcv.notify_all();
-            }
-          }
-          if (r != DEPZ_OK && r != DEPZ_E_TIMEOUT) {
-            end = StoredError::of_thread(r);
-            set_last(p, end);
-            plog(p, DEPZ_LOG_ERROR, std::string("pipeline worker crashed: the camera's reopen failed: ") +
-                                        depz_status_name(r) + ": " + end.message);
-            break;
-          }
-          last_frame_ns = now_ns();
-          given_up = reopen_given_up;  // (cleared with the get's state by the next frame)
+          if (!auto_reopen()) break;
           continue;
         }
         given_up = true;
@@ -953,7 +987,7 @@ void run_worker(depz_pipeline *p) {
       std::lock_guard<std::mutex> lock(p->qmu);
       p->stall_given_up = false;
     }
-    stall_resets = 0;
+    stall_resets = headerless_restarts = 0;
     given_up = false;
     if (no_frames_reported) {
       no_frames_reported = false;
@@ -1263,6 +1297,7 @@ void seek_on_worker(depz_pipeline *p, const std::function<void(depz::recording::
   depz::base::drop_in_flight(p);  // _handle_seek / _handle_step_replay: _drain_inflight_for_rebuild
   {
     std::lock_guard<std::mutex> lock(p->qmu);
+    for (const auto &queued : p->queue) ask_photo_again(p, *queued.get());
     p->queue.clear();
     p->qcv.notify_all();
   }
@@ -1384,9 +1419,7 @@ void drop_in_flight(depz_pipeline *p) {
   // one deadline for all: a stuck engine does not compound into N x 2 s
   const int64_t deadline = now_ns() + kInFlightBudgetMs * 1'000'000;
   while (!p->in_flight.empty()) {
-    depz_pipeline::InFlight e = std::move(p->in_flight.front());
-    p->in_flight.pop_front();
-    count_snapshot(p, e, -1);
+    const depz_pipeline::InFlight e = drop_front(p);
     // wait() only reports completion; a failed run's error is dropped unread
     if (e.pending) e.pending->wait(std::max<int64_t>(0, (deadline - now_ns()) / 1'000'000));
   }
@@ -1429,10 +1462,7 @@ void complete_in_flight(depz_pipeline *p) {
     if (w.drain_completed() != Worker::Out::ok) break;
     if (p->in_flight.size() == n && (pending == nullptr || !pending->done())) break;
   }
-  while (!p->in_flight.empty()) {
-    count_snapshot(p, p->in_flight.front(), -1);
-    p->in_flight.pop_front();
-  }
+  while (!p->in_flight.empty()) drop_front(p);
   set_in_flight_metric(p);
 }
 

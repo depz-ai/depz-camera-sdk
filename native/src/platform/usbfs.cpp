@@ -577,6 +577,14 @@ std::vector<ListedCamera> list_sysfs(const std::string &root) {
                                   opt(lower(text_of(dev + "/idVendor"))), opt(lower(text_of(dev + "/idProduct"))), node, name);
     if (info) {
       info->accessible = ::access(node, R_OK | W_OK) == 0;
+      if (info->accessible) {
+        // The system lists it at this node now: once the camera a program gave by its descriptor
+        // is closed, it (or another at this node) is opened by the path.
+        Registry &r = registry();
+        std::lock_guard<std::mutex> g(r.mu);
+        const auto held = r.cameras.find(node);
+        if (held == r.cameras.end() || held->second.expired()) r.bound.erase(node);
+      }
       out.push_back(std::move(*info));
     }
   }

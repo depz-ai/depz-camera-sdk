@@ -1,4 +1,4 @@
-"""The engines' on-disk caches: what is there, clearing, pruning.
+"""The engines' on-disk caches: what is there, clearing, what goes by itself.
 
 Three engine kinds keep what they compile under the SDK's cache folder
 (:func:`depz_camera_sdk.get_cache_dir`), each in a folder of its own:
@@ -22,8 +22,9 @@ Three engine kinds keep what they compile under the SDK's cache folder
 
 A cache hit bumps the file's modification time, so it says when an entry
 was last used. These names are the SDK's: a program asks through the
-functions here (:func:`engine_cache_status`, :func:`clear_engine_caches`,
-:func:`prune_engine_caches`) and never reads the folders itself (R9 V-4).
+functions here (:func:`engine_cache_status`, :func:`clear_engine_caches`)
+and never reads the folders itself (R9 V-4). What an earlier version prepared
+goes by itself (:func:`drop_old_versions`).
 """
 from __future__ import annotations
 
@@ -31,9 +32,9 @@ __all__: list = []          # internal: the API is the package's __all__
 
 import logging
 import os
+import re
 import stat
 import sys
-import time
 from pathlib import Path
 from typing import Optional
 from ._records import EngineCacheStatus  # noqa: F401  (the records: _records.py)
@@ -42,7 +43,7 @@ _LOGGER = logging.getLogger("depz_camera_sdk_inference.engines.caches")
 
 # Engine kind -> its folder under the SDK cache root (make_engine's ``cache_dir``).
 # Every folder an engine writes under the root is here: clear_engine_caches() removes them all
-# (the viewer's manual clear is the only pruning; test_engine_cache_dirs.py checks the list).
+# (clear_engine_caches empties them all; test_engine_caches.py checks the list).
 ENGINE_CACHE_DIRS = {"openvino": "openvino", "onnx": "onnx-opt", "tensorrt": "tensorrt",
                      "mnn": "mnn", "coreml": "coreml", "migraphx": "migraphx"}
 
@@ -203,147 +204,32 @@ def clear_engine_caches(kinds: "tuple[str, ...] | list[str] | None" = None, *,
     return cleared
 
 
-def _ort_version_tag() -> "str | None":
-    """``ort<version>`` of the ONNX Runtime the optimized graphs of this
-    environment are named with, None when it cannot be told (nothing is
-    imported for it)."""
-    loaded = sys.modules.get("onnxruntime")
-    version = getattr(loaded, "__version__", None)
-    if version is None:
-        from .registry import runtime_facts
-        version = runtime_facts("onnx")[1]
-    return f"ort{version}" if version else None
+# The files of each folder whose name is the SDK's and carries the runtime's version. The other
+# folders' names are the runtimes' own (openvino, coreml, migraphx): only the manual clear empties those.
+_TMP = r"(?:(?:\.\d+)+\.tmp)?"          # what a killed build left
+_VERSIONED = {
+    "tensorrt": (re.compile(r".+-fp(?:16|32)-r(?P<recipe>\d+)-trt(?P<version>[^-]+)(?:-cu\d+)?-.+-\d+-\d+\.engine" + _TMP),
+                 re.compile(r"timing-trt(?P<version>[^-]+)(?:-cu\d+)?-.+\.cache" + _TMP)),
+    "onnx": (re.compile(r".+-ort(?P<version>[^-]+)-\d+-\d+\.onnx"),),
+    "mnn": (re.compile(r".+-[0-9a-f]{16}-mnn(?P<version>[^-]+)\.mnn" + _TMP),),
+}
+_COMPANION = {"tensorrt": _DESCRIPTION_SUFFIX, "onnx": _DATA_SUFFIX, "mnn": ""}
 
 
-def prune_engine_caches(*, max_age_days: float = 14.0,
-                        openvino_max_age_days: float = 30.0,
-                        max_total_mb: float = 2048.0,
-                        cache_dir: "str | os.PathLike | None" = None) -> int:
-    """Keep the engine caches tidy (a program calls it once at its start,
-    off its main thread). The caches are kept across sessions - that is
-    their value, a warm start - but they do not grow without end:
+def _of_another_version(kind: str, name: str, version: str) -> bool:
+    """Whether ``name`` is a file this SDK's ``kind`` engine wrote with another runtime version
+    than ``version`` (TensorRT: or with another build recipe)."""
+    from .tensorrt_engine import BUILD_RECIPE
+    for rx in _VERSIONED[kind]:
+        m = rx.fullmatch(name)
+        if m is not None:
+            return m["version"] != version or int(m.groupdict().get("recipe") or BUILD_RECIPE) != BUILD_RECIPE
+    return False
 
-    - ``onnx-opt`` entries no session can hit again are deleted: built by
-      another ONNX Runtime version, or no model file of the cache matches
-      the (name, size, mtime) they were made from. Files that are not an
-      entry (half-written leftovers) go too; an entry's external weights
-      (``<entry>.onnx.data``) live and die with it.
-    - TensorRT: half-written leftovers go at once; a plan's description
-      lives and dies with its plan; a timing cache (``timing-*.cache``, one per
-      TensorRT version and GPU, rewritten by every build) is an entry like a plan.
-    - Entries unused for ``max_age_days`` are deleted (a cache hit bumps a
-      file's mtime). OpenVINO's blobs (opaque names) use
-      ``openvino_max_age_days``.
-    - The three folders together stay within ``max_total_mb``: the least
-      recently used entries are deleted first.
 
-    ``cache_dir``: another cache root than :func:`depz_camera_sdk.get_cache_dir`.
-    Returns the number of files deleted. Best effort: nothing raises, a file
-    that cannot be deleted stays. Call it with no engine running."""
-    from .onnx_engine import opt_cache_identity
-    root = _root(cache_dir)
-    now = time.time()
-    deleted = 0
-
-    def _drop(p: Path) -> None:
-        nonlocal deleted
-        deleted += _unlink(p)
-
-    # The models of the cache: the identity an optimized graph must still match.
-    model_ids: set = set()
-    models_dir = root / "models"
-    try:
-        if models_dir.is_dir():
-            for f in models_dir.rglob("*"):
-                if f.is_file():
-                    model_ids.add(opt_cache_identity(f))
-    except Exception:
-        _LOGGER.debug("model inventory scan failed", exc_info=True)
-    ort_ver = _ort_version_tag()        # None: not checked, the age and size rules only
-
-    entries: list = []                  # (last used, size, path)
-
-    onnx_opt = root / ENGINE_CACHE_DIRS["onnx"]
-    if onnx_opt.is_dir():
-        try:
-            files = [f for f in onnx_opt.iterdir() if f.is_file()]
-        except OSError:
-            files = []
-        names = {f.name for f in files}
-        for f in files:
-            if f.suffix == _DATA_SUFFIX and f.name[:-len(_DATA_SUFFIX)].endswith(".onnx"):
-                if f.name[:-len(_DATA_SUFFIX)] not in names:
-                    _drop(f)            # its graph is gone
-                continue
-            if f.suffix != ".onnx":
-                _drop(f)                # a half-written leftover
-                continue
-            data = f.with_name(f.name + _DATA_SUFFIX)
-            mtime = _mtime(f)
-            # <name>-<ep>-ort<version>-<size>-<mtime>.onnx (<name>: see opt_cache_identity)
-            parts = f.stem.rsplit("-", 4)
-            valid = False
-            if len(parts) == 5:
-                name, _ep, ver, size_s, mtime_s = parts
-                try:
-                    valid = ((ort_ver is None or ver == ort_ver)
-                             and (name, int(size_s), int(mtime_s)) in model_ids)
-                except ValueError:
-                    valid = False
-            if not valid or now - mtime > max_age_days * 86400:
-                _drop(f)
-                if data.name in names:
-                    _drop(data)
-                continue
-            size = _size(f) + (_size(data) if data.name in names else 0)
-            entries.append((mtime, size, f))
-
-    ov = root / ENGINE_CACHE_DIRS["openvino"]
-    if ov.is_dir():
-        for f in ov.rglob("*"):
-            if not f.is_file():
-                continue
-            mtime = _mtime(f)
-            if now - mtime > openvino_max_age_days * 86400:
-                _drop(f)
-                continue
-            entries.append((mtime, _size(f), f))
-
-    trt = root / ENGINE_CACHE_DIRS["tensorrt"]
-    if trt.is_dir():
-        try:
-            files = [f for f in trt.iterdir() if f.is_file()]
-        except OSError:
-            files = []
-        for f in files:
-            if f.name.endswith(_PLAN_SUFFIX + _DESCRIPTION_SUFFIX):
-                if not f.with_name(f.name[:-len(_DESCRIPTION_SUFFIX)]).is_file():
-                    _drop(f)
-                continue
-            mtime = _mtime(f)
-            timing = f.name.startswith(_TIMING_PREFIX) and f.suffix == _TIMING_SUFFIX
-            if (f.suffix != _PLAN_SUFFIX and not timing) or now - mtime > max_age_days * 86400:
-                _drop(f)
-                desc = f.with_name(f.name + _DESCRIPTION_SUFFIX)
-                if desc.is_file():
-                    _drop(desc)
-                continue
-            entries.append((mtime, _size(f), f))
-
-    # The size budget across the folders: the least recently used first.
-    budget = max_total_mb * 1024 * 1024
-    total = sum(size for _mt, size, _p in entries)
-    for _mt, size, f in sorted(entries):
-        if total <= budget:
-            break
-        _drop(f)
-        total -= size
-        desc = f.with_name(f.name + _DESCRIPTION_SUFFIX)
-        if f.suffix == _PLAN_SUFFIX and desc.is_file():
-            _drop(desc)
-        data = f.with_name(f.name + _DATA_SUFFIX)
-        if f.suffix == ".onnx" and data.is_file():
-            _drop(data)
-    if deleted:
-        _LOGGER.info("engine-cache prune: removed %d stale file(s)", deleted)
-    return deleted
+def drop_old_versions(kind: str, folder: Path, version: str) -> int:
+    """After an engine stored a new file in ``folder``: delete what it prepared for another version
+    and nobody has used for 30 days (``cache_dir._drop_unused``). Files of the running
+    ``version`` stay, whatever their age: making one again can take minutes."""
+    from depz_camera_sdk.cache_dir import _drop_unused
+    return _drop_unused(folder, lambda name: _of_another_version(kind, name, version), _COMPANION[kind])

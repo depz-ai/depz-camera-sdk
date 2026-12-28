@@ -2,6 +2,16 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.7.3 (2026-12-28)
+------------------
+* A DEPZ Varius needs firmware 4 and a DEPZ Minima firmware 3: the node refuses
+  one with an older firmware and its log names the command that updates it. On a robot: stop the node, then
+  ``pip install -U depz-camera-tools`` in a venv and
+  ``python -m depz_camera_tools.update_firmware``, once per camera (README,
+  Update the camera's firmware).
+* A Varius with firmware 4 and a Minima with firmware 3 have 1280x720 at 60 and
+  640x360 at 90 frames per second.
+
 0.7.2 (2026-12-27)
 ------------------
 * Released with SDK 0.7.2 (no driver changes).

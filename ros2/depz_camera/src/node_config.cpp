@@ -204,4 +204,22 @@ NodeConfig read_config(rclcpp::Node & node)
   return c;
 }
 
+depz::RecalibrationConfig recalibration_of(const NodeConfig & config)
+{
+  depz::RecalibrationConfig recalibration = depz::recalibration_config();
+  if (config.from_ros || config.replay()) {
+    recalibration.mode = DEPZ_RECAL_OFF;
+    return recalibration;
+  }
+  // off: the stored correction stays in force, nothing is measured into it; memory: corrected
+  // while the node runs, never stored; store: corrected and stored in the camera (and on the
+  // website, unless recalibration_web_copy:=false)
+  recalibration.mode = config.recalibration == "off" ? DEPZ_RECAL_OFF : DEPZ_RECAL_CONTINUOUS;
+  const bool store = config.recalibration == "store";
+  recalibration.persist = store ? DEPZ_SWITCH_ON : DEPZ_SWITCH_OFF;
+  recalibration.web_copy = store && config.recalibration_web_copy ? DEPZ_SWITCH_ON :
+    DEPZ_SWITCH_OFF;
+  return recalibration;
+}
+
 }  // namespace depz_ros2

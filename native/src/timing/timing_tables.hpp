@@ -175,6 +175,14 @@ struct FamilyData {
   int64_t readout_period_ns;  // the readout scales with a longer nominal period; 0: it does not
 };
 
+// A mode faster than 30 frames per second (timing.json fast_modes): its family's data with the
+// mode's own entry merged over it.
+struct FastModeData {
+  double fps;
+  int32_t eye_h;
+  FamilyData table;
+};
+
 #include "timing/timing_families.inc"
 
 }  // namespace depz::timing::tables

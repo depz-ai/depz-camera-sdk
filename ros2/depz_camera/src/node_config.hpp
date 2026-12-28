@@ -18,6 +18,7 @@
 
 #include <string>
 
+#include <depz/depz.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include "depth_model.hpp"
@@ -79,5 +80,10 @@ struct NodeConfig
 // Declares the node's parameters and reads them. Throws std::runtime_error, in words, for a value
 // or a combination the node cannot run with.
 NodeConfig read_config(rclcpp::Node & node);
+
+// The recalibration of the pipeline these parameters ask for: off for a pair from ROS (no camera to
+// measure and correct) and for a recording (it plays as it was recorded, the SDK's rule); a
+// camera's by recalibration:=.
+depz::RecalibrationConfig recalibration_of(const NodeConfig & config);
 
 }  // namespace depz_ros2

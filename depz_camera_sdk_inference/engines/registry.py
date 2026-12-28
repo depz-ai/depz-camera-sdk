@@ -849,8 +849,17 @@ def make_engine(slug: str, model_path: str, **kwargs) -> InferenceEngine:
     kind, tail = parse_engine_slug(slug)
     _refuse_if_unoffered(slug)
     from depz_camera_sdk.progress import stage
-    with stage("prepare"):
-        engine, tail = _construct(kind, tail, slug, model_path, kwargs)
+    try:
+        with stage("prepare"):
+            engine, tail = _construct(kind, tail, slug, model_path, kwargs)
+    except Exception as e:
+        # too little memory on the device: said as such, whatever step of the engine met it
+        from .placement import as_out_of_memory
+        name = f"{kind}-{tail.upper() if kind == 'openvino' else tail.lower()}" if tail else kind
+        short = as_out_of_memory(name, e, str(model_path))
+        if short is None:
+            raise
+        raise short from e
     # Stamp the canonical slug on the engine so callers don't have to
     # carry it separately.
     engine.slug = f"{kind}-{tail}" if tail else kind

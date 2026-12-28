@@ -16,6 +16,7 @@
 #include <depz/depz.hpp>
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -51,7 +52,9 @@ void write_pfm(const std::string &path, const depz_image_t &img) {
 }  // namespace
 
 int main(int argc, char **argv) {
-  if (argc < 2) {
+  char *end = nullptr;
+  const long frames = argc > 3 ? std::strtol(argv[3], &end, 10) : 10;
+  if (argc < 2 || (end != nullptr && (*end != '\0' || end == argv[3] || frames < 1 || frames > 1000000))) {
     std::fprintf(stderr, "usage: %s OUT_DIR [SOURCE [FRAMES [MODEL [VARIANT [ENGINE]]]]]\n", argv[0]);
     return 2;
   }
@@ -63,7 +66,6 @@ int main(int argc, char **argv) {
     return 1;
   }
   const std::string source_arg = argc > 2 ? argv[2] : "-";
-  const int frames = argc > 3 ? std::stoi(argv[3]) : 10;
   const auto given = [&](int i) { return argc > i && argv[i][0] != '\0' ? std::string(argv[i]) : std::string(); };
   std::string model = given(4), variant = given(5);  // "": by the source, below
   const std::string engine = given(6);

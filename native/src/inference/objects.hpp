@@ -194,7 +194,6 @@ namespace depz::detail {
 // runs), the caller holding inf.mutex: so the controls read in the same lock are the run's.
 inline depz_status infer_locked(depz_inference &inf, const depz_image_t *left, const depz_image_t *right, float *out,
                                 int32_t out_stride_bytes) {
-  if (!inf.vt.mono && right == nullptr) return fail(DEPZ_E_MODEL_NEEDS_STEREO, "a stereo model needs both eyes");
   if (left->format != DEPZ_PIX_BGR8 || (right && right->format != DEPZ_PIX_BGR8))
     return fail(DEPZ_E_INVALID_ARGUMENT, "the canvas images are BGR8");
   if (right && (right->width != left->width || right->height != left->height))

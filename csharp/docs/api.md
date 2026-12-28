@@ -413,7 +413,7 @@ Photo mode (PipelineConfig.PhotoMode, the pipeline control "photo_mode"): run th
 public FramePacket? WaitPhoto(TimeSpan? timeout = null)
 ```
 
-The packet of the photo RequestPhoto asked for: the next one with IsSnapshot, the preview packets before it dropped. null when the timeout passes (null: no limit), the pipeline stops or a replay ends. Outside photo mode no packet is a photo: use Get. Python: wait_photo(timeout).
+The packet of the photo RequestPhoto asked for: the next one with IsSnapshot, the preview packets before it dropped. null when the timeout passes (null: no limit), the pipeline stops or a replay ends. Outside photo mode no packet is a photo: use Get. After a failure ended the run a photo made before it still comes, then the failure is thrown. Python: wait_photo(timeout).
 
 #### Pipeline.Frames
 
@@ -3030,7 +3030,7 @@ Source-local time of the capture library, µs.
 public long Sequence { get; }
 ```
 
-The grab counter (1 for the first grab).
+The source's frame counter, from 1, never reset. A camera: the frames captured, a gap is frames this program did not take or that came damaged. A recording: the grabs.
 
 #### RawFrame.SourceFrameIdx *(property)*
 
@@ -3210,7 +3210,7 @@ Point cloud, metres, XYZ F32.
 #### FramePacket.Roi *(property)*
 
 ```csharp
-public InferenceRoi? Roi { get; }
+public (double X, double Y, double W, double H)? Roi { get; }
 ```
 
 The region the model ran on (fractions of the rectified frame); null: the whole frame.
@@ -4547,6 +4547,14 @@ public double IntervalS { get; init; }
 
 The time between measurements, s.
 
+#### RecalibrationStatus.Error *(property)*
+
+```csharp
+public string? Error { get; init; }
+```
+
+Why the last correction could not be put in force (a log line); null when it was (Python: RecalibrationStatus.error).
+
 ### RecalibrationEventKind
 
 ```csharp
@@ -4758,7 +4766,7 @@ How cameras are reached on Linux (DEPZ_LINUX_BACKEND); other systems ignore it.
 public bool? CameraClock { get; init; }
 ```
 
-Time a live camera's frames by its own clock (FrameTiming.TimeSource "device_clock"); false: every frame by its arrival, with a larger uncertainty; null: on on Linux, off on Windows, where the clock is read by command (Varius, Minima, Clarity). macOS gives none (DEPZ_CAMERA_CLOCK).
+Time a live camera's frames by its own clock (FrameTiming.TimeSource "device_clock"); false: every frame by its arrival, with a larger uncertainty; null: on on Linux; on Windows, where the clock is read by command, on by default for some camera families only (docs/guide.md). macOS gives none (DEPZ_CAMERA_CLOCK).
 
 #### Settings.Log *(property)*
 
@@ -4870,7 +4878,7 @@ Puts the settings in force for what is made from now on.
 public static Settings CurrentSettings { get; }
 ```
 
-The settings in force.
+The settings in force: Configure's, else the environment's, read once at the first use. A DEPZ_* variable of a value it cannot have: DepzException (invalid_argument), at each use until Configure or the variable is right.
 
 #### DepzSdk.GetCacheDir
 
@@ -5069,6 +5077,7 @@ public enum ErrorCode
     EngineWrongDevice = 41,
     EngineDeviceLost = 42,
     EngineStalled = 43,
+    EngineOutOfMemory = 44,
 }
 ```
 
@@ -5115,8 +5124,9 @@ A stable error code (contracts/errors.json): its frozen value is the C status; `
 - `InvalidData`: a file or record the call reads does not follow its format (a JSON file of the wrong shape, a lens-model file, settings read from a file); not an argument of the call and not a calibration string (calibration_malformed)
 - `CalibrationFailed`: a calibration or a correction could not be computed from what was given: too few usable board views, the cameras never see the board together, the solver found no start, a correction larger than a camera can drift; nothing was changed
 - `EngineWrongDevice`: an inference engine would run the model, or a part of it, on another device than its own: ONNX Runtime nodes assigned to the CPU under a GPU provider, a provider that did not take the model, OpenVINO compiled for another device, a DirectML software adapter, MNN another backend, an RKNN layer on the CPU (contracts/models/engines.json placement). Nothing runs. details: engine, device, actual (what the runtime reported), and for ONNX Runtime cpu_nodes and cpu_ops
-- `EngineDeviceLost`: the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable, an Intel GPU reset under OpenVINO): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the line of the runtime's text that says so, else its first line)
+- `EngineDeviceLost`: the device under an inference engine failed during a run or while the engine was made (a DirectML device removed or reset, a CUDA error that leaves the context unusable, an Intel GPU reset under OpenVINO): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the line of the runtime's text that says so, else its first line)
 - `EngineStalled`: an inference engine has not finished a run for much longer than its runs take: no result for PipelineConfig.engine_stall_after_s (default 30 s) or 20 times the measured time of a run, whichever is longer (a GPU driver hang, a device that stopped answering). The pipeline cancels the run once without waiting for it and ends its worker with this error in last_error (is_running false); the stuck run is left behind and no other engine is chosen; a new pipeline builds a new engine. details: stage, engine, seconds (how long the run has waited), limit_s. An engine that waits for its runtime itself (OpenVINO: start_async + wait_for) fails the run with this error after the same limit (floor 30 s), cancels it once on a thread of its own and stays failed: every later run of it fails the same (details: engine, device, model, seconds, limit_s)
+- `EngineOutOfMemory`: the device has too little free memory for the model at this input size: making the engine or a run of it failed for want of memory (contracts/models/engines.json placement.out_of_memory). No other engine or size is taken: choose a smaller input size or a lighter model, or free the device's memory. A run that failed so does not end the engine: a later run may succeed. details: engine, model, cause (the runtime's line that says so)
 
 ### ErrorCodeExtensions
 

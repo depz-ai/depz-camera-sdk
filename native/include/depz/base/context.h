@@ -61,8 +61,8 @@ typedef struct {
   depz_linux_backend linux_backend;
   /* Time a live camera's frames by the camera's own clock (depz_frame_timing's time_source
    * "device_clock"); DEPZ_SWITCH_OFF: every frame by its arrival, with a larger uncertainty.
-   * Default: on on Linux, off on Windows, where the clock is read by command beside the
-   * stream (Varius, Minima, Clarity). macOS gives none (DEPZ_CAMERA_CLOCK: off / none / 0:
+   * Default: on on Linux; on Windows, where the clock is read by command beside the stream,
+   * on by default for some camera families only (docs/guide.md). macOS gives none (DEPZ_CAMERA_CLOCK: off / none / 0:
    * off; empty: the default; anything else: on). */
   depz_switch camera_clock;
 } depz_config_t;

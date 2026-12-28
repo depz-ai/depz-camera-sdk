@@ -85,6 +85,12 @@ namespace Depz.Camera.Sdk.Tests
                 Assert.Equal(p.Value.GetString(), Environment.GetEnvironmentVariable(p.Name) ?? "");
             var problems = SettingsVectors.Check(c, SettingsVectors.Fields(root));
             Assert.True(problems.Count == 0, string.Join("\n", problems));
+            // a variable that is refused is an ordinary error of the SDK, and Configure gets past it
+            if (c.GetProperty("error").ValueKind == JsonValueKind.String)
+                Assert.Equal(c.GetProperty("error").GetString(), Assert.Throws<DepzException>(() => DepzSdk.CurrentSettings).Code.Value());
+            var mine = new Settings { CalibrationWeb = "" };
+            DepzSdk.Configure(mine);
+            Assert.Same(mine, DepzSdk.CurrentSettings);
         }
     }
 

@@ -172,6 +172,17 @@ def _engine_runs_fp16_file(engine_slug: "Optional[str]") -> bool:
     return runtime_precision_from_file()
 
 
+def _lacks_fp16_file(cls, variant_slug: str, engine_slug: str,
+                     input_size: "Optional[tuple[int, int]]") -> bool:
+    """The engine runs the family's FP16 file (:func:`_engine_runs_fp16_file`) and DEPZ built
+    none for this family and size: the automatic choice takes the next engine."""
+    if not _engine_runs_fp16_file(engine_slug):
+        return False
+    from .model_base import engine_artifact
+    size = input_size or cls.get_variant(variant_slug).input_size
+    return not size or engine_artifact(cls.SLUG, engine_slug, tuple(size)) is None
+
+
 def _engine_prebuilt(engine_slug: "Optional[str]") -> bool:
     """The engine runs only files DEPZ built ahead for this device
     (size policy ``prebuilt-list``: the Rockchip NPU)."""
@@ -361,11 +372,17 @@ def _default_engine(cls, variant_slug: str,
             message += f"; install one: {command}"
         raise DepzError(ErrorCode.UNAVAILABLE, message, details)
     refused = []
+    no_file = None
     for slug in candidates:
         s = model_support(cls.SLUG, variant_slug, slug, input_size)
         if s.ok and s.verified:
-            return slug
+            if not _lacks_fp16_file(cls, variant_slug, slug, input_size):
+                return slug
+            no_file = no_file or slug
+            continue
         refused.append(f"{slug}: {s.reason or 'not verified for this model'}")
+    if no_file is not None:
+        return no_file                      # nothing else runs it: _plan says what is missing
     raise DepzError(ErrorCode.MODEL_NOT_OFFERED,
         f"{cls.SLUG}/{variant_slug} is not offered on any installed engine ("
         + "; ".join(refused) + ")",
@@ -765,7 +782,35 @@ def build_inference(
                 raise plan
             return _build(plan, extra)
 
-        return first_usable(choose, attempt)
+        out = first_usable(choose, attempt)
+        _hint_board_engine(inference_slug, inference_variant_slug, input_size, out.engine_slug)
+        return out
+
+
+_board_engine_hinted = False
+
+
+def _hint_board_engine(inference_slug: str, variant_slug: str,
+                       input_size: "Optional[tuple[int, int]]", engine: str) -> None:
+    """One WARNING a process when the default rule took ``engine`` on a board whose own engine
+    (devices.json ``boards``) runs this model too but is not installed: how to install it."""
+    global _board_engine_hinted
+    from .engines.registry import describe_engines
+    from .model_base import board_profile
+    from .engines.model_policy import engine_install_hint, model_support
+    board = None if _board_engine_hinted else board_profile()
+    if board is None:
+        return
+    best = (board.get("default_engines") or (board["engine"],))[0]
+    if engine == best or any(e.slug == best and e.installed for e in describe_engines()):
+        return
+    install = engine_install_hint(best)
+    support = model_support(inference_slug, variant_slug, best, input_size)
+    if install is None or not (support.ok and support.verified):
+        return
+    _board_engine_hinted = True
+    _LOGGER.warning("this board (%s) is faster with %s, which is not installed: %s; running on %s",
+                    board["id"], best, install, engine)
 
 
 def _default_engine_for(inference_slug: str, variant_slug: str,
@@ -799,7 +844,8 @@ def first_usable(choose, attempt):
     start here, its file cannot be had) gives way to the next while there
     is one; any other error, or the last engine's, is raised, with
     ``details["skipped_engines"]`` (engine: why) when something was skipped.
-    What was skipped is logged once at INFO. An engine asked for by name
+    What was skipped is logged once: at INFO, or as a WARNING when a file was not
+    downloaded (the next start may run on the faster engine). An engine asked for by name
     never comes here: it is the one that runs or the error."""
     skipped: "dict[str, str]" = {}
     while True:
@@ -820,7 +866,8 @@ def first_usable(choose, attempt):
             skipped[engine] = f"{e.code.value}: {e.message}"
             continue
         if skipped:
-            _LOGGER.info("default engine: %s; running on %s",
+            failed = any(v.startswith(ErrorCode.DOWNLOAD_FAILED.value) for v in skipped.values())
+            _LOGGER.log(logging.WARNING if failed else logging.INFO, "default engine: %s; running on %s",
                          "; ".join(f"{k} skipped ({v})" for k, v in skipped.items()), engine)
         return out
 
@@ -866,6 +913,13 @@ def _build(plan: _Plan, extra: dict) -> "InferenceBase":
                                   plan.pin_shape).precision
         if precision:
             opts["precision"] = precision
+    if _mb_engine_kind(plan.engine) == "onnx":
+        from .engines.model_policy import _variant_size
+        from .model_base import graph_fusion_off
+        shape = opts.get("input_shape")
+        size = tuple(shape[-2:]) if shape else _variant_size(cls.SLUG, variant.slug)
+        if graph_fusion_off(cls.SLUG, plan.engine, variant.slug, size):
+            opts["graph_fusion"] = False
     opts.update(extra)
     built = make_engine(plan.engine, str(files[0]), **opts)
     try:

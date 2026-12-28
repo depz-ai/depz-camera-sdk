@@ -58,6 +58,12 @@ class FetchModel(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertRegex(err, r'^fetch_model: ')
 
+    def test_an_unknown_model_without_a_variant_is_named(self):
+        code, out, err = fetch('lite-any-sterio')
+        self.assertEqual(code, 1, out)
+        self.assertIn('no depth_model lite-any-sterio (one of: ', err)
+        self.assertIn('lite-any-stereo', err)
+
     def test_usage(self):
         self.assertEqual(fetch('--help')[0], 0)
         code, _, err = fetch('a', 'b', 'c', 'd')

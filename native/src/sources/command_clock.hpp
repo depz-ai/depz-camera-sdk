@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The end of a frame's readout on the host clock, for a system that gives a program no
-// camera clock beside the stream (Windows; depz_config_t.camera_clock on:
-// off by default). What reads it is the closed part's
+// camera clock beside the stream (depz_config_t.camera_clock; its default per
+// system and camera family: command_clock_default.inc). What reads it is the closed part's
 // (common/closed.hpp, command_clock). Python: PlatformBackend.open_command_clock.
 //
 // Internal: never installed.
@@ -10,10 +10,21 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 #include "timing/types.hpp"
 
 namespace depz::sources {
+
+#include "sources/command_clock_default.inc"
+
+// turned_eyes: a camera with turned sensors (a Varius V) goes by "turned_eyes", not by its family.
+constexpr bool command_clock_by_default(std::string_view camera_family, bool turned_eyes) {
+  const std::string_view kind = turned_eyes ? std::string_view("turned_eyes") : camera_family;
+  for (const std::string_view f : kCommandClockByDefault)
+    if (!f.empty() && f == kind) return true;
+  return false;
+}
 
 struct CommandClockSource {
   virtual ~CommandClockSource() = default;  // stops the reading

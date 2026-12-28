@@ -30,6 +30,8 @@
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
+#include "test_camera.hpp"
+
 #ifndef DEPZ_TEST_WITH_PRIVATE
 #define DEPZ_TEST_WITH_PRIVATE 0
 #endif
@@ -152,6 +154,7 @@ TEST_CASE("errors and calibrations: a source without a calibration hands out an 
 TEST_CASE("cameras: scan_cameras, find_camera, CameraInfo, its modes and calibration") {
   depz::Context ctx = depz::Context::create();
   const char *serial = std::getenv("DEPZ_TEST_CAMERA_SERIAL");
+  REQUIRE_FALSE(no_test_may_touch(serial));
   // (resolves no camera: none has this serial)
   CHECK(code_of([&] { (void)depz::find_camera(ctx, "NOSUCHSERIAL"); }) == depz::ErrorCode::CAMERA_NOT_FOUND);
   if (DEPZ_TEST_WITH_PRIVATE) {
@@ -1289,6 +1292,7 @@ TEST_CASE("settings: Settings, its linux_backend from DEPZ_LINUX_BACKEND (contra
 TEST_CASE("cameras: list_cameras, scan / find without the web, a camera family's controls and modes") {
   depz::Context ctx = depz::Context::create();
   const char *serial = std::getenv("DEPZ_TEST_CAMERA_SERIAL");
+  REQUIRE_FALSE(no_test_may_touch(serial));
   // the system's list: nothing opened or read
   for (const depz::AttachedCamera &a : depz::list_cameras(ctx)) {
     CAPTURE(a.device);

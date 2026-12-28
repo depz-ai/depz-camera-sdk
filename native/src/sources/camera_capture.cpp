@@ -157,8 +157,9 @@ void CameraCapture::open() {
                                      ": frames are timed by their arrival (" + e.what() + ")");
     }
   }
-  // else the one read by command, from the first frame on: a request without an answer would hold
-  // up the stream's start (Windows sends the start's requests after it)
+  // else the one read by command, from the first frame after the open is done: a request without an answer
+  // would hold up the stream's start and the open's own controls (Windows sends them after it)
+  command_clock_held_ = o_.hold_command_clock;
   command_clock_due_ = !clock_ && o_.open_command_clock && timer_->model() && timer_->model()->next_offset_ns;
   utc_offset_ns_ = o_.utc_offset_ns ? o_.utc_offset_ns() : utc_offset_ns();
   utc_taken_ns_ = now_ns();
@@ -181,6 +182,7 @@ void CameraCapture::open() {
     t0_utc_ns_.reset();
     clock_open_ = clock_ != nullptr;
     grabbed_ = dropped_ = without_time_ = 0;
+    headerless_ = false;
   }
   sequence_ = o_.frames_read_before;  // the frames' sequence goes on across a reopen
   next_poll_ns_ = now_ns() + o_.exposure_poll_ns;
@@ -191,8 +193,8 @@ void CameraCapture::open() {
 std::optional<CameraCapture::NoFirstFrame> CameraCapture::no_first_frame(int32_t timeout_ms) {
   std::unique_lock<std::mutex> lock(mu_);
   cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
-               [&] { return latest_.has_value() || pump_error_.has_value() || stop_.load(); });
-  if (latest_ || grabbed_ > 0) return std::nullopt;
+               [&] { return latest_.has_value() || pump_error_.has_value() || stop_.load() || headerless_; });
+  if (latest_ || grabbed_ > 0 || headerless_) return std::nullopt;  // (headerless: the camera sends)
   if (pump_error_) return NoFirstFrame{false, pump_error_->second};
   return NoFirstFrame{true, "no frame within " + std::to_string(timeout_ms) + " ms"};
 }
@@ -338,7 +340,7 @@ int64_t CameraCapture::now_ns() const { return o_.host_clock_ns ? o_.host_clock_
 std::array<int64_t, 3> CameraCapture::recording_stats() const {
   const int64_t lost = timer_ ? timer_->frames_lost() : 0;
   std::lock_guard<std::mutex> lock(mu_);
-  return {o_.frames_read_before + grabbed_ + cut_, lost + cut_, o_.without_time_before + without_time_};
+  return {o_.frames_read_before + grabbed_ + cut_, lost + cut_ + damaged_, o_.without_time_before + without_time_};
 }
 
 void CameraCapture::set_fanout(std::function<void(const recording::RecFrame &)> fn) {
@@ -386,14 +388,17 @@ recording::RecFrame CameraCapture::frame_of(std::string payload, int64_t pts_ns,
   if (!seq) seq = next_frame_no(pts_ns);
   frame_no_ = *seq;
   frame_no_pts_ns_ = pts_ns;
-  if (command_clock_due_) open_command_clock();
+  if (command_clock_due_ && !command_clock_held_.load()) open_command_clock();
   poll_controls(arrival_ns, *seq);
   if (poller_) {
     poller_->note_frame(*seq, pts_ns);
     if (!poller_->running() && !poller_->gave_up()) poller_->start();
   }
+  // Windows' time of a frame is the host clock when Media Foundation handed it over (platform/windows_mf.cpp):
+  // this thread may wake later on a loaded computer
+  const int64_t handed_over_ns = clock_domain_ == "windows_dshow" ? std::min(arrival_ns, pts_ns) : arrival_ns;
   const std::optional<timing::ReadoutEnd> end =
-      command_clock_ ? command_clock_->frame(arrival_ns) : std::optional<timing::ReadoutEnd>();
+      command_clock_ ? command_clock_->frame(handed_over_ns) : std::optional<timing::ReadoutEnd>();
   raw.timing = timer_->frame(*seq, arrival_ns, raw.device ? &*raw.device : nullptr, utc_offset_ns_,
                              end ? &*end : nullptr);
   raw.record = timer_->last_frame_record();
@@ -404,6 +409,7 @@ recording::RecFrame CameraCapture::frame_of(std::string payload, int64_t pts_ns,
 
 void CameraCapture::pump() {
   const depz::threads::Named thread_name(depz::threads::kCapture);
+  int without_header = 0;  // the stream's first frames without a JPEG's start mark; -1: one had it
   try {
     while (!stop_) {
       std::optional<platform::StreamFrame> f = stream_->next(100);
@@ -434,6 +440,19 @@ void CameraCapture::pump() {
           white_balance = white_balance_;
         }
         if (white_balance) white_balance->frame();
+      }
+      if (fourcc_ == "MJPG" && without_header >= 0) {
+        if (raw.payload.rfind("\xff\xd8", 0) == 0) {
+          without_header = -1;
+        } else {
+          std::lock_guard<std::mutex> lock(mu_);
+          cut_++;
+          if (++without_header == kHeaderlessFrames) {
+            headerless_ = true;
+            cv_.notify_all();
+          }
+          continue;
+        }
       }
       if (fourcc_ == "MJPG" && !jpeg_is_whole(raw.payload)) {
         note_cut(raw, arrival_ns);  // it goes to nobody (the pipeline, a recording): its sequence stays free
@@ -475,8 +494,15 @@ void CameraCapture::note_cut(const recording::RecFrame &raw, int64_t arrival_ns)
   // at most a line in 10 s (the reference's THROTTLE)
   if (!o_.log || (cut_logged_ns_ && arrival_ns - *cut_logged_ns_ < kCutLogNs)) return;
   cut_logged_ns_ = arrival_ns;
-  o_.log(DEPZ_LOG_WARNING, "frame " + std::to_string(raw.sequence) + " dropped: its JPEG came without its end (" +
+  o_.log(DEPZ_LOG_WARNING, "frame " + std::to_string(raw.sequence) + " dropped: a part of its JPEG is missing (" +
                                std::to_string(raw.payload.size()) + " bytes; frames_lost counts it)");
+}
+
+void CameraCapture::note_damaged(int64_t sequence) {
+  std::lock_guard<std::mutex> lock(mu_);
+  if (sequence == damaged_sequence_) return;
+  damaged_sequence_ = sequence;
+  damaged_++;
 }
 
 void CameraCapture::log_stop(const char *what) {
@@ -487,9 +513,14 @@ void CameraCapture::log_stop(const char *what) {
   else o_.log(DEPZ_LOG_ERROR, std::string("camera pump thread crashed: ") + what);
 }
 
+bool CameraCapture::take_headerless() {
+  std::lock_guard<std::mutex> lock(mu_);
+  return std::exchange(headerless_, false);
+}
+
 std::optional<recording::RecFrame> CameraCapture::grab(int32_t timeout_ms) {
   std::unique_lock<std::mutex> lock(mu_);
-  auto ready = [&] { return latest_.has_value() || pump_error_.has_value() || stop_.load(); };
+  auto ready = [&] { return latest_.has_value() || pump_error_.has_value() || stop_.load() || headerless_; };
   if (timeout_ms < 0) cv_.wait(lock, ready);
   else cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms), ready);
   if (latest_) {
@@ -636,7 +667,7 @@ void CameraCapture::seed_controls(platform::CameraControls &controls) {
     if (const auto v = read_control(controls, name)) timer_->note_control(name, *v, 0, false, std::nullopt, at_start);
 }
 
-// The pump's, at the stream's first frame (CameraSource._open_command_clock).
+// The pump's, at the stream's first frame after the open is done (CameraSource._open_command_clock).
 void CameraCapture::open_command_clock() {
   command_clock_due_ = false;
   try {

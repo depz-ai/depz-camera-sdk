@@ -24,6 +24,7 @@
 
 #include <depz/depz.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -86,7 +87,9 @@ Bytes unhex(const std::string &h) {
 // request answers ENODEV from then on; `descriptors_errno`: its descriptors refused from the start.
 class Virtual final : public testing::Device {
  public:
-  explicit Virtual(int descriptors_errno = 0) : descriptors_errno_(descriptors_errno) {}
+  // `serial`: the vectors' serial replaced by this one (as long) in every answer.
+  explicit Virtual(int descriptors_errno = 0, std::string serial = "")
+      : descriptors_errno_(descriptors_errno), serial_(std::move(serial)) {}
   Bytes descriptors() override {
     if (gone) throw UsbOsError(ENODEV, "[Errno 19] No such device");
     if (descriptors_errno_ != 0) throw UsbOsError(descriptors_errno_, "[Errno " + std::to_string(descriptors_errno_) + "]");
@@ -108,7 +111,7 @@ class Virtual final : public testing::Device {
       const std::string answer = row.at(6);
       if (answer == "stall") throw UsbOsError(EPIPE, "[Errno 32] Broken pipe");
       if (!in) last_[{index, value}] = hex(out);
-      return in ? unhex(answer) : Bytes();
+      return in ? renamed(unhex(answer)) : Bytes();
     }
     unknown.push_back(json::array({type, request, value, index, asked, state}).dump());
     throw UsbOsError(EPIPE, "[Errno 32] Broken pipe (a request the reference did not make)");
@@ -126,7 +129,24 @@ class Virtual final : public testing::Device {
   std::vector<std::string> unknown;  // the requests the vectors have no answer for
 
  private:
+  static Bytes utf16(const std::string &s) {
+    Bytes out;
+    for (char c : s) {
+      out += c;
+      out += '\0';
+    }
+    return out;
+  }
+  Bytes renamed(Bytes answer) const {
+    const std::string was = vectors().at("app_scan").at("serial");
+    if (serial_.empty()) return answer;
+    for (const auto &[from, to] : {std::pair(utf16(was), utf16(serial_)), std::pair(Bytes(was), Bytes(serial_))})
+      for (size_t at = answer.find(from); at != Bytes::npos; at = answer.find(from, at + from.size()))
+        answer.replace(at, from.size(), to);
+    return answer;
+  }
   int descriptors_errno_;
+  std::string serial_;
   std::mutex mu_;
   std::map<std::pair<uint16_t, uint16_t>, std::string> last_;  // (wIndex, wValue): the last OUT data
 };
@@ -423,6 +443,27 @@ TEST_CASE("app-provided cameras: a blocked wait notices a device that is gone wi
   CHECK(std::string(e.camera_serial) == std::string(a.serial));
   CHECK(waited < 3.0);  // the check period is 1 s (GONE_CHECK_S)
   CHECK(camera->closes.load() > 0);
+}
+
+TEST_CASE("app-provided cameras: a camera whose node another takes leaves with a detached") {
+  Rig rig;
+  const std::string first = vectors().at("app_scan").at("serial");
+  std::string second = first;
+  second.back() = second.back() == 'A' ? 'B' : 'A';
+  Fd a_fd(std::make_shared<Virtual>(), "/dev/bus/usb/001/010");
+  Fd b_fd(std::make_shared<Virtual>(0, second), "/dev/bus/usb/001/011");
+  Fd b_again(std::make_shared<Virtual>(0, second), "/dev/bus/usb/001/010");
+  depz_attached_camera_t a = attached();
+  REQUIRE(depz_usb_device_add(rig.ctx, a_fd.fd, &a) == DEPZ_OK);
+  REQUIRE(depz_usb_device_add(rig.ctx, b_fd.fd, &a) == DEPZ_OK);
+  CHECK(std::string(a.serial) == second);
+  REQUIRE(rig.events().size() == 2);
+  REQUIRE(depz_usb_device_add(rig.ctx, b_again.fd, &a) == DEPZ_OK);
+  const json events = rig.events();
+  REQUIRE(events.size() == 3);
+  CHECK(std::count(events.begin(), events.end(), json{{"kind", "detached"}, {"serial", first}}) == 1);
+  CHECK(std::count(events.begin(), events.end(), json{{"kind", "detached"}, {"serial", second}}) == 1);
+  CHECK(events[2] == json{{"kind", "attached"}, {"serial", second}});
 }
 
 TEST_CASE("app-provided cameras: a blocked wait wakes when another thread adds a device") {

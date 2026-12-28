@@ -403,7 +403,16 @@ TEST_CASE("models over http: resolved, the sha256 checked, a wrong file refused,
   f.size_bytes = body.size();
   const std::string target = (t.path / "a.onnx").string();
   const std::string index = s.url("/files");
-  // the cut answer: download_failed, nothing left in place
+  // tried again by itself: one cut answer does not fail the download
+  s.set("/files/model-r", good);
+  depz::models::ModelFile again = f;
+  again.slug = "model-r";
+  depz::models::set_retry_delays_for_tests({0});
+  const std::string target_r = (t.path / "r.onnx").string();
+  depz::models::resolve(again, target_r, nullptr, index);
+  CHECK(read_file(target_r) == body);
+  depz::models::set_retry_delays_for_tests({});
+  // the cut answer without another try: download_failed, nothing left in place
   const EngineError cut = expect_error([&] { depz::models::resolve(f, target, nullptr, index); });
   CHECK(cut.code() == DEPZ_E_DOWNLOAD_FAILED);
   CHECK_FALSE(fs::exists(target));
@@ -433,6 +442,7 @@ TEST_CASE("models over http: resolved, the sha256 checked, a wrong file refused,
   depz::models::resolve(f, target_c, nullptr);
   CHECK(read_file(target_c) == body);
   depz::models::set_resolver_url_for_tests("");
+  depz::models::set_retry_delays_for_tests(depz::models::kModelRetryDelaysMs);
 }
 
 // net::request (the calibration web API's client: src/calibration/web_client in the closed part):

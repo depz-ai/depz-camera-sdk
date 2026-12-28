@@ -62,8 +62,8 @@ namespace Depz.Camera.Sdk
         public LinuxBackend LinuxBackend { get; init; } = LinuxBackend.V4l2;
 
         /// <summary>Time a live camera's frames by its own clock (FrameTiming.TimeSource "device_clock"); false:
-        /// every frame by its arrival, with a larger uncertainty; null: on on Linux, off on Windows, where the
-        /// clock is read by command (Varius, Minima, Clarity). macOS gives none (DEPZ_CAMERA_CLOCK).</summary>
+        /// every frame by its arrival, with a larger uncertainty; null: on on Linux; on Windows, where the
+        /// clock is read by command, on by default for some camera families only (docs/guide.md). macOS gives none (DEPZ_CAMERA_CLOCK).</summary>
         public bool? CameraClock { get; init; }
 
         /// <summary>The SDK's log records (level, logger, message), at or above
@@ -109,7 +109,7 @@ namespace Depz.Camera.Sdk
     public static class DepzSdk
     {
         private static readonly object Lock = new object();
-        private static Settings _current = Settings.FromEnvSafe();
+        private static Settings? _current;   // null: the environment's, read at the first use
         private static (Settings Settings, depz_context_handle Ctx)? _made;
 
         /// <summary>The native library's version: its PEP 440 release version ("0.3.0", "0.3.0rc1"; c_api.md).</summary>
@@ -201,10 +201,12 @@ namespace Depz.Camera.Sdk
             lock (Lock) _current = settings;
         }
 
-        /// <summary>The settings in force.</summary>
+        /// <summary>The settings in force: Configure's, else the environment's, read once at the first
+        /// use. A DEPZ_* variable of a value it cannot have: DepzException (invalid_argument), at each
+        /// use until Configure or the variable is right.</summary>
         public static Settings CurrentSettings
         {
-            get { lock (Lock) return _current; }
+            get { lock (Lock) return _current ??= Settings.FromEnvSafe(); }
         }
 
         /// <summary>The SDK's cache root in force, an absolute path (models under models/, the
@@ -380,11 +382,13 @@ namespace Depz.Camera.Sdk
         }
 
         /// <summary>The native context of the settings in force (one per Settings record).</summary>
-        internal static unsafe depz_context_handle Context()
+        internal static depz_context_handle Context() => Context(CurrentSettings);
+
+        /// <summary>The native context of s, the settings in force where the object that asks was made.</summary>
+        internal static unsafe depz_context_handle Context(Settings s)
         {
             lock (Lock)
             {
-                var s = _current;
                 if (_made is { } m && ReferenceEquals(m.Settings, s)) return m.Ctx;
                 depz_config_t cfg;
                 NativeMethods.depz_config_init(&cfg);
@@ -415,7 +419,7 @@ namespace Depz.Camera.Sdk
                     catch { sink?.Dispose(); throw; }
                 }
                 if (sink != null) sink.Attach(ctx);
-                _made = (s, ctx);   // the previous context stays alive while what uses it does
+                if (ReferenceEquals(s, _current)) _made = (s, ctx);   // the previous context stays alive while what uses it does
                 return ctx;
             }
         }

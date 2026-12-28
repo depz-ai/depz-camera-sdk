@@ -36,11 +36,12 @@ struct EyeLayout {
 // 0, 90 or -90, or one eye turned and the other not.
 void check_eye_layout(const EyeLayout &eyes);
 
-// A JPEG payload with its start mark and its end mark (FF D9; what follows it, a buffer's slack, does
-// not matter). A camera can cut the end off a large picture: picture data is gone with the mark, so
+// A JPEG payload with its start mark, its end mark (FF D9; what follows it, a buffer's slack, does
+// not matter) and, when it has restart intervals (every DEPZ camera's), all of their marks in order:
+// a lost USB packet takes one with it. A camera can cut the end off a large picture: picture data is gone with the mark, so
 // such a frame is never decoded, no mark is added and no hole filled; the capture drops it and
 // counts it as lost (contracts/imaging/jpeg_end.json; Python: sources.base._jpeg_is_whole). A look
-// at the last two bytes; the search runs only when they are something else.
+// over the bytes, no decode; a hole inside one interval is found by decode_to_bgr (no picture).
 bool jpeg_is_whole(std::string_view payload);
 
 struct Bgr {

@@ -13,16 +13,19 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <random>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "common/abi.hpp"
+#include "recording/mkv.hpp"
 #include "recording/recorder.hpp"
 #include "recording/replay.hpp"
 
@@ -119,14 +122,15 @@ TEST_CASE("a source that goes back in time is written on by its usual step") {
 
 namespace {
 
-// A short MJPEG recording of a Clarity (serial prefix CF) of w x h frames, with its CAPTURE_MODE
-// tag when `mode` is not empty (the reference's test_mode_geometry._mkv).
-fs::path clarity_recording(const std::string &name, int w, int h, const std::string &mode) {
+// A short MJPEG recording of a camera (a Clarity: serial prefix CF) of w x h frames, with its
+// CAPTURE_MODE tag when `mode` is not empty (the reference's test_mode_geometry._mkv).
+fs::path recording_of(const std::string &name, int w, int h, const std::string &mode,
+                      const std::string &serial = "CFABCD2345") {
   const fs::path path = temp(name);
   RecorderOptions o = options(path);
   o.width = w;
   o.height = h;
-  o.camera = ojson{{"serial", "CFABCD2345"}};
+  o.camera = ojson{{"serial", serial}};
   o.capture_mode = mode;
   std::vector<unsigned char> buf;
   REQUIRE(cv::imencode(".jpg", cv::Mat(h, w, CV_8UC3, cv::Scalar(0, 0, 0)), buf));
@@ -146,7 +150,7 @@ TEST_CASE("a recording in a removed mode is refused at open: by its tag, and wit
   // test_mode_geometry.test_a_recording_in_a_removed_mode_is_refused.
   for (const std::string mode : {"640x480@30/MJPG/stereo", ""}) {
     CAPTURE(mode);
-    const fs::path path = clarity_recording("crop.mkv", 1280, 480, mode);
+    const fs::path path = recording_of("crop.mkv", 1280, 480, mode);
     Replay src(path.string(), ReplayOptions{false, false, false});
     bool refused = false;
     try {
@@ -208,8 +212,34 @@ TEST_CASE("a file the reader cannot open is made and refused at open, as the ref
   fs::remove(cut, ec);
 }
 
+TEST_CASE("a recording in a mode above 30 fps opens, a squeezed one is refused") {
+  // Whatever the released cameras offer (the reference's test_mode_geometry
+  // .test_a_recording_in_a_fast_mode_opens_with_its_exposures; the settings: abi.auto-exposure).
+  for (const std::string serial : {"VR00000001", "AN00000001"}) {
+    CAPTURE(serial);
+    const fs::path path = recording_of("fast.mkv", 1280, 360, "640x360@90/MJPG/stereo", serial);
+    Replay src(path.string(), ReplayOptions{false, false, false});
+    src.open();
+    CHECK(src.grab(1000).has_value());
+    src.close();
+    const fs::path squeezed = recording_of("squeezed.mkv", 640, 352, "640x352@90/MJPG", serial);
+    Replay other(squeezed.string(), ReplayOptions{false, false, false});
+    depz_status code = DEPZ_OK;
+    try {
+      other.open();
+    } catch (const DepzError &e) {
+      code = e.code();
+    }
+    CHECK(code == DEPZ_E_MODE_NOT_OFFERED);
+    other.close();
+    std::error_code ec;
+    fs::remove(path, ec);
+    fs::remove(squeezed, ec);
+  }
+}
+
 TEST_CASE("a recording in an offered mode opens") {
-  const fs::path path = clarity_recording("ok.mkv", 2560, 720, "1280x720@30/MJPG/stereo");
+  const fs::path path = recording_of("ok.mkv", 2560, 720, "1280x720@30/MJPG/stereo");
   Replay src(path.string(), ReplayOptions{false, false, false});
   src.open();
   CHECK(src.grab(1000).has_value());
@@ -284,7 +314,197 @@ TEST_CASE("NV12 (macOS: the MJPEG the system decoded) is written as MJPEG") {
   fs::remove(path, ec);
 }
 
+namespace {
+
+// A gate the writer thread waits at (in a provider it asks at the first frame): a slow disk.
+struct Gate {
+  std::mutex mu;
+  std::condition_variable cv;
+  bool reached = false, open = false;
+  void pass() {
+    std::unique_lock<std::mutex> lock(mu);
+    reached = true;
+    cv.notify_all();
+    cv.wait_for(lock, std::chrono::seconds(20), [&] { return open; });
+  }
+  void wait_reached() {
+    std::unique_lock<std::mutex> lock(mu);
+    REQUIRE(cv.wait_for(lock, std::chrono::seconds(20), [&] { return reached; }));
+  }
+  void release() {
+    std::lock_guard<std::mutex> lock(mu);
+    open = true;
+    cv.notify_all();
+  }
+};
+
+// The packets of a track by its title: (ms, JSON).
+std::vector<std::pair<int64_t, ojson>> packets(const fs::path &path, const std::string &title) {
+  MkvReader r(path.string());
+  std::vector<std::pair<int64_t, ojson>> out;
+  for (size_t i = 0; i < r.tracks().size(); i++) {
+    if (r.tracks()[i].title != title) continue;
+    for (const MkvBlock &b : r.blocks(i)) out.emplace_back(b.time_ms, ojson::parse(r.read(b)));
+  }
+  return out;
+}
+
+ojson calibration_packet(const char *cause, int k) { return ojson{{"cause", cause}, {"calibration", {{"K", k}}}}; }
+
+}  // namespace
+
+TEST_CASE("a first frame that cannot be written does not cost the calibration") {
+  // (the reference's tests/test_recording_order.py)
+  const fs::path path = temp("first.mkv");
+  RecorderOptions o = options(path);
+  o.width = 64;
+  o.height = 16;
+  o.source_fourcc = "NV12";
+  o.initial_calibration = calibration_packet("start", 1);
+  Recorder rec(o);
+  rec.start();
+  rec.feed(frame("short", 0));  // not a whole picture: not written
+  rec.write_calibration(calibration_packet("user", 2), 0);
+  for (int64_t k = 1; k < 3; k++) rec.feed(frame(std::string(64 * 16 * 3 / 2, '\x80'), k));
+  const RecordingResult r = rec.stop();
+  CHECK_FALSE(r.error.has_value());
+  CHECK(r.frames == 2);
+  CHECK(r.dropped == 1);
+  const auto got = packets(path, "calibration");
+  REQUIRE(got.size() == 2);
+  CHECK(got[0].first == 0);
+  CHECK(got[0].second == calibration_packet("start", 1));
+  CHECK(got[1].second == calibration_packet("user", 2));
+  std::error_code ec;
+  fs::remove(path, ec);
+}
+
+TEST_CASE("a calibration change is kept when the queue is full, and a resume's mark comes before its frames") {
+  const fs::path path = temp("full.mkv");
+  const std::string jpeg = noise_jpeg();
+  Gate gate;
+  RecorderOptions o = options(path);
+  o.max_queue = 2;
+  o.initial_calibration = calibration_packet("start", 1);
+  o.controls = [&] {
+    gate.pass();
+    return ojson{{"exposure", 7}};
+  };
+  Recorder rec(o);
+  rec.start();
+  rec.feed(frame(jpeg, 0));
+  gate.wait_reached();
+  rec.feed(frame(jpeg, 1));
+  rec.pause();  // its mark fills the queue
+  rec.write_calibration(calibration_packet("user", 2), 2 * kFrameUs);
+  std::thread resuming([&] { rec.resume(); });  // waits for room for its mark: still paused
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  CHECK(rec.is_paused());
+  rec.feed(frame(jpeg, 80));
+  CHECK(rec.status().dropped == 0);  // paused time, not a frame lost
+  gate.release();
+  resuming.join();
+  CHECK_FALSE(rec.is_paused());
+  rec.wait_idle();
+  rec.feed(frame(jpeg, 90));
+  const RecordingResult r = rec.stop();
+  CHECK_FALSE(r.error.has_value());
+  const auto got = packets(path, "calibration");
+  REQUIRE(got.size() == 2);
+  CHECK(got[1].second == calibration_packet("user", 2));
+  const auto marks = packets(path, "recording");
+  REQUIRE(marks.size() == 2);
+  CHECK(marks[0].second == ojson{{"paused", true}});
+  CHECK(marks[1].second == ojson{{"paused", false}});
+  CHECK(marks[1].first == (90 * kFrameUs + 500) / 1000);
+  std::error_code ec;
+  fs::remove(path, ec);
+}
+
+TEST_CASE("a calibration change that found the queue full, with no frame after it, is written at the stop") {
+  const fs::path path = temp("late.mkv");
+  const std::string jpeg = noise_jpeg();
+  Gate gate;
+  RecorderOptions o = options(path);
+  o.max_queue = 2;
+  o.initial_calibration = calibration_packet("start", 1);
+  o.controls = [&] {
+    gate.pass();
+    return ojson{{"exposure", 7}};
+  };
+  Recorder rec(o);
+  rec.start();
+  rec.feed(frame(jpeg, 0));
+  gate.wait_reached();
+  for (int64_t k = 1; k < 5; k++) rec.feed(frame(jpeg, k));  // 2 queued, 2 dropped
+  rec.write_calibration(calibration_packet("user", 2), 5 * kFrameUs);
+  gate.release();
+  const RecordingResult r = rec.stop();
+  CHECK_FALSE(r.error.has_value());
+  CHECK(r.dropped == 2);
+  const auto got = packets(path, "calibration");
+  REQUIRE(got.size() == 2);
+  CHECK(got[1].second == calibration_packet("user", 2));
+  std::error_code ec;
+  fs::remove(path, ec);
+}
+
 #if defined(__linux__)
+TEST_CASE("a disk full for a moment leaves a whole file") {
+  // A write that failed part way moved the file on: the next one landed after the torn piece and
+  // every offset was wrong; a header that failed was never written again.
+  struct Limit {
+    rlimit was{};
+    Limit() {
+      ::signal(SIGXFSZ, SIG_IGN);
+      ::getrlimit(RLIMIT_FSIZE, &was);
+    }
+    void set(rlim_t bytes) const {
+      rlimit now = was;
+      now.rlim_cur = bytes;
+      REQUIRE(::setrlimit(RLIMIT_FSIZE, &now) == 0);
+    }
+    ~Limit() {
+      ::setrlimit(RLIMIT_FSIZE, &was);
+      ::signal(SIGXFSZ, SIG_DFL);
+    }
+  };
+  const std::string jpeg = noise_jpeg();
+  for (const rlim_t room : {rlim_t{100}, rlim_t{3'000'000}}) {  // within the header; within the second cluster
+    CAPTURE(room);
+    const fs::path path = temp("moment.mkv");
+    int64_t k = 0;
+    RecordingResult r;
+    {
+      const Limit limit;
+      limit.set(room);
+      Recorder rec(options(path));
+      rec.start();
+      while (rec.status().dropped == 0 && k < 200) {
+        rec.feed(frame(jpeg, k++));
+        rec.wait_idle();
+      }
+      REQUIRE(rec.status().dropped > 0);
+      limit.set(limit.was.rlim_cur);
+      for (int i = 0; i < 60; i++) {
+        rec.feed(frame(jpeg, k++));
+        rec.wait_idle();
+      }
+      r = rec.stop();
+    }
+    CHECK_FALSE(r.error.has_value());
+    CHECK(r.frames == k - r.dropped);
+    MkvReader reader(path.string());
+    CHECK_FALSE(reader.header_cut());
+    REQUIRE(reader.video_track().has_value());
+    const auto &blocks = reader.blocks(*reader.video_track());
+    CHECK(static_cast<int64_t>(blocks.size()) == r.frames);
+    for (const MkvBlock &b : blocks) CHECK(reader.read(b) == jpeg);
+    std::error_code ec;
+    fs::remove(path, ec);
+  }
+}
+
 TEST_CASE("a disk that stops taking writes fails the recording") {
   // /dev/full: every write fails with ENOSPC (the reference's test: RLIMIT_FSIZE).
   const std::string jpeg = noise_jpeg();

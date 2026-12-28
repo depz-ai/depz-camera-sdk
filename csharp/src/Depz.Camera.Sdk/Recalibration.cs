@@ -357,6 +357,9 @@ namespace Depz.Camera.Sdk
         public double MeasureMs { get; init; }
         /// <summary>The time between measurements, s.</summary>
         public double IntervalS { get; init; }
+        /// <summary>Why the last correction could not be put in force (a log line); null when it was
+        /// (Python: RecalibrationStatus.error).</summary>
+        public string? Error { get; init; }
     }
 
     /// <summary>What a recalibration event was.</summary>
@@ -406,7 +409,9 @@ namespace Depz.Camera.Sdk
             {
                 if (((uint)s.unverified_terms & (uint)term) == 0) continue;
                 Interop.Status.Check(NativeMethods.depz_recal_unverified_reason(_p.Native, (uint)term, buf, 64));
-                unverified[term] = Utf8.Read(buf, 64);
+                var why = Utf8.Read(buf, 64);
+                if (why.Length > 0) unverified[term] = why;
+                else s.unverified_terms &= ~(uint)term;   // vouched for by a measurement that ended meanwhile
             }
             return new RecalibrationStatus
             {
@@ -424,6 +429,7 @@ namespace Depz.Camera.Sdk
                 UnverifiedTerms = (CorrectionTerms)s.unverified_terms, UnverifiedReasons = unverified, Storage = Utf8.Read(s.storage, 48),
                 Measurements = s.measurements, CorrectionsApplied = s.corrections_applied, Busy = s.busy != 0,
                 MeasureMs = s.measure_ms, IntervalS = s.interval_s,
+                Error = Utf8.Read(s.error, 256) is { Length: > 0 } error ? error : null,
             };
         }
 

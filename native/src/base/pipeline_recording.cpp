@@ -565,7 +565,7 @@ DEPZ_API depz_status depz_source_recording_tracks_json(const depz_source *s, cha
   return guarded([&]() -> depz_status {
     if (s == nullptr) return depz::detail::null_argument("s");
     if (!s->replay) return fail(DEPZ_E_INVALID_ARGUMENT, "the source is not a recording");
-    if (!s->replay->is_open()) return depz::detail::write_text("{}", buf, cap, needed);  // the reference's {}
+    // (before the first open there are none: {}; a close keeps them, as the reference)
     return depz::detail::write_text(rec::recording_json(s->replay->tracks_json()), buf, cap, needed);
   });
 }

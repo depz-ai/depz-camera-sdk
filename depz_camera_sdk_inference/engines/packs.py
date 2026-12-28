@@ -299,9 +299,11 @@ def _glibc() -> str:
 
 
 def _versions_lt(a: str, b: str) -> bool:
-    def parts(s: str) -> "list[int]":
-        return [int(p) if p.isdigit() else 0 for p in s.split(".")]
-    return parts(a) < parts(b)
+    return _version_parts(a) < _version_parts(b)
+
+
+def _version_parts(version: str) -> "list[int]":
+    return [int(p) if p.isdigit() else 0 for p in version.split(".")]
 
 
 def _host_gpu_generations() -> "Optional[list[str]]":
@@ -786,6 +788,10 @@ class _Fetcher:
             for f in sorted(downloads.glob("*.download")) if downloads.is_dir() else ():
                 if f.is_file():
                     f.unlink()
+            # what a run that was killed left half unpacked (the folder's lock is held: no run is at work)
+            left = self.dir / "_tmp"
+            if left.is_dir() and not left.is_symlink():
+                shutil.rmtree(left, ignore_errors=True)
             runtimes = self.dir / "_runtimes"
             if not runtimes.is_dir():
                 return 0
@@ -938,7 +944,9 @@ def _installed_copies(name: str, file: str, folder: Optional[Path]) -> "list[tup
     except DepzError:
         return []
     try:
-        dirs = sorted(root.glob(f"{name}-*"), reverse=True)
+        # <name>-<version>-<hash>
+        dirs = sorted(root.glob(f"{name}-*"), reverse=True, key=lambda d: (
+            _version_parts(d.name[len(name) + 1:].rpartition("-")[0]), d.name))
     except OSError:
         return []
     out = []

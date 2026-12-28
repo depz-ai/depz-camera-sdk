@@ -158,7 +158,11 @@ void Replay::read_record(const MkvReader &r) {
     if (a.name != kCameraAttachment || a.data.empty()) continue;
     try {
       ojson doc = ojson::parse(a.data);
-      if (doc.is_object()) camera_ = std::move(doc);  // a record that is no object: none
+      if (doc.is_object())
+        camera_ = std::move(doc);
+      else if (log_)
+        log_(DEPZ_LOG_WARNING, "attachment " + std::string(kCameraAttachment) +
+                                   " parse failed (non-fatal): not a JSON object");
     } catch (const ojson::exception &e) {
       // the reference's _parse_attachment_json (not UTF-8 included: not JSON). The parser's
       // text quotes the bytes it stopped at: escaped, a log message is UTF-8.
@@ -421,7 +425,7 @@ ReplayInfo Replay::open() {
   // squeezed unevenly) is refused: the camera's calibration does not map onto its frames by a
   // scale (MkvSource._refuse_removed_mode: by the capture-mode tag, else - a recording
   // without one, or with a slug the family does not know - by the frame size).
-  if (const cameras::FamilyData *spec = cm ? cameras::spec_by_camera_family(cm->camera_family) : nullptr) {
+  if (const cameras::FamilyData *spec = cm ? cameras::spec_of_recording(cm->camera_family, mode_slug_) : nullptr) {
     const cameras::ModeData *hit = cameras::removed_mode(*spec, mode_slug_);
     if (hit == nullptr && cameras::find_mode(*spec, mode_slug_) == nullptr) {
       const bool stereo = !is_mono();
@@ -874,6 +878,11 @@ void Replay::seek_relative_us(int64_t pts_us) {
       if (blocks[k].time_ms * 1000 <= pts_us) i = k;
     reposition_locked(i);
     advance_to(std::max<int64_t>(0, pts_us));  // the reference's optimistic position: the target's
+    // the frame it lands on: a step right after it, before that frame is out, goes on from there
+    if (!frame_block_.empty()) {
+      const auto after = std::upper_bound(frame_block_.begin(), frame_block_.end(), i);
+      current_idx_ = std::max<int64_t>(0, after - frame_block_.begin() - 1);
+    }
   }
   moved(true);
 }

@@ -88,6 +88,13 @@ def disk_errors(message: str, path: Path) -> Iterator[None]:
         raise DepzError(ErrorCode.IO_ERROR, f"{message}: {e}", {"path": str(path), "error": str(e)}) from e
 
 
+NOT_WRITTEN = "a file of the model cache cannot be written"
+
+
+class _ReadFailed(Exception):
+    """The connection failed while the body was read; its cause is the error."""
+
+
 def http_download(url: str, dest: Path, *,
                   progress_cb: "Optional[Callable[[int, int], None]]" = None,
                   expected_size: Optional[int] = None,
@@ -98,7 +105,8 @@ def http_download(url: str, dest: Path, *,
     is the server's Content-Length, falling back to ``expected_size``,
     else 0 (unknown). Raises :class:`DownloadError` on an HTTP error
     status, a network failure, or a body shorter/longer than the
-    Content-Length the server announced."""
+    Content-Length the server announced; ``io_error`` when ``dest`` cannot
+    be written (a full disk)."""
     req = urllib.request.Request(url, headers={"User-Agent": HTTP_USER_AGENT})
     digest = hashlib.sha256()
     done = 0
@@ -106,14 +114,17 @@ def http_download(url: str, dest: Path, *,
     callback_error: Optional[BaseException] = None
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp, \
-                open(dest, "wb") as out:
+                disk_errors(NOT_WRITTEN, dest), open(dest, "wb") as out:
             try:
                 announced = int(resp.headers.get("Content-Length") or 0)
             except (TypeError, ValueError):
                 announced = 0
             total = announced or int(expected_size or 0)
             while True:
-                chunk = resp.read(_CHUNK_BYTES)
+                try:
+                    chunk = resp.read(_CHUNK_BYTES)
+                except OSError as e:        # the network's, not the disk's
+                    raise _ReadFailed from e
                 if not chunk:
                     break
                 out.write(chunk)
@@ -127,13 +138,16 @@ def http_download(url: str, dest: Path, *,
                         # must reach it unchanged, not as a DownloadError.
                         callback_error = e
                         break
+    except DepzError:                       # the disk's
+        raise
     except urllib.error.HTTPError as e:
         raise download_error(
             f"HTTP {e.code} {e.reason} for {url}", status=e.code) from e
     except Exception as e:
         # DNS / refused / TLS (URLError), socket timeout or reset
-        # (OSError), body cut short mid-chunk (http.client.IncompleteRead),
-        # disk full while writing.
+        # (OSError), body cut short mid-chunk (http.client.IncompleteRead).
+        if isinstance(e, _ReadFailed):
+            e = e.__cause__
         if no_connection(e):
             raise download_error(no_connection_message(url)) from e
         raise download_error(f"{type(e).__name__}: {e} for {url}") from e
@@ -244,13 +258,17 @@ else:
 def unique_temp_path(target: Path) -> Path:
     """A fresh, already-created temp file next to ``target`` (same
     filesystem, so the final ``replace`` is atomic). Named
-    ``<target>.<random>.part``."""
-    import tempfile
-    with disk_errors("a file of the model cache cannot be written", target):
-        fd, name = tempfile.mkstemp(prefix=target.name + ".", suffix=".part",
-                                    dir=target.parent)
-        os.close(fd)
-    return Path(name)
+    ``<target>.<random>.part``, with the permissions of any new file (it
+    becomes the model: a cache folder two users share is read by both)."""
+    import secrets
+    with disk_errors(NOT_WRITTEN, target):
+        while True:
+            path = target.with_name(f"{target.name}.{secrets.token_hex(6)}.part")
+            try:
+                os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666))
+                return path
+            except FileExistsError:
+                continue
 
 
 def remove_stale_parts(target: Path) -> None:

@@ -38,25 +38,4 @@ namespace Depz.Camera.Sdk.Tests
             return d;
         }
     }
-
-    /// <summary>What the native SDK does not do yet (DEPZ_E_NOT_IMPLEMENTED, with the C
-    /// function in its details): the test is skipped and names that function, so the skip
-    /// goes away by itself when the native SDK has it. Only NOT_IMPLEMENTED is skipped; any
-    /// other failure fails the test.</summary>
-    internal static class NativeGap
-    {
-        public static T Need<T>(Func<T> call)
-        {
-            try { return call(); }
-            catch (DepzException e) when (e.Code == ErrorCode.NotImplemented)
-            {
-                throw new SkipException(Reason(e));
-            }
-        }
-
-        public static void Need(Action call) => Need(() => { call(); return 0; });
-
-        public static string Reason(DepzException e) =>
-            "native SDK: " + (e.Details.TryGetValue("function", out var f) ? f : e.Message) + " not implemented yet";
-    }
 }

@@ -1119,10 +1119,13 @@
             <summary>an inference engine would run the model, or a part of it, on another device than its own: ONNX Runtime nodes assigned to the CPU under a GPU provider, a provider that did not take the model, OpenVINO compiled for another device, a DirectML software adapter, MNN another backend, an RKNN layer on the CPU (contracts/models/engines.json placement). Nothing runs. details: engine, device, actual (what the runtime reported), and for ONNX Runtime cpu_nodes and cpu_ops</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.ErrorCode.EngineDeviceLost">
-            <summary>the device under an inference engine failed during a run (a DirectML device removed or reset, a CUDA error that leaves the context unusable, an Intel GPU reset under OpenVINO): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the line of the runtime's text that says so, else its first line)</summary>
+            <summary>the device under an inference engine failed during a run or while the engine was made (a DirectML device removed or reset, a CUDA error that leaves the context unusable, an Intel GPU reset under OpenVINO): the engine is dead, every later run of it fails the same, and nothing is re-created by the SDK; the program makes a new engine when it chooses to. details: engine, cause (the line of the runtime's text that says so, else its first line)</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.ErrorCode.EngineStalled">
             <summary>an inference engine has not finished a run for much longer than its runs take: no result for PipelineConfig.engine_stall_after_s (default 30 s) or 20 times the measured time of a run, whichever is longer (a GPU driver hang, a device that stopped answering). The pipeline cancels the run once without waiting for it and ends its worker with this error in last_error (is_running false); the stuck run is left behind and no other engine is chosen; a new pipeline builds a new engine. details: stage, engine, seconds (how long the run has waited), limit_s. An engine that waits for its runtime itself (OpenVINO: start_async + wait_for) fails the run with this error after the same limit (floor 30 s), cancels it once on a thread of its own and stays failed: every later run of it fails the same (details: engine, device, model, seconds, limit_s)</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ErrorCode.EngineOutOfMemory">
+            <summary>the device has too little free memory for the model at this input size: making the engine or a run of it failed for want of memory (contracts/models/engines.json placement.out_of_memory). No other engine or size is taken: choose a smaller input size or a lighter model, or free the device's memory. A run that failed so does not end the engine: a later run may succeed. details: engine, model, cause (the runtime's line that says so)</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.ErrorCodeExtensions">
             <summary>The name and the meaning of an <see cref="T:Depz.Camera.Sdk.ErrorCode"/>.</summary>
@@ -1447,7 +1450,8 @@
             <summary>Source-local time of the capture library, µs.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.RawFrame.Sequence">
-            <summary>The grab counter (1 for the first grab).</summary>
+            <summary>The source's frame counter, from 1, never reset. A camera: the frames captured, a gap is
+            frames this program did not take or that came damaged. A recording: the grabs.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.RawFrame.SourceFrameIdx">
             <summary>Index in a recording; null live.</summary>
@@ -1975,7 +1979,8 @@
         <member name="M:Depz.Camera.Sdk.Interop.Status.RaisedFor(System.Int32,System.String)">
             <summary>The exception a program's callback raised that the library reported as (code,
             message): its message as given, or with the library's "Type: " in front; null when no
-            callback of this process raised it.</summary>
+            callback of this process raised it. A message depz_error_t cut (its field takes 255 bytes) is
+            compared as far as it goes.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.Interop.UserPtr">
             <summary>The user pointer of a callback: a GCHandle of the managed object. The
@@ -2373,7 +2378,8 @@
             <summary>The packet of the photo RequestPhoto asked for: the next one with
             IsSnapshot, the preview packets before it dropped. null when the timeout passes
             (null: no limit), the pipeline stops or a replay ends. Outside photo mode no packet
-            is a photo: use Get. Python: wait_photo(timeout).</summary>
+            is a photo: use Get. After a failure ended the run a photo made before it still comes,
+            then the failure is thrown. Python: wait_photo(timeout).</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.Pipeline.Frames">
             <summary>Every frame until the pipeline stops or a replay ends. Each packet is the
@@ -2876,6 +2882,10 @@
         <member name="P:Depz.Camera.Sdk.RecalibrationStatus.IntervalS">
             <summary>The time between measurements, s.</summary>
         </member>
+        <member name="P:Depz.Camera.Sdk.RecalibrationStatus.Error">
+            <summary>Why the last correction could not be put in force (a log line); null when it was
+            (Python: RecalibrationStatus.error).</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.RecalibrationEventKind">
             <summary>What a recalibration event was.</summary>
         </member>
@@ -3003,8 +3013,8 @@
         </member>
         <member name="P:Depz.Camera.Sdk.Settings.CameraClock">
             <summary>Time a live camera's frames by its own clock (FrameTiming.TimeSource "device_clock"); false:
-            every frame by its arrival, with a larger uncertainty; null: on on Linux, off on Windows, where the
-            clock is read by command (Varius, Minima, Clarity). macOS gives none (DEPZ_CAMERA_CLOCK).</summary>
+            every frame by its arrival, with a larger uncertainty; null: on on Linux; on Windows, where the
+            clock is read by command, on by default for some camera families only (docs/guide.md). macOS gives none (DEPZ_CAMERA_CLOCK).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.Settings.Log">
             <summary>The SDK's log records (level, logger, message), at or above
@@ -3060,7 +3070,9 @@
             <summary>Puts the settings in force for what is made from now on.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.DepzSdk.CurrentSettings">
-            <summary>The settings in force.</summary>
+            <summary>The settings in force: Configure's, else the environment's, read once at the first
+            use. A DEPZ_* variable of a value it cannot have: DepzException (invalid_argument), at each
+            use until Configure or the variable is right.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.DepzSdk.GetCacheDir">
             <summary>The SDK's cache root in force, an absolute path (models under models/, the
@@ -3126,6 +3138,9 @@
         <member name="M:Depz.Camera.Sdk.DepzSdk.Context">
             <summary>The native context of the settings in force (one per Settings record).</summary>
         </member>
+        <member name="M:Depz.Camera.Sdk.DepzSdk.Context(Depz.Camera.Sdk.Settings)">
+            <summary>The native context of s, the settings in force where the object that asks was made.</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.SourceInfo">
             <summary>Geometry and identity of a source (Python: SourceInfo).</summary>
         </member>
@@ -3182,6 +3197,9 @@
             <summary>A source of frames (Python: FrameSource): a recording (<see cref="T:Depz.Camera.Sdk.MkvSource"/>),
             a live camera (<see cref="T:Depz.Camera.Sdk.CameraSource"/>), or a program's own
             (<see cref="T:Depz.Camera.Sdk.CustomFrameSource"/>). Open, Grab, Close; or give it to a Pipeline.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.FrameSource.MadeWith">
+            <summary>The settings in force when it was made: its own from then on.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.FrameSource.Native">
             <summary>The native source, made on first use (construction does no I/O).</summary>

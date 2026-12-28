@@ -29,13 +29,7 @@ namespace Depz.Camera.Sdk.Tests
         static Dictionary<string, object?> Manifest() =>
             (Dictionary<string, object?>)Json.Parse(File.ReadAllText(Repo.Contracts("golden", "manifest.json")))!;
 
-        /// <summary>Cases the native SDK is known to fail, each with its exact error (strict).</summary>
-        static readonly Dictionary<string, (ErrorCode Code, string Message, string Why)> ExpectedFailures = new()
-        {
-            // none now (canvas_scaled_sgbm was one until the canvas of n/6c)
-        };
-
-        [SkippableTheory]
+        [Theory]
         [InlineData("sgbm")]
         [InlineData("stereo_bm")]
         [InlineData("canvas_scaled_sgbm")]
@@ -72,15 +66,8 @@ namespace Depz.Camera.Sdk.Tests
                     ? new InferenceRoi(D(roi["x"]), D(roi["y"]), D(roi["w"]), D(roi["h"])) { FrameWidth = (int)(long)roi["frame_width"]! }
                     : null,
             };
-            // A model the native SDK cannot build yet: the frames still run without it (the raw
-            // eyes are compared), then the test is skipped naming the missing function.
-            string? gap = null;
-            Inference? model = null;
-            if (slug != "rectify-only")
-            {
-                try { model = DepzInference.BuildInference(slug, variant, (string?)inf.GetValueOrDefault("engine")); }
-                catch (DepzException e) when (e.Code == ErrorCode.NotImplemented) { gap = NativeGap.Reason(e); }
-            }
+            var model = slug == "rectify-only" ? null
+                : DepzInference.BuildInference(slug, variant, (string?)inf.GetValueOrDefault("engine"));
             var stages = model == null ? Array.Empty<Stage>() : new Stage[] { new DepthStage(model) };
             var got = new Dictionary<string, Npz.Array>();
             var seen = new Dictionary<long, long>();
@@ -109,28 +96,14 @@ namespace Depz.Camera.Sdk.Tests
                 stopped = pipe.LastError;
             }
             model?.Dispose();
-            // A strict expected failure: the case must stop with exactly its error; no error, or
-            // another one, fails the test (then the entry goes, or the new error is looked at).
-            if (ExpectedFailures.TryGetValue(name, out var xf))
-            {
-                Assert.True(stopped != null, $"{name} no longer stops: remove it from ExpectedFailures");
-                Assert.Equal((xf.Code, xf.Message), (stopped!.Code, stopped.Message));
-                throw new SkipException($"expected failure ({xf.Why}): {stopped.Code.Value()}: {stopped.Message}");
-            }
+            Assert.True(stopped == null, $"{name} stopped: {stopped?.Code.Value()}: {stopped?.Message}");
             Assert.Equal(wanted.OrderBy(k => k.Key), seen.OrderBy(k => k.Key));
 
-            // No rectified canvas from the native pipeline (the Postprocessor, n/6c): what comes
-            // after rectification (disparity, depth, cloud) is not on the reference's canvas, so it
-            // is not compared - the test is skipped by that name after the raw eyes are.
-            var rectifiedWanted = (config.Streams ?? Streams.None).HasFlag(Streams.Rectified);
-            var noCanvas = rectifiedWanted && !got.Keys.Any(k => k.Contains("_rectified_"));
-            if (noCanvas) gap ??= "native SDK: no rectified canvas yet (the Postprocessor, n/6c)";
             var failures = new List<string>();
             var missing = new List<string>();
             foreach (var kv in reference)
             {
                 var stage = kv.Key.Split('_')[1];
-                if (noCanvas && stage != "raw") { missing.Add(kv.Key); continue; }
                 if (!got.TryGetValue(kv.Key, out var cand)) { missing.Add(kv.Key); continue; }
                 cand = Crop(cand, kv.Value, c);
                 var verdict = Compare(stage, kv.Value, cand, (Dictionary<string, object?>)tol[stage]!);
@@ -139,11 +112,6 @@ namespace Depz.Camera.Sdk.Tests
             }
             Assert.True(failures.Count == 0, string.Join("\n", failures));
             Assert.True(got.Keys.Any(k => k.Contains("_raw_")), "no raw eye compared");
-            // What the native SDK did not produce: a skip only when it says why (a model it cannot
-            // build), or when no stage after the raw eyes ran at all (no rectification yet).
-            if (missing.Count > 0 && gap != null)
-                throw new SkipException(gap +
-                                        $"; compared {got.Count} raw arrays, not produced: {string.Join(", ", missing)}");
             Assert.True(missing.Count == 0, "not produced: " + string.Join(", ", missing));
         }
 

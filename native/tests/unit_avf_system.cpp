@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "common/abi.hpp"
+#include "live_camera.hpp"
 #include "platform/avf_rules.hpp"
 #include "platform/avf_stream.hpp"
 #include "platform/capture_stream.hpp"
@@ -95,6 +96,7 @@ TEST_CASE("a camera's stream: the first frames, timed, of the format detected") 
   std::stringstream ss(spec);
   for (std::string part; std::getline(ss, part, ',');) f.push_back(part);
   REQUIRE(f.size() == 5);
+  REQUIRE(live_refusal(depz::platform::list_attached(), f[0]) == "");
   depz::platform::StreamRequest r;
   r.os_id = f[0];
   r.fourcc = f[1];
