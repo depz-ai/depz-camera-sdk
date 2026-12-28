@@ -6539,8 +6539,7 @@ serial that is not valid (the bare serial, not the serial word "VRX6L1PSJ4-1-4-9
 
 Automatic exposure for motion - SLAM, robots, a camera in the hand: gain first, and no exposure
 longer than one half period of the mains (10 ms at 50 Hz, 8.3 ms at 60 Hz), the shortest that has no
-bands under lamps. (A Varius V with firmware 3 or later has no 10 ms: at 50 Hz it takes 8.3 ms, and
-lamps can show bands of about 10 %.) Where there are no lamps, or bands do not matter, less blur still is one more
+bands under lamps. Where there are no lamps, or bands do not matter, less blur still is one more
 ``set("exposure_max_ms", 5)``. It only sets these values: change any of them afterwards.
 
 ### EXPOSURE_LOW_NOISE

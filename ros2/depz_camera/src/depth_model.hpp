@@ -17,6 +17,7 @@
 #pragma once
 
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -31,24 +32,33 @@ namespace depz_ros2
 struct DepthRequest
 {
   std::string model, variant, engine;
+
+  // Nothing is named: the model and the engine are this computer's.
+  bool by_default() const
+  {
+    return (model.empty() || model == "default") && variant.empty() && engine.empty();
+  }
 };
 
-// The model and variant a request names once "default" and an empty variant are decided: the
-// SDK's recommended model where a GPU engine runs, else the classical matcher (DepthModel::start),
-// or the model's default variant. "none" stays "none". Throws std::runtime_error when the model
-// needs a variant and none is given. fetch_model downloads what this names.
+// The model, variant and engine a request names once "default" and an empty variant are decided. A
+// request that names nothing gets the model and the engine that belong together on this computer's
+// GPU or NPU (gpu_engine.hpp), else the classical matcher. An engine the SDK is to pick stays "";
+// "none" stays "none". `skip`: engines the choice passes over (they failed to open). Throws
+// std::runtime_error when the model needs a variant and none is given. fetch_model downloads what
+// this names.
 DepthRequest resolve_depth(
-  const depz::Context & ctx, const rclcpp::Logger & log, DepthRequest request);
+  const depz::Context & ctx, const rclcpp::Logger & log, DepthRequest request,
+  const std::set<std::string> & skip = {});
 
 // The stage and the inference under it: both live as long as the node, and every connection's
 // pipeline has the stage.
 class DepthModel
 {
 public:
-  // The depth stage the request asks for: none, the SDK's recommended model, or one by name. The
-  // recommended neural model needs a GPU (about 1 frame a second on the CPU): where the SDK's own
-  // rule finds none, and the request names neither a variant nor an engine, "default" is the
-  // classical matcher. Throws std::runtime_error when the model needs a variant and none is given.
+  // The depth stage the request asks for: none, this computer's (resolve_depth), or one by name.
+  // The log says the model and the engine that runs it. An engine the node chose and that does not
+  // open gives way to the next choice; one that was named throws. Throws std::runtime_error when
+  // the model needs a variant and none is given.
   // Returns the stages for a pipeline: the one, or none.
   std::vector<const depz::StageHandle *> start(
     depz::Context & ctx, const rclcpp::Logger & log,

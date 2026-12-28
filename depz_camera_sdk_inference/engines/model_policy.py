@@ -326,6 +326,8 @@ def model_support(family: str, variant: "Optional[str]", engine: str,
         if precision and kind == "mnn":       # per device (compat.json precision_by_device)
             from ..factory import _mnn_precision
             precision = _mnn_precision(family, variant, input_size=size)
+        if precision and kind == "litert":    # per GPU (compat.json precision_by_gpu)
+            precision = _mb.litert_precision(family, size or _variant_size(family, variant), variant=variant)
     refused = _refusal(family, variant, engine, size, precision) if (family and engine) else None
     warning = (_mb.window_warning(family, str(window[0]), float(window[1]))
                if window is not None and family else None)

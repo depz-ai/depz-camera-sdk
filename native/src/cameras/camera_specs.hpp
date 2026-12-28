@@ -83,20 +83,30 @@ struct FamilyData {
   size_t n_fast_modes = 0;
   size_t n_fast_removed = 0;
   int64_t fast_modes_firmware = 0;
+  // CameraSpec.fast_modes_firmware_turned_eyes: the same for a camera with turned eyes (a Varius V)
+  int64_t fast_modes_firmware_turned_eyes = 0;
   // CameraSpec.withdrawn_modes: behind the fast ones; for recordings only, no camera offers them
   size_t n_withdrawn = 0;
+  // CameraSpec.fast_modes_turned_eyes: the whole list of a camera with turned eyes (a Varius V) whose firmware
+  // has the fast modes: modes and those of the fast ones it offers; behind them the fast ones it does not
+  const ModeData *turned_eyes_modes = nullptr;
+  size_t n_turned_eyes_modes = 0;
+  // CameraSpec.turned_eyes: with_fast_modes(f, true) made it; its n_fast_modes are then what the firmware has
+  // and the SDK does not offer (removed_mode finds them, check_offered refuses them)
+  bool turned_eyes = false;
 };
 
 // The spec of a camera family ("varius", ...), or nullptr.
 const FamilyData *spec_by_camera_family(std::string_view camera_family) noexcept;
 // The spec of a camera of this catalog model on this firmware number: its family's, with the fast modes
-// when the firmware has them; never for a camera with turned eyes or an unknown firmware (Python:
-// camera_spec.spec_of_camera). nullptr for no model and an unknown family.
+// when the firmware has them; never for an unknown firmware (Python: camera_spec.spec_of_camera).
+// nullptr for no model and an unknown family.
 const FamilyData *spec_of_camera(const CameraModel *model, std::optional<int64_t> firmware) noexcept;
 // Its rule, for any table (a test's).
 bool has_fast_modes(const FamilyData &f, const CameraModel &model, std::optional<int64_t> firmware) noexcept;
-// A family's spec with its fast modes counted among modes and removed.
-FamilyData with_fast_modes(const FamilyData &f) noexcept;
+// A family's spec with its fast modes counted among modes and removed; turned_eyes: with those a camera with
+// turned eyes offers.
+FamilyData with_fast_modes(const FamilyData &f, bool turned_eyes = false) noexcept;
 // A family's spec with every mode a recording can be of: the fast and the withdrawn ones too.
 FamilyData with_known_modes(const FamilyData &f) noexcept;
 // The spec a recording is read with: its family's, with_known_modes when it was made in one of those (Python:
@@ -106,7 +116,7 @@ const FamilyData *spec_of_recording(std::string_view camera_family, std::string_
 const ModeData &default_mode(const FamilyData &f) noexcept;
 // An offered mode by its slug, or nullptr (also for a removed one: see removed_mode).
 const ModeData *find_mode(const FamilyData &f, std::string_view slug) noexcept;
-// A removed mode by its slug, or nullptr.
+// A removed mode by its slug (or one not offered with turned eyes), or nullptr.
 const ModeData *removed_mode(const FamilyData &f, std::string_view slug) noexcept;
 // The family's controls on this system (CameraSpec.platform_controls: Windows'
 // table on Windows when there is one); n: how many.

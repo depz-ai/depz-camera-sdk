@@ -19,7 +19,8 @@ of RIGHT_HALF_TURNED_FIRMWARE ((first, last) ranges, None = and later) a camera 
 its right half turned by 180 degrees: depz_camera_metadata_codec.codec.eye_layout(model, firmware).
 A camera on a firmware below its model's number in MIN_FIRMWARE is not opened: it needs an update
 first (depz_camera_metadata_codec.codec.needs_firmware_update); its recordings still play.
-FAST_MODES_FIRMWARE: the first firmware number with a family's modes above 30 frames per second.
+FAST_MODES_FIRMWARE: the first firmware number with a family's modes above 30 frames per second
+("turned_eyes": of a camera with turned eyes).
 Both are the numbers of the flasher's model.json files (firmware_version, turned_eyes, fast_modes_from).
 mono is True for a camera with one eye (the families "odin", "odin_mini"). The lens class
 ("narrow", "regular", "wide", "ultra_wide",
@@ -38,8 +39,8 @@ Private: depz_camera_metadata_codec.codec makes the CameraModel records (CAMERA_
 
 CATALOG_COMMIT = "c55946bf"
 RIGHT_HALF_TURNED_FIRMWARE = ((1, 1), (3, None))
-MIN_FIRMWARE = {'varius': 4, 'turned_eyes': 3, 'minima': 3, 'clarity': 1}
-FAST_MODES_FIRMWARE = {'varius': 4, 'minima': 3}
+MIN_FIRMWARE = {'varius': 4, 'turned_eyes': 5, 'minima': 3, 'clarity': 1}
+FAST_MODES_FIRMWARE = {'varius': 4, 'turned_eyes': 5, 'minima': 3}
 
 ROWS = (
     ("v_RZC2", "STEREO-CAMERA-CLARITY-REGULAR-LENSES-ENCLOSED-V21", ("STEREO-CAMERA-CLARITY-REGULAR-LENSES-V21",), "CN", "clarity", "clarity", "e001", (0, 0), False, False, "regular", 0.06, "Stereo Camera Clarity Regular Lenses Enclosed v2.1", "Clarity Regular Lenses Enclosed"),

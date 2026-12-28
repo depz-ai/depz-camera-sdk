@@ -167,6 +167,12 @@ if(BUILD_TESTING)
   target_link_libraries(input_ros depz_camera_component)
   ament_target_dependencies(input_ros rclcpp sensor_msgs)
 
+  # depth_model:=default on each kind of computer: the model and the engine that belong together, never the CPU's
+  ament_add_gtest(gpu_depth test/test_gpu_depth.cpp TIMEOUT 60)
+  target_include_directories(gpu_depth PRIVATE src)
+  target_compile_options(gpu_depth PRIVATE ${_depz_warn})
+  target_link_libraries(gpu_depth depz_camera_component)
+
   # a frame that cannot be published loses that frame alone: counted, in /diagnostics, the stream goes on
   ament_add_gtest(publish_errors test/test_publish_errors.cpp TIMEOUT 120 ENV DEPZ_TEST_RECORDING=${DEPZ_TEST_RECORDING})
   target_include_directories(publish_errors PRIVATE src)

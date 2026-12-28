@@ -71,15 +71,6 @@ struct LatchData {
 };
 
 // anti_banding.mains_rows: the firmware's own arithmetic (FORMAT.md section 4 step 1), in every mode
-// A mode in which a firmware that turns one sensor's picture (a Varius V) counts the rows of a
-// mains half period with another line than the sensor's (mains_rows.turned_eyes_lines)
-struct TurnedEyesLine {
-  int32_t eye_h;
-  bool stereo;
-  double fps;
-  double line_ns;
-};
-
 struct MainsRowsData {
   int64_t units_per_half_period;
   int64_t one_half_period_to;
@@ -87,8 +78,6 @@ struct MainsRowsData {
   const int64_t *ignored_values;
   int32_t n_ignored_values;
   int64_t auto_longest_half_periods[3];  // by power_line_frequency 0/1/2
-  const TurnedEyesLine *turned_eyes_lines;
-  int32_t n_turned_eyes_lines;
 };
 
 struct AntiBandingData {

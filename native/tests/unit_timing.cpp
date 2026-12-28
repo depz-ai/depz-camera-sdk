@@ -283,8 +283,8 @@ TEST_CASE("only the last 256 frame records are used, and cleared records none") 
 // the reference's tests: test_varius_anti_banding.py) ─────────────
 
 TEST_CASE("a Varius' manual exposure is the firmware's rows, in every mode") {
-  const auto exposure = [](int64_t p, double value, int64_t filter, bool turned) {
-    const auto m = timing::timing_model("varius", "MJPG", 720, true, p, turned);
+  const auto exposure = [](int64_t p, double value, int64_t filter) {
+    const auto m = timing::timing_model("varius", "MJPG", 720, true, p);
     REQUIRE(m.has_value());
     const auto got = timing::anti_banding_exposure(&*m, timing::anti_banding_of(&*m, p), value, filter);
     REQUIRE(got.has_value());
@@ -292,14 +292,12 @@ TEST_CASE("a Varius' manual exposure is the firmware's rows, in every mode") {
   };
   // (not `near`: windows.h defines near and far as empty macros)
   const auto is_near = [](int64_t got, double ms) { return std::abs(static_cast<double>(got) / 1e6 - ms) < 0.004; };
-  CHECK(is_near(exposure(33'333'333, 31.0, 1, false), 0.623));
-  CHECK(is_near(exposure(33'333'333, 128.0, 1, false), 4.987));
-  CHECK(is_near(exposure(33'333'333, 2504.0, 1, false), 49.867));
-  CHECK(is_near(exposure(33'333'333, 256.0, 2, false), 8.311));
-  CHECK(is_near(exposure(100'000'000, 256.0, 2, false), 8.228));
-  // a turned sensor (a Varius V on firmware 3): 200 rows at 30 fps, the plain ones at 25
-  CHECK(is_near(exposure(33'333'333, 256.0, 1, true), 8.311));
-  CHECK(exposure(40'000'000, 256.0, 1, true) == exposure(40'000'000, 256.0, 1, false));
+  CHECK(is_near(exposure(33'333'333, 31.0, 1), 0.623));
+  CHECK(is_near(exposure(33'333'333, 128.0, 1), 4.987));
+  CHECK(is_near(exposure(33'333'333, 2504.0, 1), 49.867));
+  CHECK(is_near(exposure(33'333'333, 256.0, 2), 8.311));
+  CHECK(is_near(exposure(100'000'000, 256.0, 2), 8.228));
+  CHECK(is_near(exposure(33'333'333, 256.0, 1), 9.973));  // 240 rows, a Varius V's too from firmware 5 on
   const auto m = timing::timing_model("varius", "MJPG", 720, true, 33'333'333);
   CHECK_FALSE(timing::anti_banding_exposure(&*m, timing::anti_banding_of(&*m, 33'333'333), 313.0, std::nullopt));
   // auto: never the read-back; a frame of 33.535 ms (60 Hz) says its exposure

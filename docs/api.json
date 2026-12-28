@@ -5849,7 +5849,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.7.4",
+          "value": "0.7.5",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -7833,7 +7833,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 475
+            "line": 477
           },
           "exported_as": [
             "depz_camera_sdk_inference.default_model"
@@ -8515,7 +8515,7 @@
           "module": "depz_camera_sdk_inference.engines",
           "source": {
             "file": "depz_camera_sdk_inference/engines/model_policy.py",
-            "line": 514
+            "line": 516
           },
           "exported_as": [
             "depz_camera_sdk_inference.engines.tensorrt_precision"
@@ -8531,7 +8531,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.7.4",
+          "value": "0.7.5",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -14022,7 +14022,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_spec.py",
-            "line": 499
+            "line": 522
           },
           "exported_as": [
             "depz_camera_sdk.camera_family_controls",
@@ -14044,7 +14044,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_spec.py",
-            "line": 518
+            "line": 541
           },
           "exported_as": [
             "depz_camera_sdk.camera_family_modes",
@@ -15461,7 +15461,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.7.4",
+          "value": "0.7.5",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]
@@ -15652,7 +15652,7 @@
           "exported_as": [
             "depz_camera_sdk.EXPOSURE_LOW_BLUR"
           ],
-          "doc": "Automatic exposure for motion - SLAM, robots, a camera in the hand: gain first, and no exposure\nlonger than one half period of the mains (10 ms at 50 Hz, 8.3 ms at 60 Hz), the shortest that has no\nbands under lamps. (A Varius V with firmware 3 or later has no 10 ms: at 50 Hz it takes 8.3 ms, and\nlamps can show bands of about 10 %.) Where there are no lamps, or bands do not matter, less blur still is one more\n``set(\"exposure_max_ms\", 5)``. It only sets these values: change any of them afterwards."
+          "doc": "Automatic exposure for motion - SLAM, robots, a camera in the hand: gain first, and no exposure\nlonger than one half period of the mains (10 ms at 50 Hz, 8.3 ms at 60 Hz), the shortest that has no\nbands under lamps. Where there are no lamps, or bands do not matter, less blur still is one more\n``set(\"exposure_max_ms\", 5)``. It only sets these values: change any of them afterwards."
         },
         {
           "name": "EXPOSURE_LOW_NOISE",

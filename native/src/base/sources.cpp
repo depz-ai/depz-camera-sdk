@@ -304,8 +304,6 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
     o.height = m.height;
     o.fps = m.fps;
     o.stereo = m.stereo;
-    // both eyes turned the same way: the firmware turns one sensor's picture (cameras::eye_layout)
-    o.turned_eyes = c.eyes.rotations[0] != 0 && c.eyes.rotations[0] == c.eyes.rotations[1];
     o.log = log;
     o.exposure_poll_ns = s.exposure_poll_ns;  // CameraSource(exposure_poll_s=...)
     // the camera's own frame records (an Odin's, Linux): the closed part's

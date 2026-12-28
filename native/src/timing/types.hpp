@@ -76,7 +76,6 @@ struct TimingModel {
   std::string fourcc;
   double readout_stretch = 1.0;  // how much slower this mode's readout is
   double sensor_row_ns = 0.0;    // per row of the sensor in this mode
-  double mains_line_ns = 0.0;    // the line the firmware counts a mains half period with
   int64_t latency_frames = 3;  // exposure.latency_frames
   // the family's frame_record when it has a line time for this FourCC and height
   std::optional<FrameRecordConfig> frame_record;

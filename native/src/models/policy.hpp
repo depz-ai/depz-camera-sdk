@@ -47,6 +47,7 @@ struct CompatEntry {
   // compat.json graph_fusion_off_from: from this size on the engine runs without its provider's graph fusion
   std::optional<Size> graph_fusion_off_from;
   std::map<std::string, DevicePrecision> precision_by_device;
+  std::map<std::string, DevicePrecision> precision_by_gpu;  // litert-gpu: by the GPU's model ("mali-g610")
   bool verified = true;  // compat.json "verified": false - limits without verifying the family
   // compat.json verified_on: the GPU archs ("sm_120") `precision` is verified on (empty: every
   // arch), and precision_elsewhere: the verified precision on any other arch
@@ -143,6 +144,10 @@ std::optional<std::string> refusal(const ModelBase &base, const std::string &fam
 // model_base.gpu_arch).
 std::optional<std::string> tensorrt_precision(const ModelBase &base, const std::string &family,
                                               const std::string *variant, const std::string &gpu_arch);
+// model_base.litert_precision: what litert-gpu runs the family in on the GPU model `gpu`.
+std::string litert_precision(const ModelBase &base, const std::string &family, const std::string *variant,
+                             const std::optional<std::string> &gpu, std::optional<Size> input_size);
+
 // factory._mnn_precision on the board's processor `device`.
 std::string mnn_precision(const ModelBase &base, const std::string &family, const std::string *variant,
                           const std::optional<std::string> &device, std::optional<Size> input_size);

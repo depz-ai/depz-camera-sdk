@@ -92,7 +92,6 @@ class TimingModel:
     fourcc: str = ""
     readout_stretch: float = 1.0                 # how much slower this mode's readout is (readout_stretch)
     sensor_row_ns: float = 0.0                   # per row of the SENSOR in this mode
-    mains_line_ns: float = 0.0                   # the line the firmware counts a mains half period with
 
 
 def readout_stretch(t: Optional[dict], nominal_period_ns: Optional[int]) -> float:
@@ -115,29 +114,14 @@ def readout_offset_rows(ro: dict, eye_h: int) -> float:
     return float(got) if got is not None else float(ro.get("offset_rows", 0))
 
 
-def _mains_line_ns(exposure: Optional[dict], sensor_row_ns: float, eye_h: int, stereo: bool,
-                   nominal_period_ns: Optional[int], turned_eyes: bool) -> float:
-    """The line time the firmware counts the rows of a mains half period with: the sensor's row
-    time, but for a firmware that turns one sensor's picture in the modes of
-    ``anti_banding.mains_rows.turned_eyes_lines`` (their ``line_ns``; FORMAT.md section 4)."""
-    mr = ((exposure or {}).get("anti_banding") or {}).get("mains_rows") or {}
-    if turned_eyes and nominal_period_ns:
-        for m in mr.get("turned_eyes_lines") or ():
-            if (m["eye_h"] == eye_h and bool(m["stereo"]) == bool(stereo)
-                    and abs(nominal_period_ns - 1e9 / m["fps"]) < 100_000):
-                return float(m["line_ns"])
-    return sensor_row_ns
-
-
 def timing_model(family: str, fourcc: str, eye_h: int, stereo: bool,
-                 nominal_period_ns: Optional[int] = None, turned_eyes: bool = False) -> Optional[TimingModel]:
+                 nominal_period_ns: Optional[int] = None) -> Optional[TimingModel]:
     """The model of a capture, or None when the contract has no readout for
     ``family`` / ``fourcc``. ``nominal_period_ns``: the mode's (1 / its frame rate; None:
     unknown) - a family whose readout scales with the frame period (``readout_period_ns``)
     reads out slower in a slower mode: its row time, offset and their uncertainties scale. A fast
     mode has numbers of its own (:func:`mode_table`).
-    ``turned_eyes``: the camera's firmware turns one sensor's picture (a Varius V on firmware 3 and
-    later)."""
+    """
     t = mode_table(family, eye_h, nominal_period_ns)
     if t is None or eye_h <= 0:
         return None
@@ -170,8 +154,7 @@ def timing_model(family: str, fourcc: str, eye_h: int, stereo: bool,
         next_offset_ns=nxt_offset,
         next_offset_uncertainty_ns=int(round(nxt_unc)),
         fourcc=fourcc.upper(), readout_stretch=k,
-        sensor_row_ns=sensor_row,
-        mains_line_ns=_mains_line_ns(t.get("exposure"), sensor_row, int(eye_h), stereo, nominal_period_ns, turned_eyes))
+        sensor_row_ns=sensor_row)
 
 
 def frame_record_config(model: Optional[TimingModel]) -> Optional[dict]:
@@ -219,7 +202,7 @@ def _rows_exposure_ns(model: TimingModel, ab: dict, half_period_ns: int, units: 
     """``units`` / ``units_per_half_period`` mains half periods as the firmware makes them: whole
     sensor rows out of the whole rows of one half period."""
     mr = ab["mains_rows"]
-    rows_per_half = int(half_period_ns / model.mains_line_ns)
+    rows_per_half = int(half_period_ns / model.sensor_row_ns)
     rows = max(int(mr["min_rows"]), units * rows_per_half // mr["units_per_half_period"])
     return int(round(rows * model.sensor_row_ns))
 

@@ -390,14 +390,19 @@ const std::vector<Family> &families() {
         {"engines/rknn_npu/model.rknn", {}},
         {"engines/rknn_npu/model.json", {}}},
        {}},
-      // the litert plugin against the reference's LiteRtEngine on an RK3588's Mali GPU (closed: the plugin)
+      // the litert plugin against the reference's LiteRtEngine on an RK3588's Mali GPU, a 32-bit and a
+      // mixed-precision file (closed: the plugin)
       {"engines-litert-gpu",
        "vectors",
        "N5",
        {{"engines/litert_gpu/vectors.json", {"outputs"}},
         {"engines/litert_gpu/*.f32", {}},
+        {"engines/litert_gpu/mixed_vectors.json", {"outputs"}},
         {"engines/litert_gpu/model.tflite", {}},
-        {"engines/litert_gpu/model.json", {}}},
+        {"engines/litert_gpu/model.json", {}},
+        {"engines/litert_gpu/mixed.litertparts", {}},
+        {"engines/litert_gpu/mixed.json", {}},
+        {"engines/litert_gpu/parts_cases.json", {}}},  // the reader's cases: model_support_tests.cpp
        {}},
       // the mnn plugin against the reference's MnnEngine, on the reference's conversion (closed: the plugin)
       {"engines-mnn",

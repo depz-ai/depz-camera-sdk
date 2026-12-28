@@ -26,10 +26,8 @@ const tables::FamilyData *mode_table(std::string_view family, int32_t eye_h,
 
 // nominal_period_ns: the mode's; a family whose readout scales with the frame period
 // (readout_period_ns) reads out slower in a slower mode (row time, offsets scale).
-// turned_eyes: the camera's firmware turns one sensor's picture (a Varius V on firmware 3 and later).
 std::optional<TimingModel> timing_model(std::string_view family, std::string_view fourcc, int32_t eye_h,
-                                        bool stereo, std::optional<int64_t> nominal_period_ns = std::nullopt,
-                                        bool turned_eyes = false);
+                                        bool stereo, std::optional<int64_t> nominal_period_ns = std::nullopt);
 
 // How much slower the family's sensor reads out in a mode of this nominal period: nominal /
 // readout_period_ns when the readout scales and the period is longer by more than 0.1 ms, else 1.

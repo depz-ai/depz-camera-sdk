@@ -451,84 +451,7 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                                                       'ignored_values': [],
                                                                       'auto_longest_half_periods': {'0': 8,
                                                                                                     '1': 6,
-                                                                                                    '2': 8},
-                                                                      'turned_eyes_lines': [{'eye_h': 720,
-                                                                                             'stereo': True,
-                                                                                             'fps': 30,
-                                                                                             'line_ns': 49888.89},
-                                                                                            {'eye_h': 360,
-                                                                                             'stereo': True,
-                                                                                             'fps': 30,
-                                                                                             'line_ns': 49888.89}],
-                                                                      'turned_eyes_lines_why': 'A Varius V '
-                                                                                               'on the '
-                                                                                               'firmware '
-                                                                                               'that turns '
-                                                                                               "one sensor's "
-                                                                                               'picture (3 '
-                                                                                               'and later) '
-                                                                                               'runs the '
-                                                                                               'two-eye 16:9 '
-                                                                                               'modes at 30 '
-                                                                                               'fps with a '
-                                                                                               'line of 1796 '
-                                                                                               'clocks at '
-                                                                                               '43.2 MHz: '
-                                                                                               'the row time '
-                                                                                               'is as before '
-                                                                                               '(41.574 us; '
-                                                                                               'MEASURED '
-                                                                                               'period '
-                                                                                               '33342.4 us, '
-                                                                                               'RVU3KREAS7). '
-                                                                                               'The '
-                                                                                               'controller '
-                                                                                               'counts the '
-                                                                                               'half '
-                                                                                               "period's "
-                                                                                               'rows with '
-                                                                                               'the line it '
-                                                                                               'reads back '
-                                                                                               'from the '
-                                                                                               'sensor '
-                                                                                               '(register '
-                                                                                               '0x380C, '
-                                                                                               '81:727E and '
-                                                                                               '81:71E9) and '
-                                                                                               'the 36 MHz '
-                                                                                               'of its own '
-                                                                                               'table, which '
-                                                                                               'that '
-                                                                                               'firmware did '
-                                                                                               'not change: '
-                                                                                               'as if a row '
-                                                                                               'took 1796 / '
-                                                                                               '36 MHz = '
-                                                                                               '49.889 us, '
-                                                                                               'so a half '
-                                                                                               'period is '
-                                                                                               '200 rows '
-                                                                                               '(8.31 ms) at '
-                                                                                               '50 Hz and '
-                                                                                               '167 (6.94 '
-                                                                                               'ms) else. '
-                                                                                               'MEASURED '
-                                                                                               'with a '
-                                                                                               'light, '
-                                                                                               '2026-12-26 '
-                                                                                               '(RN198NKBJR '
-                                                                                               'with that '
-                                                                                               'firmware, '
-                                                                                               '1280x720 per '
-                                                                                               'eye): 8.315 '
-                                                                                               'and 6.943 '
-                                                                                               'ms. Whole '
-                                                                                               'multiples of '
-                                                                                               'them only, '
-                                                                                               'so no '
-                                                                                               'setting '
-                                                                                               'gives 10 '
-                                                                                               'ms.'}},
+                                                                                                    '2': 8}}},
                                       'auto_longest_uncertainty_ns': 50000,
                                       'unit_why': 'There is none: the UVC value is not a time, the camera '
                                                   'rounds it to steps of the mains half period '
@@ -748,8 +671,7 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                                                       'ignored_values': [8],
                                                                       'auto_longest_half_periods': {'0': 8,
                                                                                                     '1': 6,
-                                                                                                    '2': 8},
-                                                                      'turned_eyes_lines': None},
+                                                                                                    '2': 8}},
                                                        'provisional': True,
                                                        'why': 'Evidence classes: MEASURED (on a camera), '
                                                               "CODE (read in the shipped firmware image's "
@@ -960,8 +882,7 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                                                                        'ignored_values': [],
                                                                        'auto_longest_half_periods': {'0': 4,
                                                                                                      '1': 3,
-                                                                                                     '2': 4},
-                                                                       'turned_eyes_lines': None},
+                                                                                                     '2': 4}},
                                                         'provisional': True,
                                                         'why': 'Evidence classes: MEASURED (on a camera), '
                                                                "CODE (read in the shipped firmware image's "
@@ -1155,4 +1076,4 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
 
 # SHA-256 of contracts/camera-timing/timing.json (its text, LF line ends): which constants a
 # recording was timed with (its TIMING_MODEL tag, contracts/recording/FORMAT.md)
-TIMING_SHA256 = '60e8213f322cf02e8b04ab4a184d5b464e62fa080a93f9fb5a3f98697898f31a'
+TIMING_SHA256 = 'c81f6aaed93c138be44d6e189b32c3a1bd09c7d13098427ddbe3658ead682e69'

@@ -86,6 +86,13 @@ class Doctor(unittest.TestCase):
             )
         )
 
+    def test_the_engines_line_says_what_the_default_runs(self):
+        _, lines = doctor()
+        line = ''.join(starting(lines, 'OK    depth engines the SDK runs: '))
+        self.assertRegex(
+            line, r'depth_model:=default is (\S+ \S+ on \S+|the classical matcher sgbm)'
+        )
+
     def test_optional_packages_warn_with_the_apt_line_and_never_fail(self):
         code, lines = doctor(ros_distro='jazzy')
         warned = starting(lines, 'WARN  ')

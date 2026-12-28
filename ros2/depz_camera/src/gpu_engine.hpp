@@ -12,30 +12,77 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Whether neural depth runs on this computer's GPU, and what to install when it does not: one
-// answer for the node (depth_model.cpp) and for doctor.
+// The neural depth this computer's GPU or NPU runs, and what to install when it runs none: one
+// answer for the node (depth_model.cpp), fetch_model and doctor.
 #pragma once
+
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
 
 #include <depz/depz.hpp>
 
 namespace depz_ros2
 {
 
-// Whether the SDK, asked for no engine, runs a neural model on a GPU. The SDK's own rule
-// (engines.json "order", the order describe_engines lists in) takes the first engine this host runs
-// and does not keep for a request by name; a GPU is an engine of the class igpu or nvidia. One
-// whose files are there but whose device or driver is not (a pack installed on a computer without
-// the card) is probed, as the SDK finds out when it opens it, and the next one is looked at.
-inline bool gpu_engine_runs(const depz::Context & ctx)
+// A model and the engine it goes with.
+struct GpuDepth
 {
-  for (const depz::EngineInfo & e : depz::describe_engines(ctx)) {
+  std::string model, variant, engine;
+};
+
+// The first engine of the SDK's own order (engines.json "order", the order describe_engines lists
+// in) that is a GPU or an NPU (class igpu or nvidia), runs here, and runs the model recommended for
+// it. An engine kept for a request by name is passed over, and so is one of `skip`; one whose files
+// are there but whose device or driver is not (a pack installed on a computer without the card) is
+// probed, as the SDK finds out when it opens it. A CPU engine ends the search: none.
+//   usable(engine): the probe; recommended(engine): the model and variant to run on it (a
+//   GpuDepth); runs(GpuDepth): whether the engine runs that model, verified.
+template<class Usable, class Recommended, class Runs>
+std::optional<GpuDepth> first_gpu_depth(
+  const std::vector<depz::EngineInfo> & engines, const std::set<std::string> & skip,
+  Usable usable, Recommended recommended, Runs runs)
+{
+  for (const depz::EngineInfo & e : engines) {
     if (!e.available || e.explicit_only) {continue;}
     if (e.engine_class != DEPZ_ENGINE_CLASS_IGPU && e.engine_class != DEPZ_ENGINE_CLASS_NVIDIA) {
-      return false;
+      return std::nullopt;
     }
-    if (depz::probe_engine(e.slug).usable == 1) {return true;}
+    const std::string engine = e.slug;
+    if (skip.count(engine) || !usable(engine)) {continue;}
+    const GpuDepth depth = recommended(engine);
+    if (runs(depth)) {return depth;}
   }
-  return false;
+  return std::nullopt;
+}
+
+// The model to run on `engine` when nobody names one: the SDK's recommendation for it on this
+// computer (a Rockchip NPU has its own), else the catalog's recommended stereo model.
+inline GpuDepth recommended_depth(const depz::Context & ctx, const std::string & engine)
+{
+  const depz::ModelDefault own =
+    depz::model_default(ctx, engine.empty() ? nullptr : engine.c_str());
+  if (own.has_default) {return {own.family, own.variant, engine};}
+  for (const depz::ModelInfo & m : depz::list_models(ctx)) {
+    if (m.default_for == "stereo") {return {m.slug, m.default_variant, engine};}
+  }
+  return {"", "", engine};
+}
+
+// The neural depth of this computer's GPU or NPU; none: the SDK would run the model on the CPU.
+inline std::optional<GpuDepth> gpu_depth(
+  const depz::Context & ctx, const std::set<std::string> & skip = {})
+{
+  return first_gpu_depth(
+    depz::describe_engines(ctx), skip,
+    [](const std::string & engine) {return depz::probe_engine(engine.c_str()).usable == 1;},
+    [&ctx](const std::string & engine) {return recommended_depth(ctx, engine);},
+    [&ctx](const GpuDepth & d) {
+      const depz::ModelSupport s =
+      depz::model_support(ctx, d.model.c_str(), d.variant.c_str(), d.engine.c_str());
+      return s.ok && s.verified;
+    });
 }
 
 // The CUDA packs are for x86-64 only (the SDK's engines.json, engine_platform_unoffered).
@@ -46,8 +93,10 @@ constexpr const char * kGpuEngineAdvice =
 #else
 constexpr bool kHasGpuPack = false;
 constexpr const char * kGpuEngineAdvice =
-  "a Jetson needs the TensorRT of its JetPack (sudo apt install nvidia-jetpack); on another ARM "
-  "computer name a CPU engine (depth_engine:=onnx-cpu or mnn)";
+  "a Jetson needs the TensorRT of its JetPack (sudo apt install nvidia-jetpack), a Rockchip board "
+  "with an NPU its runtime (depz engines install rknn --accept-license rockchip); on another ARM "
+  "computer name a CPU engine "
+  "(depth_engine:=onnx-cpu or mnn)";
 #endif
 
 }  // namespace depz_ros2

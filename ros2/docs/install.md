@@ -35,7 +35,7 @@ terminal now has ROS switched on.
 Download the file of your distribution from the SDK's release, `ros-jazzy-depz-camera_<version>-1noble_amd64.deb`
 (Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); on ARM64 the `_arm64.deb` beside it,
 `ros-jazzy-depz-camera_<version>-1noble_arm64.deb` or `ros-humble-depz-camera_<version>-1jammy_arm64.deb`;
-this package is version **0.7.4**. Install it with `apt`, which also takes the few ROS packages it needs:
+this package is version **0.7.5**. Install it with `apt`, which also takes the few ROS packages it needs:
 
 <!-- doc-check: skip — apt installs the file the user downloaded -->
 ```bash
@@ -51,6 +51,9 @@ driver does not need it.
 Each file is on the release also without its version, for a link that stays the same from release to release:
 `https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/ros-jazzy-depz-camera_amd64.deb` (and
 `ros-jazzy-depz-camera_arm64.deb`, `ros-jazzy-depz-description_all.deb`, the `humble` ones alike, each with its `.sha256`).
+
+The ARM64 files are added to a release a few hours after the others. While the newest release has none, take them from
+the latest release that has them; at the time of writing that is [0.7.3](https://github.com/depz-ai/depz-camera-sdk/releases/tag/v0.7.3).
 
 ### 3. Find the camera
 
@@ -84,12 +87,13 @@ ros2 run depz_camera doctor
 ```text
 OK    versions: package <version>, SDK library <version>, ROS jazzy
 OK    cameras the SDK can use: DEPZ Varius <serial>
-OK    depth engines the SDK runs: none  — no GPU engine runs: the classical matcher sgbm
+OK    depth engines the SDK runs: onnx-cpu  — no GPU engine runs: depth_model:=default is the classical matcher sgbm (a neural model would run on the CPU, about 1 frame a second)
 OK    recalibration: the node's parameter recalibration, default memory  — corrected while the node runs, never stored; README 'Recalibration'
 WARN  compressed_image_transport is not installed (colour images as JPEG)  — sudo apt install ros-jazzy-image-transport-plugins
 OK    releases: this is SDK <version>  — newer versions: https://github.com/depz-ai/depz-camera-sdk/releases (doctor makes no network call)
 ```
 
+The line `depth engines` says what the node runs when you name no model: `sgbm`, or a neural model and its engine.
 A `FAIL` stops the camera; a `WARN` only an optional part (compression, `depth_image_proc`, RViz, the GPU). The exit
 code is 0 when nothing fails. With no camera found, `doctor` also says whether the udev rule and your access are in
 place ([Camera access](#camera-access)).
@@ -110,7 +114,9 @@ leave it out: that camera gets the namespace `/depz`. In a second terminal, with
 ros2 topic hz /<namespace>/depth/image_rect      # a rate line every second: camera, SDK and node all work
 ```
 
-The node runs the classical matcher `sgbm` on the CPU at about 24 depth frames a second. Done: the
+On a computer without a GPU engine the node runs the classical matcher `sgbm` on the CPU, at about 24 depth frames a second
+on a PC. With an NVIDIA GPU and its engine pack, or on a Rockchip board with an NPU, it runs a neural model there
+([Depth on the GPU](guide.md#depth-on-the-gpu)); the log says which: `depth: <model> <variant> on <engine>`. Done: the
 [Guide](guide.md#run) and the [Examples](examples.md#examples) go on from here. No rate line: [Troubleshooting](guide.md#troubleshooting).
 
 ### Camera access
@@ -148,6 +154,8 @@ depz engines install cuda13-bundled --accept-license nvidia
 ```
 
 Start the node again: its log says `depth: lite-any-stereo … on onnx-cuda`. More: [Depth on the GPU](guide.md#depth-on-the-gpu).
+
+On a Rockchip board nothing of this applies: [A Rockchip board](guide.md#a-rockchip-board).
 
 ### Optional: compressed topics
 

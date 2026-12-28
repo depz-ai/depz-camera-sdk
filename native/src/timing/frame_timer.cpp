@@ -39,14 +39,13 @@ std::optional<int64_t> or_else(std::optional<int64_t> a, std::optional<int64_t> 
 ClockSync new_clock_sync(int64_t clock_hz) { return ClockSync(clock_hz, kClockSync); }
 
 FrameTimer::FrameTimer(std::string_view family, std::string_view fourcc, int32_t eye_h, bool stereo,
-                       std::optional<int64_t> nominal_period_ns, Platform platform, std::string clock_domain,
-                       bool turned_eyes)
+                       std::optional<int64_t> nominal_period_ns, Platform platform, std::string clock_domain)
     : platform_(platform),
       clock_domain_(std::move(clock_domain)),
       nominal_period_(nominal_period_ns),
       delay_(kUvcMeta.completion_delay_ns),
       delay_unc_(kUvcMeta.completion_delay_uncertainty_ns) {
-  model_ = timing_model(family, fourcc, eye_h, stereo, nominal_period_ns, turned_eyes);
+  model_ = timing_model(family, fourcc, eye_h, stereo, nominal_period_ns);
   stereo_ = stereo;
   anti_banding_ = anti_banding_of(model_ ? &*model_ : nullptr, nominal_period_ns);
   const ExposureLatency latency = exposure_latency(model_ ? &*model_ : nullptr, stereo, nominal_period_ns);

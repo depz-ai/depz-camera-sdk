@@ -81,7 +81,7 @@ ARGS = {
     'approx_sync': ('false', 'ros: entries: stamps of the two images within 10 ms, not equal'),
     'depth_model': (
         'default',
-        "the SDK's recommended model on a GPU (else sgbm 360x640), a model's name, or none",
+        "this computer's GPU or NPU model (else sgbm 360x640), a model's name, or none",
     ),
     'depth_variant': ('', "the model's variant (empty: the SDK's)"),
     'depth_engine': ('', 'inference engine, e.g. tensorrt-fp16, onnx-cpu (empty: the SDK picks)'),

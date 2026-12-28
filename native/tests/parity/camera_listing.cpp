@@ -254,12 +254,13 @@ Result run_camera_family_modes(const std::filesystem::path &contracts) {
           cameras::camera_model_of_serial(w.at("serial_prefix").get<std::string>() + "00000000");
       if (!c.truth("model", model != nullptr)) continue;
       cameras::FamilyData f = *cameras::spec_by_camera_family(model->camera_family);
-      f.fast_modes_firmware = w.at("from_firmware").is_null() ? 0 : w.at("from_firmware").get<int64_t>();
+      (model->eye_rotations_deg[0] != 0 ? f.fast_modes_firmware_turned_eyes : f.fast_modes_firmware) =
+          w.at("from_firmware").is_null() ? 0 : w.at("from_firmware").get<int64_t>();
       const std::optional<int64_t> firmware =
           w.at("firmware").is_null() ? std::nullopt : std::optional<int64_t>(w.at("firmware").get<int64_t>());
       const bool has = cameras::has_fast_modes(f, *model, firmware);
       c.equal(w.dump().substr(0, 80), has, w.at("has").get<bool>());
-      if (has) f = cameras::with_fast_modes(f);
+      if (has) f = cameras::with_fast_modes(f, model->eye_rotations_deg[0] != 0 || model->eye_rotations_deg[1] != 0);
       ojson offered = ojson::array();
       for (size_t i = 0; i < f.n_modes; i++) offered.push_back(f.modes[i].slug);
       c.equal("offered", offered.dump(), w.at("offered").dump());

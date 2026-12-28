@@ -2,6 +2,21 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.7.5 (2026-12-28)
+------------------
+* A DEPZ Varius V needs firmware 5: the node refuses one with an older firmware
+  and its log names the command that updates it (README, Update the camera's
+  firmware). With firmware 5 it has 1280x720 at 60 frames per second.
+* ``depth_model:=default`` takes the model and the engine that belong together:
+  on a Rockchip board (RK3588) ``lite-any-stereo-m`` on the NPU, about 10 depth
+  frames a second. Before, the node ran ``lite-any-stereo`` on the CPU there,
+  about 2.5. It never puts a neural model on the CPU by itself.
+* The log line ``depth: <model> <variant> on <engine>`` names the engine that
+  runs, ``doctor`` what the default is, ``fetch_model`` the engine of the files.
+* ``-p recalibration:=off`` works: ROS reads ``off`` as a boolean. Another text
+  parameter given as a boolean or a number is refused in words that say how to
+  write it.
+
 0.7.4 (2026-12-28)
 ------------------
 * Released with SDK 0.7.4 (no driver changes).

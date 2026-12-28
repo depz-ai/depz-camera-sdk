@@ -191,6 +191,17 @@ target_link_libraries(unit_capture_stream PRIVATE depz_capture depz_doctest depz
 add_test(NAME unit.capture_stream COMMAND unit_capture_stream)
 set_tests_properties(unit.capture_stream PROPERTIES LABELS unit TIMEOUT 60)
 
+# The usbfs backend's stream over a stand-in for the kernel (this program's own ioctl and poll, set by the
+# linker: the backend itself has no seam for it): transfers refused for a lack of memory, a stop, an unplugged camera.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "${DEPZ_CONTRACTS_DIR}/usbfs/vectors.json")
+  add_executable(unit_usb_stream unit_usb_stream.cpp)
+  target_link_libraries(unit_usb_stream PRIVATE depz_capture depz_doctest depz_json depz_warnings)
+  target_link_options(unit_usb_stream PRIVATE -Wl,--wrap=ioctl -Wl,--wrap=poll -Wl,--wrap=__poll_chk)
+  add_test(NAME unit.usb-stream COMMAND unit_usb_stream)
+  set_tests_properties(unit.usb-stream PROPERTIES LABELS unit TIMEOUT 120
+                       ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+endif()
+
 # The rectification's own kernel (ARM64) against cv::remap, byte for byte.
 add_executable(unit_remap_bgr unit_remap_bgr.cpp)
 target_link_libraries(unit_remap_bgr PRIVATE depz_capture depz_doctest depz_warnings)

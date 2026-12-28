@@ -34,6 +34,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -335,9 +336,11 @@ Findings depth_engines(const depz::Context & ctx)
       "depz engines install cuda13-bundled --accept-license nvidia   "
       "(1.5 GB; README 'Optional: depth on the GPU')"}};
   }
+  const std::optional<depz_ros2::GpuDepth> depth = depz_ros2::gpu_depth(ctx);
   return {{Level::OK, "depth engines the SDK runs: " + (runs.empty() ? std::string("none") : runs),
-    nvidia_gpu || depz_ros2::gpu_engine_runs(ctx) ? "" :
-    "no GPU engine runs: the classical matcher sgbm"}};
+    depth ? "depth_model:=default is " + depth->model + " " + depth->variant + " on " +
+    depth->engine : "no GPU engine runs: depth_model:=default is the classical matcher sgbm (a "
+    "neural model would run on the CPU, about 1 frame a second)"}};
 }
 
 // ---- recalibration ------------------------------------------------------------------------------

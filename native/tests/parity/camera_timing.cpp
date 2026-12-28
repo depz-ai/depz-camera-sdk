@@ -333,7 +333,7 @@ Result run_camera_timing(const std::filesystem::path &contracts) {
                                                        : timing::Platform::linux;
     FrameTimer timer(s["family"].get<std::string>(), s["fourcc"].get<std::string>(), s["eye_h"].get<int32_t>(),
                      s["stereo"].get<bool>(), s["nominal_period_ns"].get<int64_t>(), platform,
-                     s["clock_domain"].get<std::string>(), s.value("turned_eyes", false));
+                     s["clock_domain"].get<std::string>());
     c.truth("anti_banding", (timer.anti_banding() != nullptr) == s["anti_banding"].get<bool>());
     const json &events = s["events"];
     size_t k = 0;
@@ -422,10 +422,10 @@ Result run_camera_timing(const std::filesystem::path &contracts) {
   for (const json &q : v["mains_rows"]) {
     const int64_t period = q["nominal_period_ns"].get<int64_t>();
     Check c(r, "mains_rows " + q["family"].get<std::string>() + " " + q["fourcc"].dump() + q["eye_h"].dump() +
-                   " stereo " + q["stereo"].dump() + " turned " + q["turned_eyes"].dump() + " " + q["fps"].dump());
+                   " stereo " + q["stereo"].dump() + " " + q["fps"].dump());
     const bool stereo = q["stereo"].get<bool>();
     const auto m = timing::timing_model(q["family"].get<std::string>(), q["fourcc"].get<std::string>(),
-                                        q["eye_h"].get<int32_t>(), stereo, period, q["turned_eyes"].get<bool>());
+                                        q["eye_h"].get<int32_t>(), stereo, period);
     if (!c.truth("model", m.has_value())) continue;
     c.close("row_time_ns", m->row_time_ns, q["row_time_ns"].get<double>(), 0.001);
     c.equal("offset_ns", m->offset_ns, q["offset_ns"].get<int64_t>());

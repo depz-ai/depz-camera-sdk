@@ -277,6 +277,19 @@ class CameraSpec:
     firmware has them yet, no camera offers one. The number is the flasher's (``fast_modes_from`` of
     the family's ``model.json``, by ``codec.FAST_MODES_FIRMWARE``)."""
 
+    fast_modes_firmware_turned_eyes: Optional[int] = None
+    """:attr:`fast_modes_firmware` of a camera with turned eyes (a Varius V): its firmware has numbers of
+    its own, and before this one its turned sensor could not run the fast modes."""
+
+    fast_modes_turned_eyes: tuple[CaptureMode, ...] = ()
+    """Those of :attr:`fast_modes` a camera with turned eyes offers. A Varius V: 60, not 90 frames per second.
+    Its firmware has 90 too, but there the picture of the turned sensor lies a quarter to a half of a pixel
+    lower than the other eye's, along the baseline: a wrong distance. The sensor has no setting without it."""
+
+    turned_eyes: bool = False
+    """The spec of a camera with turned eyes that has the fast modes (:meth:`with_fast_modes`): what is left in
+    :attr:`fast_modes` is what its firmware has and the SDK does not offer (``mode_not_offered``)."""
+
     withdrawn_modes: tuple[CaptureMode, ...] = ()
     """Modes a released SDK offered and this one no longer does: no camera offers them, but a recording made
     in one opens and keeps the exposures of its rate (:func:`spec_of_recording`)."""
@@ -299,15 +312,16 @@ class CameraSpec:
 
     def has_fast_modes(self, model: "CameraModel", firmware: Optional[int]) -> bool:
         """Whether a camera of this family, ``model`` its catalog model, has the fast modes on this
-        firmware number. An unknown firmware (``None``) has not, and a camera with turned eyes (a
-        Varius V) never: its turned sensor needs a longer pause between lines (no 60 fps at 720
-        rows) and gives a broken picture with the rows binned (no 90 fps)."""
-        return bool(self.fast_modes) and self.fast_modes_firmware is not None and firmware is not None \
-            and firmware >= self.fast_modes_firmware and not any(model.eye_rotations_deg)
+        firmware number. An unknown firmware (``None``) has not; a camera with turned eyes (a Varius V)
+        has a first number of its own (:attr:`fast_modes_firmware_turned_eyes`)."""
+        since = self.fast_modes_firmware_turned_eyes if any(model.eye_rotations_deg) else self.fast_modes_firmware
+        return bool(self.fast_modes) and since is not None and firmware is not None and firmware >= since
 
-    def with_fast_modes(self) -> "CameraSpec":
-        """The spec of a camera whose firmware has the fast modes: they follow the others."""
-        return replace(self, modes=self.modes + self.fast_modes, fast_modes=(),
+    def with_fast_modes(self, turned_eyes: bool = False) -> "CameraSpec":
+        """The spec of a camera whose firmware has the fast modes: they follow the others. ``turned_eyes``: a
+        camera with turned eyes offers :attr:`fast_modes_turned_eyes` of them."""
+        added = self.fast_modes_turned_eyes if turned_eyes else self.fast_modes
+        return replace(self, modes=self.modes + added, fast_modes=tuple(m for m in self.fast_modes if m not in added), turned_eyes=turned_eyes,
                        removed_modes=self.removed_modes + self.fast_removed_modes, fast_removed_modes=())
 
     def with_known_modes(self) -> "CameraSpec":
@@ -349,6 +363,13 @@ class CameraSpec:
                 ErrorCode.MODE_NOT_OFFERED,
                 f"{what + ': ' if what else ''}the SDK no longer offers the capture mode {mode.slug} of the "
                 f"{self.camera_family}",
+                {"mode": mode.slug, "camera_family": self.camera_family,
+                 "offered": [m.slug for m in self.modes]})
+        if self.turned_eyes and any(m.slug == mode.slug for m in self.fast_modes):
+            raise DepzError(
+                ErrorCode.MODE_NOT_OFFERED,
+                f"{what + ': ' if what else ''}the SDK does not offer the capture mode {mode.slug} on a {self.camera_family} "
+                "with turned eyes: the two eyes' pictures lie up to half a pixel apart in it, a wrong distance",
                 {"mode": mode.slug, "camera_family": self.camera_family,
                  "offered": [m.slug for m in self.modes]})
         if self.fast_modes_firmware is not None and any(m.slug == mode.slug for m in self.fast_modes):
@@ -417,13 +438,13 @@ class CameraSpec:
         re-introspecting the spec by matching W/H/fps/fourcc/stereo.
 
         Raises :class:`DepzError` (``mode_not_offered``) for a mode the firmware
-        advertises but the SDK does not offer (:attr:`removed_modes`), and
+        advertises but the SDK does not offer (:attr:`removed_modes`, :attr:`turned_eyes`), and
         ``not_found`` if no mode matches; the message lists every
         available slug for the spec so a typo is easy to spot."""
         for m in self.modes:
             if m.slug == slug:
                 return m
-        for m in self.removed_modes:
+        for m in self.removed_modes + (self.fast_modes if self.turned_eyes else ()):
             if m.slug == slug:
                 self.check_offered(m)
         raise DepzError(ErrorCode.NOT_FOUND,
@@ -484,7 +505,9 @@ def spec_of_camera(model: "Optional[CameraModel]", firmware: Optional[int]) -> O
     if model is None:
         return None
     spec = spec_by_camera_family(model.camera_family)
-    return spec.with_fast_modes() if spec is not None and spec.has_fast_modes(model, firmware) else spec
+    if spec is None or not spec.has_fast_modes(model, firmware):
+        return spec
+    return spec.with_fast_modes(any(model.eye_rotations_deg))
 
 
 def spec_of_recording(camera_family: Optional[str], mode_slug: str) -> Optional[CameraSpec]:

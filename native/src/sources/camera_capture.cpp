@@ -141,7 +141,7 @@ void CameraCapture::open() {
   // macOS's NV12 is the camera's MJPG decoded by the system: the timing model of what is on the wire
   timer_ = std::make_shared<timing::FrameTimer>(o_.camera_family, platform::avf::wire_fourcc(fourcc_), capture_h_,
                                                 o_.stereo, period, timing::this_platform(),
-                                                timing::host_clock(timing::this_platform()).clock_domain, o_.turned_eyes);
+                                                timing::host_clock(timing::this_platform()).clock_domain);
   clock_misses_ = 0;
   clock_matched_ = false;
   frame_no_ = -1;

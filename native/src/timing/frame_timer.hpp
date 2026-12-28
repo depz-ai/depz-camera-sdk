@@ -39,7 +39,7 @@ class FrameTimer {
  public:
   FrameTimer(std::string_view family, std::string_view fourcc, int32_t eye_h, bool stereo,
              std::optional<int64_t> nominal_period_ns = std::nullopt, Platform platform = this_platform(),
-             std::string clock_domain = host_clock(this_platform()).clock_domain, bool turned_eyes = false);
+             std::string clock_domain = host_clock(this_platform()).clock_domain);
 
   void reset();  // a new stream: forget the clock, the periods and the controls seen
 

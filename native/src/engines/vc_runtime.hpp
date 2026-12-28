@@ -16,8 +16,8 @@
 
 namespace depz::engines {
 
-// The Visual C++ runtime this process would use: found (msvcp140.dll and vcruntime140_1.dll,
-// loaded or loadable from the system's folders or the app's), the first one missing, and the
+// The Visual C++ runtime this process would use: found (msvcp140.dll and vcruntime140_1.dll, on
+// ARM64 vcruntime140.dll: vcruntime140_1.dll is for x64 programs there; loaded or loadable from the system's folders or the app's), the first one missing, and the
 // loaded msvcp140.dll's file version (0.0 when unknown).
 struct VcRuntime {
   bool found = true;
@@ -73,13 +73,20 @@ inline void module_version(HMODULE h, unsigned &major, unsigned &minor) {
 // The runtime as a library loaded now would see it.
 inline VcRuntime vc_runtime_now() {
   VcRuntime vc;
-  for (const wchar_t *name : {L"msvcp140.dll", L"vcruntime140_1.dll"}) {
+#if defined(_M_ARM64)
+  const wchar_t *const second = L"vcruntime140.dll";
+  const char *const second_name = "vcruntime140.dll";
+#else
+  const wchar_t *const second = L"vcruntime140_1.dll";
+  const char *const second_name = "vcruntime140_1.dll";
+#endif
+  for (const wchar_t *name : {L"msvcp140.dll", second}) {
     HMODULE h = GetModuleHandleW(name);
     const bool ours = !h;
     if (!h) h = LoadLibraryExW(name, nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (!h) {
       vc.found = false;
-      vc.missing = name[0] == L'm' ? "msvcp140.dll" : "vcruntime140_1.dll";
+      vc.missing = name[0] == L'm' ? "msvcp140.dll" : second_name;
       return vc;
     }
     if (name[0] == L'm') vc_detail::module_version(h, vc.major, vc.minor);

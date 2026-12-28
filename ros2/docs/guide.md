@@ -31,6 +31,9 @@ calibration's rotation. The parameter `recalibration` (a launch argument too) sa
 | `off` | nothing is measured into a correction; the correction stored in the camera stays in force |
 | `store` | corrected, and each correction stored in the camera, with a copy on the website unless `recalibration_web_copy:=false` |
 
+On the command line `-p recalibration:=off` works as written. ROS reads a bare `on`, `off`, `yes`, `no` or a number as YAML, not as
+text: for another text parameter write such a value in two pairs of quotes, `-p frame_prefix:="'on'"` (the node says so).
+
 The driver's default is `memory`, not the SDK's `store`-like default for a live camera: a correction measured on a moving
 robot has not been checked yet (Limitations). A recording plays with recalibration `off`, whatever is asked. A correction
 changes the baseline a little: the right eye's frame on `/tf_static` is sent again when it moved by more than 10
@@ -213,7 +216,7 @@ several with no `serial` named, says why and exits with 1; the others go on.
 | `serial` | `""` | the camera; empty: the only one attached (several: an error naming them) |
 | `recording` | `""` | a `.mkv` recording in place of a camera; `loop` (default true) |
 | `frame_prefix` | namespace | `<prefix>_link`, `<prefix>_left_optical_frame`, `<prefix>_right_optical_frame` |
-| `depth_model` | `default` | the SDK's recommended neural model where a GPU engine runs, else `sgbm` ([Depth on the GPU](#depth-on-the-gpu)); a model's name; `none`: no depth |
+| `depth_model` | `default` | the model the SDK recommends for this computer's GPU or NPU, else `sgbm` ([Depth on the GPU](#depth-on-the-gpu)); a model's name; `none`: no depth |
 | `depth_variant`, `depth_engine` | `""` | the model's variant and the engine (empty: the SDK's choice) |
 | `input` | `camera` | `camera`: `serial` or `recording`; `ros`: a stereo pair from ROS ([Input from ROS](#input-from-ros)) |
 | `recalibration`, `recalibration_web_copy` | `memory`, `true` | `off`, `memory`, `store`; with `store`, a copy on the website ([Recalibration](#recalibration)) |
@@ -254,7 +257,7 @@ ros2 run stereo_image_proc disparity_node --ros-args -r __ns:=/front     # a dis
 ## Depth on the GPU
 
 The SDK's neural models run on an engine pack; on the CPU the recommended model gives about 1 frame a second per
-camera, so without a GPU pack the node runs the classical matcher `sgbm`. With an NVIDIA GPU, install a pack once
+camera, so without a GPU or NPU engine the node runs the classical matcher `sgbm`. With an NVIDIA GPU, install a pack once
 ([Install](install.md#optional-depth-on-the-gpu) has the command and NVIDIA's licence), then let `depth_model:=default` find it
 (below), or name the engine:
 
@@ -267,25 +270,50 @@ a dim room) with every pixel filled, the GPU 53 % busy. Without a GPU, the class
 camera's rate with holes on plain surfaces: `depth_model:=sgbm depth_variant:=360x640` (the variant named:
 the matcher has several sizes).
 
-**`depth_model:=default` asks the SDK.** Its rule for an engine when none is named takes the first engine this computer runs (`describe_engines`
-lists them in that order; an engine the SDK keeps for a request by name is skipped, and a GPU one is probed with `probe_engine`). If that is
-a GPU engine (class `nvidia` or `igpu`) the node runs the recommended neural model on it. If it is a CPU engine, or none, the node runs
-`sgbm 360x640` and says why in one INFO line, with the command that installs the GPU pack:
+**`depth_model:=default` asks the SDK.** With no model, variant or engine named, the node takes the first GPU or NPU engine this
+computer runs (`describe_engines` lists the engines in the SDK's order; one the SDK keeps for a request by name is skipped, and
+each is probed with `probe_engine`) and the model the SDK recommends for that engine (`model_default`): `lite-any-stereo` on an
+NVIDIA GPU, `lite-any-stereo-m` on the NPU of an RK3588. If that engine does not open, the next one is taken, with one WARN
+line. If only a CPU engine runs, or none, the node runs `sgbm 360x640` and says why in one INFO line; it never puts a neural
+model on the CPU by itself:
 
 ```text
 [INFO] depth: no GPU engine runs on this computer and the recommended neural model gives about 1 frame a second on the CPU: sgbm 360x640,
 the classical matcher, runs instead. For the neural model install a GPU engine pack (depz engines install cuda13-bundled --accept-license nvidia) and start again.
 ```
 
-Naming anything takes the user's word: `depth_model:=<name>`, `depth_variant` or `depth_engine` (e.g. `onnx-cpu`) with `default` run the neural model
-as before. Checked on the RTX 3060 Laptop without removing a pack: with the GPU packs the node runs `lite-any-stereo` on `onnx-cuda` (3 depth
-frames in 1.6 s from the start); with the SDK's shared engines directory pointed (`XDG_DATA_HOME`) at one holding only the CPU runtime it logs the
-line above and runs `sgbm`. Not detected: a GPU pack installed on a computer whose device is gone; the SDK's own probe says it runs
-(it did with `CUDA_VISIBLE_DEVICES=-1`), and the SDK then falls back to the CPU engine at the session, which its log line says.
+Naming anything takes the user's word: `depth_model:=<name>`, `depth_variant` or `depth_engine` (e.g. `onnx-cpu`) run what they
+name. An engine that is named runs or is an error; with a model named and no engine, the SDK picks the first engine that runs that
+model, the CPU's too. The log says what runs: `depth: <model> <variant> on <engine>`; `ros2 run depz_camera doctor` says what the
+default is, before a start.
 
-**On a robot, name the model.** What `default` runs depends on the computer: the neural model where a GPU engine runs, `sgbm` where none
+**On a robot, name the model.** What `default` runs depends on the computer: the neural model where a GPU or NPU engine runs, `sgbm` where none
 does, so the same launch gives different depth on a laptop and on the robot, or on the robot before and after an engine pack. On a robot,
 write the model down: `depth_model:=sgbm depth_variant:=360x640`, or the neural model and its engine that `fetch_model` (below) printed.
+
+### A Rockchip board
+
+On a board with a Rockchip NPU (RK3588, RK3576, RK3566 and others) the node needs Rockchip's runtime, `librknnrt.so`, 8 MB. Many board images
+have it (`/usr/lib/librknnrt.so`), and the node uses it from there. `doctor` says which case is yours: with it, the line
+`depth engines the SDK runs` names `rknn-npu`. Without it, install the engine pack; `--accept-license rockchip` says that you accept
+[Rockchip's licence](https://github.com/airockchip/rknn-toolkit2/blob/v2.5.0/LICENSE):
+
+<!-- doc-check: skip — downloads Rockchip's runtime onto the user's board -->
+```bash
+depz engines install rknn --accept-license rockchip
+```
+
+(`depz engines list` lists the packs of the SDK only: it says `rknn   not installed` also where the system's library is used.)
+Then nothing needs a name: the default is the NPU and the model made for it. Measured on an Orange Pi 5B (RK3588S, Ubuntu 22.04,
+Humble) with a DEPZ Clarity at 1280x720, 30 frames a second:
+
+| | Depth, frames a second | CPU of the node, one core = 100 % | Pixels with depth |
+|---|---|---|---|
+| the default: `lite-any-stereo-m v2-m-640x384` on `rknn-npu` | 10 | 113 % | 99 % |
+| `depth_model:=sgbm depth_variant:=360x640` | 18 | 260 % | 72 % |
+| `depth_model:=lite-any-stereo` (the SDK picks `mnn`, the CPU) | 2.5 | 410 % | 99 % |
+
+The pictures come at the rate of the depth; `depth_model:=none` publishes them at the camera's own.
 
 ### A robot without network
 
@@ -795,7 +823,7 @@ Linux did not let your user open the camera, and the node ends at once with exit
 [Camera access](install.md#camera-access): the udev rule for a user logged in at the computer, the `video` group for one who is
 not (a robot you reach over `ssh`), then plug the camera in again or log in again. Check with `ls -l /dev/video2`: the
 group is `video`, and `groups` lists it (or `getfacl /dev/video2` lists your user: that is what the rule gives to the user at
-the computer). `v4l2-ctl --list-devices` says which `/dev/videoN` is the camera.
+the computer). `v4l2-ctl --list-devices` (`sudo apt install v4l-utils`) says which `/dev/videoN` is the camera.
 
 A camera that has streamed and is plugged in again is not a failure: the device node appears a moment before udev sets
 its rights, so the node tries again (a camera that never streamed is the final error above).
@@ -814,6 +842,7 @@ and takes the camera when the other program lets go. Find the owner and close it
 
 <!-- doc-check: skip — system tools, nothing of this repository to check -->
 ```bash
+sudo apt install v4l-utils     # v4l2-ctl
 v4l2-ctl --list-devices        # which /dev/videoN is the camera
 sudo lsof /dev/video2          # the programs that have it open
 ```
@@ -846,7 +875,7 @@ code 1 (`exit_on_failure`). In a container (`container:=true`) it does not end t
 
 ### Update the camera's firmware
 
-From version 0.7.3 on a DEPZ Varius needs firmware 4 (a Varius V: firmware 3) and a DEPZ Minima firmware 3. An older one is not used until it is updated.
+From version 0.7.3 on a DEPZ Varius needs firmware 4 and a DEPZ Minima firmware 3; from version 0.7.5 on a DEPZ Varius V needs firmware 5. An older one is not used until it is updated.
 The update takes about half a minute and keeps the camera's serial, calibration and correction; picture settings saved in
 the camera (exposure, white balance ...) return to their defaults. **Do not unplug the camera and do not switch the
 computer off while it runs.**
@@ -1077,9 +1106,10 @@ for them does nothing ([QoS](#qos)). The overrides are read when the node starts
 - **Ubuntu 24.04 with ROS 2 Jazzy, and Ubuntu 22.04 with ROS 2 Humble, on x86_64** are what the package is built and checked on: the
   `.deb` of each, installed on a clean Ubuntu and run on the SDK's tiny recording, and built from source with `colcon` against the SDK's release
   archive. A Varius and a Minima were tried live (Humble), and a camera with Jazzy. The ARM64 `.deb` of each is built and
-  checked the same way in ARM64 containers (emulated on an x86_64 PC), not on a board with a camera; built from source
+  checked the same way in ARM64 containers (emulated on an x86_64 PC); Humble's was also run on an Orange Pi 5B with a Clarity, a few
+  minutes in each depth mode, Jazzy's on no board with a camera; built from source
   ([From source](install.md#from-source)), the package was tested on a Jetson AGX Orin (Ubuntu 22.04, Humble, the tiny recording), not with a camera. Other ROS 2 distributions and other platforms are not tested.
-- **Not tested yet:** a run of 8 hours or more; the recalibration on a robot that moves; a Clarity and a Varius V live;
+- **Not tested yet:** a run of 8 hours or more; the recalibration on a robot that moves; a Varius V live;
   the GPU memory of two or more cameras on one GPU with the neural model (two cameras ran at once on an RTX 3060 Laptop, not measured for
   memory).
 - **No mount frame.** `<prefix>_link` is the left eye, not the housing's mounting hole: the hole's position in the housing is not measured,
@@ -1097,7 +1127,7 @@ for them does nothing ([QoS](#qos)). The overrides are read when the node starts
   the images, depth and cloud are RViz's own displays in the package's layout ([RViz](#rviz)), and `doctor` says what is missing.
 - **One owner for a camera.** While the node runs, the DEPZ camera viewer, another SDK program or a second node cannot
   stream the same camera, and the other way round ([The camera is open in another program](#the-camera-is-open-in-another-program)).
-- **Neural depth needs a GPU engine pack.** On the CPU it gives about 1 frame a second, so without a GPU engine
+- **Neural depth needs a GPU engine pack or a Rockchip NPU.** On the CPU it gives about 1 frame a second (2.5 on an RK3588), so without one
   `depth_model:=default` runs the classical matcher `sgbm`, with holes on plain surfaces ([Depth on the GPU](#depth-on-the-gpu)).
 - **A Collision Monitor stops only what `points` tells it** ([With Nav2 Collision Monitor](#with-nav2-collision-monitor)): not a robot whose camera node is not running (the monitor of Humble drives on without a cloud,
   at the start too: before the first cloud; `respawn:=true`, and a velocity watchdog in the robot's base), not a picture that has texture and is wrong, not a cloud that `depth_image_proc` builds elsewhere from

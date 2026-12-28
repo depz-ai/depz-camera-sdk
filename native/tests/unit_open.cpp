@@ -373,7 +373,7 @@ TEST_CASE("the camera specifications: one default mode per family, offered modes
   CHECK(cameras::spec_by_camera_family("webcam") == nullptr);
 }
 
-TEST_CASE("the fast modes of a newer firmware: a plain Varius from 4 on, a Minima from 3 on, no Varius V") {
+TEST_CASE("the fast modes of a newer firmware: a plain Varius from 4 on, a Minima from 3 on, a Varius V from 5 on") {
   const cameras::CameraModel *varius = cameras::camera_model_of_serial("VR00000001");
   const cameras::CameraModel *turned = cameras::camera_model_of_serial("RV00000001");
   REQUIRE(varius != nullptr);
@@ -383,7 +383,13 @@ TEST_CASE("the fast modes of a newer firmware: a plain Varius from 4 on, a Minim
   REQUIRE(cameras::spec_of_camera(varius, 4) != nullptr);
   CHECK(cameras::spec_of_camera(varius, 4) != today);
   CHECK(cameras::find_mode(*cameras::spec_of_camera(varius, 4), "1280x720@60/MJPG/stereo") != nullptr);
-  CHECK(cameras::spec_of_camera(turned, 99) == today);
+  CHECK(cameras::spec_of_camera(turned, 4) == today);
+  CHECK(cameras::find_mode(*cameras::spec_of_camera(turned, 5), "1280x720@60/MJPG/stereo") != nullptr);
+  CHECK(cameras::find_mode(*cameras::spec_of_camera(turned, 5), "640x360@90/MJPG/stereo") == nullptr);
+  const cameras::ModeData *withheld = cameras::removed_mode(*cameras::spec_of_camera(turned, 5), "640x360@90/MJPG/stereo");
+  REQUIRE(withheld != nullptr);
+  CHECK(cameras::check_offered(*cameras::spec_of_camera(turned, 5), *withheld).has_value());
+  CHECK_FALSE(cameras::check_offered(*cameras::spec_of_camera(varius, 4), *withheld).has_value());
   const cameras::CameraModel *minima = cameras::camera_model_of_serial("AN00000001");
   REQUIRE(minima != nullptr);
   const cameras::FamilyData *minima_today = cameras::spec_by_camera_family("minima");
@@ -398,7 +404,11 @@ TEST_CASE("the fast modes of a newer firmware: a plain Varius from 4 on, a Minim
   CHECK(cameras::has_fast_modes(from_4, *varius, 4));
   CHECK_FALSE(cameras::has_fast_modes(from_4, *varius, 3));
   CHECK_FALSE(cameras::has_fast_modes(from_4, *varius, std::nullopt));
+  from_4.fast_modes_firmware_turned_eyes = 0;
   CHECK_FALSE(cameras::has_fast_modes(from_4, *turned, 9));
+  from_4.fast_modes_firmware_turned_eyes = 5;
+  CHECK(cameras::has_fast_modes(from_4, *turned, 5));
+  CHECK_FALSE(cameras::has_fast_modes(from_4, *turned, 4));
   const cameras::FamilyData fast = cameras::with_fast_modes(from_4);
   CHECK(cameras::find_mode(from_4, "1280x720@60/MJPG/stereo") == nullptr);
   REQUIRE(cameras::find_mode(fast, "1280x720@60/MJPG/stereo") != nullptr);

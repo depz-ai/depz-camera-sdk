@@ -23,28 +23,12 @@ const tables::ExposureData &exposure_of(const TimingModel &m) {
   return *m.exposure;
 }
 
-// The line time the firmware counts the rows of a mains half period with: the sensor's row time, but
-// for a firmware that turns one sensor's picture in the modes of mains_rows.turned_eyes_lines.
-double mains_line(const tables::ExposureData &ex, double sensor_row_ns, int32_t eye_h, bool stereo,
-                  std::optional<int64_t> nominal_period_ns, bool turned_eyes) {
-  if (turned_eyes && ex.anti_banding && nominal_period_ns && *nominal_period_ns != 0) {
-    const tables::MainsRowsData &mr = ex.anti_banding->mains_rows;
-    for (int32_t i = 0; i < mr.n_turned_eyes_lines; i++) {
-      const tables::TurnedEyesLine &m = mr.turned_eyes_lines[i];
-      if (m.eye_h == eye_h && m.stereo == stereo &&
-          std::abs(static_cast<double>(*nominal_period_ns) - 1e9 / m.fps) < 100000.0)
-        return m.line_ns;
-    }
-  }
-  return sensor_row_ns;
-}
-
 // units / units_per_half_period mains half periods as the firmware makes them: whole sensor rows
 // out of the whole rows of one half period.
 int64_t rows_exposure_ns(const TimingModel &m, const tables::AntiBandingData &ab, int64_t half_period_ns,
                          int64_t units) {
   const tables::MainsRowsData &mr = ab.mains_rows;
-  const int64_t rows_per_half = py::trunc_int(static_cast<double>(half_period_ns) / m.mains_line_ns);
+  const int64_t rows_per_half = py::trunc_int(static_cast<double>(half_period_ns) / m.sensor_row_ns);
   const int64_t rows = std::max(mr.min_rows, units * rows_per_half / mr.units_per_half_period);
   return py::round_int(static_cast<double>(rows) * m.sensor_row_ns);
 }
@@ -81,8 +65,7 @@ double readout_stretch(const tables::FamilyData *t, std::optional<int64_t> nomin
 }
 
 std::optional<TimingModel> timing_model(std::string_view family, std::string_view fourcc, int32_t eye_h,
-                                        bool stereo, std::optional<int64_t> nominal_period_ns,
-                                        bool turned_eyes) {
+                                        bool stereo, std::optional<int64_t> nominal_period_ns) {
   const tables::FamilyData *t = mode_table(family, eye_h, nominal_period_ns);
   if (t == nullptr || eye_h <= 0) return std::nullopt;
   const std::string fc = upper(fourcc);
@@ -121,7 +104,6 @@ std::optional<TimingModel> timing_model(std::string_view family, std::string_vie
   m.fourcc = fc;
   m.readout_stretch = k;
   m.sensor_row_ns = t->row_time_ns * static_cast<double>(ro->row_time_factor) * k;
-  m.mains_line_ns = mains_line(t->exposure, m.sensor_row_ns, eye_h, stereo, nominal_period_ns, turned_eyes);
   m.latency_frames = t->exposure.latency_frames;
   m.exposure = &t->exposure;
   if (const auto &fr = t->exposure.frame_record; fr && record_line_time(m)) {

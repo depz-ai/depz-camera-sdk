@@ -24,9 +24,25 @@ const FamilyData *spec_by_camera_family(std::string_view camera_family) noexcept
   return nullptr;
 }
 
-FamilyData with_fast_modes(const FamilyData &f) noexcept {
+namespace {
+
+bool has_turned_eyes(const CameraModel &m) noexcept {
+  return m.eye_rotations_deg[0] != 0 || m.eye_rotations_deg[1] != 0;
+}
+
+}  // namespace
+
+FamilyData with_fast_modes(const FamilyData &f, bool turned_eyes) noexcept {
   FamilyData out = f;
-  out.n_modes += std::exchange(out.n_fast_modes, 0);
+  if (turned_eyes) {
+    out.modes = f.turned_eyes_modes;
+    out.n_modes = f.n_turned_eyes_modes;
+    out.n_fast_modes = f.n_modes + f.n_fast_modes - f.n_turned_eyes_modes;
+    out.n_withdrawn = 0;  // (they do not follow this list)
+    out.turned_eyes = true;
+  } else {
+    out.n_modes += std::exchange(out.n_fast_modes, 0);
+  }
   out.n_removed += std::exchange(out.n_fast_removed, 0);
   return out;
 }
@@ -56,14 +72,16 @@ const FamilyData *family_of(const Families &all, std::string_view camera_family)
 }  // namespace
 
 bool has_fast_modes(const FamilyData &f, const CameraModel &model, std::optional<int64_t> firmware) noexcept {
-  return f.n_fast_modes != 0 && f.fast_modes_firmware != 0 && firmware && *firmware >= f.fast_modes_firmware &&
-         model.eye_rotations_deg[0] == 0 && model.eye_rotations_deg[1] == 0;
+  const int64_t since = has_turned_eyes(model) ? f.fast_modes_firmware_turned_eyes : f.fast_modes_firmware;
+  return f.n_fast_modes != 0 && since != 0 && firmware && *firmware >= since;
 }
 
 const FamilyData *spec_of_camera(const CameraModel *model, std::optional<int64_t> firmware) noexcept {
-  static const Families fast = families_with(with_fast_modes);
+  static const Families fast = families_with([](const FamilyData &x) noexcept { return with_fast_modes(x); });
+  static const Families turned = families_with([](const FamilyData &x) noexcept { return with_fast_modes(x, true); });
   const FamilyData *f = model != nullptr ? spec_by_camera_family(model->camera_family) : nullptr;
-  return f != nullptr && has_fast_modes(*f, *model, firmware) ? family_of(fast, f->camera_family) : f;
+  if (f == nullptr || !has_fast_modes(*f, *model, firmware)) return f;
+  return family_of(has_turned_eyes(*model) ? turned : fast, f->camera_family);
 }
 
 const FamilyData *spec_of_recording(std::string_view camera_family, std::string_view mode_slug) noexcept {
@@ -86,10 +104,18 @@ const ModeData *find_mode(const FamilyData &f, std::string_view slug) noexcept {
   return nullptr;
 }
 
+// What the firmware of a camera with turned eyes has and the SDK does not offer.
+static const ModeData *withheld_mode(const FamilyData &f, std::string_view slug) noexcept {
+  if (f.turned_eyes)
+    for (size_t i = f.n_modes; i < f.n_modes + f.n_fast_modes; i++)
+      if (slug == f.modes[i].slug) return &f.modes[i];
+  return nullptr;
+}
+
 const ModeData *removed_mode(const FamilyData &f, std::string_view slug) noexcept {
   for (size_t i = 0; i < f.n_removed; i++)
     if (slug == f.removed[i].slug) return &f.removed[i];
-  return nullptr;
+  return withheld_mode(f, slug);
 }
 
 const ControlData *platform_controls(const FamilyData &f, size_t *n) noexcept {
@@ -105,6 +131,17 @@ const ControlData *platform_controls(const FamilyData &f, size_t *n) noexcept {
 
 std::optional<OfferRefusal> check_offered(const FamilyData &f, const ModeData &m, std::string_view what) {
   const std::string kind = m.kind;
+  const std::string prefix = what.empty() ? std::string() : std::string(what) + ": ";
+  nlohmann::ordered_json offered = nlohmann::ordered_json::array();
+  for (size_t i = 0; i < f.n_modes; i++) offered.push_back(f.modes[i].slug);
+  if (withheld_mode(f, m.slug) != nullptr) {
+    OfferRefusal r;
+    r.message = prefix + "the SDK does not offer the capture mode " + m.slug + " on a " + f.camera_family +
+                " with turned eyes: the two eyes' pictures lie up to half a pixel apart in it, a wrong distance";
+    r.details =
+        nlohmann::ordered_json{{"mode", m.slug}, {"camera_family", f.camera_family}, {"offered", offered}}.dump();
+    return r;
+  }
   if (kind == "native" || kind == "scale") return std::nullopt;  // OFFERED_KINDS
   const std::string why = kind == "anisotropic" ? "the whole picture squeezed unevenly"
                           : kind == "crop"      ? "a crop of the picture"
@@ -112,10 +149,8 @@ std::optional<OfferRefusal> check_offered(const FamilyData &f, const ModeData &m
   const std::string eye = m.eye;
   const std::string side = eye.empty() ? "" : ", the " + eye + " eye";
   OfferRefusal r;
-  r.message = (what.empty() ? std::string() : std::string(what) + ": ") + "capture mode " + m.slug + " of the " +
+  r.message = prefix + "capture mode " + m.slug + " of the " +
               f.camera_family + " shows " + why + side;
-  nlohmann::ordered_json offered = nlohmann::ordered_json::array();
-  for (size_t i = 0; i < f.n_modes; i++) offered.push_back(f.modes[i].slug);
   r.details = nlohmann::ordered_json{{"mode", m.slug},
                                      {"camera_family", f.camera_family},
                                      {"kind", kind},

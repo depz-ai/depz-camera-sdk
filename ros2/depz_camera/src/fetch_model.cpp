@@ -51,8 +51,9 @@ int main(int argc, char ** argv)
     const auto files =
       depz::download_model(ctx, request.model.c_str(), request.variant.c_str(), engine);
     std::printf(
-      "%s %s: %zu file(s) in the cache%s\n", request.model.c_str(), request.variant.c_str(),
-      files.size(), files.empty() ? " (a classical matcher: none needed)" : "");
+      "%s %s%s: %zu file(s) in the cache%s\n", request.model.c_str(), request.variant.c_str(),
+      engine ? (" on " + request.engine).c_str() : "", files.size(),
+      files.empty() ? " (a classical matcher: none needed)" : "");
     for (const std::string & f : files) {
       std::printf("  %s\n", f.c_str());
     }

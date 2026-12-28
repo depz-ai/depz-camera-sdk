@@ -141,4 +141,42 @@ TEST_F(Recalibration, another_value_is_refused_when_the_node_starts) {
   }
 }
 
+// As a user types it: -p recalibration:=off is a YAML boolean, not text.
+depz_ros2::NodeConfig typed(const std::string & parameter)
+{
+  const auto node = std::make_shared<rclcpp::Node>(
+    "typed", rclcpp::NodeOptions().arguments({"--ros-args", "-p", parameter}));
+  return depz_ros2::read_config(*node);
+}
+
+TEST_F(Recalibration, off_on_the_command_line_is_off) {
+  for (const char * value : {"off", "Off", "no", "false", "'off'"}) {
+    EXPECT_EQ(typed(std::string("recalibration:=") + value).recalibration, "off") << value;
+  }
+  EXPECT_EQ(typed("recalibration:=store").recalibration, "store");
+}
+
+TEST_F(Recalibration, a_text_parameter_ros_reads_as_no_text_is_refused_in_words) {
+  for (const char * name : {"input", "serial", "recording", "calibration", "frame_prefix",
+      "parent_frame", "depth_model", "depth_variant", "depth_engine", "recalibration"})
+  {
+    for (const std::string value : {"on", "yes", "off", "no", "12"}) {
+      if (std::string(name) == "recalibration" && (value == "off" || value == "no")) {continue;}
+      try {
+        typed(std::string(name) + ":=" + value);
+        ADD_FAILURE() << name << ":=" << value << " is taken";
+      } catch (const std::runtime_error & e) {
+        EXPECT_EQ(std::string(e.what()).rfind(std::string(name) + " is text, ", 0), 0u) << e.what();
+      }
+    }
+    // quoted twice it is text: what the parameter makes of it is its own affair
+    try {
+      typed(std::string(name) + ":='on'");
+    } catch (const std::runtime_error & e) {
+      EXPECT_EQ(std::string(e.what()).find(" is text, "), std::string::npos) << e.what();
+    }
+  }
+  EXPECT_EQ(typed("frame_prefix:='on'").frames.link, "on_link");
+}
+
 }  // namespace

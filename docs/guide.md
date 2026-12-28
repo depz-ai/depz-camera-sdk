@@ -289,6 +289,11 @@ like `controls(scope).set(...)`, `stage("depth").set_region`, `replay.seek`, `re
 are safe to call from any thread without explicit locking; `get()` has
 one consumer.
 
+A camera's JPEG is decoded on up to four threads. The picture is ready
+earlier for a little more processor time: at 2560x720 on an Orange Pi 5B
+the decode takes 5 ms instead of 17, and a program that takes only the raw
+pictures uses 24 ms of processor time per frame instead of 20.
+
 Every setter returns once the worker has applied the change, and says
 so when it could not: if the worker does not pick the command up in
 time (2 s for cheap controls, 10 s for calibration rebuilds and seeks)
@@ -1820,10 +1825,6 @@ A set only writes these controls; change any of them afterwards:
   stays dark at the largest gain, a maximum above the frame time (40, 50, 60 ms)
   brings more light at a lower frame rate, in the dark only; one shorter than half a mains period (10 ms at 50 Hz,
   8.3 ms at 60 Hz) can show bands under lamps. `EXPOSURE_LOW_BLUR` ends there.
-  A Varius V with firmware 3 or later has shorter steps at 30 fps with both eyes: multiples of 8.3 ms with
-  `power_line_frequency` at 50 Hz, of 6.9 ms at 60 Hz or off. On 60 Hz mains set
-  it to 50 Hz: 8.3 ms is free of bands there. On 50 Hz mains no short exposure is: expect
-  bands of about 10 % at 8.3 ms.
 - `gain_max`: the largest value of the `gain` control it may take. `gain` itself goes on to 130, but
   the light does not: a Varius and a Minima have their most at 62 (63 is half of it), a
   Clarity at 48. Keep to that with a manual gain too.
@@ -2291,7 +2292,8 @@ A device the SDK does not open says why (a `DepzError`; its `code`):
 
 A camera model is used from a certain firmware number on; an older camera is refused (`legacy_camera`) until it is
 updated. SDK 0.7.3 needs firmware 4 on a DEPZ Varius (it brings 60 frames per second at 1280×720 and 90 at
-640×360 per eye), 3 on a Varius V, 3 on a Minima (the same rates) and 1 on a Clarity. Recordings made with an older firmware still
+640×360 per eye), 3 on a Varius V, 3 on a Minima (the same rates) and 1 on a Clarity. SDK 0.7.5 needs firmware 5 on a Varius V: it brings
+60 frames per second at 1280×720 per eye there too. Recordings made with an older firmware still
 play. A camera that cannot be updated now goes on working with SDK 0.7.2, which opens the older firmware.
 
 One update takes about half a minute. It keeps the camera's serial, calibration and correction; picture settings saved

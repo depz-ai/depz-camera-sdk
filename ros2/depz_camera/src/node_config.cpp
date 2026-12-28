@@ -67,6 +67,26 @@ std::vector<double> Parameters::fixed<std::vector<double>>(
   return {whole.begin(), whole.end()};
 }
 
+// ROS reads a value on the command line as YAML, where off, no and false are a boolean, not text.
+// For recalibration that is its off; any other value that is no text is refused in words that say
+// how to write it.
+template<>
+std::string Parameters::fixed<std::string>(
+  const std::string & name, const std::string & value) const
+{
+  rcl_interfaces::msg::ParameterDescriptor d;
+  d.read_only = true;
+  d.dynamic_typing = true;
+  const rclcpp::ParameterValue v = node.declare_parameter(name, rclcpp::ParameterValue(value), d);
+  if (v.get_type() == rclcpp::ParameterType::PARAMETER_STRING) {return v.get<std::string>();}
+  const bool boolean = v.get_type() == rclcpp::ParameterType::PARAMETER_BOOL;
+  if (boolean && !v.get<bool>() && name == "recalibration") {return "off";}
+  throw std::runtime_error(
+          name + " is text, and ROS read its value as " + rclcpp::to_string(v) +
+          (boolean ? " (YAML: on, yes, true and off, no, false are booleans)" : "") +
+          ": write it in two pairs of quotes, -p " + name + ":=\"'...'\"");
+}
+
 // "/minima" -> "minima", "/a/b" -> "a_b", "/" -> "depz": the prefix of every frame name when none
 // is asked.
 std::string prefix_of(const std::string & ns)

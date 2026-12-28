@@ -14,7 +14,11 @@
 
 #include "depth_model.hpp"
 
+#include <optional>
+#include <set>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "gpu_engine.hpp"
 
@@ -27,18 +31,28 @@ namespace
 // x 360 (it has several sizes).
 constexpr const char * kNoGpuModel = "sgbm", * kNoGpuVariant = "360x640";
 
+// The failures of an engine the node chose that leave the choice to the next one.
+bool gives_way(depz::ErrorCode code)
+{
+  return code == depz::ErrorCode::UNAVAILABLE || code == depz::ErrorCode::MODEL_NOT_OFFERED ||
+         code == depz::ErrorCode::NOT_FOUND;
+}
+
 }  // namespace
 
 DepthRequest resolve_depth(
-  const depz::Context & ctx, const rclcpp::Logger & log, DepthRequest request)
+  const depz::Context & ctx, const rclcpp::Logger & log, DepthRequest request,
+  const std::set<std::string> & skip)
 {
-  const std::string & engine = request.engine;
+  std::string & engine = request.engine;
   std::string & variant = request.variant, & slug = request.model;
   if (slug == "none") {return request;}
-  const char * engine_slug = engine.empty() ? nullptr : engine.c_str();
-  if (slug.empty() || slug == "default") {
-    const depz::ModelDefault recommended = depz::model_default(ctx, engine_slug);
-    if (engine.empty() && variant.empty() && !gpu_engine_runs(ctx)) {
+  if (request.by_default()) {
+    // the model and the engine that belong together here, or the classical matcher: never the
+    // neural model on the CPU
+    if (const std::optional<GpuDepth> gpu = gpu_depth(ctx, skip)) {
+      slug = gpu->model, variant = gpu->variant, engine = gpu->engine;
+    } else {
       RCLCPP_INFO(
         log,
         "depth: no GPU engine runs on this computer and the recommended neural model gives about "
@@ -48,17 +62,11 @@ DepthRequest resolve_depth(
         kNoGpuVariant,
         kGpuEngineAdvice);
       slug = kNoGpuModel, variant = kNoGpuVariant;
-    } else if (recommended.has_default) {
-      slug = recommended.family;
-      if (variant.empty()) {variant = recommended.variant;}
-    } else {
-      slug.clear();
-      for (const depz::ModelInfo & m : depz::list_models(ctx)) {
-        if (m.default_for == "stereo") {
-          slug = m.slug, variant = variant.empty() ? m.default_variant : variant;
-        }
-      }
     }
+  } else if (slug.empty() || slug == "default") {
+    const GpuDepth recommended = recommended_depth(ctx, engine);
+    slug = recommended.model;
+    if (variant.empty()) {variant = recommended.variant;}
   }
   std::string choices, models;  // the model's variants, the catalog's models: for the errors
   bool known = false;
@@ -88,14 +96,34 @@ std::vector<const depz::StageHandle *> DepthModel::start(
   depz::Context & ctx, const rclcpp::Logger & log,
   DepthRequest request)
 {
-  request = resolve_depth(ctx, log, request);
-  const std::string & slug = request.model, & variant = request.variant, & engine = request.engine;
-  if (slug == "none") {return {};}
-  const char * engine_slug = engine.empty() ? nullptr : engine.c_str();
+  const DepthRequest asked = request;
+  for (std::set<std::string> failed; ; ) {
+    request = resolve_depth(ctx, log, asked, failed);
+    if (request.model == "none") {return {};}
+    try {
+      inference_.emplace(
+        depz::Inference::create(
+          ctx, request.model.c_str(), request.variant.c_str(),
+          request.engine.empty() ? nullptr : request.engine.c_str()));
+      break;
+    } catch (const depz::DepzError & e) {
+      // the node's own choice gives way to the next engine; one that was named is the error, and so
+      // is a model that cannot be downloaded
+      if (!asked.by_default() || request.engine.empty() ||
+        !gives_way(e.code()))
+      {
+        throw;
+      }
+      RCLCPP_WARN(
+        log, "depth: %s does not run %s %s (%s); the next choice is taken",
+        request.engine.c_str(), request.model.c_str(), request.variant.c_str(), e.what());
+      failed.insert(request.engine);
+    }
+  }
+  const std::optional<depz::RunningEngineInfo> engine = inference_->engine_info();
   RCLCPP_INFO(
-    log, "depth: %s %s on %s", slug.c_str(), variant.c_str(),
-    engine.empty() ? "the SDK's pick" : engine.c_str());
-  inference_.emplace(depz::Inference::create(ctx, slug.c_str(), variant.c_str(), engine_slug));
+    log, "depth: %s %s on %s", request.model.c_str(), request.variant.c_str(),
+    engine ? engine->slug : "the CPU");
   stage_ = depz::make_depth_stage(*inference_);
   return {&stage_};
 }

@@ -350,19 +350,34 @@ std::optional<std::string> tensorrt_precision(const ModelBase &base, const std::
   return precision_on_gpu(*e, gpu_arch);
 }
 
-std::string mnn_precision(const ModelBase &base, const std::string &family, const std::string *variant,
-                          const std::optional<std::string> &device, std::optional<Size> input_size) {
-  const CompatEntry *e = compat_entry(base.compat(), family, "mnn", variant);
+namespace {
+// The precision of an entry's rule for `key` (a device, a GPU family) where it lists the size,
+// else the entry's own.
+std::string ruled_precision(const ModelBase &base, const std::string &family, const std::string *variant,
+                            const std::string &engine, std::map<std::string, DevicePrecision> CompatEntry::*rules,
+                            const std::optional<std::string> &key, std::optional<Size> input_size) {
+  const CompatEntry *e = compat_entry(base.compat(), family, engine, variant);
   if (e == nullptr || e->status != "offered") return "fp32";
   const std::string base_precision = has_text(e->precision) ? *e->precision : "fp32";
-  if (!device) return base_precision;
-  auto rule = e->precision_by_device.find(*device);
-  if (rule == e->precision_by_device.end()) return base_precision;
+  if (!key) return base_precision;
+  auto rule = (e->*rules).find(*key);
+  if (rule == (e->*rules).end()) return base_precision;
   if (!input_size && variant != nullptr) input_size = base.variant_size(family, *variant);
   if (!input_size) return base_precision;
   const std::string size = size_text(*input_size);
   const auto &sizes = rule->second.sizes;
   return std::find(sizes.begin(), sizes.end(), size) != sizes.end() ? rule->second.precision : base_precision;
+}
+}  // namespace
+
+std::string mnn_precision(const ModelBase &base, const std::string &family, const std::string *variant,
+                          const std::optional<std::string> &device, std::optional<Size> input_size) {
+  return ruled_precision(base, family, variant, "mnn", &CompatEntry::precision_by_device, device, input_size);
+}
+
+std::string litert_precision(const ModelBase &base, const std::string &family, const std::string *variant,
+                             const std::optional<std::string> &gpu, std::optional<Size> input_size) {
+  return ruled_precision(base, family, variant, "litert-gpu", &CompatEntry::precision_by_gpu, gpu, input_size);
 }
 
 Support model_support(const ModelBase &base, const std::string &family, const std::string *variant,

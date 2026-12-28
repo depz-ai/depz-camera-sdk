@@ -35,7 +35,7 @@ import threading
 import platform
 from typing import Optional
 
-from .. import _model_base as _db   # the contracts' data (plain data, imports nothing)
+from .. import _model_base as _db   # the contracts' data (plain data, imports only json)
 from .base import InferenceEngine, keep_signal_stack
 from ._records import EngineInfo  # noqa: F401  (the records: _records.py)
 from depz_camera_sdk.errors import DepzError, ErrorCode

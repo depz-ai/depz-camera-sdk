@@ -80,7 +80,6 @@ struct CaptureOptions {
   int32_t width = 0, height = 0;  // the capture mode's frame (both eyes)
   double fps = 30;
   bool stereo = true;
-  bool turned_eyes = false;  // the camera's firmware turns one sensor's picture (a Varius V on firmware 3 and later)
   // The stream: the system's (platform::open_capture_stream) unless given (tests).
   std::function<std::unique_ptr<platform::CaptureStream>(const platform::StreamRequest &)> open_stream;
   bool camera_clock = true;  // read the camera clock (Linux: the metadata node), when the family has a model
