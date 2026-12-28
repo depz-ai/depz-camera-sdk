@@ -17,7 +17,7 @@ namespace Depz.Camera.Sdk.Tests
     public class EngineOptionsTests
     {
         readonly ITestOutputHelper _out;
-        public EngineOptionsTests(ITestOutputHelper o) { _out = o; DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = "" }); }
+        public EngineOptionsTests(ITestOutputHelper o) { _out = o; DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false }); }
 
         // the model each engine of the vectors runs here (options are checked before anything
         // is downloaded: a taken one then fails later, never with invalid_argument)

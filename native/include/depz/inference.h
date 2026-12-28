@@ -378,8 +378,10 @@ DEPZ_INFERENCE_API depz_status depz_model_input_sizes(depz_context *ctx, const c
  * Python: parse_engine_slug (engines) -> (kind, device_or_ep). */
 DEPZ_INFERENCE_API depz_status depz_engine_parse_slug(const char *slug, char *buf, size_t cap, size_t *needed);
 
-/* Whether the files depz_inference_create would use are in the cache.
- * engine NULL: the engine the default rule picks. */
+/* Whether depz_inference_create with the same arguments starts from the cache, without the
+ * network: the files of the engine are there. engine NULL: of any engine the default rule would
+ * try (one whose file cannot be had gives way to the next; with the network the first engine's
+ * file is still downloaded then). */
 DEPZ_INFERENCE_API depz_status depz_model_is_cached(depz_context *ctx, const char *slug, const char *variant,
                                                     const char *engine, int32_t in_w, int32_t in_h,
                                                     int32_t *is_cached);

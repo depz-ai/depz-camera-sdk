@@ -588,12 +588,15 @@ class RecalibrationConfig:
     ``normal``."""
 
     persist: bool = True
-    """Store corrections in the camera and restore the stored one at
-    start. Off: corrections last for this run."""
+    """Store corrections in the camera (where the system gives none of its
+    storage controls: on the web and on this computer) and restore the
+    stored one at start. Off: corrections last for this run."""
 
     web_copy: bool = True
     """With ``persist``: keep a copy of the stored correction on the web
-    (and ask it at start when the camera holds none)."""
+    (and ask it at start when the camera holds none). Off: this pipeline's
+    corrections are neither read from the web nor sent to it.
+    :attr:`Settings.calibration_web` switches the web off for everything."""
 
     auto_pitch: bool = True
     """Recalibration may change the pitch between the eyes."""
@@ -873,7 +876,9 @@ class RecalibrationStatus:
     storage: str = "none"
     """Where corrections are kept: ``"camera"`` — in the camera itself
     (with a copy on the web, when :attr:`RecalibrationConfig.web_copy`);
-    ``"web"`` — on the web only (the system gives no storage controls);
+    ``"web"`` — on the web, and on this computer where
+    :attr:`Settings.correction_local_copy` is on (the system gives no storage
+    controls); ``"local"`` — on this computer only (nor is there a web copy);
     ``"verifying"`` — the correction in force is checked on the frames that
     follow it and stored once it has held up (until then the one stored
     before stays); ``"none"`` — nowhere (a recording, a calibration given by

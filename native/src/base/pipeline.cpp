@@ -49,6 +49,7 @@
 #include "common/c_number.hpp"
 #include "common/closed.hpp"
 #include "common/log.hpp"
+#include "common/pin_library.hpp"
 #include "common/inference_roi.hpp"
 #include "recording/recorder.hpp"
 #include "recording/replay.hpp"
@@ -816,7 +817,11 @@ StoredError stalled_end(depz_pipeline *p, const Worker &w) {
   return w.stall;
 }
 
+// The pipeline whose worker this thread is; its release must not wait for itself (depz_pipeline_release).
+thread_local const depz_pipeline *t_worker_of = nullptr;
+
 void run_worker(depz_pipeline *p) {
+  t_worker_of = p;
   const depz::threads::Named thread_name(depz::threads::kPipeline);
   depz_source *src = p->source.get();
   Worker w{p};
@@ -1191,20 +1196,6 @@ void run_worker(depz_pipeline *p) {
   }
 }
 
-// A detached worker runs this library's code until it ends: the library stays loaded for
-// the rest of the process (an unload under it would crash), however its program unloads it.
-void pin_library() {
-#if defined(_WIN32)
-  HMODULE h = nullptr;
-  GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-                     reinterpret_cast<LPCWSTR>(&pin_library), &h);
-#else
-  Dl_info info{};
-  if (dladdr(reinterpret_cast<void *>(&pin_library), &info) != 0 && info.dli_fname != nullptr)
-    dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD | RTLD_NODELETE);  // a reference never dropped
-#endif
-}
-
 std::string seconds_1(double s) {  // Python's f"{s:.1f}"
   char buf[32];
   std::snprintf(buf, sizeof buf, "%.1f", s);
@@ -1350,7 +1341,7 @@ depz_status stop_locked(depz_pipeline *p, bool may_detach, bool close_source = t
   }
   if (detached) {
     p->worker.detach();
-    pin_library();
+    depz::detail::pin_library();
     plog(p, DEPZ_LOG_WARNING,
          "worker did not exit in " + seconds_1(depz_pipeline::kWorkerStopGraceS) +
              "s - releasing resources under it (the source closes when it ends)");
@@ -1988,6 +1979,13 @@ DEPZ_API depz_status depz_pipeline_stop(depz_pipeline *p) {
 
 DEPZ_API void depz_pipeline_release(depz_pipeline *p) {
   depz::detail::guarded_void([&] {
+    if (p != nullptr && t_worker_of == p) {
+      // from a stage's or a source's callback: the last release joins the worker, so another
+      // thread does it, and the callback returns
+      depz::detail::pin_library();
+      std::thread([p] { depz::detail::guarded_void([p] { depz::detail::release(p); }); }).detach();
+      return;
+    }
     depz::detail::release(p);
   });
 }

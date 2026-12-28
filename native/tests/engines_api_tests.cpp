@@ -1974,9 +1974,9 @@ TEST_CASE("listed usable => created; refused by its probe => listed not usable, 
     depz_engine_session *s = nullptr;
     const depz_status st = depz_engine_open(slug.c_str(), model.c_str(), &s);
 #if defined(__APPLE__)
-    // onnx-coreml is usable here, but the toy model is not CoreML's whole: the placement rule
+    // onnx-coreml (and onnx-coreml-npu) is usable here, but the toy model is not CoreML's whole: the placement rule
     // refuses this model, with ONNX Runtime's node-level words (as the onnx-cpu case above)
-    if (slug == "onnx-coreml" && st == DEPZ_E_ENGINE_WRONG_DEVICE) {
+    if ((slug == "onnx-coreml" || slug == "onnx-coreml-npu") && st == DEPZ_E_ENGINE_WRONG_DEVICE) {
       const std::string refused = message();
       CHECK_MESSAGE(refused.find("does not run the whole model") != std::string::npos, refused);
       CHECK_MESSAGE(refused.find("assigned to the default CPU EP") != std::string::npos, refused);

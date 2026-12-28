@@ -39,7 +39,7 @@ Private: depz_camera_metadata_codec.codec makes the CameraModel records (CAMERA_
 
 CATALOG_COMMIT = "c55946bf"
 RIGHT_HALF_TURNED_FIRMWARE = ((1, 1), (3, None))
-MIN_FIRMWARE = {'varius': 4, 'turned_eyes': 5, 'minima': 3, 'clarity': 1}
+MIN_FIRMWARE = {'varius': 6, 'turned_eyes': 7, 'minima': 3, 'clarity': 1}
 FAST_MODES_FIRMWARE = {'varius': 4, 'turned_eyes': 5, 'minima': 3}
 
 ROWS = (

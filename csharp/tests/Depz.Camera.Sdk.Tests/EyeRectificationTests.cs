@@ -16,7 +16,7 @@ namespace Depz.Camera.Sdk.Tests
     /// test_frame_calibration.py.</summary>
     public class EyeRectificationTests
     {
-        static readonly Settings NoStore = new Settings { CorrectionStore = false, CalibrationWeb = "" };
+        static readonly Settings NoStore = new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false };
 
         public EyeRectificationTests() { DepzSdk.Configure(NoStore); }
 

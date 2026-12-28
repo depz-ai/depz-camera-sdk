@@ -557,7 +557,7 @@ src  = CameraSource(cam, cam.mode(                      # pick a specific slug o
             "1280x720@30/MJPG/stereo"))                 # "{eye_w}x{eye_h}@{fps}/{FOURCC}[/stereo]"
 src  = CameraSource(cam, cam.mode("1280x720@30/MJPG/stereo"),
                     output_eye=(320, 180))              # capture that mode, deliver eyes shrunk to 320x180
-src.stats()                                             # SourceStats: frames_captured, frames_lost, packets_without_time
+src.stats()                                             # SourceStats: frames_captured, frames_lost, packets_without_time, frames_skipped_at_start
 
 # What the camera is: cam.serial, cam.name, cam.camera_model (the catalog's
 # CameraModel), cam.modes, cam.controls, cam.base_calibration,
@@ -570,7 +570,7 @@ controls, and calibration must all be known up front, which is
 exactly what `CameraInfo` carries. Resolve via
 `find_camera(serial)` / `scan_cameras()` — the camera's identity is read
 from its USB name and USB serial number, its calibration from the
-name, the camera's flash record or, where neither gives it, from depz.ai (see
+name, the camera's flash record or, where neither gives it, this computer's cache or depz.ai (see
 [The camera's name and calibration](#the-cameras-name-and-calibration)) — or build
 one yourself with `CameraInfo.from_dict(payload, os_id=...)` when
 you want a calibration of your own. A camera whose firmware is too old
@@ -702,7 +702,10 @@ print(get_cache_dir())                # always an absolute path
 
 Everything the SDK would take from its environment is one record,
 `Settings` (`contracts/settings.json`; C: `depz_config_t`): the cache root,
-the calibration web server (`calibration_web`, `""`: never ask the web),
+whether the calibration website is used at all (`calibration_web`, true or
+false), its address and the longest a request to it may take
+(`calibration_web_url`, `calibration_web_timeout_s`: 2 s), what is kept on
+this computer (`calibration_cache`, `correction_local_copy`),
 whether corrections are read and written in the camera
 (`correction_store`), the recalibration mode and held terms of a pipeline
 given no `RecalibrationConfig`, the log folder. What only the engines
@@ -716,7 +719,7 @@ the settings it is given (the record is picklable) — call `configure` there.
 ```python
 from depz_camera_sdk import Settings, configure
 
-configure(Settings(calibration_web="", correction_store=False))   # an offline test rig
+configure(Settings(calibration_web=False, correction_store=False))   # an offline test rig
 configure(Settings.from_env())          # the environment as it is now
 ```
 
@@ -920,7 +923,7 @@ strings** — `<backend>-<device>`:
 | Backend | Slugs | Hardware |
 |---|---|---|
 | OpenVINO | `openvino-CPU`, `openvino-GPU`, `openvino-NPU` | Intel CPU / GPU / NPU, AMD CPU |
-| ONNX Runtime | `onnx-cuda`, `onnx-dml`, `onnx-migraphx`, `onnx-coreml`, `onnx-qnn-gpu`, `onnx-cpu` | NVIDIA / AMD / Apple / Qualcomm Adreno GPU (Windows on Snapdragon: Lite Any Stereo S and M up to 640x384), any CPU |
+| ONNX Runtime | `onnx-cuda`, `onnx-dml`, `onnx-migraphx`, `onnx-coreml`, `onnx-coreml-npu`, `onnx-qnn-gpu`, `onnx-cpu` | NVIDIA / AMD / Apple GPU, the Apple Neural Engine (`onnx-coreml-npu`), Qualcomm Adreno GPU (Windows on Snapdragon: Lite Any Stereo S and M up to 640x384), any CPU |
 | TensorRT (used directly) | `tensorrt-fp16`, `tensorrt-fp32` | NVIDIA Jetson (JetPack's system TensorRT; a preview); NVIDIA desktop GPUs with the `[tensorrt12]` / `[tensorrt13]` extra |
 | RKNN2 | `rknn-npu` | Rockchip NPU |
 | MNN | `mnn` | ARM64 Linux CPUs: the default on the Raspberry Pi 4 / 5 and the Arduino VENTUNO Q |
@@ -2270,14 +2273,36 @@ Where the calibration is depends on its record format V:
 | 30 | mrcal splined model | the flash record; this SDK does not use it (`unsupported_scheme`) |
 
 Every calibration is also on depz.ai under the serial and the calibration
-number. It is taken from the first source that gives the camera's crc —
-the name's word, the flash record, the web; one that does not is not the
-camera's and is not used. On Linux the SDK reads the flash record (no
-network is needed). On Windows and macOS it has no access to the flash
-yet, so a calibration that is not in the name comes from the web: looking
-a camera up makes one request to depz.ai (`DEPZ_CALIBRATION_API` names
-another server; with `off` nothing is asked, and where neither the name
-nor the flash gives the calibration, `no_calibration` says so).
+number. It is taken from the first source that gives the camera's crc; one
+that does not is not the camera's and is not used:
+
+1. the name's word,
+2. the camera's flash record,
+3. the copy this computer kept of source 4 or 5 (`calibrations/` in the data folder;
+   `calibration_cache=False` keeps none),
+4. the camera's first frames, for a camera that sends its calibration in them (a Varius from firmware 6 on, a Varius V from 7 on),
+5. the website, for a camera without source 4.
+
+For source 4 the camera is opened for a moment while it is looked up, 4 s at most; when another program has it, the error is `camera_busy`.
+
+`CameraInfo.calibration_source` says which one it was. Where the flash record cannot be read, the first look at a
+camera makes one request to depz.ai; the next ones find the copy. The website is asked for at most
+`calibration_web_timeout_s` (2 s, for the name lookup, the connection and the answer of all cameras of one
+`find_camera` or `scan_cameras` together).
+
+#### Without the website
+
+```python
+from dataclasses import replace
+from depz_camera_sdk import configure, current_settings
+
+configure(replace(current_settings(), calibration_web=False))   # or DEPZ_CALIBRATION_WEB=off
+```
+
+Nothing is then read from the website or sent to it, neither calibrations nor corrections. Where no other source
+gives the calibration, `no_calibration` says so. `DEPZ_CALIBRATION_WEB_URL` names another server,
+`DEPZ_CALIBRATION_WEB_TIMEOUT_S` another limit. `DEPZ_CALIBRATION_API` of the versions before 0.8 is gone: when it is set,
+the SDK refuses to start (`invalid_argument`) and names these.
 
 A device the SDK does not open says why (a `DepzError`; its `code`):
 
@@ -2286,14 +2311,15 @@ A device the SDK does not open says why (a `DepzError`; its `code`):
 | `legacy_camera` | has old firmware (a name `DEPZ <Model> v<version> <serial>`, or a number F below the first its model is used from): [update it](#updating-the-cameras-firmware) |
 | `unrecognised_camera` | has any other DEPZ name or USB serial number: no update helps |
 | `invalid_serial` | is a camera of the scheme whose serial is not a valid DEPZ serial, or whose USB product id is not the one of its serial's variant |
-| `no_calibration` | has no calibration (number 0), or none that gives its crc could be read; `details["tried"]` lists every source that was tried |
+| `no_calibration` | has no calibration (number 0), or none that gives its crc could be read; `details["tried"]` lists every source that was tried, and `details["reason"]` is `first_frames_damaged` when the camera sends its calibration in its first frames and they did not arrive whole, `first_frames_missing` when none came at all: open it again |
 
 ### Updating the camera's firmware
 
 A camera model is used from a certain firmware number on; an older camera is refused (`legacy_camera`) until it is
 updated. SDK 0.7.3 needs firmware 4 on a DEPZ Varius (it brings 60 frames per second at 1280×720 and 90 at
 640×360 per eye), 3 on a Varius V, 3 on a Minima (the same rates) and 1 on a Clarity. SDK 0.7.5 needs firmware 5 on a Varius V: it brings
-60 frames per second at 1280×720 per eye there too. Recordings made with an older firmware still
+60 frames per second at 1280×720 per eye there too. SDK 0.8.0 needs firmware 6 on a Varius and 7 on a Varius V: the camera sends its
+calibration in the first pictures, and a web page in Firefox on Linux gets both eyes. Recordings made with an older firmware still
 play. A camera that cannot be updated now goes on working with SDK 0.7.2, which opens the older firmware.
 
 One update takes about half a minute. It keeps the camera's serial, calibration and correction; picture settings saved

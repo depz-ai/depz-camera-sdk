@@ -101,6 +101,11 @@ std::vector<ListedCamera> list_linux(const LinuxFacts &facts);
 // (NamedCapture::index is not read; it must equal the position).
 std::vector<ListedCamera> list_windows(const NamedCaptureFacts &facts);
 std::vector<ListedCamera> list_macos(const NamedCaptureFacts &facts);
+// iOS and iPadOS: the external video devices (uniqueID, localizedName; avf_video_device_ids). An app is told no
+// USB ids and no port: the camera is its name's. os_id: prefix + the uniqueID (a camera link's: its own prefix).
+inline constexpr const char *kAvfPrefix = "avf:";
+std::vector<ListedCamera> list_ios(const std::vector<std::pair<std::string, std::string>> &devices,
+                                   const std::string &prefix = kAvfPrefix);
 
 // macOS's facts from what the system answers (Python: DarwinBackend.list_cameras
 // before the name rule): the AVFoundation devices as FFmpeg numbers them

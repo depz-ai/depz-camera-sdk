@@ -1065,7 +1065,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 945
+            "line": 950
           },
           "exported_as": [
             "depz_camera_sdk.PipelineConfig",
@@ -1224,7 +1224,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1070
+            "line": 1075
           },
           "exported_as": [
             "depz_camera_sdk.PipelineInfo",
@@ -1344,7 +1344,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1057
+            "line": 1062
           },
           "exported_as": [
             "depz_camera_sdk.FilterInfo",
@@ -1396,7 +1396,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1131
+            "line": 1136
           },
           "exported_as": [
             "depz_camera_sdk.ErrorInfo",
@@ -1439,7 +1439,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 898
+            "line": 903
           },
           "exported_as": [
             "depz_camera_sdk.Stream",
@@ -1832,7 +1832,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1145
+            "line": 1150
           },
           "exported_as": [
             "depz_camera_sdk.RecordingOptions",
@@ -2544,13 +2544,13 @@
               "name": "persist",
               "type": "bool",
               "default": true,
-              "doc": "Store corrections in the camera and restore the stored one at\nstart. Off: corrections last for this run."
+              "doc": "Store corrections in the camera (where the system gives none of its\nstorage controls: on the web and on this computer) and restore the\nstored one at start. Off: corrections last for this run."
             },
             {
               "name": "web_copy",
               "type": "bool",
               "default": true,
-              "doc": "With ``persist``: keep a copy of the stored correction on the web\n(and ask it at start when the camera holds none)."
+              "doc": "With ``persist``: keep a copy of the stored correction on the web\n(and ask it at start when the camera holds none). Off: this pipeline's\ncorrections are neither read from the web nor sent to it.\n:attr:`Settings.calibration_web` switches the web off for everything."
             },
             {
               "name": "auto_pitch",
@@ -2841,7 +2841,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 716
+            "line": 719
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationStatus",
@@ -2991,7 +2991,7 @@
               "name": "storage",
               "type": "str",
               "default": "none",
-              "doc": "Where corrections are kept: ``\"camera\"`` — in the camera itself\n(with a copy on the web, when :attr:`RecalibrationConfig.web_copy`);\n``\"web\"`` — on the web only (the system gives no storage controls);\n``\"verifying\"`` — the correction in force is checked on the frames that\nfollow it and stored once it has held up (until then the one stored\nbefore stays); ``\"none\"`` — nowhere (a recording, a calibration given by\nhand, ``persist`` off): they last for this run; ``\"not stored: <code>\"``\n— the last one is in force but was not stored: ``camera_refused``,\n``camera_write_failed`` (the write broke off, it is tried again),\n``out_of_range``, ``no_place`` or ``error``."
+              "doc": "Where corrections are kept: ``\"camera\"`` — in the camera itself\n(with a copy on the web, when :attr:`RecalibrationConfig.web_copy`);\n``\"web\"`` — on the web, and on this computer where\n:attr:`Settings.correction_local_copy` is on (the system gives no storage\ncontrols); ``\"local\"`` — on this computer only (nor is there a web copy);\n``\"verifying\"`` — the correction in force is checked on the frames that\nfollow it and stored once it has held up (until then the one stored\nbefore stays); ``\"none\"`` — nowhere (a recording, a calibration given by\nhand, ``persist`` off): they last for this run; ``\"not stored: <code>\"``\n— the last one is in force but was not stored: ``camera_refused``,\n``camera_write_failed`` (the write broke off, it is tried again),\n``out_of_range``, ``no_place`` or ``error``."
             }
           ],
           "members": [
@@ -3060,7 +3060,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 639
+            "line": 642
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationEvent",
@@ -3752,7 +3752,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 685
+            "line": 688
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationSample"
@@ -4186,7 +4186,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/camera_source.py",
-            "line": 148
+            "line": 149
           },
           "exported_as": [
             "depz_camera_sdk.CameraSource",
@@ -4226,7 +4226,7 @@
                 }
               ],
               "returns": "depz_camera_sdk.SourceStats",
-              "doc": "The capture's counters now (:class:`SourceStats`): frames read\nfrom the device since the source was created, frames lost in the\ncurrent stream (gaps in the driver's frame sequence; a frame without\na camera-clock record counts a gap in the kernel's frame times only\nby the period the camera clock measured, never by the mode's nominal\none; Linux only; and, on every system, a JPEG that came with a part\nmissing: seen before anyone gets the frame, or when it is\ndecoded), packets without a timestamp (skipped)."
+              "doc": "The capture's counters now (:class:`SourceStats`): frames read\nfrom the device since the source was created, frames lost in the\ncurrent stream (gaps in the driver's frame sequence; a frame without\na camera-clock record counts a gap in the kernel's frame times only\nby the period the camera clock measured, never by the mode's nominal\none; Linux only; and, on every system, a JPEG that came with a part\nmissing: seen before anyone gets the frame, or when it is\ndecoded), packets without a timestamp (skipped), pictures left out at\nthe current stream's start."
             },
             {
               "name": "camera_info",
@@ -5087,6 +5087,12 @@
               "kind": "positional_or_keyword",
               "annotation": "int",
               "default": 0
+            },
+            {
+              "name": "frames_skipped_at_start",
+              "kind": "positional_or_keyword",
+              "annotation": "int",
+              "default": 0
             }
           ],
           "returns": "None",
@@ -5117,6 +5123,12 @@
               "type": "int",
               "default": 0,
               "doc": "Packets the capture library gave without a timestamp (skipped)."
+            },
+            {
+              "name": "frames_skipped_at_start",
+              "type": "int",
+              "default": 0,
+              "doc": "Pictures of the current stream that carried the camera's calibration\nas a strip over the first lines: a Varius from firmware 6\non, a Varius V from 7 on; else 0. Nobody gets them (the pipeline, a recording, the automatic\nexposure). They are not lost: they count in :attr:`frames_captured`,\nnot in :attr:`frames_lost`, and take no :attr:`RawFrame.sequence`."
             }
           ],
           "members": []
@@ -5849,7 +5861,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.7.5",
+          "value": "0.8.0",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -6044,7 +6056,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 672
+            "line": 699
           },
           "exported_as": [
             "depz_camera_sdk_inference.build_inference"
@@ -6088,7 +6100,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 646
+            "line": 673
           },
           "exported_as": [
             "depz_camera_sdk_inference.download_model"
@@ -6126,12 +6138,12 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 408
+            "line": 422
           },
           "exported_as": [
             "depz_camera_sdk_inference.is_model_cached"
           ],
-          "doc": "Whether the file :func:`build_inference` would run for the same\narguments is in the cache already (a start then downloads nothing):\non the Rockchip NPU the file DEPZ built for this board and size, at\na size that is not the variant's own the family's free-size file or\nthe catalog file of that size, else the variant's files. With no\n``engine`` the engine :func:`build_inference` would choose.\nRead-only: ``stat()`` calls, no download, no hashing. A model that\ncannot run on the engine (or at the size) is ``False``."
+          "doc": "Whether :func:`build_inference` with the same arguments starts from\nthe cache, without the network: the file the engine would run is there\n(on the Rockchip NPU the file DEPZ built for this board and size, at\na size that is not the variant's own the family's free-size file or\nthe catalog file of that size, else the variant's files). With no\n``engine`` every engine :func:`build_inference` would try is asked in\nits order: an engine whose file cannot be had gives way to the next, so\none with its file here is enough (with the network the first engine's\nfile is still downloaded then).\nRead-only: ``stat()`` calls, no download, no hashing. A model that\ncannot run on the engine (or at the size) is ``False``."
         },
         {
           "name": "input_size_support",
@@ -7191,7 +7203,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/registry.py",
-            "line": 713
+            "line": 730
           },
           "exported_as": [
             "depz_camera_sdk_inference.describe_engines",
@@ -7214,7 +7226,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/registry.py",
-            "line": 342
+            "line": 343
           },
           "exported_as": [
             "depz_camera_sdk_inference.list_engines",
@@ -8467,7 +8479,7 @@
           "module": "depz_camera_sdk_inference.engines",
           "source": {
             "file": "depz_camera_sdk_inference/engines/registry.py",
-            "line": 826
+            "line": 843
           },
           "exported_as": [
             "depz_camera_sdk_inference.engines.make_engine"
@@ -8531,7 +8543,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.7.5",
+          "value": "0.8.0",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -13537,13 +13549,13 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 705
+            "line": 748
           },
           "exported_as": [
             "depz_camera_sdk.scan_cameras",
             "depz_camera_sdk.cameras.scan_cameras"
           ],
-          "doc": "Every attached DEPZ camera with what it can be used for, in the\norder the system lists them, then the cameras the program added\n(:func:`add_usb_device`) in the order they were added: usable ones carry their resolved\n:class:`CameraInfo` (:attr:`CameraStatus.camera`), the others the\nerror code and text of the reason (an old camera:\n:attr:`CameraState.NEEDS_UPDATE`). Reads every camera (its name, flash\nrecord, and the web when ``web`` is not ``False``/``None``): call it\nwhen the list is needed, it caches nothing. Never raises for one\ncamera that cannot be used."
+          "doc": "Every attached DEPZ camera with what it can be used for, in the\norder the system lists them, then the cameras the program added\n(:func:`add_usb_device`) in the order they were added: usable ones carry their resolved\n:class:`CameraInfo` (:attr:`CameraStatus.camera`), the others the\nerror code and text of the reason (an old camera:\n:attr:`CameraState.NEEDS_UPDATE`). Reads every camera (its name, flash\nrecord, and the web when ``web`` is not ``False``/``None``): call it\nwhen the list is needed. It waits for the web at most\n:attr:`Settings.calibration_web_timeout_s`, for all cameras together. Never raises for one\ncamera that cannot be used."
         },
         {
           "name": "find_camera",
@@ -13572,13 +13584,13 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 724
+            "line": 768
           },
           "exported_as": [
             "depz_camera_sdk.find_camera",
             "depz_camera_sdk.cameras.find_camera"
           ],
-          "doc": "The attached camera with this serial (letter case ignored), freshly\nresolved — after a replug too: a camera is found by its serial, never\nby where the system put it. Without a serial: the first usable camera.\n\nRaises the reason when the camera is attached but cannot be used (a\n:class:`DepzError`: ``legacy_camera``, ``unrecognised_camera``,\n``invalid_serial``, ``no_calibration``, ``io_error`` with\n``details[\"reason\"]`` ``\"flash_read_failed\"`` (and ``os_error``) when\nits flash could not be read and no other source gave the calibration,\n...; without a serial an old camera's reason first), and\n``camera_not_found`` when no such camera is attached. Where the system\nlists a camera late or refuses its flash for a moment (the backend's\n``find_settle_s``; Windows: 5 s, as for up to 3 s after another\nprocess closed it DirectShow lists none and its flash cannot be read;\nmacOS: 5 s, IOUSBHost refusing the camera's USB device), a camera that is not found or whose\nflash could not be read is looked for again for that long, the pauses\n0.25, 0.5, 1, 1.25, 2 s; otherwise one look. A caller that rides\nout a replug calls it again.\n\n``usb_fd``: the camera behind a usbfs descriptor the program opened\n(``/dev/bus/usb/BBB/DDD``; on Android the descriptor of a\n``UsbDeviceConnection``), instead of a listed camera; Linux only\n(``unsupported_platform`` elsewhere), without ``serial``. The SDK takes a\nduplicate of it (``F_DUPFD_CLOEXEC``; the program may close its own at\nonce) and keeps it for as long as the camera and its sources live; the\ncamera streams through usbfs (the backend of\n:attr:`Settings.linux_backend` ``\"usbfs\"``), read only: nothing is\nwritten into it, no stored correction is read or written. Its name and\nserial number are read from the device and classified as every\ncamera's (``legacy_camera``, ``invalid_serial``, ``unrecognised_camera``:\nalso a USB device that is not a DEPZ camera). ``invalid_argument`` for a\ndescriptor that is not an open usbfs node of a UVC camera;\n``camera_permission_denied`` when it gives no access;\n``camera_not_found`` when the device is gone."
+          "doc": "The attached camera with this serial (letter case ignored), freshly\nresolved — after a replug too: a camera is found by its serial, never\nby where the system put it. Without a serial: the first usable camera.\n\nRaises the reason when the camera is attached but cannot be used (a\n:class:`DepzError`: ``legacy_camera``, ``unrecognised_camera``,\n``invalid_serial``, ``no_calibration``, ``io_error`` with\n``details[\"reason\"]`` ``\"flash_read_failed\"`` (and ``os_error``) when\nits flash could not be read and no other source gave the calibration,\n...; without a serial an old camera's reason first), and\n``camera_not_found`` when no such camera is attached. Where the system\nlists a camera late or refuses its flash for a moment (the backend's\n``find_settle_s``; Windows: 5 s, as for up to 3 s after another\nprocess closed it DirectShow lists none and its flash cannot be read;\nmacOS: 5 s, IOUSBHost refusing the camera's USB device), a camera that is not found or whose\nflash could not be read is looked for again for that long, the pauses\n0.25, 0.5, 1, 1.25, 2 s; otherwise one look. A caller that rides\nout a replug calls it again. It waits for the website at most\n:attr:`Settings.calibration_web_timeout_s` in all, however often it\nlooks.\n\n``usb_fd``: the camera behind a usbfs descriptor the program opened\n(``/dev/bus/usb/BBB/DDD``; on Android the descriptor of a\n``UsbDeviceConnection``), instead of a listed camera; Linux only\n(``unsupported_platform`` elsewhere), without ``serial``. The SDK takes a\nduplicate of it (``F_DUPFD_CLOEXEC``; the program may close its own at\nonce) and keeps it for as long as the camera and its sources live; the\ncamera streams through usbfs (the backend of\n:attr:`Settings.linux_backend` ``\"usbfs\"``), read only: nothing is\nwritten into it, no stored correction is read or written. Its name and\nserial number are read from the device and classified as every\ncamera's (``legacy_camera``, ``invalid_serial``, ``unrecognised_camera``:\nalso a USB device that is not a DEPZ camera). ``invalid_argument`` for a\ndescriptor that is not an open usbfs node of a UVC camera;\n``camera_permission_denied`` when it gives no access;\n``camera_not_found`` when the device is gone."
         },
         {
           "name": "CameraStatus",
@@ -13623,7 +13635,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 643
+            "line": 686
           },
           "exported_as": [
             "depz_camera_sdk.CameraStatus",
@@ -13688,7 +13700,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 768
+            "line": 816
           },
           "exported_as": [
             "depz_camera_sdk.camera_calibration",
@@ -13711,7 +13723,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 803
+            "line": 851
           },
           "exported_as": [
             "depz_camera_sdk.stored_correction",
@@ -13734,7 +13746,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 831
+            "line": 879
           },
           "exported_as": [
             "depz_camera_sdk.clear_correction",
@@ -13761,7 +13773,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 870
+            "line": 918
           },
           "exported_as": [
             "depz_camera_sdk.camera_on_usb_port",
@@ -13835,7 +13847,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 129
+            "line": 137
           },
           "exported_as": [
             "depz_camera_sdk.CameraInfo",
@@ -13982,7 +13994,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 117
+            "line": 120
           },
           "exported_as": [
             "depz_camera_sdk.CalibrationSource",
@@ -14004,6 +14016,16 @@
               "name": "WEB",
               "value": "web",
               "doc": "The web copy, by serial and calibration number (the flash could not be read here)."
+            },
+            {
+              "name": "FRAMES",
+              "value": "frames",
+              "doc": "The camera's first pictures (a Varius from firmware 6 on, a Varius V from 7 on)."
+            },
+            {
+              "name": "CACHE",
+              "value": "cache",
+              "doc": "This computer's copy of a calibration :attr:`FRAMES` or :attr:`WEB` gave before\n(:attr:`Settings.calibration_cache`)."
             }
           ],
           "members": []
@@ -14022,7 +14044,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_spec.py",
-            "line": 522
+            "line": 579
           },
           "exported_as": [
             "depz_camera_sdk.camera_family_controls",
@@ -14044,7 +14066,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_spec.py",
-            "line": 541
+            "line": 598
           },
           "exported_as": [
             "depz_camera_sdk.camera_family_modes",
@@ -14441,7 +14463,7 @@
           "module": "depz_camera_sdk.cameras",
           "source": {
             "file": "depz_camera_sdk/cameras/camera_info.py",
-            "line": 624
+            "line": 667
           },
           "exported_as": [
             "depz_camera_sdk.cameras.CameraState"
@@ -15445,7 +15467,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cache_dir.py",
-            "line": 67
+            "line": 78
           },
           "exported_as": [
             "depz_camera_sdk.get_cache_dir"
@@ -15461,7 +15483,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.7.5",
+          "value": "0.8.0",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]
@@ -15862,10 +15884,40 @@
               "default": null
             },
             {
+              "name": "data_dir",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[str]",
+              "default": null
+            },
+            {
               "name": "calibration_web",
+              "kind": "positional_or_keyword",
+              "annotation": "bool",
+              "default": true
+            },
+            {
+              "name": "calibration_web_url",
               "kind": "positional_or_keyword",
               "annotation": "str",
               "default": "https://depz.ai"
+            },
+            {
+              "name": "calibration_web_timeout_s",
+              "kind": "positional_or_keyword",
+              "annotation": "float",
+              "default": 2.0
+            },
+            {
+              "name": "calibration_cache",
+              "kind": "positional_or_keyword",
+              "annotation": "bool",
+              "default": true
+            },
+            {
+              "name": "correction_local_copy",
+              "kind": "positional_or_keyword",
+              "annotation": "bool",
+              "default": true
             },
             {
               "name": "correction_store",
@@ -15902,7 +15954,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/_settings.py",
-            "line": 51
+            "line": 88
           },
           "exported_as": [
             "depz_camera_sdk.Settings"
@@ -15916,10 +15968,40 @@
               "doc": "Root of the models and the engines' caches (:func:`get_cache_dir`);\n``None``: the platform's cache folder."
             },
             {
+              "name": "data_dir",
+              "type": "Optional[str]",
+              "default": null,
+              "doc": "Root of what this computer keeps of the cameras: base calibrations\n(:attr:`calibration_cache`) and corrections\n(:attr:`correction_local_copy`). Not in the cache folder, which people\nand cleaning tools empty: a camera then still opens without a network.\n``None``: the platform's data folder."
+            },
+            {
               "name": "calibration_web",
+              "type": "bool",
+              "default": true,
+              "doc": "Use the calibration website (base calibrations, the copy of\ncorrections). ``False``: nothing is read from it or sent to it."
+            },
+            {
+              "name": "calibration_web_url",
               "type": "str",
               "default": "https://depz.ai",
-              "doc": "Server of the calibration web API (base calibrations, the web copy\nof corrections); ``\"\"``: never ask the web."
+              "doc": "Address of the calibration website (WEB_API.md): another server for\ntests or of one's own. Empty or not an http(s) address:\n``invalid_argument`` - :attr:`calibration_web` is the switch."
+            },
+            {
+              "name": "calibration_web_timeout_s",
+              "type": "float",
+              "default": 2.0,
+              "doc": "Seconds one request to the calibration website may take, all of it\n(name lookup, connection, answer), and what one :func:`find_camera` or\n:func:`scan_cameras` waits for the website in all. Above 0."
+            },
+            {
+              "name": "calibration_cache",
+              "type": "bool",
+              "default": true,
+              "doc": "Keep a base calibration that came from the camera's first pictures or\nthe website on this computer (``calibrations`` in\n:attr:`data_dir`), and read it there while the camera's name says\nit is the same one."
+            },
+            {
+              "name": "correction_local_copy",
+              "type": "bool",
+              "default": true,
+              "doc": "Keep a correction on this computer (``corrections`` in\n:attr:`data_dir`) where the camera cannot take it: a system that\ngives none of its storage controls."
             },
             {
               "name": "correction_store",
@@ -15969,7 +16051,7 @@
                 }
               ],
               "returns": "Settings",
-              "doc": "The settings ``environ`` (default: this process's environment\nnow) gives; a variable that is not set leaves its field's default.\nA mode ``DEPZ_RECALIBRATION`` does not name raises ``DepzError`` ``invalid_argument``."
+              "doc": "The settings ``environ`` (default: this process's environment\nnow) gives; a variable that is not set leaves its field's default.\n``DepzError`` ``invalid_argument``: a mode ``DEPZ_RECALIBRATION``\ndoes not name, an address or a time the fields refuse, and\n``DEPZ_CALIBRATION_API`` (removed in 0.8) set to anything."
             },
             {
               "name": "recalibration_config",
@@ -16010,12 +16092,12 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/_settings.py",
-            "line": 223
+            "line": 317
           },
           "exported_as": [
             "depz_camera_sdk.configure"
           ],
-          "doc": "Replace the SDK's settings for this process. A relative\n:attr:`Settings.cache_dir` is made absolute now (a later ``chdir``\ndoes not move it). Child processes do not inherit them: give a child\nthe record (it is picklable) and call ``configure`` there."
+          "doc": "Replace the SDK's settings for this process. A relative\n:attr:`Settings.cache_dir` or :attr:`Settings.data_dir` is made absolute\nnow (a later ``chdir`` does not move it). Child processes do not inherit them: give a child\nthe record (it is picklable) and call ``configure`` there.\n``invalid_argument`` while the environment the SDK was imported in sets\n``DEPZ_CALIBRATION_API`` (removed in 0.8)."
         },
         {
           "name": "current_settings",
@@ -16025,7 +16107,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/_settings.py",
-            "line": 213
+            "line": 307
           },
           "exported_as": [
             "depz_camera_sdk.current_settings"
@@ -16393,7 +16475,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/recalibration/controller.py",
-            "line": 329
+            "line": 324
           },
           "exported_as": [
             "depz_camera_sdk.Recalibration",

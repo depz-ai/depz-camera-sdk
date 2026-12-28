@@ -213,13 +213,17 @@ DEPZ_API depz_status depz_camera_event_wait(depz_context *ctx, int32_t wait_ms, 
 DEPZ_API void depz_camera_release(depz_camera *c);
 
 /* Where a camera's calibration was read from. Python: CalibrationSource (its value:
- * "name", "flash", "web"). */
+ * "name", "flash", "web", "frames", "cache"). */
 typedef int32_t depz_calibration_source;
 enum {
   DEPZ_CALIBRATION_SOURCE_NONE = 0,   /* not known (Python None) */
   DEPZ_CALIBRATION_SOURCE_NAME = 1,   /* the word in the camera's USB name (schemes 5 and 8) */
   DEPZ_CALIBRATION_SOURCE_FLASH = 2,  /* the camera's flash record (schemes 51, 81, 30, ...) */
-  DEPZ_CALIBRATION_SOURCE_WEB = 3     /* the web copy, by serial and calibration number */
+  DEPZ_CALIBRATION_SOURCE_WEB = 3,    /* the website, by serial and calibration number */
+  DEPZ_CALIBRATION_SOURCE_FRAMES = 4, /* the camera's first pictures (a Varius from
+                                         firmware 6 on, a Varius V from 7 on) */
+  DEPZ_CALIBRATION_SOURCE_CACHE = 5   /* this computer's copy of what FRAMES or WEB gave before
+                                         (depz_config_t.calibration_cache) */
 };
 
 typedef struct {

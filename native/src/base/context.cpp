@@ -12,6 +12,7 @@
 #include "cameras/boards.hpp"
 #include "common/abi.hpp"
 #include "common/cache_root.hpp"
+#include "common/closed.hpp"
 #include "timing/host_clock.hpp"
 #include "common/u8path.hpp"
 
@@ -60,21 +61,34 @@ DEPZ_API depz_status depz_context_create(const depz_config_t *cfg, depz_context 
     }
     if (c.correction_store < DEPZ_SWITCH_DEFAULT || c.correction_store > DEPZ_SWITCH_OFF)
       return fail(DEPZ_E_INVALID_ARGUMENT, "correction_store is not a depz_switch");
+    if (c.calibration_web < DEPZ_SWITCH_DEFAULT || c.calibration_web > DEPZ_SWITCH_OFF)
+      return fail(DEPZ_E_INVALID_ARGUMENT, "calibration_web is not a depz_switch");
+    if (c.calibration_cache < DEPZ_SWITCH_DEFAULT || c.calibration_cache > DEPZ_SWITCH_OFF)
+      return fail(DEPZ_E_INVALID_ARGUMENT, "calibration_cache is not a depz_switch");
+    if (c.correction_local_copy < DEPZ_SWITCH_DEFAULT || c.correction_local_copy > DEPZ_SWITCH_OFF)
+      return fail(DEPZ_E_INVALID_ARGUMENT, "correction_local_copy is not a depz_switch");
+    const std::string web_url(depz::settings::strip(c.calibration_web_url ? c.calibration_web_url : "https://depz.ai"));
+    if (!depz::settings::is_web_address(web_url)) return depz::settings::refuse_web_address(c.calibration_web_url);
+    if (!depz::settings::is_web_timeout(c.calibration_web_timeout_s))
+      return depz::settings::refuse_web_timeout(std::to_string(c.calibration_web_timeout_s));
     if (c.recalibration < DEPZ_RECAL_AUTO || c.recalibration > DEPZ_RECAL_CONTINUOUS)
       return fail(DEPZ_E_INVALID_ARGUMENT, "recalibration is not a depz_recal_mode");
     if (c.linux_backend < DEPZ_LINUX_BACKEND_V4L2 || c.linux_backend > DEPZ_LINUX_BACKEND_USBFS)
       return fail(DEPZ_E_INVALID_ARGUMENT, "linux_backend is not a depz_linux_backend");
     if (c.camera_clock < DEPZ_SWITCH_DEFAULT || c.camera_clock > DEPZ_SWITCH_OFF)
       return fail(DEPZ_E_INVALID_ARGUMENT, "camera_clock is not a depz_switch");
+    (void)depz::closed::base_hooks();  // filled now: the closed part adds its camera link (platform/camera_link.hpp)
     auto *ctx = new depz_context();
     ctx->config = c;  // the context copies the strings
     ctx->cache_dir = depz::detail::text_or(c.cache_dir, "");
-    ctx->has_calibration_web = c.calibration_web != nullptr;
-    ctx->calibration_web = depz::detail::text_or(c.calibration_web, "https://depz.ai");
+    ctx->data_dir = depz::detail::text_or(c.data_dir, "");
+    ctx->calibration_web_url = web_url;
     ctx->cache_root = depz::cache::cache_root_now(c.cache_dir);
+    ctx->data_root = depz::cache::data_root_now(c.data_dir);
     depz::cache::set_process_root(ctx->cache_root);  // the view tables' disk cache (no context of their own)
     ctx->config.cache_dir = c.cache_dir ? ctx->cache_dir.c_str() : nullptr;
-    ctx->config.calibration_web = ctx->calibration_web.c_str();
+    ctx->config.data_dir = c.data_dir ? ctx->data_dir.c_str() : nullptr;
+    ctx->config.calibration_web_url = ctx->calibration_web_url.c_str();
     *out = ctx;
     return DEPZ_OK;
   });

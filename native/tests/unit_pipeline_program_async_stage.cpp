@@ -689,3 +689,41 @@ TEST_CASE("program async stage: a stage that gives up on its own run (engine_sta
   }
   st.check_every_run_ended_once();
 }
+
+TEST_CASE("the last release from the pipeline's own worker ends it on another thread") {
+  struct Last {
+    std::atomic<depz_pipeline *> mine{nullptr};
+    std::atomic<bool> returned{false}, stage_gone{false};
+  } last;
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+  Source source;
+  depz_source *src = source.make(ctx);
+  depz_stage_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.name = "last";
+  vt.streams = DEPZ_STREAM_DEPTH;
+  vt.user = &last;
+  vt.process = [](void *u, depz_frame *) {
+    auto *l = static_cast<Last *>(u);
+    if (depz_pipeline *p = l->mine.exchange(nullptr)) {
+      depz_pipeline_release(p);  // joined itself here once: the process was aborted
+      l->returned = true;
+    }
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  vt.release = [](void *u) { static_cast<Last *>(u)->stage_gone = true; };
+  depz_stage *st = nullptr;
+  REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(src, &st, 1, nullptr, &p) == DEPZ_OK);
+  depz_stage_release(st);
+  depz_source_release(src);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  last.mine = p;
+  const auto until = Clock::now() + std::chrono::seconds(10);
+  while (!last.stage_gone && Clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  CHECK(last.returned);
+  CHECK(last.stage_gone);  // the pipeline is gone, its stage with it
+  depz_context_release(ctx);
+}

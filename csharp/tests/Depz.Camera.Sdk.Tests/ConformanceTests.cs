@@ -24,7 +24,7 @@ namespace Depz.Camera.Sdk.Tests
         public ConformanceTests(ITestOutputHelper output)
         {
             _out = output;
-            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = "", Recalibration = RecalibrationMode.Off });
+            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false, Recalibration = RecalibrationMode.Off });
         }
 
         static string Dir => Repo.Contracts("sdk", "conformance");

@@ -435,7 +435,7 @@ TEST_CASE("the test-only stand-in camera: inert unless set, a bad file refused, 
   depz_config_t cfg;
   depz_config_init(&cfg);
   cfg.correction_store = DEPZ_SWITCH_OFF;
-  cfg.calibration_web = "";
+  cfg.calibration_web = cfg.calibration_cache = cfg.correction_local_copy = DEPZ_SWITCH_OFF;
   cfg.recalibration = DEPZ_RECAL_OFF;
   depz_context *ctx = nullptr;
   REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);

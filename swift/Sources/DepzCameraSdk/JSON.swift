@@ -288,7 +288,13 @@ struct JSONParser {
             default: throw fail("a bad escape")
             }
         }
-        guard let s = String(validating: out, as: UTF8.self) else { throw fail("a string that is not UTF-8") }
+        guard let s = utf8Text(out) else { throw fail("a string that is not UTF-8") }
         return s
     }
+}
+
+/// The bytes as text; nil when they are not UTF-8. (String(validating:as:) needs iOS 18.)
+func utf8Text(_ bytes: some Collection<UInt8>) -> String? {
+    let s = String(decoding: bytes, as: UTF8.self)   // a byte that is no text becomes U+FFFD: other bytes then
+    return s.utf8.elementsEqual(bytes) ? s : nil
 }

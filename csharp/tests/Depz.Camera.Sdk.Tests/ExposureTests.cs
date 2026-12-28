@@ -13,7 +13,7 @@ namespace Depz.Camera.Sdk.Tests
     /// was recorded, null where not.</summary>
     public class FrameGainTests
     {
-        public FrameGainTests() { DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = "" }); }
+        public FrameGainTests() { DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false }); }
 
         static List<double?> Gains(string path)
         {
@@ -66,7 +66,7 @@ namespace Depz.Camera.Sdk.Tests
             };
             if (sdkExposure) doc["sdk_exposure"] = true;
             File.WriteAllText(file!, doc.ToJsonString());
-            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = "" });
+            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false });
             return DepzSdk.FindCamera();
         }
 

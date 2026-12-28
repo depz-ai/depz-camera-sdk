@@ -14,7 +14,7 @@ namespace Depz.Camera.Sdk.Tests
     /// pointers must stay alive) and exceptions mapped to codes.</summary>
     public class ExtensionTests
     {
-        public ExtensionTests() { DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = "" }); }
+        public ExtensionTests() { DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false }); }
 
         const int EyeW = 64, EyeH = 48, Shift = 4;
 

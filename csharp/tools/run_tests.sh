@@ -65,7 +65,7 @@ export DEPZ_ABI_PROBE_JSON="$out/abi_probe.json" DEPZ_REPO="$repo"
 # No test reaches a site (the repository's conftest.py, the native ctest's environment): the
 # calibration web off, the native HTTP client held to this machine - unless DEPZ_TESTS_MAY_STORE=1.
 if [ "${DEPZ_TESTS_MAY_STORE:-}" != "1" ]; then
-  export DEPZ_CALIBRATION_API=off DEPZ_CORRECTION_STORE=off DEPZ_TEST_LOOPBACK_ONLY=1
+  export DEPZ_CALIBRATION_WEB=off DEPZ_CALIBRATION_CACHE=off DEPZ_CORRECTION_LOCAL_COPY=off DEPZ_CORRECTION_STORE=off DEPZ_TEST_LOOPBACK_ONLY=1
 fi
 
 # the library builds for both targets, warnings as errors

@@ -435,16 +435,27 @@ std::string sdk_plugin_dir() {
 
 namespace {
 bool is_android(const std::string &platform) { return platform.rfind("android-", 0) == 0; }
+bool is_ios(const std::string &platform) { return platform.rfind("ios-", 0) == 0; }
 std::string parent_dir(const std::string &dir) { return dir.empty() ? "" : u8::str(u8::path(dir).parent_path()); }
 }  // namespace
 
 std::vector<std::string> default_plugin_dirs(const std::string &platform, const std::string &plugin_dir) {
+  // iOS: <App>/Frameworks/<ours>.framework/depz-engines -> <App>/Frameworks, which holds each plugin's framework
+  if (is_ios(platform)) {
+    const std::string frameworks = parent_dir(parent_dir(plugin_dir));
+    return frameworks.empty() ? std::vector<std::string>{} : std::vector<std::string>{frameworks};
+  }
   std::vector<std::string> dirs{plugin_dir};
   if (is_android(platform) && !parent_dir(plugin_dir).empty()) dirs.push_back(parent_dir(plugin_dir));
   return dirs;
 }
 
 std::vector<std::string> default_app_lib_dirs(const std::string &platform, const std::string &plugin_dir) {
+  if (is_ios(platform)) {  // ONNX Runtime is a framework of the app, beside ours
+    const std::string frameworks = parent_dir(parent_dir(plugin_dir));
+    if (frameworks.empty()) return {};
+    return {u8::str(u8::path(frameworks) / "onnxruntime.framework")};
+  }
   if (!is_android(platform) || parent_dir(plugin_dir).empty()) return {};
   return {parent_dir(plugin_dir)};
 }

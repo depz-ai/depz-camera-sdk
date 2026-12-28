@@ -30,7 +30,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   try {
-    // The DEPZ_* variables (DEPZ_RECALIBRATION, DEPZ_CORRECTION_STORE, DEPZ_CALIBRATION_API,
+    // The DEPZ_* variables (DEPZ_RECALIBRATION, DEPZ_CORRECTION_STORE, DEPZ_CALIBRATION_WEB,
     // ...) as Python and C# take them: a NULL config ignores the environment.
     depz_config_t settings;
     depz_config_init(&settings);

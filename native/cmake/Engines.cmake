@@ -42,6 +42,11 @@ add_library(depz_net STATIC src/net/http.cpp)
 target_link_libraries(depz_net PUBLIC depz_internal depz_headers depz_json ${CMAKE_DL_LIBS} PRIVATE depz_warnings)
 if(WIN32)
   target_link_libraries(depz_net PUBLIC winhttp)
+elseif(IOS)
+  # the system's URLSession: no libcurl there
+  target_sources(depz_net PRIVATE src/net/ios_http.mm)
+  set_source_files_properties(src/net/ios_http.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  target_link_libraries(depz_net PUBLIC "-framework Foundation")
 elseif(APPLE)
   # the system's proxy settings, which its libcurl does not read
   target_sources(depz_net PRIVATE src/net/macos_proxy.cpp)
@@ -84,6 +89,7 @@ endif()
 set(DEPZ_ENGINE_WHEEL_DIR "${_depz_wheels_default}" CACHE PATH
     "Where the tests find the pinned engine wheels (the cpu pack's onnxruntime 1.26.0); absent: skipped")
 
+include(${CMAKE_CURRENT_LIST_DIR}/IosFramework.cmake)
 set(DEPZ_ENGINE_PLUGIN_DIR "${CMAKE_BINARY_DIR}/depz-engines")
 # The plugin file names the loader looks for (src/engines/loader.hpp, plugin_file_name):
 # libdepz_engine_<kind>.so / .dylib, depz_engine_<kind>.dll. Set explicitly: CMake's own
@@ -107,7 +113,11 @@ endif()
 function(depz_add_engine_plugin kind)
   cmake_parse_arguments(PARSE_ARGV 1 ARG "" "OUTPUT_DIR" "SOURCES;LINK")
   set(target depz_engine_${kind})
-  add_library(${target} MODULE ${ARG_SOURCES})
+  if(IOS)  # a framework of the app, loaded by its path as the others
+    add_library(${target} SHARED ${ARG_SOURCES})
+  else()
+    add_library(${target} MODULE ${ARG_SOURCES})
+  endif()
   if(NOT ARG_OUTPUT_DIR)
     set(ARG_OUTPUT_DIR "${DEPZ_ENGINE_PLUGIN_DIR}")
   endif()
@@ -121,7 +131,9 @@ function(depz_add_engine_plugin kind)
   set_target_properties(${target} PROPERTIES
     PREFIX "${DEPZ_ENGINE_PLUGIN_PREFIX}" SUFFIX "${DEPZ_ENGINE_PLUGIN_SUFFIX}")
   # Installed in <libdir>/depz-engines/: the SDK's libraries are one folder up.
-  if(APPLE)
+  if(IOS)
+    depz_ios_framework(${target})
+  elseif(APPLE)
     set_target_properties(${target} PROPERTIES INSTALL_RPATH "@loader_path/..")
   elseif(UNIX)
     set_target_properties(${target} PROPERTIES INSTALL_RPATH "$ORIGIN/..")

@@ -50,6 +50,7 @@ inline constexpr Name kFrameRecords{"depz-records"};  // a DEPZ Odin's frame rec
 inline constexpr Name kExposure{"depz-exposure"};    // the automatic exposure's writes (closed: auto_exposure/driver)
 inline constexpr Name kWhiteBalance{"depz-whitebal"};  // a white balance lock's late write (closed: white_balance/lock)
 inline constexpr Name kUsb{"depz-usb"};            // a usbfs camera's transfers (UsbStream::reap_loop)
+inline constexpr Name kMidi{"depz-midi"};          // a MIDI camera's words into pictures (closed: midi/picture_stream)
 inline constexpr Name kReplay{"depz-replay"};        // a recording's realtime pump (Replay::pump)
 inline constexpr Name kPipeline{"depz-pipeline"};    // the pipeline's worker (run_worker)
 inline constexpr Name kWarmup{"depz-warmup"};        // the stages' warmup while start opens the source
@@ -59,11 +60,14 @@ inline constexpr Name kInference{"depz-infer"};      // a model's runner (built-
 inline constexpr Name kRecalibration{"depz-recal"};  // the recalibration's measurements
 inline constexpr Name kCorrectionUpload{"depz-recal-up"};  // the correction store's web upload
 inline constexpr Name kRecorder{"depz-recorder"};    // a recording's writer
+inline constexpr Name kFirstFrames{"depz-frames"};  // a camera opened for the calibration in its first pictures
 inline constexpr Name kHttp{"depz-http"};            // an HTTP request with a time limit
 
 // Names the calling thread.
-inline void name_this_thread(const char *name) noexcept {
-#if defined(_WIN32)
+inline void name_this_thread([[maybe_unused]] const char *name) noexcept {
+#if defined(__EMSCRIPTEN__)
+  // a browser: one thread, no names
+#elif defined(_WIN32)
   using SetDescription = HRESULT(WINAPI *)(HANDLE, PCWSTR);
   static const SetDescription set = [] {
     HMODULE k = GetModuleHandleW(L"kernel32.dll");

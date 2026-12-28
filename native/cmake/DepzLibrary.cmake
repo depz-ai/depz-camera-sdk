@@ -67,14 +67,16 @@ function(depz_add_module name)
   # The SONAME follows DEPZ_API_VERSION: it changes only on an incompatible change.
   # Android: no version in the file name or SONAME - an APK's native library folder holds lib<name>.so
   # files only, and the dynamic linker looks for the DT_NEEDED name there.
-  if(NOT ANDROID)
+  if(IOS)
+    depz_ios_framework(${name})
+  elseif(NOT ANDROID)
     set_target_properties(${name} PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION 1)
   endif()
   # Installed: each library finds the others beside it (an archive unpacked anywhere);
   # macOS: the install name @rpath/lib<name>.1.dylib.
-  if(APPLE)
+  if(APPLE AND NOT IOS)
     set_target_properties(${name} PROPERTIES INSTALL_NAME_DIR "@rpath" INSTALL_RPATH "@loader_path")
-  elseif(UNIX)
+  elseif(UNIX AND NOT APPLE)
     set_target_properties(${name} PROPERTIES INSTALL_RPATH "$ORIGIN")
   endif()
   if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$")

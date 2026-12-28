@@ -22,9 +22,21 @@ class AppDevices;  // platform/app_devices.hpp
 
 struct depz_context : depz::detail::Object {
   depz_config_t config{};  // its strings point into the members below
-  std::string cache_dir, calibration_web;
+  std::string cache_dir, data_dir, calibration_web_url;
   std::string cache_root;  // cache_dir resolved when made (common/cache_root.hpp; depz_context_cache_dir)
-  bool has_calibration_web = false;
+  std::string data_root;   // data_dir the same way; "": no home folder
+  // The calibration website's address, "" when it is switched off (config.calibration_web).
+  std::string calibration_web() const {
+    return config.calibration_web == DEPZ_SWITCH_OFF ? std::string() : calibration_web_url;
+  }
+  // The folders kept only while their switch is on: "" when off, or without a root. Both are
+  // under the data root: emptying the cache takes neither away.
+  std::string calibrations_folder() const {
+    return config.calibration_cache == DEPZ_SWITCH_OFF || data_root.empty() ? std::string() : data_root + "/calibrations";
+  }
+  std::string corrections_folder() const {
+    return config.correction_local_copy == DEPZ_SWITCH_OFF || data_root.empty() ? std::string() : data_root + "/corrections";
+  }
 
   // libdepz_inference's settings (depz_inference_configure), under inference_mutex;
   // inference.model_index points into model_index (or is NULL).

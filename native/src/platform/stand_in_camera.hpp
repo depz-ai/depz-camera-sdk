@@ -9,6 +9,7 @@
 //    "serial": "<the camera's serial>",
 //    "clock_domain": "<the capture's clock name>",
 //    "controls": true, "ptz": false,
+//    "start_strips": 0,
 //    "profile": "<a camera profile of tools/virtual_camera (schema 2), relative or absolute>",
 //    "failures": {"busy_opens": 0, "unplug_after_frames": null, "corrupt_every": 0,
 //                 "headerless_starts": 0}}
@@ -25,6 +26,9 @@
 //   frame size), looped, else an endless grey YUYV stream at the mode's size - either at the
 //   mode's frame period, timed on arrival, on clock_domain (default "depz_stand_in"). No
 //   system capture library is used: the same on Linux, Windows and macOS;
+// - the calibration strip at a stream's start ("start_strips", default 0; the grey stream only): the
+//   first picture and every second one after it, so many of them, carry the marker of
+//   contracts/first-frames, as a camera that sends its calibration in its first pictures;
 // - its controls ("controls", default on; off: no control handle, as a camera whose
 //   controls do not open): the family's controls of this system (CameraInfo.controls), at
 //   their defaults, kept for the process's life per configuration (a UVC camera keeps its
@@ -44,8 +48,8 @@
 // - its base record ("base_record": a JSON object, what the closed part keeps of a camera's
 //   calibration read: {"status": "ok", "serial": "<serial>-<N>", "number": N, ...}): with it
 //   (and "ptz": true) the camera has a correction store, as a real one - its storage controls
-//   only: the stand-in's correction store never has a web copy (nothing of a test reaches the
-//   calibration site); without it, none;
+//   only: the stand-in's correction store has a web copy only at a server on this machine
+//   (calibration_web_url on 127.0.0.1, localhost or ::1), never at the calibration site; without it, none;
 // - its storage controls' values at the start ("storage": {"pan_absolute": ..., "tilt_absolute":
 //   ..., "focus_absolute": ..., "zoom_absolute": ...}, with "ptz": true; default all 0, never
 //   written): what its flash holds, as a camera recalibration once stored a correction in;
@@ -117,6 +121,7 @@ struct StandInCamera {
   bool ptz = false;
   bool sdk_exposure = false;
   std::map<std::string, int64_t> storage;  // "storage": the storage controls' values at the start
+  int64_t start_strips = 0;  // so many of a stream's first pictures, every second one, carry the calibration strip
   StandInFailures failures;
   std::optional<std::vector<ProfileControl>> profile_controls;  // none: no profile
   std::vector<ProfileTiming> profile_timing;

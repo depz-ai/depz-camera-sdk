@@ -11,7 +11,7 @@ namespace Depz.Camera.Sdk.Tests
     /// (packages/depz-camera-sdk-python/tests/test_binding.py) on the sample clip.</summary>
     public class SourceAndPipelineTests
     {
-        static readonly Settings NoStore = new Settings { CorrectionStore = false, CalibrationWeb = "" };
+        static readonly Settings NoStore = new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false };
 
         public SourceAndPipelineTests() { DepzSdk.Configure(NoStore); }
 
@@ -236,10 +236,20 @@ namespace Depz.Camera.Sdk.Tests
         }
 
         [Fact]
+        public void A_website_setting_that_is_refused_leaves_the_settings_before()
+        {
+            DepzSdk.Configure(NoStore);
+            foreach (var bad in new[] { NoStore with { CalibrationWebUrl = "" }, NoStore with { CalibrationWebUrl = "depz.ai" },
+                                        NoStore with { CalibrationWebTimeoutS = 0 }, NoStore with { CalibrationWebTimeoutS = double.NaN } })
+                Assert.Equal(ErrorCode.InvalidArgument, Assert.Throws<DepzException>(() => DepzSdk.Configure(bad)).Code);
+            Assert.Same(NoStore, DepzSdk.CurrentSettings);
+        }
+
+        [Fact]
         public void Settings_reach_the_library()
         {
             var s = Settings.FromEnv();
-            Assert.NotNull(s.CalibrationWeb);
+            Assert.NotNull(s.CalibrationWebUrl);
             DepzSdk.Configure(NoStore with { Recalibration = RecalibrationMode.Off });
             using var pipe = RawPipeline();
             // made with them: a later Configure is for what is made after it

@@ -13,7 +13,7 @@ namespace Depz.Camera.Sdk.Tests
     {
         public OwnModelControlsTests()
         {
-            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = "", Recalibration = RecalibrationMode.Off });
+            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = false, Recalibration = RecalibrationMode.Off });
         }
 
         sealed class Tunable : DepthInferenceBase

@@ -12,7 +12,11 @@
 #include <depz/depz.h>
 #include <depz/inference.h>
 
+#include <cmath>
 #include <cstdint>
+#include <locale>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -75,6 +79,80 @@ inline bool py_int(std::string_view text, int64_t &out) noexcept {
   return true;
 }
 
+// Settings.calibration_web_url's check (the reference's _web_address): http(s)://host[:port][/path],
+// nothing after it. text: without whitespace around.
+inline bool is_web_address(std::string_view text) {
+  for (const char c : text)
+    if (static_cast<unsigned char>(c) <= ' ' || c == '\x7f' || c == '?' || c == '#' || c == '\\') return false;
+  const size_t colon = text.find("://");
+  if (colon == std::string_view::npos) return false;
+  const std::string scheme = lower(text.substr(0, colon));
+  if (scheme != "http" && scheme != "https") return false;
+  std::string_view host = text.substr(colon + 3);
+  host = host.substr(0, host.find('/'));
+  if (const size_t at = host.rfind('@'); at != std::string_view::npos) host.remove_prefix(at + 1);
+  std::string_view port;
+  if (!host.empty() && host.front() == '[') {
+    const size_t end = host.find(']');
+    if (end == std::string_view::npos || end == 1) return false;
+    std::string_view inside = host.substr(1, end - 1), rest = host.substr(end + 1);
+    if (inside.find(':') == std::string_view::npos) return false;
+    for (const char c : inside)
+      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == ':' || c == '.')) return false;
+    if (!rest.empty() && rest.front() != ':') return false;
+    port = rest.empty() ? rest : rest.substr(1);
+  } else {
+    if (host.find_first_of("[]") != std::string_view::npos) return false;
+    const size_t at = host.find(':');
+    port = at == std::string_view::npos ? std::string_view() : host.substr(at + 1);
+    if (host.substr(0, at).empty()) return false;
+  }
+  if (port.empty()) return true;
+  int number = 0;
+  for (const char c : port) {
+    if (c < '0' || c > '9') return false;
+    number = number * 10 + (c - '0');
+    if (number > 65535) return false;
+  }
+  return number != 0;
+}
+
+inline bool is_web_timeout(double s) noexcept { return std::isfinite(s) && s > 0; }
+
+// Python's float(text) for ASCII text; none: not a finite number (nan and inf are refused anyway).
+inline std::optional<double> py_float(std::string_view text) {
+  const std::string_view t = strip(text);
+  std::string digits;
+  char prev = '\0';
+  for (size_t i = 0; i < t.size(); i++) {
+    const char c = t[i];
+    const bool digit = c >= '0' && c <= '9';
+    if (c == '_') {  // only between two digits
+      if (!(prev >= '0' && prev <= '9') || i + 1 >= t.size() || t[i + 1] < '0' || t[i + 1] > '9') return std::nullopt;
+    } else if (digit || c == '.' || c == 'e' || c == 'E' || c == '+' || c == '-') {
+      digits += c;
+    } else {
+      return std::nullopt;
+    }
+    prev = c;
+  }
+  std::istringstream in(digits);
+  in.imbue(std::locale::classic());  // "." is the point, whatever the program's locale
+  double v = 0;
+  if (!(in >> v) || in.peek() != std::istringstream::traits_type::eof()) return std::nullopt;
+  return v;
+}
+
+inline depz_status refuse_web_address(const std::string &given) {
+  return detail::fail(DEPZ_E_INVALID_ARGUMENT,
+                      ("calibration_web_url must be an http(s) address, got " + detail::json_string(given)).c_str());
+}
+
+inline depz_status refuse_web_timeout(const std::string &given) {
+  return detail::fail(DEPZ_E_INVALID_ARGUMENT,
+                      ("calibration_web_timeout_s must be a number of seconds above 0, got " + given).c_str());
+}
+
 // Settings.from_env: the fields of c whose variable is set are overwritten; c's
 // strings point into the environment or into this thread's storage (valid until
 // the next call on this thread). A DEPZ_RECALIBRATION that names no mode is
@@ -83,10 +161,28 @@ template <class GetEnv>
 depz_status from_env(depz_config_t &c, GetEnv getenv) {
   thread_local std::string web;
   depz_config_t out = c;
-  if (const char *v = getenv("DEPZ_CALIBRATION_API")) {
-    const std::string_view url = strip(v);
-    web = url.empty() || switched_off(url) ? std::string() : std::string(url);
-    out.calibration_web = web.c_str();
+  // It was the website's switch and address in one: whoever switched the website off with it
+  // must not go online unnoticed.
+  if (getenv("DEPZ_CALIBRATION_API") != nullptr)
+    return detail::fail(DEPZ_E_INVALID_ARGUMENT,
+                        "DEPZ_CALIBRATION_API is no longer read; use DEPZ_CALIBRATION_WEB (on or off), "
+                        "DEPZ_CALIBRATION_WEB_URL and DEPZ_CALIBRATION_WEB_TIMEOUT_S",
+                        "{\"variable\": \"DEPZ_CALIBRATION_API\"}");
+  const auto read_switch = [&](const char *name, depz_switch &field) {
+    if (const char *v = getenv(name)) field = switched_off(v) ? DEPZ_SWITCH_OFF : DEPZ_SWITCH_ON;
+  };
+  read_switch("DEPZ_CALIBRATION_WEB", out.calibration_web);
+  read_switch("DEPZ_CALIBRATION_CACHE", out.calibration_cache);
+  read_switch("DEPZ_CORRECTION_LOCAL_COPY", out.correction_local_copy);
+  if (const char *v = getenv("DEPZ_CALIBRATION_WEB_URL")) {
+    if (!is_web_address(strip(v))) return refuse_web_address(v);
+    web = std::string(strip(v));
+    out.calibration_web_url = web.c_str();
+  }
+  if (const char *v = getenv("DEPZ_CALIBRATION_WEB_TIMEOUT_S")) {
+    const std::optional<double> s = py_float(v);
+    if (!s || !is_web_timeout(*s)) return refuse_web_timeout(detail::json_string(v));
+    out.calibration_web_timeout_s = *s;
   }
   if (const char *v = getenv("DEPZ_CORRECTION_STORE")) {
     out.correction_store = switched_off(v) ? DEPZ_SWITCH_OFF : DEPZ_SWITCH_ON;

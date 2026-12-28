@@ -90,7 +90,7 @@ TEST_CASE("a camera's header lets it go in strips, a photo's orientation does no
   CHECK(same(decode(camera, 4), in_one_piece(camera)));
   CHECK(in_one_piece(photo).cols == 720);  // (turned)
   CHECK(same(decode(photo, 4), in_one_piece(photo)));
-  cv::setNumThreads(1);
+  cv::setNumThreads(0);  // no parallel work at all (macOS' pool does not know 1)
   CHECK(depz::sources::jpeg_strips(camera) == 0);
   cv::setNumThreads(4);
 }

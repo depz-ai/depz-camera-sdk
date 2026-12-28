@@ -36,12 +36,18 @@ public enum CalibrationSource: Sendable, Equatable, Hashable {
     case flash
     /// The web copy, by serial and calibration number.
     case web
+    /// The camera's first pictures (a Varius from firmware 6 on, a Varius V from 7 on).
+    case frames
+    /// This computer's copy of a calibration the first pictures or the web gave before (``Settings/calibrationCache``).
+    case cache
 
     init?(native s: Int32) {
         switch Int(s) {
         case Int(DEPZ_CALIBRATION_SOURCE_NAME): self = .name
         case Int(DEPZ_CALIBRATION_SOURCE_FLASH): self = .flash
         case Int(DEPZ_CALIBRATION_SOURCE_WEB): self = .web
+        case Int(DEPZ_CALIBRATION_SOURCE_FRAMES): self = .frames
+        case Int(DEPZ_CALIBRATION_SOURCE_CACHE): self = .cache
         default: return nil
         }
     }

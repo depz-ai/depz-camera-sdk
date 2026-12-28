@@ -6,6 +6,7 @@
 // pins (parity family camera-listing).
 #include "camera_listing.hpp"
 
+#include "platform/camera_link.hpp"
 #include "platform/stand_in_camera.hpp"
 
 #include <cstdlib>
@@ -17,8 +18,12 @@
 #if defined(_WIN32)
 #include "platform/windows_enum.hpp"
 #elif defined(__APPLE__)
+#include <TargetConditionals.h>
+
 #include "platform/avf_stream.hpp"
+#if !TARGET_OS_IPHONE
 #include "platform/darwin_registry.hpp"
+#endif
 #endif
 
 #if defined(__linux__)
@@ -165,6 +170,19 @@ std::vector<ListedCamera> list_macos(const NamedCaptureFacts &facts) {
   return out;
 }
 
+std::vector<ListedCamera> list_ios(const std::vector<std::pair<std::string, std::string>> &devices,
+                                   const std::string &prefix) {
+  std::vector<ListedCamera> out;
+  for (const auto &[unique_id, name] : devices) {
+    auto c = identify_named(name, {});
+    if (!c) continue;
+    c->os_id = prefix + unique_id;
+    c->device = name;
+    out.push_back(std::move(*c));
+  }
+  return out;
+}
+
 NamedCaptureFacts macos_listing_facts(const std::vector<std::pair<int, std::string>> &devices,
                                       const std::vector<avf::RegistryDevice> &registry) {
   NamedCaptureFacts f;
@@ -221,6 +239,13 @@ std::optional<ListedCamera> listed_usb_device(const std::optional<std::string> &
   return c;
 }
 
+namespace {
+
+// The system's own capture devices (list_attached without the test switches).
+std::vector<ListedCamera> list_system(bool usbfs, [[maybe_unused]] const char *sysfs_root);
+
+}  // namespace
+
 std::vector<ListedCamera> list_attached(bool usbfs) {
   // TESTS ONLY (DEPZ_TEST_STAND_IN_CAMERA, stand_in_camera.hpp): the stand-in camera alone,
   // also while DEPZ_TEST_NO_DEVICES blocks the real ones (it is none)
@@ -234,23 +259,45 @@ std::vector<ListedCamera> list_attached(bool usbfs) {
   (void)stand_in;
   if (devices_blocked()) return {};               // the stand-in tree is Linux's alone
 #endif
+  std::vector<ListedCamera> out = list_system(usbfs, stand_in ? root : nullptr);
+  // the cameras that come another way than the system's capture (camera_link.hpp); one that comes both ways
+  // is listed by the system's
+  if (const CameraLink *link = camera_link(); link != nullptr && !stand_in)
+    for (ListedCamera &c : link->list()) {
+      bool known = false;
+      for (const ListedCamera &o : out) known = known || (!c.serial.empty() && o.serial == c.serial);
+      if (!known) out.push_back(std::move(c));
+    }
+  return out;
+}
+
+namespace {
+
+std::vector<ListedCamera> list_system(bool usbfs, [[maybe_unused]] const char *sysfs_root) {
 #if defined(__linux__)
-  if (usbfs) return usbfs::list_sysfs(std::string(stand_in ? root : "/sys") + "/bus/usb/devices");
+  const char *const root = sysfs_root != nullptr ? sysfs_root : "/sys";
+  if (usbfs) return usbfs::list_sysfs(std::string(root) + "/bus/usb/devices");
   LinuxFacts facts;
-  facts.devices = list_usb_video_devices(stand_in ? root : "/sys");
+  facts.devices = list_usb_video_devices(root);
   for (const UsbVideoDevice &d : facts.devices)
     facts.accessible.emplace_back(::access(d.os_id.c_str(), R_OK | W_OK) == 0);
   return list_linux(facts);
 #elif defined(_WIN32)
   (void)usbfs;
   return list_windows(win::listing_facts());
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+  (void)usbfs;
+  return list_ios(avf_video_device_ids());
 #elif defined(__APPLE__)
   (void)usbfs;
   return list_macos(macos_listing_facts(avf_video_devices(), registry_usb_devices()));
 #else
+  (void)usbfs;
   return {};
 #endif
 }
+
+}  // namespace
 
 std::optional<PortDevice> video_device_on_port(const std::string &usb_port, bool usbfs) {
 #if defined(__linux__)
@@ -270,7 +317,7 @@ std::optional<PortDevice> video_device_on_port(const std::string &usb_port, bool
     if (!f) return std::nullopt;
     return PortDevice{std::move(f->os_id), std::move(f->name)};
   }
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) && !TARGET_OS_IPHONE  // (iOS tells an app no USB port)
   (void)usbfs;
   if (!stand_in_camera()) {  // any AVFoundation device whose uniqueID carries the port
     if (devices_blocked()) return std::nullopt;  // a test run: no real device

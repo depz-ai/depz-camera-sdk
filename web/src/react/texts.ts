@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+// What a person reads when something does not work, by the error's code.
+import type { RecalibrationStatus } from "../core.ts";
+import { type DepzError, errorCodeName } from "../errors.ts";
+import { IPHONE_TEXT } from "../platform.ts";
+
+/** No camera listed on an Android phone. */
+export const ANDROID_TEXT =
+  "This phone does not show the camera to web pages. Use the DEPZ app for Android, or open this page on a computer.";
+
+const BY_REASON: Record<string, string> = {
+  iphone_browser: IPHONE_TEXT,
+  android_browser: ANDROID_TEXT,
+  insecure_page: "The browser gives cameras only to a page opened over https.",
+  firefox_linux: "Firefox on Linux does not give this page the pictures of both eyes. Open the page in Chrome or Chromium.",
+  firefox_linux_update: "Firefox on Linux does not give this page the pictures of both eyes. Open the page in Chrome or Chromium, or update the camera's firmware in the DEPZ viewer application.",
+  first_frames_damaged: "The camera's calibration arrived damaged. Unplug the camera, plug it in again, then connect.",
+  first_frames_missing: "The camera's calibration did not arrive. The camera sends it only when it starts: if another tab, page or program shows this camera, close it there, then connect again. Otherwise unplug the camera and plug it in again.",
+  no_camera_access: "This browser gives web pages no cameras. Try Chrome or Edge.",
+};
+const BY_CODE: Record<string, string> = {
+  camera_permission_denied: "The browser did not give this page the camera. Allow the camera next to the page's address, then connect again.",
+  camera_busy: "The camera did not open. Close other programs and pages that use it, then connect again.",
+  camera_not_found: "No DEPZ camera is connected. Plug it in, then connect again.",
+  mode_not_offered: "This browser does not offer this resolution. Choose another one.",
+  capture_stopped: "The camera was unplugged or stopped.",
+  no_frames: "The camera sends no pictures. Plug it in again.",
+  legacy_camera: "This camera needs a firmware update first. The DEPZ viewer application does it.",
+  no_calibration: "No calibration was found for this camera.",
+  recording_unsupported: "This file is not a recording of the DEPZ viewer.",
+  recording_needs_migration: "This recording is of an old version. Open it in the DEPZ viewer application first.",
+  download_failed: "The depth model could not be loaded. Check the internet connection.",
+  unavailable: "This browser cannot use the graphics card. Choose Processor.",
+  engine_build_failed: "The depth model does not run here. Choose another one, or Processor.",
+  engine_device_lost: "The graphics card stopped answering. Connect again.",
+  model_not_offered: "Accept the model's licence first.",
+};
+
+export function textOf(e: DepzError): string {
+  return BY_REASON[String(e.details.reason)] ?? BY_CODE[errorCodeName(e.code)] ?? "Something went wrong. Reload the page and try again.";
+}
+
+const GOOD = "#22c55e", FAIR = "#84cc16", BAD = "#ef4444", WAIT = "#f59e0b", WORK = "#3b82f6", NONE = "#9ca3af";
+const px = (v: number | null): string => (v === null ? "an unknown amount" : `${Math.abs(v).toFixed(2)} px`);
+
+/** The recalibration's state in one line, in the words and colours of the DEPZ viewer; null: none runs. */
+export function recalibrationText(s: RecalibrationStatus | null): { text: string; color: string } {
+  if (s === null) return { text: "Recalibration is off", color: NONE };
+  if (!s.available) return { text: s.code === "mono" ? "This camera has one eye; there is nothing to align." : "Recalibration does not support this camera's lens model.", color: NONE };
+  if (s.busy) return { text: "Recalibrating…", color: WORK };
+  if (s.state !== "off" && s.reason === "low_resolution") return { text: "Off at this resolution: the picture is too small to measure on", color: NONE };
+  const scale = s.distance === "shifted", off = px(scale ? s.distanceShiftPx : s.rowMisalignmentPx);
+  switch (s.state) {
+    case "off": return { text: "Recalibration is off", color: NONE };
+    case "starting": return { text: "Measuring…", color: NONE };
+    case "no_texture": return { text: "Cannot measure: the scene has too little texture", color: WAIT };
+    case "not_enough_data": return { text: "Not enough data to judge the alignment: move the camera, or point it at a more textured scene", color: WAIT };
+    case "adjusting": return { text: scale ? `Adjusting the depth scale (${off} off)` : `Adjusting (${off} off)`, color: WORK };
+    case "drift": return { text: `${scale ? "Depth scale off" : "Off"} by ${off}: press Recalibrate now`, color: WAIT };
+  }
+  if (scale) return { text: `Depth scale off by ${off}`, color: BAD };
+  if (s.shapeGrade === "good") return { text: `Aligned (${off})`, color: GOOD };
+  return s.shapeGrade === "poor" ? { text: `Misaligned by ${off}`, color: BAD } : { text: `Nearly aligned (${off})`, color: FAIR };
+}

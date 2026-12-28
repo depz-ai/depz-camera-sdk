@@ -406,7 +406,7 @@ public struct ControlSet {
         }
         try check(st)
         let bytes = buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
-        guard let text = String(validating: bytes, as: UTF8.self) else {
+        guard let text = utf8Text(bytes) else {
             throw DepzError(.invalidData, "a text of the library is not UTF-8")
         }
         return text

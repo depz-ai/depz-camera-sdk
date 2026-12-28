@@ -372,6 +372,7 @@ TEST_CASE("an engine's precisions: a TensorRT engine its slug's own, any other i
   CHECK(m.precisions_of("tensorrt", "tensorrt-FP16.1") == "fp16");  // a device number is the engine's
   CHECK(m.precisions_of("onnx", "onnx-cuda") == "fp32,tf32");
   CHECK(m.precisions_of("onnx", "onnx-cpu") == "fp32,tf32");
+  CHECK(m.precisions_of("onnx", "onnx-coreml-npu") == "fp16");      // a row with precisions of its own
   CHECK(m.precisions_of("rknn", "rknn-npu") == "fp16");
   CHECK(m.precisions_of("custom", "my-engine").empty());
 }
@@ -381,13 +382,14 @@ TEST_CASE("the SDK's manifest: the cpu pack, pinned for every platform it offers
   const Pack *cpu = m.pack("cpu");
   REQUIRE(cpu != nullptr);
   CHECK(cpu->plugin == "onnx");
-  // onnx-coreml: the same ONNX Runtime build (CoreML in the macOS wheels), usable where it has the provider
-  CHECK(cpu->engines == std::vector<std::string>{"onnx-cpu", "onnx-coreml"});
+  // onnx-coreml, -npu: the same ONNX Runtime build (CoreML in the macOS wheels), usable where it has the provider
+  CHECK(cpu->engines == std::vector<std::string>{"onnx-cpu", "onnx-coreml", "onnx-coreml-npu"});
   const Component *ort = m.component("ort-cpu");
   REQUIRE(ort != nullptr);
   CHECK(ort->version == "1.26.0");
   CHECK(ort->min_version == "1.19.0");
-  CHECK(ort->platforms.size() == 7);
+  CHECK(ort->platforms.size() == 8);
+  CHECK(ort->for_platform("ios-arm64") != nullptr);  // a framework of the app
   // Android: the app bundles onnxruntime-android's library (a dependency of the SDK's AAR)
   for (const auto &[platform, abi] : {std::pair<const char *, const char *>{"android-arm64", "arm64-v8a"}, {"android-x86_64", "x86_64"}}) {
     const ComponentFile *a = ort->for_platform(platform);
@@ -1232,7 +1234,7 @@ TEST_CASE("search order: added paths, DEPZ_ENGINE_PATH, the shared directory; DE
   CHECK(process_is_privileged() == false);  // this test process is not
 }
 
-TEST_CASE("Android: an APK's flat library folder holds the plugins and the app's runtime; other platforms unchanged") {
+TEST_CASE("Android: an APK's flat library folder holds the plugins and the app's runtime; iOS: the app's frameworks; others unchanged") {
   // engines.json rows_about: the plugins from <libdir>/depz-engines/, then <libdir> itself; the
   // app's runtime (delivery "app") in <libdir> after the added paths and DEPZ_ENGINE_PATH.
   const std::string libdir = "/data/app/ai.depz.sample/lib/x86_64";
@@ -1240,11 +1242,18 @@ TEST_CASE("Android: an APK's flat library folder holds the plugins and the app's
   CHECK(default_plugin_dirs("android-x86_64", plugdir) == std::vector<std::string>{plugdir, libdir});
   CHECK(default_plugin_dirs("android-arm64", plugdir) == std::vector<std::string>{plugdir, libdir});
   CHECK(default_app_lib_dirs("android-arm64", plugdir) == std::vector<std::string>{libdir});
-  for (const char *p : {"linux-x86_64", "linux-aarch64", "macos-arm64", "windows-amd64", "ios-arm64"}) {
+  for (const char *p : {"linux-x86_64", "linux-aarch64", "macos-arm64", "windows-amd64"}) {
     CHECK(default_plugin_dirs(p, plugdir) == std::vector<std::string>{plugdir});
     CHECK(default_app_lib_dirs(p, plugdir).empty());
   }
   CHECK(default_app_lib_dirs("android-arm64", "").empty());
+  // iOS: an app holds code only as frameworks, side by side in <App>/Frameworks
+  const std::string in_framework = "/a/My.app/Frameworks/DepzInference.framework/depz-engines";
+  CHECK(default_plugin_dirs("ios-arm64", in_framework) == std::vector<std::string>{"/a/My.app/Frameworks"});
+  CHECK(default_app_lib_dirs("ios-arm64", in_framework) ==
+        std::vector<std::string>{"/a/My.app/Frameworks/onnxruntime.framework"});
+  CHECK(default_plugin_dirs("ios-arm64", "").empty());
+  CHECK(default_app_lib_dirs("ios-arm64", "").empty());
 
   // The search order on Android: added paths, DEPZ_ENGINE_PATH, the app's folder, the shared one.
   {

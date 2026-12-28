@@ -510,16 +510,15 @@ endif()
 # with the closed part, the closed part's runners (parity/parity.hpp).
 add_executable(parity parity/parity.cpp parity/cache_dir.cpp parity/metrics.cpp parity/calibration_api.cpp parity/camera_listing.cpp parity/camera_models.cpp parity/camera_timing.cpp parity/classical_depth.cpp
   parity/controls.cpp parity/filters.cpp parity/filters_ceiling.cpp parity/postprocess.cpp parity/frame_info.cpp parity/stage_failure.cpp parity/photo.cpp parity/pipeline_config.cpp parity/canvas.cpp parity/pipeline_corrections.cpp parity/lens_models.cpp
-  parity/model_catalog.cpp parity/scale_fit.cpp parity/engine_slugs.cpp parity/recording.cpp parity/view_thumbnail.cpp parity/decode_gray.cpp parity/decode_nv12.cpp parity/jpeg_end.cpp
+  parity/model_catalog.cpp parity/scale_fit.cpp parity/engine_slugs.cpp parity/recording.cpp parity/view_thumbnail.cpp parity/decode_gray.cpp parity/decode_nv12.cpp parity/jpeg_end.cpp parity/start_pictures.cpp
   parity/open_failures.cpp parity/usbfs.cpp)
 target_link_libraries(parity PRIVATE depz_depth depz_capture depz_classical depz_controls depz_timing depz_doctest depz_json
-  depz_warnings)
+  depz_miniz depz_warnings)
 target_include_directories(parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/parity)
 target_compile_options(parity PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>)
 if(DEPZ_WITH_PRIVATE AND TARGET depz_private_parity)
   target_link_libraries(parity PRIVATE depz_private_parity)
   target_compile_definitions(parity PRIVATE DEPZ_PARITY_CLOSED=1)
-  target_link_libraries(parity PRIVATE depz_miniz)  # the golden runner's .npz reading
 endif()
 if(DEPZ_OPENCV_JPEG_SIMD_ON)
   set(_depz_jpeg_label jpeg-simd)
@@ -531,7 +530,7 @@ endif()
 # that this list names every family of parity/parity.cpp's families(). The whole report:
 # tests/run_parity.py (make test-native).
 set(DEPZ_PARITY_FAMILIES errors calibration-storage lens-models camera-protocol camera-models camera-listing camera-family-modes camera-family-controls camera-resolve camera-lock-keys settings cache-dir metrics
-  calibration-sdk-json calibration-api rectification view camera-timing point-time auto-exposure usbfs frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 jpeg-end region error-cases conformance
+  calibration-sdk-json calibration-api rectification view camera-timing point-time auto-exposure usbfs frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 jpeg-end start-pictures region error-cases conformance
   pipeline-description controls classical-depth model-support model-catalog engine-slugs engine-info runtime-version engine-placement engines-onnx-cpu engines-onnx-coreml engines-openvino engines-onnx-cuda engines-rknn-npu engines-litert-gpu
   engines-mnn engines-tensorrt engines-dynamic-output filters filters-ceiling postprocess scale-fit stage-failure photo pipeline-config canvas frame-calibration pipeline-corrections neural-depth neural-depth-onnx-cpu inference-controls pipeline-info recalibration-reset recalibration-stored-correction golden region-runtime data c-api not-ported)
 string(REPLACE ";" "," _depz_parity_list "${DEPZ_PARITY_FAMILIES}")

@@ -39,14 +39,40 @@ namespace Depz.Camera.Sdk
     /// settings in force now (<see cref="DepzSdk.Configure"/>); one made earlier keeps its own.</summary>
     public sealed partial record Settings
     {
-        /// <summary>The calibration web API's default server.</summary>
-        public const string DefaultCalibrationWeb = "https://depz.ai";
+        /// <summary>The calibration website's default address.</summary>
+        public const string DefaultCalibrationWebUrl = "https://depz.ai";
 
         /// <summary>Root folder of the models and the engines' caches; null: the platform's cache folder.</summary>
         public string? CacheDir { get; init; }
 
-        /// <summary>Server of the calibration web API; "": never ask the web.</summary>
-        public string CalibrationWeb { get; init; } = DefaultCalibrationWeb;
+        /// <summary>Root folder of what this device keeps of the cameras: calibrations
+        /// (calibrations/) and corrections (corrections/), which may exist nowhere else. Emptying the
+        /// cache folder does not delete it; null: the platform's data folder. A Unity app on Android gives Application.persistentDataPath.</summary>
+        public string? DataDir { get; init; }
+
+        /// <summary>Use the calibration website: read a camera's calibration and correction there
+        /// when the camera itself does not give them, and send it a copy of a new correction.
+        /// false: nothing is read from it or sent to it (DEPZ_CALIBRATION_WEB).</summary>
+        public bool CalibrationWeb { get; init; } = true;
+
+        /// <summary>Address of the calibration website, http or https; empty or no such address is
+        /// refused with invalid_argument, also while the website is off
+        /// (DEPZ_CALIBRATION_WEB_URL).</summary>
+        public string CalibrationWebUrl { get; init; } = DefaultCalibrationWebUrl;
+
+        /// <summary>Seconds one request to the website may take, all of it: name lookup,
+        /// connection, answer; also what one look at the attached cameras waits for the website in
+        /// all. Above 0 (DEPZ_CALIBRATION_WEB_TIMEOUT_S).</summary>
+        public double CalibrationWebTimeoutS { get; init; } = 2.0;
+
+        /// <summary>Keep a calibration that came from the camera's first pictures or the website on
+        /// this device (data folder, calibrations/) and read it there while the camera's name says
+        /// it is the same one (DEPZ_CALIBRATION_CACHE).</summary>
+        public bool CalibrationCache { get; init; } = true;
+
+        /// <summary>Keep a correction the camera cannot take on this device (data folder,
+        /// corrections/) and read it there (DEPZ_CORRECTION_LOCAL_COPY).</summary>
+        public bool CorrectionLocalCopy { get; init; } = true;
 
         /// <summary>Read and write the calibration correction in the camera.</summary>
         public bool CorrectionStore { get; init; } = true;
@@ -86,7 +112,12 @@ namespace Depz.Camera.Sdk
             return new Settings
             {
                 CacheDir = cfg.cache_dir == null ? null : Utf8.Read(cfg.cache_dir),
-                CalibrationWeb = cfg.calibration_web == null ? DefaultCalibrationWeb : Utf8.Read(cfg.calibration_web),
+                DataDir = cfg.data_dir == null ? null : Utf8.Read(cfg.data_dir),
+                CalibrationWeb = cfg.calibration_web != NativeMethods.DEPZ_SWITCH_OFF,
+                CalibrationWebUrl = cfg.calibration_web_url == null ? DefaultCalibrationWebUrl : Utf8.Read(cfg.calibration_web_url),
+                CalibrationWebTimeoutS = cfg.calibration_web_timeout_s,
+                CalibrationCache = cfg.calibration_cache != NativeMethods.DEPZ_SWITCH_OFF,
+                CorrectionLocalCopy = cfg.correction_local_copy != NativeMethods.DEPZ_SWITCH_OFF,
                 CorrectionStore = cfg.correction_store != NativeMethods.DEPZ_SWITCH_OFF,
                 Recalibration = RecalibrationConfig.ModeOf(cfg.recalibration),
                 RecalibrationHeldTerms = (CorrectionTerms)cfg.recalibration_held_terms,
@@ -194,10 +225,14 @@ namespace Depz.Camera.Sdk
             }
         }
 
-        /// <summary>Puts the settings in force for what is made from now on.</summary>
+        /// <summary>Puts the settings in force for what is made from now on. A value the SDK refuses
+        /// (an empty <see cref="Settings.CalibrationWebUrl"/>, a time that is not above 0):
+        /// DepzException (invalid_argument), and the settings before stay.</summary>
         public static void Configure(Settings settings)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
+            try { Create(settings, null).Dispose(); }
+            catch (Exception e) when (Settings.NotLoaded(e)) { }   // the first call that needs the library says it
             lock (Lock) _current = settings;
         }
 
@@ -385,41 +420,54 @@ namespace Depz.Camera.Sdk
         internal static depz_context_handle Context() => Context(CurrentSettings);
 
         /// <summary>The native context of s, the settings in force where the object that asks was made.</summary>
-        internal static unsafe depz_context_handle Context(Settings s)
+        internal static depz_context_handle Context(Settings s)
         {
             lock (Lock)
             {
                 if (_made is { } m && ReferenceEquals(m.Settings, s)) return m.Ctx;
-                depz_config_t cfg;
-                NativeMethods.depz_config_init(&cfg);
-                var cache = Utf8.Bytes(s.CacheDir);
-                var web = Utf8.Bytes(s.CalibrationWeb);
-                depz_context_handle ctx;
                 var sink = s.Log == null ? null : new LogSink(s.Log);
-                fixed (byte* pc = cache)
-                fixed (byte* pw = web)
-                {
-                    cfg.cache_dir = pc;
-                    cfg.calibration_web = pw;
-                    cfg.log_level = (int)s.LogLevel;
-                    if (sink != null)
-                    {
-                        cfg.log = LogSink.Trampoline;
-                        cfg.log_user = (void*)sink.Id;
-                    }
-                    cfg.correction_store = s.CorrectionStore ? NativeMethods.DEPZ_SWITCH_ON : NativeMethods.DEPZ_SWITCH_OFF;
-                    cfg.recalibration = s.Recalibration == null
-                        ? NativeMethods.DEPZ_RECAL_AUTO
-                        : RecalibrationConfig.NativeMode(s.Recalibration.Value);
-                    cfg.recalibration_held_terms = (uint)s.RecalibrationHeldTerms;
-                    cfg.linux_backend = (int)s.LinuxBackend;
-                    cfg.camera_clock = s.CameraClock == null ? NativeMethods.DEPZ_SWITCH_DEFAULT
-                        : s.CameraClock.Value ? NativeMethods.DEPZ_SWITCH_ON : NativeMethods.DEPZ_SWITCH_OFF;
-                    try { Status.Check(NativeMethods.depz_context_create(&cfg, out ctx)); }
-                    catch { sink?.Dispose(); throw; }
-                }
+                depz_context_handle ctx;
+                try { ctx = Create(s, sink); }
+                catch { sink?.Dispose(); throw; }
                 if (sink != null) sink.Attach(ctx);
                 if (ReferenceEquals(s, _current)) _made = (s, ctx);   // the previous context stays alive while what uses it does
+                return ctx;
+            }
+        }
+
+        private static unsafe depz_context_handle Create(Settings s, LogSink? sink)
+        {
+            static int Switch(bool on) => on ? NativeMethods.DEPZ_SWITCH_ON : NativeMethods.DEPZ_SWITCH_OFF;
+            depz_config_t cfg;
+            NativeMethods.depz_config_init(&cfg);
+            var cache = Utf8.Bytes(s.CacheDir);
+            var data = Utf8.Bytes(s.DataDir);
+            var url = Utf8.Bytes(s.CalibrationWebUrl);
+            fixed (byte* pc = cache)
+            fixed (byte* pd = data)
+            fixed (byte* pu = url)
+            {
+                cfg.cache_dir = pc;
+                cfg.data_dir = pd;
+                cfg.calibration_web = Switch(s.CalibrationWeb);
+                cfg.calibration_web_url = pu;
+                cfg.calibration_web_timeout_s = s.CalibrationWebTimeoutS;
+                cfg.calibration_cache = Switch(s.CalibrationCache);
+                cfg.correction_local_copy = Switch(s.CorrectionLocalCopy);
+                cfg.log_level = (int)s.LogLevel;
+                if (sink != null)
+                {
+                    cfg.log = LogSink.Trampoline;
+                    cfg.log_user = (void*)sink.Id;
+                }
+                cfg.correction_store = Switch(s.CorrectionStore);
+                cfg.recalibration = s.Recalibration == null
+                    ? NativeMethods.DEPZ_RECAL_AUTO
+                    : RecalibrationConfig.NativeMode(s.Recalibration.Value);
+                cfg.recalibration_held_terms = (uint)s.RecalibrationHeldTerms;
+                cfg.linux_backend = (int)s.LinuxBackend;
+                cfg.camera_clock = s.CameraClock == null ? NativeMethods.DEPZ_SWITCH_DEFAULT : Switch(s.CameraClock.Value);
+                Status.Check(NativeMethods.depz_context_create(&cfg, out var ctx));
                 return ctx;
             }
         }
@@ -430,10 +478,13 @@ namespace Depz.Camera.Sdk
         internal static Settings FromEnvSafe()
         {
             try { return FromEnv(); }
-            catch (DllNotFoundException) { return new Settings(); }
-            catch (EntryPointNotFoundException) { return new Settings(); }
-            catch (DepzException e) when (e.Code == ErrorCode.Unavailable && e.Details.TryGetValue("reason", out var r)
-                                           && r as string == "native_load_failed") { return new Settings(); }   // NativeLoader.LoadFailure: the next call says it
+            catch (Exception e) when (NotLoaded(e)) { return new Settings(); }   // the next call says it
         }
+
+        /// <summary>Whether e says that the native library is not there (NativeLoader.LoadFailure).</summary>
+        internal static bool NotLoaded(Exception e) =>
+            e is DllNotFoundException || e is EntryPointNotFoundException
+            || (e is DepzException d && d.Code == ErrorCode.Unavailable && d.Details.TryGetValue("reason", out var r)
+                && r as string == "native_load_failed");
     }
 }

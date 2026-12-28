@@ -64,6 +64,9 @@ about 25 times faster than its CPU; the Snapdragon NPU is not used.
 `linux-aarch64`, `windows-amd64`, `windows-arm64` and `macos-arm64`.
 **C#:** `dotnet add package Depz.Camera.Sdk`. **Unity:** see `unity/` below.
 **Rust:** `cargo add depz-camera-sdk`. **TypeScript / Node.js:** `npm install @depz/camera-sdk`.
+**Web pages:** `npm install @depz/camera-sdk-web` (a live camera: Chrome and Edge on a computer).
+**iPhone, iPad (iOS 17 or newer):** the Swift package `DepzCameraSdk-ios-<version>.zip` on the
+[release](https://github.com/depz-ai/depz-camera-sdk/releases/latest); its folder is added to an Xcode project.
 **Java:** Maven Central `io.github.depz-ai:depz-camera-sdk` (0.3.5 until January 2027).
 
 `depz-camera-sdk` installs the SDK's three packages at one version:
@@ -98,11 +101,12 @@ each with its `.sha256`. Certificate SHA-256
 
 | Path | Contents |
 |---|---|
-| [Releases](https://github.com/depz-ai/depz-camera-sdk/releases) | Wheels for Linux, Windows (x64, ARM64) and macOS, the end-user installers, the C / C++ archives, the NuGet and Unity packages, the Android APKs, the release manifest |
+| [Releases](https://github.com/depz-ai/depz-camera-sdk/releases) | Wheels for Linux, Windows (x64, ARM64) and macOS, the end-user installers, the C / C++ archives, the NuGet and Unity packages, the Swift package for iPhone and iPad, the web SDK's npm package, the Android APKs, the release manifest |
 | `depz_camera_sdk/`, `depz_camera_sdk_inference/`, `depz_camera_sdk_depth/` | Read-only mirror of the Python SDK's open source: the extension surface you subclass and read (controls, filters, engine and model interfaces and registries, data types, the package API) |
 | `depz_camera_metadata_codec/` | The open part of the metadata codec (`depz-camera-metadata-codec`): the lens projections (`lensmath/`: Kannala-Brandt, EUCM, mrcal's splined model) and the camera catalog |
 | `csharp/` | The C# binding's sources (`Depz.Camera.Sdk`, Apache-2.0) |
-| `swift/` | The Swift binding's sources (macOS, Apache-2.0) |
+| `swift/` | The Swift binding's sources (macOS, iPhone and iPad, Apache-2.0) |
+| `web/` | The TypeScript sources of the SDK for web pages (`@depz/camera-sdk-web`, Apache-2.0). Its core comes compiled in the npm package; the package cannot be built from here |
 | `ros2/` | The ROS 2 driver's sources (package `depz_camera`, Humble and Jazzy, Apache-2.0); its `.deb` files are on the releases |
 | `examples/` | Python examples: `depth_frames.py` (find a camera, run a depth model, read frames with their timing, the recalibration status) |
 | `native/` | The open part of the native SDK (C++20 inside, a C ABI outside); its own `README.md` says what is ported |

@@ -3,7 +3,7 @@
 #ifdef DEPZ_CATALOG_FACTS_ONLY
 #define DEPZ_CATALOG_COMMIT "c55946bf"
 #define DEPZ_RIGHT_HALF_TURNED_FIRMWARE {1, 1}, {3, std::nullopt}
-#define DEPZ_MIN_FIRMWARE {"varius", 4}, {"turned_eyes", 5}, {"minima", 3}, {"clarity", 1}
+#define DEPZ_MIN_FIRMWARE {"varius", 6}, {"turned_eyes", 7}, {"minima", 3}, {"clarity", 1}
 #else
 {"v_RZC2", "STEREO-CAMERA-CLARITY-REGULAR-LENSES-ENCLOSED-V21",
  {"STEREO-CAMERA-CLARITY-REGULAR-LENSES-V21"},

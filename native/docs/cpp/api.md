@@ -2121,8 +2121,9 @@ inline bool is_model_cached(const Context &ctx, const char *slug, const char *va
 ```
 
 Offline preparation (not needed before Inference::create, which downloads what it lacks):
-whether the files Inference::create would use for a model, an engine (nullptr: the
-default rule's) and a size (0, 0: the variant's) are in the cache. Python: is_model_cached().
+whether Inference::create for a model, an engine and a size (0, 0: the variant's) starts from
+the cache, without the network. Engine nullptr: the files of any engine the default rule would
+try are enough (one whose file cannot be had gives way). Python: is_model_cached().
 
 ### download_model
 

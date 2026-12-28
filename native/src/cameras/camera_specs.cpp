@@ -24,6 +24,10 @@ const FamilyData *spec_by_camera_family(std::string_view camera_family) noexcept
   return nullptr;
 }
 
+bool sends_calibration_strip(const FamilyData &f, std::optional<int64_t> firmware) noexcept {
+  return f.calibration_strip_firmware > 0 && firmware && *firmware >= f.calibration_strip_firmware;
+}
+
 namespace {
 
 bool has_turned_eyes(const CameraModel &m) noexcept {

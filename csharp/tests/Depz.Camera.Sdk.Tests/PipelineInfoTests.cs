@@ -15,7 +15,7 @@ namespace Depz.Camera.Sdk.Tests
     /// variant is the one the model was built with, the case's).</summary>
     public class PipelineInfoTests
     {
-        static readonly Settings NoStore = new Settings { CorrectionStore = false, CalibrationWeb = "" };
+        static readonly Settings NoStore = new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false };
 
         public PipelineInfoTests() { DepzSdk.Configure(NoStore); }
 

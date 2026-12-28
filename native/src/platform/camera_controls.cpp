@@ -4,6 +4,7 @@
 #include "platform/camera_controls.hpp"
 
 #include "common/abi.hpp"
+#include "platform/camera_link.hpp"
 #include "platform/camera_listing.hpp"
 #if defined(__linux__)
 #include "platform/linux_controls.hpp"
@@ -11,7 +12,12 @@
 #elif defined(_WIN32)
 #include "platform/windows_controls.hpp"
 #elif defined(__APPLE__)
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#include "platform/ios_controls.hpp"
+#else
 #include "platform/darwin_controls.hpp"
+#endif
 #endif
 
 namespace depz::platform {
@@ -29,6 +35,7 @@ const ControlRow *control_row(std::string_view name) noexcept {
 std::unique_ptr<CameraControls> open_camera_controls(const std::string &os_id, const std::string &serial,
                                                      const ControlsDegraded &degraded) {
   refuse_if_devices_blocked(os_id);
+  if (const CameraLink *link = camera_link_of(os_id)) return link->open_controls(os_id, degraded);
 #if defined(__linux__)
   (void)serial;  // macOS only
   (void)degraded;
@@ -38,6 +45,9 @@ std::unique_ptr<CameraControls> open_camera_controls(const std::string &os_id, c
   (void)serial;  // macOS only
   (void)degraded;
   return win::open_windows_controls(os_id);
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+  (void)serial;
+  return open_ios_controls(os_id, degraded);
 #elif defined(__APPLE__)
   return open_darwin_controls(os_id, serial, degraded);
 #else

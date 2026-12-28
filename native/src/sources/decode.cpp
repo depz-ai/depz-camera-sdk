@@ -372,6 +372,10 @@ Bgr decode_to_bgr(std::string_view payload, std::string_view fourcc, int32_t wid
     if (!nv12_fits(payload, width, height)) return {};
     cv::Mat nv12(height * 3 / 2, width, CV_8UC1, const_cast<char *>(payload.data()));
     cv::cvtColor(nv12, bgr, cv::COLOR_YUV2BGR_NV12);
+  } else if (fourcc == "RGBA") {  // a browser: the picture it decoded (depz-camera-sdk-web)
+    const int64_t expected = static_cast<int64_t>(width) * height * 4;
+    if (expected <= 0 || static_cast<int64_t>(payload.size()) < expected) return {};
+    cv::cvtColor(cv::Mat(height, width, CV_8UC4, const_cast<char *>(payload.data())), bgr, cv::COLOR_RGBA2BGR);
   } else {
     const std::optional<JpegScan> scan = JpegScan::of(payload);
     if (!is_whole(payload, scan)) return {};

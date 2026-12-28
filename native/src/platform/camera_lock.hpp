@@ -12,7 +12,8 @@
 // - file: <folder>/<key>.lock; the folder: $DEPZ_CAMERA_LOCK_DIR (test runs),
 //   else /tmp/depz-camlocks (1777, files 0666, no links followed, regular files
 //   only, read-only when this user may not write; a folder that is not a real
-//   sticky world-writable one or this user's: ~/.cache/depz/camlocks), Windows
+//   sticky world-writable one or this user's: ~/.cache/depz/camlocks), iOS the
+//   app's own Library/Caches/depz/camlocks, Windows
 //   %ProgramData%\DEPZ\camlocks (else %LOCALAPPDATA%\DEPZ\camlocks).
 // - lock: POSIX flock (shared / exclusive); Windows LockFileEx on byte 0.
 //   The kernel's: a holder that dies releases it.

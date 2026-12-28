@@ -47,7 +47,7 @@ struct Script {
   bool stop_after = false;  // capture_stopped once the frames are out
   bool closed = false;
   depz::platform::StreamRequest asked;
-  int32_t height = 2;  // the stream's (a timing model's mode: 720)
+  int32_t width = 4, height = 2;  // the stream's (a timing model's mode: 720)
 };
 
 class FakeStream final : public depz::platform::CaptureStream {
@@ -68,7 +68,7 @@ class FakeStream final : public depz::platform::CaptureStream {
     std::lock_guard<std::mutex> lock(s_.mu);
     s_.closed = true;
   }
-  int32_t width() const noexcept override { return 4; }
+  int32_t width() const noexcept override { return s_.width; }
   int32_t height() const noexcept override { return s_.height; }
   std::string fourcc() const override { return fourcc_; }
   const char *clock_domain() const noexcept override { return domain_; }
@@ -703,6 +703,78 @@ TEST_CASE("a JPEG that came without its end goes to nobody, is counted in frames
         CHECK(cap.recording_stats()[1] == 0);
         CHECK(said == 0);
       });
+}
+
+TEST_CASE("a picture with the calibration strip goes to nobody, is not lost and takes no sequence") {
+  // contracts/first-frames; the reference: test_start_pictures.py
+  auto picture = [](bool strip) {  // YUYV, 320 x 64
+    std::string p(320 * 64 * 2, '\x5a');
+    for (size_t y = 0; strip && y < 4; y++)
+      for (size_t x = 0; x < 64; x++) p[(y * 320 + x) * 2] = (0xD52C >> (15 - x / 4) & 1) ? '\xeb' : '\x10';
+    return p;
+  };
+  const std::string seen = "s.s.s.......";
+  Script s;
+  s.width = 320;
+  s.height = 64;
+  for (size_t k = 0; k < seen.size(); k++)
+    s.frames.push_back(frame(picture(seen[k] == 's'), INT64_C(1000000000) + static_cast<int64_t>(k) * INT64_C(33000000)));
+  Fanned fanned;
+  Logged log;
+  depz::sources::CameraCapture cap(stand_in_options(s, "YUYV", "linux_monotonic", false,
+                                                    [&](depz::sources::CaptureOptions &o) {
+                                                      o.width = 320;
+                                                      o.height = 64;
+                                                      o.fanout = std::ref(fanned);
+                                                      o.log = log.fn();
+                                                      o.frames_read_before = 10;  // an earlier stream: 2 of them left out
+                                                      o.frames_skipped_before = 2;
+                                                    }));
+  cap.open();
+  REQUIRE(fanned.wait(9) == 9);
+  cap.close();
+  size_t k = 0;
+  for (size_t i = 0; i < seen.size(); i++) {
+    if (seen[i] == 's') continue;
+    CHECK(fanned.got[k].payload == picture(false));
+    CHECK(fanned.got[k].sequence == 9 + static_cast<int64_t>(k));       // no gap
+    CHECK(fanned.got[k].pts_us == static_cast<int64_t>(i) * 33000);  // its own time
+    k++;
+  }
+  const auto stats = cap.recording_stats();
+  CHECK(stats[0] == 10 + 12);
+  CHECK(stats[1] == 0);
+  CHECK(cap.skipped_at_start()[0] == 3);
+  CHECK(cap.skipped_at_start()[1] == 5);
+  CHECK(log.count(DEPZ_LOG_WARNING, "strip") == 0);
+}
+
+TEST_CASE("a scene that looks like a strip: nothing is left out unless the camera's firmware is known to send one") {
+  std::string scene;  // YUYV, 1280 x 40, a sharp edge where a strip would end (line 24)
+  for (int y = 0; y < 40; y++)
+    for (int x = 0; x < 1280; x++) scene += {static_cast<char>((y < 24 ? 60 : 110) + x % 7), '\x80'};
+  for (const bool sends : {false, true}) {
+    CAPTURE(sends);
+    Script s;
+    s.width = 1280;
+    s.height = 40;
+    for (int i = 0; i < 20; i++) s.frames.push_back(frame(scene, INT64_C(1000000000) + i * INT64_C(33333333)));
+    std::atomic<int> given{0};
+    auto small = [&](depz::sources::CaptureOptions &o) {
+      o.fourcc = "YUYV";
+      o.width = 1280;
+      o.height = 40;
+      o.sends_strip = sends;
+      o.fanout = [&](const depz::recording::RecFrame &) { given++; };
+    };
+    depz::sources::CameraCapture cap(stand_in_options(s, "YUYV", "linux_monotonic", false, small));
+    cap.open();
+    const int want = sends ? 17 : 20;
+    for (int i = 0; i < 500 && given < want; i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    CHECK(given == want);
+    CHECK(cap.skipped_at_start()[0] == 20 - want);
+    cap.close();
+  }
 }
 
 TEST_CASE("the timing controls: read when the controls come, read back every exposure_poll_ns of arrival") {

@@ -9,16 +9,21 @@
 import DepzCameraSdk
 import Foundation
 
+// docs:begin command-line
 let args = CommandLine.arguments
+// docs:end command-line
 guard args.count >= 2 else {
     print("usage: ReplayDepth <recording.mkv> [model] [variant] [engine]")
     exit(2)
 }
+// docs:begin arguments
+// ReplayDepth <recording.mkv> [model] [variant] [engine]
 func arg(_ i: Int) -> String? { args.count > i && !args[i].isEmpty ? args[i] : nil }
 let engine = arg(4)
+// docs:end arguments
 
 // docs:begin settings
-configure(Settings(calibrationWeb: "", correctionStore: false, recalibration: .off))
+configure(Settings(calibrationWeb: false, correctionStore: false, recalibration: .off))
 // docs:end settings
 do throws(DepzError) {
     // docs:begin replay

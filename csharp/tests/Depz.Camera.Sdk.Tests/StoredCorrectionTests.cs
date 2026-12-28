@@ -62,7 +62,7 @@ namespace Depz.Camera.Sdk.Tests
 
         public StoredCorrectionTests()
         {
-            DepzSdk.Configure(new Settings { CorrectionStore = true, CalibrationWeb = "" });
+            DepzSdk.Configure(new Settings { CorrectionStore = true, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false });
         }
 
         static bool SameJson(JsonNode? a, JsonNode? b, double tol)

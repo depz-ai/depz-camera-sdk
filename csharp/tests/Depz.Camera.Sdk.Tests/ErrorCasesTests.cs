@@ -20,7 +20,7 @@ namespace Depz.Camera.Sdk.Tests
         public ErrorCasesTests(ITestOutputHelper output)
         {
             _out = output;
-            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = "" });
+            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false });
         }
 
         sealed class Typed : Exception { public Typed(string why) : base(why) { } }

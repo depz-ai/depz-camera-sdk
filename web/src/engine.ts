@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: Apache-2.0
+// The networks: ONNX Runtime Web on the engine that was asked for by name, "webgpu" or "wasm".
+// An engine that cannot run is an error; no other one is taken in its place.
+import { DepzError, ErrorCode } from "./errors.ts";
+import type { NetworkInput } from "./core.ts";
+import { webgpuRuntime } from "./runtime.ts";
+
+export type EngineName = "webgpu" | "wasm";
+
+type Ort = typeof import("onnxruntime-web");
+let loaded: { engine: EngineName; ort: Ort } | null = null;
+
+/** Why WebGPU does not run here, or null. A software adapter is not the graphics card asked for. */
+export async function webgpuProblem(): Promise<string | null> {
+  if (typeof navigator === "undefined" || !("gpu" in navigator) || !navigator.gpu) return "this browser has no WebGPU";
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }).catch(() => null);
+  if (adapter === null) return "WebGPU found no graphics card";
+  if (adapter.info?.isFallbackAdapter) return "WebGPU offers a software adapter only";
+  return null;
+}
+
+async function runtime(engine: EngineName, url: string | null): Promise<Ort> {
+  if (loaded?.engine === engine) return loaded.ort;
+  const ort = (engine === "webgpu" ? await import("../runtime/ort.webgpu.mjs") : await import("onnxruntime-web/wasm")) as unknown as Ort;
+  ort.env.wasm.numThreads = 1; // no threads: a page needs no special headers
+  if (engine === "webgpu") ort.env.wasm.wasmBinary = await webgpuRuntime(url);
+  ort.env.logLevel = "error";
+  loaded = { engine, ort };
+  return ort;
+}
+
+export class Network {
+  readonly engine: EngineName;
+  private readonly ort: Ort;
+  private readonly session: import("onnxruntime-web").InferenceSession;
+
+  private constructor(engine: EngineName, ort: Ort, session: import("onnxruntime-web").InferenceSession) {
+    this.engine = engine;
+    this.ort = ort;
+    this.session = session;
+  }
+
+  static async open(engine: EngineName, model: Uint8Array, runtimeUrl: string | null = null): Promise<Network> {
+    if (engine !== "webgpu" && engine !== "wasm") throw new DepzError(ErrorCode.InvalidArgument, `no such engine: ${String(engine)}`, { engine });
+    if (engine === "webgpu") {
+      const why = await webgpuProblem();
+      if (why !== null) throw new DepzError(ErrorCode.Unavailable, why, { engine });
+    }
+    try {
+      const ort = await runtime(engine, runtimeUrl);
+      return new Network(engine, ort, await ort.InferenceSession.create(model, { executionProviders: [engine] }));
+    } catch (e) {
+      if (e instanceof DepzError) throw e;
+      throw new DepzError(ErrorCode.EngineBuildFailed, `the engine "${engine}" could not be made: ${textOf(e)}`, { engine });
+    }
+  }
+
+  async run(inputs: readonly NetworkInput[], outputName: string | null): Promise<{ data: Float32Array; shape: readonly number[] }> {
+    const names = this.session.inputNames;
+    if (names.length !== inputs.length) throw new DepzError(ErrorCode.Internal, "the network's inputs are not the model's");
+    const feeds: Record<string, import("onnxruntime-web").Tensor> = {};
+    // a copy: the core's memory may move while the network runs
+    inputs.forEach((t, i) => { feeds[names[i]] = new this.ort.Tensor("float32", t.data.slice(), t.shape); });
+    const wanted = outputName ?? this.session.outputNames[0];
+    try {
+      const out = (await this.session.run(feeds, [wanted]))[wanted];
+      const data = (await out.getData()) as Float32Array;
+      out.dispose();
+      return { data, shape: out.dims };
+    } catch (e) {
+      throw new DepzError(/device.*(lost|destroyed)/i.test(textOf(e)) ? ErrorCode.EngineDeviceLost : ErrorCode.Internal, `a run on "${this.engine}" failed: ${textOf(e)}`, { engine: this.engine });
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.session.release();
+  }
+}
+
+function textOf(e: unknown): string {
+  return (e instanceof Error ? e.message : String(e)).split("\n")[0].slice(0, 300);
+}

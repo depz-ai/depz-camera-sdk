@@ -205,6 +205,35 @@ class CaptureMode:
         return f"{base}/stereo" if self.stereo else base
 
 
+@dataclass(frozen=True, slots=True)
+class HiddenMode:
+    """A mode the firmware has for ONE kind of program outside the SDK (:attr:`reason`). The SDK and the viewer
+    never offer or open it: its picture is not an image as it stands.
+
+    The camera codes a normal pair (:attr:`pair`, both eyes side by side, each the sensor's whole picture at one
+    scale) and only the size in the JPEG header says ``width × height``. A decoder then lays the pair's
+    :attr:`tile` blocks out in lines of the wrong length. In reading order tile ``k`` stands at column
+    ``k % (width / tile_w)``, row ``k // (width / tile_w)`` of the picture and belongs at column
+    ``k % (pair_w / tile_w)``, row ``k // (pair_w / tile_w)`` of the pair; what is left over at the end is blank."""
+    width: int
+    height: int
+    fps: float
+    fourcc: str
+    pair: tuple[int, int]
+    tile: tuple[int, int]
+    reason: str
+    """Who it is for. ``"firefox_linux"``: Firefox on Linux opens a camera only in a fixed list of sizes,
+    and none of them holds both eyes."""
+
+    @property
+    def slug(self) -> str:
+        return f"{self.pair[0] // 2}x{self.pair[1]}@{self.fps:g}/{self.fourcc}/stereo/tiles"
+
+
+FIREFOX_LINUX = HiddenMode(960, 720, 30, "MJPG", pair=(1536, 432), tile=(16, 8), reason="firefox_linux")
+"""768×432 per eye. No camera lists a 960×720 of its own, so a page knows the mode by its size."""
+
+
 # ───────────────────────────── CameraSpec ────────────────────────────
 
 @dataclass(frozen=True, slots=True)
@@ -294,6 +323,18 @@ class CameraSpec:
     """Modes a released SDK offered and this one no longer does: no camera offers them, but a recording made
     in one opens and keeps the exposures of its rate (:func:`spec_of_recording`)."""
 
+    hidden_modes: tuple[HiddenMode, ...] = ()
+    """Modes for programs outside the SDK (:class:`HiddenMode`): data for the contract and the web page,
+    never offered, not known to :meth:`get_mode`."""
+
+    hidden_modes_firmware: Optional[int] = None
+    """The first firmware number of the family with :attr:`hidden_modes`; ``None``: no firmware has them yet."""
+
+    calibration_strip_firmware: Optional[int] = None
+    """The first firmware number of the family whose cameras send their calibration in the first pictures of a
+    stream (``contracts/first-frames``); ``None``: no firmware does yet. Such a camera's calibration is never
+    asked of the website."""
+
     def __post_init__(self) -> None:
         if not self.modes:
             return
@@ -309,6 +350,22 @@ class CameraSpec:
                 raise DepzError(ErrorCode.INVALID_ARGUMENT,
                     f"spec {self.camera_family!r}: removed mode {m.slug} is a whole "
                     f"picture at one scale; offer it instead")
+        for h in self.hidden_modes:
+            (w, ht), (tw, th) = h.pair, h.tile
+            whole = ModeGeometry(self.sensor_eye[0] / (w // 2), self.sensor_eye[1] / ht)
+            if (whole.kind(w // 2, ht, *self.sensor_eye) not in OFFERED_KINDS or w % (2 * tw) or ht % th
+                    or h.width % tw or h.height % th or w * ht > h.width * h.height
+                    or any((m.width, m.height) == (h.width, h.height) for m in
+                           self.modes + self.removed_modes + self.fast_modes + self.fast_removed_modes)):
+                raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                    f"spec {self.camera_family!r}: hidden mode {h.slug} must hold the whole picture of both eyes "
+                    f"at one scale, in whole tiles, in a frame size of its own")
+
+    def sends_calibration_strip(self, firmware: Optional[int]) -> bool:
+        """Whether a camera of this family on this firmware number (``None``: unknown, then not) sends its
+        calibration in a stream's first pictures (:attr:`calibration_strip_firmware`)."""
+        return self.calibration_strip_firmware is not None and firmware is not None \
+            and firmware >= self.calibration_strip_firmware
 
     def has_fast_modes(self, model: "CameraModel", firmware: Optional[int]) -> bool:
         """Whether a camera of this family, ``model`` its catalog model, has the fast modes on this

@@ -18,7 +18,7 @@ namespace Depz.Camera.Sdk.Tests
     /// pinned one is refused; and the "engine pack not installed" message names the C# call.</summary>
     public class EngineInstallTests
     {
-        public EngineInstallTests() { DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = "" }); }
+        public EngineInstallTests() { DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false }); }
 
         /// <summary>Answers every GET with `size` bytes (a whole answer, Connection: close) and
         /// records the paths asked for.</summary>

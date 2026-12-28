@@ -258,8 +258,9 @@ public func buildInference(_ slug: String, _ variant: String, engine: String? = 
     return try Inference(owning: raw)
 }
 
-/// Whether the files buildInference would use for these arguments are in the cache (engine nil:
-/// the default rule's), for offline preparation (Python: is_model_cached).
+/// Whether buildInference with these arguments starts from the cache, without the network, for
+/// offline preparation (Python: is_model_cached). Engine nil: the files of any engine the default
+/// rule would try are enough, as one whose file cannot be had gives way to the next.
 public func isModelCached(_ slug: String, _ variant: String, engine: String? = nil,
                           inputSize: (width: Int32, height: Int32)? = nil) throws(DepzError) -> Bool {
     let ctx = try context()

@@ -150,7 +150,7 @@ class StandInStream final : public CaptureStream {
  public:
   StandInStream(const StreamRequest &r, const StandInCamera &cam, bool headerless)
       : os_id_(r.os_id), clock_domain_(cam.clock_domain), failures_(cam.failures), headerless_(headerless),
-        period_(std::chrono::nanoseconds(static_cast<int64_t>(1e9 / measured_fps(r, cam)))),
+        start_strips_(cam.start_strips), period_(std::chrono::nanoseconds(static_cast<int64_t>(1e9 / measured_fps(r, cam)))),
         next_(std::chrono::steady_clock::now()) {
     if (!cam.recording.empty()) {
       reader_ = std::make_unique<recording::MkvReader>(cam.recording);
@@ -192,6 +192,7 @@ class StandInStream final : public CaptureStream {
     f.ts_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                   std::chrono::steady_clock::now().time_since_epoch())
                   .count();
+    if (!reader_ && sequence_ % 2 == 0 && sequence_ / 2 < start_strips_) f.payload = with_strip();
     f.sequence = ++sequence_;
     if (failures_.corrupt_every > 0 && sequence_ % failures_.corrupt_every == 0) f.payload = damaged(f.payload);
     // (the second half's first bytes in the header's place: length and end mark as always)
@@ -207,6 +208,16 @@ class StandInStream final : public CaptureStream {
   const char *clock_domain() const noexcept override { return clock_domain_.c_str(); }
 
  private:
+  // The grey picture with the calibration strip's marker (contracts/first-frames): 16 cells of the first row.
+  std::string with_strip() const {
+    std::string p = grey_;
+    const size_t cell = width_ >= 3840 ? 8 : 4, high = 4, stride = static_cast<size_t>(width_) * 2;
+    for (size_t y = 0; y < high && (y + 1) * stride <= p.size(); y++)
+      for (size_t x = 0; x < 16 * cell && x < static_cast<size_t>(width_); x++)
+        p[y * stride + 2 * x] = (0xD52C >> (15 - x / cell) & 1) != 0 ? '\xeb' : '\x10';
+    return p;
+  }
+
   // A frame that came damaged: a JPEG's start of image and then nothing of one (no frame
   // header: no decoder makes a picture of it), a raw frame cut short (decoding skips it).
   std::string damaged(const std::string &payload) const {
@@ -223,6 +234,7 @@ class StandInStream final : public CaptureStream {
   std::string clock_domain_;
   StandInFailures failures_;
   bool headerless_;
+  int64_t start_strips_;
   std::chrono::nanoseconds period_;
   std::chrono::steady_clock::time_point next_;
   std::unique_ptr<recording::MkvReader> reader_;  // read by next() alone (the pump's thread)
@@ -405,6 +417,10 @@ std::optional<StandInCamera> stand_in_camera() {
   if (doc.contains("controls")) {
     if (!doc["controls"].is_boolean()) refuse(file, "\"controls\" is not true or false");
     s.controls = doc["controls"].get<bool>();
+  }
+  if (doc.contains("start_strips")) {
+    if (has_rec) refuse(file, "\"start_strips\" is for the grey stream, not a recording");
+    s.start_strips = count_of(doc, "start_strips", file);
   }
   if (doc.contains("base_record")) {
     if (!doc["base_record"].is_object()) refuse(file, "\"base_record\" is not an object");

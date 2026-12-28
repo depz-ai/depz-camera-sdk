@@ -17,7 +17,7 @@ namespace Depz.Camera.Sdk.Tests
     /// first packet's intrinsics and rectified pictures.</summary>
     public class PipelineCorrectionTests
     {
-        static readonly Settings NoStore = new Settings { CorrectionStore = false, CalibrationWeb = "" };
+        static readonly Settings NoStore = new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false };
 
         public PipelineCorrectionTests() { DepzSdk.Configure(NoStore); }
 

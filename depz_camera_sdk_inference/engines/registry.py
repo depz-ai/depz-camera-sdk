@@ -282,7 +282,8 @@ def _probe_engines_now() -> list[str]:
         for ep in list_available_eps():
             slug = f"onnx-{ep}"
             # engine_runtime_min: not on this runtime; NVIDIA's: no driver / libraries here
-            if _below_runtime_min(slug) is None and _nvidia_refusal(slug) is None:
+            if _below_runtime_min(slug) is None and _nvidia_refusal(slug) is None \
+                    and _hardware_refusal(slug) is None:
                 out.append(slug)
         # A provider that is a plugin library (onnxruntime-qnn): its library registered and its
         # device of the contract's type there (the Snapdragon's GPU), on a runtime new enough.
@@ -402,6 +403,17 @@ def _nvidia_refusal(slug: str) -> "Optional[str]":
     return installed_cuda_refusal(check_libs=slug == "onnx-cuda")
 
 
+def _hardware_refusal(slug: str) -> "Optional[str]":
+    """Why this computer lacks the hardware an ONNX Runtime engine's row names in ``requires``
+    (``engines.json`` ``provider_options``) and the provider would do without in silence, or
+    None: ``onnx-coreml-npu`` without a Neural Engine is Core ML on the CPU."""
+    need = (_db.ENGINES["provider_options"].get(slug) or {}).get("requires")
+    if need is None:
+        return None
+    from .placement import apple_neural_engine_refusal
+    return apple_neural_engine_refusal()
+
+
 def _cuda_not_offered_here() -> "Optional[str]":
     """Why no ONNX Runtime engine on NVIDIA's CUDA exists on this platform: no engine pack
     serves onnx-cuda here (``engines.json`` install routes: linux-x86_64, windows-amd64). The
@@ -517,6 +529,8 @@ def _unavailable_reason(kind: str, slug: str, installed: bool, ort=None) -> str:
         from .onnx_engine import plugin_eps, plugin_refusal
         if slug.split("-", 1)[1] in plugin_eps() and (why := plugin_refusal(slug.split("-", 1)[1])):
             return why      # a plugin provider: its package, its registration or its device
+        if offered and (why := _hardware_refusal(slug)):
+            return why
         if slug in _NVIDIA_ONNX:
             if offered and (why := _nvidia_refusal(slug)):
                 return why
@@ -693,6 +707,9 @@ def _precisions(kind: str, tail: str) -> "tuple[str, ...]":
     if kind == "tensorrt":
         return (tail.lower(),)
     from .. import model_base as _mb
+    own = (_mb._db.ENGINES["provider_options"].get(f"{kind}-{tail.lower()}") or {}).get("precisions")
+    if own:
+        return tuple(own)
     for e in _mb._db.ENGINES["engines"]:
         if e["kind"] == kind:
             return tuple(e.get("precisions", ()))

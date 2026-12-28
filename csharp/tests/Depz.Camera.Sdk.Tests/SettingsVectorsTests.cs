@@ -49,13 +49,25 @@ namespace Depz.Camera.Sdk.Tests
             return problems;
         }
 
-        static string Canon(string json) => JsonNode.Parse(json)?.ToJsonString() ?? "null";
+        /// <summary>One spelling of a value; a number by its value (2.0 of the vectors is 2 here).</summary>
+        static string Canon(string json)
+        {
+            var node = JsonNode.Parse(json);
+            return node is JsonValue v && v.GetValue<JsonElement>().ValueKind == JsonValueKind.Number
+                ? v.GetValue<double>().ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+                : node?.ToJsonString() ?? "null";
+        }
 
         /// <summary>The settings as the vectors write them (Python's Settings fields).</summary>
         static JsonObject Json(Settings s) => new JsonObject
         {
             ["cache_dir"] = s.CacheDir,
+            ["data_dir"] = s.DataDir,
             ["calibration_web"] = s.CalibrationWeb,
+            ["calibration_web_url"] = s.CalibrationWebUrl,
+            ["calibration_web_timeout_s"] = s.CalibrationWebTimeoutS,
+            ["calibration_cache"] = s.CalibrationCache,
+            ["correction_local_copy"] = s.CorrectionLocalCopy,
             ["correction_store"] = s.CorrectionStore,
             ["recalibration"] = s.Recalibration?.ToString().ToLowerInvariant(),
             ["recalibration_held_terms"] = new JsonArray(new (string Name, CorrectionTerms Bit)[]
@@ -88,7 +100,7 @@ namespace Depz.Camera.Sdk.Tests
             // a variable that is refused is an ordinary error of the SDK, and Configure gets past it
             if (c.GetProperty("error").ValueKind == JsonValueKind.String)
                 Assert.Equal(c.GetProperty("error").GetString(), Assert.Throws<DepzException>(() => DepzSdk.CurrentSettings).Code.Value());
-            var mine = new Settings { CalibrationWeb = "" };
+            var mine = new Settings { CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false };
             DepzSdk.Configure(mine);
             Assert.Same(mine, DepzSdk.CurrentSettings);
         }

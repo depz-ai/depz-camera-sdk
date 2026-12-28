@@ -81,7 +81,7 @@ if(DEPZ_BUILD_TESTS AND DEPZ_WITH_PRIVATE AND EXISTS "${DEPZ_CONTRACTS_DIR}/reco
       COMMAND replay_record "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv"
               "${CMAKE_CURRENT_BINARY_DIR}/replay_record_env_${mode}.mkv")
     set_tests_properties(example.replay_record_env_${mode} PROPERTIES LABELS example TIMEOUT 60
-      ENVIRONMENT "DEPZ_RECALIBRATION=${mode};DEPZ_CALIBRATION_API=off;DEPZ_CORRECTION_STORE=off;DEPZ_TEST_LOOPBACK_ONLY=1"
+      ENVIRONMENT "DEPZ_RECALIBRATION=${mode};DEPZ_CALIBRATION_WEB=off;DEPZ_CALIBRATION_CACHE=off;DEPZ_CORRECTION_LOCAL_COPY=off;DEPZ_CORRECTION_STORE=off;DEPZ_TEST_LOOPBACK_ONLY=1"
       PASS_REGULAR_EXPRESSION "recalibration ${mode}\n(.|\n)*replayed [1-9][0-9]* frames; the copy holds [1-9]")
   endforeach()
   # a mode the settings do not know: the example stops at its settings, as Python's import does
@@ -89,11 +89,11 @@ if(DEPZ_BUILD_TESTS AND DEPZ_WITH_PRIVATE AND EXISTS "${DEPZ_CONTRACTS_DIR}/reco
     COMMAND replay_record "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv"
             "${CMAKE_CURRENT_BINARY_DIR}/replay_record_env_bad.mkv")
   set_tests_properties(example.replay_record_env_bad PROPERTIES LABELS example TIMEOUT 30
-    ENVIRONMENT "DEPZ_RECALIBRATION=sometimes;DEPZ_CALIBRATION_API=off;DEPZ_CORRECTION_STORE=off;DEPZ_TEST_LOOPBACK_ONLY=1"
+    ENVIRONMENT "DEPZ_RECALIBRATION=sometimes;DEPZ_CALIBRATION_WEB=off;DEPZ_CALIBRATION_CACHE=off;DEPZ_CORRECTION_LOCAL_COPY=off;DEPZ_CORRECTION_STORE=off;DEPZ_TEST_LOOPBACK_ONLY=1"
     PASS_REGULAR_EXPRESSION "failed: invalid_argument \\(DEPZ_RECALIBRATION")
   # without the variable a recording's default holds: off
   add_test(NAME example.replay_record_env_unset
-    COMMAND ${CMAKE_COMMAND} -E env --unset=DEPZ_RECALIBRATION DEPZ_CALIBRATION_API=off DEPZ_CORRECTION_STORE=off
+    COMMAND ${CMAKE_COMMAND} -E env --unset=DEPZ_RECALIBRATION DEPZ_CALIBRATION_WEB=off DEPZ_CORRECTION_STORE=off
             DEPZ_TEST_LOOPBACK_ONLY=1 $<TARGET_FILE:replay_record> "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv"
             "${CMAKE_CURRENT_BINARY_DIR}/replay_record_env_unset.mkv")
   set_tests_properties(example.replay_record_env_unset PROPERTIES LABELS example TIMEOUT 60

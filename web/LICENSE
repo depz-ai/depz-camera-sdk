@@ -1,0 +1,14 @@
+@depz/camera-sdk-web has two parts with a licence each.
+
+1. The JavaScript, the type declarations and the style sheet: the Apache License 2.0
+   (dist/LICENSE-APACHE). Copyright Uhplast Sp. z o.o.
+2. wasm/out/depz_web.wasm, the compiled core: the agreement for DEPZ camera software
+   (wasm/out/LICENSE, the same as dist/LICENSE-DEPZ).
+
+depz_web.wasm contains OpenCV (Apache License 2.0), libjpeg-turbo (IJG and
+BSD-style licences), nlohmann/json and miniz (MIT License) and Eigen 3.4.0,
+unchanged (Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/; its source:
+https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz); their texts are in
+wasm/out/third_party/. The notices of the depth models, which a page loads from depz.ai, are in
+wasm/out/THIRD_PARTY_NOTICES-models.txt. runtime/ is ONNX Runtime Web (MIT License,
+runtime/LICENSE), which is also a dependency of its own.

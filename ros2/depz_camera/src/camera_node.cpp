@@ -74,7 +74,7 @@ void forward_log(void * user, depz_log_level level, const char * logger, const c
 
 depz::Context make_context(const rclcpp::Logger & log, bool camera_clock)
 {
-  // The DEPZ_* variables (DEPZ_RECALIBRATION, DEPZ_CORRECTION_STORE, DEPZ_CALIBRATION_API, ...) as
+  // The DEPZ_* variables (DEPZ_RECALIBRATION, DEPZ_CORRECTION_STORE, DEPZ_CALIBRATION_WEB, ...) as
   // every SDK program takes them: a NULL config would ignore the environment.
   depz::Settings settings = depz::config_from_env();
   if (!camera_clock) {settings.camera_clock = DEPZ_SWITCH_OFF;}

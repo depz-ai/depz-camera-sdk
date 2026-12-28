@@ -8,6 +8,7 @@
 //
 // HARDWARE-TESTED 2026-12-04 on a Mac with the DEPZ Clarity CN7U6JFABC (porting.md).
 #import <AVFoundation/AVFoundation.h>
+#include <TargetConditionals.h>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
@@ -21,6 +22,7 @@
 
 #include "common/abi.hpp"
 #include "platform/avf_stream.hpp"
+#include "platform/camera_listing.hpp"
 
 #if !__has_feature(objc_arc)
 #error "avf_stream.mm is compiled with ARC (-fobjc-arc)"
@@ -77,6 +79,7 @@ std::string describe(NSError *e) {
 // itself): its work must not run inside this call. On another thread nothing can be done here.
 // (depz_camera_tools.runloop, for the reference.)
 void deliver_device_changes() {
+#if !TARGET_OS_IPHONE  // (an app's main loop always runs)
   if (!NSThread.isMainThread) return;
   if (CFStringRef mode = CFRunLoopCopyCurrentMode(CFRunLoopGetMain())) {
     CFRelease(mode);
@@ -89,6 +92,7 @@ void deliver_device_changes() {
   }
   for (int i = 0; i < 100; i++)  // one piece of work a pass; bounded, should work make more work
     if (CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true) != kCFRunLoopRunHandledSource) return;
+#endif
 }
 
 // FFmpeg's getDevicesWithMediaType: the discovery session of the device types
@@ -96,6 +100,10 @@ void deliver_device_changes() {
 // running system).
 NSArray<AVCaptureDevice *> *devices_of(AVMediaType media) {
   NSMutableArray<AVCaptureDeviceType> *types = [NSMutableArray array];
+#if TARGET_OS_IPHONE
+  if (![media isEqualToString:AVMediaTypeVideo]) return @[];  // no muxed device there
+  [types addObject:AVCaptureDeviceTypeExternal];               // a USB camera; iPads with USB-C alone have them
+#else
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
   if ([media isEqualToString:AVMediaTypeVideo]) {
@@ -115,6 +123,7 @@ NSArray<AVCaptureDevice *> *devices_of(AVMediaType media) {
     }
   }
 #pragma clang diagnostic pop
+#endif
   AVCaptureDeviceDiscoverySession *s =
       [AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:types
                                                              mediaType:media
@@ -218,7 +227,7 @@ struct AvfStream::Impl {
   AVCaptureVideoDataOutput *output = nil;
   id<AVCaptureVideoDataOutputSampleBufferDelegate> receiver = nil;  // make_receiver
   dispatch_queue_t queue = nil;
-  id disconnected = nil, failed = nil;  // the notification observers
+  id disconnected = nil, failed = nil, interrupted = nil;  // the notification observers
   bool locked = false;
 
   ~Impl() { shutdown(); }
@@ -233,7 +242,8 @@ struct AvfStream::Impl {
       NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
       if (disconnected != nil) [nc removeObserver:disconnected];
       if (failed != nil) [nc removeObserver:failed];
-      disconnected = failed = nil;
+      if (interrupted != nil) [nc removeObserver:interrupted];
+      disconnected = failed = interrupted = nil;
       if (locked && device != nil) [device unlockForConfiguration];
       locked = false;
       receiver = nil;
@@ -268,8 +278,13 @@ avf::Choice configure(AvfStream::Impl &s, const StreamRequest &r) {
   @try {
     s.device.activeFormat = formats[*c.format];
     AVFrameRateRange *range = formats[*c.format].videoSupportedFrameRateRanges[c.range];
-    s.device.activeVideoMinFrameDuration = range.minFrameDuration;
-    s.device.activeVideoMaxFrameDuration = range.minFrameDuration;
+    CMTime duration = range.minFrameDuration;
+    if (c.inside) {  // at the range's lower end its own duration: 1 / fps may lie a hair outside and is refused then
+      duration = CMTimeMakeWithSeconds(1.0 / r.fps, 10000000);
+      if (CMTimeCompare(duration, range.maxFrameDuration) > 0) duration = range.maxFrameDuration;
+    }
+    s.device.activeVideoMinFrameDuration = duration;
+    s.device.activeVideoMaxFrameDuration = duration;
   } @catch (NSException *e) {
     raise(avf::open_refusal(r.os_id, "the device refused its configuration: " + text(e.reason)));
   }
@@ -287,6 +302,14 @@ AvfStream::AvfStream(const StreamRequest &r)
   @autoreleasepool {
     @try {
       NSArray<AVCaptureDevice *> *video = devices_of(AVMediaTypeVideo);
+#if TARGET_OS_IPHONE
+      const std::string unique_id = r.os_id.rfind(kAvfPrefix, 0) == 0 ? r.os_id.substr(std::string(kAvfPrefix).size()) : "";
+      for (AVCaptureDevice *d in video)
+        if (text(d.uniqueID) == unique_id) s.device = d;
+      if (s.device == nil)
+        throw DepzError(DEPZ_E_CAMERA_NOT_FOUND, "the camera " + r.os_id + " is not attached any more",
+                        "{\"os_id\": " + depz::detail::json_string(r.os_id) + "}");
+#else
       NSArray<AVCaptureDevice *> *muxed = devices_of(AVMediaTypeMuxed);
       const std::optional<int> index = avf::index_of(r.os_id);
       if (!index || static_cast<NSUInteger>(*index) >= video.count + muxed.count)
@@ -294,6 +317,7 @@ AvfStream::AvfStream(const StreamRequest &r)
       const bool is_muxed = static_cast<NSUInteger>(*index) >= video.count;
       s.device =
           is_muxed ? muxed[static_cast<NSUInteger>(*index) - video.count] : video[static_cast<NSUInteger>(*index)];
+#endif
       s.session = [[AVCaptureSession alloc] init];
       NSError *error = nil;
       AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice:s.device error:&error];
@@ -301,6 +325,11 @@ AvfStream::AvfStream(const StreamRequest &r)
         raise(avf::open_refusal(r.os_id, "Failed to create AV capture input device: " + describe(error)));
       if (![s.session canAddInput:input]) raise(avf::open_refusal(r.os_id, "can't add video input to capture session"));
       [s.session addInput:input];
+#if TARGET_OS_IPHONE
+      s.session.sessionPreset = AVCaptureSessionPresetInputPriority;  // the format set below, not one of a preset
+      // beside another app on an iPad's screen too (iPadOS stops the camera there otherwise)
+      if (s.session.multitaskingCameraAccessSupported) s.session.multitaskingCameraAccessEnabled = YES;
+#endif
       s.output = [[AVCaptureVideoDataOutput alloc] init];
       const avf::Choice choice = configure(s, r);
       // a compressed format: the camera's own samples; else the chosen format's pixels (NV12, YUYV)
@@ -331,8 +360,27 @@ AvfStream::AvfStream(const StreamRequest &r)
                                   queue:nil
                              usingBlock:^(NSNotification *n) {
                                NSError *e = n.userInfo[AVCaptureSessionErrorKey];
-                               slot->fail(avf::stopped_refusal(os_id, "the capture session failed: " + describe(e)));
+                               const std::string which =
+                                   e != nil ? " (" + text(e.domain) + " " + std::to_string(e.code) + ")" : "";
+                               slot->fail(avf::stopped_refusal(
+                                   os_id, "the capture session failed: " + describe(e) + which));
                              }];
+#if TARGET_OS_IPHONE
+      // no frame comes while the app is off the screen: the stream's end, said at once
+      s.interrupted = [nc addObserverForName:AVCaptureSessionWasInterruptedNotification
+                                      object:s.session
+                                       queue:nil
+                                  usingBlock:^(NSNotification *n) {
+                                    NSNumber *why = n.userInfo[AVCaptureSessionInterruptionReasonKey];
+                                    slot->fail(avf::stopped_refusal(
+                                        os_id, "the system took the camera from the app (reason " +
+                                                   std::to_string(why.integerValue) +
+                                                   (why.integerValue ==
+                                                            AVCaptureSessionInterruptionReasonVideoDeviceNotAvailableInBackground
+                                                        ? ": the app is not on the screen)"
+                                                        : ")")));
+                                  }];
+#endif
       [s.session startRunning];
     } @catch (NSException *e) {
       failure = avf::open_refusal(r.os_id, text(e.reason));

@@ -142,7 +142,7 @@ struct Pack {
 
 struct Manifest {
   std::vector<std::string> order, order_arm, explicit_only, hidden;
-  std::map<std::string, std::vector<std::string>> precisions;  // engine kind -> what it computes in
+  std::map<std::string, std::vector<std::string>> precisions;  // engine kind (or slug) -> what it computes in
   std::map<std::string, std::vector<std::string>> options;     // engine kind -> the options it takes (engines.json)
   std::map<std::string, int32_t> class_ids;                    // engines.json engine_classes: name -> frozen id
   std::map<std::string, std::string> engine_class;             // engines.json engine_class: engine -> class name
@@ -190,6 +190,7 @@ struct Manifest {
   int32_t class_of(const std::string &slug) const;
   // What an engine computes in (EngineInfo.precisions), comma-separated, as the reference's
   // registry._precisions: a TensorRT engine its slug's own precision ("tensorrt-fp16": "fp16"),
+  // an engine with precisions of its own (engines.json provider_options: onnx-coreml-npu) those,
   // any other engine its kind's (engines.json engines[].precisions: onnx "fp32,tf32").
   std::string precisions_of(const std::string &kind, const std::string &slug) const;
   // Every pack that serves it (cuda12 and cuda12-bundled both serve onnx-cuda).

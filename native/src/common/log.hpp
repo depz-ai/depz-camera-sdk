@@ -29,6 +29,7 @@ inline constexpr const char *camera_source = "depz_camera_sdk.sources.camera_sou
 inline constexpr const char *camera_info = "depz_camera_sdk.cameras.camera_info";  // the scan (scan_cameras, find_camera)
 inline constexpr const char *app_devices = "depz_camera_sdk.cameras.app_devices";  // the cameras a program hands over
 inline constexpr const char *flash_read = "depz_camera_sdk.cameras._flash_read";  // DEBUG: a page read again
+inline constexpr const char *first_frames = "depz_camera_sdk.sources.first_frames";  // a calibration in the first pictures
 inline constexpr const char *mkv_source = "depz_camera_sdk.sources.mkv_source";
 inline constexpr const char *darwin = "depz_camera_sdk.platform.darwin";  // macOS: the camera's controls
 inline constexpr const char *pipeline = "depz_camera_sdk.pipeline.pipeline";

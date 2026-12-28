@@ -133,6 +133,13 @@
         <member name="F:Depz.Camera.Sdk.CalibrationSource.Web">
             <summary>The web copy, by serial and calibration number.</summary>
         </member>
+        <member name="F:Depz.Camera.Sdk.CalibrationSource.Frames">
+            <summary>The camera's first pictures (a Varius from firmware 6 on, a Varius V from 7 on).</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.CalibrationSource.Cache">
+            <summary>This computer's copy of a calibration the first pictures or the web gave before
+            (<see cref="P:Depz.Camera.Sdk.Settings.CalibrationCache"/>).</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.CameraInfo">
             <summary>A resolved camera: identity, capture modes, calibration. Holds no device
             open (Python: CameraInfo).</summary>
@@ -1836,8 +1843,9 @@
             tail ""). A malformed slug: DepzException(invalid_argument). Python: parse_engine_slug.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.DepzInference.IsModelCached(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
-            <summary>Whether the files a build would use are in the cache (engine null: the default
-            rule's). For offline preparation (Python: is_model_cached); not needed before
+            <summary>Whether a build with the same arguments starts from the cache, without the network
+            (engine null: the files of any engine the default rule would try are enough, as one whose
+            file cannot be had gives way). For offline preparation (Python: is_model_cached); not needed before
             <see cref="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)"/>, which fetches what it lacks.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.DepzInference.DownloadModel(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback)">
@@ -3031,14 +3039,40 @@
             (contracts/settings.json). Python: Settings. A source or pipeline made now uses the
             settings in force now (<see cref="M:Depz.Camera.Sdk.DepzSdk.Configure(Depz.Camera.Sdk.Settings)"/>); one made earlier keeps its own.</summary>
         </member>
-        <member name="F:Depz.Camera.Sdk.Settings.DefaultCalibrationWeb">
-            <summary>The calibration web API's default server.</summary>
+        <member name="F:Depz.Camera.Sdk.Settings.DefaultCalibrationWebUrl">
+            <summary>The calibration website's default address.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.Settings.CacheDir">
             <summary>Root folder of the models and the engines' caches; null: the platform's cache folder.</summary>
         </member>
+        <member name="P:Depz.Camera.Sdk.Settings.DataDir">
+            <summary>Root folder of what this device keeps of the cameras: calibrations
+            (calibrations/) and corrections (corrections/), which may exist nowhere else. Emptying the
+            cache folder does not delete it; null: the platform's data folder. A Unity app on Android gives Application.persistentDataPath.</summary>
+        </member>
         <member name="P:Depz.Camera.Sdk.Settings.CalibrationWeb">
-            <summary>Server of the calibration web API; "": never ask the web.</summary>
+            <summary>Use the calibration website: read a camera's calibration and correction there
+            when the camera itself does not give them, and send it a copy of a new correction.
+            false: nothing is read from it or sent to it (DEPZ_CALIBRATION_WEB).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Settings.CalibrationWebUrl">
+            <summary>Address of the calibration website, http or https; empty or no such address is
+            refused with invalid_argument, also while the website is off
+            (DEPZ_CALIBRATION_WEB_URL).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Settings.CalibrationWebTimeoutS">
+            <summary>Seconds one request to the website may take, all of it: name lookup,
+            connection, answer; also what one look at the attached cameras waits for the website in
+            all. Above 0 (DEPZ_CALIBRATION_WEB_TIMEOUT_S).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Settings.CalibrationCache">
+            <summary>Keep a calibration that came from the camera's first pictures or the website on
+            this device (data folder, calibrations/) and read it there while the camera's name says
+            it is the same one (DEPZ_CALIBRATION_CACHE).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Settings.CorrectionLocalCopy">
+            <summary>Keep a correction the camera cannot take on this device (data folder,
+            corrections/) and read it there (DEPZ_CORRECTION_LOCAL_COPY).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.Settings.CorrectionStore">
             <summary>Read and write the calibration correction in the camera.</summary>
@@ -3075,6 +3109,9 @@
         <member name="M:Depz.Camera.Sdk.Settings.RecalibrationConfigFor(System.Boolean)">
             <summary>The recalibration of a pipeline given no RecalibrationConfig.</summary>
         </member>
+        <member name="M:Depz.Camera.Sdk.Settings.NotLoaded(System.Exception)">
+            <summary>Whether e says that the native library is not there (NativeLoader.LoadFailure).</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.DepzSdk">
             <summary>The SDK's process-wide entry points (Python: the module depz_camera_sdk).</summary>
         </member>
@@ -3109,7 +3146,9 @@
             opened); false (the default): <see cref="P:Depz.Camera.Sdk.SystemInfo.Cameras"/> null.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.DepzSdk.Configure(Depz.Camera.Sdk.Settings)">
-            <summary>Puts the settings in force for what is made from now on.</summary>
+            <summary>Puts the settings in force for what is made from now on. A value the SDK refuses
+            (an empty <see cref="P:Depz.Camera.Sdk.Settings.CalibrationWebUrl"/>, a time that is not above 0):
+            DepzException (invalid_argument), and the settings before stay.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.DepzSdk.CurrentSettings">
             <summary>The settings in force: Configure's, else the environment's, read once at the first
@@ -3214,8 +3253,11 @@
             <param name="FramesLost">Frames the camera sent that the capture did not deliver in the current
             stream (gaps in the driver's frame sequence; Linux only).</param>
             <param name="PacketsWithoutTime">Packets the capture library gave without a timestamp (skipped).</param>
+            <param name="FramesSkippedAtStart">Pictures of the current stream that carried the camera's
+            calibration as a strip over the first lines (a Varius from firmware 6 on, a Varius V from 7 on; else 0). Nobody
+            gets them; they count in FramesCaptured, not in FramesLost.</param>
         </member>
-        <member name="M:Depz.Camera.Sdk.SourceStats.#ctor(System.Int64,System.Int64,System.Int64)">
+        <member name="M:Depz.Camera.Sdk.SourceStats.#ctor(System.Int64,System.Int64,System.Int64,System.Int64)">
             <summary>A frame source's counters, read at one moment (Python: SourceStats). All zero for a
             source that counts nothing (a recording, a program's own source).</summary>
             <param name="FramesCaptured">Frames the capture read from the device since the source was
@@ -3223,6 +3265,9 @@
             <param name="FramesLost">Frames the camera sent that the capture did not deliver in the current
             stream (gaps in the driver's frame sequence; Linux only).</param>
             <param name="PacketsWithoutTime">Packets the capture library gave without a timestamp (skipped).</param>
+            <param name="FramesSkippedAtStart">Pictures of the current stream that carried the camera's
+            calibration as a strip over the first lines (a Varius from firmware 6 on, a Varius V from 7 on; else 0). Nobody
+            gets them; they count in FramesCaptured, not in FramesLost.</param>
         </member>
         <member name="P:Depz.Camera.Sdk.SourceStats.FramesCaptured">
             <summary>Frames the capture read from the device since the source was
@@ -3234,6 +3279,11 @@
         </member>
         <member name="P:Depz.Camera.Sdk.SourceStats.PacketsWithoutTime">
             <summary>Packets the capture library gave without a timestamp (skipped).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.SourceStats.FramesSkippedAtStart">
+            <summary>Pictures of the current stream that carried the camera's
+            calibration as a strip over the first lines (a Varius from firmware 6 on, a Varius V from 7 on; else 0). Nobody
+            gets them; they count in FramesCaptured, not in FramesLost.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.FrameSource">
             <summary>A source of frames (Python: FrameSource): a recording (<see cref="T:Depz.Camera.Sdk.MkvSource"/>),

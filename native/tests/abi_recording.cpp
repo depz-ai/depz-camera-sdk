@@ -5246,7 +5246,7 @@ TEST_CASE("a live camera's recording goes on across a reopen of its capture: eve
   depz_config_t cfg;
   depz_config_init(&cfg);
   cfg.correction_store = DEPZ_SWITCH_OFF;
-  cfg.calibration_web = "";
+  cfg.calibration_web = cfg.calibration_cache = cfg.correction_local_copy = DEPZ_SWITCH_OFF;
   cfg.recalibration = DEPZ_RECAL_OFF;
   depz_context *ctx = nullptr;
   REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
@@ -5379,7 +5379,7 @@ TEST_CASE("a live camera's source info and recording say the capture backend's c
   depz_config_t cfg;
   depz_config_init(&cfg);
   cfg.correction_store = DEPZ_SWITCH_OFF;
-  cfg.calibration_web = "";
+  cfg.calibration_web = cfg.calibration_cache = cfg.correction_local_copy = DEPZ_SWITCH_OFF;
   cfg.recalibration = DEPZ_RECAL_OFF;
   depz_context *ctx = nullptr;
   REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
@@ -5567,7 +5567,7 @@ TEST_CASE("a live camera's photo: previews, the requested photo, and its still o
   depz_config_t cfg;
   depz_config_init(&cfg);
   cfg.correction_store = DEPZ_SWITCH_OFF;
-  cfg.calibration_web = "";
+  cfg.calibration_web = cfg.calibration_cache = cfg.correction_local_copy = DEPZ_SWITCH_OFF;
   cfg.recalibration = DEPZ_RECAL_OFF;
   depz_context *ctx = nullptr;
   REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);

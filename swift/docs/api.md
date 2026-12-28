@@ -18,6 +18,7 @@ name map lists every one that changed). Edit the `///` comments in the sources, 
 - **Settings and entry points**: [`RecalibrationMode`](#recalibrationmode), [`LinuxBackend`](#linuxbackend), [`Settings`](#settings), [`InferenceSettings`](#inferencesettings), [`configure`](#configure), [`currentSettings`](#currentsettings), [`configureInference`](#configureinference), [`currentInferenceSettings`](#currentinferencesettings), [`version`](#version), [`apiVersion`](#apiversion), [`hostClockNs`](#hostclockns), [`hostClockDomain`](#hostclockdomain), [`cacheDir`](#cachedir)
 - **Errors**: [`DepzError`](#depzerror), [`ErrorCode`](#errorcode)
 - **JSON values**: [`JSONValue`](#jsonvalue)
+- **Attached**: [`CameraLink`](#cameralink), [`requestCameraAccess`](#requestcameraaccess), [`cameraChanges`](#camerachanges)
 - **Canvas**: [`CanvasMap`](#canvasmap), [`EyeRectification`](#eyerectification)
 - **Engines**: [`EngineClass`](#engineclass), [`EngineInfo`](#engineinfo), [`describeEngines`](#describeengines), [`probeEngine`](#probeengine), [`addEngineSearchPath`](#addenginesearchpath), [`RunningEngineInfo`](#runningengineinfo), [`EngineCpus`](#enginecpus), [`EngineOptions`](#engineoptions), [`buildInference`](#buildinference-1), [`isModelCached`](#ismodelcached), [`EngineCacheStatus`](#enginecachestatus), [`engineCacheStatus`](#enginecachestatus-1), [`clearEngineCaches`](#clearenginecaches), [`EngineInstallOptions`](#engineinstalloptions), [`listEnginePacks`](#listenginepacks), [`EngineProgress`](#engineprogress), [`installEngines`](#installengines), [`packEngines`](#packengines), [`verifyEngines`](#verifyengines), [`pruneEngines`](#pruneengines)
 - **Filter**: [`filterSlugs`](#filterslugs), [`FilterContext`](#filtercontext), [`Filter`](#filter-1)
@@ -2617,6 +2618,22 @@ public func floats() -> [Float]?
 
 The values of a Float image (f32, xyzF32), row after row; nil for bgr8.
 
+#### ImageView.pixelBuffer
+
+```swift
+public func pixelBuffer() -> CVPixelBuffer?
+```
+
+The image for a Metal texture or a display layer, copied: BGRA (32BGRA) for a colour image, one 32-bit float a pixel (OneComponent32Float) for disparity and depth. nil for a point cloud, or without memory.
+
+#### ImageView.cgImage
+
+```swift
+public func cgImage() -> CGImage?
+```
+
+A colour image as a CGImage, copied; nil for any other.
+
 ### InferenceRoi
 
 ```swift
@@ -3280,6 +3297,8 @@ public enum CalibrationSource: Sendable, Equatable, Hashable {
     case name
     case flash
     case web
+    case frames
+    case cache
 }
 ```
 
@@ -3288,6 +3307,8 @@ Where a camera's calibration came from (Python: CameraInfo.calibration_source).
 - `name`: The word in the camera's USB name (schemes 5 and 8).
 - `flash`: The camera's flash record (schemes 51, 81, 30, ...).
 - `web`: The web copy, by serial and calibration number.
+- `frames`: The camera's first pictures (a Varius from firmware 6 on, a Varius V from 7 on).
+- `cache`: This computer's copy of a calibration the first pictures or the web gave before (`Settings/calibrationCache`).
 
 ### CameraStatus
 
@@ -3656,6 +3677,14 @@ public let accessible: Bool?
 ```
 
 Linux: whether this user may open it; nil where the system does not tell without opening.
+
+#### AttachedCamera.link *(property)*
+
+```swift
+public var link: CameraLink { get }
+```
+
+The way its pictures come.
 
 ### listCameras
 
@@ -4414,13 +4443,53 @@ public var cacheDir: String?
 
 Root folder of the models and the engines' caches; nil: the platform's cache folder.
 
+#### Settings.dataDir *(property)*
+
+```swift
+public var dataDir: String?
+```
+
+Root folder of what this device keeps of the cameras: calibrations (calibrations/) and corrections (corrections/), which may exist nowhere else. Emptying the cache folder does not delete it; nil: the platform's data folder (Library/Application Support/depz).
+
 #### Settings.calibrationWeb *(property)*
 
 ```swift
-public var calibrationWeb: String
+public var calibrationWeb: Bool
 ```
 
-Server of the calibration web API; "": never ask the web.
+Use the calibration website: read a camera's calibration and correction there when the camera itself does not give them, and send it a copy of a new correction. false: nothing is read from it or sent to it (DEPZ_CALIBRATION_WEB).
+
+#### Settings.calibrationWebURL *(property)*
+
+```swift
+public var calibrationWebURL: String
+```
+
+Address of the calibration website, http or https; empty or no such address makes every call that needs the settings throw `invalid_argument`, also while the website is off (DEPZ_CALIBRATION_WEB_URL).
+
+#### Settings.calibrationWebTimeout *(property)*
+
+```swift
+public var calibrationWebTimeout: Double
+```
+
+Seconds one request to the website may take, all of it: name lookup, connection, answer; also what one look at the attached cameras waits for the website in all. Above 0 (DEPZ_CALIBRATION_WEB_TIMEOUT_S).
+
+#### Settings.calibrationCache *(property)*
+
+```swift
+public var calibrationCache: Bool
+```
+
+Keep a calibration that came from the camera's first pictures or the website on this device (data folder, calibrations/) and read it there while the camera's name says it is the same one (DEPZ_CALIBRATION_CACHE).
+
+#### Settings.correctionLocalCopy *(property)*
+
+```swift
+public var correctionLocalCopy: Bool
+```
+
+Keep a correction the camera cannot take on this device (data folder, corrections/) and read it there (DEPZ_CORRECTION_LOCAL_COPY).
 
 #### Settings.correctionStore *(property)*
 
@@ -4465,7 +4534,7 @@ Time a live camera's frames by its own clock (`FrameTiming/timeSource` "device_c
 #### Settings.init *(initializer)*
 
 ```swift
-public init(cacheDir: String? = nil, calibrationWeb: String = "https://depz.ai", correctionStore: Bool = true, recalibration: RecalibrationMode? = nil, recalibrationHeldTerms: UInt32 = 0, linuxBackend: LinuxBackend = .v4l2, cameraClock: Bool? = nil)
+public init(cacheDir: String? = nil, dataDir: String? = nil, calibrationWeb: Bool = true, calibrationWebURL: String = "https://depz.ai", calibrationWebTimeout: Double = 2.0, calibrationCache: Bool = true, correctionLocalCopy: Bool = true, correctionStore: Bool = true, recalibration: RecalibrationMode? = nil, recalibrationHeldTerms: UInt32 = 0, linuxBackend: LinuxBackend = .v4l2, cameraClock: Bool? = nil)
 ```
 
 Settings; every argument has the SDK's default.
@@ -4532,7 +4601,7 @@ The defaults with the DEPZ_* variables of the environment applied (depz_inferenc
 public func configure(_ settings: Settings)
 ```
 
-Puts the settings in force for what is made from now on (Python: configure). What was made before keeps the context it was made with.
+Puts the settings in force for what is made from now on (Python: configure). What was made before keeps the context it was made with. A value the SDK refuses (an empty `Settings/calibrationWebURL`, a time that is not above 0): the calls that need the settings throw `invalid_argument` until the next configure.
 
 ### currentSettings
 
@@ -4891,6 +4960,38 @@ public var isNull: Bool { get }
 ```
 
 JSON null.
+
+## Attached
+
+### CameraLink
+
+```swift
+public enum CameraLink: Sendable, Equatable, Hashable {
+    case usbVideo
+    case midi
+}
+```
+
+The way a camera's pictures reach this device.
+
+- `usbVideo`: The system's video capture of a USB camera (on an iPad: one with USB-C).
+- `midi`: USB MIDI 2.0 (iPhone and iPad, a camera with the firmware for it): one mode, no permission needed.
+
+### requestCameraAccess
+
+```swift
+public func requestCameraAccess() async -> Bool
+```
+
+Whether this app may use a USB camera; asks the person the first time. A camera of `CameraLink/midi` needs no permission. The app's Info.plist names the reason (NSCameraUsageDescription), or the system ends the app.
+
+### cameraChanges
+
+```swift
+public func cameraChanges() -> AsyncStream<Void>
+```
+
+An element at once, then one whenever a camera came or went (looked for once a second, nothing is opened). Ends when the task that reads it is cancelled.
 
 ## Canvas
 
@@ -5282,7 +5383,7 @@ buildInference with engine options (Python: build_inference(..., engine_options=
 public func isModelCached(_ slug: String, _ variant: String, engine: String? = nil, inputSize: (width: Int32, height: Int32)? = nil) throws(DepzError) -> Bool
 ```
 
-Whether the files buildInference would use for these arguments are in the cache (engine nil: the default rule's), for offline preparation (Python: is_model_cached).
+Whether buildInference with these arguments starts from the cache, without the network, for offline preparation (Python: is_model_cached). Engine nil: the files of any engine the default rule would try are enough, as one whose file cannot be had gives way to the next.
 
 ### EngineCacheStatus
 
@@ -7231,6 +7332,14 @@ public let packetsWithoutTime: Int64
 ```
 
 A camera: packets without a timestamp (skipped).
+
+#### SourceStats.framesSkippedAtStart *(property)*
+
+```swift
+public let framesSkippedAtStart: Int64
+```
+
+A camera: pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 6 on, a Varius V from 7 on; else 0). Nobody gets them; they count in `framesCaptured`, not in `framesLost`.
 
 ### GrayImage
 

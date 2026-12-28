@@ -160,14 +160,21 @@ std::optional<Refusal> read_hold(depz_context *ctx, const Device &d, depz::platf
                  details.dump(), d.serial};
 }
 
-std::optional<Refusal> resolve(depz_context *ctx, const Device &d, bool web, Ref<depz_camera> &out,
+// The website for one call: whether it may be asked, and the time it may take in all.
+struct WebUse {
+  bool allowed = true;
+  std::shared_ptr<double> left_s;
+};
+
+std::optional<Refusal> resolve(depz_context *ctx, const Device &d, const WebUse &web, Ref<depz_camera> &out,
                                std::shared_ptr<void> usb_hold = nullptr) {
   depz::platform::CameraLock held;
   if (auto busy = read_hold(ctx, d, held)) return busy;
   auto *c = new depz_camera();
   Ref<depz_camera> camera = Ref<depz_camera>::adopt(c);
   c->ctx = Ref<depz_context>::share(ctx);
-  c->web_allowed = web;
+  c->web_allowed = web.allowed;
+  c->web_left_s = web.left_s;
   c->serial = d.serial;
   c->name = d.name;
   c->os_id = d.os_id;
@@ -243,7 +250,7 @@ bool is_being_written(const std::string &details) {
 
 // resolve, looked at again while the refusal is one the camera may get over as it
 // settles (a flash read the system refused for a moment; the reference's scan_cameras).
-std::optional<Refusal> resolve_settled(depz_context *ctx, const Device &d, bool web, Ref<depz_camera> &out) {
+std::optional<Refusal> resolve_settled(depz_context *ctx, const Device &d, const WebUse &web, Ref<depz_camera> &out) {
   return depz::sources::settle<std::optional<Refusal>>(
       depz::sources::platform_find_retry(), [&] { return resolve(ctx, d, web, out, d.usb_hold); },
       [](const std::optional<Refusal> &r) {
@@ -297,12 +304,13 @@ depz_status attached_to_c(const depz::platform::ListedCamera &c, depz_attached_c
 }
 
 // depz_scan_options_t of a call: NULL is the defaults (the web as the settings allow).
-depz_status read_options(const depz_scan_options_t *options, bool &web) {
+depz_status read_options(const depz_context &ctx, const depz_scan_options_t *options, WebUse &web) {
   const depz_scan_options_t o = depz::detail::read_in<depz_scan_options_t>(options, depz_scan_options_init);
   if (o.web != 0 && o.web != 1)
     return fail(DEPZ_E_INVALID_ARGUMENT, "depz_scan_options_t.web is 0 or 1",
                 json{{"web", o.web}}.dump());
-  web = o.web == 1;
+  web.allowed = o.web == 1;
+  web.left_s = std::make_shared<double>(ctx.config.calibration_web_timeout_s);
   return DEPZ_OK;
 }
 
@@ -320,8 +328,8 @@ DEPZ_API depz_status depz_scan_cameras_with_options(depz_context *ctx, const dep
     if (out == nullptr) return depz::detail::null_argument("out");
     *out = nullptr;
     if (ctx == nullptr) return depz::detail::null_argument("ctx");
-    bool web = true;
-    if (depz_status bad = read_options(options, web)) return bad;
+    WebUse web;
+    if (depz_status bad = read_options(*ctx, options, web)) return bad;
     auto list = Ref<depz_camera_list>::adopt(new depz_camera_list());
     for (const Device &d : list_cameras(ctx)) {
       depz_camera_list::Entry e;
@@ -374,8 +382,8 @@ DEPZ_API depz_status depz_find_camera_with_options(depz_context *ctx, const char
     if (out == nullptr) return depz::detail::null_argument("out");
     *out = nullptr;
     if (ctx == nullptr) return depz::detail::null_argument("ctx");
-    bool web = true;
-    if (depz_status bad = read_options(options, web)) return bad;
+    WebUse web;
+    if (depz_status bad = read_options(*ctx, options, web)) return bad;
     // Looked for again while the camera settles after a close (Windows: it is away from the
     // list, or its flash refused, for up to ~2 s; the reference's find_camera).
     struct Found {
@@ -423,8 +431,8 @@ DEPZ_API depz_status depz_camera_from_usb_fd(depz_context *ctx, int32_t usb_fd, 
     if (out == nullptr) return depz::detail::null_argument("out");
     *out = nullptr;
     if (ctx == nullptr) return depz::detail::null_argument("ctx");
-    bool web = true;
-    if (depz_status bad = read_options(options, web)) return bad;
+    WebUse web;
+    if (depz_status bad = read_options(*ctx, options, web)) return bad;
 #if defined(__linux__)
     if (usb_fd < 0)
       return fail(DEPZ_E_INVALID_ARGUMENT,

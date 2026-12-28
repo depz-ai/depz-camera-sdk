@@ -125,6 +125,16 @@ class ModelBase {
   virtual std::vector<std::pair<std::string, int64_t>> rknn_cpu_ops(const std::string &family,
                                                                     const std::optional<std::string> &platform,
                                                                     const Size &size) const = 0;
+  // model_base.first_engine: the engine the family runs on at the size on this host when nobody names
+  // one, before the order (devices.json apple); "": the order alone decides (the base knows no host).
+  virtual std::string first_engine(const std::string &family, const Size &size) const {
+    (void)family, (void)size;
+    return {};
+  }
+  virtual std::string first_engine_on(const std::string &device, const std::string &family, const Size &size) const {
+    (void)device, (void)family, (void)size;
+    return {};
+  }
 };
 
 // "tensorrt-fp16" -> "tensorrt" (lower case); "" for "".
@@ -166,7 +176,8 @@ using RuntimeVersions = std::map<std::string, std::string>;
 // base's. Holds a reference to `base`.
 class RuntimeView final : public ModelBase {
  public:
-  RuntimeView(const ModelBase &base, const RuntimeVersions &runtimes);
+  // device: the system's name of the host's Apple device ("iPad17,2"), "" elsewhere (first_engine)
+  RuntimeView(const ModelBase &base, const RuntimeVersions &runtimes, std::string device = {});
   const std::vector<CompatEntry> &compat() const override { return entries_; }
   bool verified_per_family(const std::string &kind) const override { return base_.verified_per_family(kind); }
   bool verified_per_family_engine(const std::string &engine) const override {
@@ -195,10 +206,14 @@ class RuntimeView final : public ModelBase {
                                                             const Size &size) const override {
     return base_.rknn_cpu_ops(family, platform, size);
   }
+  std::string first_engine(const std::string &family, const Size &size) const override {
+    return base_.first_engine_on(device_, family, size);
+  }
 
  private:
   const ModelBase &base_;
   std::vector<CompatEntry> entries_;
+  std::string device_;
 };
 
 // The answer of model_support (Python ModelSupport).

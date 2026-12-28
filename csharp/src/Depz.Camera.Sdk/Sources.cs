@@ -62,7 +62,11 @@ namespace Depz.Camera.Sdk
     /// <param name="FramesLost">Frames the camera sent that the capture did not deliver in the current
     /// stream (gaps in the driver's frame sequence; Linux only).</param>
     /// <param name="PacketsWithoutTime">Packets the capture library gave without a timestamp (skipped).</param>
-    public sealed record SourceStats(long FramesCaptured = 0, long FramesLost = 0, long PacketsWithoutTime = 0);
+    /// <param name="FramesSkippedAtStart">Pictures of the current stream that carried the camera's
+    /// calibration as a strip over the first lines (a Varius from firmware 6 on, a Varius V from 7 on; else 0). Nobody
+    /// gets them; they count in FramesCaptured, not in FramesLost.</param>
+    public sealed record SourceStats(long FramesCaptured = 0, long FramesLost = 0, long PacketsWithoutTime = 0,
+        long FramesSkippedAtStart = 0);
 
     /// <summary>A source of frames (Python: FrameSource): a recording (<see cref="MkvSource"/>),
     /// a live camera (<see cref="CameraSource"/>), or a program's own
@@ -104,7 +108,8 @@ namespace Depz.Camera.Sdk
             depz_source_stats_t st;
             st.struct_size = (uint)sizeof(depz_source_stats_t);
             Status.Check(NativeMethods.depz_source_stats(Native, &st));
-            return new SourceStats(st.frames_captured, st.frames_lost, st.packets_without_time);
+            return new SourceStats(st.frames_captured, st.frames_lost, st.packets_without_time,
+                st.frames_skipped_at_start);
         }
 
         /// <summary>Frames the source's own capture thread read and dropped (drop-to-latest) since the

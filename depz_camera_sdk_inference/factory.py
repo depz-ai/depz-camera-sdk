@@ -328,6 +328,19 @@ def _refuse_unless_available(engine_slug: str) -> None:
                         details)
 
 
+def _candidate_engines(cls, variant_slug: str, input_size: "Optional[tuple[int, int]]",
+                       skip: "frozenset[str]") -> "list[str]":
+    """The engines this host has, in the order :func:`_default_engine` asks them."""
+    from . import model_base
+    from .engines.registry import _is_explicit_only, _listed_engines
+    usable = [slug for slug, available in _listed_engines() if available and slug not in skip]
+    candidates = [slug for slug in usable if not _is_explicit_only(slug)]
+    first = model_base.first_engine(cls.SLUG, variant_slug, input_size)
+    if first in usable:
+        candidates = [first] + [slug for slug in candidates if slug != first]
+    return candidates
+
+
 def _default_engine(cls, variant_slug: str,
                     input_size: "Optional[tuple[int, int]]",
                     skip: "frozenset[str]" = frozenset()) -> str:
@@ -342,12 +355,13 @@ def _default_engine(cls, variant_slug: str,
     board the NPU for the models and sizes DEPZ built for it, the CPU for
     the rest. ``skip``: engines :func:`build_inference` found unusable
     for this request (their runtime did not start, their file could not be
-    had); the next in the order is taken."""
+    had); the next in the order is taken. On a device with a chip measured for it
+    (``devices.json`` ``apple``) the engine named there goes first,
+    ``explicit_only`` or not."""
     from .engines import (model_support)
     from .engines.model_policy import host_platform, install_command, install_route
-    from .engines.registry import _is_explicit_only, _listed_engines, describe_engines
-    candidates = [slug for slug, available in _listed_engines()
-                  if available and not _is_explicit_only(slug) and slug not in skip]
+    from .engines.registry import describe_engines
+    candidates = _candidate_engines(cls, variant_slug, input_size, skip)
     if not candidates:
         # The engines installed here that this host refuses (no NVIDIA driver, a driver older
         # than the CUDA line, a device node this process cannot open): their reasons, not a
@@ -408,12 +422,15 @@ def _own_size_or(variant, input_size):
 def is_model_cached(inference_slug: str, variant_slug: str, *,
                     engine: "Optional[str]" = None,
                     input_size: "Optional[tuple[int, int]]" = None) -> bool:
-    """Whether the file :func:`build_inference` would run for the same
-    arguments is in the cache already (a start then downloads nothing):
-    on the Rockchip NPU the file DEPZ built for this board and size, at
+    """Whether :func:`build_inference` with the same arguments starts from
+    the cache, without the network: the file the engine would run is there
+    (on the Rockchip NPU the file DEPZ built for this board and size, at
     a size that is not the variant's own the family's free-size file or
-    the catalog file of that size, else the variant's files. With no
-    ``engine`` the engine :func:`build_inference` would choose.
+    the catalog file of that size, else the variant's files). With no
+    ``engine`` every engine :func:`build_inference` would try is asked in
+    its order: an engine whose file cannot be had gives way to the next, so
+    one with its file here is enough (with the network the first engine's
+    file is still downloaded then).
     Read-only: ``stat()`` calls, no download, no hashing. A model that
     cannot run on the engine (or at the size) is ``False``."""
     from .registry import get_inference
@@ -422,13 +439,23 @@ def is_model_cached(inference_slug: str, variant_slug: str, *,
     if not cls.NEURAL:
         return variant.is_cached
     input_size = _own_size_or(variant, input_size)
-    if engine is None:
+    if engine is not None:
+        return _is_file_cached(cls, variant, _resolve_engine(cls, variant.slug, engine), input_size)
+    tried: "set[str]" = set()
+    while True:
         try:
-            engine = _default_engine(cls, variant.slug, input_size)
+            slug = _default_engine(cls, variant.slug, input_size, frozenset(tried))
         except Exception:
-            return variant.is_cached
-    else:
-        engine = _resolve_engine(cls, variant.slug, engine)
+            return False if tried else variant.is_cached
+        if _is_file_cached(cls, variant, slug, input_size):
+            return True
+        tried.add(slug)
+        if not _candidate_engines(cls, variant.slug, input_size, frozenset(tried)):
+            return False                    # asked no further: that error describes every engine
+
+
+def _is_file_cached(cls, variant, engine: str, input_size: "Optional[tuple[int, int]]") -> bool:
+    """The file this engine runs for the variant (``input_size``: a size not its own) is in the cache."""
     if _engine_runs_artifacts(engine) or _engine_runs_fp16_file(engine):
         from .model_base import artifact_dir, artifact_file, engine_artifact
         size = input_size or (tuple(variant.input_size) if variant.input_size else None)

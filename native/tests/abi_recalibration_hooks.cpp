@@ -980,7 +980,7 @@ TEST_CASE("a stand-in camera's stored correction: read, clear, refusals") {
   depz_config_t ccfg;
   depz_config_init(&ccfg);
   ccfg.correction_store = DEPZ_SWITCH_ON;
-  ccfg.calibration_web = "";
+  ccfg.calibration_web = ccfg.calibration_cache = ccfg.correction_local_copy = DEPZ_SWITCH_OFF;
   depz_context *ctx = nullptr;
   REQUIRE(depz_context_create(&ccfg, &ctx) == DEPZ_OK);
   int32_t stored = -1;

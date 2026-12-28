@@ -40,10 +40,14 @@ pipeline takes them (`pacePlayback: false`). The settings first, so that nothing
 web and nothing recalibrates:
 
 ```swift
-configure(Settings(calibrationWeb: "", correctionStore: false, recalibration: .off))
+configure(Settings(calibrationWeb: false, correctionStore: false, recalibration: .off))
 ```
 
 ```swift
+let args = CommandLine.arguments
+// ReplayDepth <recording.mkv> [model] [variant] [engine]
+func arg(_ i: Int) -> String? { args.count > i && !args[i].isEmpty ? args[i] : nil }
+let engine = arg(4)
 let source = try MkvSource(args[1], replayMode: .everyFrame, pacePlayback: false)
 // no model given: one for the recording's eyes (open it to know them; the pipeline keeps it open)
 var model = arg(2), variant = arg(3)
@@ -109,5 +113,5 @@ SDK's.
 
 `configure(Settings(...))` puts settings in force for what is made from then on; the defaults
 come from the `DEPZ_*` variables of the environment (`Settings.fromEnv()`): the cache
-folder of models, the calibration web API (`""`: never ask the web), whether the correction
+folder of models, the calibration website (`calibrationWeb: false`: never ask it; `calibrationWebURL` another address, `calibrationWebTimeout` the seconds one request may take), whether the correction
 is read from and written to the camera, and what recalibration does.

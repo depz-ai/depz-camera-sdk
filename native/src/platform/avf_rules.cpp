@@ -44,7 +44,7 @@ std::optional<int> index_of(const std::string &os_id) {
 }
 
 Choice choose_format(const std::vector<Format> &formats, int32_t width, int32_t height, double fps,
-                     const std::string &mode_fourcc) {
+                     const std::string &mode_fourcc, bool ios) {
   // by preference: (subtype, what is delivered, the output's pixel format)
   struct Want {
     uint32_t subtype;
@@ -57,21 +57,31 @@ Choice choose_format(const std::vector<Format> &formats, int32_t width, int32_t 
                                          {kSubtype420f, "NV12", kPixelFormat420v}};
   static const std::vector<Want> yuyv = {{kSubtypeYuvs, "YUYV", kPixelFormatYuvs},
                                          {kSubtype2vuy, "YUYV", kPixelFormatYuvs}};
-  const std::vector<Want> *wants = mode_fourcc == "MJPG" ? &mjpg : mode_fourcc == "YUYV" ? &yuyv : nullptr;
+  static const std::vector<Want> ios_mjpg = {mjpg[0], mjpg[1], mjpg[3], mjpg[2]};
+  static const std::vector<Want> ios_yuyv = {yuyv[0], yuyv[1], mjpg[2]};
+  const std::vector<Want> *wants = mode_fourcc == "MJPG"   ? (ios ? &ios_mjpg : &mjpg)
+                                   : mode_fourcc == "YUYV" ? (ios ? &ios_yuyv : &yuyv)
+                                                           : nullptr;
   if (wants == nullptr) return Choice{};
-  for (const Want &w : *wants) {
-    for (size_t f = 0; f < formats.size(); f++) {
-      const Format &fm = formats[f];
-      if (fm.subtype != w.subtype) continue;
-      if (!((width == 0 && height == 0) || (fm.width == width && fm.height == height))) continue;
-      for (size_t r = 0; r < fm.ranges.size(); r++) {
-        if (std::fabs(fps - fm.ranges[r].max_fps) < 0.01) {
-          Choice c;
-          c.format = f;
-          c.range = r;
-          c.delivers = w.delivers;
-          c.pixel_format = w.pixel_format;
-          return c;
+  constexpr double kFps = 0.01;
+  for (const bool inside : {false, true}) {
+    if (inside && !ios) break;
+    for (const Want &w : *wants) {
+      for (size_t f = 0; f < formats.size(); f++) {
+        const Format &fm = formats[f];
+        if (fm.subtype != w.subtype) continue;
+        if (!((width == 0 && height == 0) || (fm.width == width && fm.height == height))) continue;
+        for (size_t r = 0; r < fm.ranges.size(); r++) {
+          const Range &range = fm.ranges[r];
+          if (inside ? fps > range.min_fps - kFps && fps < range.max_fps : std::fabs(fps - range.max_fps) < kFps) {
+            Choice c;
+            c.format = f;
+            c.range = r;
+            c.delivers = w.delivers;
+            c.pixel_format = w.pixel_format;
+            c.inside = inside;
+            return c;
+          }
         }
       }
     }
@@ -193,22 +203,24 @@ std::string g(double v) {
 }
 }  // namespace
 
-std::optional<Refusal> access_refusal(Access status, const std::string &os_id, double wait_s) {
+std::optional<Refusal> access_refusal(Access status, const std::string &os_id, double wait_s, bool ios) {
   std::string word, why;
   switch (status) {
     case Access::authorized:
       return std::nullopt;
     case Access::denied:
       word = "denied";
-      why = "camera access for this program is off in System Settings > Privacy & Security > Camera";
+      why = ios ? "camera access for this app is off in Settings > Privacy & Security > Camera"
+                : "camera access for this program is off in System Settings > Privacy & Security > Camera";
       break;
     case Access::restricted:
       word = "restricted";
-      why = "camera access is restricted on this Mac (a profile or parental controls)";
+      why = std::string("camera access is restricted on this ") + (ios ? "device" : "Mac") + " (a profile or parental controls)";
       break;
     case Access::prompt_refused:
       word = "prompt_refused";
-      why =
+      why = ios ? "the camera permission prompt was declined; it can be allowed in Settings > Privacy & Security > Camera"
+                :
           "the camera permission prompt was declined, or macOS could not show it (a session without a window, "
           "such as ssh, cannot show it): run the program from a window session, or allow the app that starts it "
           "(e.g. Terminal) in System Settings > Privacy & Security > Camera";
@@ -222,8 +234,9 @@ std::optional<Refusal> access_refusal(Access status, const std::string &os_id, d
       why = "the camera permission is " + word;
   }
   return Refusal{
-      DEPZ_E_CAMERA_PERMISSION_DENIED, "macOS refused access to the camera: " + why,
-      "{\"os_id\": " + json_string(os_id) + ", \"reason\": \"macos_privacy\", \"status\": " + json_string(word) + "}"};
+      DEPZ_E_CAMERA_PERMISSION_DENIED, (ios ? "iOS" : "macOS") + std::string(" refused access to the camera: ") + why,
+      "{\"os_id\": " + json_string(os_id) + ", \"reason\": \"" + (ios ? "ios" : "macos") + "_privacy\", \"status\": " +
+          json_string(word) + "}"};
 }
 
 Refusal mode_refusal(const std::string &os_id, int32_t width, int32_t height, double fps,

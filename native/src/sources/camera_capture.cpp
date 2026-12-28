@@ -184,7 +184,7 @@ void CameraCapture::open() {
     grabbed_ = dropped_ = without_time_ = 0;
     headerless_ = false;
   }
-  sequence_ = o_.frames_read_before;  // the frames' sequence goes on across a reopen
+  sequence_ = o_.frames_read_before - o_.frames_skipped_before;  // the frames' sequence goes on across a reopen
   next_poll_ns_ = now_ns() + o_.exposure_poll_ns;
   stop_ = false;
   pump_ = std::thread([this] { pump(); });
@@ -340,8 +340,13 @@ int64_t CameraCapture::now_ns() const { return o_.host_clock_ns ? o_.host_clock_
 std::array<int64_t, 3> CameraCapture::recording_stats() const {
   const int64_t lost = timer_ ? timer_->frames_lost() : 0;
   std::lock_guard<std::mutex> lock(mu_);
-  return {o_.frames_read_before + grabbed_ + cut_, lost + cut_ + damaged_->load(),
+  return {o_.frames_read_before + grabbed_ + cut_ + skipped_, lost + cut_ + damaged_->load(),
           o_.without_time_before + without_time_};
+}
+
+std::array<int64_t, 2> CameraCapture::skipped_at_start() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return {skipped_, o_.frames_skipped_before + skipped_};
 }
 
 void CameraCapture::set_fanout(std::function<void(const recording::RecFrame &)> fn) {
@@ -400,11 +405,14 @@ recording::RecFrame CameraCapture::frame_of(std::string payload, int64_t &pts_ns
     if (!poller_->running() && !poller_->gave_up()) poller_->start();
   }
   // Windows' time of a frame is the host clock when Media Foundation handed it over (platform/windows_mf.cpp):
-  // this thread may wake later on a loaded computer
-  const int64_t handed_over_ns = clock_domain_ == "windows_dshow" ? std::min(arrival_ns, pts_ns) : arrival_ns;
+  // this thread may wake later on a loaded computer. A MIDI camera's (platform/camera_link.hpp) is it when the
+  // picture's last words came.
+  const bool words_time = clock_domain_ == "macos_mach";
+  const int64_t handed_over_ns =
+      clock_domain_ == "windows_dshow" || words_time ? std::min(arrival_ns, pts_ns) : arrival_ns;
   const std::optional<timing::ReadoutEnd> end =
       command_clock_ ? command_clock_->frame(handed_over_ns) : std::optional<timing::ReadoutEnd>();
-  raw.timing = timer_->frame(*seq, arrival_ns, raw.device ? &*raw.device : nullptr, utc_offset_ns_,
+  raw.timing = timer_->frame(*seq, words_time ? handed_over_ns : arrival_ns, raw.device ? &*raw.device : nullptr, utc_offset_ns_,
                              end ? &*end : nullptr);
   if (first && raw.timing->time_source == "device_clock")
     pts_ns = timing::first_picture_ns(stamp_ns, raw.timing->exposure_end_ns, timer_->period_ns());
@@ -417,6 +425,7 @@ recording::RecFrame CameraCapture::frame_of(std::string payload, int64_t &pts_ns
 
 void CameraCapture::pump() {
   const depz::threads::Named thread_name(depz::threads::kCapture);
+  StartPictures start(capture_w_, capture_h_, o_.sends_strip);  // the camera's calibration on this stream's first pictures
   int without_header = 0;  // the stream's first frames without a JPEG's start mark; -1: one had it
   try {
     while (!stop_) {
@@ -440,7 +449,6 @@ void CameraCapture::pump() {
         t0 = *t0_monotonic_ns_;
       }
       raw.pts_us = (pts_ns - t0) / 1000;
-      raw.sequence = ++sequence_;
       {
         std::shared_ptr<WhiteBalanceLock> white_balance;
         {
@@ -449,6 +457,23 @@ void CameraCapture::pump() {
         }
         if (white_balance) white_balance->frame();
       }
+      if (start.looking()) {
+        // not lost and without a number: nobody gets it
+        const bool left_out = start.leave_out(raw.payload, fourcc_);
+        if (left_out) {
+          std::lock_guard<std::mutex> lock(mu_);
+          skipped_++;
+        }
+        if (start.gave_up() && o_.log)
+          o_.log(DEPZ_LOG_WARNING, "the calibration strip is still on the pictures after " +
+                                       std::to_string(start.skipped()) + " of them: given out from now on");
+        else if (!start.looking() && start.skipped() > 0 && o_.log)
+          o_.log(DEPZ_LOG_INFO, std::to_string(start.skipped()) +
+                                    " pictures with the camera's calibration left out at the start "
+                                    "(frames_skipped_at_start)");
+        if (left_out) continue;
+      }
+      raw.sequence = ++sequence_;
       if (fourcc_ == "MJPG" && without_header >= 0) {
         if (raw.payload.rfind("\xff\xd8", 0) == 0) {
           without_header = -1;

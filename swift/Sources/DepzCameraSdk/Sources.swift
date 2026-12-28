@@ -3,7 +3,6 @@
 // SourceInfo).
 
 import CDepz
-import Synchronization
 
 /// What an opened source delivers (Python: SourceInfo).
 public struct SourceInfo: Sendable, Equatable {
@@ -74,7 +73,7 @@ final class SourceRef: @unchecked Sendable {
     let raw: OpaquePointer
     /// The fan-outs registered (the Fanout given back, the one the C side holds): alive until
     /// removed or the source released.
-    let fanouts = Mutex<[ObjectIdentifier: (Fanout, Fanout)]>([:])
+    let fanouts = Locked<[ObjectIdentifier: (Fanout, Fanout)]>([:])
 
     init(owning raw: OpaquePointer?) throws(DepzError) {
         guard let raw else { throw DepzError(.internal, "depz_source: a NULL handle with DEPZ_OK") }

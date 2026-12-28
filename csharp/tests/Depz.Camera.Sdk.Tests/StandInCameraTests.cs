@@ -23,7 +23,7 @@ namespace Depz.Camera.Sdk.Tests
         {
             Assert.False(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DEPZ_TEST_STAND_IN_CAMERA")),
                 "run by tools/run_tests.sh's stand-in step (DEPZ_TEST_STAND_IN_CAMERA set at the process start)");
-            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = "" });
+            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false });
         }
 
         [Fact]

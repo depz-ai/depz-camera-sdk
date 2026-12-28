@@ -1,0 +1,156 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# SDK for web pages: guide
+
+## A camera
+
+```ts
+import { listCameras, openCamera } from "@depz/camera-sdk-web";
+
+const cameras = await listCameras();
+for (const c of cameras) console.log(c.label);
+
+const pipeline = await openCamera(cameras[0], { width: 2560, height: 720, fps: 30, method: "none" });
+console.log(pipeline.identity?.modelName, pipeline.identity?.serial, pipeline.mode, pipeline.calibrationSource);
+```
+
+- Call `listCameras()` from a click. The browser asks the person for access when it has not yet. An empty list is an ordinary
+  answer: no DEPZ camera is connected, or the browser does not show it to pages.
+- `width` and `height` are the picture with both eyes side by side. The default is 1280 x 360. `stereoModes(model)` lists the
+  sizes of a camera model (`pipeline.identity.model`). The recalibration needs eyes of at least 640 pixels in width.
+- One program at a time can use a camera. When another one has it, `openCamera` fails with `camera_busy`.
+- `pipeline.close()` stops everything and lets the camera go.
+
+## Frames
+
+`pipeline.onFrame` gets the newest frame. When the page or the depth model is slower than the camera, the frames between are left out.
+
+| Field | What |
+|---|---|
+| `left`, `right` | the straightened pictures, RGBA (`width`, `height`, `data`) |
+| `depth` | metres for each pixel, `Float32Array`; 0: not measured there |
+| `points` | x, y, z in metres for each pixel of `depth`; only with `points: true` |
+| `canvas` | the camera matrix of the straightened picture (`fx`, `fy`, `cx`, `cy`) and the distance between the eyes (`baselineM`) |
+| `index`, `ptsUs` | the frame's number in a recording (-1 for a camera), and its time in microseconds |
+| `milliseconds` | what the frame took: `rectify`, `depth`, `total` |
+
+`pipeline.onEnd` is called when no more frames come: with `null` at the end of a recording, with an error when the camera was
+unplugged or the source failed.
+
+A wide-angle camera's picture is a window into its field of view. `view: { azimuthDeg: 20, elevationDeg: 0, coverage: 0.4 }` turns it
+and sets its width (`coverage` 0: 40° across the diagonal, 1: the whole field), at the start or later with `pipeline.configure({ view: ... })`.
+
+## A recording
+
+```ts
+import { openRecording } from "@depz/camera-sdk-web";
+
+const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
+input.onchange = async () => {
+  const pipeline = await openRecording(input.files![0], { method: "fast", engine: "webgpu", loop: true });
+  console.log(pipeline.recording.name, pipeline.recording.frameCount, "frames");
+  pipeline.onFrame = (frame) => console.log(frame.index);
+  pipeline.play();
+};
+```
+
+The `.mkv` files of the DEPZ viewer and of every DEPZ SDK play. A recording carries its camera's calibration. `pause()`, `play()` and
+`seek(index)` steer it. `everyFrame: true` gives every frame, as fast as the page can take them.
+
+## Depth
+
+| `method` | What runs |
+|---|---|
+| `"none"` (default) | no depth, only the straightened pair |
+| `"fast"` | Lite Any Stereo S, 320x192 |
+| `"balanced"` | Lite Any Stereo M, 640x384 |
+| `"accurate"` | C-Fast-FoundationStereo, 640x384. Under NVIDIA's licence: show it to the person, then pass `acceptLicence: true` |
+| `"sgbm"`, `"stereo-bm"` | classical matchers. No model to load; they run on the processor |
+
+`engine` says where a model runs: `"webgpu"` (default) is the graphics card, `"wasm"` the processor. The SDK never takes another one by
+itself. When the named one cannot run, the call fails. `webgpuProblem()` says so before:
+
+```ts
+import { type CameraInfo, openCamera, webgpuProblem } from "@depz/camera-sdk-web";
+
+declare const camera: CameraInfo;
+const problem = await webgpuProblem();                  // null: the graphics card can be used
+if (problem) console.log("no graphics card here:", problem);
+const pipeline = await openCamera(camera, {
+  method: "fast",
+  engine: problem ? "wasm" : "webgpu",                  // your choice, not the SDK's: tell the person, it is much slower
+  onProgress: (share) => console.log(`model ${Math.round(share * 100)} %`),
+});
+await pipeline.configure({ method: "balanced" });       // from the next frame on
+```
+
+A change that cannot run is refused, and everything stays as it was.
+
+## Calibration
+
+A camera needs its calibration to give depth. The page looks for it in this order:
+
+1. the camera's name, which holds the calibration of some cameras;
+2. the copy this browser kept from an earlier visit;
+3. the camera's first pictures, for a camera that sends its calibration in them (a Varius from firmware 6 on, a Varius V from 7 on);
+4. depz.ai, by the camera's serial. A camera that sends its calibration in its first pictures is never looked up there.
+
+`pipeline.calibrationSource` says which one it was (`"name"`, `"cache"`, `"frames"`, `"web"`). A copy is used only when it belongs to this very calibration of the camera: a
+camera that was calibrated again is looked up again. `pipeline.calibration` is `null` when none was found: the picture is
+then shown as the camera sends it, without depth.
+
+| Option | Default | |
+|---|---|---|
+| `calibrationWeb` | `true` | `false`: depz.ai is not asked, for a calibration or a correction |
+| `calibrationWebUrl` | `https://depz.ai` | another address with the same answers |
+| `calibrationWebTimeoutS` | 2 | the longest each request may take, in seconds |
+
+## Recalibration
+
+A stereo camera's eyes can move a little against each other over time. A second worker measures how well the rows of the two eyes
+meet, and corrects it. For a camera it runs from the start.
+
+```ts
+import { type CameraInfo, openCamera } from "@depz/camera-sdk-web";
+
+declare const camera: CameraInfo;
+const pipeline = await openCamera(camera, { recalibration: "manual" });
+console.log(pipeline.recalibration?.status?.state);     // "aligned", "drift", "no_texture", ...
+await pipeline.recalibration?.trigger();                // measure and correct now
+```
+
+`"continuous"` (default for a camera) measures and corrects, `"manual"` corrects only on `trigger()`, `"off"` only watches. For a recording it
+begins with `await pipeline.startRecalibration()`.
+
+The correction stays in this browser. It is never written into the camera and never sent to depz.ai. To keep one in the camera,
+use the DEPZ application. At a start, a correction that the camera itself holds comes first (Chrome and Edge can read it); without one, the newer
+of depz.ai's and this browser's.
+
+## Errors
+
+Every failure is a `DepzError`: a `code` that never changes, a short English `message` for a log, and `details`.
+
+```ts
+import { DepzError, ErrorCode, listCameras } from "@depz/camera-sdk-web";
+
+try {
+  await listCameras();
+} catch (e) {
+  if (e instanceof DepzError && e.code === ErrorCode.CameraPermissionDenied) console.log("allow the camera next to the page's address");
+  else throw e;
+}
+```
+
+| Code | What happened |
+|---|---|
+| `camera_permission_denied` | the person or the page's `Permissions-Policy` refused the camera |
+| `camera_busy` | another program or page has the camera |
+| `camera_not_found` | the camera was unplugged |
+| `mode_not_offered` | the browser does not give this picture size. Firefox on Linux gives both eyes of a DEPZ Varius from firmware 6 on (a Varius V: 7) only: `details.reason` starts with "firefox_linux" |
+| `legacy_camera` | the camera's firmware must be updated first, in the DEPZ viewer application |
+| `unsupported_platform` | `details.reason`: "iphone_browser", "insecure_page" (no https) or "no_camera_access" |
+| `unavailable` | the engine does not run here, such as WebGPU without a graphics card |
+| `model_not_offered` | the licence of "accurate" was not accepted |
+| `download_failed` | the model did not load: no network, or the file is not the right one |
+| `capture_stopped`, `no_frames` | the camera was unplugged, or sends nothing |
+
+`errorCodeName(code)` gives the name in the table.

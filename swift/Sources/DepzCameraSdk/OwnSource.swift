@@ -2,7 +2,6 @@
 // A program's own frame source (Python: a FrameSource subclass; C: depz_source_create_custom).
 
 import CDepz
-import Synchronization
 
 /// A picture a program's own source gives: BGR8 (both eyes side by side for a stereo source),
 /// rows strideBytes apart, and its time ptsUs (source-local, microseconds).
@@ -95,7 +94,7 @@ func setFixed<T>(_ field: inout T, _ s: String) {
     withUnsafeMutableBytes(of: &field) { b in
         guard b.count > 0 else { return }
         var bytes = Array(s.utf8.prefix(b.count - 1))
-        while !bytes.isEmpty && String(validating: bytes, as: UTF8.self) == nil { bytes.removeLast() }
+        while !bytes.isEmpty && utf8Text(bytes) == nil { bytes.removeLast() }
         b.initializeMemory(as: UInt8.self, repeating: 0)
         b.copyBytes(from: bytes)
     }
@@ -105,7 +104,7 @@ func setFixed<T>(_ field: inout T, _ s: String) {
 /// library copies it before its next call).
 final class OwnSourceBox: @unchecked Sendable {
     let own: any OwnSource
-    private let picture = Mutex<UInt>(0)   // the address of the picture handed out last; 0: none
+    private let picture = Locked<UInt>(0)   // the address of the picture handed out last; 0: none
 
     init(_ own: any OwnSource) { self.own = own }
 

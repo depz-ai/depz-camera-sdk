@@ -270,10 +270,13 @@ std::string sdk_plugin_dir();
 
 // The plugin folders of a platform, ours first: plugin_dir; on Android (platform "android-*")
 // also its parent, the folder of libdepz_inference, because an APK installs every native library
-// into one flat folder (lib<name>.so only, no subfolders).
+// into one flat folder (lib<name>.so only, no subfolders). iOS (platform "ios-*", plugin_dir in
+// <App>/Frameworks/<ours>.framework): <App>/Frameworks alone, each plugin is a framework there
+// (plugin_file_name).
 std::vector<std::string> default_plugin_dirs(const std::string &platform, const std::string &plugin_dir);
 // The app's library folders searched for a component: on Android the parent of plugin_dir (the
-// APK's native library folder, where an app bundles its runtime); elsewhere none.
+// APK's native library folder, where an app bundles its runtime); on iOS
+// <App>/Frameworks/onnxruntime.framework; elsewhere none.
 std::vector<std::string> default_app_lib_dirs(const std::string &platform, const std::string &plugin_dir);
 
 // The version a runtime's file names (its ELF version definition or the manifest's

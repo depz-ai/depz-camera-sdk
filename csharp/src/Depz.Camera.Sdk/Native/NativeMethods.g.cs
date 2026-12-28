@@ -92,6 +92,8 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_CALIBRATION_SOURCE_NAME = 1;
     internal const int DEPZ_CALIBRATION_SOURCE_FLASH = 2;
     internal const int DEPZ_CALIBRATION_SOURCE_WEB = 3;
+    internal const int DEPZ_CALIBRATION_SOURCE_FRAMES = 4;
+    internal const int DEPZ_CALIBRATION_SOURCE_CACHE = 5;
     internal const int DEPZ_PIX_BGR8 = 1;
     internal const int DEPZ_PIX_F32 = 2;
     internal const int DEPZ_PIX_XYZ_F32 = 3;
@@ -212,6 +214,7 @@ internal static unsafe partial class NativeMethods
         *p = default;
         p->struct_size = (uint)sizeof(depz_config_t);
         p->api_version = DEPZ_API_VERSION;
+        p->calibration_web_timeout_s = 2.0;
         p->correction_store = DEPZ_SWITCH_DEFAULT;
         p->recalibration = DEPZ_RECAL_AUTO;
         p->log_level = DEPZ_LOG_WARNING;
@@ -965,7 +968,12 @@ internal unsafe struct depz_config_t
     public uint struct_size;
     public uint api_version;
     public byte* cache_dir;
-    public byte* calibration_web;
+    public byte* data_dir;
+    public int calibration_web;
+    public byte* calibration_web_url;
+    public double calibration_web_timeout_s;
+    public int calibration_cache;
+    public int correction_local_copy;
     public int correction_store;
     public int recalibration;
     public uint recalibration_held_terms;
@@ -1213,6 +1221,7 @@ internal unsafe struct depz_source_stats_t
     public long frames_captured;
     public long frames_lost;
     public long packets_without_time;
+    public long frames_skipped_at_start;
 }
 
 [StructLayout(LayoutKind.Sequential)]

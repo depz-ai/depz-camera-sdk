@@ -61,6 +61,7 @@ struct Bgr {
 // out_width x out_height: the frame resized to it (cv::INTER_AREA) before the
 // turn, a live camera's output_eye (CameraSource.decode_to_bgr); 0: as decoded.
 // fourcc "NV12": cv::COLOR_YUV2BGR_NV12 of a packed W x H x 3/2 payload.
+// fourcc "RGBA": W x H x 4, a browser's picture (the web SDK).
 Bgr decode_to_bgr(std::string_view payload, std::string_view fourcc, int32_t width, int32_t height,
                   const EyeLayout &eyes, bool stereo, int32_t out_width = 0, int32_t out_height = 0);
 

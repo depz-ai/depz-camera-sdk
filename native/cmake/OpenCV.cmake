@@ -98,6 +98,22 @@ if(ANDROID)
        -DBUILD_FAT_JAVA_LIB=OFF -DWITH_ANDROID_MEDIANDK=OFF -DWITH_ANDROID_NATIVE_CAMERA=OFF)
 endif()
 
+# iOS: OpenCV's iOS conversions (UIKit) and camera are not of use here; an app's own OpenCV does not meet ours.
+if(IOS)
+  list(APPEND _depz_opencv_options -DAPPLE_FRAMEWORK=OFF -DCPU_BASELINE=DETECT -DWITH_AVFOUNDATION=OFF -DWITH_CAP_IOS=OFF
+       -DBUILD_opencv_world=OFF)
+endif()
+
+# WebAssembly (Emscripten; packages/depz-camera-sdk-web): the same libraries on one thread, with
+# WebAssembly's SIMD and exceptions as the rest of the module; no programs, no position independent
+# code. The flags are part of the key. -include iterator: 4.14.0's stereo_geom.cpp uses
+# std::back_inserter without it, and Emscripten's libc++ no longer brings it along.
+if(EMSCRIPTEN)
+  list(APPEND _depz_opencv_options -DENABLE_PIC=OFF -DWITH_PTHREADS_PF=OFF -DCV_ENABLE_INTRINSICS=ON
+       "-DCPU_BASELINE=" "-DCPU_DISPATCH=" -DBUILD_WASM_INTRIN_TESTS=OFF
+       "'-DOPENCV_EXTRA_C_FLAGS=-msimd128 -fwasm-exceptions'" "'-DOPENCV_EXTRA_CXX_FLAGS=-msimd128 -fwasm-exceptions -include iterator'")
+endif()
+
 if(DEPZ_OPENCV_DIR)
   set(_depz_opencv_config_dir "${DEPZ_OPENCV_DIR}")
 else()
@@ -122,6 +138,12 @@ else()
   set(_depz_opencv_paths_key ";neutral-paths-2")
   if(MSVC)
     set(_depz_opencv_paths_key "")
+  endif()
+  # Emscripten: the build information also names the compiler, which lies in somebody's home folder.
+  set(_depz_opencv_compiler_sed "")
+  if(EMSCRIPTEN)
+    set(_depz_opencv_paths_key ";neutral-paths-3")
+    set(_depz_opencv_compiler_sed "; s|/[^ ]*/emscripten/||g")
   endif()
   string(SHA256 _depz_opencv_key "${DEPZ_OPENCV_SHA256};${CMAKE_C_COMPILER};${CMAKE_CXX_COMPILER};${_depz_opencv_options}${_depz_opencv_tc_key}${_depz_opencv_paths_key}")
   string(SUBSTRING "${_depz_opencv_key}" 0 16 _depz_opencv_hash)
@@ -180,7 +202,7 @@ file(WRITE [[${_depz_opencv_stamp}]] [[${_depz_opencv_key}]])
 # two strings of OpenCV's configuration that name the build folder: the build information's flags
 # (the maps themselves) and OPENCV_BUILD_DIR (cv::utils::findDataFile, unused by the SDK)
 v='${_depz_opencv_build}/modules/core/version_string.inc'
-sed 's/-ffile-prefix-map=[^ ]*//g' \"$v\" > \"$v.depz\" && mv \"$v.depz\" \"$v\"
+sed 's/-ffile-prefix-map=[^ ]*//g${_depz_opencv_compiler_sed}' \"$v\" > \"$v.depz\" && mv \"$v.depz\" \"$v\"
 d='${_depz_opencv_build}/opencv_data_config.hpp'
 sed 's|^#define OPENCV_BUILD_DIR .*|#define OPENCV_BUILD_DIR \"opencv-build\"|' \"$d\" > \"$d.depz\" && mv \"$d.depz\" \"$d\"
 '${CMAKE_COMMAND}' --build '${_depz_opencv_build}' -j ${DEPZ_DEPS_JOBS}

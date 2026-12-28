@@ -182,6 +182,7 @@ TEST_CASE("an every-frame recording: no pump (1, 0 per call), fans_out 0, its an
   CHECK(st.frames_captured == 0);
   CHECK(st.frames_lost == 0);
   CHECK(st.packets_without_time == 0);
+  CHECK(st.frames_skipped_at_start == 0);
   REQUIRE(depz_source_remove_fanout(s, fn, &seen) == DEPZ_OK);
   depz_source_release(s);
 }
@@ -420,7 +421,7 @@ TEST_CASE("a camera: its counters, anchors at the first frame, the pump's counts
   depz_config_t cfg;
   depz_config_init(&cfg);
   cfg.correction_store = DEPZ_SWITCH_OFF;
-  cfg.calibration_web = "";
+  cfg.calibration_web = cfg.calibration_cache = cfg.correction_local_copy = DEPZ_SWITCH_OFF;
   cfg.recalibration = DEPZ_RECAL_OFF;
   depz_context *ctx = nullptr;
   REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
@@ -546,7 +547,7 @@ TEST_CASE("the context's camera_clock is what a camera's capture gets") {
       depz_config_init(&cfg);
       CHECK(cfg.camera_clock == DEPZ_SWITCH_DEFAULT);
       cfg.camera_clock = clock;
-      cfg.calibration_web = "";
+      cfg.calibration_web = cfg.calibration_cache = cfg.correction_local_copy = DEPZ_SWITCH_OFF;
       cfg.correction_store = DEPZ_SWITCH_OFF;
       depz_context *ctx = nullptr;
       REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
@@ -598,7 +599,7 @@ TEST_CASE("a camera with an output eye size: decode_bgr scales as its grab does,
   depz_config_t cfg;
   depz_config_init(&cfg);
   cfg.correction_store = DEPZ_SWITCH_OFF;
-  cfg.calibration_web = "";
+  cfg.calibration_web = cfg.calibration_cache = cfg.correction_local_copy = DEPZ_SWITCH_OFF;
   cfg.recalibration = DEPZ_RECAL_OFF;
   depz_context *ctx = nullptr;
   REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
@@ -700,7 +701,7 @@ struct LiveCamera {
     depz_config_t cfg;
     depz_config_init(&cfg);
     cfg.correction_store = DEPZ_SWITCH_OFF;
-    cfg.calibration_web = "";
+    cfg.calibration_web = DEPZ_SWITCH_OFF;
     cfg.recalibration = DEPZ_RECAL_OFF;
     REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
     camera = depz::detail::Ref<depz_camera>::adopt(new depz_camera());

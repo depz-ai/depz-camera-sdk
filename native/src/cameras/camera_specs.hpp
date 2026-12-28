@@ -87,6 +87,9 @@ struct FamilyData {
   int64_t fast_modes_firmware_turned_eyes = 0;
   // CameraSpec.withdrawn_modes: behind the fast ones; for recordings only, no camera offers them
   size_t n_withdrawn = 0;
+  // CameraSpec.calibration_strip_firmware: from this firmware number on a camera sends its calibration in the
+  // first pictures of a stream (contracts/first-frames); 0: no firmware does yet
+  int64_t calibration_strip_firmware = 0;
   // CameraSpec.fast_modes_turned_eyes: the whole list of a camera with turned eyes (a Varius V) whose firmware
   // has the fast modes: modes and those of the fast ones it offers; behind them the fast ones it does not
   const ModeData *turned_eyes_modes = nullptr;
@@ -104,6 +107,8 @@ const FamilyData *spec_by_camera_family(std::string_view camera_family) noexcept
 const FamilyData *spec_of_camera(const CameraModel *model, std::optional<int64_t> firmware) noexcept;
 // Its rule, for any table (a test's).
 bool has_fast_modes(const FamilyData &f, const CameraModel &model, std::optional<int64_t> firmware) noexcept;
+// CameraSpec.sends_calibration_strip: never for an unknown firmware.
+bool sends_calibration_strip(const FamilyData &f, std::optional<int64_t> firmware) noexcept;
 // A family's spec with its fast modes counted among modes and removed; turned_eyes: with those a camera with
 // turned eyes offers.
 FamilyData with_fast_modes(const FamilyData &f, bool turned_eyes = false) noexcept;

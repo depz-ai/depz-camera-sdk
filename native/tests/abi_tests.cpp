@@ -71,8 +71,8 @@ std::string last_details() {
   return buf.c_str();
 }
 
-// The tests' context: the calibration web off (calibration_web ""), as the reference's tests run
-// (the repository's conftest.py sets DEPZ_CALIBRATION_API=off unless DEPZ_TESTS_MAY_STORE=1): a
+// The tests' context: the calibration web and this computer's copies off, as the reference's tests run
+// (the repository's conftest.py sets DEPZ_CALIBRATION_WEB=off unless DEPZ_TESTS_MAY_STORE=1): a
 // stand-in camera with a real camera's name must never reach the site. (Behind it, for every
 // other context: ctest's DEPZ_TEST_LOOPBACK_ONLY=1, CMakeLists.txt; the guard test below.)
 struct Context {
@@ -81,15 +81,15 @@ struct Context {
     depz_config_t cfg;
     depz_config_init(&cfg);
     const char *may = std::getenv("DEPZ_TESTS_MAY_STORE");
-    if (may == nullptr || std::string(may) != "1") cfg.calibration_web = "";
+    if (may == nullptr || std::string(may) != "1") cfg.calibration_web = cfg.calibration_cache = cfg.correction_local_copy = DEPZ_SWITCH_OFF;
     REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
   }
   ~Context() { depz_context_release(ctx); }
 };
 
 // The guard of the rule (the reference's conftest.py): every test runs with the site off -
-// DEPZ_CALIBRATION_API=off in its environment, which depz_config_from_env turns into no web
-// (calibration_web ""), and DEPZ_TEST_LOOPBACK_ONLY=1 - unless the tree was configured with
+// DEPZ_CALIBRATION_WEB=off in its environment, which depz_config_from_env turns into no web
+// (calibration_web off), and DEPZ_TEST_LOOPBACK_ONLY=1 - unless the tree was configured with
 // DEPZ_TESTS_MAY_STORE=1 (a run meant to reach the site).
 TEST_CASE("tests reach no site: the calibration web is off in every test's environment") {
   const char *may = std::getenv("DEPZ_TESTS_MAY_STORE");
@@ -97,7 +97,7 @@ TEST_CASE("tests reach no site: the calibration web is off in every test's envir
     MESSAGE("skipped: DEPZ_TESTS_MAY_STORE=1 (a run meant to reach the site)");
     return;
   }
-  const char *api = std::getenv("DEPZ_CALIBRATION_API");
+  const char *api = std::getenv("DEPZ_CALIBRATION_WEB");
   const char *loop = std::getenv("DEPZ_TEST_LOOPBACK_ONLY");
   INFO("run the tests through ctest: CMakeLists.txt gives every test these two variables");
   REQUIRE(api != nullptr);
@@ -107,8 +107,9 @@ TEST_CASE("tests reach no site: the calibration web is off in every test's envir
   depz_config_t cfg;
   depz_config_init(&cfg);
   REQUIRE(depz_config_from_env(&cfg) == DEPZ_OK);
-  REQUIRE(cfg.calibration_web != nullptr);
-  CHECK(std::string(cfg.calibration_web).empty());  // "off": never ask the web
+  CHECK(cfg.calibration_web == DEPZ_SWITCH_OFF);        // never ask the web
+  CHECK(cfg.calibration_cache == DEPZ_SWITCH_OFF);      // and nothing kept in the user's data folder
+  CHECK(cfg.correction_local_copy == DEPZ_SWITCH_OFF);
   depz_context *ctx = nullptr;
   REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
   depz_context_release(ctx);
@@ -4091,7 +4092,7 @@ TEST_CASE("settings: linux_backend usbfs lists the cameras by their usbfs nodes"
     depz_config_t cfg;
     depz_config_init(&cfg);
     CHECK(cfg.linux_backend == DEPZ_LINUX_BACKEND_V4L2);
-    cfg.calibration_web = "";
+    cfg.calibration_web = cfg.calibration_cache = cfg.correction_local_copy = DEPZ_SWITCH_OFF;
     cfg.linux_backend = backend;
     depz_context *ctx = nullptr;
     REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);

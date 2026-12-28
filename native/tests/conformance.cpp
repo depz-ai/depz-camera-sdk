@@ -145,7 +145,7 @@ depz_config_t base_config() {
   depz_config_t cfg;
   depz_config_init(&cfg);
   depz_config_from_env(&cfg);
-  cfg.calibration_web = "";    // no test reaches a site
+  cfg.calibration_web = cfg.calibration_cache = cfg.correction_local_copy = DEPZ_SWITCH_OFF;    // no test reaches a site
   cfg.correction_store = DEPZ_SWITCH_OFF;
   cfg.recalibration = DEPZ_RECAL_OFF;
   return cfg;

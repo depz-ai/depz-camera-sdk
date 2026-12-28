@@ -2,7 +2,7 @@
 <!-- GENERATED from the SDK's camera catalog. Do not edit. -->
 # DEPZ Varius V — guide
 
-A DEPZ Varius V is a Varius with its sensors mounted turned (firmware image `varius`). The SDK takes each eye from its half of the frame and turns it right after decoding (the models of baseline 4.5 cm, 10.5 cm, 15 cm: each eye from its own half, the left eye turned -90°, the right +90°; the models of baseline 2.4 cm: the left eye from the right half, the right eye from the left half, the left eye turned +90°, the right -90°; a firmware that turns one sensor in the camera is taken into account by its number), so a program gets upright eyes whose width and height are the mode's swapped; its calibration is for the turned eyes. Its family is the same: every mode, control and call of the [Varius](../varius/introduction.md) applies.
+A DEPZ Varius V is a Varius with its sensors mounted turned (firmware image `varius`). The SDK takes each eye from its half of the frame and turns it right after decoding (the models of baseline 4.5 cm, 10.5 cm, 15 cm: each eye from its own half, the left eye turned -90°, the right +90°; the models of baseline 2.4 cm: the left eye from the right half, the right eye from the left half, the left eye turned +90°, the right -90°; a firmware that turns one sensor in the camera is taken into account by its number), so a program gets upright eyes whose width and height are the mode's swapped; its calibration is for the turned eyes. Its family is the same: every control and call of the [Varius](../varius/introduction.md) applies, and every mode but those at 90 frames per second.
 
 ## Capture modes
 
@@ -56,11 +56,22 @@ The modes the SDK offers (each the sensor's whole picture, at one scale), by the
 | `640x360@7.5/YUYV/stereo` | 1280×360 | 640×360 | 7.5 | YUYV | scale |  |
 | `640x360@5/YUYV/stereo` | 1280×360 | 640×360 | 5 | YUYV | scale |  |
 
-The firmware also advertises 63 modes the SDK does not offer (a crop of the sensor's picture, or squeezed unevenly): asking for one, or opening a recording made in one, is refused with the error `mode_not_offered`.
+From firmware 5 on the camera also has these faster modes; the default stays `640x360@30/MJPG/stereo`:
+
+| Mode | Raw frame | Eye | fps | Format | Geometry | Default |
+|---|---|---|---|---|---|---|
+| `1280x720@60/MJPG/stereo` | 2560×720 | 1280×720 | 60 | MJPG | native |  |
+| `1280x720@60/MJPG` | 1280×720 | 1280×720 | 60 | MJPG | native |  |
+
+In dim light the camera's own automatic exposure lowers their rate, as it lowers 30 fps (to about 25 fps in a dim room); a short manual exposure keeps it.
+
+The Varius's modes at 90 frames per second are not offered on a DEPZ Varius V (`mode_not_offered`): the pictures of its two eyes lie up to half a pixel apart in them, which would give a wrong distance.
+
+The firmware also advertises 65 modes the SDK does not offer (a crop of the sensor's picture, or squeezed unevenly): asking for one, or opening a recording made in one, is refused with the error `mode_not_offered`.
 
 ## Firmware
 
-The SDK uses a DEPZ Varius V from firmware 5 on; an older one is refused (`legacy_camera`) until it is updated, once: in the DEPZ viewer, or on a computer without it with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). On Android the DEPZ Viewer app does it from version 0.7.5 on (tried with a Minima only).
+The SDK uses a DEPZ Varius V from firmware 7 on; an older one is refused (`legacy_camera`) until it is updated, once: in the DEPZ viewer, or on a computer without it with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). On Android the DEPZ Viewer app does it from version 0.7.5 on (tried with a Minima only).
 
 ## Controls
 

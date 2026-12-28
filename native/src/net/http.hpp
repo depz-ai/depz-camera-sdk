@@ -9,6 +9,7 @@
 //     (HTTPS_PROXY, https_proxy, NO_PROXY: libcurl's own; on macOS, without
 //     them, the system's settings: net/macos_proxy.hpp) and security updates
 //     apply (contracts/sdk/porting.md, "HTTP").
+//   - iOS: the system's URLSession (net/ios_http.hpp).
 //   - Windows: WinHTTP, the system's: its certificate store (validation is
 //     never turned off), its automatic proxy (the system's settings, WPAD),
 //     TLS 1.2 or newer, redirects to https:// only (porting.md, "N-win:
@@ -43,6 +44,9 @@ struct FetchRequest {
 // _not_downloaded; hooks.cpp fetch_plan).
 inline constexpr const char *kNoConnection = "no connection to ";
 std::string no_connection_text(const std::string &url);
+
+// The URL names this machine: 127.0.0.1, localhost or ::1.
+bool is_loopback(const std::string &url);
 
 // Fetches req.url from req.offset to its end into req.sink. Throws
 // depz::engines::EngineError: download_failed (HTTP status, network, a

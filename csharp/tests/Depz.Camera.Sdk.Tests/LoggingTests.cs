@@ -14,7 +14,7 @@ namespace Depz.Camera.Sdk.Tests
     /// without a handler, and a handler that throws.</summary>
     public class LoggingTests : IDisposable
     {
-        static readonly Settings NoStore = new Settings { CorrectionStore = false, CalibrationWeb = "" };
+        static readonly Settings NoStore = new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false };
 
         public void Dispose() => DepzSdk.Configure(NoStore);
 

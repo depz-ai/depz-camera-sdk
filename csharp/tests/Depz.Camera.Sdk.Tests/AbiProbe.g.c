@@ -16,7 +16,12 @@ int main(void) {
   printf("\"struct_size\":%zu", offsetof(depz_config_t, struct_size));
   printf(",\"api_version\":%zu", offsetof(depz_config_t, api_version));
   printf(",\"cache_dir\":%zu", offsetof(depz_config_t, cache_dir));
+  printf(",\"data_dir\":%zu", offsetof(depz_config_t, data_dir));
   printf(",\"calibration_web\":%zu", offsetof(depz_config_t, calibration_web));
+  printf(",\"calibration_web_url\":%zu", offsetof(depz_config_t, calibration_web_url));
+  printf(",\"calibration_web_timeout_s\":%zu", offsetof(depz_config_t, calibration_web_timeout_s));
+  printf(",\"calibration_cache\":%zu", offsetof(depz_config_t, calibration_cache));
+  printf(",\"correction_local_copy\":%zu", offsetof(depz_config_t, correction_local_copy));
   printf(",\"correction_store\":%zu", offsetof(depz_config_t, correction_store));
   printf(",\"recalibration\":%zu", offsetof(depz_config_t, recalibration));
   printf(",\"recalibration_held_terms\":%zu", offsetof(depz_config_t, recalibration_held_terms));
@@ -216,6 +221,7 @@ int main(void) {
   printf(",\"frames_captured\":%zu", offsetof(depz_source_stats_t, frames_captured));
   printf(",\"frames_lost\":%zu", offsetof(depz_source_stats_t, frames_lost));
   printf(",\"packets_without_time\":%zu", offsetof(depz_source_stats_t, packets_without_time));
+  printf(",\"frames_skipped_at_start\":%zu", offsetof(depz_source_stats_t, frames_skipped_at_start));
   printf("}}");
   printf(",\"depz_roi_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_roi_t));
   printf("\"struct_size\":%zu", offsetof(depz_roi_t, struct_size));

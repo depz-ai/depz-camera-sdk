@@ -3,7 +3,6 @@
 // native context made of them.
 
 import CDepz
-import Synchronization
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Musl)
@@ -70,8 +69,27 @@ public enum LinuxBackend: String, Sendable, Equatable, Hashable, CaseIterable {
 public struct Settings: Sendable, Equatable {
     /// Root folder of the models and the engines' caches; nil: the platform's cache folder.
     public var cacheDir: String?
-    /// Server of the calibration web API; "": never ask the web.
-    public var calibrationWeb: String
+    /// Root folder of what this device keeps of the cameras: calibrations (calibrations/) and corrections
+    /// (corrections/), which may exist nowhere else. Emptying the cache folder does not delete
+    /// it; nil: the platform's data folder (Library/Application Support/depz).
+    public var dataDir: String?
+    /// Use the calibration website: read a camera's calibration and correction there when the camera itself
+    /// does not give them, and send it a copy of a new correction. false: nothing is read from it or sent to
+    /// it (DEPZ_CALIBRATION_WEB).
+    public var calibrationWeb: Bool
+    /// Address of the calibration website, http or https; empty or no such address makes every call that
+    /// needs the settings throw `invalid_argument`, also while the website is off (DEPZ_CALIBRATION_WEB_URL).
+    public var calibrationWebURL: String
+    /// Seconds one request to the website may take, all of it: name lookup, connection, answer; also what one
+    /// look at the attached cameras waits for the website in all. Above 0 (DEPZ_CALIBRATION_WEB_TIMEOUT_S).
+    public var calibrationWebTimeout: Double
+    /// Keep a calibration that came from the camera's first pictures or the website on this device (data
+    /// folder, calibrations/) and read it there while the camera's name says it is the same one
+    /// (DEPZ_CALIBRATION_CACHE).
+    public var calibrationCache: Bool
+    /// Keep a correction the camera cannot take on this device (data folder, corrections/) and read it there
+    /// (DEPZ_CORRECTION_LOCAL_COPY).
+    public var correctionLocalCopy: Bool
     /// Read and write the calibration correction in the camera.
     public var correctionStore: Bool
     /// The recalibration mode of a pipeline given no recalibration config; nil: continuous for
@@ -87,13 +105,20 @@ public struct Settings: Sendable, Equatable {
     public var cameraClock: Bool?
 
     /// Settings; every argument has the SDK's default.
-    public init(cacheDir: String? = nil, calibrationWeb: String = "https://depz.ai", correctionStore: Bool = true,
+    public init(cacheDir: String? = nil, dataDir: String? = nil, calibrationWeb: Bool = true,
+                calibrationWebURL: String = "https://depz.ai", calibrationWebTimeout: Double = 2.0,
+                calibrationCache: Bool = true, correctionLocalCopy: Bool = true, correctionStore: Bool = true,
                 recalibration: RecalibrationMode? = nil, recalibrationHeldTerms: UInt32 = 0,
                 linuxBackend: LinuxBackend = .v4l2, cameraClock: Bool? = nil) {
         self.cameraClock = cameraClock
         self.linuxBackend = linuxBackend
         self.cacheDir = cacheDir
+        self.dataDir = dataDir
         self.calibrationWeb = calibrationWeb
+        self.calibrationWebURL = calibrationWebURL
+        self.calibrationWebTimeout = calibrationWebTimeout
+        self.calibrationCache = calibrationCache
+        self.correctionLocalCopy = correctionLocalCopy
         self.correctionStore = correctionStore
         self.recalibration = recalibration
         self.recalibrationHeldTerms = recalibrationHeldTerms
@@ -106,7 +131,12 @@ public struct Settings: Sendable, Equatable {
         try check(depz_config_from_env(&cfg))
         var s = Settings()
         if let p = cfg.cache_dir { s.cacheDir = String(cString: p) }
-        if let p = cfg.calibration_web { s.calibrationWeb = String(cString: p) }
+        if let p = cfg.data_dir { s.dataDir = String(cString: p) }
+        s.calibrationWeb = Int(cfg.calibration_web) != Int(DEPZ_SWITCH_OFF)
+        if let p = cfg.calibration_web_url { s.calibrationWebURL = String(cString: p) }
+        s.calibrationWebTimeout = cfg.calibration_web_timeout_s
+        s.calibrationCache = Int(cfg.calibration_cache) != Int(DEPZ_SWITCH_OFF)
+        s.correctionLocalCopy = Int(cfg.correction_local_copy) != Int(DEPZ_SWITCH_OFF)
         s.correctionStore = Int(cfg.correction_store) != Int(DEPZ_SWITCH_OFF)
         s.recalibration = RecalibrationMode.of(native: cfg.recalibration)
         s.recalibrationHeldTerms = cfg.recalibration_held_terms
@@ -205,10 +235,12 @@ struct State {
     }
 }
 
-private let state = Mutex(State.ofEnvironment())
+private let state = Locked(State.ofEnvironment())
 
 /// Puts the settings in force for what is made from now on (Python: configure). What was made
-/// before keeps the context it was made with.
+/// before keeps the context it was made with. A value the SDK refuses (an empty
+/// ``Settings/calibrationWebURL``, a time that is not above 0): the calls that need the settings
+/// throw `invalid_argument` until the next configure.
 public func configure(_ settings: Settings) {
     state.withLock { $0.configure(settings) }
 }
@@ -243,7 +275,12 @@ private func makeContext(_ s: Settings, _ inference: InferenceSettings) throws(D
     var cfg = depz_config_t()
     depz_config_init(&cfg)
     if let d = s.cacheDir { cfg.cache_dir = try strings.add(d, "cache_dir") }
-    cfg.calibration_web = try strings.add(s.calibrationWeb, "calibration_web")
+    if let d = s.dataDir { cfg.data_dir = try strings.add(d, "data_dir") }
+    cfg.calibration_web = nativeSwitch(s.calibrationWeb)
+    cfg.calibration_web_url = try strings.add(s.calibrationWebURL, "calibration_web_url")
+    cfg.calibration_web_timeout_s = s.calibrationWebTimeout
+    cfg.calibration_cache = nativeSwitch(s.calibrationCache)
+    cfg.correction_local_copy = nativeSwitch(s.correctionLocalCopy)
     cfg.correction_store = nativeSwitch(s.correctionStore)
     cfg.recalibration = RecalibrationMode.native(s.recalibration)
     cfg.recalibration_held_terms = s.recalibrationHeldTerms

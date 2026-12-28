@@ -3,7 +3,6 @@
 // InferenceEngine, make_engine; C: depz_engine_open / _session_*, depz_engine_register).
 
 import CDepz
-import Synchronization
 
 /// A tensor's element type (Python: the array's dtype).
 public enum TensorType: Sendable, Equatable, Hashable, CaseIterable {
@@ -474,7 +473,7 @@ final class EngineBox: @unchecked Sendable {
 final class SessionBox: @unchecked Sendable {
     let session: any InferenceEngineSession
     // what input_count / output_count listed, for the _at calls that follow
-    private let listed = Mutex<(inputs: [Tensor]?, outputs: [Tensor]?)>((nil, nil))
+    private let listed = Locked<(inputs: [Tensor]?, outputs: [Tensor]?)>((nil, nil))
 
     init(_ session: any InferenceEngineSession) { self.session = session }
 

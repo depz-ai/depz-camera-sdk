@@ -6,7 +6,6 @@
 // _decode_gray, _control_get / _set_number).
 
 import CDepz
-import Synchronization
 
 /// A source's counters (Python: SourceStats). All zero for a recording and a program's own
 /// source, and for a camera never opened.
@@ -17,6 +16,10 @@ public struct SourceStats: Sendable, Equatable {
     public let framesLost: Int64
     /// A camera: packets without a timestamp (skipped).
     public let packetsWithoutTime: Int64
+    /// A camera: pictures of the current stream that carried the camera's calibration as a strip
+    /// over the first lines (a Varius from firmware 6 on, a Varius V from 7 on; else 0). Nobody gets them; they
+    /// count in `framesCaptured`, not in `framesLost`.
+    public let framesSkippedAtStart: Int64
 }
 
 /// A grayscale picture, rows packed (Python: decode_to_gray's array).
@@ -61,7 +64,8 @@ extension FrameSource {
         s.struct_size = UInt32(MemoryLayout<depz_source_stats_t>.size)
         try check(depz_source_stats(source.raw, &s))
         return SourceStats(framesCaptured: s.frames_captured, framesLost: s.frames_lost,
-                           packetsWithoutTime: s.packets_without_time)
+                           packetsWithoutTime: s.packets_without_time,
+                           framesSkippedAtStart: s.frames_skipped_at_start)
     }
 
     /// The frames its capture thread read and dropped (drop-to-latest) since the last call; both

@@ -223,7 +223,9 @@ struct Context {
     // no correction store, no site (a program's camera has none either; the tests never
     // contact a site)
     setenv("DEPZ_CORRECTION_STORE", "off", 1);
-    setenv("DEPZ_CALIBRATION_API", "off", 1);
+    setenv("DEPZ_CALIBRATION_WEB", "off", 1);
+    setenv("DEPZ_CALIBRATION_CACHE", "off", 1);
+    setenv("DEPZ_CORRECTION_LOCAL_COPY", "off", 1);
     REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
   }
   ~Context() { depz_context_release(ctx); }

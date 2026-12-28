@@ -11,7 +11,7 @@ namespace Depz.Camera.Sdk.Tests
     /// native library sees it (a .NET property, not the SDK's).</summary>
     public class SettingsEnvTests
     {
-        static readonly string[] Names = { "DEPZ_RECALIBRATION", "DEPZ_CORRECTION_STORE", "DEPZ_CALIBRATION_API" };
+        static readonly string[] Names = { "DEPZ_RECALIBRATION", "DEPZ_CORRECTION_STORE", "DEPZ_CALIBRATION_WEB", "DEPZ_CALIBRATION_WEB_URL" };
 
         [SkippableFact]
         public void A_variable_set_in_the_process_reaches_FromEnv()
@@ -23,18 +23,21 @@ namespace Depz.Camera.Sdk.Tests
                 var web = "http://localhost:8080/z\u00fcrich/\u65e5\u672c"; // beyond the ANSI code page: UTF-8
                 Environment.SetEnvironmentVariable("DEPZ_RECALIBRATION", " Manual ");
                 Environment.SetEnvironmentVariable("DEPZ_CORRECTION_STORE", "off");
-                Environment.SetEnvironmentVariable("DEPZ_CALIBRATION_API", web);
+                Environment.SetEnvironmentVariable("DEPZ_CALIBRATION_WEB", "off");
+                Environment.SetEnvironmentVariable("DEPZ_CALIBRATION_WEB_URL", web);
                 var s = Settings.FromEnv();
                 Assert.Equal(RecalibrationMode.Manual, s.Recalibration);
                 Assert.False(s.CorrectionStore);
-                Assert.Equal(web, s.CalibrationWeb);
+                Assert.False(s.CalibrationWeb);
+                Assert.Equal(web, s.CalibrationWebUrl);
 
                 // removed in the process: gone for the SDK too
                 foreach (var n in Names) Environment.SetEnvironmentVariable(n, null);
                 var d = Settings.FromEnv();
                 Assert.Null(d.Recalibration);
                 Assert.True(d.CorrectionStore);
-                Assert.Equal(Settings.DefaultCalibrationWeb, d.CalibrationWeb);
+                Assert.True(d.CalibrationWeb);
+                Assert.Equal(Settings.DefaultCalibrationWebUrl, d.CalibrationWebUrl);
             }
             finally
             {

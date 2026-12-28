@@ -10,7 +10,7 @@ Its names follow the Python SDK's, in Swift's style.
 
 | | |
 |---|---|
-| Platforms | macOS 15.0 (Sequoia) or newer on Apple Silicon (arm64): the minimum. iOS: later |
+| Platforms | macOS 15.0 (Sequoia) or newer on Apple Silicon (arm64): the minimum. iOS and iPadOS 17: [their own pages](ios/intro.md) |
 | Swift | 6.0 or newer (Swift 6 language mode) |
 | Licence | the Swift sources are Apache-2.0; the native libraries in the package's binary targets are under the DEPZ Camera Software License Agreement (EULA) |
 
@@ -23,7 +23,7 @@ its release tags are the package's versions.
 ```swift
 // Package.swift
 dependencies: [
-    .package(url: "https://github.com/depz-ai/depz-camera-sdk.git", from: "0.3.0"),
+    .package(url: "https://github.com/depz-ai/depz-camera-sdk.git", from: "0.8.0"),
 ],
 targets: [
     .executableTarget(name: "MyApp", dependencies: [

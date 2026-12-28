@@ -7,12 +7,18 @@
 #pragma once
 
 #include <string>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 namespace depz::engines {
 
 inline std::string plugin_file_name(const std::string &kind) {
 #if defined(_WIN32)
   return "depz_engine_" + kind + ".dll";
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+  // an app may hold code only as frameworks: <App>/Frameworks/depz_engine_onnx.framework/depz_engine_onnx
+  return "depz_engine_" + kind + ".framework/depz_engine_" + kind;
 #elif defined(__APPLE__)
   return "libdepz_engine_" + kind + ".dylib";
 #else

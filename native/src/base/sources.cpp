@@ -23,6 +23,7 @@
 #include "base/objects.hpp"
 #include "cameras/camera_models.hpp"
 #include "cameras/camera_specs.hpp"
+#include "cameras/name_rule.hpp"
 #include "common/abi.hpp"
 #include "common/log.hpp"
 #include "geometry/calibration.hpp"
@@ -204,6 +205,7 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
   // sequence and the counters a recording's stats say (CameraSource counts since it was made)
   const std::optional<int64_t> t0 = s.capture ? s.capture->t0_monotonic_ns() : std::nullopt;
   const std::array<int64_t, 3> before = s.capture ? s.capture->recording_stats() : std::array<int64_t, 3>{};
+  const int64_t skipped_before = s.capture ? s.capture->skipped_at_start()[1] : 0;
   // the source holds its context as long as its capture
   auto log = [ctx = s.ctx.get()](depz_log_level level, const std::string &msg) {
     depz::detail::log(ctx, level, depz::detail::loggers::camera_source, msg);
@@ -290,6 +292,7 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
                                });
     o.t0_monotonic_ns = t0;
     o.frames_read_before = before[0];
+    o.frames_skipped_before = skipped_before;
     o.without_time_before = before[2];
     {
       // a recording's fan-out from the new stream's first frame on (a reopen mid-recording)
@@ -304,6 +307,9 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
     o.height = m.height;
     o.fps = m.fps;
     o.stereo = m.stereo;
+    const std::optional<int> firmware =
+        c.by_port ? c.port_firmware : depz::cameras::record_firmware(c.label, c.usb_serial);
+    o.sends_strip = depz::cameras::sends_calibration_strip(*c.spec, firmware);
     o.log = log;
     o.exposure_poll_ns = s.exposure_poll_ns;  // CameraSource(exposure_poll_s=...)
     // the camera's own frame records (an Odin's, Linux): the closed part's
@@ -558,6 +564,11 @@ std::optional<int64_t> depz_source::own_t0_utc_ns() const {
 std::array<int64_t, 3> depz_source::capture_recording_stats() const {
   std::lock_guard<std::mutex> lock(capture_mu);
   return capture ? capture->recording_stats() : std::array<int64_t, 3>{};
+}
+
+int64_t depz_source::capture_skipped_at_start() const {
+  std::lock_guard<std::mutex> lock(capture_mu);
+  return capture ? capture->skipped_at_start()[0] : 0;
 }
 
 std::optional<std::array<int64_t, 3>> depz_source::counts() const {
@@ -1408,6 +1419,7 @@ DEPZ_API depz_status depz_source_stats(const depz_source *s, depz_source_stats_t
       v.frames_captured = c[0];
       v.frames_lost = c[1];
       v.packets_without_time = c[2];
+      v.frames_skipped_at_start = s->capture_skipped_at_start();
     }
     depz::detail::write_out(out, v);
     return DEPZ_OK;

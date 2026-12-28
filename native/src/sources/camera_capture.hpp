@@ -33,6 +33,7 @@
 #include "recording/recorder.hpp"
 #include "sources/command_clock.hpp"
 #include "sources/frame_records.hpp"
+#include "sources/start_pictures.hpp"
 #include "timing/frame_timer.hpp"
 
 namespace depz::platform {
@@ -80,6 +81,7 @@ struct CaptureOptions {
   int32_t width = 0, height = 0;  // the capture mode's frame (both eyes)
   double fps = 30;
   bool stereo = true;
+  bool sends_strip = false;  // its firmware is known to send the calibration in its first pictures (start_pictures.hpp)
   // The stream: the system's (platform::open_capture_stream) unless given (tests).
   std::function<std::unique_ptr<platform::CaptureStream>(const platform::StreamRequest &)> open_stream;
   bool camera_clock = true;  // read the camera clock (Linux: the metadata node), when the family has a model
@@ -105,6 +107,8 @@ struct CaptureOptions {
   // sequence goes on from it) and packets without time; CameraSource counts them since
   // the source was made (_sequence, _packets_without_time), across a reopen.
   int64_t frames_read_before = 0, without_time_before = 0;
+  // Of the frames read before, those left out at a stream's start: they took no sequence.
+  int64_t frames_skipped_before = 0;
   // The source's fan-out (a recording's feed) from the stream's first frame on; the
   // source sets it again once the capture is its own (set_fanout).
   std::function<void(const recording::RecFrame &)> fanout;
@@ -280,6 +284,9 @@ class CameraCapture {
   // frames lost in this stream (the frame timer's gaps in the camera's sequence, and JPEGs
   // with a part missing: cut_, damaged_).
   std::array<int64_t, 3> recording_stats() const;
+  // Pictures with the calibration strip left out at this stream's start (they count as read, not as
+  // lost), and all since the source was made.
+  std::array<int64_t, 2> skipped_at_start() const;
   // Counts a frame of this stream that did not decode as lost (CameraSource.decode_to_bgr). Any
   // thread, also when the stream or the capture is gone (it counts for the stream it was taken from).
   std::function<void()> damage_counter() const {
@@ -359,6 +366,7 @@ class CameraCapture {
   bool clock_open_ = false;
   std::optional<std::pair<depz_status, std::string>> pump_error_;
   int64_t grabbed_ = 0, dropped_ = 0, without_time_ = 0;
+  int64_t skipped_ = 0;  // left out at this stream's start (start_)
   int64_t cut_ = 0;  // JPEGs with a part missing, in this stream: dropped before anyone gets them
   bool headerless_ = false;  // under mu_: found, and nobody told yet
   // and those found so by their decode (damage_counter)

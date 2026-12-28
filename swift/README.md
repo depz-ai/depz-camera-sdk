@@ -7,10 +7,10 @@ from the real headers (the target `CDepz`), so no struct layout is written by ha
 
 | | |
 |---|---|
-| Platforms | **macOS 15.0 (Sequoia) or newer on Apple Silicon (arm64)**: the minimum. Linux x86_64 for development and tests. iOS: later |
+| Platforms | **macOS 15.0 (Sequoia) or newer on Apple Silicon (arm64)**: the minimum. Linux x86_64 for development and tests. iOS and iPadOS 17: `docs/ios/` |
 | Swift | 6.0 or newer, Swift 6 language mode (tested: Xcode's 6.1 on macOS, swift.org 6.4.3 on Ubuntu 26.04) |
 | Licence | the Swift sources: Apache-2.0; the native libraries in the binary targets: the DEPZ Camera Software License Agreement (EULA) |
-| State | not published: the SwiftPM distribution below is built and tested, not released |
+| State | iPhone and iPad: `DepzCameraSdk-ios-<version>.zip` on the [release](https://github.com/depz-ai/depz-camera-sdk/releases/latest) (`docs/ios/install.md`). macOS: not published, the SwiftPM distribution below is built and tested, not released |
 
 ## Use
 
@@ -274,7 +274,7 @@ that differs by more than its case is listed here.
 | `Correction.as_array()`, `Correction.from_array(a)`, `.vertical`, `.offset` | `Correction.asArray`, `Correction(fromArray:)`, `.vertical`, `.offset` |
 | `RecalibrationConfig(mode, profile, persist, web_copy, held_terms)` | `RecalibrationConfig(mode:persist:webCopy:heldTerms:profile:)` (`RecalibrationProfile.normal / .light`) |
 | `system_info().board`, `.recalibration_profile` | `boardInfo()` (`BoardInfo.board`, `.recalibrationProfile`) |
-| `CameraInfo.calibration_crc`, `.calibration_source` | `CameraInfo.calibrationCrc`, `.calibrationSource` (`CalibrationSource.name / .flash / .web`) |
+| `CameraInfo.calibration_crc`, `.calibration_source` | `CameraInfo.calibrationCrc`, `.calibrationSource` (`CalibrationSource.name / .flash / .frames / .cache / .web`) |
 | `InferenceSettings(tensorrt_opt_level=, model_index=)`, `.from_env()` | `InferenceSettings(tensorrtOptLevel:modelIndex:)`, `.fromEnv()` |
 | `configure_inference(s)`, `current_inference_settings()` | `configureInference(_:)`, `currentInferenceSettings()` |
 | `Intrinsics(fx, fy, cx, cy)`, `FramePacket.intrinsics`, `PipelineInfo.canvas_intrinsics` | `Intrinsics(fx:fy:cx:cy:)`, `FramePacket.intrinsics`, `PipelineInfo.canvasIntrinsics` (nil: no calibration) |

@@ -21,7 +21,7 @@ namespace Depz.Camera.Sdk.Tests
         public EngineQueryTests(ITestOutputHelper output)
         {
             _out = output;
-            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = "" });
+            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false });
         }
 
         static HashSet<string> Here() => DepzInference.DescribeEngines().Where(e => e.Available).Select(e => e.Slug).ToHashSet();

@@ -12,6 +12,7 @@
 
 #include "common/abi.hpp"
 #include "common/py_repr.hpp"
+#include "platform/camera_link.hpp"
 #include "platform/camera_listing.hpp"
 
 #if defined(__linux__)
@@ -29,6 +30,7 @@ using depz::detail::DepzError;
 
 std::unique_ptr<CaptureStream> open_capture_stream(const StreamRequest &r) {
   refuse_if_devices_blocked(r.os_id);
+  if (const CameraLink *link = camera_link_of(r.os_id)) return link->open_stream(r);
 #if defined(__linux__)
   if (usbfs::is_usbfs_os_id(r.os_id)) return usbfs::open_stream(r);
   return std::make_unique<V4l2Stream>(r);

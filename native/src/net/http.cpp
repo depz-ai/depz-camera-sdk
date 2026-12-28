@@ -17,7 +17,16 @@
 #include "common/u8path.hpp"
 #include "common/thread_name.hpp"
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+#include "net/ios_http.hpp"
+#define DEPZ_NET_IOS 1
+#elif defined(__APPLE__)
 #include "net/macos_proxy.hpp"
+#endif
+#ifndef DEPZ_NET_IOS
+#define DEPZ_NET_IOS 0
 #endif
 
 #if !defined(_WIN32)
@@ -121,6 +130,7 @@ void fetch_file(const FetchRequest &req) {
 
 using CURL = void;
 using CURLcode = int;
+#if !DEPZ_NET_IOS
 constexpr int kOptUrl = 10002, kOptWriteFunction = 20011, kOptWriteData = 10001, kOptFollowLocation = 52,
               kOptFailOnError = 45, kOptResumeFromLarge = 30116, kOptXferInfoFunction = 20219,
               kOptXferInfoData = 10057, kOptNoProgress = 43, kOptUserAgent = 10018, kOptProtocols = 181,
@@ -137,6 +147,7 @@ constexpr long kGlobalDefault = 3;
 constexpr int kCurlErrorSize = 256;
 constexpr int kCurlAbortedByCallback = 42;
 constexpr int kCurlRangeError = 33;  // CURLE_RANGE_ERROR: the server ignored a resume's Range
+#endif
 
 struct CurlVersionInfo {  // the first fields of curl_version_info_data (every age)
   int age;
@@ -177,7 +188,7 @@ std::string android_ca_path() {
 }
 #endif
 
-#if !defined(_WIN32)  // Windows: WinHTTP, not libcurl
+#if !defined(_WIN32) && !DEPZ_NET_IOS  // Windows: WinHTTP, iOS: URLSession, not libcurl
 #if !DEPZ_BUNDLED_CURL
 const char *default_soname() {
 #if defined(__APPLE__)
@@ -201,6 +212,8 @@ Curl &curl() {
   auto *c = new Curl();
 #if defined(_WIN32)
   c->why_not = "Windows: https downloads use WinHTTP, not libcurl";
+#elif DEPZ_NET_IOS
+  c->why_not = "iOS: https downloads use the system's URLSession, not libcurl";
 #elif DEPZ_BUNDLED_CURL
   if (!g_soname_override.empty()) {  // the tests' "no libcurl here", as on the other systems
     c->why_not = kNoCurl;
@@ -255,7 +268,7 @@ Curl &curl() {
   return *c;
 }
 
-#if !defined(_WIN32)  // Windows: fetch_winhttp below
+#if !defined(_WIN32) && !DEPZ_NET_IOS  // Windows: fetch_winhttp below; iOS: ios_http.mm
 // The bundled libcurl (Android) is given the platform's store, and only it (no CA file of the
 // build host's); the system's libcurl keeps its own. Verification is never turned off.
 void set_ca(Curl &c, CURL *h) {
@@ -765,7 +778,7 @@ std::string no_connection_text(const std::string &url) {
   };
   std::string proxy = winhttp::env_proxy(url.rfind("https://", 0) == 0, host, env("https_proxy", "HTTPS_PROXY"),
                                          env("http_proxy", "HTTP_PROXY"), env("no_proxy", "NO_PROXY"));
-#if defined(__APPLE__)
+#if defined(__APPLE__) && !DEPZ_NET_IOS
   if (proxy.empty()) {
     const macos::SystemProxy system = macos::system_proxy(url);
     if (system.proxy.empty() && system.script)
@@ -777,6 +790,11 @@ std::string no_connection_text(const std::string &url) {
   return kNoConnection + host + (proxy.empty() ? std::string() : " (proxy " + proxy + ")");
 }
 
+bool is_loopback(const std::string &url) {
+  const std::string host = url_host(url);
+  return host == "127.0.0.1" || host == "localhost" || host == "::1";
+}
+
 // DEPZ_TEST_LOOPBACK_ONLY=1 (every native test's environment, as DEPZ_TEST_SYSFS_ROOT is a
 // test's; the repository's conftest.py sets it for the Python tests): a test reaches no site,
 // only a server of its own on this machine. The one rule of request() and fetch(): the reason
@@ -784,9 +802,8 @@ std::string no_connection_text(const std::string &url) {
 static std::string refused_site(const std::string &url) {
   const char *only = u8::getenv("DEPZ_TEST_LOOPBACK_ONLY");
   if (only == nullptr || std::string(only) != "1") return "";
-  const std::string host = url_host(url);
-  if (host == "127.0.0.1" || host == "localhost" || host == "::1") return "";
-  return "a test reaches no site: " + host + " (DEPZ_TEST_LOOPBACK_ONLY=1)";
+  if (is_loopback(url)) return "";
+  return "a test reaches no site: " + url_host(url) + " (DEPZ_TEST_LOOPBACK_ONLY=1)";
 }
 
 void fetch(const FetchRequest &req) {
@@ -796,6 +813,8 @@ void fetch(const FetchRequest &req) {
     throw EngineError(DEPZ_E_DOWNLOAD_FAILED, why, {{"url", req.url}, {"http_status", 0}, {"error", why}});
 #if defined(_WIN32)
   if (http) return fetch_winhttp(req);
+#elif DEPZ_NET_IOS
+  if (http) return ios::fetch(req);
 #else
   if (http) return fetch_curl(req);
 #endif
@@ -808,6 +827,8 @@ Response request(const Request &req) {
   if (const std::string why = refused_site(req.url); !why.empty()) throw RequestFailed(why);
 #if defined(_WIN32)
   if (req.url.rfind("https://", 0) == 0 || req.url.rfind("http://", 0) == 0) return request_winhttp(req);
+#elif DEPZ_NET_IOS
+  return ios::request(req);
 #else
   if (req.url.rfind("https://", 0) == 0 || req.url.rfind("http://", 0) == 0) return request_curl(req);
 #endif

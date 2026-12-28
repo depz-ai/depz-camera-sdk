@@ -321,9 +321,31 @@ The terms of a correction (bits).
 typedef struct {
   uint32_t struct_size;
   uint32_t api_version;          /* = DEPZ_API_VERSION the caller was built with */
-  const char *cache_dir;         /* models and engine caches; NULL: the platform default */
-  const char *calibration_web;   /* server of the calibration web API; NULL: https://depz.ai;
-                                    "": never ask the web (DEPZ_CALIBRATION_API) */
+  const char *cache_dir;         /* models, engine caches; NULL: the platform default */
+  const char *data_dir;          /* what this computer keeps of the cameras: base calibrations
+                                    (calibrations/) and corrections (corrections/), which may
+                                    exist nowhere else; emptying the cache does not delete it;
+                                    made absolute as cache_dir; NULL: $XDG_DATA_HOME/depz (absolute
+                                    only), else .local/share/depz in the home folder;
+                                    Library/Application Support/depz in it (macOS, iOS);
+                                    %LOCALAPPDATA%\depz (Windows). An Android app gives its files
+                                    folder: a process there has no home folder */
+  depz_switch calibration_web;   /* use the calibration website; DEPZ_SWITCH_OFF: nothing is read
+                                    from it or sent to it, neither a base calibration nor a
+                                    correction; default on (DEPZ_CALIBRATION_WEB) */
+  const char *calibration_web_url; /* its address (http or https); NULL: https://depz.ai; empty or
+                                    not such an address: DEPZ_E_INVALID_ARGUMENT, also while the
+                                    switch is off (DEPZ_CALIBRATION_WEB_URL) */
+  double calibration_web_timeout_s; /* the longest one request to it takes, all of it (the name
+                                    lookup, the connection, the answer), and the longest one
+                                    depz_scan_cameras or depz_find_camera waits for it; above 0;
+                                    default 2 (DEPZ_CALIBRATION_WEB_TIMEOUT_S) */
+  depz_switch calibration_cache; /* keep a base calibration that came from the camera's first
+                                    pictures or the website on this computer (data folder, calibrations/)
+                                    and read it there; default on (DEPZ_CALIBRATION_CACHE) */
+  depz_switch correction_local_copy; /* keep a correction the camera cannot take on this computer
+                                    (data folder, corrections/) and read it there; default on
+                                    (DEPZ_CORRECTION_LOCAL_COPY) */
   depz_switch correction_store;  /* read and write the correction in the camera; default on
                                     (DEPZ_CORRECTION_STORE) */
   depz_recal_mode recalibration; /* what DEPZ_RECAL_AUTO of a pipeline means; default
@@ -357,6 +379,7 @@ static inline void depz_config_init(depz_config_t *cfg) {
   memset(cfg, 0, sizeof *cfg);
   cfg->struct_size = (uint32_t)sizeof *cfg;
   cfg->api_version = DEPZ_API_VERSION;
+  cfg->calibration_web_timeout_s = 2.0;
   cfg->correction_store = DEPZ_SWITCH_DEFAULT;
   cfg->recalibration = DEPZ_RECAL_AUTO;
   cfg->log_level = DEPZ_LOG_WARNING;
@@ -373,7 +396,9 @@ DEPZ_API depz_status depz_config_from_env(depz_config_t *inout);
 ```
 
 Overwrites the fields of \*inout whose DEPZ\_\* variable is set (contracts/
-settings.json). Strings it sets point into the process environment or into
+settings.json). DEPZ_E_INVALID_ARGUMENT, \*inout as it was: a value the field refuses, or
+DEPZ_CALIBRATION_API set to anything (removed in 0.8: DEPZ_CALIBRATION_WEB and
+DEPZ_CALIBRATION_WEB_URL). Strings it sets point into the process environment or into
 static storage of the library: valid until the context is created.
 
 ### depz_context
@@ -831,12 +856,16 @@ enum {
   DEPZ_CALIBRATION_SOURCE_NONE = 0,   /* not known (Python None) */
   DEPZ_CALIBRATION_SOURCE_NAME = 1,   /* the word in the camera's USB name (schemes 5 and 8) */
   DEPZ_CALIBRATION_SOURCE_FLASH = 2,  /* the camera's flash record (schemes 51, 81, 30, ...) */
-  DEPZ_CALIBRATION_SOURCE_WEB = 3     /* the web copy, by serial and calibration number */
+  DEPZ_CALIBRATION_SOURCE_WEB = 3,    /* the website, by serial and calibration number */
+  DEPZ_CALIBRATION_SOURCE_FRAMES = 4, /* the camera's first pictures (a Varius from
+                                         firmware 6 on, a Varius V from 7 on) */
+  DEPZ_CALIBRATION_SOURCE_CACHE = 5   /* this computer's copy of what FRAMES or WEB gave before
+                                         (depz_config_t.calibration_cache) */
 };
 ```
 
 Where a camera's calibration was read from. Python: CalibrationSource (its value:
-"name", "flash", "web").
+"name", "flash", "web", "frames", "cache").
 
 ### depz_camera_info_t
 
@@ -1676,6 +1705,11 @@ typedef struct {
                                     driver's frame sequence (Linux only), and JPEGs that came
                                     with a part of the picture missing (dropped) */
   int64_t packets_without_time;  /* a camera: packets without a timestamp (skipped) */
+  int64_t frames_skipped_at_start; /* a camera: pictures of the current stream that carried the
+                                    camera's calibration as a strip over the first lines (a Varius from firmware 6
+                                    on, a Varius V from 7 on; else 0). Nobody gets them;
+                                    they count in frames_captured, not in frames_lost, and take
+                                    no sequence */
 } depz_source_stats_t;
 ```
 
@@ -2095,7 +2129,8 @@ DEPZ_API void depz_pipeline_release(depz_pipeline *p);
 The last reference's release stops a running pipeline (depz_pipeline_stop)
 and waits for a reset under way (depz_pipeline_reset_camera_source past its
 limit): when it returns, no thread of the pipeline runs (save a worker given
-up as above).
+up as above). From a callback on the pipeline's own worker (a stage's, a
+source's) it returns at once, and the pipeline ends on another thread.
 
 ### depz_pipeline_reset_camera_source
 
@@ -4829,8 +4864,10 @@ DEPZ_INFERENCE_API depz_status depz_model_is_cached(depz_context *ctx, const cha
                                                     int32_t *is_cached);
 ```
 
-Whether the files depz_inference_create would use are in the cache.
-engine NULL: the engine the default rule picks.
+Whether depz_inference_create with the same arguments starts from the cache, without the
+network: the files of the engine are there. engine NULL: of any engine the default rule would
+try (one whose file cannot be had gives way to the next; with the network the first engine's
+file is still downloaded then).
 
 ### depz_model_download
 

@@ -191,7 +191,8 @@ DEPZ_API depz_status depz_pipeline_stop(depz_pipeline *p);
 /* The last reference's release stops a running pipeline (depz_pipeline_stop)
  * and waits for a reset under way (depz_pipeline_reset_camera_source past its
  * limit): when it returns, no thread of the pipeline runs (save a worker given
- * up as above). */
+ * up as above). From a callback on the pipeline's own worker (a stage's, a
+ * source's) it returns at once, and the pipeline ends on another thread. */
 DEPZ_API void depz_pipeline_release(depz_pipeline *p);
 
 /* Closes the running pipeline's live source and opens it again in place (a

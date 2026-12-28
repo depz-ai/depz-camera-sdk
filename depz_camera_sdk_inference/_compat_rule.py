@@ -12,11 +12,12 @@ __all__ = ["engine_matches", "runtime_applies", "compat_entry", "precision_on_gp
 def engine_matches(pattern: str, engine_slug: str) -> bool:
     """An entry's ``engine`` names the slug or the start of one:
     ``tensorrt`` matches ``tensorrt-fp16``, ``openvino-NPU`` matches
-    ``openvino-NPU.0``, ``rknn`` matches ``rknn-npu``."""
+    ``openvino-NPU.0``, ``rknn`` matches ``rknn-npu``. Only a bare kind is a
+    start: ``onnx-coreml`` is not ``onnx-coreml-npu``."""
     if pattern == engine_slug:
         return True
     head = engine_slug.split(".", 1)[0]
-    return head == pattern or engine_slug.startswith(pattern + "-")
+    return head == pattern or ("-" not in pattern and engine_slug.startswith(pattern + "-"))
 
 
 def _version_numbers(text):

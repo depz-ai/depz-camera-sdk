@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: Apache-2.0
+// The SDK's worker: the core and the network, one request after the other; a second one of the same
+// does the recalibration. Internal.
+import createDepzWeb from "../wasm/out/depz_web.mjs";
+import { modelOf } from "./catalog.ts";
+import { Core, type RecordingFrame } from "./core.ts";
+import { Network } from "./engine.ts";
+import { DepzError, ErrorCode, recordOfError } from "./errors.ts";
+import { readStrip, StartReader } from "./firstFrames.ts";
+import { loadModel } from "./models.ts";
+import { restIsBlank, type TiledMode, untile } from "./tiles.ts";
+import type { FloatMap, Picture, RawPicture, Reply, Request, Requests, Result, Setup } from "./protocol.ts";
+
+const scope = self as unknown as { postMessage(m: Reply, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent<Request>) => void) | null };
+
+const FOREIGN_PICTURES = 30; // one after the other: the camera sends something else
+
+let core: Core | null = null;
+let setup: Setup = { method: "none", engine: "wasm", modelIndex: null, webgpuRuntimeUrl: null, view: null, points: false };
+let network: { key: string; net: Network } | null = null;
+let canvasOf = "";
+let canvas: Result["canvas"] = null;
+let calibrationSet = false;
+let model = "", focal = 0; // the second worker's: of the last picture
+let own = false; // the recording's own calibration is in force, and followed
+let size: [number, number] = [0, 0]; // the camera's pictures, both eyes side by side
+let start = new StartReader(0, 0, false, () => false);
+let sends = false; // the camera's firmware is known to send the calibration there
+let tiled: TiledMode | null = null;
+let foreign = 0;
+let taken = 0; // raw pictures so far
+let paper: OffscreenCanvasRenderingContext2D | null = null;
+
+function theCore(): Core {
+  if (core === null) throw new DepzError(ErrorCode.InvalidState, "the worker is not ready");
+  return core;
+}
+
+function pixels(bitmap: ImageBitmap): ImageData {
+  const { width, height } = bitmap;
+  if (paper === null || paper.canvas.width !== width || paper.canvas.height !== height) {
+    paper = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true, alpha: false });
+    if (paper === null) throw new DepzError(ErrorCode.Internal, "the browser gives no canvas");
+  }
+  paper.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return paper.getImageData(0, 0, width, height);
+}
+
+/** The camera's picture with both eyes side by side; null: not one of the mode it was opened in. */
+function pair(bitmap: ImageBitmap): { data: Uint8ClampedArray; width: number; height: number } | null {
+  const im = pixels(bitmap);
+  if (tiled === null) return im;
+  if (im.width !== tiled.width || im.height !== tiled.height || !restIsBlank(im.data, tiled)) return null;
+  return { data: untile(im.data, tiled), width: tiled.pairWidth, height: tiled.pairHeight };
+}
+
+/** Whether this picture of a stream's start carries the calibration's strip: nobody gets it. */
+function leftOut(im: { data: Uint8ClampedArray; width: number; height: number }): boolean {
+  if (!start.looking) return false;
+  const out = start.note(readStrip(im.data, im.width, im.height, [size], sends));
+  if (start.gaveUp) console.warn("the camera does not stop sending its calibration in the pictures: they are shown as they are");
+  return out;
+}
+
+function picture(kind: "rectifiedLeft" | "rectifiedRight" | "raw"): Picture | null {
+  const im = theCore().rgba(kind);
+  return im && { width: im.width, height: im.height, data: new Uint8ClampedArray(im.data as Uint8Array) };
+}
+
+function floats(kind: "depth" | "pointCloud"): FloatMap | null {
+  const im = theCore().image(kind);
+  return im && { width: im.width, height: im.height, data: new Float32Array(im.data as Float32Array) };
+}
+
+/** The canvas for the setup and the frame's size; made again when one of them changed. */
+function fit(c: Core): void {
+  const raw = c.image("raw")!;
+  let w = 640, h = 360;
+  if (setup.method === "fast" || setup.method === "balanced" || setup.method === "accurate") {
+    ({ width: w, height: h } = modelOf(setup.method));
+  } else {
+    const eyeW = raw.width / 2;
+    if (eyeW <= 640 || setup.method === "none") { w = Math.floor(eyeW); h = raw.height; } else { h = Math.round((raw.height * 640) / eyeW); }
+  }
+  const key = JSON.stringify([w, h, raw.width, raw.height, setup.view]);
+  if (key === canvasOf) return;
+  canvas = c.setCanvas(w, h, setup.view);
+  canvasOf = key;
+}
+
+async function process(f: { index: number; ptsUs: number }): Promise<Result> {
+  const c = theCore(), t0 = performance.now();
+  taken++;
+  const out: Result = {
+    eof: false, skipped: false, index: f.index, ptsUs: f.ptsUs, left: null, right: null, depth: null, points: null, canvas: null,
+    milliseconds: { rectify: 0, depth: 0, total: 0 },
+  };
+  if (!calibrationSet) { // the pictures as the camera sends them, until its calibration is known
+    out.left = picture("raw");
+    out.milliseconds.total = performance.now() - t0;
+    return out;
+  }
+  fit(c);
+  c.rectify();
+  const t1 = performance.now();
+  out.milliseconds.rectify = t1 - t0;
+  if (c.image("rectifiedRight") !== null && setup.method !== "none") {
+    if (setup.method === "sgbm" || setup.method === "stereo-bm") {
+      c.match(setup.method);
+    } else {
+      const { inputs, outputName } = c.networkInputs(modelOf(setup.method).family);
+      const o = await network!.net.run(inputs, outputName);
+      c.networkOutput(o.data, o.shape);
+    }
+    out.depth = floats("depth");
+    if (setup.points) { c.pointCloud(); out.points = floats("pointCloud"); }
+    out.milliseconds.depth = performance.now() - t1;
+  }
+  out.canvas = canvas;
+  out.left = picture("rectifiedLeft");
+  out.right = picture("rectifiedRight");
+  out.milliseconds.total = performance.now() - t0;
+  return out;
+}
+
+const nothing = (o: Partial<Result>): Result => ({
+  eof: false, skipped: true, index: -1, ptsUs: 0, left: null, right: null, depth: null, points: null, canvas: null,
+  milliseconds: { rectify: 0, depth: 0, total: 0 }, ...o,
+});
+
+const handlers: { [K in keyof Requests]: (a: Requests[K][0]) => Promise<Requests[K][1]> | Requests[K][1] } = {
+  async init() {
+    core ??= new Core(await createDepzWeb({ locateFile: () => new URL("../wasm/out/depz_web.wasm", import.meta.url).href }));
+    return null;
+  },
+  opened(a) {
+    size = [a.width, a.height];
+    tiled = a.tiled;
+    foreign = 0;
+    sends = a.sends;
+    start = new StartReader(...size, sends, (record) => theCore().camera({ label: a.label, record }).calibration !== null);
+    calibrationSet = false;
+    canvasOf = "";
+    return null;
+  },
+  camera(a) {
+    return theCore().camera(a);
+  },
+  look({ bitmap }) {
+    const im = bitmap && pair(bitmap);
+    if (im) leftOut(im); else if (bitmap) start.note(null); else start.stop();
+    return { foreign: bitmap !== null && im === null, result: start.result, record: start.record, pictures: start.pictures, pieces: start.pieces };
+  },
+  recording({ file }) {
+    const info = theCore().openRecording(file);
+    canvasOf = "";
+    return info;
+  },
+  calibration({ calibration }) {
+    const info = theCore().setCalibration(calibration);
+    calibrationSet = true;
+    own = calibration === null;
+    canvasOf = "";
+    return info;
+  },
+  async setup(s) {
+    if (s.method === "fast" || s.method === "balanced" || s.method === "accurate") {
+      const m = modelOf(s.method), key = `${m.file} ${s.engine}`;
+      if (network?.key !== key) {
+        const bytes = await loadModel(m, s.modelIndex, (progress) => scope.postMessage({ progress }));
+        const net = await Network.open(s.engine, bytes, s.webgpuRuntimeUrl);
+        await network?.net.close();
+        network = { key, net };
+      }
+    }
+    setup = s;
+    return null;
+  },
+  async step({ seek }) {
+    const c = theCore();
+    if (seek !== null) c.seek(seek);
+    const f: RecordingFrame | null = c.nextFrame();
+    if (f === null) return nothing({ eof: true });
+    if (f.calibrationChanged && own) { c.setCalibration(null); canvasOf = ""; }
+    if (!f.decoded) return nothing({ index: f.index, ptsUs: f.ptsUs });
+    return process(f);
+  },
+  async frame({ bitmap }) {
+    const im = pair(bitmap);
+    if (im === null) { // a damaged one is left out
+      if (++foreign >= FOREIGN_PICTURES) throw new DepzError(ErrorCode.NoFrames, "the camera's pictures are not of the mode it was opened in");
+      return nothing({});
+    }
+    foreign = 0;
+    if (leftOut(im)) return nothing({});
+    theCore().frame(im.data, im.width, im.height);
+    return process({ index: -1, ptsUs: 0 });
+  },
+  raw({ after }) {
+    if (taken <= after || !calibrationSet) return null;
+    const im = theCore().image("raw");
+    const model = setup.method === "fast" || setup.method === "balanced" || setup.method === "accurate" ? modelOf(setup.method).family : "";
+    return im && { number: taken, width: im.width, height: im.height, data: new Uint8Array(im.data as Uint8Array), model, focal: canvas?.fx ?? 0 };
+  },
+  recalOpen(a) {
+    return theCore().recalOpen(a);
+  },
+  recalStep({ picture: p }) {
+    if (p) [model, focal] = [p.model, p.focal];
+    return theCore().recalStep(p, model, focal);
+  },
+  recalAsk({ what }) {
+    return theCore().recalAsk(what);
+  },
+};
+
+let queue: Promise<void> = Promise.resolve();
+scope.onmessage = ({ data }) => {
+  queue = queue.then(async () => {
+    try {
+      const result = await (handlers[data.op] as (a: unknown) => unknown)(data.args);
+      const r = result as Partial<Result> | null, transfer: Transferable[] = [];
+      for (const im of [r?.left, r?.right, r?.depth, r?.points]) if (im) transfer.push(im.data.buffer);
+      if (data.op === "raw" && result !== null) transfer.push((result as RawPicture).data.buffer);
+      scope.postMessage({ id: data.id, result }, transfer);
+    } catch (e) {
+      scope.postMessage({ id: data.id, error: recordOfError(e) });
+    }
+  });
+};

@@ -2,6 +2,16 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.8.0 (2026-12-28)
+------------------
+* A DEPZ Varius needs firmware 6 and a DEPZ Varius V firmware 7: the node refuses
+  one with an older firmware and its log names the command that updates it
+  (README, Update the camera's firmware).
+* Built with SDK 0.8.0. A calibration that came from the website is kept on
+  the computer (``~/.local/share/depz/calibrations``), so the camera opens again
+  without a network.
+* A request to the website ends after 2 seconds.
+
 0.7.5 (2026-12-28)
 ------------------
 * A DEPZ Varius V needs firmware 5: the node refuses one with an older firmware

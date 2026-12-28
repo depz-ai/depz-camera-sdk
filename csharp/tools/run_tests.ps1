@@ -75,7 +75,7 @@ $env:DEPZ_ABI_PROBE_JSON = "$out\abi_probe.json"; $env:DEPZ_REPO = $repo
 # No test reaches a site (the repository's conftest.py, the native ctest's environment): the
 # calibration web off, the native HTTP client held to this machine - unless DEPZ_TESTS_MAY_STORE=1.
 if ($env:DEPZ_TESTS_MAY_STORE -ne "1") {
-  $env:DEPZ_CALIBRATION_API = "off"; $env:DEPZ_CORRECTION_STORE = "off"; $env:DEPZ_TEST_LOOPBACK_ONLY = "1"
+  $env:DEPZ_CALIBRATION_WEB = "off"; $env:DEPZ_CALIBRATION_CACHE = "off"; $env:DEPZ_CORRECTION_LOCAL_COPY = "off"; $env:DEPZ_CORRECTION_STORE = "off"; $env:DEPZ_TEST_LOOPBACK_ONLY = "1"
 }
 
 Run dotnet build "$here\src\Depz.Camera.Sdk\Depz.Camera.Sdk.csproj" -c Release

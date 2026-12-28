@@ -21,7 +21,7 @@ var seconds = args.Length > 4 ? double.Parse(args[4], System.Globalization.Cultu
 try
 {
     // a smoke of the sample clip: no calibration web, no correction store, no recalibration
-    DepzSdk.Configure(DepzSdk.CurrentSettings with { CalibrationWeb = "", CorrectionStore = false, Recalibration = RecalibrationMode.Off });
+    DepzSdk.Configure(DepzSdk.CurrentSettings with { CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false, CorrectionStore = false, Recalibration = RecalibrationMode.Off });
     Console.WriteLine($"SMOKE pid={Environment.ProcessId} engine_requested={engine} os={System.Runtime.InteropServices.RuntimeInformation.OSDescription} arch={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
     var kind = DepzInference.ParseEngineSlug(engine).Kind;
     foreach (var e in DepzInference.DescribeEngines().Where(e => e.Slug == engine || (e.Kind == kind && e.Slug == kind)))

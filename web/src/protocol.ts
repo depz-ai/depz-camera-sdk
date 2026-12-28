@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: Apache-2.0
+// What the page and its worker say to each other. Internal.
+import type {
+  CalibrationInfo, CameraAnswer, CameraEvidence, CanvasInfo, RecalibrationAnswer, RecalibrationStart, RecordingInfo, ViewRequest,
+} from "./core.ts";
+import type { EngineName } from "./engine.ts";
+import type { Preset } from "./catalog.ts";
+import type { ErrorRecord } from "./errors.ts";
+import type { Look } from "./firstFrames.ts";
+import type { TiledMode } from "./tiles.ts";
+
+/** How the pictures become depth: a preset's network, a classical matcher, or not at all. */
+export type DepthMethod = Preset | "sgbm" | "stereo-bm" | "none";
+
+export interface Setup {
+  method: DepthMethod;
+  engine: EngineName;
+  modelIndex: string | null;
+  webgpuRuntimeUrl: string | null;
+  view: ViewRequest | null;
+  points: boolean;
+}
+export interface Picture { width: number; height: number; data: Uint8ClampedArray<ArrayBuffer> }
+export interface FloatMap { width: number; height: number; data: Float32Array<ArrayBuffer> }
+export interface Result {
+  /** The recording ended. */
+  eof: boolean;
+  /** Nothing to show: a picture that did not decode, or one of the camera's first ones. */
+  skipped: boolean;
+  index: number;
+  ptsUs: number;
+  left: Picture | null;
+  right: Picture | null;
+  depth: FloatMap | null;
+  points: FloatMap | null;
+  canvas: CanvasInfo | null;
+  milliseconds: { rectify: number; depth: number; total: number };
+}
+
+/** The raw picture as the recalibration takes it: the eyes upright, BGR. */
+export interface RawPicture {
+  /** Counted from 1. */
+  number: number;
+  width: number;
+  height: number;
+  data: Uint8Array<ArrayBuffer>;
+  /** The depth model's family; "": none. */
+  model: string;
+  /** Of the canvas it is shown on, pixels; 0: unknown. */
+  focal: number;
+}
+
+export interface Requests {
+  init: [null, null];
+  /** A camera's stream opened, `width` x `height` both eyes side by side; `tiled`: its pictures are to be put together;
+   * `sends`: its firmware is known to send the calibration in the first ones. */
+  opened: [{ label: string; width: number; height: number; tiled: TiledMode | null; sends: boolean }, null];
+  camera: [CameraEvidence, CameraAnswer];
+  /** The stream's next first picture, for the calibration alone; `foreign`: not one of the tiled mode the
+   * camera was opened in. bitmap null: no more is waited for. */
+  look: [{ bitmap: ImageBitmap | null }, { foreign: boolean } & Look];
+  recording: [{ file: File | Uint8Array }, RecordingInfo];
+  calibration: [{ calibration: object | null }, CalibrationInfo];
+  setup: [Setup, null];
+  step: [{ seek: number | null }, Result];
+  frame: [{ bitmap: ImageBitmap }, Result];
+  /** The newest raw picture, when it is newer than `after`. */
+  raw: [{ after: number }, RawPicture | null];
+  // the second worker's
+  recalOpen: [RecalibrationStart, RecalibrationAnswer];
+  recalStep: [{ picture: RawPicture | null }, RecalibrationAnswer];
+  recalAsk: [{ what: string }, RecalibrationAnswer];
+}
+export type Op = keyof Requests;
+export type Request = { [K in Op]: { id: number; op: K; args: Requests[K][0] } }[Op];
+export type Reply =
+  | { id: number; result: unknown }
+  | { id: number; error: ErrorRecord }
+  | { progress: number };

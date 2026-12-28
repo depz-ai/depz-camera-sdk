@@ -223,6 +223,13 @@ const std::vector<Family> &families() {
        depz::parity::run_decode_nv12},
       // which JPEGs came whole (a camera can cut the end off one): the others are dropped and counted
       {"jpeg-end", "vectors", "N3", {{"imaging/jpeg_end.json", {"cases"}}}, depz::parity::run_jpeg_end},
+      {"start-pictures",
+       "vectors",
+       "N3",
+       {{"first-frames/vectors.json", {"longest_look", "pictures", "streams"}}, {"first-frames/strip_vectors.json", {"pieces", "streams", "openings", "pictures"}},
+        // what the vectors were made of: in strip_vectors.json with it
+        {"first-frames/packed_pair/*.bin", {}}, {"first-frames/recorded/*.png", {}}},
+       depz::parity::run_start_pictures},
       // the region of interest's planning (depz_plan_region; closed, owner 2026-12-02)
       {"region",
        "vectors",
@@ -589,6 +596,11 @@ Result run_settings(const fs::path &contracts) {
       python_only_fields.push_back(f.at("field"));
       if (!f.at("variable").is_null()) python_only_variables.push_back(f.at("variable"));
     }
+  // and what a vector sets that is no field's any more (a removed variable is refused)
+  for (const char *group : {"from_env", "inference_from_env"})
+    for (const auto &vec : doc.at(group))
+      for (const auto &[k, v] : vec.at("environ").items())
+        if (std::find(variables.begin(), variables.end(), k) == variables.end()) variables.push_back(k);
   std::map<std::string, std::string> saved;
   for (const std::string &k : variables)
     if (const char *v = std::getenv(k.c_str())) saved[k] = v;
@@ -633,7 +645,7 @@ Result run_settings(const fs::path &contracts) {
       want.erase("rknn_runtime");
       for (const std::string &f : python_only_fields) want.erase(f);
       // the C forms of the reference's fields (c_api.md section 7)
-      const std::string web = cfg.calibration_web ? cfg.calibration_web : "https://depz.ai";
+      const std::string url = cfg.calibration_web_url ? cfg.calibration_web_url : "https://depz.ai";
       const bool store = cfg.correction_store != DEPZ_SWITCH_OFF;
       const char *modes[] = {nullptr, "off", "manual", "continuous"};
       const char *mode = cfg.recalibration >= 0 && cfg.recalibration <= 3 ? modes[cfg.recalibration] : "?";
@@ -644,7 +656,12 @@ Result run_settings(const fs::path &contracts) {
         if (cfg.recalibration_held_terms & bit) held.push_back(term);
       auto text_or_null = [](const char *t) { return t ? json(t) : json(nullptr); };
       const json got = {{"cache_dir", text_or_null(cfg.cache_dir)},
-                        {"calibration_web", web},
+                        {"data_dir", text_or_null(cfg.data_dir)},
+                        {"calibration_web", cfg.calibration_web != DEPZ_SWITCH_OFF},
+                        {"calibration_web_url", url},
+                        {"calibration_web_timeout_s", cfg.calibration_web_timeout_s},
+                        {"calibration_cache", cfg.calibration_cache != DEPZ_SWITCH_OFF},
+                        {"correction_local_copy", cfg.correction_local_copy != DEPZ_SWITCH_OFF},
                         {"correction_store", store},
                         {"recalibration", mode ? json(mode) : json(nullptr)},
                         {"recalibration_held_terms", held},

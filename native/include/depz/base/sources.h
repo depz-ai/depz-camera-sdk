@@ -144,6 +144,11 @@ typedef struct {
                                     driver's frame sequence (Linux only), and JPEGs that came
                                     with a part of the picture missing (dropped) */
   int64_t packets_without_time;  /* a camera: packets without a timestamp (skipped) */
+  int64_t frames_skipped_at_start; /* a camera: pictures of the current stream that carried the
+                                    camera's calibration as a strip over the first lines (a Varius from firmware 6
+                                    on, a Varius V from 7 on; else 0). Nobody gets them;
+                                    they count in frames_captured, not in frames_lost, and take
+                                    no sequence */
 } depz_source_stats_t;
 /* The source's counters now. All zero for a recording and a program's own
  * source (the reference counts nothing there), and for a camera never opened. */

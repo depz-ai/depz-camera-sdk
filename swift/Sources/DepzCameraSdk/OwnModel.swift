@@ -5,7 +5,6 @@
 
 import CDepz
 import Dispatch
-import Synchronization
 
 /// Pinhole intrinsics, px (Python: Intrinsics).
 public struct Intrinsics: Sendable, Equatable {
@@ -200,7 +199,7 @@ final class ModelBox: @unchecked Sendable {
 
     /// The controls as last read. The library asks for them on the pipeline's worker, under its
     /// lock: the answer never waits for a model call under way.
-    private let listed: Mutex<[Control]>
+    private let listed: Locked<[Control]>
 
     /// The model has controls (asked once: a model's list does not change).
     let hasControls: Bool
@@ -254,7 +253,7 @@ final class ModelBox: @unchecked Sendable {
         }
         return try body()
     }
-    private let next = Mutex(0)
+    private let next = Locked(0)
 
     /// How the runs of each model ended (by the model's identity; debug builds only, read by the
     /// tests, which keep the model alive: every run that submit started ends exactly once, by
@@ -262,7 +261,7 @@ final class ModelBox: @unchecked Sendable {
     struct RunCounts: Equatable {
         var started = 0, completed = 0, cancelled = 0, endedTwice = 0
     }
-    static let runCounts = Mutex<[ObjectIdentifier: RunCounts]>([:])
+    static let runCounts = Locked<[ObjectIdentifier: RunCounts]>([:])
     let id: ObjectIdentifier
 
     /// Counted in debug builds only (the tests'): a release build takes no lock for it.
@@ -277,7 +276,7 @@ final class ModelBox: @unchecked Sendable {
         self.model = model
         id = ObjectIdentifier(model)
         let first = model.controls
-        listed = Mutex(first)
+        listed = Locked(first)
         hasControls = !first.isEmpty
         let n = max(1, Int(model.parallelRuns))
         queues = (0..<n).map { DispatchQueue(label: "depz-own-model-\($0)") }
@@ -362,7 +361,7 @@ final class ModelBox: @unchecked Sendable {
 final class ModelRun: @unchecked Sendable {
     let width: Int, height: Int
     private let box: ModelBox
-    private let state = Mutex<(result: Result<[Float], any Error>?, dropped: Bool, ended: Bool)>((nil, false, false))
+    private let state = Locked<(result: Result<[Float], any Error>?, dropped: Bool, ended: Bool)>((nil, false, false))
     private let done = DispatchSemaphore(value: 0)
 
     init(width: Int, height: Int, box: ModelBox) {

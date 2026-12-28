@@ -22,6 +22,10 @@
 
 #include <depz/depz.h>
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
 namespace depz::platform::avf {
 
 // A refusal as the reference raises it: DepzError(code, message, details).
@@ -62,6 +66,12 @@ inline constexpr uint32_t kSubtype420f = 0x34323066;  // '420f': the same, full 
 inline constexpr uint32_t kSubtypeYuvs = 0x79757673;  // 'yuvs': YUYV as the camera sends it
 inline constexpr uint32_t kSubtype2vuy = 0x32767579;  // '2vuy': UYVY
 
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+inline constexpr bool kIos = true;
+#else
+inline constexpr bool kIos = false;
+#endif
+
 // The format a mode is captured in (contracts/sdk/porting.md § "macOS: the
 // capture format"; the reference's DarwinBackend makes the same choice through
 // pyobjc). Candidates: the formats of exactly width x height (0 x 0: any size)
@@ -78,9 +88,14 @@ struct Choice {
   size_t range = 0;           // in the chosen format's ranges
   std::string delivers;       // "MJPG", "NV12", "YUYV"
   uint32_t pixel_format = 0;  // the output's pixel format ('420v', 'yuvs'); 0: the camera's own samples
+  bool inside = false;        // ios: fps lies inside the range, below its maximum: the frame duration is 1 / fps
 };
+// ios: iPadOS names a format by the pixels it hands out, never 'jpeg' or 'yuvs': the camera's MJPG modes are
+// '420f' and its YUYV modes '420v' there (seen on an iPad, 2026-12): an MJPG mode takes '420f' before '420v',
+// a YUYV mode '420v' last (delivered as NV12). It also gives a size's rates as one range (a fast Varius: 30 to 60,
+// seen on an iPad, 2026-12-28): with no range that ends at fps, the first one fps lies in (Choice::inside).
 Choice choose_format(const std::vector<Format> &formats, int32_t width, int32_t height, double fps,
-                     const std::string &mode_fourcc);
+                     const std::string &mode_fourcc, bool ios = kIos);
 
 // The format the camera sends, from the first sample: a sample without an
 // image buffer is the camera's own compressed MJPEG (the mode's fourcc); an
@@ -194,7 +209,9 @@ enum class Access : int { prompt_refused = -1, not_determined = 0, restricted = 
 // program may use the camera, else camera_permission_denied (reason
 // "macos_privacy", status "denied" / "restricted" / "prompt_refused" /
 // "not_determined").
-std::optional<Refusal> access_refusal(Access status, const std::string &os_id, double wait_s = kAccessWaitS);
+// ios: its own words, reason "ios_privacy".
+std::optional<Refusal> access_refusal(Access status, const std::string &os_id, double wait_s = kAccessWaitS,
+                                      bool ios = kIos);
 // FFmpeg's EINVAL of configure_video_device (Python: DarwinBackend.open_stream):
 // mode_not_offered (details os_id, mode).
 Refusal mode_refusal(const std::string &os_id, int32_t width, int32_t height, double fps, const std::string &mode_slug);

@@ -531,8 +531,8 @@ inline constexpr ModeData k_odin_mini_removed[] = {
     {"352x288@30/YUYV", 352, 288, 352, 288, 30.0, "YUYV", false, false, "crop", 3.75, 3.75, 300.0, 0.0, ""},
     {"320x240@30/YUYV", 320, 240, 320, 240, 30.0, "YUYV", false, false, "crop", 4.5, 4.5, 240.0, 0.0, ""}};
 inline constexpr FamilyData kFamilies[] = {
-    {"varius", "Varius", false, k_varius_modes, 45, k_varius_removed, 63, 1280, 720, k_controls_varius, 11, k_controls_varius_windows, 9, 90, 4, 2, 4, 5, 0, k_varius_modes_turned_eyes, 47},
-    {"minima", "Minima", false, k_minima_modes, 45, k_minima_removed, 63, 1280, 720, k_controls_varius, 11, k_controls_varius_windows, 9, 90, 4, 2, 3, 0, 0, nullptr, 0},
-    {"clarity", "Clarity", false, k_clarity_modes, 35, k_clarity_removed, 88, 1920, 1080, k_controls_clarity, 11, k_controls_clarity_windows, 9, 90, 0, 0, 0, 0, 0, nullptr, 0},
-    {"odin", "Odin", true, k_odin_modes, 4, k_odin_removed, 14, 1920, 1080, k_controls_odin, 13, k_controls_odin_windows, 12, 0, 0, 0, 0, 0, 0, nullptr, 0},
-    {"odin_mini", "Odin Mini", true, k_odin_mini_modes, 4, k_odin_mini_removed, 14, 1920, 1080, k_controls_odin, 13, k_controls_odin_windows, 12, 0, 0, 0, 0, 0, 0, nullptr, 0}};
+    {"varius", "Varius", false, k_varius_modes, 45, k_varius_removed, 63, 1280, 720, k_controls_varius, 11, k_controls_varius_windows, 9, 90, 4, 2, 4, 5, 0, 6, k_varius_modes_turned_eyes, 47},
+    {"minima", "Minima", false, k_minima_modes, 45, k_minima_removed, 63, 1280, 720, k_controls_varius, 11, k_controls_varius_windows, 9, 90, 4, 2, 3, 0, 0, 0, nullptr, 0},
+    {"clarity", "Clarity", false, k_clarity_modes, 35, k_clarity_removed, 88, 1920, 1080, k_controls_clarity, 11, k_controls_clarity_windows, 9, 90, 0, 0, 0, 0, 0, 0, nullptr, 0},
+    {"odin", "Odin", true, k_odin_modes, 4, k_odin_removed, 14, 1920, 1080, k_controls_odin, 13, k_controls_odin_windows, 12, 0, 0, 0, 0, 0, 0, 0, nullptr, 0},
+    {"odin_mini", "Odin Mini", true, k_odin_mini_modes, 4, k_odin_mini_removed, 14, 1920, 1080, k_controls_odin, 13, k_controls_odin_windows, 12, 0, 0, 0, 0, 0, 0, 0, nullptr, 0}};

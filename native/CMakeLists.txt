@@ -105,6 +105,14 @@ set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
+if(APPLE)
+  enable_language(OBJCXX)
+  set(CMAKE_OBJCXX_STANDARD 20)
+  set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+  set(CMAKE_OBJCXX_EXTENSIONS OFF)
+  set(CMAKE_OBJCXX_VISIBILITY_PRESET hidden)
+endif()
+
 # ---- options -----------------------------------------------------------------
 # The closed part: on when its folder is there (next to this one, or DEPZ_PRIVATE_DIR).
 set(DEPZ_PRIVATE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../depz-camera-sdk-native-private"
@@ -236,6 +244,7 @@ add_library(depz_capture STATIC
   src/recording/replay.cpp
   src/recording/schema.cpp
   src/platform/camera_controls.cpp
+  src/platform/camera_link.cpp
   src/platform/capture_stream.cpp
   src/platform/avf_rules.cpp
   src/platform/app_devices.cpp
@@ -249,6 +258,9 @@ add_library(depz_capture STATIC
   src/sources/camera_scope.cpp
   src/sources/decode.cpp
   src/sources/frame_pictures.cpp
+  src/sources/start_pictures.cpp
+  src/sources/strip_reader.cpp
+  src/sources/stream_thread.cpp
   src/sources/frame_records.cpp
   src/sources/remap_bgr.cpp
   src/sources/view_thumbnail.cpp
@@ -266,19 +278,16 @@ if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$")
   set_property(SOURCE src/platform/usbfs.cpp APPEND PROPERTY COMPILE_DEFINITIONS
                DEPZ_USBFS_TEST_SEAM=$<BOOL:${DEPZ_BUILD_TESTS}>)
 elseif(APPLE)
-  # macOS capture: AVFoundation (Objective-C++ with ARC), as FFmpeg's avfoundation demuxer.
-  enable_language(OBJCXX)
-  set(CMAKE_OBJCXX_STANDARD 20)
-  set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
-  set(CMAKE_OBJCXX_EXTENSIONS OFF)
-  set(CMAKE_OBJCXX_VISIBILITY_PRESET hidden)
-  target_sources(depz_capture PRIVATE src/platform/avf_stream.mm src/platform/darwin_registry.cpp
-                 src/platform/darwin_usb.mm)
-  set_source_files_properties(src/platform/avf_stream.mm src/platform/darwin_usb.mm PROPERTIES COMPILE_OPTIONS
-                              "-fobjc-arc")
+  # macOS and iPadOS capture: AVFoundation (Objective-C++ with ARC), as FFmpeg's avfoundation demuxer.
+  target_sources(depz_capture PRIVATE src/platform/avf_stream.mm)
+  set_source_files_properties(src/platform/avf_stream.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
   target_link_libraries(depz_capture PUBLIC "-framework AVFoundation" "-framework CoreMedia"
-                        "-framework CoreVideo" "-framework Foundation" "-framework IOKit"
-                        "-framework CoreFoundation" "-framework IOUSBHost")
+                        "-framework CoreVideo" "-framework Foundation" "-framework CoreFoundation")
+  if(NOT IOS)  # the camera's USB device beside the stream: iOS gives an app none
+    target_sources(depz_capture PRIVATE src/platform/darwin_registry.cpp src/platform/darwin_usb.mm)
+    set_source_files_properties(src/platform/darwin_usb.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(depz_capture PUBLIC "-framework IOKit" "-framework IOUSBHost")
+  endif()
 endif()
 if(WIN32)
   # DirectShow's device enumerator (ole32, oleaut32, strmiids), CfgMgr32's device list,
@@ -380,11 +389,13 @@ set_source_files_properties(src/filters/filters.cpp PROPERTIES COMPILE_OPTIONS
 
 # ---- the command line: `depz engines list | install | verify | prune | pack | install --from` ----
 # On the public C API only (depz_engines_*), as any program; nlohmann/json reads the list.
+if(NOT IOS)  # (iOS starts no program but an app)
 add_executable(depz_cli tools/depz/main.cpp)
 # PDB_NAME: the program is depz.exe beside depz.dll; with the default PDB name both links would write
 # depz.pdb in the same folder (a race at -j, and the symbols of one of them lost).
 set_target_properties(depz_cli PROPERTIES OUTPUT_NAME depz PDB_NAME depz_cli)
 target_link_libraries(depz_cli PRIVATE depz_inference depz_json depz_warnings)
+endif()
 
 # ---- examples and tests ---------------------------------------------------------
 if(DEPZ_BUILD_TESTS)
@@ -410,7 +421,7 @@ if(WIN32 AND DEPZ_BUILD_TESTS)
   endforeach()
 endif()
 # No test reaches a site, as the reference's tests (the repository's conftest.py): every test of
-# every directory runs with the calibration web off (DEPZ_CALIBRATION_API=off, for what reads its
+# every directory runs with the calibration web off (DEPZ_CALIBRATION_WEB=off, for what reads its
 # environment: depz_config_from_env, the binding) and the HTTP client held to this machine
 # (DEPZ_TEST_LOOPBACK_ONLY=1: net::request refuses any other host, whatever a context says).
 # A tree configured with DEPZ_TESTS_MAY_STORE=1 in its environment (a run meant to reach the
@@ -420,7 +431,8 @@ if(DEPZ_BUILD_TESTS AND NOT "$ENV{DEPZ_TESTS_MAY_STORE}" STREQUAL "1")
     get_property(_tests DIRECTORY "${dir}" PROPERTY TESTS)
     if(_tests)
       set_property(TEST ${_tests} DIRECTORY "${dir}" APPEND PROPERTY
-        ENVIRONMENT_MODIFICATION "DEPZ_CALIBRATION_API=set:off" "DEPZ_TEST_LOOPBACK_ONLY=set:1")
+        ENVIRONMENT_MODIFICATION "DEPZ_CALIBRATION_WEB=set:off" "DEPZ_CALIBRATION_CACHE=set:off"
+                                 "DEPZ_CORRECTION_LOCAL_COPY=set:off" "DEPZ_TEST_LOOPBACK_ONLY=set:1")
     endif()
     get_property(_subs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
     foreach(_sub IN LISTS _subs)
@@ -441,4 +453,7 @@ endif()
 # command line, the headers, the CMake package (find_package(depz): depz::depz,
 # depz::depz_inference, depz::depz_depth), pkg-config files (depz, depz-inference,
 # depz-depth), the licences and notices, and the examples' sources.
-include(cmake/Install.cmake)
+# iOS has no such tree: an app holds the frameworks (packages/depz-camera-sdk-swift/tools/build_native_ios.sh).
+if(NOT IOS)
+  include(cmake/Install.cmake)
+endif()

@@ -1250,17 +1250,21 @@ bool reached(F &&cond) {
 
 TEST_CASE("settings: config_from_env takes the DEPZ_* variables over the defaults") {
   {
-    const ScopedEnv api("DEPZ_CALIBRATION_API", "https://calibration.invalid");
+    const ScopedEnv web("DEPZ_CALIBRATION_WEB", "off");
+    const ScopedEnv url("DEPZ_CALIBRATION_WEB_URL", "https://calibration.invalid");
+    const ScopedEnv timeout("DEPZ_CALIBRATION_WEB_TIMEOUT_S", "0.5");
     const depz_config_t cfg = depz::config_from_env();
     CHECK(cfg.struct_size == sizeof cfg);
-    REQUIRE(cfg.calibration_web != nullptr);
-    CHECK(std::string(cfg.calibration_web) == "https://calibration.invalid");
+    CHECK(cfg.calibration_web == DEPZ_SWITCH_OFF);
+    REQUIRE(cfg.calibration_web_url != nullptr);
+    CHECK(std::string(cfg.calibration_web_url) == "https://calibration.invalid");
+    CHECK(cfg.calibration_web_timeout_s == 0.5);
     depz::Context ctx = depz::Context::create(&cfg);  // the strings are read here
     CHECK(ctx);
   }
-  const ScopedEnv none("DEPZ_CALIBRATION_API", "");
   const depz_config_t cfg = depz::config_from_env();
-  CHECK(cfg.calibration_web == nullptr);  // the default
+  CHECK(cfg.calibration_web_url == nullptr);  // the default
+  CHECK(cfg.calibration_web_timeout_s == 2.0);
   CHECK(cfg.recalibration == DEPZ_RECAL_AUTO);
 }
 

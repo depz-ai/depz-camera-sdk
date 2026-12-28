@@ -238,6 +238,7 @@ struct depz_source : depz::detail::Object {
   std::optional<int64_t> capture_t0_monotonic_ns() const;
   std::optional<int64_t> capture_t0_utc_ns() const;
   std::array<int64_t, 3> capture_recording_stats() const;
+  int64_t capture_skipped_at_start() const;  // the current stream's pictures with the calibration strip
   // Tests only (the parity's stand-in camera): set, the camera's capture is opened on
   // the device the camera was bound to with these options changed (its stream, its
   // clocks), and its control handle is stand_in_controls; none: the system's.
@@ -792,6 +793,10 @@ struct depz_camera : depz::detail::Object {
   // The resolving call's depz_scan_options_t.web: 0 = no network at all while it is resolved
   // (the calibration from the camera alone); the closed calibration hook reads it.
   bool web_allowed = true;
+  // The seconds the resolving call may still wait for the website: one limit for all the cameras
+  // of a scan and every repeat of a find (depz_config_t.calibration_web_timeout_s). Null: one
+  // request's own limit. Used by the call's own thread only.
+  std::shared_ptr<double> web_left_s;
   // A camera from a usbfs descriptor (depz_camera_from_usb_fd): the handle that keeps the
   // descriptor's duplicate (platform/usbfs's UsbCamera) - its streams and controls reach the
   // camera through it, by os_id, for as long as it is held; none for any other camera.

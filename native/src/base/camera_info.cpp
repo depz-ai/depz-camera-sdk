@@ -88,8 +88,12 @@ DEPZ_API depz_status depz_camera_info(const depz_camera *c, depz_camera_info_t *
           v.calibration_source = DEPZ_CALIBRATION_SOURCE_FLASH;
         else if (*r->source == "web")
           v.calibration_source = DEPZ_CALIBRATION_SOURCE_WEB;
+        else if (*r->source == "frames")
+          v.calibration_source = DEPZ_CALIBRATION_SOURCE_FRAMES;
+        else if (*r->source == "cache")
+          v.calibration_source = DEPZ_CALIBRATION_SOURCE_CACHE;
         else  // Python: CalibrationSource(source) raises ValueError
-          return fail(DEPZ_E_INVALID_DATA, "the camera's calibration source is none of name, flash, web",
+          return fail(DEPZ_E_INVALID_DATA, "the camera's calibration source is none of name, flash, web, frames, cache",
                       json{{"source", *r->source}}.dump());
       }
     }

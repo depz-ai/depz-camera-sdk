@@ -205,6 +205,7 @@ Result run_pipeline_corrections(const std::filesystem::path &contracts);
 Result run_decode_gray(const std::filesystem::path &contracts);
 Result run_decode_nv12(const std::filesystem::path &contracts);
 Result run_jpeg_end(const std::filesystem::path &contracts);
+Result run_start_pictures(const std::filesystem::path &contracts);
 // camera-resolve's open_failures (open_failures.cpp), into r: a part of camera-resolve,
 // whose cases are the closed part's (the calibration read)
 void run_open_failures(const json &doc, Result &r);

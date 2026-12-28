@@ -238,7 +238,7 @@ std::optional<std::string> precision_on_gpu(const CompatEntry &e, const std::str
 bool engine_matches(const std::string &pattern, const std::string &engine_slug) {
   if (pattern == engine_slug) return true;
   const std::string head = engine_slug.substr(0, engine_slug.find('.'));
-  return head == pattern || engine_slug.rfind(pattern + "-", 0) == 0;
+  return head == pattern || (pattern.find('-') == std::string::npos && engine_slug.rfind(pattern + "-", 0) == 0);
 }
 
 namespace {
@@ -271,7 +271,8 @@ bool runtime_applies(const CompatEntry &e, const std::string &runtime_version) {
   return v < limit;
 }
 
-RuntimeView::RuntimeView(const ModelBase &base, const RuntimeVersions &runtimes) : base_(base) {
+RuntimeView::RuntimeView(const ModelBase &base, const RuntimeVersions &runtimes, std::string device)
+    : base_(base), device_(std::move(device)) {
   for (const auto &e : base.compat()) {
     if (has_text(e.runtime_below)) {
       const auto it = runtimes.find(e.engine);  // a whole slug (export_contracts refuses a pattern)
@@ -496,6 +497,14 @@ Choice default_engine(const ModelBase &base, const std::vector<HostEngine> &engi
     const std::string head = e.slug.substr(0, e.slug.find('.'));
     if (e.available && std::find(explicit_only.begin(), explicit_only.end(), head) == explicit_only.end())
       candidates.push_back(e.slug);
+  }
+  if (const std::optional<Size> runs = input_size ? input_size : base.variant_size(family, variant)) {
+    const std::string first = base.first_engine(family, *runs);
+    if (!first.empty() && std::any_of(engines.begin(), engines.end(),
+                                      [&](const HostEngine &e) { return e.available && e.slug == first; })) {
+      candidates.erase(std::remove(candidates.begin(), candidates.end(), first), candidates.end());
+      candidates.insert(candidates.begin(), first);
+    }
   }
   if (candidates.empty()) {
     // The engines installed here that this host refuses (no NVIDIA driver, a driver older than

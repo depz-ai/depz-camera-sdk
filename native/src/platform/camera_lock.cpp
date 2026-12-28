@@ -23,6 +23,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -214,6 +217,13 @@ int open_lock_file(const std::string &path) {
   return fd;
 }
 
+// An iPhone or iPad app sees no folder but its own, and may not write at its top.
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+constexpr bool kSandbox = true;
+#else
+constexpr bool kSandbox = false;
+#endif
+
 bool try_lock(int fd, bool exclusive) {
   if (flock(fd, (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0) return true;
   if (errno == EWOULDBLOCK) return false;
@@ -230,15 +240,17 @@ std::string camera_lock_dir(bool *per_user) {
     fs::create_directories(forced, ec);
     return forced;
   }
-  if (mkdir(kPosixDir, 01777) == 0) (void)chmod(kPosixDir, 01777);  // whatever the umask
-  if (usable_dir(kPosixDir)) return kPosixDir;
-  if (per_user != nullptr) *per_user = true;
+  if (!kSandbox) {
+    if (mkdir(kPosixDir, 01777) == 0) (void)chmod(kPosixDir, 01777);  // whatever the umask
+    if (usable_dir(kPosixDir)) return kPosixDir;
+    if (per_user != nullptr) *per_user = true;
+  }
   std::string home = env("HOME");
   if (home.empty()) {  // a service without it: the user's own (Python's expanduser)
     const struct passwd *pw = getpwuid(getuid());
     if (pw != nullptr && pw->pw_dir != nullptr) home = pw->pw_dir;
   }
-  const fs::path user = fs::path(home) / ".cache" / "depz" / "camlocks";
+  const fs::path user = fs::path(home) / (kSandbox ? "Library/Caches" : ".cache") / "depz" / "camlocks";
   fs::create_directories(user, ec);
   return user.string();
 }

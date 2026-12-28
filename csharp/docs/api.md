@@ -1006,7 +1006,7 @@ The exposures come from the camera's own record of each frame (a DEPZ Odin with 
 ### SourceStats
 
 ```csharp
-public sealed record SourceStats(long FramesCaptured = 0, long FramesLost = 0, long PacketsWithoutTime = 0)
+public sealed record SourceStats(long FramesCaptured = 0, long FramesLost = 0, long PacketsWithoutTime = 0, long FramesSkippedAtStart = 0)
 ```
 
 A frame source's counters, read at one moment (Python: SourceStats). All zero for a source that counts nothing (a recording, a program's own source).
@@ -1016,6 +1016,7 @@ Parameters:
 - `FramesCaptured`: Frames the capture read from the device since the source was made (across a reopen): a liveness signal independent of a slow or stalled pipeline.
 - `FramesLost`: Frames the camera sent that the capture did not deliver in the current stream (gaps in the driver's frame sequence; Linux only).
 - `PacketsWithoutTime`: Packets the capture library gave without a timestamp (skipped).
+- `FramesSkippedAtStart`: Pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 6 on, a Varius V from 7 on; else 0). Nobody gets them; they count in FramesCaptured, not in FramesLost.
 
 ### FrameSource
 
@@ -2162,7 +2163,7 @@ An engine slug's two parts ("openvino-GPU.0": "openvino", "GPU.0"; a bare kind: 
 public static unsafe bool IsModelCached(string slug, string variant, string? engine = null, (int Width, int Height)? inputSize = null)
 ```
 
-Whether the files a build would use are in the cache (engine null: the default rule's). For offline preparation (Python: is_model_cached); not needed before `BuildInference`, which fetches what it lacks.
+Whether a build with the same arguments starts from the cache, without the network (engine null: the files of any engine the default rule would try are enough, as one whose file cannot be had gives way). For offline preparation (Python: is_model_cached); not needed before `BuildInference`, which fetches what it lacks.
 
 #### DepzInference.DownloadModel
 
@@ -3481,6 +3482,8 @@ public enum CalibrationSource
     Name = 1,
     Flash = 2,
     Web = 3,
+    Frames = 4,
+    Cache = 5,
 }
 ```
 
@@ -3489,6 +3492,8 @@ Where a camera's calibration was read from (Python: CalibrationSource).
 - `Name`: The word in the camera's USB name (schemes 5 and 8).
 - `Flash`: The camera's flash record (schemes 51, 81, 30, ...).
 - `Web`: The web copy, by serial and calibration number.
+- `Frames`: The camera's first pictures (a Varius from firmware 6 on, a Varius V from 7 on).
+- `Cache`: This computer's copy of a calibration the first pictures or the web gave before (`Settings.CalibrationCache`).
 
 ### CameraInfo
 
@@ -4736,13 +4741,13 @@ public sealed record Settings
 
 Everything the SDK would otherwise take from its environment (contracts/settings.json). Python: Settings. A source or pipeline made now uses the settings in force now (`DepzSdk.Configure`); one made earlier keeps its own.
 
-#### Settings.DefaultCalibrationWeb *(constant)*
+#### Settings.DefaultCalibrationWebUrl *(constant)*
 
 ```csharp
-public const string DefaultCalibrationWeb = "https://depz.ai"
+public const string DefaultCalibrationWebUrl = "https://depz.ai"
 ```
 
-The calibration web API's default server.
+The calibration website's default address.
 
 #### Settings.CacheDir *(property)*
 
@@ -4752,13 +4757,53 @@ public string? CacheDir { get; init; }
 
 Root folder of the models and the engines' caches; null: the platform's cache folder.
 
+#### Settings.DataDir *(property)*
+
+```csharp
+public string? DataDir { get; init; }
+```
+
+Root folder of what this device keeps of the cameras: calibrations (calibrations/) and corrections (corrections/), which may exist nowhere else. Emptying the cache folder does not delete it; null: the platform's data folder. A Unity app on Android gives Application.persistentDataPath.
+
 #### Settings.CalibrationWeb *(property)*
 
 ```csharp
-public string CalibrationWeb { get; init; } = DefaultCalibrationWeb
+public bool CalibrationWeb { get; init; } = true
 ```
 
-Server of the calibration web API; "": never ask the web.
+Use the calibration website: read a camera's calibration and correction there when the camera itself does not give them, and send it a copy of a new correction. false: nothing is read from it or sent to it (DEPZ_CALIBRATION_WEB).
+
+#### Settings.CalibrationWebUrl *(property)*
+
+```csharp
+public string CalibrationWebUrl { get; init; } = DefaultCalibrationWebUrl
+```
+
+Address of the calibration website, http or https; empty or no such address is refused with invalid_argument, also while the website is off (DEPZ_CALIBRATION_WEB_URL).
+
+#### Settings.CalibrationWebTimeoutS *(property)*
+
+```csharp
+public double CalibrationWebTimeoutS { get; init; } = 2.0
+```
+
+Seconds one request to the website may take, all of it: name lookup, connection, answer; also what one look at the attached cameras waits for the website in all. Above 0 (DEPZ_CALIBRATION_WEB_TIMEOUT_S).
+
+#### Settings.CalibrationCache *(property)*
+
+```csharp
+public bool CalibrationCache { get; init; } = true
+```
+
+Keep a calibration that came from the camera's first pictures or the website on this device (data folder, calibrations/) and read it there while the camera's name says it is the same one (DEPZ_CALIBRATION_CACHE).
+
+#### Settings.CorrectionLocalCopy *(property)*
+
+```csharp
+public bool CorrectionLocalCopy { get; init; } = true
+```
+
+Keep a correction the camera cannot take on this device (data folder, corrections/) and read it there (DEPZ_CORRECTION_LOCAL_COPY).
 
 #### Settings.CorrectionStore *(property)*
 
@@ -4902,7 +4947,7 @@ Facts about this computer, read at the time of the call (Python: system_info). l
 public static void Configure(Settings settings)
 ```
 
-Puts the settings in force for what is made from now on.
+Puts the settings in force for what is made from now on. A value the SDK refuses (an empty `Settings.CalibrationWebUrl`, a time that is not above 0): DepzException (invalid_argument), and the settings before stay.
 
 #### DepzSdk.CurrentSettings *(property)*
 

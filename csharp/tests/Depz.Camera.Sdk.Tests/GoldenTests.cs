@@ -23,7 +23,7 @@ namespace Depz.Camera.Sdk.Tests
         public GoldenTests(ITestOutputHelper output)
         {
             _out = output;
-            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = "", Recalibration = RecalibrationMode.Off });
+            DepzSdk.Configure(new Settings { CorrectionStore = false, CalibrationWeb = false, CalibrationCache = false, CorrectionLocalCopy = false, Recalibration = RecalibrationMode.Off });
         }
 
         static Dictionary<string, object?> Manifest() =>

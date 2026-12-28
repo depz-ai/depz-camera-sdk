@@ -171,7 +171,9 @@ std::string Manifest::precisions_of(const std::string &kind, const std::string &
     return tail;
   }
   std::string out;
-  if (const auto it = precisions.find(kind); it != precisions.end())
+  auto it = precisions.find(engine_base_slug(slug));  // an engine with precisions of its own
+  if (it == precisions.end()) it = precisions.find(kind);
+  if (it != precisions.end())
     for (const auto &p : it->second) out += (out.empty() ? "" : ",") + p;
   return out;
 }
@@ -216,6 +218,9 @@ Manifest Manifest::parse(const std::string &json) {
         m.precisions[e.at("kind").get<std::string>()] = strings(e, "precisions");
         m.options[e.at("kind").get<std::string>()] = strings(e, "options");
       }
+    if (j.contains("engine_precisions"))
+      for (const auto &[engine, list] : j.at("engine_precisions").items())
+        m.precisions[engine] = list.get<std::vector<std::string>>();
     for (const auto &[name, p] : j.at("packs").items()) {
       Pack pack;
       pack.name = name;

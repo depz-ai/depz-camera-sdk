@@ -17,6 +17,10 @@
 // contracts/sdk/cache_dir_vectors.json (parity family cache-dir). The
 // context resolves its root once, when it is made (depz_context_cache_dir).
 //
+// The data root (depz_config_t.data_dir; Python cache_dir.data_dir) is resolved the same way, by
+// resolve_data_root: $XDG_DATA_HOME/depz, else ~/.local/share/depz; ~/Library/Application Support/depz;
+// %LOCALAPPDATA%\depz, else ~\AppData\Local\depz.
+//
 // Internal, header only (libdepz and libdepz_inference both use it).
 #pragma once
 
@@ -45,6 +49,7 @@ struct Inputs {
   Env env;                               // the process's variables (unset: nullopt)
   std::string cwd;                       // os.getcwd()
   std::optional<std::string> cache_dir;  // the chosen folder; nullopt or "": none
+  std::optional<std::string> data_dir;   // the same for the data root
   std::string posix_home_fallback;       // the password database's home (HOME unset)
 };
 
@@ -214,16 +219,19 @@ inline std::string child(const Inputs &in, const std::string &base, std::initial
   return pathlib(in, p);
 }
 
+// A chosen folder, made absolute as configure() does.
+inline std::string chosen_root(const Inputs &in, const std::string &folder) {
+  std::string p = expanduser(in, folder);
+  if (!isabs(in, p)) p = join_path(in, in.cwd, p);
+  return pathlib(in, normpath(in, p));
+}
+
 }  // namespace detail
 
 // The cache root; nullopt where the reference raises (no home it can find).
 inline std::optional<std::string> resolve_cache_root(const Inputs &in) {
   using namespace detail;
-  if (in.cache_dir && !in.cache_dir->empty()) {
-    std::string p = expanduser(in, *in.cache_dir);
-    if (!isabs(in, p)) p = join_path(in, in.cwd, p);
-    return pathlib(in, normpath(in, p));
-  }
+  if (in.cache_dir && !in.cache_dir->empty()) return chosen_root(in, *in.cache_dir);
   const auto h = home(in);  // Path.home(), asked first whatever the platform uses
   if (!h) return std::nullopt;
   if (in.platform == "darwin") {
@@ -239,8 +247,25 @@ inline std::optional<std::string> resolve_cache_root(const Inputs &in) {
   return child(in, *h, {".cache", "depz"});
 }
 
+// The data root; nullopt as above.
+inline std::optional<std::string> resolve_data_root(const Inputs &in) {
+  using namespace detail;
+  if (in.data_dir && !in.data_dir->empty()) return chosen_root(in, *in.data_dir);
+  const auto h = home(in);
+  if (!h) return std::nullopt;
+  if (in.platform == "darwin") return child(in, *h, {"Library", "Application Support", "depz"});
+  if (windows(in)) {
+    const std::string local = var(in, "LOCALAPPDATA");
+    if (!local.empty()) return child(in, local, {"depz"});
+    return child(in, *h, {"AppData", "Local", "depz"});
+  }
+  const std::string xdg = var(in, "XDG_DATA_HOME");
+  if (!xdg.empty() && isabs(in, xdg)) return child(in, xdg, {"depz"});
+  return child(in, *h, {".local", "share", "depz"});
+}
+
 // This process now: its platform, variables and working directory.
-inline std::string cache_root_now(const char *cache_dir) {
+inline Inputs inputs_now() {
   Inputs in;
 #if defined(_WIN32)
   in.platform = "win32";
@@ -256,11 +281,22 @@ inline std::string cache_root_now(const char *cache_dir) {
   std::error_code ec;
   // never path::string(): MSVC throws for a folder outside the ANSI code page
   in.cwd = u8::str(std::filesystem::current_path(ec));
-  if (cache_dir != nullptr) in.cache_dir = cache_dir;
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)  // a browser has no user database
   if (const passwd *pw = getpwuid(getuid()); pw != nullptr && pw->pw_dir != nullptr) in.posix_home_fallback = pw->pw_dir;
 #endif
+  return in;
+}
+
+inline std::string cache_root_now(const char *cache_dir) {
+  Inputs in = inputs_now();
+  if (cache_dir != nullptr) in.cache_dir = cache_dir;
   return resolve_cache_root(in).value_or("");
+}
+
+inline std::string data_root_now(const char *data_dir) {
+  Inputs in = inputs_now();
+  if (data_dir != nullptr) in.data_dir = data_dir;
+  return resolve_data_root(in).value_or("");
 }
 
 // The root the closed view tables (no context of their own) keep their disk cache in: the reference's

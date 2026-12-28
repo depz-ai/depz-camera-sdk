@@ -1542,7 +1542,8 @@ a camera-clock record counts a gap in the kernel's frame times only
 by the period the camera clock measured, never by the mode's nominal
 one; Linux only; and, on every system, a JPEG that came with a part
 missing: seen before anyone gets the frame, or when it is
-decoded), packets without a timestamp (skipped).
+decoded), packets without a timestamp (skipped), pictures left out at
+the current stream's start.
 
 #### CameraSource.camera_info *(property)*
 
@@ -2116,7 +2117,7 @@ frame source's; the attached camera itself is
 ### SourceStats
 
 ```python
-class SourceStats(frames_captured: int = 0, frames_lost: int = 0, packets_without_time: int = 0) -> None
+class SourceStats(frames_captured: int = 0, frames_lost: int = 0, packets_without_time: int = 0, frames_skipped_at_start: int = 0) -> None
 ```
 
 A frame source's counters (:meth:`FrameSource.stats`), read at one
@@ -2429,12 +2430,15 @@ file (on a Rockchip board the NPU's own file). A failed download raises
 is_model_cached(inference_slug: str, variant_slug: str, *, engine: Optional[str] = None, input_size: Optional[tuple[int, int]] = None) -> bool
 ```
 
-Whether the file :func:`build_inference` would run for the same
-arguments is in the cache already (a start then downloads nothing):
-on the Rockchip NPU the file DEPZ built for this board and size, at
+Whether :func:`build_inference` with the same arguments starts from
+the cache, without the network: the file the engine would run is there
+(on the Rockchip NPU the file DEPZ built for this board and size, at
 a size that is not the variant's own the family's free-size file or
-the catalog file of that size, else the variant's files. With no
-``engine`` the engine :func:`build_inference` would choose.
+the catalog file of that size, else the variant's files). With no
+``engine`` every engine :func:`build_inference` would try is asked in
+its order: an engine whose file cannot be had gives way to the next, so
+one with its file here is enough (with the network the first engine's
+file is still downloaded then).
 Read-only: ``stat()`` calls, no download, no hashing. A model that
 cannot run on the engine (or at the size) is ``False``.
 
@@ -5891,7 +5895,8 @@ order the system lists them, then the cameras the program added
 error code and text of the reason (an old camera:
 :attr:`CameraState.NEEDS_UPDATE`). Reads every camera (its name, flash
 record, and the web when ``web`` is not ``False``/``None``): call it
-when the list is needed, it caches nothing. Never raises for one
+when the list is needed. It waits for the web at most
+:attr:`Settings.calibration_web_timeout_s`, for all cameras together. Never raises for one
 camera that cannot be used.
 
 ### find_camera
@@ -5917,7 +5922,9 @@ process closed it DirectShow lists none and its flash cannot be read;
 macOS: 5 s, IOUSBHost refusing the camera's USB device), a camera that is not found or whose
 flash could not be read is looked for again for that long, the pauses
 0.25, 0.5, 1, 1.25, 2 s; otherwise one look. A caller that rides
-out a replug calls it again.
+out a replug calls it again. It waits for the website at most
+:attr:`Settings.calibration_web_timeout_s` in all, however often it
+looks.
 
 ``usb_fd``: the camera behind a usbfs descriptor the program opened
 (``/dev/bus/usb/BBB/DDD``; on Android the descriptor of a
@@ -6583,7 +6590,7 @@ without opening it: whether the SDK can use it is :func:`scan_cameras`'s answer.
 ### Settings
 
 ```python
-class Settings(cache_dir: Optional[str] = None, calibration_web: str = 'https://depz.ai', correction_store: bool = True, recalibration: 'Optional[RecalibrationMode]' = None, recalibration_held_terms: frozenset = frozenset(), linux_backend: str = 'v4l2', camera_clock: Optional[bool] = None) -> None
+class Settings(cache_dir: Optional[str] = None, data_dir: Optional[str] = None, calibration_web: bool = True, calibration_web_url: str = 'https://depz.ai', calibration_web_timeout_s: float = 2.0, calibration_cache: bool = True, correction_local_copy: bool = True, correction_store: bool = True, recalibration: 'Optional[RecalibrationMode]' = None, recalibration_held_terms: frozenset = frozenset(), linux_backend: str = 'v4l2', camera_clock: Optional[bool] = None) -> None
 ```
 
 Everything the SDK would otherwise take from its environment.
@@ -6601,7 +6608,9 @@ from_env(cls, environ: Optional[Mapping[str, str]] = None) -> 'Settings'
 
 The settings ``environ`` (default: this process's environment
 now) gives; a variable that is not set leaves its field's default.
-A mode ``DEPZ_RECALIBRATION`` does not name raises ``DepzError`` ``invalid_argument``.
+``DepzError`` ``invalid_argument``: a mode ``DEPZ_RECALIBRATION``
+does not name, an address or a time the fields refuse, and
+``DEPZ_CALIBRATION_API`` (removed in 0.8) set to anything.
 
 #### Settings.recalibration_config
 
@@ -6621,9 +6630,11 @@ configure(settings: depz_camera_sdk.Settings) -> None
 ```
 
 Replace the SDK's settings for this process. A relative
-:attr:`Settings.cache_dir` is made absolute now (a later ``chdir``
-does not move it). Child processes do not inherit them: give a child
+:attr:`Settings.cache_dir` or :attr:`Settings.data_dir` is made absolute
+now (a later ``chdir`` does not move it). Child processes do not inherit them: give a child
 the record (it is picklable) and call ``configure`` there.
+``invalid_argument`` while the environment the SDK was imported in sets
+``DEPZ_CALIBRATION_API`` (removed in 0.8).
 
 ### current_settings
 

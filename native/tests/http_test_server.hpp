@@ -57,6 +57,7 @@ struct Route {
   bool answer = false;         // the status and the body as they are (Content-Type: answer_type)
   std::string answer_type = "application/json";
   int stall_ms = 0;            // waits this long before answering (a server that does not answer in time)
+  int drip_ms = 0;             // with `answer`: one byte at a time, so long between two
 };
 
 // A request as the server read it.
@@ -237,6 +238,13 @@ class HttpTestServer {
     if (found && r.answer) {
       out = "HTTP/1.1 " + std::to_string(r.status) + " Answer\r\nContent-Type: " + r.answer_type +
             "\r\nContent-Length: " + std::to_string(r.body.size()) + "\r\nConnection: close\r\n\r\n" + r.body;
+      if (r.drip_ms > 0) {
+        for (size_t i = 0; i < out.size() && !stop_; i++) {
+          send_all(c, out.data() + i, 1);
+          std::this_thread::sleep_for(std::chrono::milliseconds(r.drip_ms));
+        }
+        return;
+      }
       send_all(c, out.data(), out.size());
       return;
     }

@@ -353,3 +353,43 @@ TEST_CASE("an NV12 frame decodes (BGR from both planes, gray from the Y plane); 
   CHECK(depz::sources::decode_to_bgr(nv12.substr(0, 10), "NV12", w, h, {}, false, 0, 0).empty());
   CHECK(depz::sources::decode_to_gray(nv12.substr(0, 10), "NV12", w, h, {}, false, 1).data.empty());
 }
+
+TEST_CASE("avf on iOS: formats by the pixels handed out, the refusal's words, the listing by name") {
+  using depz::platform::list_ios;
+  const auto f = [](uint32_t subtype) {
+    avf::Format x;
+    x.width = 1280, x.height = 360, x.ranges = {{30, 30}}, x.subtype = subtype;
+    return x;
+  };
+  // the camera's MJPG mode is 420f there, its YUYV mode 420v (macOS: 420v is the decoded MJPEG)
+  const std::vector<avf::Format> both = {f(avf::kSubtype420v), f(avf::kSubtype420f)};
+  CHECK(avf::choose_format(both, 1280, 360, 30, "MJPG", true).format == 1);
+  CHECK(avf::choose_format(both, 1280, 360, 30, "YUYV", true).format == 0);
+  // one range for all rates of a size: a rate inside it, on iPadOS only; a range that ends at the rate goes first
+  const std::vector<avf::Format> wide = {{1280, 720, {{30.0, 60.0}}, avf::kSubtype420f},
+                                         {2560, 720, {{30.0, 60.0}}, avf::kSubtype420f},
+                                         {2560, 720, {{5.0, 30.0}}, avf::kSubtype420v}};
+  CHECK(avf::choose_format(wide, 1280, 720, 30, "MJPG", true).format == 0);
+  CHECK(avf::choose_format(wide, 1280, 720, 30, "MJPG", true).inside);
+  CHECK(avf::choose_format(wide, 1280, 720, 45, "MJPG", true).inside);
+  CHECK_FALSE(avf::choose_format(wide, 1280, 720, 60, "MJPG", true).inside);
+  CHECK_FALSE(avf::choose_format(wide, 1280, 720, 25, "MJPG", true).format.has_value());
+  CHECK_FALSE(avf::choose_format(wide, 1280, 720, 90, "MJPG", true).format.has_value());
+  CHECK_FALSE(avf::choose_format(wide, 1280, 720, 30, "MJPG", false).format.has_value());
+  CHECK(avf::choose_format(wide, 2560, 720, 30, "MJPG", true).format == 2);
+  CHECK(avf::choose_format(both, 1280, 360, 30, "YUYV", true).delivers == "NV12");
+  CHECK(avf::choose_format(both, 1280, 360, 30, "MJPG", false).format == 0);
+  CHECK_FALSE(avf::choose_format(both, 1280, 360, 30, "YUYV", false).format.has_value());
+
+  const auto denied = avf::access_refusal(avf::Access::denied, "avf:x", 30, true);
+  REQUIRE(denied.has_value());
+  CHECK(denied->code == DEPZ_E_CAMERA_PERMISSION_DENIED);
+  CHECK(denied->details.find("ios_privacy") != std::string::npos);
+  CHECK(denied->message.find("macOS") == std::string::npos);
+
+  const auto listed = list_ios({{"0x1", "DEPZ Minima AN8OTLFRM4"}, {"0x2", "Some Webcam"}});
+  REQUIRE(listed.size() == 1);
+  CHECK(listed[0].os_id == "avf:0x1");
+  CHECK(listed[0].serial == "AN8OTLFRM4");
+  CHECK(listed[0].label == "DEPZ Minima AN8OTLFRM4");
+}

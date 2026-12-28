@@ -8,10 +8,11 @@ publish in compiled or binary form: the DEPZ Camera SDK packages
 (depz-camera-sdk, depz-camera-sdk-base, depz-camera-sdk-inference,
 depz-camera-sdk-depth and later DEPZ SDK modules), the native DEPZ libraries
 (libdepz, libdepz_inference, libdepz_depth and later modules), the DEPZ
-language bindings, the DEPZ Camera Tools (depz-camera-tools), the DEPZ
-metadata codec (depz-camera-metadata-codec), the DEPZ Camera Viewer
-(depz-camera-viewer), the installers, and their bundled assets and
-documentation (together, the "Software").
+language bindings, the DEPZ web SDK (@depz/camera-sdk-web) with its WebAssembly
+files, the DEPZ Camera Tools (depz-camera-tools), the DEPZ metadata codec
+(depz-camera-metadata-codec), the DEPZ Camera Viewer (depz-camera-viewer), the
+installers, and their bundled assets and documentation (together, the
+"Software").
 By installing or using the Software you agree to this Agreement. If you use the
 Software on behalf of an organization, you agree on its behalf and confirm you
 may do so.
@@ -31,10 +32,10 @@ may do so.
        with DEPZ Cameras and DEPZ Data;
    (b) develop, test and run Your Product with the Software;
    (c) distribute unmodified copies of the Software's compiled parts (wheels,
-       libraries, installers) only as part of Your Product, including inside
-       device images, containers and installers of Your Product, and let your
-       customers use them under terms at least as protective of DEPZ as this
-       Agreement;
+       libraries, WebAssembly files, installers) only as part of Your Product,
+       including inside device images, containers and installers of Your
+       Product, and let your customers use them under terms at least as
+       protective of DEPZ as this Agreement;
    (d) publish benchmarks and test results of the Software, if you state the
        hardware, software versions and settings used.
 
@@ -118,8 +119,9 @@ may do so.
    NVIDIA and Rockchip), not from DEPZ services; the Viewer's page loads its
    fonts from Google Fonts.
    You can turn these features off: the environment variable
-   DEPZ_CALIBRATION_API=off (or the SDK setting calibration_web = "") stops (a)
-   to (c); switching auto-recalibration off, or its web copy
+   DEPZ_CALIBRATION_WEB=off (or the SDK setting calibration_web = False; in the
+   web SDK calibrationWeb: false) stops (a) to (c); switching auto-recalibration
+   off, or its web copy
    (RecalibrationConfig(web_copy=False); DEPZ_RECALIBRATION=off; in the Viewer:
    recalibration mode Off, "Remember corrections" off, "Send corrections to
    depz.ai" off, or --no-recalibration) stops (a); with "Send corrections to

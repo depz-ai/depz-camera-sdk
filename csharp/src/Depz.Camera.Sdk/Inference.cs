@@ -467,8 +467,9 @@ namespace Depz.Camera.Sdk
             return ((string)o["kind"]!, (string)o["device_or_ep"]!);
         }
 
-        /// <summary>Whether the files a build would use are in the cache (engine null: the default
-        /// rule's). For offline preparation (Python: is_model_cached); not needed before
+        /// <summary>Whether a build with the same arguments starts from the cache, without the network
+        /// (engine null: the files of any engine the default rule would try are enough, as one whose
+        /// file cannot be had gives way). For offline preparation (Python: is_model_cached); not needed before
         /// <see cref="BuildInference"/>, which fetches what it lacks.</summary>
         public static unsafe bool IsModelCached(string slug, string variant, string? engine = null, (int Width, int Height)? inputSize = null)
         {

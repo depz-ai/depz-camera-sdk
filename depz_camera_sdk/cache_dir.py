@@ -1,9 +1,9 @@
-"""SDK-wide cache directory.
+"""Where the SDK keeps files: its cache directory, and its data directory.
 
 The SDK and components built on it persist on-disk state across runs
-under one root: downloaded models, the engines' compiled-model caches
-(which turn a 30–60 s GPU compile into a <1 s load). Nothing about a
-camera is kept here: a camera carries its calibration itself.
+under one root: downloaded models and the engines' compiled-model caches
+(which turn a 30–60 s GPU compile into a <1 s load). All of it can
+be had again: whoever empties the cache loses time only.
 
 Resolution order for :func:`get_cache_dir`:
 
@@ -18,7 +18,18 @@ The default never depends on the current working directory: the same
 cache is found wherever a script is started from, and a read-only
 working directory is not a problem.
 
-Consumers subdivide the root by purpose:
+What this computer keeps of the cameras is not in the cache but in the
+data directory: ``calibrations/``, base calibrations that came from the
+website or a camera's first pictures, which let a camera open without a
+network (contracts/calibration-storage/FORMAT.md 5.5), and ``corrections/``,
+the correction of a camera that cannot take it, which may exist nowhere
+else (6.6). :func:`data_dir` is :attr:`Settings.data_dir`, else
+
+     - Linux:   ``$XDG_DATA_HOME/depz``, else ``~/.local/share/depz``
+     - macOS:   ``~/Library/Application Support/depz``
+     - Windows: ``%LOCALAPPDATA%\\depz``
+
+Consumers subdivide the cache root by purpose:
 
     cache_root = get_cache_dir()
     models = cache_root / "models"
@@ -71,6 +82,30 @@ def get_cache_dir() -> Path:
     whoever writes into it creates it."""
     chosen = current_settings().cache_dir
     return Path(os.path.abspath(chosen)) if chosen else default_cache_dir()
+
+
+def _platform_data_dir(platform: str, env: Mapping[str, str],
+                       home: Path) -> Path:
+    """Per-user data root for ``platform``, as :func:`_platform_cache_dir`."""
+    if platform == "darwin":
+        return home / "Library" / "Application Support" / "depz"
+    if platform == "win32":
+        local_app_data = env.get("LOCALAPPDATA")
+        base = Path(local_app_data) if local_app_data else (
+            home / "AppData" / "Local")
+        return base / "depz"
+    xdg = env.get("XDG_DATA_HOME")
+    base = Path(xdg) if xdg and os.path.isabs(xdg) else home / ".local" / "share"
+    return base / "depz"
+
+
+def data_dir() -> Path:
+    """The SDK's data root (always an absolute path): :attr:`Settings.data_dir`
+    of :func:`current_settings`, else this platform's per-user data folder.
+    Not created here. :attr:`Settings.cache_dir` does not move it."""
+    chosen = current_settings().data_dir
+    return Path(os.path.abspath(chosen)) if chosen else \
+        _platform_data_dir(sys.platform, platform_environ(), Path.home())
 
 
 # What the SDK prepares and can make again (view tables, optimized graphs, plans) goes when nobody

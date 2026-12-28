@@ -83,7 +83,7 @@ static int child(const char *recording, const char *engine, const char *model, c
   depz_config_init(&settings);
   settings.recalibration = DEPZ_RECAL_OFF; /* a recording: nothing measured, nothing written */
   settings.correction_store = DEPZ_SWITCH_OFF;
-  settings.calibration_web = ""; /* never asks the web */
+  settings.calibration_web = settings.calibration_cache = settings.correction_local_copy = DEPZ_SWITCH_OFF; /* never asks the web */
   if (depz_context_create(&settings, &ctx) != DEPZ_OK) return fail("context");
   depz_replay_options_init(&ro);
   ro.replay_mode = DEPZ_REPLAY_EVERY_FRAME;

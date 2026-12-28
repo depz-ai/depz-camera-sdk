@@ -13,10 +13,12 @@ are the inference package's (``depz_camera_sdk_inference.InferenceSettings``).
 """
 from __future__ import annotations
 
+import math
 import os
 import threading
 from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Mapping, Optional
+from urllib.parse import urlsplit
 from .errors import DepzError, ErrorCode, _choice
 
 if TYPE_CHECKING:
@@ -48,6 +50,41 @@ def _switched_off(value: str) -> bool:
     return value.strip().lower() in ("off", "none", "0")
 
 
+_REMOVED_WEB_VARIABLE = "DEPZ_CALIBRATION_API"
+
+
+def _refuse_removed(env: Mapping[str, str]) -> None:
+    """It was the website's switch and address in one: whoever switched the
+    website off with it must not go online unnoticed."""
+    if _REMOVED_WEB_VARIABLE in env:
+        raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                        f"{_REMOVED_WEB_VARIABLE} is no longer read; use DEPZ_CALIBRATION_WEB (on or off), "
+                        f"DEPZ_CALIBRATION_WEB_URL and DEPZ_CALIBRATION_WEB_TIMEOUT_S",
+                        {"variable": _REMOVED_WEB_VARIABLE})
+
+
+def _web_address(value) -> str:
+    """A website's address: http(s)://host[:port][/path], nothing after it."""
+    text = value.strip() if isinstance(value, str) else ""
+    try:
+        u = urlsplit(text)
+        good = (u.scheme in ("http", "https") and bool(u.hostname) and u.port != 0
+                and not any(c in text for c in "?#\\") and text.isprintable() and " " not in text)
+    except ValueError:                  # a port that is no number, a broken IPv6 address
+        good = False
+    if not good:
+        raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                        f"Settings.calibration_web_url must be an http(s) address, got {value!r}")
+    return text
+
+
+def _seconds(value) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not (math.isfinite(value) and value > 0):
+        raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                        f"Settings.calibration_web_timeout_s must be a number of seconds above 0, got {value!r}")
+    return float(value)
+
+
 @dataclass(frozen=True)
 class Settings:
     """Everything the SDK would otherwise take from its environment.
@@ -64,12 +101,56 @@ class Settings:
     """Root of the models and the engines' caches (:func:`get_cache_dir`);
     ``None``: the platform's cache folder."""
 
-    calibration_web: str = _setting(
-        DEFAULT_CALIBRATION_WEB, "DEPZ_CALIBRATION_API", "url or off",
-        "server of the calibration web API; \"\" (the variable off / none / 0 in any case, or "
-        "empty): never ask the web")
-    """Server of the calibration web API (base calibrations, the web copy
-    of corrections); ``""``: never ask the web."""
+    data_dir: Optional[str] = _setting(
+        None, None, "path",
+        "root folder of what this computer keeps of the cameras: base calibrations (calibrations/) and "
+        "corrections (corrections/), which may exist nowhere else. Emptying the cache does not delete it; None: the platform's data folder (~/.local/share/depz, "
+        "~/Library/Application Support/depz, %LOCALAPPDATA%\\depz; on Android the app's files folder)")
+    """Root of what this computer keeps of the cameras: base calibrations
+    (:attr:`calibration_cache`) and corrections
+    (:attr:`correction_local_copy`). Not in the cache folder, which people
+    and cleaning tools empty: a camera then still opens without a network.
+    ``None``: the platform's data folder."""
+
+    calibration_web: bool = _setting(
+        True, "DEPZ_CALIBRATION_WEB", "switch",
+        "use the calibration website: read a base calibration and a correction from it, send a copy of "
+        "a correction to it. The variable off / none / 0: nothing is read from it or sent to it")
+    """Use the calibration website (base calibrations, the copy of
+    corrections). ``False``: nothing is read from it or sent to it."""
+
+    calibration_web_url: str = _setting(
+        DEFAULT_CALIBRATION_WEB, "DEPZ_CALIBRATION_WEB_URL", "url",
+        "address of the calibration website (http or https); empty or not such an address: refused")
+    """Address of the calibration website (WEB_API.md): another server for
+    tests or of one's own. Empty or not an http(s) address:
+    ``invalid_argument`` - :attr:`calibration_web` is the switch."""
+
+    calibration_web_timeout_s: float = _setting(
+        2.0, "DEPZ_CALIBRATION_WEB_TIMEOUT_S", "seconds",
+        "the longest time one request to the calibration website takes, all of it: the name lookup, the "
+        "connection, the answer; also the longest one look at the attached cameras waits for the "
+        "website. A number above 0; anything else: refused")
+    """Seconds one request to the calibration website may take, all of it
+    (name lookup, connection, answer), and what one :func:`find_camera` or
+    :func:`scan_cameras` waits for the website in all. Above 0."""
+
+    calibration_cache: bool = _setting(
+        True, "DEPZ_CALIBRATION_CACHE", "switch",
+        "keep a base calibration that came from the camera's first pictures or the website on this "
+        "computer (the data folder's calibrations/) and read it there; the variable off / none / 0: neither")
+    """Keep a base calibration that came from the camera's first pictures or
+    the website on this computer (``calibrations`` in
+    :attr:`data_dir`), and read it there while the camera's name says
+    it is the same one."""
+
+    correction_local_copy: bool = _setting(
+        True, "DEPZ_CORRECTION_LOCAL_COPY", "switch",
+        "keep a correction the camera cannot take (a system without its storage controls) on this "
+        "computer (the data folder's corrections/) and read it there; the variable off / none / 0: neither")
+    """Keep a correction on this computer (``corrections`` in
+    :attr:`data_dir`) where the camera cannot take it: a system that
+    gives none of its storage controls."""
 
     correction_store: bool = _setting(
         True, "DEPZ_CORRECTION_STORE", "switch",
@@ -138,28 +219,41 @@ class Settings:
                             f"Settings.linux_backend must be one of {', '.join(LINUX_BACKENDS)}, "
                             f"got {self.linux_backend!r}")
         object.__setattr__(self, "linux_backend", backend)
-        if not isinstance(self.correction_store, bool):
-            raise DepzError(ErrorCode.INVALID_ARGUMENT, "Settings.correction_store must be a bool")
+        for name in ("correction_store", "calibration_web", "calibration_cache", "correction_local_copy"):
+            if not isinstance(getattr(self, name), bool):
+                raise DepzError(ErrorCode.INVALID_ARGUMENT, f"Settings.{name} must be a bool"
+                                + (" (the address is calibration_web_url)" if name == "calibration_web" else ""))
         if self.camera_clock is not None and not isinstance(self.camera_clock, bool):
             raise DepzError(ErrorCode.INVALID_ARGUMENT, "Settings.camera_clock must be a bool or None")
-        if not isinstance(self.calibration_web, str):
-            raise DepzError(ErrorCode.INVALID_ARGUMENT, "Settings.calibration_web must be a string (\"\": never ask the web)")
-        if self.cache_dir is not None:
-            object.__setattr__(self, "cache_dir", os.fspath(self.cache_dir) or None)
+        object.__setattr__(self, "calibration_web_url", _web_address(self.calibration_web_url))
+        object.__setattr__(self, "calibration_web_timeout_s", _seconds(self.calibration_web_timeout_s))
+        for name in ("cache_dir", "data_dir"):
+            if getattr(self, name) is not None:
+                object.__setattr__(self, name, os.fspath(getattr(self, name)) or None)
 
     @classmethod
     def from_env(cls, environ: Optional[Mapping[str, str]] = None) -> "Settings":
         """The settings ``environ`` (default: this process's environment
         now) gives; a variable that is not set leaves its field's default.
-        A mode ``DEPZ_RECALIBRATION`` does not name raises ``DepzError`` ``invalid_argument``."""
+        ``DepzError`` ``invalid_argument``: a mode ``DEPZ_RECALIBRATION``
+        does not name, an address or a time the fields refuse, and
+        ``DEPZ_CALIBRATION_API`` (removed in 0.8) set to anything."""
         from .pipeline.types import RecalibrationMode
         env = os.environ if environ is None else environ
         values: dict = {}
-        if "DEPZ_CALIBRATION_API" in env:
-            url = env["DEPZ_CALIBRATION_API"].strip()
-            values["calibration_web"] = "" if not url or _switched_off(url) else url
-        if "DEPZ_CORRECTION_STORE" in env:
-            values["correction_store"] = not _switched_off(env["DEPZ_CORRECTION_STORE"])
+        _refuse_removed(env)
+        for name in ("correction_store", "calibration_web", "calibration_cache", "correction_local_copy"):
+            variable = "DEPZ_" + name.upper()
+            if variable in env:
+                values[name] = not _switched_off(env[variable])
+        if "DEPZ_CALIBRATION_WEB_URL" in env:
+            values["calibration_web_url"] = env["DEPZ_CALIBRATION_WEB_URL"]
+        if "DEPZ_CALIBRATION_WEB_TIMEOUT_S" in env:
+            values["calibration_web_timeout_s"] = env["DEPZ_CALIBRATION_WEB_TIMEOUT_S"]
+            try:
+                values["calibration_web_timeout_s"] = float(values["calibration_web_timeout_s"])
+            except ValueError:
+                pass                    # the text: refused below, with it in the message
         mode = env.get("DEPZ_RECALIBRATION", "").strip().lower()
         if mode and mode != "auto":
             try:
@@ -222,15 +316,17 @@ def current_settings() -> Settings:
 
 def configure(settings: Settings) -> None:
     """Replace the SDK's settings for this process. A relative
-    :attr:`Settings.cache_dir` is made absolute now (a later ``chdir``
-    does not move it). Child processes do not inherit them: give a child
-    the record (it is picklable) and call ``configure`` there."""
+    :attr:`Settings.cache_dir` or :attr:`Settings.data_dir` is made absolute
+    now (a later ``chdir`` does not move it). Child processes do not inherit them: give a child
+    the record (it is picklable) and call ``configure`` there.
+    ``invalid_argument`` while the environment the SDK was imported in sets
+    ``DEPZ_CALIBRATION_API`` (removed in 0.8)."""
     global _current
+    _refuse_removed(_ENVIRON_AT_IMPORT)
     if not isinstance(settings, Settings):
         raise DepzError(ErrorCode.INVALID_ARGUMENT, f"configure expects a Settings, got {type(settings).__name__}")
-    if settings.cache_dir is not None:
-        settings = replace(settings, cache_dir=os.path.abspath(
-            os.path.expanduser(settings.cache_dir)))
+    settings = replace(settings, **{name: os.path.abspath(os.path.expanduser(getattr(settings, name)))
+                                    for name in ("cache_dir", "data_dir") if getattr(settings, name) is not None})
     with _lock:
         _current = settings
 

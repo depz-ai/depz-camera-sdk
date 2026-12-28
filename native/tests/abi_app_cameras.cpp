@@ -220,7 +220,7 @@ struct Rig {
     testing::set_lookup(&lookup);
     depz_config_t cfg;
     depz_config_init(&cfg);
-    cfg.calibration_web = "";
+    cfg.calibration_web = cfg.calibration_cache = cfg.correction_local_copy = DEPZ_SWITCH_OFF;
     cfg.log = &on_log;
     cfg.log_user = &log;
     cfg.log_level = DEPZ_LOG_INFO;
@@ -280,7 +280,7 @@ json info_of(depz_camera *c) {
   std::memset(&i, 0, sizeof i);
   i.struct_size = sizeof i;
   REQUIRE(depz_camera_info(c, &i) == DEPZ_OK);
-  const char *sources[] = {nullptr, "name", "flash", "web"};
+  const char *sources[] = {nullptr, "name", "flash", "web", "frames", "cache"};
   auto opt = [](int32_t has, int32_t v) { return has ? json(v) : json(nullptr); };
   return {{"serial", i.serial},
           {"name", i.name},
@@ -289,7 +289,7 @@ json info_of(depz_camera *c) {
           {"calibration_number", opt(i.has_calibration_number, i.calibration_number)},
           {"calibration_scheme", opt(i.has_calibration_scheme, i.calibration_scheme)},
           {"calibration_crc", i.calibration_crc[0] ? json(std::string(i.calibration_crc)) : json(nullptr)},
-          {"calibration_source", i.calibration_source > 0 && i.calibration_source < 4
+          {"calibration_source", i.calibration_source > 0 && i.calibration_source < 6
                                      ? json(sources[i.calibration_source])
                                      : json(nullptr)},
           {"read_only", c->read_only}};

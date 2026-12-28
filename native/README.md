@@ -98,7 +98,7 @@ The examples are built into `build/examples/` and run by ctest:
 ```
 
 The examples honour the `DEPZ_*` settings (`DEPZ_RECALIBRATION=off`, `DEPZ_CORRECTION_STORE=off`,
-`DEPZ_CALIBRATION_API=off`, ...): each builds its config with `depz_config_from_env`. A NULL
+`DEPZ_CALIBRATION_WEB=off`, ...): each builds its config with `depz_config_from_env`. A NULL
 config ignores the environment; use `depz_config_from_env` to honour `DEPZ_*`.
 
 A program of your own:
