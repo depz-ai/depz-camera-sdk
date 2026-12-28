@@ -453,7 +453,9 @@ Negotiated negotiate(Endpoint0 &ep0, const UvcDescriptors &uvc, const std::strin
     n.endpoint = alt.endpoint;
     n.transfer = "iso";
     n.packet_size = psize;
-    n.packets = static_cast<int>(std::min<int64_t>(UVC_MAX_PACKETS, std::max<int64_t>(1, want)));
+    const int whole = static_cast<int>(std::min<int64_t>(UVC_MAX_PACKETS, std::max<int64_t>(1, want)));
+    n.packets = std::min(whole, std::max(1, URB_MAX_BYTES / psize));
+    n.urbs = (UVC_URBS * whole + n.packets - 1) / n.packets;  // as many packets in flight as uvcvideo has
     n.urb_bytes = n.packets * psize;
     return n;
   }
@@ -649,6 +651,11 @@ DepzError usb_error(int err, const std::string &what, const std::string &device,
   }
   if (err == ENOSPC)
     return DepzError(DEPZ_E_USB_BANDWIDTH, "not enough USB bandwidth for the camera " + device + " (" + sys + ")",
+                     details.dump());
+  if (err == ENOMEM)
+    return DepzError(DEPZ_E_IO_ERROR,
+                     "the system has no memory left for the camera's USB transfers: close other apps or programs "
+                     "and start the camera again; if it happens again, restart the device (" + device + ", " + sys + ")",
                      details.dump());
   return DepzError(DEPZ_E_IO_ERROR, "USB request failed on " + device + " (" + sys + ")", details.dump());
 }

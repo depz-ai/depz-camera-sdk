@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -69,6 +70,8 @@ class JpegScan {
       const int mark = byte(p, i + 1);
       const size_t n = word(p, i + 2);
       std::string_view seg = n > 2 ? p.substr(i + 4, n - 2) : std::string_view();
+      if (mark == 0xC0) s.height_at_ = i + 5;
+      if (mark == 0xE1 && seg.size() > 6) s.exif_ = true;  // (every DEPZ camera sends one of 6 zero bytes)
       i += 2 + n;
       if (mark == 0xDD && seg.size() >= 2) {
         s.interval_ = word(seg, 0);
@@ -114,6 +117,45 @@ class JpegScan {
 
   // every restart mark there, in order, and the end mark
   bool is_whole() const { return whole_; }
+
+  int width() const { return width_; }
+  int height() const { return height_; }
+
+  // Picture rows [y, y + rows) and their coded bytes [begin, end): a JPEG of its own behind the same header.
+  struct Strip {
+    int y = 0, rows = 0;
+    size_t begin = 0, end = 0;
+  };
+
+  // The whole picture in up to `most` strips that decode to its very rows, each on its own: no block
+  // of colour reaches into the next block row (4:2:2, 4:4:4), a strip begins with a block row and an interval,
+  // and its restart marks count from 0. Fewer than two: the picture is decoded in one piece.
+  std::vector<Strip> strips(int most) const {
+    std::vector<Strip> out;
+    if (!whole_ || mcu_h_ != 8 || exif_) return out;
+    const size_t rows = mcus_ / across_;
+    size_t unit = 1;  // block rows between two places a strip can begin at
+    while (unit <= rows && unit * across_ % (8 * interval_) != 0) unit++;
+    const size_t n = std::min(static_cast<size_t>(std::max(most, 0)), rows / unit);
+    if (n < 2) return out;
+    for (size_t k = 0; k < n; k++) {
+      const size_t from = k * (rows / unit) / n * unit, to = k + 1 == n ? rows : (k + 1) * (rows / unit) / n * unit;
+      const size_t first = from * across_ / interval_, last = k + 1 == n ? ends_.size() - 1 : to * across_ / interval_ - 1;
+      out.push_back({static_cast<int>(8 * from), std::min(static_cast<int>(8 * to), height_) - static_cast<int>(8 * from),
+                     first == 0 ? start_ : ends_[first - 1] + 2, ends_[last]});
+    }
+    return out;
+  }
+
+  // The JPEG of one strip.
+  void write_strip(std::string_view p, const Strip &s, std::vector<unsigned char> &jpeg) const {
+    jpeg.assign(p.begin(), p.begin() + static_cast<std::ptrdiff_t>(start_));
+    jpeg[height_at_] = static_cast<unsigned char>(s.rows >> 8);
+    jpeg[height_at_ + 1] = static_cast<unsigned char>(s.rows & 0xFF);
+    jpeg.insert(jpeg.end(), p.begin() + static_cast<std::ptrdiff_t>(s.begin), p.begin() + static_cast<std::ptrdiff_t>(s.end));
+    jpeg.push_back(0xFF);
+    jpeg.push_back(0xD9);
+  }
 
   // Data gone inside an interval. One whose last block is that gray is read once more, by its codes
   // only (up to kSuspects of them: a gray wall can look so).
@@ -218,21 +260,75 @@ class JpegScan {
   }
 
   int width_ = 0, height_ = 0, mcu_w_ = 0, mcu_h_ = 0;
-  size_t interval_ = 0, start_ = 0, across_ = 0, mcus_ = 0;
+  size_t interval_ = 0, start_ = 0, across_ = 0, mcus_ = 0, height_at_ = 0;
+  bool exif_ = false;  // (an orientation would turn each strip on its own)
   std::array<Part, 3> parts_{};
   std::map<int, std::string_view> tables_;  // DHT's class and number -> its 16 counts and symbols
   std::vector<size_t> ends_;                // where the restart marks and the end mark stand
   bool whole_ = false;
 };
 
-}  // namespace
-
-bool jpeg_is_whole(std::string_view payload) {
+bool is_whole(std::string_view payload, const std::optional<JpegScan> &scan) {
   using namespace std::string_view_literals;
   constexpr std::string_view kStart = "\xff\xd8"sv, kEnd = "\xff\xd9"sv;
   if (payload.substr(0, 2) != kStart) return false;
-  if (const std::optional<JpegScan> scan = JpegScan::of(payload)) return scan->is_whole();
+  if (scan) return scan->is_whole();
   return payload.substr(payload.size() - 2) == kEnd || payload.rfind(kEnd) != std::string_view::npos;
+}
+
+// cv::imdecode of `jpeg` into `place` (its size and type already); a picture of another shape (turned by
+// its orientation) comes in memory of its own; empty: none.
+cv::Mat imdecode_into(const void *jpeg, size_t size, cv::Mat place) {
+  const cv::Mat buf(1, static_cast<int>(size), CV_8UC1, const_cast<void *>(jpeg));
+  try {
+    return cv::imdecode(buf, cv::IMREAD_COLOR, &place);
+  } catch (const cv::Exception &) {
+    return {};
+  }
+}
+
+constexpr int64_t kMostPixels = int64_t{1} << 30;  // cv::imdecode's own limit
+
+// Fewer coded bytes are decoded before other threads have woken up for them.
+constexpr size_t kStripsFromBytes = 64 * 1024;
+constexpr int kMostStrips = 4;
+
+// The strips it is decoded in now; none: in one piece.
+std::vector<JpegScan::Strip> strips_of(std::string_view payload, const JpegScan &scan) {
+  const int threads = std::min(cv::getNumThreads(), kMostStrips);
+  if (threads < 2 || payload.size() < kStripsFromBytes) return {};
+  return scan.strips(threads);
+}
+
+// A camera's whole JPEG into `place`, its strips side by side on OpenCV's threads: the same bytes as in
+// one piece (the entropy coder starts anew at each restart mark). False: not decoded so.
+bool decode_strips(std::string_view payload, const JpegScan &scan, const cv::Mat &place) {
+  const std::vector<JpegScan::Strip> strips = strips_of(payload, scan);
+  if (strips.empty()) return false;
+  std::atomic<bool> good{true};
+  const int n = static_cast<int>(strips.size());
+  cv::parallel_for_(
+      cv::Range(0, n),
+      [&](const cv::Range &r) {
+        thread_local std::vector<unsigned char> jpeg;  // kept: no allocation per picture
+        for (int k = r.start; k < r.end; k++) {
+          const JpegScan::Strip &s = strips[static_cast<size_t>(k)];
+          scan.write_strip(payload, s, jpeg);
+          const cv::Mat rows = place.rowRange(s.y, s.y + s.rows);
+          if (imdecode_into(jpeg.data(), jpeg.size(), rows).data != rows.data) good.store(false);
+        }
+      },
+      n);
+  return good.load();
+}
+
+}  // namespace
+
+bool jpeg_is_whole(std::string_view payload) { return is_whole(payload, JpegScan::of(payload)); }
+
+int jpeg_strips(std::string_view payload) {
+  const std::optional<JpegScan> scan = JpegScan::of(payload);
+  return scan ? static_cast<int>(strips_of(payload, *scan).size()) : 0;
 }
 
 bool nv12_fits(std::string_view payload, int32_t width, int32_t height) {
@@ -265,6 +361,7 @@ std::pair<int32_t, int32_t> rotated_size(int32_t width, int32_t height, const Ey
 
 Bgr decode_to_bgr(std::string_view payload, std::string_view fourcc, int32_t width, int32_t height,
                   const EyeLayout &eyes, bool stereo, int32_t out_width, int32_t out_height) {
+  Bgr out;
   cv::Mat bgr;
   if (fourcc == "YUYV") {
     const int64_t expected = static_cast<int64_t>(width) * height * 2;
@@ -276,14 +373,24 @@ Bgr decode_to_bgr(std::string_view payload, std::string_view fourcc, int32_t wid
     cv::Mat nv12(height * 3 / 2, width, CV_8UC1, const_cast<char *>(payload.data()));
     cv::cvtColor(nv12, bgr, cv::COLOR_YUV2BGR_NV12);
   } else {
-    if (!jpeg_is_whole(payload)) return {};
-    cv::Mat buf(1, static_cast<int>(payload.size()), CV_8UC1, const_cast<char *>(payload.data()));
-    try {
-      bgr = cv::imdecode(buf, cv::IMREAD_COLOR);
-    } catch (const cv::Exception &) {
-      return {};
+    const std::optional<JpegScan> scan = JpegScan::of(payload);
+    if (!is_whole(payload, scan)) return {};
+    if (scan && static_cast<int64_t>(scan->width()) * scan->height() > kMostPixels) return {};
+    if (scan) {  // its size is known: decoded into the picture handed over, no copy
+      out.width = scan->width();
+      out.height = scan->height();
+      out.data.resize(static_cast<size_t>(out.width) * static_cast<size_t>(out.height) * 3);
+      const cv::Mat place(out.height, out.width, CV_8UC3, out.data.data());
+      bgr = decode_strips(payload, *scan, place) ? place : imdecode_into(payload.data(), payload.size(), place);
+      if (scan->has_gap(payload, bgr)) return {};
+    } else {
+      cv::Mat buf(1, static_cast<int>(payload.size()), CV_8UC1, const_cast<char *>(payload.data()));
+      try {
+        bgr = cv::imdecode(buf, cv::IMREAD_COLOR);
+      } catch (const cv::Exception &) {
+        return {};
+      }
     }
-    if (const std::optional<JpegScan> scan = JpegScan::of(payload); scan && scan->has_gap(payload, bgr)) return {};
   }
   if (bgr.empty()) return {};
   if (out_width > 0 && out_height > 0 && (out_width != bgr.cols || out_height != bgr.rows)) {
@@ -292,6 +399,7 @@ Bgr decode_to_bgr(std::string_view payload, std::string_view fourcc, int32_t wid
     bgr = scaled;
   }
   bgr = upright(bgr, eyes, stereo);
+  if (bgr.data == out.data.data()) return out;
   return from_mat(bgr);
 }
 

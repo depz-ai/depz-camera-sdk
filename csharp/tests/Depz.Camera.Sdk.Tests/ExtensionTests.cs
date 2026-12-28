@@ -187,6 +187,35 @@ namespace Depz.Camera.Sdk.Tests
             pipe.Stop();
         }
 
+        sealed class EnumStage : Stage
+        {
+            public string Mode = "fast";
+            public override string Name => "words";
+            public override Streams Streams => Streams.Disparity;
+            public override void Process(StageFrame frame) { }
+            public override IReadOnlyList<Control> Controls() => new[]
+            {
+                new Control { Name = "mode", Label = "mode", Type = ControlType.Enum, IsText = true, ValueText = Mode, DefaultText = "fast",
+                    EnumValues = new[] { new EnumMember(0, "fast", "Fast"), new EnumMember(0, "fine", "Fine") } },
+            };
+            public override void ControlSet(string name, string value) =>
+                Mode = value is "fast" or "fine" ? value : throw new DepzException(ErrorCode.InvalidArgument, $"no mode {value}");
+        }
+
+        [Fact]
+        public void An_own_stages_enum_control_has_its_members()
+        {
+            var stage = new EnumStage();
+            using var pipe = new Pipeline(new Synthetic(1), new Stage[] { stage }, new PipelineConfig { Streams = Streams.Disparity });
+            var ctl = pipe.Controls(ControlScope.Stage, "words");
+            Assert.Equal(new[] { ("fast", "Fast"), ("fine", "Fine") }, ctl.List().Single().EnumValues.Select(m => (m.ValueText!, m.Label)));
+            ctl.Set("mode", "fine");
+            Assert.Equal("fine", stage.Mode);
+            Assert.Equal(ErrorCode.InvalidArgument, Assert.Throws<DepzException>(() => ctl.Set("mode", "none")).Code);
+            Assert.Empty(ctl.Reset());
+            Assert.Equal("fast", stage.Mode);
+        }
+
         /// <summary>An own source with camera controls (Python: list_camera_controls and a
         /// camera_controls handle): "gain" a float, "mode" an enum of two members.</summary>
         sealed class WithControls : CustomFrameSource

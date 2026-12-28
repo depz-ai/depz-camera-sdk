@@ -43,6 +43,18 @@ extension Inference {
     }
 }
 
+extension Inference {
+    /// One of the model's controls with the value in force (Python: the inference's control_get),
+    /// also after a pipeline's inference controls or ``DepthStage/fitDepthScale(_:)`` changed it. An
+    /// unknown one: `not_found`. The members of an enum are not in it (members empty): the
+    /// pipeline's inference controls (``Pipeline/controls(_:)``) give them.
+    public func getControl(_ name: String) throws(DepzError) -> Control {
+        var c = newControl()
+        try withCString(name, "name") { (n) throws(DepzError) in try check(depz_inference_control_get(raw, n, &c)) }
+        return Control(c, members: [])
+    }
+}
+
 /// Fetches the files a model runs into the cache (Python: download_model), so that
 /// buildInference needs no network; the files' paths, the entry point first ([] for a classical
 /// matcher). A failed download: `download_failed`, nothing cached.
@@ -138,7 +150,7 @@ public final class DepthStage: Stage, @unchecked Sendable {
     /// ``DepthScaleKind/userScaled``. Returns the values set. Refused, nothing changed: `invalid_argument` with
     /// details["reason"] "stereo_model", "too_few_points", "invalid_point", "point_outside",
     /// "no_depth_at_point" or "fit_out_of_range"; `invalid_state` before the stage's first
-    /// result; `unavailable` for a model without the two controls (an own model); `internal`
+    /// result; `unavailable` for a model without the two controls (an own model that lists none); `internal`
     /// when the model refuses a value (both put back).
     @discardableResult
     public func fitDepthScale(_ points: [ScalePoint]) throws(DepzError) -> DepthScale {

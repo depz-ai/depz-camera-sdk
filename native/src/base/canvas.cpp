@@ -15,6 +15,7 @@
 #include "base/objects.hpp"
 #include "common/abi.hpp"
 #include "recording/replay.hpp"
+#include "sources/remap_bgr.hpp"
 #include "timing/point_time.hpp"
 
 namespace depz::base {
@@ -117,11 +118,11 @@ geometry::InferenceRoi roi_of(const depz_roi_t &r) {
   return g;
 }
 
-// The eye images of a grabbed frame: side by side split by the source, or the
-// whole picture of a one-eye source.
-const DepzImage *eye_image(const depz_frame &f, int eye, bool stereo) {
-  if (!stereo) return eye == 0 ? f.find(DEPZ_IMAGE_RAW) : nullptr;
-  return f.find(eye == 0 ? DEPZ_IMAGE_LEFT : DEPZ_IMAGE_RIGHT);
+// An eye of a grabbed frame to rectify: a part of its picture, no copy (the whole picture of a
+// one-eye source).
+std::optional<sources::PictureView> eye_part(const depz_frame &f, int eye, bool stereo) {
+  if (!f.pictures || (!stereo && eye != 0)) return std::nullopt;
+  return stereo ? f.pictures->eye_part(eye, f.payload) : f.pictures->whole(f.payload);
 }
 
 }  // namespace
@@ -358,12 +359,13 @@ int64_t Canvas::rectify(depz_frame &f, bool rectified) {
   if (!cal_) {
     // No calibration: the stages read the eyes as captured; no rectified stream.
     for (int e = 0; e < 2; e++) {
-      const DepzImage *im = eye_image(f, e, stereo_);
-      if (im == nullptr) continue;
-      f.canvas[e] = im->data.data();
-      f.canvas_width = im->width;
-      f.canvas_height = im->height;
-      f.canvas_stride = im->stride_bytes;
+      depz_image_t im{};
+      if (!stereo_ && e != 0) continue;
+      if (!f.picture(!stereo_ ? DEPZ_IMAGE_RAW : e == 0 ? DEPZ_IMAGE_LEFT : DEPZ_IMAGE_RIGHT, im)) continue;
+      f.canvas[e] = static_cast<const unsigned char *>(im.data);
+      f.canvas_width = im.width;
+      f.canvas_height = im.height;
+      f.canvas_stride = im.stride_bytes;
     }
     f.canvas_cal.reset();
     f.view.reset();
@@ -378,20 +380,20 @@ int64_t Canvas::rectify(depz_frame &f, bool rectified) {
     const bool shown = rectified && (e == 0 || stereo_);
     if (!for_stages && !shown) continue;
     const geometry::FixedMap *map = cal_->map(e == 0 ? geometry::Eye::left : geometry::Eye::right);
-    const DepzImage *im = eye_image(f, e, stereo_);
-    if (map == nullptr || im == nullptr) continue;
+    const std::optional<sources::PictureView> im = eye_part(f, e, stereo_);
+    if (map == nullptr || !im) continue;
     if (map->width != w || map->height != h)
       throw DepzError(DEPZ_E_INTERNAL, "the canvas map is not of the canvas's size");
-    const cv::Mat src(im->height, im->width, CV_8UC3, const_cast<unsigned char *>(im->data.data()),
-                      static_cast<size_t>(im->stride_bytes));
+    const cv::Mat src(im->height, im->width, CV_8UC3, const_cast<unsigned char *>(im->data),
+                      static_cast<size_t>(im->stride));
     const cv::Mat m1(h, w, CV_16SC2, const_cast<int16_t *>(map->xy.data()));
     const cv::Mat m2(h, w, CV_16UC1, const_cast<uint16_t *>(map->index.data()));
     unsigned char *const buf = buf_[e]->data();
     cv::Mat dst(h, w, CV_8UC3, buf);
     const auto r0 = std::chrono::steady_clock::now();
-    cv::remap(src, dst, m1, m2, cv::INTER_LINEAR, border, cv::Scalar(0, 0, 0));
+    sources::remap_bgr(src, dst, m1, m2, border);
     remap_time += std::chrono::steady_clock::now() - r0;
-    if (dst.data != buf) throw DepzError(DEPZ_E_INTERNAL, "cv::remap did not write into the canvas");
+    if (dst.data != buf) throw DepzError(DEPZ_E_INTERNAL, "the remap did not write into the canvas");
     if (for_stages) {
       f.canvas[e] = buf;
       f.canvas_hold[e] = buf_[e];  // the view a stage takes stays allocated while the frame lives

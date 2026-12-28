@@ -43,6 +43,12 @@ struct UvcMetaData {
   int64_t scr_grid_ns;
 };
 
+// The driver's stamp of a stream's first picture is replaced when it is so much too early.
+struct FirstPictureData {
+  int64_t min_early_periods;
+  int64_t max_early_ns;
+};
+
 struct ClockSyncParams {
   int64_t bucket_ns;
   int64_t window_buckets;

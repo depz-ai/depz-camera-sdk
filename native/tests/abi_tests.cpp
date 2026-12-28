@@ -1189,7 +1189,7 @@ TEST_CASE("no_frames: a stalled live source is reopened once, then a get with no
   CHECK(ls.opened == 3);  // not reopened again
   // frames again: everything cleared
   ls.stall = false;
-  REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);  // (no limit: no_frames until a frame came)
+  REQUIRE(depz_pipeline_get(p, -1, &f) == DEPZ_OK);  // (it waits 0.5 s for one before no_frames)
   depz_frame_release(f);
   CHECK(eventually([&] {
     REQUIRE(depz_pipeline_last_error(p, &e) == DEPZ_OK);
@@ -1430,11 +1430,15 @@ TEST_CASE("reset_camera_source: a call during a reset under way waits for it; st
   CHECK(depz_pipeline_reset_camera_source(p, 100, &reopened) == DEPZ_E_TIMEOUT);  // waits on the same one
   CHECK(eventually([&] { return ls.closed == 1; }));
   std::atomic<int> second{-1}, second_reopened{-1};
+  // (begun: a thread that starts late, on a loaded machine, would call after the reset and start its own)
+  std::atomic<bool> begun{false};
   std::thread waiter([&] {
     int32_t r = 7;
+    begun = true;
     second = depz_pipeline_reset_camera_source(p, -1, &r);
     second_reopened = r;
   });
+  while (!begun) std::this_thread::yield();
   std::this_thread::sleep_for(std::chrono::milliseconds(150));
   CHECK(second.load() == -1);  // still waiting
   ls.block_open = false;
@@ -1454,12 +1458,15 @@ TEST_CASE("reset_camera_source: a call during a reset under way waits for it; st
   REQUIRE(eventually([&] { return ls.opened.load() == 3; }));
   std::atomic<int> closed_at_return{-1};
   second = second_reopened = -1;
+  begun = false;
   std::thread caught([&] {  // a call that waits while the stop comes: nothing reopened, the source closed
     int32_t r = 7;
+    begun = true;
     second = depz_pipeline_reset_camera_source(p, -1, &r);
     closed_at_return = ls.closed.load();
     second_reopened = r;
   });
+  while (!begun) std::this_thread::yield();
   std::this_thread::sleep_for(std::chrono::milliseconds(150));
   const auto t0 = std::chrono::steady_clock::now();
   REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);

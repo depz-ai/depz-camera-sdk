@@ -2,6 +2,7 @@
 #include "timing/uvc_meta.hpp"
 
 #include "common/pynum.hpp"
+#include "timing/timing_data.hpp"
 
 namespace depz::timing {
 
@@ -81,6 +82,13 @@ UvcFrameTime frame_time(const std::vector<UvcHeader> &headers, int64_t sequence,
   }
   out.complete = !overflow && any_eof;
   return out;
+}
+
+int64_t first_picture_ns(int64_t stamp_ns, int64_t end_ns, std::optional<int64_t> period_ns) {
+  if (!period_ns || *period_ns <= 0) return stamp_ns;
+  const int64_t early = end_ns - stamp_ns;
+  if (early <= kFirstPicture.min_early_periods * *period_ns || early > kFirstPicture.max_early_ns) return stamp_ns;
+  return end_ns - *period_ns;
 }
 
 }  // namespace depz::timing

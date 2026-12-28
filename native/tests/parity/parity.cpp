@@ -186,7 +186,7 @@ const std::vector<Family> &families() {
        "vectors",
        "N3",
        {{"recording/vectors.json",
-         {"layout", "files", "refused", "json_rule", "correction_rule", "pipeline_defaults", "turned_replay", "rerecorded"}},
+         {"layout", "files", "refused", "json_rule", "correction_rule", "written_times", "pipeline_defaults", "turned_replay", "rerecorded"}},
         {"recording/*.mkv", {}}},
        depz::parity::run_recording},
       // a live camera recorded by the pipeline, one file per case (closed: the camera's base record;

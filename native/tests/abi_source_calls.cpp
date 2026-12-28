@@ -363,6 +363,8 @@ struct LiveGate {
   int released = -1;
   size_t next = 0;
   std::atomic<int64_t> now_ns{0};
+  std::string payload;  // every frame's bytes; "": ramp()
+  std::string format = "YUYV";
   void release(int k) {
     std::lock_guard<std::mutex> lock(mu);
     released = k;
@@ -390,14 +392,14 @@ class LiveStream final : public depz::platform::CaptureStream {
     const auto [ts, arrival] = g_->frames[g_->next++];
     g_->now_ns = arrival;
     depz::platform::StreamFrame f;
-    f.payload = ramp();
+    f.payload = g_->payload.empty() ? ramp() : g_->payload;
     f.ts_ns = ts;
     return f;
   }
   void close() override {}
   int32_t width() const noexcept override { return 8; }
   int32_t height() const noexcept override { return 2; }
-  std::string fourcc() const override { return "YUYV"; }
+  std::string fourcc() const override { return g_->format; }
   const char *clock_domain() const noexcept override { return "linux_monotonic"; }
 
  private:
@@ -681,4 +683,140 @@ TEST_CASE("a camera with an output eye size: decode_bgr scales as its grab does,
   depz_source_release(s);
   camera = {};
   depz_context_release(ctx);
+}
+
+namespace {
+
+// A live camera (Varius, the mode's default) on a LiveGate, open.
+struct LiveCamera {
+  std::shared_ptr<LiveGate> gate = std::make_shared<LiveGate>();
+  depz_context *ctx = nullptr;
+  depz::detail::Ref<depz_camera> camera;
+  depz_source *s = nullptr;
+  LiveCamera(int frames, std::string payload, std::string format) {
+    for (int64_t k = 0; k < frames; k++) gate->frames.emplace_back(1'000'000'000 + k * 33'000'000, 1'005'000'000 + k * 33'000'000);
+    gate->payload = std::move(payload);
+    gate->format = std::move(format);
+    depz_config_t cfg;
+    depz_config_init(&cfg);
+    cfg.correction_store = DEPZ_SWITCH_OFF;
+    cfg.calibration_web = "";
+    cfg.recalibration = DEPZ_RECAL_OFF;
+    REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
+    camera = depz::detail::Ref<depz_camera>::adopt(new depz_camera());
+    camera->ctx = depz::detail::Ref<depz_context>::share(ctx);
+    camera->serial = "CFAB12CD34";
+    camera->name = "DEPZ Varius stand-in";
+    camera->camera_family = "varius";
+    camera->os_id = "/dev/video-depz-stand-in";
+    camera->spec = depz::cameras::spec_by_camera_family("varius");
+    REQUIRE(depz_source_create_camera(camera.get(), nullptr, 0, 0, &s) == DEPZ_OK);
+    s->stand_in = [g = gate](depz::sources::CaptureOptions &o) {
+      o.open_stream = [g](const depz::platform::StreamRequest &) -> std::unique_ptr<depz::platform::CaptureStream> {
+        return std::make_unique<LiveStream>(g);
+      };
+      o.camera_clock = false;
+      o.host_clock_ns = [g] { return g->now_ns.load(); };
+      o.utc_offset_ns = [] { return int64_t{0}; };
+    };
+    s->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
+    REQUIRE(depz_source_open(s) == DEPZ_OK);
+  }
+  depz_frame *grab(int k) {
+    gate->release(k);
+    depz_frame *f = nullptr;
+    REQUIRE(depz_source_grab(s, 5000, &f) == DEPZ_OK);
+    return f;
+  }
+  ~LiveCamera() {
+    depz_source_release(s);
+    camera = {};
+    depz_context_release(ctx);
+  }
+};
+
+depz_image_t image(const depz_frame *f, depz_image_kind kind, depz_status want = DEPZ_OK) {
+  depz_image_t im{};
+  im.struct_size = sizeof im;
+  CHECK(depz_frame_image(f, kind, &im) == want);
+  return im;
+}
+
+}  // namespace
+
+TEST_CASE("a camera's grab decodes nothing: the bytes, the facts; a picture when asked, also after the source is gone") {
+  auto live = std::make_unique<LiveCamera>(4, "", "YUYV");
+  depz_frame *kept = nullptr;
+  for (int k = 0; k < 4; k++) {  // a program that records: bytes and facts only
+    depz_frame *f = live->grab(k);
+    const void *data = nullptr;
+    size_t size = 0;
+    REQUIRE(depz_frame_payload(f, &data, &size) == DEPZ_OK);
+    CHECK(std::string(static_cast<const char *>(data), size) == ramp());
+    depz_frame_info_t fi{};
+    fi.struct_size = sizeof fi;
+    REQUIRE(depz_frame_info(f, &fi) == DEPZ_OK);
+    CHECK(fi.sequence == k + 1);
+    CHECK(fi.pts_us == k * 33'000);
+    CHECK(f->pictures->work().decodes == 0);
+    CHECK(f->images.empty());
+    if (k == 3) kept = f;
+    else depz_frame_release(f);
+  }
+  live.reset();  // closed and released, with its camera and context
+  const depz_image_t raw = image(kept, DEPZ_IMAGE_RAW);
+  const depz_image_t left = image(kept, DEPZ_IMAGE_LEFT), right = image(kept, DEPZ_IMAGE_RIGHT);
+  CHECK(raw.width == 8);
+  CHECK(left.width == 4);
+  CHECK(right.stride_bytes == 12);
+  CHECK(std::memcmp(right.data, static_cast<const uint8_t *>(raw.data) + 12, 12) == 0);
+  CHECK(image(kept, DEPZ_IMAGE_RAW).data == raw.data);
+  CHECK(kept->pictures->work().decodes == 1);
+  CHECK(kept->pictures->work().eye_copies == 2);
+  depz_frame_release(kept);
+}
+
+TEST_CASE("a camera's damaged JPEG: the grab gives its bytes, no picture ever, lost once") {
+  // start mark, end mark, no picture between: whole to the look at its marks, damaged to the decoder
+  const std::string bad("\xff\xd8\xff\xd9", 4);
+  LiveCamera live(2, bad, "MJPG");
+  depz_frame *f = live.grab(0);
+  const void *data = nullptr;
+  size_t size = 0;
+  REQUIRE(depz_frame_payload(f, &data, &size) == DEPZ_OK);
+  CHECK(size == bad.size());
+  CHECK(stats(live.s).frames_lost == 0);  // nobody looked
+  for (const depz_image_kind kind : {DEPZ_IMAGE_RAW, DEPZ_IMAGE_LEFT, DEPZ_IMAGE_RIGHT, DEPZ_IMAGE_RAW}) {
+    const depz_image_t im = image(f, kind, DEPZ_E_UNAVAILABLE);
+    CHECK(im.data == nullptr);
+    char message[128] = {};
+    REQUIRE(depz_last_error_message(message, sizeof message, nullptr) == DEPZ_OK);
+    CHECK(std::string(message) == "the frame did not decode (a damaged frame: dropped)");
+  }
+  CHECK(f->pictures->work().decodes == 1);
+  CHECK(stats(live.s).frames_lost == 1);
+  depz_frame_release(f);
+}
+
+TEST_CASE("a pipeline decodes a frame once and copies an eye only for who asks") {
+  Context c;
+  depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"), DEPZ_REPLAY_EVERY_FRAME);
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, nullptr, 0, &cfg, &p) == DEPZ_OK);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  depz_frame *f = nullptr;
+  REQUIRE(depz_pipeline_get(p, 30000, &f) == DEPZ_OK);
+  CHECK(f->pictures->work().decodes == 1);
+  const int before = f->pictures->work().eye_copies;
+  CHECK(before == (f->calibration ? 0 : 2));  // rectified from the picture itself; without a calibration: as captured
+  image(f, DEPZ_IMAGE_LEFT);
+  image(f, DEPZ_IMAGE_LEFT);
+  CHECK(f->pictures->work().decodes == 1);
+  CHECK(f->pictures->work().eye_copies == (before == 0 ? 1 : 2));
+  depz_frame_release(f);
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
+  depz_source_release(s);
 }

@@ -39,6 +39,9 @@ using Clock = std::chrono::steady_clock;
 struct Source {
   std::atomic<int> frames{0};
   int n = 12;
+  int period_ms = 0;  // > 0: a frame this often, waited for as long as grab was told to
+  Clock::time_point due{};
+  std::vector<Clock::time_point> given;  // (read once the pipeline handed the frame out)
   unsigned char pixels[4][16][3]{};
 
   depz_source *make(depz_context *ctx) {
@@ -57,6 +60,16 @@ struct Source {
       if (s->frames >= s->n) {
         std::this_thread::sleep_for(std::chrono::milliseconds(std::min(timeout_ms, 20)));
         return static_cast<depz_status>(DEPZ_E_TIMEOUT);
+      }
+      if (s->period_ms > 0) {
+        const auto wait = std::chrono::milliseconds(timeout_ms);
+        if (s->due - Clock::now() > wait) {
+          std::this_thread::sleep_for(wait);
+          return static_cast<depz_status>(DEPZ_E_TIMEOUT);
+        }
+        std::this_thread::sleep_until(s->due);
+        s->due = Clock::now() + std::chrono::milliseconds(s->period_ms);
+        s->given[static_cast<size_t>(s->frames.load())] = Clock::now();
       }
       img->data = s->pixels;
       img->width = 16;
@@ -223,6 +236,24 @@ struct Run {
 };
 
 }  // namespace
+
+TEST_CASE("a finished frame does not wait for the next one") {
+  Source source;
+  source.period_ms = 90;
+  source.given.resize(static_cast<size_t>(source.n));
+  SlowStage slow;
+  slow.delay = std::chrono::milliseconds(5);
+  Run run(source, slow, DEPZ_DROP_BLOCK, 4);
+  std::vector<double> ages;
+  for (int k = 0; k < 9; k++) {
+    const std::vector<int64_t> got = run.take(1, 5000);
+    REQUIRE(got.size() == 1);
+    ages.push_back(
+        std::chrono::duration<double, std::milli>(Clock::now() - source.given[static_cast<size_t>(got[0])]).count());
+  }
+  std::sort(ages.begin(), ages.end());
+  CHECK(ages[ages.size() / 2] < 50);
+}
 
 // The reference's test_pipeline_sleep.py: engine_stalled after 1069 s of a Mac's sleep.
 TEST_CASE("the awake clock: a computer's sleep is not an engine's time (contracts/sdk/pipeline.md, rule 9)") {

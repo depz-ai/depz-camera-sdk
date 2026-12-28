@@ -34,6 +34,7 @@
 #include "sources/camera_capture.hpp"
 #include "sources/frame_records.hpp"
 #include "timing/exposure_model.hpp"
+#include "timing/host_clock.hpp"
 
 using depz::detail::DepzError;
 using depz::platform::StreamFrame;
@@ -1005,6 +1006,49 @@ TEST_CASE("a frame that comes late counts as lost on the host clock's times only
     // Windows' time of a frame is when it was handed over: the clock is asked with it, not with the arrival here
     CHECK((asked == last) == (std::string(domain) == "windows_dshow"));
   }
+}
+
+TEST_CASE("the driver's stamp of a stream's first picture is long before it: put right on the host clock") {
+  // measured on RN198NKBJR (contracts/camera-timing/FORMAT.md 2.1): 0.54 to 1.86 s before the second stamp
+  struct Clock final : depz::sources::CommandClockSource {
+    std::optional<depz::timing::ReadoutEnd> frame(int64_t arrival_ns) override {
+      return depz::timing::ReadoutEnd{arrival_ns - 5000000, 400000, 33333000};
+    }
+  };
+  constexpr int64_t kPeriod = 33333333, kEarly = 576000000;
+  for (const char *domain : {"linux_monotonic", "windows_dshow", "macos_avfoundation"})
+    for (const bool by_clock : {false, true}) {
+      CAPTURE(std::string(domain));
+      CAPTURE(by_clock);
+      const bool linux_stamp = std::string(domain) == "linux_monotonic";
+      Script s;
+      s.height = 720;
+      const int64_t before = depz::timing::host_clock_ns();
+      const int64_t second = before / 1000 * 1000;  // the second picture's stamp: when the first one was complete
+      s.frames.push_back(frame(jpeg('a'), second - kEarly));
+      for (int k = 0; k < 4; k++) s.frames.push_back(frame(jpeg('b'), second + k * kPeriod));
+      Fanned fanned;
+      depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", domain, false, [&](depz::sources::CaptureOptions &o) {
+        o.camera_family = "varius";
+        o.height = 720;
+        o.fanout = std::ref(fanned);
+        if (by_clock)
+          o.open_command_clock = [](int64_t, std::function<void(const std::string &)>) { return std::make_unique<Clock>(); };
+      }));
+      cap.open();
+      REQUIRE(fanned.wait(5) == 5);
+      const int64_t after = depz::timing::host_clock_ns();
+      const int64_t t0 = cap.t0_monotonic_ns().value();
+      const int64_t lost = cap.recording_stats()[1];
+      cap.close();
+      if (linux_stamp) {
+        CHECK(t0 >= before - kPeriod - 10000000);  // its arrival (its readout's end by the clock) less one period
+        CHECK(t0 <= after - kPeriod);
+        CHECK(lost == 0);
+      } else {
+        CHECK(t0 == second - kEarly);
+      }
+    }
 }
 
 TEST_CASE("frame records: a ring that cannot be read gives up after max_failures polls, the thread ends") {

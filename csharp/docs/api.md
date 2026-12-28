@@ -951,7 +951,7 @@ Runs natively: never called.
 public unsafe IReadOnlyDictionary<string, double> FitDepthScale(IEnumerable<(double X, double Y, double DistanceM)> points)
 ```
 
-Makes a monocular model's depth metres from known distances: points (X, Y, DistanceM), pixels of the last result's depth map (`FramePacket.Depth`: the canvas's valid region; a point is in the pixel floor(X + 0.5), floor(Y + 0.5)) and the true distance there, metres. A relative model (`ModelInfo.DepthOutput` "relative_inverse") gets depth_scale and depth_offset by least squares in inverse depth (2 points or more, at different depths); a metric one a trim of depth_scale (1 point or more; the offset back to 0). Set between frames as the controls of `ControlScope.Inference` of the pipeline that runs the stage (not recorded: a replay starts at the defaults); `PipelineInfo.DepthScaleKind` becomes "user_scaled". Returns the controls set: {"depth_scale": s, "depth_offset": o}. Refused, nothing changed: DepzException(InvalidArgument) with Details["reason"] stereo_model (a stereo model: its depth is metres from the calibration), too_few_points, invalid_point, point_outside, no_depth_at_point, fit_out_of_range (contracts/errors.json); InvalidState before the stage's first result; Unavailable for a model without the two controls (a program's own model). Python: DepthStage.fit_depth_scale.
+Makes a monocular model's depth metres from known distances: points (X, Y, DistanceM), pixels of the last result's depth map (`FramePacket.Depth`: the canvas's valid region; a point is in the pixel floor(X + 0.5), floor(Y + 0.5)) and the true distance there, metres. A relative model (`ModelInfo.DepthOutput` "relative_inverse") gets depth_scale and depth_offset by least squares in inverse depth (2 points or more, at different depths); a metric one a trim of depth_scale (1 point or more; the offset back to 0). Set between frames as the controls of `ControlScope.Inference` of the pipeline that runs the stage (not recorded: a replay starts at the defaults); `PipelineInfo.DepthScaleKind` becomes "user_scaled". Returns the controls set: {"depth_scale": s, "depth_offset": o}. Refused, nothing changed: DepzException(InvalidArgument) with Details["reason"] stereo_model (a stereo model: its depth is metres from the calibration), too_few_points, invalid_point, point_outside, no_depth_at_point, fit_out_of_range (contracts/errors.json); InvalidState before the stage's first result; Unavailable for a model without the two controls (a program's own model that lists none). Python: DepthStage.fit_depth_scale.
 
 #### DepthStage.ResetDepthScale
 
@@ -1159,7 +1159,7 @@ The camera controls a recording holds at its position (its camera_controls track
 public RawFrame? Grab(TimeSpan? timeout = null)
 ```
 
-The next frame, waiting up to timeout (null: no limit). null: nothing in time, or the end of a finite source (then `AtEof`).
+The next frame, waiting up to timeout (null: no limit). null: nothing in time, or the end of a finite source (then `AtEof`). The camera's bytes at once; the picture is decoded when first asked for (`RawFrame.Image`).
 
 #### FrameSource.Close
 
@@ -1207,7 +1207,7 @@ A frame's bytes as this source gave them (`RawFrame.Payload` of a grabbed or fan
 public ImageView? DecodeToBgr(RawFrame frame)
 ```
 
-A frame decoded with the source's own geometry (`DecodeToBgr(ReadOnlySpan)` of its payload; Python: decode_to_bgr(raw)).
+A frame decoded with the source's own geometry (`DecodeToBgr(ReadOnlySpan)` of its payload; Python: decode_to_bgr(raw)). A frame this source's Grab gave: its own picture, decoded once (`RawFrame.Image`); it stays valid after the frame is disposed.
 
 #### FrameSource.DecodeBgr
 
@@ -2340,6 +2340,14 @@ public unsafe void ControlSet(string name, string value)
 
 Sets a control that takes one word of a list (as `ControlSet(string, double)`).
 
+#### Inference.ControlGet
+
+```csharp
+public unsafe Control ControlGet(string name)
+```
+
+One of the model's controls with the value in force, also after a pipeline's inference controls or `DepthStage.FitDepthScale` changed it (an unknown name: NotFound). The members of an enum are not in it (EnumValues empty): the pipeline's inference controls give them. Python: control_get().
+
 #### Inference.Dispose
 
 ```csharp
@@ -2763,6 +2771,30 @@ public virtual void SetIntrinsics(double fx, double fy, double cx, double cy)
 
 The canvas intrinsics, when they change.
 
+#### DepthInferenceBase.Controls
+
+```csharp
+public virtual IReadOnlyList<Control> Controls()
+```
+
+The model's controls with their values now (Python: ControlOwner.controls): the scope `ControlScope.Inference` of the pipeline that runs it, `Inference.ControlGet` and `Inference.ControlSet(string, double)`. Empty (the default): none. What they are (all but the value) is read once, by `Build`; the values are read again between the model's calls, never during one: while `Infer` runs, a program reads the values before it. A monocular model with numbers named "depth_scale" and "depth_offset", with defaults, can be scaled by `DepthStage.FitDepthScale`.
+
+#### DepthInferenceBase.ControlSet
+
+```csharp
+public virtual void ControlSet(string name, double value)
+```
+
+Sets one of its controls (a number; a switch: 0 or 1), the value already brought to the control's range, step and members (Python: control_set). Never during `Infer`: the call that sets it waits for a run in progress (after 10 s: DepzException Timeout, not set). An exception refuses the value.
+
+#### DepthInferenceBase.ControlSet
+
+```csharp
+public virtual void ControlSet(string name, string value)
+```
+
+Sets one of its controls (an enum of words), as `ControlSet(string, double)`.
+
 #### DepthInferenceBase.Infer
 
 ```csharp
@@ -3062,7 +3094,7 @@ The bytes as the camera sent them (MJPEG or YUYV); empty for a source that has n
 public ImageView? Image { get; }
 ```
 
-The decoded frame (side by side for stereo); null when the frame has none.
+The decoded frame (side by side for stereo): decoded by the first question, on that thread; null when the frame has none (a damaged one: it does not decode).
 
 #### RawFrame.Dispose
 

@@ -515,6 +515,27 @@ namespace Depz.Camera.Sdk
         /// <summary>The canvas intrinsics, when they change.</summary>
         public virtual void SetIntrinsics(double fx, double fy, double cx, double cy) { }
 
+        /// <summary>The model's controls with their values now (Python: ControlOwner.controls): the scope
+        /// <see cref="ControlScope.Inference"/> of the pipeline that runs it, <see
+        /// cref="Inference.ControlGet"/> and <see cref="Inference.ControlSet(string, double)"/>. Empty
+        /// (the default): none. What they are (all but the value) is read once, by <see cref="Build"/>;
+        /// the values are read again between the model's calls, never during one: while <see
+        /// cref="Infer"/> runs, a program reads the values before it. A monocular model with numbers named
+        /// "depth_scale" and "depth_offset", with defaults, can be scaled by <see
+        /// cref="DepthStage.FitDepthScale"/>.</summary>
+        public virtual IReadOnlyList<Control> Controls() => Array.Empty<Control>();
+
+        /// <summary>Sets one of its controls (a number; a switch: 0 or 1), the value already brought to the
+        /// control's range, step and members (Python: control_set). Never during <see cref="Infer"/>: the
+        /// call that sets it waits for a run in progress (after 10 s: DepzException Timeout, not set). An
+        /// exception refuses the value.</summary>
+        public virtual void ControlSet(string name, double value) =>
+            throw new DepzException(ErrorCode.InvalidArgument, $"{name} is read-only", new Dictionary<string, object?> { ["control"] = name });
+
+        /// <summary>Sets one of its controls (an enum of words), as <see cref="ControlSet(string, double)"/>.</summary>
+        public virtual void ControlSet(string name, string value) =>
+            throw new DepzException(ErrorCode.InvalidArgument, $"{name} is read-only", new Dictionary<string, object?> { ["control"] = name });
+
         /// <summary>Runs the model on a canvas pair (views valid only during the call) into
         /// output (F32, left's size, rows outputStride floats apart).</summary>
         public abstract void Infer(ImageView left, ImageView? right, Span<float> output, int outputStride);
@@ -526,6 +547,7 @@ namespace Depz.Camera.Sdk
             var variant = Utf8.Bytes(Variant);
             var engine = Utf8.Bytes(Engine);
             var label = Label is null ? null : Utf8.Bytes(Label);
+            var runner = new Runner(this);
             depz_model_vtable_t vt = default;
             vt.struct_size = (uint)sizeof(depz_model_vtable_t);
             vt.input_width = InputSize?.Width ?? 0;
@@ -551,7 +573,16 @@ namespace Depz.Camera.Sdk
             vt.complete = Callbacks.CompletePtr;
             vt.cancel = Callbacks.CancelPtr;
             vt.release = Callbacks.ReleasePtr;
-            vt.user = UserPtr.Alloc(new Runner(this));
+            if (runner.HasControls)
+            {
+                vt.control_count = Callbacks.ControlCountPtr;
+                vt.control_at = Callbacks.ControlAtPtr;
+                vt.control_enum_member = Callbacks.EnumMemberPtr;
+                vt.control_set_number = Callbacks.SetNumberPtr;
+                vt.control_set_text = Callbacks.SetTextPtr;
+                vt.complete_with_scale = Callbacks.CompleteWithScalePtr;
+            }
+            vt.user = UserPtr.Alloc(runner);
             fixed (byte* ps = slug) fixed (byte* pv = variant) fixed (byte* pe = engine) fixed (byte* pl = label)
             {
                 vt.slug = ps;
@@ -586,6 +617,18 @@ namespace Depz.Camera.Sdk
             internal static readonly IntPtr WaitPtr = Marshal.GetFunctionPointerForDelegate(WaitFn);
             internal static readonly IntPtr CompletePtr = Marshal.GetFunctionPointerForDelegate(CompleteFn);
             internal static readonly IntPtr CancelPtr = Marshal.GetFunctionPointerForDelegate(CancelFn);
+            private static readonly NativeMethods.depz_model_vtable_t_control_count CountFn = OnControlCount;
+            private static readonly NativeMethods.depz_model_vtable_t_control_at AtFn = OnControlAt;
+            private static readonly NativeMethods.depz_model_vtable_t_control_enum_member MemberFn = OnEnumMember;
+            private static readonly NativeMethods.depz_model_vtable_t_control_set_number NumberFn = OnSetNumber;
+            private static readonly NativeMethods.depz_model_vtable_t_control_set_text TextFn = OnSetText;
+            private static readonly NativeMethods.depz_model_vtable_t_complete_with_scale CompleteWithScaleFn = OnCompleteWithScale;
+            internal static readonly IntPtr ControlCountPtr = Marshal.GetFunctionPointerForDelegate(CountFn);
+            internal static readonly IntPtr ControlAtPtr = Marshal.GetFunctionPointerForDelegate(AtFn);
+            internal static readonly IntPtr EnumMemberPtr = Marshal.GetFunctionPointerForDelegate(MemberFn);
+            internal static readonly IntPtr SetNumberPtr = Marshal.GetFunctionPointerForDelegate(NumberFn);
+            internal static readonly IntPtr SetTextPtr = Marshal.GetFunctionPointerForDelegate(TextFn);
+            internal static readonly IntPtr CompleteWithScalePtr = Marshal.GetFunctionPointerForDelegate(CompleteWithScaleFn);
 
             [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_warmup))]
             private static int OnWarmup(void* user)
@@ -661,6 +704,81 @@ namespace Depz.Camera.Sdk
                 finally { UserPtr.Free(run); }
             }
 
+            [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_complete_with_scale))]
+            private static int OnCompleteWithScale(void* user, void* run, float* output, int strideBytes, double* scale, double* offset)
+            {
+                try
+                {
+                    var r = UserPtr.Get<Run>(run);
+                    *scale = r.DepthScale;
+                    *offset = r.DepthOffset;
+                }
+                catch (Exception) { /* no run: OnComplete says so */ }
+                return OnComplete(user, run, output, strideBytes);
+            }
+
+            [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_control_count))]
+            private static nuint OnControlCount(void* user)
+            {
+                try { return (nuint)UserPtr.Get<Runner>(user).Controls().Length; }
+                catch (Exception ex) { Status.FromException(ex); return 0; }
+            }
+
+            [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_control_at))]
+            private static int OnControlAt(void* user, nuint i, depz_control_t* o)
+            {
+                try
+                {
+                    var list = UserPtr.Get<Runner>(user).Controls();
+                    if (i >= (nuint)list.Length) throw new DepzException(ErrorCode.InvalidArgument, $"no control {i}");
+                    list[(int)i].To(o);
+                    return NativeMethods.DEPZ_OK;
+                }
+                catch (Exception ex) { return Status.FromException(ex); }
+            }
+
+            [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_control_enum_member))]
+            private static int OnEnumMember(void* user, byte* name, nuint i, depz_enum_member_t* o)
+            {
+                try
+                {
+                    var n = Utf8.Read(name);
+                    foreach (var c in UserPtr.Get<Runner>(user).Controls())
+                    {
+                        if (c.Name != n || i >= (nuint)c.EnumValues.Count) continue;
+                        c.EnumValues[(int)i].To(o);
+                        return NativeMethods.DEPZ_OK;
+                    }
+                    throw new DepzException(ErrorCode.InvalidArgument, $"no member {i} of {n}");
+                }
+                catch (Exception ex) { return Status.FromException(ex); }
+            }
+
+            [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_control_set_number))]
+            private static int OnSetNumber(void* user, byte* name, double value)
+            {
+                try
+                {
+                    var n = Utf8.Read(name);
+                    UserPtr.Get<Runner>(user).ControlSet(n, m => m.ControlSet(n, value));
+                    return NativeMethods.DEPZ_OK;
+                }
+                catch (Exception ex) { return Status.FromException(ex); }
+            }
+
+            [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_control_set_text))]
+            private static int OnSetText(void* user, byte* name, byte* value)
+            {
+                try
+                {
+                    var n = Utf8.Read(name);
+                    var v = Utf8.Read(value);
+                    UserPtr.Get<Runner>(user).ControlSet(n, m => m.ControlSet(n, v));
+                    return NativeMethods.DEPZ_OK;
+                }
+                catch (Exception ex) { return Status.FromException(ex); }
+            }
+
             [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_cancel))]
             private static void OnCancel(void* user, void* run)
             {
@@ -691,6 +809,8 @@ namespace Depz.Camera.Sdk
             internal readonly ManualResetEventSlim Done = new ManualResetEventSlim(false);
             internal Exception? Error;
             internal volatile bool Cancelled;
+            // the model's depth_scale / depth_offset this map was made with; NaN: none, or not known
+            internal double DepthScale = double.NaN, DepthOffset = double.NaN;
 
             internal unsafe Run(depz_image_t left, depz_image_t? right)
             {
@@ -729,7 +849,68 @@ namespace Depz.Camera.Sdk
             // already returned). Before the first run it is applied at once and throws in the call.
             private Exception? _intrinsicsError;
 
-            internal Runner(DepthInferenceBase model) { _model = model; }
+            // The controls as last read. The library asks for them on the pipeline's worker (every
+            // submit), under its lock: the answer never waits for a model call in progress.
+            private volatile Control[] _controls;
+            private static readonly TimeSpan SetWait = TimeSpan.FromSeconds(10);
+
+            internal Runner(DepthInferenceBase model)
+            {
+                _model = model;
+                _controls = Copy(model.Controls());
+            }
+
+            /// <summary>The model has controls (asked once: a model's list does not change).</summary>
+            internal bool HasControls => _controls.Length > 0;
+
+            private static Control[] Copy(IReadOnlyList<Control> list)
+            {
+                var a = new Control[list.Count];
+                for (var i = 0; i < a.Length; i++) a[i] = list[i];
+                return a;
+            }
+
+            /// <summary>The controls now; during a model call: as before it.</summary>
+            internal Control[] Controls()
+            {
+                if (!Monitor.TryEnter(_gate)) return _controls;
+                try { return _controls = Copy(_model.Controls()); }
+                finally { Monitor.Exit(_gate); }
+            }
+
+            /// <summary>One value set between two model calls. The wait has an end: the library's lock is
+            /// held meanwhile, and a model that never returns must not hold the pipeline's stop.</summary>
+            internal void ControlSet(string name, Action<DepthInferenceBase> set)
+            {
+                if (!Monitor.TryEnter(_gate, SetWait))
+                    throw new DepzException(ErrorCode.Timeout, $"{name} was not set: the model's call has not returned for {SetWait.TotalSeconds:0} s",
+                        new Dictionary<string, object?> { ["control"] = name });
+                try
+                {
+                    set(_model);
+                    _controls = Copy(_model.Controls());
+                }
+                finally { Monitor.Exit(_gate); }
+            }
+
+            // The scale in force (the gate held); NaN: the model has none, or cannot say.
+            private (double Scale, double Offset) ScaleNow()
+            {
+                double scale = double.NaN, offset = double.NaN;
+                try
+                {
+                    var list = Copy(_model.Controls());
+                    _controls = list;
+                    foreach (var c in list)
+                    {
+                        if (!c.HasValue || c.IsText) continue;
+                        if (c.Name == "depth_scale") scale = c.Value;
+                        else if (c.Name == "depth_offset") offset = c.Value;
+                    }
+                }
+                catch (Exception) { return (double.NaN, double.NaN); }
+                return (scale, offset);
+            }
 
             internal void Warmup() { lock (_gate) _model.Warmup(); }
 
@@ -785,7 +966,13 @@ namespace Depz.Camera.Sdk
                             var l = new ImageView(token, li);
                             ImageView? r = null;
                             if (run.RightImage is { } ri0) { var ri = ri0; ri.data = pr; r = new ImageView(token, ri); }
-                            lock (_gate) _model.Infer(l, r, run.Output, run.Width);
+                            lock (_gate)
+                            {
+                                var before = HasControls ? ScaleNow() : (double.NaN, double.NaN);
+                                _model.Infer(l, r, run.Output, run.Width);
+                                // a scale changed by the run itself: which one the map has is not known
+                                if (HasControls && ScaleNow().Equals(before)) (run.DepthScale, run.DepthOffset) = before;
+                            }
                         }
                     }
                     finally { token.Handle.SetHandleAsInvalid(); }

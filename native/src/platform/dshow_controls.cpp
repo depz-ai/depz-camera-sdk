@@ -6,6 +6,8 @@
 #include <limits>
 #include <string_view>
 
+#include "common/abi.hpp"
+
 namespace depz::platform {
 
 namespace {
@@ -72,6 +74,8 @@ bool DshowControls::set(const std::string &name, int64_t value) {
       if (iface->get(row->dshow_property).second & kDshowFlagAuto) return false;
     }
     iface->set(row->dshow_property, static_cast<int32_t>(value), kDshowFlagManual);
+  } catch (const depz::detail::DepzError &) {
+    throw;  // not sent: an earlier request has no answer
   } catch (const std::exception &) {
     return false;
   }
@@ -85,6 +89,8 @@ bool DshowControls::set_flag(DshowPropertySet *iface, int32_t property, bool aut
     // new flag (manual: the live value under AE becomes the manual baseline)
     const int32_t current = iface->get(property).first;
     iface->set(property, current, automatic ? kDshowFlagAuto : kDshowFlagManual);
+  } catch (const depz::detail::DepzError &) {
+    throw;  // not sent: an earlier request has no answer
   } catch (const std::exception &) {
     return false;
   }

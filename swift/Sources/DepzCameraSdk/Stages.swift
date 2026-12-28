@@ -178,6 +178,14 @@ public protocol OwnStage: AnyObject, Sendable {
     func requestedCanvas() throws -> CanvasRequest?
     /// Once, at start, while the source opens. Nothing by default.
     func warmup() throws
+    /// Its controls with their values now (Python: Stage.controls): the pipeline's scope
+    /// ``ControlScope/stage(_:)`` with its name. Empty (the default): none.
+    var controls: [Control] { get }
+    /// A value set by the program, as given: the stage limits it to the control's range itself
+    /// (a model's is limited by the library). A number, or a text for an enum of words (Python:
+    /// Stage.control_set). What it throws refuses the value: `not_found` for a name it has not
+    /// (the default for every name).
+    func setControl(_ name: String, _ value: ControlValue) throws
 }
 
 extension OwnStage {
@@ -186,6 +194,10 @@ extension OwnStage {
     public func reset() {}
     public func requestedCanvas() throws -> CanvasRequest? { nil }
     public func warmup() throws {}
+    public var controls: [Control] { [] }
+    public func setControl(_ name: String, _ value: ControlValue) throws {
+        throw DepzError(.notFound, "no control \(name)", details: ["name": .string(name)])
+    }
 }
 
 extension Stage {
@@ -212,6 +224,20 @@ public final class CustomStage: Stage, @unchecked Sendable {
         vt.reset = { user in OwnStageBox.of(user).own.reset() }
         vt.requested_canvas = { user, req, wanted in OwnStageBox.of(user).requestedCanvas(req, wanted) }
         vt.warmup = { user in OwnStageBox.of(user).warmup() }
+        vt.control_count = { user in OwnStageBox.of(user).own.controls.count }
+        vt.control_at = { user, i, out in callbackStatus { try writeControl(OwnStageBox.of(user).own.controls, i, out) } }
+        vt.control_enum_member = { user, name, i, out in
+            callbackStatus { try writeEnumMember(OwnStageBox.of(user).own.controls, name, i, out) }
+        }
+        vt.control_set_number = { user, name, value in
+            callbackStatus { try OwnStageBox.of(user).own.setControl(name.map { String(cString: $0) } ?? "", .number(value)) }
+        }
+        vt.control_set_text = { user, name, value in
+            callbackStatus {
+                try OwnStageBox.of(user).own.setControl(name.map { String(cString: $0) } ?? "",
+                                                        .text(value.map { String(cString: $0) } ?? ""))
+            }
+        }
         vt.release = { user in
             guard let user else { return }
             Unmanaged<OwnStageBox>.fromOpaque(user).release()

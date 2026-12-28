@@ -44,6 +44,10 @@ void check_eye_layout(const EyeLayout &eyes);
 // over the bytes, no decode; a hole inside one interval is found by decode_to_bgr (no picture).
 bool jpeg_is_whole(std::string_view payload);
 
+// In how many strips, side by side, decode_to_bgr decodes it with OpenCV's threads as they are; 0: in
+// one piece. For the tests: the picture does not show it.
+int jpeg_strips(std::string_view payload);
+
 struct Bgr {
   int32_t width = 0, height = 0;
   std::vector<unsigned char> data;  // height x width x 3, rows packed

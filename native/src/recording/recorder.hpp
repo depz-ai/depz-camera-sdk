@@ -151,6 +151,7 @@ class Recorder {
   std::array<int64_t, 3> source_counts();
   void write_stats();
   void mux(const std::string &track, int64_t rel_us, const std::string &payload);
+  int64_t packet_time(int64_t pts_us) const;
   bool mux_frame(const RecFrame &raw);
   double monotonic();
 
@@ -173,10 +174,10 @@ class Recorder {
   std::unique_ptr<MkvWriter> writer_;
   std::optional<int64_t> first_pts_us_;  // the recording's time 0 (in the tags)
   bool started_ = false;                 // a frame is written, and the start packets with it
-  int64_t last_rel_us_ = 0;
+  int64_t last_rel_us_ = 0, last_source_us_ = 0;  // the last frame's time in the file, and the source's own
   // A source that goes back in time (a looping or seeked replay) is moved on by this
   // much: written time only increases; the jump is marked as a pause.
-  int64_t pts_offset_us_ = 0, last_step_us_ = 0;
+  int64_t pts_offset_us_ = 0, last_step_us_ = 0;  // (the source's last step, < 1 s, not over a pause)
   bool resume_pending_ = false;
   double last_tick_ = 0, last_recal_tick_ = 0;
   std::map<std::string, std::string> last_;

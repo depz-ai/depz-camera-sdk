@@ -71,6 +71,9 @@ struct EndAdoption {
 };
 
 constexpr int32_t kGrabSliceMs = 100;     // the worker looks at stop this often
+// With frames in flight the worker waits this long for the source and as long for the oldest one's run,
+// in turn: a finished frame goes out at once, not after the next one came (Python: _RESULT_WAIT_S).
+constexpr int32_t kResultWaitMs = 1;
 constexpr int32_t kEofPollMs = 50;        // at the end of a finite source: looks again this often
 // A stage's run that has not finished for this many times the measured time of a run (or the
 // config's engine_stall_after_s if longer) ends the worker with engine_stalled (Python:
@@ -867,23 +870,39 @@ void run_worker(depz_pipeline *p) {
     given_up = reopen_given_up;  // (cleared with the get's state by the next frame)
     return true;
   };
+  int64_t t0 = 0;
+  bool same_wait = false;  // the last turn was a short wait with frames in flight: the frame's wait goes on
   while (!p->stopping.load()) {
     run_commands(p);
     depz_frame *raw = nullptr;
     // the reference's worker_loop: from before grab() (the wait for the frame is in it) to the
     // frame's end (pipeline.py: t0 = time.monotonic_ns() before self._source.grab)
-    const int64_t t0 = now_ns();
+    if (!same_wait) t0 = now_ns();
+    same_wait = !p->in_flight.empty();
     const uint64_t resets = p->source_resets.load();
-    const int64_t undecoded = src->undecoded.load();
     // A reset under way: no grab (it would hold the source's lock the reset's close
     // waits for); nothing grabbed, as the reference's grab() during the reopen gap. The
     // flag read once: the reset may end before the check below.
     const bool in_reset = p->source_reset.load();
-    depz_status s = in_reset ? DEPZ_E_INVALID_STATE : src->grab_frame(kGrabSliceMs, false, &raw);
+    depz_status s = in_reset ? DEPZ_E_INVALID_STATE : src->grab_frame(same_wait ? kResultWaitMs : kGrabSliceMs, false, &raw);
+    // Decoded here, on this thread. One that does not decode is no frame: skipped with a warning (below),
+    // after a recording this thread feeds got it, as the reference's feed_worker_rate.
+    std::optional<int64_t> undecoded;
+    if (s == DEPZ_OK) {
+      s = guarded([&]() -> depz_status {
+        if (raw->decode()) return DEPZ_OK;
+        undecoded = raw->source_sequence;
+        const std::lock_guard<std::mutex> controls(p->ctlmu);
+        depz::base::take_frame(p, *raw);
+        return DEPZ_E_TIMEOUT;
+      });
+      if (s != DEPZ_OK) depz_frame_release(std::exchange(raw, nullptr));
+    }
     note_source_counts(p, now_ns());
     if (s == DEPZ_E_END_OF_STREAM || s == DEPZ_E_TIMEOUT) {
       // Still the frames in flight (Python: _drain_completed on an empty grab): a seek's
       // one frame in a paused replay must reach the consumer.
+      if (same_wait && p->in_flight.front().pending) p->in_flight.front().pending->wait(kResultWaitMs);
       Worker::Out drained = w.drain_completed();
       if (drained == Worker::Out::ok) drained = w.check_stall();
       if (drained == Worker::Out::stalled) {
@@ -894,12 +913,7 @@ void run_worker(depz_pipeline *p) {
       // a seek or a step ran while a frame waited for room: the end the grab told is stale
       if (s == DEPZ_E_END_OF_STREAM && src->replay && !src->replay->at_eof()) continue;
     }
-    if (s == DEPZ_E_END_OF_STREAM && !p->in_flight.empty()) {  // the end once nothing is in flight
-      std::unique_lock<std::mutex> lock(p->qmu);
-      p->qcv.wait_for(lock, std::chrono::milliseconds(kEofPollMs),
-                      [&] { return p->stopping.load() || !p->commands.empty(); });
-      continue;
-    }
+    if (s == DEPZ_E_END_OF_STREAM && !p->in_flight.empty()) continue;  // the end once nothing is in flight
     if (s == DEPZ_E_END_OF_STREAM) {  // every frame is in the queue: the end, once it drains
       {
         std::lock_guard<std::mutex> lock(p->qmu);
@@ -921,8 +935,7 @@ void run_worker(depz_pipeline *p) {
       s = DEPZ_E_TIMEOUT;
     }
     if (s == DEPZ_E_TIMEOUT) {
-      if (src->undecoded.load() != undecoded)  // the reference's worker: a frame that did not decode
-        plog(p, DEPZ_LOG_WARNING, "decode failed (frame " + std::to_string(src->undecoded_sequence.load()) + ")");
+      if (undecoded) plog(p, DEPZ_LOG_WARNING, "decode failed (frame " + std::to_string(*undecoded) + ")");
       // Python: _check_no_frames - reported, the source reopened once, then given up on (a
       // get with no limit gives no_frames). A reopen that fails ends the worker with its error.
       if (reset_under_way(p)) last_frame_ns = now_ns();  // a reopen is no stall (also a program's)
@@ -979,6 +992,7 @@ void run_worker(depz_pipeline *p) {
       std::lock_guard<std::mutex> lock(p->qmu);
       p->at_eof = false;  // frames again (a source repositioned)
     }
+    same_wait = false;
     depz::detail::Ref<depz_frame> f = depz::detail::Ref<depz_frame>::adopt(raw);
     if (run_commands(p)) continue;  // a seek while the frame was grabbed: it is from before it
     const int64_t t1 = now_ns();
@@ -1115,7 +1129,7 @@ void run_worker(depz_pipeline *p) {
       if (!counted) p->metrics.camera_rate.tick();  // a program's source: each frame it gave
       // every frame's decode (the reference's add_latency("decode") after decode_to_bgr, also
       // of a program's source that gives decoded frames: clamped to >= 1 us)
-      p->metrics.decode_us.add(e.frame->decode_us);
+      p->metrics.decode_us.add(e.frame->decode_us());
       if (rectified) p->metrics.rectify_us.add(rectify_us);
       // the inference (the reference's): submit to done, only when stages ran and the frame
       // did not fail; a bypassed frame or a pipeline without stages notes nothing
@@ -1875,8 +1889,13 @@ DEPZ_API depz_status depz_pipeline_get(depz_pipeline *p, int32_t timeout_ms, dep
     std::unique_lock<std::mutex> lock(p->qmu);
     auto ready = [&] { return !p->queue.empty() || p->worker_done || p->at_eof; };
     // no limit: also a source the worker has given up on (no frames, also after a reopen)
-    if (timeout_ms < 0) p->qcv.wait(lock, [&] { return ready() || p->stall_given_up; });
-    else p->qcv.wait_for(lock, std::chrono::milliseconds(timeout_ms), ready);
+    // - then a frame still has 0.5 s to come before no_frames (Python: _GET_POLL_INTERVAL_S)
+    if (timeout_ms < 0) {
+      do p->qcv.wait(lock, [&] { return ready() || p->stall_given_up; });
+      while (!p->qcv.wait_for(lock, std::chrono::milliseconds(500), ready) && !p->stall_given_up);
+    } else {
+      p->qcv.wait_for(lock, std::chrono::milliseconds(timeout_ms), ready);
+    }
     if (!p->queue.empty()) {
       depz::detail::Ref<depz_frame> f = std::move(p->queue.front());
       p->queue.pop_front();

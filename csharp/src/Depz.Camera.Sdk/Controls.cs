@@ -41,7 +41,15 @@ namespace Depz.Camera.Sdk
     }
 
     /// <summary>One member of an enum control.</summary>
-    public sealed record EnumMember(double Value, string? ValueText, string Label);
+    public sealed record EnumMember(double Value, string? ValueText, string Label)
+    {
+        internal unsafe void To(depz_enum_member_t* o)
+        {
+            o->value = Value;
+            Utf8.Write(ValueText ?? "", o->value_text, 48, "value_text");
+            Utf8.Write(Label, o->label, 64, "label");
+        }
+    }
 
     /// <summary>A control: data (Python: Control). A value is a number, or text for an enum
     /// whose members are words (<see cref="IsText"/>).</summary>

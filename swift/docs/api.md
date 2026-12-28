@@ -1815,6 +1815,14 @@ public func setControl(_ name: String, _ value: ControlValue) throws(DepzError)
 
 Sets one of the model's controls (Python: the inference's control_set): a number, or a text for an enum of words. An unknown control: `not_found`; a value it does not take: `invalid_argument`.
 
+#### Inference.getControl
+
+```swift
+public func getControl(_ name: String) throws(DepzError) -> Control
+```
+
+One of the model's controls with the value in force (Python: the inference's control_get), also after a pipeline's inference controls or `DepthStage/fitDepthScale(_:)` changed it. An unknown one: `not_found`. The members of an enum are not in it (members empty): the pipeline's inference controls (`Pipeline/controls(_:)`) give them.
+
 #### Inference.engineInfo
 
 ```swift
@@ -1981,7 +1989,7 @@ The stage holds its own reference of the inference.
 public func fitDepthScale(_ points: [ScalePoint]) throws(DepzError) -> DepthScale
 ```
 
-Makes a monocular model's depth metres from known distances, on the depth map of the stage's last result (Python: DepthStage.fit_depth_scale): a relative model (`DepthOutput/relativeInverse`) gets depth_scale and depth_offset by least squares in inverse depth (2 points or more at different depths), a metric one a trim of depth_scale (1 point or more; the offset back to 0). They are set as the model's controls between two of its runs (frames in flight keep the values they were submitted with); not recorded (a replay starts at the defaults). A pipeline running the stage then reports `DepthScaleKind/userScaled`. Returns the values set. Refused, nothing changed: `invalid_argument` with details["reason"] "stereo_model", "too_few_points", "invalid_point", "point_outside", "no_depth_at_point" or "fit_out_of_range"; `invalid_state` before the stage's first result; `unavailable` for a model without the two controls (an own model); `internal` when the model refuses a value (both put back).
+Makes a monocular model's depth metres from known distances, on the depth map of the stage's last result (Python: DepthStage.fit_depth_scale): a relative model (`DepthOutput/relativeInverse`) gets depth_scale and depth_offset by least squares in inverse depth (2 points or more at different depths), a metric one a trim of depth_scale (1 point or more; the offset back to 0). They are set as the model's controls between two of its runs (frames in flight keep the values they were submitted with); not recorded (a replay starts at the defaults). A pipeline running the stage then reports `DepthScaleKind/userScaled`. Returns the values set. Refused, nothing changed: `invalid_argument` with details["reason"] "stereo_model", "too_few_points", "invalid_point", "point_outside", "no_depth_at_point" or "fit_out_of_range"; `invalid_state` before the stage's first result; `unavailable` for a model without the two controls (an own model that lists none); `internal` when the model refuses a value (both put back).
 
 #### DepthStage.resetDepthScale
 
@@ -3243,7 +3251,7 @@ The bytes as the camera sent them (MJPEG or YUYV, by the mode's fourcc), copied.
 public func image() throws(DepzError) -> ImageView?
 ```
 
-The decoded frame (side by side for stereo).
+The decoded frame (side by side for stereo): decoded by the first call, on its thread; nil for a frame that does not decode (a damaged one).
 
 ## Cameras
 
@@ -4236,7 +4244,7 @@ Its value moves while that switch is on.
 public init(name: String, label: String = "", unit: String = "", type: ControlType, min: Double? = nil, max: Double? = nil, step: Double? = nil, value: ControlValue?, defaultValue: ControlValue? = nil, members: [EnumMember] = [], writable: Bool = true)
 ```
 
-A control's declaration, for a program's own model (`DepthInferenceBase/controls`): the library coerces a value set to its range, step and members before the model gets it.
+A control's declaration, for a program's own model or stage (`DepthInferenceBase/controls`, `OwnStage/controls`): the library coerces a value set to a model's range, step and members first; a stage gets it as given.
 
 ### ControlScope
 
@@ -7694,6 +7702,18 @@ public func requestedCanvas() throws -> CanvasRequest?
 
 ```swift
 public func warmup() throws
+```
+
+#### OwnStage.controls *(property)*
+
+```swift
+public var controls: [Control] { get }
+```
+
+#### OwnStage.setControl
+
+```swift
+public func setControl(_ name: String, _ value: ControlValue) throws
 ```
 
 ### CustomStage

@@ -968,6 +968,9 @@ the controls. Python: RawFrame.frame_record.
 bool has_image(depz_image_kind kind) const noexcept;
 ```
 
+A grabbed frame's picture is decoded by the first question for it (depz_frame_image): false,
+and image() DepzError(UNAVAILABLE), for a damaged frame.
+
 #### Frame.image
 
 ```cpp
@@ -1043,6 +1046,8 @@ void open();
 ```cpp
 Frame grab(int32_t timeout_ms);
 ```
+
+The camera's bytes at once; the picture is decoded when first asked for (Frame::image).
 
 #### Source.close
 

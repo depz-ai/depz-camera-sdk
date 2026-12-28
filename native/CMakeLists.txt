@@ -248,7 +248,9 @@ add_library(depz_capture STATIC
   src/sources/camera_capture.cpp
   src/sources/camera_scope.cpp
   src/sources/decode.cpp
+  src/sources/frame_pictures.cpp
   src/sources/frame_records.cpp
+  src/sources/remap_bgr.cpp
   src/sources/view_thumbnail.cpp
   src/platform/windows_enum.cpp
   src/platform/windows_mf.cpp

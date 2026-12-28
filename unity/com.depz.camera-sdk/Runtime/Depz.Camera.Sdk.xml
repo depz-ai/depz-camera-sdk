@@ -971,6 +971,25 @@
         <member name="M:Depz.Camera.Sdk.DepthInferenceBase.SetIntrinsics(System.Double,System.Double,System.Double,System.Double)">
             <summary>The canvas intrinsics, when they change.</summary>
         </member>
+        <member name="M:Depz.Camera.Sdk.DepthInferenceBase.Controls">
+            <summary>The model's controls with their values now (Python: ControlOwner.controls): the scope
+            <see cref="F:Depz.Camera.Sdk.ControlScope.Inference"/> of the pipeline that runs it, <see
+            cref="M:Depz.Camera.Sdk.Inference.ControlGet(System.String)"/> and <see cref="M:Depz.Camera.Sdk.Inference.ControlSet(System.String,System.Double)"/>. Empty
+            (the default): none. What they are (all but the value) is read once, by <see cref="M:Depz.Camera.Sdk.DepthInferenceBase.Build"/>;
+            the values are read again between the model's calls, never during one: while <see
+            cref="M:Depz.Camera.Sdk.DepthInferenceBase.Infer(Depz.Camera.Sdk.ImageView,Depz.Camera.Sdk.ImageView,System.Span{System.Single},System.Int32)"/> runs, a program reads the values before it. A monocular model with numbers named
+            "depth_scale" and "depth_offset", with defaults, can be scaled by <see
+            cref="M:Depz.Camera.Sdk.DepthStage.FitDepthScale(System.Collections.Generic.IEnumerable{System.ValueTuple{System.Double,System.Double,System.Double}})"/>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepthInferenceBase.ControlSet(System.String,System.Double)">
+            <summary>Sets one of its controls (a number; a switch: 0 or 1), the value already brought to the
+            control's range, step and members (Python: control_set). Never during <see cref="M:Depz.Camera.Sdk.DepthInferenceBase.Infer(Depz.Camera.Sdk.ImageView,Depz.Camera.Sdk.ImageView,System.Span{System.Single},System.Int32)"/>: the
+            call that sets it waits for a run in progress (after 10 s: DepzException Timeout, not set). An
+            exception refuses the value.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepthInferenceBase.ControlSet(System.String,System.String)">
+            <summary>Sets one of its controls (an enum of words), as <see cref="M:Depz.Camera.Sdk.DepthInferenceBase.ControlSet(System.String,System.Double)"/>.</summary>
+        </member>
         <member name="M:Depz.Camera.Sdk.DepthInferenceBase.Infer(Depz.Camera.Sdk.ImageView,Depz.Camera.Sdk.ImageView,System.Span{System.Single},System.Int32)">
             <summary>Runs the model on a canvas pair (views valid only during the call) into
             output (F32, left's size, rows outputStride floats apart).</summary>
@@ -987,6 +1006,16 @@
             a time): the pipeline's runs, and the intrinsics set between them. A call that never
             returns holds that thread only; the release ends it after the call returns (a background
             thread: it never keeps the process alive).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepthInferenceBase.Runner.HasControls">
+            <summary>The model has controls (asked once: a model's list does not change).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepthInferenceBase.Runner.Controls">
+            <summary>The controls now; during a model call: as before it.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepthInferenceBase.Runner.ControlSet(System.String,System.Action{Depz.Camera.Sdk.DepthInferenceBase})">
+            <summary>One value set between two model calls. The wait has an end: the library's lock is
+            held meanwhile, and a model that never returns must not hold the pipeline's stop.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.DepthInferenceBase.Runner.Close">
             <summary>The release: no more runs; the thread ends after the call it is in.</summary>
@@ -1464,7 +1493,14 @@
             has none (a program's own source: see <see cref="P:Depz.Camera.Sdk.RawFrame.Image"/>).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.RawFrame.Image">
-            <summary>The decoded frame (side by side for stereo); null when the frame has none.</summary>
+            <summary>The decoded frame (side by side for stereo): decoded by the first question, on that
+            thread; null when the frame has none (a damaged one: it does not decode).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.RawFrame.GrabbedFrom">
+            <summary>The source whose Grab gave it; null: a fan-out's.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.RawFrame.OwnPicture">
+            <summary>The picture with a reference of its own.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.RawFrame.Dispose">
             <summary>Releases the frame's native reference.</summary>
@@ -1939,6 +1975,12 @@
         </member>
         <member name="M:Depz.Camera.Sdk.Inference.ControlSet(System.String,System.String)">
             <summary>Sets a control that takes one word of a list (as <see cref="M:Depz.Camera.Sdk.Inference.ControlSet(System.String,System.Double)"/>).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Inference.ControlGet(System.String)">
+            <summary>One of the model's controls with the value in force, also after a pipeline's inference
+            controls or <see cref="M:Depz.Camera.Sdk.DepthStage.FitDepthScale(System.Collections.Generic.IEnumerable{System.ValueTuple{System.Double,System.Double,System.Double}})"/> changed it (an unknown name: NotFound). The
+            members of an enum are not in it (EnumValues empty): the pipeline's inference controls give
+            them. Python: control_get().</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.Inference.Dispose">
             <summary>Releases this reference (a depth stage keeps its own).</summary>
@@ -3272,7 +3314,8 @@
         </member>
         <member name="M:Depz.Camera.Sdk.FrameSource.Grab(System.Nullable{System.TimeSpan})">
             <summary>The next frame, waiting up to timeout (null: no limit). null: nothing in time,
-            or the end of a finite source (then <see cref="P:Depz.Camera.Sdk.FrameSource.AtEof"/>).</summary>
+            or the end of a finite source (then <see cref="P:Depz.Camera.Sdk.FrameSource.AtEof"/>). The camera's bytes at once; the picture is
+            decoded when first asked for (<see cref="P:Depz.Camera.Sdk.RawFrame.Image"/>).</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.FrameSource.Close">
             <summary>Closes it (idempotent); it may be opened again.</summary>
@@ -3304,7 +3347,8 @@
         </member>
         <member name="M:Depz.Camera.Sdk.FrameSource.DecodeToBgr(Depz.Camera.Sdk.RawFrame)">
             <summary>A frame decoded with the source's own geometry (<see cref="M:Depz.Camera.Sdk.FrameSource.DecodeToBgr(System.ReadOnlySpan{System.Byte})"/>
-            of its payload; Python: decode_to_bgr(raw)).</summary>
+            of its payload; Python: decode_to_bgr(raw)). A frame this source's Grab gave: its own picture,
+            decoded once (<see cref="P:Depz.Camera.Sdk.RawFrame.Image"/>); it stays valid after the frame is disposed.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.FrameSource.DecodeBgr(System.ReadOnlySpan{System.Byte},System.String,System.Int32,System.Int32,System.ValueTuple{System.Int32,System.Int32},System.Boolean,System.Boolean)">
             <summary>A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own
@@ -3731,7 +3775,7 @@
             stereo_model (a stereo model: its depth is metres from the calibration),
             too_few_points, invalid_point, point_outside, no_depth_at_point, fit_out_of_range
             (contracts/errors.json); InvalidState before the stage's first result; Unavailable for a
-            model without the two controls (a program's own model). Python:
+            model without the two controls (a program's own model that lists none). Python:
             DepthStage.fit_depth_scale.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.DepthStage.ResetDepthScale">

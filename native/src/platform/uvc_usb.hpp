@@ -41,7 +41,9 @@ inline constexpr uint8_t REQ_CLEAR_FEATURE = 0x01, REQ_GET_DESCRIPTOR = 0x06;
 inline constexpr uint8_t VS_PROBE_CONTROL = 0x01, VS_COMMIT_CONTROL = 0x02;
 inline constexpr uint8_t DT_STRING = 3;
 
-inline constexpr int UVC_URBS = 5;            // in flight per stream (uvcvideo's UVC_URBS)
+inline constexpr int UVC_URBS = 5;            // in flight per stream (uvcvideo's UVC_URBS), of 32 packets
+// an iso URB's buffer: allocated by the kernel at every submit, in one piece (the reference's URB_MAX_BYTES)
+inline constexpr int URB_MAX_BYTES = 32 * 1024;
 inline constexpr int UVC_MAX_PACKETS = 32;    // iso packets per URB
 inline constexpr size_t MAX_QUEUED_FRAMES = 32;  // frames waiting for the program
 inline constexpr size_t CLOCK_RECORDS = 64;   // header records kept for the camera clock
@@ -144,6 +146,7 @@ struct Negotiated {
   int packet_size = 0;
   int packets = 0;
   int urb_bytes = 0;
+  int urbs = UVC_URBS;  // in flight
   uint32_t max_frame_size() const { return probe.dwMaxVideoFrameSize; }
 };
 

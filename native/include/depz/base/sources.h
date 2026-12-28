@@ -68,7 +68,9 @@ DEPZ_API depz_status depz_source_create_recording(depz_context *ctx, const char 
                                                   depz_source **out);
 
 DEPZ_API depz_status depz_source_open(depz_source *s);
-/* One raw frame, waiting up to timeout_ms (-1: no limit). Nothing within
+/* One raw frame, waiting up to timeout_ms (-1: no limit): the camera's bytes,
+ * the frame's number and times; its picture is decoded when first asked for
+ * (depz_frame_image, which also says that a damaged frame has none). Nothing within
  * the time: DEPZ_E_TIMEOUT. The end of a finite source (a recording that
  * does not loop): DEPZ_E_END_OF_STREAM (Python: None with at_eof set). Not
  * open: DEPZ_E_INVALID_STATE; a camera closed after it was opened:

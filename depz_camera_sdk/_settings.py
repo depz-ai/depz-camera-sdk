@@ -118,8 +118,8 @@ class Settings:
     ``"device_clock"``). ``False``: every frame by its arrival (``"arrival"``, with
     a larger ``timestamp_uncertainty_ns``). ``None``: on on Linux; on Windows,
     where the clock of a Varius, a Minima and a Clarity is read by command beside
-    the stream (modes up to 40 fps), on by default for some camera families
-    only (docs/guide.md). macOS gives a program no camera clock:
+    the stream while the camera delivers up to 40 frames a second (whatever the
+    mode's rate), on by default for some camera families only (docs/guide.md). macOS gives a program no camera clock:
     always by arrival. A source keeps what was in force when it was made."""
 
     def __post_init__(self) -> None:

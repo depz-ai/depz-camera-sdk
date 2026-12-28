@@ -179,11 +179,29 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set_tests_properties(unit.recorder PROPERTIES LABELS unit TIMEOUT 120)
 endif()
 
+# A camera's JPEG decoded in strips on several threads against one piece, byte for byte.
+add_executable(unit_decode_strips unit_decode_strips.cpp)
+target_link_libraries(unit_decode_strips PRIVATE depz_capture depz_doctest depz_warnings)
+add_test(NAME unit.decode-strips COMMAND unit_decode_strips)
+set_tests_properties(unit.decode-strips PROPERTIES LABELS unit TIMEOUT 60)
+
 # The capture's pump over the stream interface with a stand-in stream: every system.
 add_executable(unit_capture_stream unit_capture_stream.cpp)
 target_link_libraries(unit_capture_stream PRIVATE depz_capture depz_doctest depz_warnings)
 add_test(NAME unit.capture_stream COMMAND unit_capture_stream)
 set_tests_properties(unit.capture_stream PROPERTIES LABELS unit TIMEOUT 60)
+
+# The rectification's own kernel (ARM64) against cv::remap, byte for byte.
+add_executable(unit_remap_bgr unit_remap_bgr.cpp)
+target_link_libraries(unit_remap_bgr PRIVATE depz_capture depz_doctest depz_warnings)
+add_test(NAME unit.remap-bgr COMMAND unit_remap_bgr)
+set_tests_properties(unit.remap-bgr PROPERTIES LABELS unit TIMEOUT 60)
+
+# A grabbed frame's pictures: decodes and copies counted, every system.
+add_executable(unit_frame_pictures unit_frame_pictures.cpp)
+target_link_libraries(unit_frame_pictures PRIVATE depz_capture depz_doctest depz_warnings)
+add_test(NAME unit.frame_pictures COMMAND unit_frame_pictures)
+set_tests_properties(unit.frame_pictures PROPERTIES LABELS unit TIMEOUT 60)
 
 # The test-only stand-in camera (DEPZ_TEST_STAND_IN_CAMERA) on its own: no device, no capture
 # library, every system (label unit: also the macOS and Windows native runs). The contract's
@@ -548,6 +566,24 @@ target_compile_definitions(unit_opencv PRIVATE DEPZ_JPEG_SIMD=$<BOOL:${DEPZ_OPEN
 add_test(NAME unit.opencv COMMAND unit_opencv)
 set_tests_properties(unit.opencv PROPERTIES LABELS "unit;${_depz_jpeg_label}" TIMEOUT 30)
 
+# When the loader loads the app-local VC++ runtime's companions (Windows; the rule on every system).
+add_executable(unit_engines_vc_companions unit_vc_companions.cpp)
+target_link_libraries(unit_engines_vc_companions PRIVATE depz_internal depz_json depz_doctest depz_warnings)
+add_test(NAME unit.engines_vc_companions COMMAND unit_engines_vc_companions)
+set_tests_properties(unit.engines_vc_companions PROPERTIES LABELS unit TIMEOUT 60)
+
+# The loader's PATH rule for a preloaded library's siblings (Windows; nothing elsewhere): every system.
+add_executable(unit_engines_dll_path unit_dll_path.cpp)
+target_link_libraries(unit_engines_dll_path PRIVATE depz_internal depz_doctest depz_warnings)
+add_test(NAME unit.engines_dll_path COMMAND unit_engines_dll_path)
+set_tests_properties(unit.engines_dll_path PROPERTIES LABELS unit TIMEOUT 60)
+
+# The loader's Windows error text when the Visual C++ runtime is missing or old: every system.
+add_executable(unit_engines_vc_runtime unit_vc_runtime.cpp)
+target_link_libraries(unit_engines_vc_runtime PRIVATE depz_internal depz_doctest depz_warnings)
+add_test(NAME unit.engines_vc_runtime COMMAND unit_engines_vc_runtime)
+set_tests_properties(unit.engines_vc_runtime PROPERTIES LABELS unit TIMEOUT 60)
+
 # ---- the engines: the loader, the fetcher, the HTTP stack (tests/unit_engines.cpp) ----
 # Not on Windows yet: the stand-ins are ELF libraries (a version definition through a GNU
 # ld version script, sonames), and the tests read /proc/self/maps and fork + exec
@@ -613,24 +649,6 @@ target_link_libraries(fake_plugin_linked PRIVATE depz depz_internal fake_runtime
 set_target_properties(fake_plugin_linked PROPERTIES OUTPUT_NAME depz_engine_onnx
   PREFIX "${DEPZ_ENGINE_PLUGIN_PREFIX}" SUFFIX "${DEPZ_ENGINE_PLUGIN_SUFFIX}"
   LIBRARY_OUTPUT_DIRECTORY "${DEPZ_FAKE_DIR}/plugins-linked" CXX_VISIBILITY_PRESET hidden SKIP_BUILD_RPATH ON)
-
-# When the loader loads the app-local VC++ runtime's companions (Windows; the rule on every system).
-add_executable(unit_engines_vc_companions unit_vc_companions.cpp)
-target_link_libraries(unit_engines_vc_companions PRIVATE depz_internal depz_json depz_doctest depz_warnings)
-add_test(NAME unit.engines_vc_companions COMMAND unit_engines_vc_companions)
-set_tests_properties(unit.engines_vc_companions PROPERTIES LABELS unit TIMEOUT 60)
-
-# The loader's PATH rule for a preloaded library's siblings (Windows; nothing elsewhere): every system.
-add_executable(unit_engines_dll_path unit_dll_path.cpp)
-target_link_libraries(unit_engines_dll_path PRIVATE depz_internal depz_doctest depz_warnings)
-add_test(NAME unit.engines_dll_path COMMAND unit_engines_dll_path)
-set_tests_properties(unit.engines_dll_path PROPERTIES LABELS unit TIMEOUT 60)
-
-# The loader's Windows error text when the Visual C++ runtime is missing or old: every system.
-add_executable(unit_engines_vc_runtime unit_vc_runtime.cpp)
-target_link_libraries(unit_engines_vc_runtime PRIVATE depz_internal depz_doctest depz_warnings)
-add_test(NAME unit.engines_vc_runtime COMMAND unit_engines_vc_runtime)
-set_tests_properties(unit.engines_vc_runtime PROPERTIES LABELS unit TIMEOUT 60)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_executable(unit_engines unit_engines.cpp)

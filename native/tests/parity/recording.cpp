@@ -4,6 +4,8 @@
 //   - layout: the table of tags, tracks and keys is the native writer's and reader's;
 //   - json_rule: the metadata JSON, byte for byte;
 //   - correction_rule: a recorded correction read (a term not a JSON number: no correction);
+//   - written_times: the times the native recorder writes frames, pause marks and calibration
+//     changes at (a time given again, a jump back, a resume);
 //   - files[]: per tiny recording of schema 6
 //       container - what the native Matroska reader reads of the committed file (the
 //                   tags, the streams, the attachment's bytes, every track packet) and
@@ -652,6 +654,52 @@ json recording_container_wanted(const json &container, const json &volatile_tags
 }
 std::string recording_diff(const json &got, const json &want) { return diff(got, want); }
 
+namespace {
+// The vectors' written_times: the native recorder fed the case's times.
+void written_times(Check &c, const json &t, const fs::path &path) {
+  rec::RecorderOptions o;
+  o.path = path.string();
+  o.width = 64;
+  o.height = 36;
+  o.camera = rec::ojson{{"serial", "RRX6L1PSJ4"}, {"name", "DEPZ Varius"}};
+  o.t0_host = [] { return std::optional<int64_t>(1); };
+  o.capture_mode = "64x36@30/MJPG";
+  o.clock_domain = "linux_monotonic";
+  o.source_fourcc = "MJPG";
+  rec::Recorder r(o);
+  r.start();
+  for (const json &e : t.at("events")) {
+    const std::string op = e.at("op");
+    if (op == "feed") {
+      rec::RecFrame f;
+      f.payload = "\xFF\xD8\xFF\xD9";  // stored as fed, never decoded here
+      f.pts_us = e.at("pts_us");
+      f.sequence = 1;
+      r.feed(std::move(f));
+    } else if (op == "write_calibration") {
+      r.write_calibration(rec::ojson{{"cause", "user"}}, e.at("pts_us"));
+    } else if (op == "pause") {
+      r.pause();
+    } else {
+      r.resume();
+    }
+    r.wait_idle();
+  }
+  const rec::RecordingResult res = r.stop();
+  if (res.error) throw std::runtime_error("the recorder failed: " + *res.error);
+  const rec::MkvReader mkv(path.string());
+  json frames = json::array(), calibration = json::array();
+  for (const rec::MkvBlock &b : mkv.blocks(*mkv.video_track())) frames.push_back(b.time_ms * 1000);
+  const json tracks = container_facts(mkv, json::array()).at("tracks");
+  for (const json &p : tracks.at("calibration")) calibration.push_back(p.at("rel_us"));
+  c.truth("frames " + frames.dump() + ", the reference's " + t.at("frames_us").dump(), frames == t.at("frames_us"));
+  c.truth("recording " + tracks.at("recording").dump() + ", the reference's " + t.at("recording").dump(),
+          tracks.at("recording") == t.at("recording"));
+  c.truth("calibration " + calibration.dump() + ", the reference's " + t.at("calibration_us").dump(),
+          calibration == t.at("calibration_us"));
+}
+}  // namespace
+
 Result run_recording(const fs::path &contracts) {
   Result r;
   const fs::path dir = contracts / "recording";
@@ -718,6 +766,19 @@ Result run_recording(const fs::path &contracts) {
     const json &want = v.at("correction");
     if (!c.equal("is a correction", got.has_value(), !want.is_null()) || !got) continue;
     for (size_t k = 0; k < 4; k++) c.equal("term " + std::to_string(k), (*got)[k], want[k].get<double>());
+  }
+
+  // ---- written_times: the file's times of what is fed
+  for (const json &t : doc.at("written_times")) {
+    Check c(r, "written_times: " + t.at("what").get<std::string>());
+    const fs::path out = fs::temp_directory_path() / ("depz-parity-" + std::to_string(::getpid()) + "-times.mkv");
+    try {
+      written_times(c, t, out);
+    } catch (const std::exception &e) {
+      c.fail(std::string("not written: ") + e.what());
+    }
+    std::error_code ec;
+    fs::remove(out, ec);
   }
 
   // ---- the recordings

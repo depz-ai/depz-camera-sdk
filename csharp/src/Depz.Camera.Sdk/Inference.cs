@@ -900,6 +900,19 @@ namespace Depz.Camera.Sdk
                 Status.Check(NativeMethods.depz_inference_control_set_text(Handle, pn, pv));
         }
 
+        /// <summary>One of the model's controls with the value in force, also after a pipeline's inference
+        /// controls or <see cref="DepthStage.FitDepthScale"/> changed it (an unknown name: NotFound). The
+        /// members of an enum are not in it (EnumValues empty): the pipeline's inference controls give
+        /// them. Python: control_get().</summary>
+        public unsafe Control ControlGet(string name)
+        {
+            var n = Utf8.Bytes(name);
+            depz_control_t c;
+            c.struct_size = (uint)sizeof(depz_control_t);
+            fixed (byte* pn = n) Status.Check(NativeMethods.depz_inference_control_get(Handle, pn, &c));
+            return Control.Of(c, Array.Empty<EnumMember>());
+        }
+
         /// <summary>Releases this reference (a depth stage keeps its own).</summary>
         public void Dispose() => Handle.Dispose();
     }

@@ -138,7 +138,7 @@ std::optional<rec::ojson> calibration_packet(depz_pipeline *p, depz_source &s) {
 
 rec::RecFrame rec_frame(const depz_frame &f) {
   rec::RecFrame r;
-  r.payload.assign(f.payload.begin(), f.payload.end());
+  r.payload = f.payload;
   r.pts_us = f.info.pts_us;
   r.sequence = f.source_sequence;
   r.timing = f.timing_full;

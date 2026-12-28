@@ -48,4 +48,9 @@ struct UvcFrameTime {
 UvcFrameTime frame_time(const std::vector<UvcHeader> &headers, int64_t sequence, int64_t buffer_ns, int64_t clock_hz,
                         bool overflow = false);
 
+// The time of a stream's first picture (FORMAT.md section 2.1). Linux stamps it at the camera's first packet,
+// long before the picture: replaced by one nominal period before end_ns, the end of its readout by the camera
+// clock, else its arrival. A stamp that is not so early stays.
+int64_t first_picture_ns(int64_t stamp_ns, int64_t end_ns, std::optional<int64_t> period_ns);
+
 }  // namespace depz::timing

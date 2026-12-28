@@ -122,6 +122,78 @@ TEST_CASE("a source that goes back in time is written on by its usual step") {
 
 namespace {
 
+struct Written {
+  std::vector<int64_t> frames, calibration;       // ms
+  std::vector<std::pair<int64_t, bool>> marks;    // the recording track: (ms, paused)
+};
+
+constexpr int64_t kPause = -1, kResume = -2, kCalibration = -1000;  // (kCalibration - t: a change in force from t ms on)
+
+// The file's times of what is fed: a frame's time (ms), kPause, kResume, kCalibration - t.
+Written written(const char *name, const std::vector<int64_t> &fed) {
+  const fs::path path = temp(name);
+  const std::string jpeg = noise_jpeg();
+  Recorder rec(options(path));
+  rec.start();
+  for (const int64_t e : fed) {
+    if (e == kPause) {
+      rec.pause();
+    } else if (e == kResume) {
+      rec.resume();
+    } else if (e <= kCalibration) {
+      rec.write_calibration(ojson{{"cause", "user"}}, (kCalibration - e) * 1000);
+    } else {
+      RecFrame f = frame(jpeg, 0);
+      f.pts_us = e * 1000;
+      rec.feed(std::move(f));
+    }
+    rec.wait_idle();
+  }
+  CHECK_FALSE(rec.stop().error.has_value());
+  Written w;
+  {
+    const MkvReader mkv(path.string());
+    for (const MkvBlock &b : mkv.blocks(*mkv.video_track())) w.frames.push_back(b.time_ms);
+    for (size_t i = 0; i < mkv.tracks().size(); i++)
+      for (const MkvBlock &b : mkv.tracks()[i].kind == TrackKind::subtitle ? mkv.blocks(i) : std::vector<MkvBlock>{}) {
+        if (mkv.tracks()[i].title == "recording")
+          w.marks.emplace_back(b.time_ms, ojson::parse(mkv.read(b)).at("paused").get<bool>());
+        if (mkv.tracks()[i].title == "calibration") w.calibration.push_back(b.time_ms);
+      }
+  }
+  std::error_code ec;
+  fs::remove(path, ec);
+  return w;
+}
+
+using Times = std::vector<int64_t>;
+using Marks = std::vector<std::pair<int64_t, bool>>;
+
+}  // namespace
+
+TEST_CASE("a time given again is no jump back") {  // (the reference's tests/test_recording_order.py)
+  const Written w = written("burst.mkv", {0, 10, 10, 10, 11, 43, 76});
+  CHECK(w.frames == Times{0, 10, 11, 12, 13, 43, 76});  // and back at the source's own times
+  CHECK(w.marks.empty());
+}
+
+TEST_CASE("a calibration change in a burst stays between its frames") {
+  const Written w = written("burst-calibration.mkv", {0, 33, 33, 33, kCalibration - 34, 34, 66});
+  CHECK(w.frames == Times{0, 33, 34, 35, 36, 66});
+  CHECK(w.calibration == Times{36});
+}
+
+TEST_CASE("the usual step is not the length of a pause") {
+  const Written again = written("resume-again.mkv", {0, 33, 66, kPause, kResume, 376, 376, 409});
+  CHECK(again.frames == Times{0, 33, 66, 376, 377, 409});
+  CHECK(again.marks == Marks{{66, true}, {376, false}});
+  const Written back = written("resume-back.mkv", {0, 33, 66, kPause, kResume, 376, 0, 33});
+  CHECK(back.frames == Times{0, 33, 66, 376, 409, 442});
+  CHECK(back.marks == Marks{{66, true}, {376, false}, {376, true}, {409, false}});
+}
+
+namespace {
+
 // A short MJPEG recording of a camera (a Clarity: serial prefix CF) of w x h frames, with its
 // CAPTURE_MODE tag when `mode` is not empty (the reference's test_mode_geometry._mkv).
 fs::path recording_of(const std::string &name, int w, int h, const std::string &mode,

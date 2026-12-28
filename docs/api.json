@@ -32,7 +32,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/pipeline.py",
-            "line": 341
+            "line": 344
           },
           "exported_as": [
             "depz_camera_sdk.Pipeline",
@@ -1065,7 +1065,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 944
+            "line": 945
           },
           "exported_as": [
             "depz_camera_sdk.PipelineConfig",
@@ -1224,7 +1224,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1069
+            "line": 1070
           },
           "exported_as": [
             "depz_camera_sdk.PipelineInfo",
@@ -1344,7 +1344,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1056
+            "line": 1057
           },
           "exported_as": [
             "depz_camera_sdk.FilterInfo",
@@ -1396,7 +1396,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1130
+            "line": 1131
           },
           "exported_as": [
             "depz_camera_sdk.ErrorInfo",
@@ -1439,7 +1439,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 897
+            "line": 898
           },
           "exported_as": [
             "depz_camera_sdk.Stream",
@@ -1832,7 +1832,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1144
+            "line": 1145
           },
           "exported_as": [
             "depz_camera_sdk.RecordingOptions",
@@ -1981,7 +1981,7 @@
             {
               "name": "pts_us",
               "type": "int",
-              "doc": "Mirrors `RawFrame.pts_us` — microseconds since stream start,\nsource-local (the capture library's frame time: on Linux the kernel's\ntime of the frame's first packet, CLOCK_MONOTONIC; on Windows and macOS\nthe capture library's own clock). For when the frame was exposed use\n:attr:`timing`."
+              "doc": "Mirrors `RawFrame.pts_us` — microseconds since stream start,\nsource-local (the capture library's frame time: on Linux the kernel's\ntime of the frame's first packet, CLOCK_MONOTONIC, and one frame before its\narrival for a stream's first picture; on Windows and macOS\nthe capture library's own clock). For when the frame was exposed use\n:attr:`timing`."
             },
             {
               "name": "source_frame_idx",
@@ -2274,7 +2274,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 234
+            "line": 235
           },
           "exported_as": [
             "depz_camera_sdk.RecordingStatus",
@@ -2403,7 +2403,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 280
+            "line": 281
           },
           "exported_as": [
             "depz_camera_sdk.RecordingResult",
@@ -2520,7 +2520,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 566
+            "line": 567
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationConfig",
@@ -2630,7 +2630,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 415
+            "line": 416
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationMode",
@@ -2668,7 +2668,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 424
+            "line": 425
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationProfile",
@@ -2841,7 +2841,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 715
+            "line": 716
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationStatus",
@@ -3060,7 +3060,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 638
+            "line": 639
           },
           "exported_as": [
             "depz_camera_sdk.RecalibrationEvent",
@@ -3159,7 +3159,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 505
+            "line": 506
           },
           "exported_as": [
             "depz_camera_sdk.Correction",
@@ -3353,7 +3353,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 316
+            "line": 317
           },
           "exported_as": [
             "depz_camera_sdk.PipelineMetrics",
@@ -3449,7 +3449,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 431
+            "line": 432
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationState"
@@ -3510,7 +3510,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 457
+            "line": 458
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationDistance"
@@ -3547,7 +3547,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 446
+            "line": 447
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationGrade"
@@ -3588,7 +3588,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 468
+            "line": 469
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationReason"
@@ -3689,7 +3689,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 495
+            "line": 496
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationUnavailable"
@@ -3752,7 +3752,7 @@
           "module": "depz_camera_sdk.pipeline",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 684
+            "line": 685
           },
           "exported_as": [
             "depz_camera_sdk.pipeline.RecalibrationSample"
@@ -4186,7 +4186,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/camera_source.py",
-            "line": 146
+            "line": 148
           },
           "exported_as": [
             "depz_camera_sdk.CameraSource",
@@ -5849,7 +5849,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.7.3",
+          "value": "0.7.4",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8531,7 +8531,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.7.3",
+          "value": "0.7.4",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -14066,7 +14066,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/app_devices.py",
-            "line": 260
+            "line": 261
           },
           "exported_as": [
             "depz_camera_sdk.add_usb_device",
@@ -14088,7 +14088,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/app_devices.py",
-            "line": 295
+            "line": 296
           },
           "exported_as": [
             "depz_camera_sdk.remove_usb_device",
@@ -14111,7 +14111,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/app_devices.py",
-            "line": 304
+            "line": 305
           },
           "exported_as": [
             "depz_camera_sdk.wait_camera_event",
@@ -14139,7 +14139,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/app_devices.py",
-            "line": 66
+            "line": 67
           },
           "exported_as": [
             "depz_camera_sdk.CameraEvent",
@@ -14176,7 +14176,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/app_devices.py",
-            "line": 57
+            "line": 58
           },
           "exported_as": [
             "depz_camera_sdk.CameraEventKind",
@@ -15461,7 +15461,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.7.3",
+          "value": "0.7.4",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]
@@ -15949,7 +15949,7 @@
               "name": "camera_clock",
               "type": "Optional[bool]",
               "default": null,
-              "doc": "Time a live camera's frames by its own clock (``FrameTiming.time_source``\n``\"device_clock\"``). ``False``: every frame by its arrival (``\"arrival\"``, with\na larger ``timestamp_uncertainty_ns``). ``None``: on on Linux; on Windows,\nwhere the clock of a Varius, a Minima and a Clarity is read by command beside\nthe stream (modes up to 40 fps), on by default for some camera families\nonly (docs/guide.md). macOS gives a program no camera clock:\nalways by arrival. A source keeps what was in force when it was made."
+              "doc": "Time a live camera's frames by its own clock (``FrameTiming.time_source``\n``\"device_clock\"``). ``False``: every frame by its arrival (``\"arrival\"``, with\na larger ``timestamp_uncertainty_ns``). ``None``: on on Linux; on Windows,\nwhere the clock of a Varius, a Minima and a Clarity is read by command beside\nthe stream while the camera delivers up to 40 frames a second (whatever the\nmode's rate), on by default for some camera families only (docs/guide.md). macOS gives a program no camera clock:\nalways by arrival. A source keeps what was in force when it was made."
             }
           ],
           "members": [

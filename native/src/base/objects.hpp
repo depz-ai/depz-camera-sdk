@@ -30,6 +30,7 @@
 #include "base/metrics_window.hpp"
 #include "platform/camera_listing.hpp"
 #include "sources/decode.hpp"
+#include "sources/frame_pictures.hpp"
 #include "timing/types.hpp"
 #include "timing/uvc_meta.hpp"
 
@@ -64,14 +65,18 @@ struct PointTimeOffsets;
 }
 
 struct depz_frame : depz::detail::Object {
+  // The images put into the frame: a pipeline's, a stage's, a decoded picture given as it is.
   std::vector<DepzImage> images;
+  // A grabbed frame's DEPZ_IMAGE_RAW, LEFT and RIGHT, decoded from `payload` when first asked for
+  // (picture(), below); none: a frame of another kind.
+  std::unique_ptr<depz::sources::FramePictures> pictures;
   // The pixels of images a stage replaced (put of a kind already there): a
   // pointer depz_frame_image gave out stays valid while the frame lives.
   std::vector<std::vector<unsigned char>> retired;
   depz_frame_info_t info{};
   bool has_timing = false;
   depz_frame_timing_t timing{};
-  std::vector<unsigned char> payload;
+  std::string payload;  // never changed once the frame is made (`pictures` decodes it)
   bool has_payload = false;
   // A program's source whose payload failed for this frame (its status, the message and
   // details it gave): the frame is not recorded, the recording stops with it.
@@ -84,7 +89,6 @@ struct depz_frame : depz::detail::Object {
   int64_t source_sequence = 0;  // the source's own count (a recording's frame_timing sequence)
   // A recording's frame: the calibration, correction and pipeline settings recorded at it.
   std::shared_ptr<const depz::recording::ReplayEpoch> epoch;
-  int64_t decode_us = 0;        // the source's decode of this frame (a recording's JPEG; 0: given decoded)
   // Handed out: no image may be put any more (depz_frame_put_image).
   std::atomic<bool> sealed{false};
   // Inside the stages only (DEPZ_IMAGE_CANVAS_*): the pipeline's canvas buffers (or
@@ -124,7 +128,16 @@ struct depz_frame : depz::detail::Object {
   uint32_t wanted = 0;
 
   depz_frame();
+  // An image put into the frame (`images` alone; a grabbed frame's pictures: picture()).
   const DepzImage *find(depz_image_kind kind) const noexcept;
+  // DEPZ_IMAGE_RAW, LEFT or RIGHT: the one put in, else the grabbed frame's own, decoded now if nobody
+  // asked before. False: none - no such picture, or the frame's bytes do not decode. Any thread; throws
+  // what the decode refuses.
+  bool picture(depz_image_kind kind, depz_image_t &out) const;
+  // Decodes a grabbed frame: false, its bytes do not. True for a frame that is not decoded from bytes.
+  bool decode() const;
+  // The source's decode of this frame, us (0: given decoded, or not asked for yet).
+  int64_t decode_us() const { return pictures ? pictures->decode_us() : 0; }
   // Copies an image in (replaces one of the same kind).
   depz_status put(depz_image_kind kind, const depz_image_t &img);
 };
@@ -170,11 +183,6 @@ struct depz_source : depz::detail::Object {
   int headerless_restarts = 0;  // the grab's, in a row; a frame clears it
   bool take_headerless();       // any thread
   void note_headerless_restart(int number);  // says it
-  // A camera frame that did not decode (dropped by the grab, which says DEPZ_E_TIMEOUT): how
-  // many, and the last one's sequence - the pipeline's worker warns of each, as the
-  // reference's ("decode failed (frame N)").
-  std::atomic<int64_t> undecoded{0};
-  std::atomic<int64_t> undecoded_sequence{-1};
   std::atomic<bool> owned_by_pipeline{false};
   std::unique_ptr<depz::recording::Replay> replay;  // Kind::recording
   std::string replay_family;  // Kind::recording, once open: the recorded camera's family ("" none)
@@ -253,7 +261,7 @@ struct depz_source : depz::detail::Object {
   // recording starts, after its first frame's grab, on the grab's thread; none: a
   // recording is refused (the monotonic one is required).
   std::string own_fourcc;
-  std::function<depz_status(std::vector<unsigned char> &)> own_payload;
+  std::function<depz_status(std::string &)> own_payload;
   std::function<depz_status(std::array<std::optional<int64_t>, 2> &)> own_t0;
   std::atomic<bool> own_recording{false};
   // What own_t0 gave (taken on the grab's thread; read by a recorder's thread); asked:

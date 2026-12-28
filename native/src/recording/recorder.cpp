@@ -19,6 +19,7 @@ namespace depz::recording {
 using depz::detail::DepzError;
 
 namespace {
+constexpr int64_t kMinStepUs = 1000;  // two frames of a file are never closer: its times are milliseconds
 constexpr double kTickS = 1.0;  // the once-a-second packets (stats, recalibration while it runs)
 
 ojson opt_u32(const std::optional<uint32_t> &v) { return v ? ojson(*v) : ojson(nullptr); }
@@ -374,7 +375,7 @@ void Recorder::loop_inner() {
 void Recorder::dispatch(Item &item) {
   if (auto *p = std::get_if<Packet>(&item)) {
     if (!started_) early_.push_back(std::move(*p));  // written at time 0 with the first frame
-    else mux(p->track, std::max<int64_t>(0, p->pts_us - *first_pts_us_ + pts_offset_us_), p->payload);
+    else mux(p->track, packet_time(p->pts_us), p->payload);
     return;
   }
   if (auto *f = std::get_if<Fail>(&item)) throw DepzError(f->code, f->message);
@@ -545,21 +546,33 @@ void Recorder::mux(const std::string &track, int64_t rel_us, const std::string &
   }
 }
 
+// The time in the file of a packet in force from the source's pts_us on: never before a frame
+// written later than its own time (mux_frame) that came before the packet.
+int64_t Recorder::packet_time(int64_t pts_us) const {
+  int64_t rel_us = pts_us - *first_pts_us_ + pts_offset_us_;
+  if (pts_us > last_source_us_) rel_us = std::max(rel_us, last_rel_us_ + kMinStepUs);
+  else if (pts_us == last_source_us_) rel_us = last_rel_us_;
+  return std::max<int64_t>(0, rel_us);
+}
+
 bool Recorder::mux_frame(const RecFrame &raw) {
   if (!first_pts_us_) {
     write_tags(raw);
     first_pts_us_ = raw.pts_us;
   }
-  int64_t rel_us = raw.pts_us - *first_pts_us_ + pts_offset_us_;
-  const bool jumped = frames_written_ > 0 && rel_us <= last_rel_us_;
+  int64_t offset_us = pts_offset_us_;
+  const bool jumped = frames_written_ > 0 && raw.pts_us < last_source_us_;
   if (jumped) {
     // The source went back in time (a looping or seeked replay): the frame follows
     // the last one by its usual step, and the jump is marked as a pause (FORMAT.md
     // 4.7: a replay's pacing skips it).
-    const int64_t step = last_step_us_ ? last_step_us_ : 1000;
-    pts_offset_us_ += last_rel_us_ + step - rel_us;
-    rel_us = last_rel_us_ + step;
+    const int64_t step = std::max(last_step_us_, kMinStepUs);
+    offset_us = last_rel_us_ + step - (raw.pts_us - *first_pts_us_);
   }
+  int64_t rel_us = raw.pts_us - *first_pts_us_ + offset_us;
+  // A time given again (a coarse clock, a burst) is no jump: 1 ms after the last frame,
+  // until the source's own times are later.
+  if (frames_written_ > 0) rel_us = std::max(rel_us, last_rel_us_ + kMinStepUs);
   std::string encoded;
   const std::string *payload = &raw.payload;
   if (transcode_) {
@@ -593,10 +606,13 @@ bool Recorder::mux_frame(const RecFrame &raw) {
   if (jumped) {
     if (!resume_pending_) mux("recording", last_rel_us_, recording_json(ojson{{"paused", true}}));  // (a pause of the user's is noted already)
     resume_pending_ = true;  // written by dispatch at this frame
-  } else if (frames_written_ > 1 && rel_us - last_rel_us_ < 1000000) {
-    last_step_us_ = rel_us - last_rel_us_;
+    pts_offset_us_ = offset_us;
+  } else if (const int64_t step = raw.pts_us - last_source_us_;
+             frames_written_ > 1 && !resume_pending_ && step > 0 && step < 1000000) {  // (a pause is no step)
+    last_step_us_ = step;
   }
   last_rel_us_ = rel_us;
+  last_source_us_ = raw.pts_us;
   if (auto rec = timing_packet(raw, timing_clock_domain_)) mux("frame_timing", rel_us, recording_json(*rec));
   return true;
 }

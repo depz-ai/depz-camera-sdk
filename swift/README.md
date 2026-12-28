@@ -255,7 +255,7 @@ that differs by more than its case is listed here.
 | `RecalibrationStatus.error` | `RecalibrationStatus.error` (nil: the last correction was put in force) |
 | `build_inference(slug, variant, engine=, input_size=)` | `buildInference(_:_:engine:inputSize:)` |
 | `download_model(slug, variant, engine=)` | `downloadModel(_:_:engine:)` |
-| the inference's `control_set(name, value)` | `Inference.setControl(_:_:)` |
+| the inference's `control_get(name)`, `control_set(name, value)` | `Inference.getControl(_:)`, `.setControl(_:_:)` |
 | `DepthStage(inference)` | `DepthStage(_:)` |
 | `model_support(family, variant, engine, input_size)` | `modelSupport(_:variant:engine:inputSize:)` |
 | `ModelSupport.region_sizes` `((h, w), ...)` | `ModelSupport.regionSizes` `[ModelSize]` (`height`, `width`) |
@@ -282,7 +282,7 @@ that differs by more than its case is listed here.
 | `InferenceBase.warmup()`, `.set_intrinsics(...)`, one run | `Inference.warmup()`, `.setIntrinsics(_:)`, `.infer(left:right:width:height:)` |
 | `InferenceEngine` (an engine of the registry: `input_shapes`, `submit`, `shutdown`) | the protocols `InferenceEngine` (`slug`, `kind`, `precisions`, `isAvailable()`, `open(modelPath:options:)`) and `InferenceEngineSession` (`inputs()`, `outputs()`, `run(_:)`, `close()`); `registerEngine(_:)`, `unregisterEngine(_:)` |
 | `make_engine(engine, model_path, options)` | `EngineSession(engine:modelPath:options:)`: `inputs()`, `outputs()`, `parallelRuns()`, `runningInfo()`, `run(_:)`, `run(_:into:)`, `bind(slot:inputs:outputs:)` (`BoundSlot`); `Tensor`, `TensorType` |
-| a `Stage` subclass (`name`, `streams`, `prepare(geometry)`, `process(frame)`, `info()`, `requested_canvas()`, `warmup()`, `_reset()`) | the protocol `OwnStage` (`name`, `streams`, `prepare(_:)`, `process(_:)`, `info()`, `requestedCanvas()`, `warmup()`, `reset()`) in a `CustomStage(_:)`; `Stage.info()` |
+| a `Stage` subclass (`name`, `streams`, `prepare(geometry)`, `process(frame)`, `info()`, `requested_canvas()`, `warmup()`, `_reset()`, `controls`, `control_set(name, value)`) | the protocol `OwnStage` (`name`, `streams`, `prepare(_:)`, `process(_:)`, `info()`, `requestedCanvas()`, `warmup()`, `reset()`, `controls`, `setControl(_:_:)`) in a `CustomStage(_:)`; `Stage.info()` |
 | `StageGeometry`, `CanvasLayout`, `CanvasRequest(width, height, eyes, region, right_shift_px)` | `StageGeometry`, `CanvasLayout` (`validW`, `padX`, ..., `roi`), `CanvasRequest(width:height:eyes:region:rightShiftPx:)` |
 | a stage writing its frame | `FramePacket.putImage(_:bytes:width:height:format:)`, `.putImage(_:floats:width:height:format:)` |
 | `Pipeline.metrics()` (`PipelineMetrics`) | `Pipeline.metrics()` (`PipelineMetrics`) |
@@ -309,5 +309,3 @@ that differs by more than its case is listed here.
 | `CameraSpec.get_mode(slug)` | `cameraFamilyMode(_:_:)` |
 | `FrameTiming.time_source` | `FrameTiming.timeSource` (`TimeSource.deviceClock / .arrival`) |
 | — | `JSONValue` (Swift only: the JSON of details and of the C ABI's texts) |
-
-Not bound yet: filters by name beyond their controls.

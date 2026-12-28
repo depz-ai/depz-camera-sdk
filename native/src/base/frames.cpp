@@ -54,6 +54,33 @@ const DepzImage *depz_frame::find(depz_image_kind kind) const noexcept {
   return nullptr;
 }
 
+bool depz_frame::picture(depz_image_kind kind, depz_image_t &out) const {
+  out = depz_image_t{};
+  out.struct_size = sizeof out;
+  if (const DepzImage *im = find(kind)) {
+    out.data = im->data.data();
+    out.width = im->width;
+    out.height = im->height;
+    out.stride_bytes = im->stride_bytes;
+    out.format = im->format;
+    return true;
+  }
+  if (!pictures) return false;
+  std::optional<depz::sources::PictureView> v;
+  if (kind == DEPZ_IMAGE_RAW) v = pictures->whole(payload);
+  else if (kind == DEPZ_IMAGE_LEFT) v = pictures->eye(0, payload);
+  else if (kind == DEPZ_IMAGE_RIGHT) v = pictures->eye(1, payload);
+  if (!v) return false;
+  out.data = v->data;
+  out.width = v->width;
+  out.height = v->height;
+  out.stride_bytes = v->stride;
+  out.format = DEPZ_PIX_BGR8;
+  return true;
+}
+
+bool depz_frame::decode() const { return !pictures || pictures->whole(payload).has_value(); }
+
 depz_status depz_frame::put(depz_image_kind kind, const depz_image_t &img) {
   if (kind == DEPZ_IMAGE_CANVAS_LEFT || kind == DEPZ_IMAGE_CANVAS_RIGHT)
     return fail(DEPZ_E_INVALID_ARGUMENT, "the canvases are the pipeline's: they are not put into a frame");
@@ -205,6 +232,16 @@ DEPZ_API depz_status depz_frame_image(const depz_frame *f, depz_image_kind kind,
       v.format = DEPZ_PIX_BGR8;
       depz::detail::write_out(out, v);
       return DEPZ_OK;
+    }
+    if (kind == DEPZ_IMAGE_RAW || kind == DEPZ_IMAGE_LEFT || kind == DEPZ_IMAGE_RIGHT) {
+      depz_image_t v{};
+      if (f->picture(kind, v)) {
+        depz::detail::write_out(out, v);
+        return DEPZ_OK;
+      }
+      if (!f->decode())
+        return fail(DEPZ_E_UNAVAILABLE, "the frame did not decode (a damaged frame: dropped)",
+                    "{\"kind\": " + std::to_string(kind) + "}");
     }
     const DepzImage *im = f->find(kind);
     if (im == nullptr)

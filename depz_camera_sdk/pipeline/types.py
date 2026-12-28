@@ -68,7 +68,8 @@ class FramePacket:
     pts_us: int
     """Mirrors `RawFrame.pts_us` — microseconds since stream start,
     source-local (the capture library's frame time: on Linux the kernel's
-    time of the frame's first packet, CLOCK_MONOTONIC; on Windows and macOS
+    time of the frame's first packet, CLOCK_MONOTONIC, and one frame before its
+    arrival for a stream's first picture; on Windows and macOS
     the capture library's own clock). For when the frame was exposed use
     :attr:`timing`."""
 

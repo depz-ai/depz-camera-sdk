@@ -186,6 +186,7 @@ namespace Depz.Camera.Sdk
             vt.process = Callbacks.ProcessPtr;
             vt.control_count = Callbacks.ControlCountPtr;
             vt.control_at = Callbacks.ControlAtPtr;
+            vt.control_enum_member = Callbacks.EnumMemberPtr;
             vt.control_set_number = Callbacks.SetNumberPtr;
             vt.control_set_text = Callbacks.SetTextPtr;
             vt.info = Callbacks.InfoPtr;
@@ -214,6 +215,7 @@ namespace Depz.Camera.Sdk
             private static readonly NativeMethods.depz_stage_vtable_t_process ProcessFn = OnProcess;
             private static readonly NativeMethods.depz_stage_vtable_t_control_count CountFn = OnControlCount;
             private static readonly NativeMethods.depz_stage_vtable_t_control_at AtFn = OnControlAt;
+            private static readonly NativeMethods.depz_stage_vtable_t_control_enum_member MemberFn = OnEnumMember;
             private static readonly NativeMethods.depz_stage_vtable_t_control_set_number NumberFn = OnSetNumber;
             private static readonly NativeMethods.depz_stage_vtable_t_control_set_text TextFn = OnSetText;
             private static readonly NativeMethods.depz_stage_vtable_t_info InfoFn = OnInfo;
@@ -223,6 +225,7 @@ namespace Depz.Camera.Sdk
             internal static readonly IntPtr ProcessPtr = Marshal.GetFunctionPointerForDelegate(ProcessFn);
             internal static readonly IntPtr ControlCountPtr = Marshal.GetFunctionPointerForDelegate(CountFn);
             internal static readonly IntPtr ControlAtPtr = Marshal.GetFunctionPointerForDelegate(AtFn);
+            internal static readonly IntPtr EnumMemberPtr = Marshal.GetFunctionPointerForDelegate(MemberFn);
             internal static readonly IntPtr SetNumberPtr = Marshal.GetFunctionPointerForDelegate(NumberFn);
             internal static readonly IntPtr SetTextPtr = Marshal.GetFunctionPointerForDelegate(TextFn);
             internal static readonly IntPtr InfoPtr = Marshal.GetFunctionPointerForDelegate(InfoFn);
@@ -290,6 +293,23 @@ namespace Depz.Camera.Sdk
                     if (i >= (nuint)list.Count) return NativeMethods.DEPZ_E_INVALID_ARGUMENT;
                     list[(int)i].To(o);
                     return NativeMethods.DEPZ_OK;
+                }
+                catch (Exception ex) { return Status.FromException(ex); }
+            }
+
+            [MonoPInvokeCallback(typeof(NativeMethods.depz_stage_vtable_t_control_enum_member))]
+            private static int OnEnumMember(void* user, byte* name, nuint i, depz_enum_member_t* o)
+            {
+                try
+                {
+                    var n = Utf8.Read(name);
+                    foreach (var c in UserPtr.Get<Stage>(user).Controls())
+                    {
+                        if (c.Name != n || i >= (nuint)c.EnumValues.Count) continue;
+                        c.EnumValues[(int)i].To(o);
+                        return NativeMethods.DEPZ_OK;
+                    }
+                    throw new DepzException(ErrorCode.InvalidArgument, $"no member {i} of {n}");
                 }
                 catch (Exception ex) { return Status.FromException(ex); }
             }
@@ -398,7 +418,7 @@ namespace Depz.Camera.Sdk
         /// stereo_model (a stereo model: its depth is metres from the calibration),
         /// too_few_points, invalid_point, point_outside, no_depth_at_point, fit_out_of_range
         /// (contracts/errors.json); InvalidState before the stage's first result; Unavailable for a
-        /// model without the two controls (a program's own model). Python:
+        /// model without the two controls (a program's own model that lists none). Python:
         /// DepthStage.fit_depth_scale.</summary>
         public unsafe IReadOnlyDictionary<string, double> FitDepthScale(IEnumerable<(double X, double Y, double DistanceM)> points)
         {

@@ -2197,8 +2197,9 @@ properties. Defaults already cover most things — sane no-ops for
 `add_fanout`, `camera_controls`, `seek_relative_us`, etc. If your bytes
 are MJPG, YUYV or NV12, the default `decode_to_bgr` works. `grab()` returns
 `None` when there is nothing right now and raises when the source can
-never deliver again. Give each frame a `pts_us` later than the last one's: a recording takes a frame that is
-not later as a jump back in time, marks a pause there and moves the later frames on. On Windows stamp with
+never deliver again. Give each frame a `pts_us` later than the last one's. A recording writes a frame of the same
+time 1 ms after the last one; an earlier one it takes as a jump back in time, marks a pause there and moves the
+later frames on. On Windows stamp with
 `time.perf_counter()`: `time.monotonic()` up to Python 3.12 may repeat a value for 16 ms. A source with its own capture thread returns
 `True` from `add_fanout(cb)` and calls `cb` for every frame; otherwise
 the pipeline feeds the recorder itself.
@@ -2325,7 +2326,8 @@ script add `--yes`. Without a terminal and without `--yes` it writes nothing. It
 If an update was interrupted, leave the camera plugged in and run `python -m depz_camera_tools.update_firmware --restore`
 on the same computer: it puts the previous firmware back from the backup.
 
-**Android** cannot write a camera's firmware: plug the camera into a computer once and update it there.
+**Android**: this command does not run there. The DEPZ Viewer app updates a camera (from 0.7.4 on); or plug the camera
+into a computer once and update it there.
 
 ### Calibration wire format
 

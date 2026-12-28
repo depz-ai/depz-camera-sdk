@@ -13,6 +13,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -33,6 +34,7 @@
 #include "sources/camera_scope.hpp"
 #include "sources/decode.hpp"
 #include "sources/exposure_control.hpp"
+#include "sources/frame_pictures.hpp"
 #include "sources/white_balance.hpp"
 #include "timing/timing_data.hpp"
 
@@ -100,7 +102,18 @@ depz_status open_recording(depz_source &s, depz_source_info_t &out) {
   return DEPZ_OK;
 }
 
-// A recording's next frame: decoded (its eyes turned for a Varius V), the payload, the timing.
+// What a source read of a frame: its bytes, moved in, and its timing.
+void take_bytes(depz_frame &f, std::string &&payload, const std::optional<depz::timing::FrameTiming> &timing) {
+  f.payload = std::move(payload);
+  f.has_payload = true;
+  if (timing) {
+    f.timing = c_timing(*timing);
+    f.has_timing = true;
+  }
+}
+
+// A recording's next frame: its bytes and timing, its pictures to be decoded when asked for (the
+// eyes turned for a Varius V).
 depz_status grab_recording(depz_source &s, int32_t timeout_ms, depz::detail::Ref<depz_frame> &f) {
   depz::recording::Replay &r = *s.replay;
   std::optional<depz::recording::ReplayFrame> got = r.grab(timeout_ms);
@@ -108,31 +121,14 @@ depz_status grab_recording(depz_source &s, int32_t timeout_ms, depz::detail::Ref
     if (r.at_eof()) return fail(DEPZ_E_END_OF_STREAM, "the end of the recording");
     return fail(DEPZ_E_TIMEOUT, "no frame within the time");
   }
-  const auto [w, h] = r.stream_size();
-  const auto t_dec0 = std::chrono::steady_clock::now();
-  const depz::sources::Bgr img =
-      depz::sources::decode_to_bgr(got->payload, r.fourcc(), w, h, r.eye_layout(), !r.is_mono());
-  f->decode_us =
-      std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t_dec0).count();
-  if (img.empty()) {
-    s.undecoded_sequence.store(got->sequence);
-    s.undecoded.fetch_add(1);
-    return fail(DEPZ_E_TIMEOUT, "the frame did not decode (a damaged frame: dropped)");
-  }
-  depz_image_t im{};
-  im.struct_size = sizeof im;
-  im.data = img.data.data();
-  im.width = img.width;
-  im.height = img.height;
-  im.stride_bytes = img.width * 3;
-  im.format = DEPZ_PIX_BGR8;
-  if (depz_status st = f->put(DEPZ_IMAGE_RAW, im)) return st;
-  f->payload.assign(got->payload.begin(), got->payload.end());
-  f->has_payload = true;
-  if (got->timing) {
-    f->timing = c_timing(*got->timing);
-    f->has_timing = true;
-  }
+  depz::sources::FramePictures::Geometry g;
+  g.fourcc = r.fourcc();
+  std::tie(g.width, g.height) = r.stream_size();
+  g.eyes = r.eye_layout();
+  g.stereo = !r.is_mono();
+  f->pictures = std::make_unique<depz::sources::FramePictures>(std::move(g), s.info.is_stereo != 0,
+                                                               depz::sources::FramePictures::Hooks{});
+  take_bytes(*f.get(), std::move(got->payload), got->timing);
   f->timing_full = got->timing;
   f->device = got->device;
   f->record = got->record;
@@ -438,8 +434,8 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
   return DEPZ_OK;
 }
 
-// A live camera's latest frame: decoded (resized to the output eye, turned), the
-// payload, the timing.
+// A live camera's latest frame: its bytes and timing, its pictures to be decoded when asked for
+// (resized to the output eye, turned). A decode knows nothing of the source, which may be closed by then.
 depz_status grab_camera(depz_source &s, int32_t timeout_ms, depz::detail::Ref<depz_frame> &f) {
   depz::sources::CameraCapture &cap = *s.capture;
   // the pump's failure (the stream stopped) is a status, never an exception out of the
@@ -448,38 +444,29 @@ depz_status grab_camera(depz_source &s, int32_t timeout_ms, depz::detail::Ref<de
   if (r.status != DEPZ_OK) return fail(r.status, r.message.c_str(), r.details);
   std::optional<depz::recording::RecFrame> &got = r.frame;
   const depz::cameras::ModeData &m = *s.mode;
-  const int32_t out_w = s.out_eye_w > 0 ? (m.stereo ? 2 * s.out_eye_w : s.out_eye_w) : 0;
-  const int32_t out_h = s.out_eye_w > 0 ? s.out_eye_h : 0;
-  const auto t_dec0 = std::chrono::steady_clock::now();
-  const depz::sources::Bgr img =
-      depz::sources::decode_to_bgr(got->payload, cap.fourcc(), cap.capture_width(), cap.capture_height(),
-                                   s.camera->eyes, s.camera_stereo(), out_w, out_h);
-  f->decode_us =
-      std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t_dec0).count();
-  if (img.empty()) {
-    s.undecoded_sequence.store(got->sequence);
-    s.undecoded.fetch_add(1);
-    if (cap.fourcc() == "MJPG") cap.note_damaged(got->sequence);  // lost all the same
-    return fail(DEPZ_E_TIMEOUT, "the frame did not decode (a damaged frame: dropped)");
+  depz::sources::FramePictures::Geometry g;
+  g.fourcc = cap.fourcc();
+  g.width = cap.capture_width();
+  g.height = cap.capture_height();
+  if (s.out_eye_w > 0) {
+    g.out_width = m.stereo ? 2 * s.out_eye_w : s.out_eye_w;
+    g.out_height = s.out_eye_h;
   }
+  g.eyes = s.camera->eyes;
+  g.stereo = s.camera_stereo();
+  depz::sources::FramePictures::Hooks hooks;
+  if (g.fourcc == "MJPG") hooks.damaged = cap.damage_counter();  // lost all the same
   if (got->setting)  // CameraSource._meter: the picture as delivered, in place
     if (const std::shared_ptr<depz::sources::ExposureControl> e = cap.exposure())
-      e->observe({img.data.data(), img.width, img.height, static_cast<ptrdiff_t>(img.width) * 3, 3}, got->pts_us * 1000,
-                 depz::sources::ExposureUsed{got->setting->first, got->setting->second});
-  depz_image_t im{};
-  im.struct_size = sizeof im;
-  im.data = img.data.data();
-  im.width = img.width;
-  im.height = img.height;
-  im.stride_bytes = img.width * 3;
-  im.format = DEPZ_PIX_BGR8;
-  if (depz_status st = f->put(DEPZ_IMAGE_RAW, im)) return st;
-  f->payload.assign(got->payload.begin(), got->payload.end());
-  f->has_payload = true;
-  if (got->timing) {
-    f->timing = c_timing(*got->timing);
-    f->has_timing = true;
-  }
+      hooks.decoded = [exposure = std::weak_ptr<depz::sources::ExposureControl>(e), t_ns = got->pts_us * 1000,
+                       used = depz::sources::ExposureUsed{got->setting->first, got->setting->second}](
+                          const depz::sources::Bgr &img) {
+        if (const auto on = exposure.lock())  // (one that was closed looks at nothing)
+          on->observe({img.data.data(), img.width, img.height, static_cast<ptrdiff_t>(img.width) * 3, 3}, t_ns, used);
+      };
+  f->pictures =
+      std::make_unique<depz::sources::FramePictures>(std::move(g), s.info.is_stereo != 0, std::move(hooks));
+  take_bytes(*f.get(), std::move(got->payload), got->timing);
   f->timing_full = got->timing;
   f->device = got->device;
   f->record = got->record;
@@ -746,7 +733,23 @@ depz_status depz_source::grab_frame(int32_t timeout_ms, bool seal, depz_frame **
     s = depz::detail::call_extension("source.grab", [&] { return vt.grab(vt.user, timeout_ms, &img, &pts_us); });
     if (s != DEPZ_OK) return s;
     if (img.format != DEPZ_PIX_BGR8) return fail(DEPZ_E_INVALID_ARGUMENT, "a source gives BGR8 pictures");
-    if ((s = f->put(DEPZ_IMAGE_RAW, img)) != DEPZ_OK) return s;
+    if (img.data == nullptr || img.width <= 0 || img.height <= 0)
+      return fail(DEPZ_E_INVALID_ARGUMENT, "an empty image");
+    if (img.stride_bytes < static_cast<int64_t>(img.width) * 3)
+      return fail(DEPZ_E_INVALID_ARGUMENT, "stride_bytes is less than a row");
+    if (info.is_stereo && img.width % 2 != 0)
+      return fail(DEPZ_E_INVALID_ARGUMENT, "a stereo picture of odd width");
+    depz::sources::Bgr given;  // the source's buffer is its own again after this
+    given.width = img.width;
+    given.height = img.height;
+    const size_t row = static_cast<size_t>(img.width) * 3;
+    given.data.resize(row * static_cast<size_t>(img.height));
+    for (int32_t y = 0; y < img.height; y++)
+      std::memcpy(given.data.data() + row * static_cast<size_t>(y),
+                  static_cast<const unsigned char *>(img.data) +
+                      static_cast<size_t>(img.stride_bytes) * static_cast<size_t>(y),
+                  row);
+    f->pictures = std::make_unique<depz::sources::FramePictures>(std::move(given), info.is_stereo != 0);
     f->info.pts_us = pts_us;
     f->info.source_frame_index = -1;
     // its calibration at this frame (the reference's pipeline reads active_calibration
@@ -790,31 +793,6 @@ depz_status depz_source::grab_frame(int32_t timeout_ms, bool seal, depz_frame **
         own_t0_known = known;
       }
     }
-  }
-  const DepzImage &raw = *f->find(DEPZ_IMAGE_RAW);
-  if (info.is_stereo) {  // the two eyes, side by side
-    if (raw.width % 2 != 0) return fail(DEPZ_E_INVALID_ARGUMENT, "a stereo picture of odd width");
-    depz_image_t eye{};
-    eye.struct_size = sizeof eye;
-    eye.format = raw.format;
-    eye.width = raw.width / 2;
-    eye.height = raw.height;
-    eye.stride_bytes = raw.stride_bytes;
-    std::vector<unsigned char> keep = raw.data;  // put() may move the images
-    eye.data = keep.data();
-    if ((s = f->put(DEPZ_IMAGE_LEFT, eye)) != DEPZ_OK) return s;
-    eye.data = keep.data() + static_cast<size_t>(eye.width) * 3;
-    if ((s = f->put(DEPZ_IMAGE_RIGHT, eye)) != DEPZ_OK) return s;
-  } else {  // one eye: the whole picture is the left, no right (pipeline.py: left_raw = bgr)
-    depz_image_t eye{};
-    eye.struct_size = sizeof eye;
-    eye.format = raw.format;
-    eye.width = raw.width;
-    eye.height = raw.height;
-    eye.stride_bytes = raw.stride_bytes;
-    std::vector<unsigned char> keep = raw.data;  // put() may move the images
-    eye.data = keep.data();
-    if ((s = f->put(DEPZ_IMAGE_LEFT, eye)) != DEPZ_OK) return s;
   }
   // as the reference's RawFrame.sequence: a camera's is the capture's count, others count the grabs
   ++grabs;
@@ -941,16 +919,13 @@ DEPZ_API depz_status depz_source_create_custom(depz_context *ctx, const depz_sou
     s->vt = v;
     void *user = v.user;
     if (auto *fn = v.payload) {  // the frame's own bytes, copied before the next grab
-      s->own_payload = [fn, user](std::vector<unsigned char> &bytes) -> depz_status {
+      s->own_payload = [fn, user](std::string &bytes) -> depz_status {
         const void *data = nullptr;
         size_t size = 0;
         const depz_status st = depz::detail::call_extension("source.payload", [&] { return fn(user, &data, &size); });
         if (st != DEPZ_OK) return st;
         bytes.clear();
-        if (data != nullptr && size > 0) {
-          const auto *b = static_cast<const unsigned char *>(data);
-          bytes.assign(b, b + size);
-        }
+        if (data != nullptr && size > 0) bytes.assign(static_cast<const char *>(data), size);
         return DEPZ_OK;  // (none: "a source's payload gave no bytes")
       };
     }
@@ -1338,12 +1313,7 @@ depz::detail::Ref<depz_frame> fanout_frame(const std::string &payload, int64_t p
                                            const std::optional<depz::timing::FrameTiming> &timing,
                                            const std::optional<depz::timing::CameraFrameRecord> &record) {
   depz::detail::Ref<depz_frame> f = depz::detail::Ref<depz_frame>::adopt(new depz_frame());
-  f->payload.assign(payload.begin(), payload.end());
-  f->has_payload = true;
-  if (timing) {
-    f->timing = c_timing(*timing);
-    f->has_timing = true;
-  }
+  take_bytes(*f.get(), std::string(payload), timing);
   f->timing_full = timing;
   f->record = record;  // the camera's own frame record (an Odin's), as the grab's frame
   f->source_sequence = sequence;

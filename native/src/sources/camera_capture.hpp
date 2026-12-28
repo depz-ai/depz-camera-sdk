@@ -281,8 +281,11 @@ class CameraCapture {
   // frames lost in this stream (the frame timer's gaps in the camera's sequence, and JPEGs
   // with a part missing: cut_, damaged_).
   std::array<int64_t, 3> recording_stats() const;
-  // A frame of this stream did not decode: lost, once per sequence (CameraSource.decode_to_bgr).
-  void note_damaged(int64_t sequence);
+  // Counts a frame of this stream that did not decode as lost (CameraSource.decode_to_bgr). Any
+  // thread, also when the stream or the capture is gone (it counts for the stream it was taken from).
+  std::function<void()> damage_counter() const {
+    return [damaged = damaged_] { damaged->fetch_add(1); };
+  }
   // Whether this stream's exposures come from the camera's own record of each frame
   // (a DEPZ Odin with the firmware feature frame-info, on Linux) - while the thread that
   // reads them runs (Python: CameraSource.frame_records_active). Any thread.
@@ -312,7 +315,8 @@ class CameraCapture {
 
  private:
   void pump();
-  recording::RecFrame frame_of(std::string payload, int64_t ts_ns, int64_t arrival_ns);
+  // pts_ns: the stream's time of the frame, put right for its first picture
+  recording::RecFrame frame_of(std::string payload, int64_t &pts_ns, int64_t arrival_ns);
   int64_t next_frame_no(int64_t pts_ns);
   void close_clock();
   // the pump's poll of the timing controls (CameraSource._time_frame)
@@ -358,8 +362,8 @@ class CameraCapture {
   int64_t grabbed_ = 0, dropped_ = 0, without_time_ = 0;
   int64_t cut_ = 0;  // JPEGs with a part missing, in this stream: dropped before anyone gets them
   bool headerless_ = false;  // under mu_: found, and nobody told yet
-  int64_t damaged_ = 0;             // and those found so by their decode (note_damaged)
-  int64_t damaged_sequence_ = -1;  // the last of them
+  // and those found so by their decode (damage_counter)
+  const std::shared_ptr<std::atomic<int64_t>> damaged_ = std::make_shared<std::atomic<int64_t>>(0);
   DEPZ_PLATFORM_FIELD std::optional<int64_t> cut_logged_ns_;  // the pump's
   std::atomic<bool> stop_{false};
   std::atomic<bool> opening_{false};  // set_opening

@@ -397,6 +397,14 @@ Result run_camera_timing(const std::filesystem::path &contracts) {
     }
   }
 
+  // the time of a stream's first picture
+  for (const json &p : v["first_picture"]) {
+    Check c(r, "first_picture " + p.dump());
+    c.equal("time", timing::first_picture_ns(p[0].get<int64_t>(), p[1].get<int64_t>(),
+                                             p[2].is_null() ? std::optional<int64_t>() : p[2].get<int64_t>()),
+            p[3].get<int64_t>());
+  }
+
   // exposure estimates
   for (const json &e : v["exposure"]) {
     Check c(r, "exposure " + e.dump());

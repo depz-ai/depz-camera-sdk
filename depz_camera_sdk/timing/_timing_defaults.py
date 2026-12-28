@@ -53,6 +53,16 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
                      'completion delay was not measured on its own: 0.1-0.3 ms is the xHCI interrupt '
                      "moderation plus the handler; the LED calibration absorbs it into the families' "
                      'offsets.'},
+ 'first_picture': {'about': "Linux: the driver's stamp of a stream's first picture is too early (FORMAT.md "
+                            "section 2.1). It is replaced when it lies more than 'min_early_periods' nominal "
+                            "frame periods, and at most 'max_early_ns', before the end of the picture's "
+                            'readout. MEASURED 2026-12-28 on a Varius (RN198NKBJR, Raspberry Pi 5, kernel '
+                            '6.18; MJPG and YUYV, 2560x720, 1280x360, 640x360, 1280x720): 0.54 to 0.58 s '
+                            "before the next picture's stamp at 30 fps, 0.80 s at 15, 1.86 s at 5, where "
+                            "every other picture's lies one period before it. A stamp still further away is "
+                            'not on the host clock and stays as it is.',
+                   'min_early_periods': 2,
+                   'max_early_ns': 10000000000},
  'clock_sync': {'about': 'Device clock (STC ticks) -> host clock (FORMAT.md section 3): samples (stc, '
                          "host_ns), one per frame (its least late header); per 'bucket_ns' of host time the "
                          'sample with the smallest host_ns - stc_ns is kept; the line host = a + b * stc_ns '
@@ -1145,4 +1155,4 @@ TIMING = {'about': "When each row of a DEPZ camera's frame was exposed, per came
 
 # SHA-256 of contracts/camera-timing/timing.json (its text, LF line ends): which constants a
 # recording was timed with (its TIMING_MODEL tag, contracts/recording/FORMAT.md)
-TIMING_SHA256 = '1c949f6d091a9d098f6c2a41943164a405082f62b640390582ca42fc2f31e65a'
+TIMING_SHA256 = '60e8213f322cf02e8b04ab4a184d5b464e62fa080a93f9fb5a3f98697898f31a'

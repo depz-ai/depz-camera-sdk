@@ -318,7 +318,8 @@ Result run_usbfs(const std::filesystem::path &contracts) {
                 {"alt", n.alt ? json(n.alt->alt) : json(nullptr)},
                 {"transfer", n.transfer},
                 {"packet_size", n.packet_size},
-                {"packets_per_urb", n.packets}};
+                {"packets_per_urb", n.packets},
+                {"urbs", n.urbs}};
     } catch (const depz::detail::DepzError &e) {
       got = code_name(e.code());
     }

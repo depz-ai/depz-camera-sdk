@@ -145,7 +145,9 @@ def _cpu_clusters(cpus=None, root: str = _CPU_SYSFS) -> "tuple[tuple[int, ...], 
     """``cpus`` (default: the cores this process may use) grouped by speed, fastest
     first; one group when the speeds are equal or unknown. Cores nearly as fast as a
     group's fastest (``engines.json`` ``default_threads.same_speed_within``) are of it: a
-    desktop processor's few favoured cores are a little faster than its other big ones."""
+    desktop processor's few favoured cores are a little faster than its other big ones.
+    On Android three groups or more are two, the slowest and the rest: a phone's processor
+    has one fastest core and three or more nearly as useful (:func:`_phone_clusters`)."""
     if cpus is None:
         cpus = _affinity()
     cpus = sorted(cpus)
@@ -159,7 +161,18 @@ def _cpu_clusters(cpus=None, root: str = _CPU_SYSFS) -> "tuple[tuple[int, ...], 
         if not fastest or v < fastest[-1] * within:
             fastest.append(v)
     below = [f * within for f in fastest]
-    return tuple(tuple(c for c in cpus if low <= speed[c] <= top) for top, low in zip(fastest, below))
+    groups = tuple(tuple(c for c in cpus if low <= speed[c] <= top) for top, low in zip(fastest, below))
+    return _phone_clusters(groups) if sys.platform == "android" else groups
+
+
+def _phone_clusters(groups: "tuple[tuple[int, ...], ...]") -> "tuple[tuple[int, ...], ...]":
+    """A phone's core groups: of three or more (1 + 3 + 4 cores) every one but the slowest is
+    one group. Snapdragon 8 Gen 1 (2026-12-28, Lite Any Stereo S 320x192, the fastest core
+    alone against the fast ones Android left the app, three of four): MNN 106 -> 78 ms,
+    ONNX Runtime 227 -> 123 ms. Boards and PCs: not measured, unchanged."""
+    if len(groups) < 3:
+        return groups
+    return (tuple(sorted(c for g in groups[:-1] for c in g)), groups[-1])
 
 
 # ── the CPUs this process may use (contracts/models/engines.json "default_threads") ──

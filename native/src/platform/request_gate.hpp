@@ -14,19 +14,29 @@
 #include <string>
 #include <unordered_map>
 
+#include "common/abi.hpp"
+
 namespace depz::platform {
 
 // lock: a control's read or write. lock_clock: a request of the camera's clock, which lets every waiting
 // control go first: a plain mutex can be taken again by the thread that has just let it go, and a control
 // waited for a whole row of the clock's requests. After kClockWait the clock has its turn: controls sent
-// without a pause would keep it out for ever. Python: platform/base.py RequestGate.
+// without a pause would keep it out for ever. A control waits kControlWait at most, then DEPZ_E_TIMEOUT:
+// longer than the 5 s after which Windows ends a request without an answer. Python: platform/base.py RequestGate.
 class RequestGate {
  public:
+  static constexpr std::chrono::milliseconds kControlWait{6000};
+  explicit RequestGate(std::chrono::milliseconds control_wait = kControlWait) : control_wait_(control_wait) {}
   void lock() {
     std::unique_lock<std::mutex> l(mu_);
     ++controls_;
-    cv_.wait(l, [this] { return !held_ && !clock_due_; });
+    const bool turn = cv_.wait_for(l, control_wait_, [this] { return !held_ && !clock_due_; });
     --controls_;
+    if (!turn) {
+      const double s = static_cast<double>(control_wait_.count()) / 1000;
+      throw detail::DepzError(DEPZ_E_TIMEOUT, "the camera does not answer an earlier request: the control was not sent in time",
+                              "{\"timeout_s\": " + std::to_string(s) + "}");
+    }
     held_ = true;
   }
   void lock_clock() {
@@ -48,6 +58,7 @@ class RequestGate {
 
  private:
   static constexpr std::chrono::milliseconds kClockWait{50};
+  const std::chrono::milliseconds control_wait_;
   std::mutex mu_;
   std::condition_variable cv_;
   bool held_ = false;

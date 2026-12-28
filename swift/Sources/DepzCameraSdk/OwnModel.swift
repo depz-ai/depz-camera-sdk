@@ -68,14 +68,18 @@ public protocol DepthInferenceBase: AnyObject, Sendable {
     /// The canvas intrinsics, when they change; never at the same time as infer. Nothing by
     /// default.
     func setIntrinsics(_ intrinsics: Intrinsics) throws
-    /// Its controls (Python: the model's ControlOwner controls): the inference scope of a pipeline
-    /// that runs it (``ControlSet``), read each time a program reads them (the declarations,
-    /// everything but the value, are taken once, at ``build()``). Empty (the default): none.
+    /// Its controls with their values now (Python: the model's ControlOwner controls): the inference
+    /// scope of a pipeline that runs it (``ControlSet``), ``Inference/getControl(_:)`` and
+    /// ``Inference/setControl(_:_:)``. What they are (all but the value) is taken once, at
+    /// ``build()``; the values are read again between the model's calls, never waiting for one: while
+    /// infer runs, a program reads the values before it. Empty (the default): none. A monocular model
+    /// with numbers named "depth_scale" and "depth_offset", with defaults, can be scaled by
+    /// ``DepthStage/fitDepthScale(_:)``.
     var controls: [Control] { get }
     /// A value set by the program, after the library's coercion (the declaration's range, step,
     /// members): a number, or a text for an enum of words. What it throws refuses the value.
-    /// Never at the same time as infer; a value set lands between two runs. Refused (read-only)
-    /// by default.
+    /// Never at the same time as infer: the call that sets it waits for a run under way (after
+    /// 10 s: `timeout`, not set), so a value lands between two runs. Refused (read-only) by default.
     func setControl(_ name: String, _ value: ControlValue) throws
     /// One run on a canvas pair: BGR8 pictures, rows packed, width x height (the input size);
     /// right nil for a mono model. The disparity in input px (or depth in metres),
@@ -140,49 +144,26 @@ extension DepthInferenceBase {
             guard let run else { return }
             Unmanaged<ModelRun>.fromOpaque(run).takeRetainedValue().cancel()  // the run ends here
         }
-        if !controls.isEmpty {
+        let box = ModelBox(self)
+        if box.hasControls {
             vt.control_count = { user in
-                let box = ModelBox.of(user)
-                return box.shared { box.model.controls.count }
+                ModelBox.of(user).controls().count
             }
             vt.control_at = { user, i, out in
-                callbackStatus {
-                    let box = ModelBox.of(user)
-                    let all = box.shared { box.model.controls }
-                    guard let out, i < all.count else { throw DepzError(.invalidArgument, "no control \(i)") }
-                    out.pointee = all[i].native
-                }
+                callbackStatus { try writeControl(ModelBox.of(user).controls(), i, out) }
             }
             vt.control_enum_member = { user, name, i, out in
-                callbackStatus {
-                    let n = name.map { String(cString: $0) } ?? ""
-                    let box = ModelBox.of(user)
-                    guard let c = box.shared({ box.model.controls }).first(where: { $0.name == n }), let out,
-                          i < c.members.count else {
-                        throw DepzError(.invalidArgument, "no member \(i) of \(n)")
-                    }
-                    var m = newEnumMember()
-                    switch c.members[i].value {
-                    case .number(let d): m.value = d
-                    case .text(let t): putFixed(t, &m.value_text)
-                    }
-                    putFixed(c.members[i].label, &m.label)
-                    out.pointee = m
-                }
+                callbackStatus { try writeEnumMember(ModelBox.of(user).controls(), name, i, out) }
             }
             vt.control_set_number = { user, name, value in
                 callbackStatus {
-                    let box = ModelBox.of(user)
-                    try box.exclusive { try box.model.setControl(name.map { String(cString: $0) } ?? "", .number(value)) }
+                    try ModelBox.of(user).setControl(name.map { String(cString: $0) } ?? "", .number(value))
                 }
             }
             vt.control_set_text = { user, name, value in
                 callbackStatus {
-                    let box = ModelBox.of(user)
-                    try box.exclusive {
-                        try box.model.setControl(name.map { String(cString: $0) } ?? "",
-                                                 .text(value.map { String(cString: $0) } ?? ""))
-                    }
+                    try ModelBox.of(user).setControl(name.map { String(cString: $0) } ?? "",
+                                                     .text(value.map { String(cString: $0) } ?? ""))
                 }
             }
         }
@@ -190,7 +171,7 @@ extension DepthInferenceBase {
             guard let user else { return }
             Unmanaged<ModelBox>.fromOpaque(user).release()
         }
-        let user = Unmanaged.passRetained(ModelBox(self)).toOpaque()
+        let user = Unmanaged.passRetained(box).toOpaque()
         vt.user = user
         var raw: OpaquePointer?
         let status = withExtendedLifetime(strings) { depz_inference_create_custom(ctx.raw, &vt, &raw) }
@@ -216,6 +197,47 @@ final class ModelBox: @unchecked Sendable {
     private let permits: DispatchSemaphore
     private let permitCount: Int
     private let writer = DispatchSemaphore(value: 1)
+
+    /// The controls as last read. The library asks for them on the pipeline's worker, under its
+    /// lock: the answer never waits for a model call under way.
+    private let listed: Mutex<[Control]>
+
+    /// The model has controls (asked once: a model's list does not change).
+    let hasControls: Bool
+
+    /// How long a value to set waits for the model's call: the library's lock is held meanwhile, and
+    /// a model that never returns must not hold the pipeline's stop.
+    private static let setWaitS = 10
+
+    /// The controls now; during a model call that holds the gate: as before it.
+    func controls() -> [Control] {
+        if hasControls, permits.wait(timeout: .now()) == .success {
+            defer { permits.signal() }
+            let now = model.controls
+            listed.withLock { $0 = now }
+        }
+        return listed.withLock { $0 }
+    }
+
+    /// One value set between two model calls.
+    func setControl(_ name: String, _ value: ControlValue) throws {
+        let until = DispatchTime.now() + .seconds(ModelBox.setWaitS)
+        let late = DepzError(.timeout, "\(name) was not set: the model's call has not returned for \(ModelBox.setWaitS) s",
+                             details: ["control": .string(name)])
+        guard writer.wait(timeout: until) == .success else { throw late }
+        var held = 0
+        defer {
+            for _ in 0..<held { permits.signal() }
+            writer.signal()
+        }
+        while held < permitCount {
+            guard permits.wait(timeout: until) == .success else { throw late }
+            held += 1
+        }
+        try model.setControl(name, value)
+        let now = model.controls
+        listed.withLock { $0 = now }
+    }
 
     func shared<T>(_ body: () throws -> T) rethrows -> T {
         permits.wait()
@@ -254,6 +276,9 @@ final class ModelBox: @unchecked Sendable {
     init(_ model: any DepthInferenceBase) {
         self.model = model
         id = ObjectIdentifier(model)
+        let first = model.controls
+        listed = Mutex(first)
+        hasControls = !first.isEmpty
         let n = max(1, Int(model.parallelRuns))
         queues = (0..<n).map { DispatchQueue(label: "depz-own-model-\($0)") }
         permits = DispatchSemaphore(value: n)

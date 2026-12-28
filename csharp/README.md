@@ -44,7 +44,9 @@ in the SDK's repository maps each C# name to its Python name, or says why it has
   `ImageView.Memory` holds a native reference of its own, so it stays valid as long as
   it is reachable. The images are read only, because the library shares its frames.
 - **Your own source, stage, engine and model**: subclass `CustomFrameSource`, `Stage`,
-  `InferenceEngine` / `EngineSession` or `DepthInferenceBase`.
+  `InferenceEngine` / `EngineSession` or `DepthInferenceBase`. A model's own settings are its
+  `Controls()` and `ControlSet`, read and set with `Inference.ControlGet` / `ControlSet` or the pipeline's
+  `Controls(ControlScope.Inference)`.
   - The library calls them on its own threads (the pipeline's thread), one call at a
     time per object.
   - An exception thrown in a callback becomes that call's failure: a `DepzException` keeps

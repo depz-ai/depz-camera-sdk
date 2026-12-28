@@ -476,6 +476,7 @@ public final class RawFrame: @unchecked Sendable {
         return Array(UnsafeRawBufferPointer(start: data, count: size))
     }
 
-    /// The decoded frame (side by side for stereo).
+    /// The decoded frame (side by side for stereo): decoded by the first call, on its thread; nil for a
+    /// frame that does not decode (a damaged one).
     public func image() throws(DepzError) -> ImageView? { try DepzCameraSdk.image(of: frame, .raw) }
 }

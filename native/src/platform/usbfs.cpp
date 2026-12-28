@@ -24,7 +24,9 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
 #include <deque>
+#include <optional>
 #include <fstream>
 #include <sstream>
 #include <thread>
@@ -46,6 +48,10 @@ namespace {
 
 constexpr unsigned USB_DEVICE_MAJOR = 189;
 constexpr int DEMUX_WAIT_MS = 100;
+// a URB the kernel had no memory for is submitted again after RESUBMIT_MS, and the stream ends
+// when none was taken for NO_MEMORY (the reference's RESUBMIT_S, NO_MEMORY_S)
+constexpr int RESUBMIT_MS = 20;
+constexpr std::chrono::seconds NO_MEMORY{2};
 // the bytes of header records a frame keeps: the V4L2 reader's metadata buffer size
 constexpr size_t META_CAPACITY = 64 * 1024;
 
@@ -662,15 +668,21 @@ class UsbStream final : public CaptureStream {
         set_alt(mode_->alt->alt);
         alt_set_ = true;
       }
-      for (int k = 0; k < uvc::UVC_URBS; k++) {
-        auto urb = new_urb();
+      for (int k = 0; k < mode_->urbs; k++) {
+        urbs_.push_back(new_urb());
+        Urb *urb = urbs_.back().get();
+        if (!held_.empty()) {  // the kernel had no memory for the one before: the reaper tries again
+          held_.push_back(urb);
+          continue;
+        }
         try {
           camera_->transport().submit(*urb);
         } catch (const UsbOsError &e) {
-          throw uvc::usb_error(e.err, "submit a URB", camera_->device());
+          if (e.err != ENOMEM) throw uvc::usb_error(e.err, "submit a URB", camera_->device());
+          held_.push_back(urb);
+          continue;
         }
-        inflight_.insert(urb.get());
-        urbs_.push_back(std::move(urb));
+        inflight_.insert(urb);
       }
     } catch (const DepzError &e) {
       teardown();
@@ -773,24 +785,39 @@ class UsbStream final : public CaptureStream {
   void reap_loop() {
     const depz::threads::Named thread_name(depz::threads::kUsb);
     Transport &t = camera_->transport();
+    std::deque<Urb *> held = held_;
+    std::optional<std::chrono::steady_clock::time_point> refused_at;  // since when it has had none
     try {
       while (!stop_) {
-        Urb *urb = t.reap(DEMUX_WAIT_MS);
-        if (urb == nullptr) continue;
-        inflight_.erase(urb);
-        if (urb->status == -ENODEV || urb->status == -ESHUTDOWN) throw UsbOsError(-urb->status, "the camera is gone");
-        if (urb->status == -ENOENT || urb->status == -ECONNRESET) continue;  // discarded
-        if (urb->status < 0) decoder_->mark_error();
-        if (urb->iso) {
-          for (size_t i = 0; i < urb->packets.size(); i++)
-            decoder_->iso_packet(urb->packet(i), urb->packets[i].second, urb->host_ns);
-        } else {
-          decoder_->bulk_transfer(urb->data, static_cast<size_t>(urb->buffer_length()), urb->host_ns);
+        Urb *urb = t.reap(held.empty() ? DEMUX_WAIT_MS : RESUBMIT_MS);
+        if (urb != nullptr) {
+          inflight_.erase(urb);
+          if (urb->status == -ENODEV || urb->status == -ESHUTDOWN) throw UsbOsError(-urb->status, "the camera is gone");
+          if (urb->status == -ENOENT || urb->status == -ECONNRESET) continue;  // discarded
+          if (urb->status < 0) decoder_->mark_error();
+          if (urb->iso) {
+            for (size_t i = 0; i < urb->packets.size(); i++)
+              decoder_->iso_packet(urb->packet(i), urb->packets[i].second, urb->host_ns);
+          } else {
+            decoder_->bulk_transfer(urb->data, static_cast<size_t>(urb->buffer_length()), urb->host_ns);
+          }
+          deliver(decoder_->take());
+          held.push_back(urb);
         }
-        deliver(decoder_->take());
-        if (stop_) break;
-        t.submit(*urb);  // the same URB again (its kernel struct and buffer rebuilt)
-        inflight_.insert(urb);
+        while (!held.empty() && !stop_) {
+          try {
+            t.submit(*held.front());  // the same URB again (its kernel struct and buffer rebuilt)
+          } catch (const UsbOsError &e) {
+            // no unbroken piece of memory for a moment (a phone)
+            const auto now = std::chrono::steady_clock::now();
+            if (!refused_at) refused_at = now;
+            if (e.err != ENOMEM || now - *refused_at >= NO_MEMORY) throw;
+            break;
+          }
+          inflight_.insert(held.front());
+          held.pop_front();
+          refused_at.reset();
+        }
       }
     } catch (const UsbOsError &e) {
       std::lock_guard<std::mutex> g(mu_);
@@ -875,6 +902,7 @@ class UsbStream final : public CaptureStream {
   bool alt_set_ = false;
   std::vector<std::unique_ptr<Urb>> urbs_;
   std::set<Urb *> inflight_;
+  std::deque<Urb *> held_;  // to submit when the reaper starts: the kernel had no memory for them
   std::shared_ptr<StreamClock> clock_;
   std::thread thread_;
   std::atomic<bool> stop_{false};

@@ -70,8 +70,9 @@ public struct Control: Sendable, Equatable {
     /// Its value moves while that switch is on.
     public let updatableByAuto: Bool
 
-    /// A control's declaration, for a program's own model (``DepthInferenceBase/controls``): the
-    /// library coerces a value set to its range, step and members before the model gets it.
+    /// A control's declaration, for a program's own model or stage (``DepthInferenceBase/controls``,
+    /// ``OwnStage/controls``): the library coerces a value set to a model's range, step and members
+    /// first; a stage gets it as given.
     public init(name: String, label: String = "", unit: String = "", type: ControlType, min: Double? = nil,
                 max: Double? = nil, step: Double? = nil, value: ControlValue?, defaultValue: ControlValue? = nil,
                 members: [EnumMember] = [], writable: Bool = true) {
@@ -160,6 +161,28 @@ func putFixed<T>(_ text: String, _ tuple: inout T) {
             for b in bytes { raw[n] = b; n += 1 }
         }
     }
+}
+
+/// Control i of a program's own model or stage, for the library.
+func writeControl(_ all: [Control], _ i: Int, _ out: UnsafeMutablePointer<depz_control_t>?) throws(DepzError) {
+    guard let out, i < all.count else { throw DepzError(.invalidArgument, "no control \(i)") }
+    out.pointee = all[i].native
+}
+
+/// Member i of the enum control name of a program's own model or stage, for the library.
+func writeEnumMember(_ all: [Control], _ name: UnsafePointer<CChar>?, _ i: Int,
+                     _ out: UnsafeMutablePointer<depz_enum_member_t>?) throws(DepzError) {
+    let n = name.map { String(cString: $0) } ?? ""
+    guard let c = all.first(where: { $0.name == n }), let out, i < c.members.count else {
+        throw DepzError(.invalidArgument, "no member \(i) of \(n)")
+    }
+    var m = newEnumMember()
+    switch c.members[i].value {
+    case .number(let d): m.value = d
+    case .text(let t): putFixed(t, &m.value_text)
+    }
+    putFixed(c.members[i].label, &m.label)
+    out.pointee = m
 }
 
 func newControl() -> depz_control_t {

@@ -13,6 +13,7 @@
 #include <tuple>
 #include <vector>
 
+#include "common/abi.hpp"
 #include "platform/camera_controls.hpp"
 #include "platform/dshow_controls.hpp"
 #include "platform/uvc_controls.hpp"
@@ -33,17 +34,19 @@ constexpr int32_t BRIGHTNESS = 0;
 struct Property {
   std::map<int32_t, std::pair<int32_t, int32_t>> values;
   std::vector<std::tuple<int32_t, int32_t, int32_t>> sets;
-  bool broken = false;
+  bool broken = false, silent = false;
 };
 
 struct StandIn final : DshowPropertySet {
   std::shared_ptr<Property> p;
   explicit StandIn(std::shared_ptr<Property> q) : p(std::move(q)) {}
   std::pair<int32_t, int32_t> get(int32_t prop) override {
+    if (p->silent) throw depz::detail::DepzError(DEPZ_E_TIMEOUT, "no answer", "{}");
     if (p->broken || !p->values.count(prop)) throw std::runtime_error("E_PROP_ID_UNSUPPORTED");
     return p->values.at(prop);
   }
   void set(int32_t prop, int32_t value, int32_t flags) override {
+    if (p->silent) throw depz::detail::DepzError(DEPZ_E_TIMEOUT, "no answer", "{}");
     if (p->broken) throw std::runtime_error("E_FAIL");
     p->sets.emplace_back(prop, value, flags);
     p->values[prop] = {value, flags};
@@ -65,6 +68,16 @@ struct Handle {
 std::tuple<int32_t, int32_t, int32_t> S(int32_t p, int32_t v, int32_t f) { return {p, v, f}; }
 
 }  // namespace
+
+TEST_CASE("a write behind a request without an answer throws, a read has no value") {
+  Handle t({-6, MANUAL});
+  t.cc->silent = true;
+  CHECK_THROWS_AS(t.h->set("exposure", -8), depz::detail::DepzError);
+  CHECK_THROWS_AS(t.h->set("auto_exposure", 3), depz::detail::DepzError);
+  CHECK_FALSE(t.h->get("exposure"));
+  t.cc->silent = false;
+  CHECK(t.h->set("exposure", -8));
+}
 
 TEST_CASE("an exposure written while auto is on is refused, and auto stays") {
   Handle t;

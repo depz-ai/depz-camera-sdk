@@ -185,7 +185,8 @@ namespace Depz.Camera.Sdk
         private static readonly IReadOnlyDictionary<string, object?> Empty = new Dictionary<string, object?>();
 
         /// <summary>The next frame, waiting up to timeout (null: no limit). null: nothing in time,
-        /// or the end of a finite source (then <see cref="AtEof"/>).</summary>
+        /// or the end of a finite source (then <see cref="AtEof"/>). The camera's bytes at once; the picture is
+        /// decoded when first asked for (<see cref="RawFrame.Image"/>).</summary>
         public RawFrame? Grab(TimeSpan? timeout = null)
         {
             if (!_open) throw new DepzException(ErrorCode.InvalidState, "the source is not open");
@@ -193,7 +194,7 @@ namespace Depz.Camera.Sdk
             if (st == NativeMethods.DEPZ_E_END_OF_STREAM) { AtEof = true; f.Dispose(); return null; }
             if (st == NativeMethods.DEPZ_E_TIMEOUT) { f.Dispose(); return null; }
             if (st != NativeMethods.DEPZ_OK) { f.Dispose(); throw Status.Failure(st); }
-            return new RawFrame(f);
+            return new RawFrame(f) { GrabbedFrom = this };
         }
 
         /// <summary>Closes it (idempotent); it may be opened again.</summary>
@@ -322,8 +323,10 @@ namespace Depz.Camera.Sdk
         }
 
         /// <summary>A frame decoded with the source's own geometry (<see cref="DecodeToBgr(ReadOnlySpan{byte})"/>
-        /// of its payload; Python: decode_to_bgr(raw)).</summary>
-        public ImageView? DecodeToBgr(RawFrame frame) => DecodeToBgr(frame.Payload);
+        /// of its payload; Python: decode_to_bgr(raw)). A frame this source's Grab gave: its own picture,
+        /// decoded once (<see cref="RawFrame.Image"/>); it stays valid after the frame is disposed.</summary>
+        public ImageView? DecodeToBgr(RawFrame frame) =>
+            ReferenceEquals(frame.GrabbedFrom, this) && !frame.Payload.IsEmpty ? frame.OwnPicture() : DecodeToBgr(frame.Payload);
 
         /// <summary>A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own
         /// source (Python: FrameSource.decode_to_bgr's default): YUYV (fourcc "YUYV" in any case,

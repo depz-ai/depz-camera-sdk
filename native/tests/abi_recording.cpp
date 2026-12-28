@@ -1067,7 +1067,7 @@ TEST_CASE("a pause before open holds the first frame until resume; a close ends 
   depz_source_release(s);
 }
 
-TEST_CASE("a recording's frame that does not decode is no frame: the grab goes on after it") {
+TEST_CASE("a recording's frame that does not decode: the grab gives its bytes, it has no picture") {
   Context c;
   std::ifstream in(recording("tiny_stereo.mkv"), std::ios::binary);
   std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -1081,9 +1081,24 @@ TEST_CASE("a recording's frame that does not decode is no frame: the grab goes o
   std::ofstream(file, std::ios::binary) << data;
   depz_source *s = replay(c.ctx, file.string());
   REQUIRE(depz_source_open(s) == DEPZ_OK);
-  std::vector<int64_t> got;
-  for (int i = 0; i < 6; i++) got.push_back(grab_index(s, 3000));  // (-1: DEPZ_E_TIMEOUT)
-  CHECK(got == std::vector<int64_t>{0, 1, -1, 3, 4, 5});
+  for (int64_t i = 0; i < 6; i++) {
+    depz_frame *f = nullptr;
+    REQUIRE(depz_source_grab(s, 3000, &f) == DEPZ_OK);
+    depz_frame_info_t fi{};
+    fi.struct_size = sizeof fi;
+    REQUIRE(depz_frame_info(f, &fi) == DEPZ_OK);
+    CHECK(fi.source_frame_index == i);
+    const void *bytes = nullptr;
+    size_t size = 0;
+    CHECK(depz_frame_payload(f, &bytes, &size) == DEPZ_OK);
+    CHECK(size > 0);
+    for (const depz_image_kind kind : {DEPZ_IMAGE_RAW, DEPZ_IMAGE_LEFT}) {
+      depz_image_t im{};
+      im.struct_size = sizeof im;
+      CHECK(depz_frame_image(f, kind, &im) == (i == 2 ? DEPZ_E_UNAVAILABLE : DEPZ_OK));
+    }
+    depz_frame_release(f);
+  }
   depz_source_release(s);
   std::error_code ec;
   fs::remove(file, ec);

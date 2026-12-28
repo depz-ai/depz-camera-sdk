@@ -958,6 +958,8 @@ class Frame {
     r.frame_length_lines = i.frame_record_frame_length_lines;
     return r;
   }
+  /* A grabbed frame's picture is decoded by the first question for it (depz_frame_image): false,
+   * and image() DepzError(UNAVAILABLE), for a damaged frame. */
   bool has_image(depz_image_kind kind) const noexcept {
     auto v = detail::record<depz_image_t>();
     return depz_frame_image(f_, kind, &v) == DEPZ_OK;
@@ -1027,6 +1029,7 @@ class Source : public detail::Handle<depz_source, depz_source_release> {
  public:
   using Handle::Handle;
   void open() { detail::check(depz_source_open(get())); }
+  /* The camera's bytes at once; the picture is decoded when first asked for (Frame::image). */
   Frame grab(int32_t timeout_ms) {
     depz_frame *f = nullptr;
     detail::check(depz_source_grab(get(), timeout_ms, &f));

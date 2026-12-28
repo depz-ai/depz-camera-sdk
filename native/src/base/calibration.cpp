@@ -33,6 +33,7 @@
 #include "geometry/view.hpp"
 #include "platform/camera_listing.hpp"
 #include "recording/replay.hpp"
+#include "sources/remap_bgr.hpp"
 
 using depz::closed::base_hooks;
 using depz::detail::fail;
@@ -720,7 +721,7 @@ DEPZ_API depz_status depz_calibration_rectify(const depz_calibration *cal, depz_
       const cv::Mat m2(m->height, m->width, CV_16UC1, const_cast<uint16_t *>(m->index.data()));
       cv::Mat dst(m->height, m->width, CV_8UC3, out, static_cast<size_t>(out_stride_bytes));
       const int border = c.border() == depz::geometry::Border::replicate ? cv::BORDER_REPLICATE : cv::BORDER_CONSTANT;
-      cv::remap(src, dst, m1, m2, cv::INTER_LINEAR, border, cv::Scalar(0, 0, 0));
+      depz::sources::remap_bgr(src, dst, m1, m2, border);
       if (dst.data != out) return fail(DEPZ_E_INTERNAL, "remap did not write the caller's buffer");
       return DEPZ_OK;
     });

@@ -2,6 +2,10 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.7.4 (2026-12-28)
+------------------
+* Released with SDK 0.7.4 (no driver changes).
+
 0.7.3 (2026-12-28)
 ------------------
 * A DEPZ Varius needs firmware 4 and a DEPZ Minima firmware 3: the node refuses

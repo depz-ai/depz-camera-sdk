@@ -340,7 +340,8 @@ int64_t CameraCapture::now_ns() const { return o_.host_clock_ns ? o_.host_clock_
 std::array<int64_t, 3> CameraCapture::recording_stats() const {
   const int64_t lost = timer_ ? timer_->frames_lost() : 0;
   std::lock_guard<std::mutex> lock(mu_);
-  return {o_.frames_read_before + grabbed_ + cut_, lost + cut_ + damaged_, o_.without_time_before + without_time_};
+  return {o_.frames_read_before + grabbed_ + cut_, lost + cut_ + damaged_->load(),
+          o_.without_time_before + without_time_};
 }
 
 void CameraCapture::set_fanout(std::function<void(const recording::RecFrame &)> fn) {
@@ -359,13 +360,14 @@ int64_t CameraCapture::next_frame_no(int64_t pts_ns) {
   return frame_no_.load() + steps;
 }
 
-recording::RecFrame CameraCapture::frame_of(std::string payload, int64_t pts_ns, int64_t arrival_ns) {
+recording::RecFrame CameraCapture::frame_of(std::string payload, int64_t &pts_ns, int64_t arrival_ns) {
   if (arrival_ns - utc_taken_ns_ > kUtcRefreshNs) {
     utc_offset_ns_ = o_.utc_offset_ns ? o_.utc_offset_ns() : utc_offset_ns();
     utc_taken_ns_ = arrival_ns;
   }
   recording::RecFrame raw;
   std::optional<int64_t> seq;
+  const bool first = frame_no_.load() < 0 && host_clock_ts_;
   if (clock_) {
     std::optional<platform::MetaBuffer> got;
     try {
@@ -387,9 +389,12 @@ recording::RecFrame CameraCapture::frame_of(std::string payload, int64_t pts_ns,
   }
   if (!seq) seq = next_frame_no(pts_ns);
   frame_no_ = *seq;
-  frame_no_pts_ns_ = pts_ns;
   if (command_clock_due_ && !command_clock_held_.load()) open_command_clock();
   poll_controls(arrival_ns, *seq);
+  // the driver's stamp of the stream's first picture is long before it (contracts/camera-timing/FORMAT.md 2.1):
+  // until the timing says more, by its arrival
+  const int64_t stamp_ns = pts_ns;
+  if (first) pts_ns = timing::first_picture_ns(stamp_ns, arrival_ns, timer_->period_ns());
   if (poller_) {
     poller_->note_frame(*seq, pts_ns);
     if (!poller_->running() && !poller_->gave_up()) poller_->start();
@@ -401,6 +406,9 @@ recording::RecFrame CameraCapture::frame_of(std::string payload, int64_t pts_ns,
       command_clock_ ? command_clock_->frame(handed_over_ns) : std::optional<timing::ReadoutEnd>();
   raw.timing = timer_->frame(*seq, arrival_ns, raw.device ? &*raw.device : nullptr, utc_offset_ns_,
                              end ? &*end : nullptr);
+  if (first && raw.timing->time_source == "device_clock")
+    pts_ns = timing::first_picture_ns(stamp_ns, raw.timing->exposure_end_ns, timer_->period_ns());
+  frame_no_pts_ns_ = pts_ns;
   raw.record = timer_->last_frame_record();
   raw.setting = timer_->last_setting();
   raw.payload = std::move(payload);
@@ -422,15 +430,15 @@ void CameraCapture::pump() {
         without_time_++;
         continue;
       }
-      const int64_t pts_ns = *f->ts_ns;
+      int64_t pts_ns = *f->ts_ns;
+      // (trimmed against the captured size: the wire payload is at capture size)
+      recording::RecFrame raw = frame_of(stream_->trim_payload(std::move(f->payload)), pts_ns, arrival_ns);
       int64_t t0;
       {
         std::lock_guard<std::mutex> lock(mu_);
         if (!t0_monotonic_ns_) t0_monotonic_ns_ = pts_ns;
         t0 = *t0_monotonic_ns_;
       }
-      // (trimmed against the captured size: the wire payload is at capture size)
-      recording::RecFrame raw = frame_of(stream_->trim_payload(std::move(f->payload)), pts_ns, arrival_ns);
       raw.pts_us = (pts_ns - t0) / 1000;
       raw.sequence = ++sequence_;
       {
@@ -496,13 +504,6 @@ void CameraCapture::note_cut(const recording::RecFrame &raw, int64_t arrival_ns)
   cut_logged_ns_ = arrival_ns;
   o_.log(DEPZ_LOG_WARNING, "frame " + std::to_string(raw.sequence) + " dropped: a part of its JPEG is missing (" +
                                std::to_string(raw.payload.size()) + " bytes; frames_lost counts it)");
-}
-
-void CameraCapture::note_damaged(int64_t sequence) {
-  std::lock_guard<std::mutex> lock(mu_);
-  if (sequence == damaged_sequence_) return;
-  damaged_sequence_ = sequence;
-  damaged_++;
 }
 
 void CameraCapture::log_stop(const char *what) {

@@ -20,6 +20,41 @@ namespace Depz.Camera.Sdk.Tests
             catch (DepzException e) { return e.Code; }
         }
 
+        /// <summary>Damage only a decode finds: the grab gives the frame's bytes, its picture is null
+        /// however often it is asked, the other frames have theirs.</summary>
+        [Fact]
+        public void A_damaged_frame_has_its_bytes_and_no_picture()
+        {
+            var payloads = new List<byte[]>();
+            using (var src = new MkvSource(Repo.SampleMkv, ReplayMode.EveryFrame, loop: false, pacePlayback: false))
+            {
+                src.Open();
+                for (var k = 0; k < 4; k++)
+                    using (var f = src.Grab(TimeSpan.FromSeconds(10))!) payloads.Add(f.Payload.ToArray());
+            }
+            var data = System.IO.File.ReadAllBytes(Repo.SampleMkv);
+            var at = data.AsSpan().IndexOf(payloads[2]);
+            Assert.True(at > 0);
+            data.AsSpan(at + 2, 300).Clear();   // its tables: whole by its marks, no decoder reads it
+            var file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"depz-undecodable-{Guid.NewGuid():N}.mkv");
+            System.IO.File.WriteAllBytes(file, data);
+            try
+            {
+                using var src = new MkvSource(file, ReplayMode.EveryFrame, loop: false, pacePlayback: false);
+                src.Open();
+                for (var k = 0; k < 4; k++)
+                {
+                    using var f = src.Grab(TimeSpan.FromSeconds(10))!;
+                    Assert.Equal(k, f.SourceFrameIdx);
+                    Assert.Equal(payloads[k].Length, f.Payload.Length);
+                    for (var again = 0; again < 2; again++) Assert.Equal(k == 2, f.Image == null);
+                    using var bgr = src.DecodeToBgr(f);
+                    Assert.Equal(k == 2, bgr == null);
+                }
+            }
+            finally { System.IO.File.Delete(file); }
+        }
+
         [Fact]
         public void A_realtime_recording_counts_fans_out_and_decodes_its_bytes()
         {

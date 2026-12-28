@@ -319,8 +319,21 @@ namespace Depz.Camera.Sdk
             }
         }
 
-        /// <summary>The decoded frame (side by side for stereo); null when the frame has none.</summary>
+        /// <summary>The decoded frame (side by side for stereo): decoded by the first question, on that
+        /// thread; null when the frame has none (a damaged one: it does not decode).</summary>
         public ImageView? Image => FramePacket.ImageOf(_f, ImageKind.Raw);
+
+        /// <summary>The source whose Grab gave it; null: a fan-out's.</summary>
+        internal FrameSource? GrabbedFrom { get; init; }
+
+        /// <summary>The picture with a reference of its own.</summary>
+        internal ImageView? OwnPicture()
+        {
+            var f = new FrameRef(_f.Retain());
+            var picture = FramePacket.ImageOf(f, ImageKind.Raw, owns: true);
+            if (picture == null) f.Dispose();
+            return picture;
+        }
 
         /// <summary>Releases the frame's native reference.</summary>
         public void Dispose() => _f.Dispose();

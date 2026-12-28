@@ -1189,7 +1189,7 @@ enum {
 ```c
 typedef int32_t depz_image_kind;
 enum {
-  DEPZ_IMAGE_RAW = 1,            /* a grabbed frame decoded (side by side for stereo) */
+  DEPZ_IMAGE_RAW = 1,            /* a grabbed frame decoded (side by side for stereo): see depz_frame_image */
   DEPZ_IMAGE_LEFT = 2,           /* raw left eye, BGR8 */
   DEPZ_IMAGE_RIGHT = 3,          /* raw right eye, BGR8 */
   DEPZ_IMAGE_RECTIFIED_LEFT = 4, /* rectified on the model's canvas, BGR8 */
@@ -1431,6 +1431,11 @@ DEPZ_API depz_status depz_frame_image(const depz_frame *f, depz_image_kind kind,
 ```
 
 The image of this kind; a stream the frame does not carry: unavailable.
+A frame grabbed from a camera or a recording is decoded by the first call that
+asks for its DEPZ_IMAGE_RAW, LEFT or RIGHT, once, on that thread (a call from
+another thread meanwhile waits); any thread, also after the source was closed or
+released. Bytes that do not decode (a damaged frame): DEPZ_E_UNAVAILABLE at every
+call; skip the frame. Python: FrameSource.decode_to_bgr(raw), None then.
 
 ### depz_frame_payload
 
@@ -1439,7 +1444,7 @@ DEPZ_API depz_status depz_frame_payload(const depz_frame *f, const void **data, 
 ```
 
 A grabbed frame's bytes as the camera sent them (MJPEG or YUYV, by the
-mode's fourcc); valid until the frame is released.
+mode's fourcc); valid until the frame is released. Nothing is decoded.
 
 ### depz_frame_retain
 
@@ -1564,7 +1569,9 @@ DEPZ_API depz_status depz_source_open(depz_source *s);
 DEPZ_API depz_status depz_source_grab(depz_source *s, int32_t timeout_ms, depz_frame **out);
 ```
 
-One raw frame, waiting up to timeout_ms (-1: no limit). Nothing within
+One raw frame, waiting up to timeout_ms (-1: no limit): the camera's bytes,
+the frame's number and times; its picture is decoded when first asked for
+(depz_frame_image, which also says that a damaged frame has none). Nothing within
 the time: DEPZ_E_TIMEOUT. The end of a finite source (a recording that
 does not loop): DEPZ_E_END_OF_STREAM (Python: None with at_eof set). Not
 open: DEPZ_E_INVALID_STATE; a camera closed after it was opened:
