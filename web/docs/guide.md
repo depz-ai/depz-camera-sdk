@@ -83,6 +83,10 @@ const pipeline = await openCamera(camera, {
 await pipeline.configure({ method: "balanced" });       // from the next frame on
 ```
 
+On the processor Accurate takes about half a minute for one picture. `pipeline.busySince` says since when a picture is being worked
+on (as `performance.now()` counts; `null`: none is), to show that. `configure()` with another model or engine and `close()` do not
+wait for it.
+
 A change that cannot run is refused, and everything stays as it was.
 
 ## Calibration
@@ -91,7 +95,7 @@ A camera needs its calibration to give depth. The page looks for it in this orde
 
 1. the camera's name, which holds the calibration of some cameras;
 2. the copy this browser kept from an earlier visit;
-3. the camera's first pictures, for a camera that sends its calibration in them (a Varius from firmware 6 on, a Varius V from 7 on);
+3. the camera's first pictures, for a camera that sends its calibration in them (a Varius from firmware 8 on, a Varius V from 7 on);
 4. depz.ai, by the camera's serial. A camera that sends its calibration in its first pictures is never looked up there.
 
 `pipeline.calibrationSource` says which one it was (`"name"`, `"cache"`, `"frames"`, `"web"`). A copy is used only when it belongs to this very calibration of the camera: a
@@ -145,7 +149,7 @@ try {
 | `camera_permission_denied` | the person or the page's `Permissions-Policy` refused the camera |
 | `camera_busy` | another program or page has the camera |
 | `camera_not_found` | the camera was unplugged |
-| `mode_not_offered` | the browser does not give this picture size. Firefox on Linux gives both eyes of a DEPZ Varius from firmware 6 on (a Varius V: 7) only: `details.reason` starts with "firefox_linux" |
+| `mode_not_offered` | the browser does not give this picture size. Firefox on Linux gives both eyes of a DEPZ Varius from firmware 8 on (a Varius V: 7) only: `details.reason` starts with "firefox_linux" |
 | `legacy_camera` | the camera's firmware must be updated first, in the DEPZ viewer application |
 | `unsupported_platform` | `details.reason`: "iphone_browser", "insecure_page" (no https) or "no_camera_access" |
 | `unavailable` | the engine does not run here, such as WebGPU without a graphics card |

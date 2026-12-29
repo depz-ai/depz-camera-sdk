@@ -37,7 +37,8 @@ ENGINE = "onnx-cpu"
 
 
 def progress(stage: str, done: int, total: int) -> None:
-    """A download's bytes and the other stages, one line each on stderr (depz_camera_sdk.progress)."""
+    """A download's bytes and the other stages, one line each on stderr (depz_camera_sdk.progress).
+    "build": TensorRT prepares a model it has not run on this GPU yet, which takes minutes."""
     print(f"{stage}: {done}/{total}" if total > 0 else f"{stage}: {done}", file=sys.stderr)
 
 

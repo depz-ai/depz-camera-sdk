@@ -44,8 +44,8 @@ The viewer opens with the two eyes; "Show depth" loads the rest.
 | Browser | Camera | Depth on |
 |---|---|---|
 | Chrome, Edge: Windows, macOS, Linux | yes | graphics card (WebGPU) or processor |
-| Firefox: Linux | a DEPZ Varius from firmware 6 on (a Varius V: 7), in a mode made for it (960x720). Others: `mode_not_offered`, `reason` "firefox_linux". Recordings play | processor |
-| Chrome: Android | no: the one phone tried (Galaxy S22, Android 13) shows a web page no DEPZ camera, `listCameras` gives an empty list. Recordings play (tried on the same phone) | tried with Fast |
+| Firefox: Linux | a DEPZ Varius from firmware 8 on (a Varius V: 7), in a mode made for it (960x720). Others: `mode_not_offered`, `reason` "firefox_linux". Recordings play | processor |
+| Chrome: Android | no: the one phone tried (Galaxy S22, Android 13) shows a web page no DEPZ camera, `listCameras` gives an empty list. Recordings play (tried on the same phone). The React viewer has a button that opens the DEPZ Viewer app | tried with Fast |
 | any browser on an iPhone | no: `unsupported_platform` | - |
 
 Tried in December 2026 with versions 159 of the browsers: two cameras in Chromium on Linux, a Varius with the bytes of firmware 6 in Firefox
@@ -65,7 +65,7 @@ page's own; none is over 15 MB (the WebGPU runtime is a compressed file, checked
 
 ## The calibration
 
-Looked for in this order: the camera's name, this browser's copy, the camera's first pictures (a Varius from firmware 6 on, a Varius V from 7 on), depz.ai. A camera that sends its
+Looked for in this order: the camera's name, this browser's copy, the camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on), depz.ai. A camera that sends its
 calibration in its first pictures is never looked up on depz.ai. `calibrationWeb: false` leaves the website out, `calibrationWebTimeoutS` is its time (2 s).
 
 ## Recalibration

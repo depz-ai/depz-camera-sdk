@@ -186,7 +186,14 @@ DEPZ_API depz_status depz_pipeline_wait_photo(depz_pipeline *p, int32_t timeout_
  * no_frames_after_s): it stops everything (the worker, a recording, the
  * recalibration) save the source's close, which the reopen does when its open
  * returns (a close under the open would race it); the last release still
- * waits for that open. */
+ * waits for that open. From a callback on the pipeline's own worker (a
+ * stage's, a source's) it asks for the stop and returns at once: the worker
+ * ends after the callback, and the rest is done on another thread. A later
+ * stop from another thread, and the last release, wait for that end, each at
+ * most those 5 s: a worker still in its callback then is given up as above,
+ * and keeps the pipeline until the callback returns. From a callback inside
+ * depz_pipeline_start (progress, a stage's warmup or prepare, a source's open)
+ * it returns at once too, and that start ends with DEPZ_E_ABORTED. */
 DEPZ_API depz_status depz_pipeline_stop(depz_pipeline *p);
 /* The last reference's release stops a running pipeline (depz_pipeline_stop)
  * and waits for a reset under way (depz_pipeline_reset_camera_source past its

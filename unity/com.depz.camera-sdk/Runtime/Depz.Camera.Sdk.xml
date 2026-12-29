@@ -134,7 +134,7 @@
             <summary>The web copy, by serial and calibration number.</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.CalibrationSource.Frames">
-            <summary>The camera's first pictures (a Varius from firmware 6 on, a Varius V from 7 on).</summary>
+            <summary>The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on).</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.CalibrationSource.Cache">
             <summary>This computer's copy of a calibration the first pictures or the web gave before
@@ -2401,7 +2401,10 @@
             up). Blocks. Once per pipeline.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.Pipeline.Stop">
-            <summary>Stops it: closes the source, stops the SDK's threads. Frames still held stay valid.</summary>
+            <summary>Stops it: closes the source, stops the SDK's threads. Frames still held stay
+            valid. Inside a stage's or a source's own call it returns at once, and the pipeline
+            ends after that call (a Stop from outside then waits for that end); inside a call that
+            Start makes, Start throws DepzException(Aborted).</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.Pipeline.ResetCameraSource(System.Nullable{System.TimeSpan})">
             <summary>Closes the live source and opens it again in place (a wedged camera); the
@@ -3254,7 +3257,7 @@
             stream (gaps in the driver's frame sequence; Linux only).</param>
             <param name="PacketsWithoutTime">Packets the capture library gave without a timestamp (skipped).</param>
             <param name="FramesSkippedAtStart">Pictures of the current stream that carried the camera's
-            calibration as a strip over the first lines (a Varius from firmware 6 on, a Varius V from 7 on; else 0). Nobody
+            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on; else 0). Nobody
             gets them; they count in FramesCaptured, not in FramesLost.</param>
         </member>
         <member name="M:Depz.Camera.Sdk.SourceStats.#ctor(System.Int64,System.Int64,System.Int64,System.Int64)">
@@ -3266,7 +3269,7 @@
             stream (gaps in the driver's frame sequence; Linux only).</param>
             <param name="PacketsWithoutTime">Packets the capture library gave without a timestamp (skipped).</param>
             <param name="FramesSkippedAtStart">Pictures of the current stream that carried the camera's
-            calibration as a strip over the first lines (a Varius from firmware 6 on, a Varius V from 7 on; else 0). Nobody
+            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on; else 0). Nobody
             gets them; they count in FramesCaptured, not in FramesLost.</param>
         </member>
         <member name="P:Depz.Camera.Sdk.SourceStats.FramesCaptured">
@@ -3282,7 +3285,7 @@
         </member>
         <member name="P:Depz.Camera.Sdk.SourceStats.FramesSkippedAtStart">
             <summary>Pictures of the current stream that carried the camera's
-            calibration as a strip over the first lines (a Varius from firmware 6 on, a Varius V from 7 on; else 0). Nobody
+            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on; else 0). Nobody
             gets them; they count in FramesCaptured, not in FramesLost.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.FrameSource">

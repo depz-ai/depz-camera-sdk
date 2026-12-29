@@ -1347,3 +1347,388 @@ TEST_CASE("frames in flight: stop returns after the runs in flight ended; runs n
   depz_context_release(ctx);
   while (stage.threads.load() > 0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
 }
+
+// A stop from a callback on the pipeline's own worker waited 5 s for that worker, then gave it up
+// (a Swift pipeline let go inside its stage's call: its deinit stops it there).
+TEST_CASE("frames in flight: a stop from the pipeline's own worker returns at once and ends it") {
+  struct Own {
+    std::atomic<depz_pipeline *> mine{nullptr};
+    std::atomic<int64_t> stop_ms{-1};
+    std::atomic<int> closes{0}, info_status{-1}, second_stop{-1};
+    unsigned char pixels[4][16][3]{};
+  } own;
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+  depz_source_vtable_t sv{};
+  sv.struct_size = sizeof sv;
+  sv.user = &own;
+  sv.open = [](void *, depz_source_info_t *info) {
+    info->width = 16;
+    info->height = 4;
+    info->is_stereo = 1;
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  sv.grab = [](void *u, int32_t, depz_image_t *img, int64_t *pts) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    img->data = static_cast<Own *>(u)->pixels;
+    img->width = 16;
+    img->height = 4;
+    img->stride_bytes = 16 * 3;
+    img->format = DEPZ_PIX_BGR8;
+    *pts = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count();
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  sv.close = [](void *u) {
+    static_cast<Own *>(u)->closes++;
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  depz_source *src = nullptr;
+  REQUIRE(depz_source_create_custom(ctx, &sv, &src) == DEPZ_OK);
+  depz_stage_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.name = "stops";
+  vt.streams = DEPZ_STREAM_DEPTH;
+  vt.user = &own;
+  vt.process = [](void *u, depz_frame *) {
+    auto *o = static_cast<Own *>(u);
+    if (depz_pipeline *p = o->mine.exchange(nullptr)) {
+      const auto t0 = Clock::now();
+      const depz_status st = depz_pipeline_stop(p);
+      // the callback goes on with its pipeline: no call of it waits for the stop either
+      depz_pipeline_info_t info{};
+      info.struct_size = sizeof info;
+      o->info_status = depz_pipeline_info(p, &info);
+      o->second_stop = depz_pipeline_stop(p);
+      if (st == DEPZ_OK)
+        o->stop_ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
+    }
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  depz_stage *st = nullptr;
+  REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
+  depz_pipeline_config_t c;
+  depz_pipeline_config_init(&c);
+  c.output_drop_policy = DEPZ_DROP_OLDEST;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(src, &st, 1, &c, &p) == DEPZ_OK);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  own.mine = p;
+  const auto t0 = Clock::now();
+  while (own.closes == 0 && Clock::now() - t0 < std::chrono::seconds(20))
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  CHECK(Clock::now() - t0 < std::chrono::seconds(2));
+  CHECK(own.stop_ms >= 0);
+  CHECK(own.stop_ms < 1000);
+  CHECK(own.info_status == DEPZ_OK);
+  CHECK(own.second_stop == DEPZ_OK);
+  depz_frame *f = nullptr;
+  depz_status got = DEPZ_OK;
+  while ((got = depz_pipeline_get(p, 1000, &f)) == DEPZ_OK) depz_frame_release(f);
+  CHECK(got == DEPZ_E_INVALID_STATE);
+  CHECK(depz_pipeline_stop(p) == DEPZ_OK);  // the program's own, after it: nothing left to do
+  CHECK(own.closes == 1);
+  depz_pipeline_info_t info{};
+  info.struct_size = sizeof info;
+  REQUIRE(depz_pipeline_info(p, &info) == DEPZ_OK);
+  CHECK(info.is_running == 0);
+  depz_pipeline_release(p);
+  depz_stage_release(st);
+  depz_source_release(src);
+  depz_context_release(ctx);
+}
+
+// A stop from a callback inside depz_pipeline_start waited for the mutex that start holds: for
+// ever on start's own thread, and start waited for the warmup's thread.
+TEST_CASE("frames in flight: a stop from a callback of start ends that start with aborted") {
+  struct Own {
+    depz_pipeline *p = nullptr;
+    std::string where;
+    int closes = 0;
+    int32_t stopped = -1;
+    void at(const std::string &w) {
+      if (w == where) stopped = depz_pipeline_stop(p);
+    }
+  };
+  for (const char *where : {"progress 0", "progress 1", "warmup", "prepare", "open"}) {
+    CAPTURE(where);
+    Own own;
+    own.where = where;
+    depz_context *ctx = nullptr;
+    REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+    depz_source_vtable_t sv{};
+    sv.struct_size = sizeof sv;
+    sv.user = &own;
+    sv.open = [](void *u, depz_source_info_t *info) {
+      info->width = 16;
+      info->height = 4;
+      info->is_stereo = 1;
+      static_cast<Own *>(u)->at("open");
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    sv.grab = [](void *, int32_t, depz_image_t *, int64_t *) { return static_cast<depz_status>(DEPZ_E_TIMEOUT); };
+    sv.close = [](void *u) {
+      static_cast<Own *>(u)->closes++;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    depz_source *src = nullptr;
+    REQUIRE(depz_source_create_custom(ctx, &sv, &src) == DEPZ_OK);
+    depz_stage_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.name = "stops";
+    vt.streams = DEPZ_STREAM_DEPTH;
+    vt.user = &own;
+    vt.process = [](void *, depz_frame *) { return static_cast<depz_status>(DEPZ_OK); };
+    vt.prepare = [](void *u, const depz_stage_geometry_t *) {
+      static_cast<Own *>(u)->at("prepare");
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.warmup = [](void *u) {
+      static_cast<Own *>(u)->at("warmup");
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    depz_stage *st = nullptr;
+    REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
+    REQUIRE(depz_pipeline_create(src, &st, 1, nullptr, &own.p) == DEPZ_OK);
+    const depz_progress_fn progress = [](void *u, const char *, int64_t done, int64_t) -> int32_t {
+      static_cast<Own *>(u)->at("progress " + std::to_string(done));
+      return 0;
+    };
+    CHECK(depz_pipeline_start(own.p, progress, &own) == DEPZ_E_ABORTED);
+    CHECK(own.stopped == DEPZ_OK);
+    CHECK(own.closes == 1);
+    CHECK(depz_pipeline_stop(own.p) == DEPZ_OK);
+    depz_pipeline_release(own.p);
+    depz_stage_release(st);
+    depz_source_release(src);
+    depz_context_release(ctx);
+  }
+}
+
+// A program's own source that closes itself inside its grab or its close waited for the lock its
+// own call holds.
+TEST_CASE("frames in flight: an own source closes itself from its own callbacks") {
+  struct Own {
+    depz_source *s = nullptr;
+    int closes = 0;
+    unsigned char pixels[4][16][3]{};
+  } own;
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+  depz_source_vtable_t sv{};
+  sv.struct_size = sizeof sv;
+  sv.user = &own;
+  sv.open = [](void *, depz_source_info_t *info) {
+    info->width = 16;
+    info->height = 4;
+    info->is_stereo = 1;
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  sv.grab = [](void *u, int32_t, depz_image_t *img, int64_t *) {
+    auto *o = static_cast<Own *>(u);
+    img->data = o->pixels;
+    img->width = 16;
+    img->height = 4;
+    img->stride_bytes = 16 * 3;
+    img->format = DEPZ_PIX_BGR8;
+    return depz_source_close(o->s);
+  };
+  sv.close = [](void *u) {
+    static_cast<Own *>(u)->closes++;
+    return depz_source_close(static_cast<Own *>(u)->s);
+  };
+  REQUIRE(depz_source_create_custom(ctx, &sv, &own.s) == DEPZ_OK);
+  REQUIRE(depz_source_open(own.s) == DEPZ_OK);
+  depz_frame *f = nullptr;
+  CHECK(depz_source_grab(own.s, 100, &f) == DEPZ_OK);  // the picture it was in the middle of
+  depz_frame_release(f);
+  CHECK(own.closes == 1);
+  CHECK(depz_source_grab(own.s, 100, &f) == DEPZ_E_INVALID_STATE);
+  REQUIRE(depz_source_open(own.s) == DEPZ_OK);  // it may be opened again
+  CHECK(depz_source_close(own.s) == DEPZ_OK);
+  CHECK(own.closes == 2);
+  depz_source_release(own.s);
+  depz_context_release(ctx);
+}
+
+namespace {
+
+// A stage that stops its pipeline from its call, stays in that call 300 ms more (held: until let_go), and a source whose
+// close takes 100 ms: whoever does not wait for the stop's end returns long before it.
+struct StopsItself {
+  depz_context *ctx = nullptr;
+  depz_source *src = nullptr;
+  depz_stage *stage = nullptr;
+  depz_pipeline *p = nullptr;
+  std::atomic<depz_pipeline *> mine{nullptr}, drop_in_close{nullptr}, stop_in_close{nullptr};
+  std::atomic<bool> asked{false}, wait_first{false}, stage_gone{false}, held{false}, let_go{false};
+  std::atomic<int> closes{0};
+  unsigned char pixels[4][16][3]{};
+
+  explicit StopsItself(bool fails = false) {
+    REQUIRE(depz_context_create(nullptr, &ctx) == DEPZ_OK);
+    depz_source_vtable_t sv{};
+    sv.struct_size = sizeof sv;
+    sv.user = this;
+    sv.open = [](void *, depz_source_info_t *info) {
+      info->width = 16;
+      info->height = 4;
+      info->is_stereo = 1;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    sv.grab = [](void *u, int32_t, depz_image_t *img, int64_t *pts) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      img->data = static_cast<StopsItself *>(u)->pixels;
+      img->width = 16;
+      img->height = 4;
+      img->stride_bytes = 16 * 3;
+      img->format = DEPZ_PIX_BGR8;
+      *pts = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count();
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    sv.close = [](void *u) {
+      auto *o = static_cast<StopsItself *>(u);
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      if (depz_pipeline *own = o->stop_in_close.exchange(nullptr)) CHECK(depz_pipeline_stop(own) == DEPZ_OK);
+      if (depz_pipeline *last = o->drop_in_close.exchange(nullptr)) depz_pipeline_release(last);
+      o->closes++;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    REQUIRE(depz_source_create_custom(ctx, &sv, &src) == DEPZ_OK);
+    depz_stage_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.name = "stops-itself";
+    vt.streams = DEPZ_STREAM_DEPTH;
+    vt.user = this;
+    vt.process = [](void *u, depz_frame *) {
+      auto *o = static_cast<StopsItself *>(u);
+      if (depz_pipeline *own = o->mine.exchange(nullptr)) {
+        if (o->wait_first) {  // until the program is inside its last release
+          o->asked = true;
+          std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        }
+        depz_pipeline_stop(own);
+        o->asked = true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        while (o->held && !o->let_go) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.release = [](void *u) { static_cast<StopsItself *>(u)->stage_gone = true; };
+    if (fails) vt.warmup = [](void *) { return static_cast<depz_status>(DEPZ_E_NOT_FOUND); };
+    REQUIRE(depz_stage_create(&vt, &stage) == DEPZ_OK);
+    depz_pipeline_config_t c;
+    depz_pipeline_config_init(&c);
+    c.output_drop_policy = DEPZ_DROP_OLDEST;
+    REQUIRE(depz_pipeline_create(src, &stage, 1, &c, &p) == DEPZ_OK);
+    if (fails) stop_in_close = p;
+    CHECK(depz_pipeline_start(p, nullptr, nullptr) == (fails ? DEPZ_E_NOT_FOUND : DEPZ_OK));
+    depz_stage_release(stage);  // the pipeline holds it
+  }
+  void stop_in_the_stage() {
+    mine = p;
+    while (!asked) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ~StopsItself() {
+    depz_source_release(src);
+    depz_context_release(ctx);
+  }
+};
+
+}  // namespace
+
+TEST_CASE("frames in flight: the last release waits for a stop asked for in a stage's call") {
+  StopsItself t;
+  t.stop_in_the_stage();
+  depz_pipeline_release(t.p);
+  CHECK(t.closes == 1);  // nothing of the pipeline runs any more: the program may end, or free its source
+  CHECK(t.stage_gone);
+}
+
+// A stage's call that does not return: the program's stop and its last release give the worker up
+// after their 5 s, and the worker keeps the pipeline until the call returns. (The stop asked for in
+// the call once gave it up after 10 s with a reference taken when none was left: freed under it.)
+TEST_CASE("frames in flight: a stop asked for in a stage's call that does not return") {
+  StopsItself t;
+  t.held = true;
+  t.stop_in_the_stage();
+  bool stops = false;
+  SUBCASE("the program's stop, then its last release") { stops = true; }
+  SUBCASE("its last release") {}
+  SUBCASE("a get with no limit ends, then its last release") {
+    depz_status got = DEPZ_OK;
+    while (got == DEPZ_OK) {
+      depz_frame *f = nullptr;
+      got = depz_pipeline_get(t.p, -1, &f);
+      depz_frame_release(f);
+    }
+    CHECK(got == DEPZ_E_INVALID_STATE);
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+  }
+  const auto t0 = Clock::now();
+  if (stops) CHECK(depz_pipeline_stop(t.p) == DEPZ_OK);
+  depz_pipeline_release(t.p);
+  const auto took = Clock::now() - t0;
+  CHECK(took > std::chrono::milliseconds(4900));
+  CHECK(took < std::chrono::milliseconds(8000));
+  std::this_thread::sleep_for(std::chrono::seconds(1));
+  CHECK(t.closes == 0);
+  CHECK(!t.stage_gone);  // the pipeline and its stage are there as long as the call
+  t.let_go = true;
+  while (!t.stage_gone && Clock::now() - t0 < std::chrono::seconds(30))
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  CHECK(t.stage_gone);
+  CHECK(t.closes == 1);
+}
+
+TEST_CASE("frames in flight: a later stop waits for the one asked for in a stage's call") {
+  StopsItself t;
+  t.stop_in_the_stage();
+  CHECK(depz_pipeline_stop(t.p) == DEPZ_OK);
+  CHECK(t.closes == 1);
+  depz_pipeline_release(t.p);
+  CHECK(t.closes == 1);
+}
+
+TEST_CASE("frames in flight: a stage stops its pipeline while the program is in its last release") {
+  StopsItself t;
+  t.wait_first = true;
+  t.stop_in_the_stage();
+  depz_pipeline_release(t.p);  // no reference is left: the stage's stop must not make one
+  CHECK(t.closes == 1);
+  CHECK(t.stage_gone);
+}
+
+TEST_CASE("frames in flight: the last release inside the source's close of such a stop") {
+  StopsItself t;
+  t.drop_in_close = t.p;
+  t.stop_in_the_stage();
+  const auto t0 = Clock::now();
+  while (!t.stage_gone && Clock::now() - t0 < std::chrono::seconds(20))
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  CHECK(t.stage_gone);  // that release did not join the thread it was made on
+  CHECK(t.closes == 1);
+}
+
+// It waited for the pipeline's mutex, held by the stop (or the failed start) that closes the source.
+TEST_CASE("frames in flight: a stop inside the source's close returns") {
+  SUBCASE("of the program's stop") {
+    StopsItself t;
+    t.stop_in_close = t.p;
+    CHECK(depz_pipeline_stop(t.p) == DEPZ_OK);
+    CHECK(t.closes == 1);
+    depz_pipeline_release(t.p);
+  }
+  SUBCASE("of a stop asked for in a stage's call") {
+    StopsItself t;
+    t.stop_in_close = t.p;
+    t.stop_in_the_stage();
+    depz_pipeline_release(t.p);
+    CHECK(t.closes == 1);
+  }
+  SUBCASE("of a start that failed") {
+    StopsItself t(true);
+    CHECK(t.closes >= 1);
+    CHECK(depz_pipeline_stop(t.p) == DEPZ_OK);
+    depz_pipeline_release(t.p);
+  }
+}

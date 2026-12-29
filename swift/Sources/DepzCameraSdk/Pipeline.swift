@@ -348,7 +348,7 @@ public final class Pipeline {
     }
 
     deinit {
-        if started && !stopped { _ = depz_pipeline_stop(raw) }
+        if started { _ = depz_pipeline_stop(raw) }
         depz_pipeline_release(raw)
     }
 
@@ -392,9 +392,8 @@ public final class Pipeline {
     }
 
     /// Closes the source and stops the SDK's threads of this pipeline. Frames still held stay
-    /// valid.
+    /// valid. In a stage's or a source's own call it returns at once; a later stop waits for the end.
     public func stop() throws(DepzError) {
-        if stopped { return }
         stopped = true
         try check(depz_pipeline_stop(raw))
     }

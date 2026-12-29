@@ -189,7 +189,11 @@ stop(self) -> None
 Stop the worker and release the source, the engine and any
 recording. Idempotent. Also the cleanup call after a worker
 crash (:attr:`is_running` already False, :attr:`last_error` set):
-the device and the engine stay held until this runs.
+the device and the engine stay held until this runs. Called on the
+pipeline's own worker (inside a stage's ``process``) it does not wait
+for the worker, which ends after that call; called inside
+:meth:`start` (a stage's ``warmup`` or ``prepare``, a source's
+``open``) that start ends with ``DepzError`` ``aborted``.
 
 #### Pipeline.reset_camera_source
 

@@ -7,13 +7,15 @@ import {
   openCamera, openRecording, type Pipeline, type PipelineOptions, type RecalibrationMode, type RecalibrationStatus, RecordingPipeline, stereoModes, onFirefoxLinux,
   webgpuProblem,
 } from "../index.ts";
+import { androidAppLink } from "./androidApp.ts";
 import { depthRange, drawDepth, drawPicture } from "./draw.ts";
-import { recalibrationText, textOf } from "./texts.ts";
+import { Rate } from "./rate.ts";
+import { computingText, rateText, recalibrationText, textOf } from "./texts.ts";
 
 export interface CameraViewerProps {
   /** Where the application is offered: the reminder's link. */
   appUrl: string;
-  /** The Android app's page, offered when an Android phone shows the page no camera. Default: appUrl. */
+  /** The Android app's installation page: where "Open the app", shown on Android, leads when the app is not installed. Default: appUrl. */
   androidAppUrl?: string;
   /** In place of the English reminder that the application is faster (the page's own language). It must name the application. */
   reminder?: ReactNode;
@@ -33,7 +35,7 @@ const RUNTIME_MB = { webgpu: 7, wasm: 15 } as const;
 const firstLoadMb = (m: "fast" | "balanced" | "accurate", e: EngineName): number => Math.round(modelOf(m).sizeBytes / 1e6) + RUNTIME_MB[e];
 const RATES = [30, 25, 20, 15, 10, 5];
 
-interface Stats { fps: number; delay: number; depth: number }
+interface Stats { fps: number | null; delay: number }
 
 function Choice<T extends string>({ name, value, options, onChange, disabled = false }: {
   name: string; value: T; options: readonly { value: T; label: string; blocked?: string | null }[]; onChange: (v: T) => void; disabled?: boolean;
@@ -73,6 +75,16 @@ function Panel({ title, note, children }: { title: string; note?: string; childr
   );
 }
 
+/** That a picture is still being worked on; nothing for one that takes less than a second. */
+function Computing({ pipeline, before }: { pipeline: Pipeline; before: number }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const clock = setInterval(() => setSeconds(pipeline.busySince === null ? 0 : Math.floor((performance.now() - pipeline.busySince) / 1000)), 200);
+    return () => clearInterval(clock);
+  }, [pipeline]);
+  return seconds < 1 ? null : <p className="depzv-busy" role="timer" data-testid="computing">{computingText(seconds, before)}</p>;
+}
+
 export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone, options }: CameraViewerProps) {
   const [problem, setProblem] = useState<DepzError | null>(() => {
     try { checkPlatform(); return null; } catch (e) { return e as DepzError; }
@@ -96,7 +108,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
   const [recal, setRecal] = useState<RecalibrationStatus | null>(null);
   const [pointer, setPointer] = useState<string | null>(null);
   const left = useRef<HTMLCanvasElement>(null), right = useRef<HTMLCanvasElement>(null), depth = useRef<HTMLCanvasElement>(null);
-  const range = useRef<[number, number] | null>(null), last = useRef<FramePacket | null>(null), times = useRef<number[]>([]);
+  const range = useRef<[number, number] | null>(null), last = useRef<FramePacket | null>(null), shown = useRef(new Rate());
   const file = useRef<HTMLInputElement>(null), current = useRef<Pipeline | null>(null), gone = useRef(false);
 
   useEffect(() => {
@@ -119,16 +131,13 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
     if (f.depth && depth.current) {
       const now = depthRange(f.depth), old = range.current;
       // follows the scene within about half a second, whatever the frame rate
-      const k = 1 - Math.exp(-(performance.now() - (times.current.at(-1) ?? 0)) / 400);
+      const k = 1 - Math.exp(-(performance.now() - (shown.current.last ?? 0)) / 400);
       if (now) range.current = old ? [old[0] + (now[0] - old[0]) * k, old[1] + (now[1] - old[1]) * k] : now;
       if (range.current) drawDepth(depth.current, f.depth, range.current);
     }
     setHasDepth(f.depth !== null);
-    const t = performance.now(), seen = times.current;
-    seen.push(t);
-    while (t - seen[0] > 3000) seen.shift(); // of the last three seconds
     if (f.index >= 0) setAt(f.index);
-    if (seen.length > 1) setStats({ fps: ((seen.length - 1) * 1000) / (t - seen[0]), delay: f.milliseconds.total, depth: f.milliseconds.depth });
+    setStats({ fps: shown.current.note(performance.now()), delay: f.milliseconds.total });
   }, []);
 
   const close = useCallback(() => {
@@ -139,7 +148,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
     setHasDepth(false);
     setRecal(null);
     last.current = range.current = null;
-    times.current = [];
+    shown.current.clear();
   }, []);
 
   const follow = useCallback((p: Pipeline) => {
@@ -206,12 +215,15 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
     setMethod(m);
     setEngine(e);
     if (p === null) return;
+    const anew = (): void => { shown.current.clear(); setStats(null); }; // the former model's speed says nothing now
     setProblem(null);
+    anew();
     setBusy("Changing the depth model");
     try {
       await p.configure({ method: m, engine: e, acceptLicence: accepted, onProgress: (s) => setBusy(`Loading the depth model: ${Math.round(s * 100)} %`) });
-      times.current = [];
+      if (current.current === p) anew(); // pictures of the former one may have come meanwhile
     } catch (x) {
+      if (current.current !== p) return; // closed meanwhile: nothing failed
       failed(x);
       setMethod(was[0]);
       setEngine(was[1]);
@@ -242,6 +254,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
         <strong>DEPZ Camera Viewer</strong>
         <button type="button" className="depzv-main" disabled={busy !== null} onClick={() => void connect()}>Connect camera</button>
         <button type="button" disabled={busy !== null} onClick={() => file.current?.click()}>Open recording</button>
+        {onAndroid() && <a className="depzv-app" href={androidAppLink(androidAppUrl)}>Open the app</a>}
         <input ref={file} type="file" accept=".mkv" hidden data-testid="recording" onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
@@ -255,6 +268,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
       {problem && <p className="depzv-problem" role="alert">{textOf(problem)}{problem.details.reason === "android_browser" && <> <a href={androidAppUrl}>Get the app</a></>}</p>}
       {camera && !camera.calibration && <p className="depzv-problem" role="alert">No calibration was found for this camera, so there is no depth. Check the internet connection, then connect again.</p>}
       {busy && <p className="depzv-busy" role="status">{busy}…</p>}
+      {pipeline && method !== "none" && busy === null && <Computing pipeline={pipeline} before={(stats?.delay ?? 0) / 1000} />}
       {asking && (
         <div className="depzv-problem" role="dialog" aria-label="Licence">
           <p>Accurate uses a model under the {modelOf("accurate").licence}. <a href={modelOf("accurate").licenceUrl} target="_blank" rel="noreferrer">Read it</a>. The model's file is {Math.round(modelOf("accurate").sizeBytes / 1e6)} MB.</p>
@@ -316,14 +330,14 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
           </div>
           {alignable && <p className="depzv-note">{camera ? "A correction is kept in this browser, not in the camera." : "A correction is for this playback only."}</p>}
           <h2>Speed</h2>
-          <div className="depzv-row"><span className="depzv-label">Shown</span><span data-testid="fps">{stats ? `${stats.fps.toFixed(1)} fps` : "—"}</span></div>
+          <div className="depzv-row"><span className="depzv-label">Shown</span><span data-testid="fps">{stats?.fps != null ? rateText(stats.fps) : "—"}</span></div>
           <div className="depzv-row"><span className="depzv-label">Work per frame</span><span>{stats ? `${Math.round(stats.delay)} ms` : "—"}</span></div>
         </aside>
       </main>
       {recording && (
         <footer className="depzv-player">
-          <button type="button" className="depzv-main" onClick={() => { if (paused) recording.play(); else recording.pause(); setPaused(!paused); }}>{paused ? "Play" : "Pause"}</button>
-          <input type="range" aria-label="Position" min={0} max={recording.recording.frameCount - 1} value={at} onChange={(e) => recording.seek(Number(e.target.value))} />
+          <button type="button" className="depzv-main" onClick={() => { if (paused) recording.play(); else recording.pause(); shown.current.clear(); setPaused(!paused); }}>{paused ? "Play" : "Pause"}</button>
+          <input type="range" aria-label="Position" min={0} max={recording.recording.frameCount - 1} value={at} onChange={(e) => { shown.current.clear(); recording.seek(Number(e.target.value)); }} />
           <span>{at + 1} / {recording.recording.frameCount}</span>
         </footer>
       )}

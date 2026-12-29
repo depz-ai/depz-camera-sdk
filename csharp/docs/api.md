@@ -381,7 +381,7 @@ Opens the source and prepares the stages (the depth stage warms its engine up). 
 public void Stop()
 ```
 
-Stops it: closes the source, stops the SDK's threads. Frames still held stay valid.
+Stops it: closes the source, stops the SDK's threads. Frames still held stay valid. Inside a stage's or a source's own call it returns at once, and the pipeline ends after that call (a Stop from outside then waits for that end); inside a call that Start makes, Start throws DepzException(Aborted).
 
 #### Pipeline.ResetCameraSource
 
@@ -1016,7 +1016,7 @@ Parameters:
 - `FramesCaptured`: Frames the capture read from the device since the source was made (across a reopen): a liveness signal independent of a slow or stalled pipeline.
 - `FramesLost`: Frames the camera sent that the capture did not deliver in the current stream (gaps in the driver's frame sequence; Linux only).
 - `PacketsWithoutTime`: Packets the capture library gave without a timestamp (skipped).
-- `FramesSkippedAtStart`: Pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 6 on, a Varius V from 7 on; else 0). Nobody gets them; they count in FramesCaptured, not in FramesLost.
+- `FramesSkippedAtStart`: Pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on; else 0). Nobody gets them; they count in FramesCaptured, not in FramesLost.
 
 ### FrameSource
 
@@ -3492,7 +3492,7 @@ Where a camera's calibration was read from (Python: CalibrationSource).
 - `Name`: The word in the camera's USB name (schemes 5 and 8).
 - `Flash`: The camera's flash record (schemes 51, 81, 30, ...).
 - `Web`: The web copy, by serial and calibration number.
-- `Frames`: The camera's first pictures (a Varius from firmware 6 on, a Varius V from 7 on).
+- `Frames`: The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on).
 - `Cache`: This computer's copy of a calibration the first pictures or the web gave before (`Settings.CalibrationCache`).
 
 ### CameraInfo

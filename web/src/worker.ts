@@ -2,22 +2,25 @@
 // The SDK's worker: the core and the network, one request after the other; a second one of the same
 // does the recalibration. Internal.
 import createDepzWeb from "../wasm/out/depz_web.mjs";
-import { modelOf } from "./catalog.ts";
+import { modelOf, type ModelRecord } from "./catalog.ts";
 import { Core, type RecordingFrame } from "./core.ts";
-import { Network } from "./engine.ts";
 import { DepzError, ErrorCode, recordOfError } from "./errors.ts";
 import { readStrip, StartReader } from "./firstFrames.ts";
 import { loadModel } from "./models.ts";
+import { NetworkLink } from "./networkLink.ts";
 import { restIsBlank, type TiledMode, untile } from "./tiles.ts";
 import type { FloatMap, Picture, RawPicture, Reply, Request, Requests, Result, Setup } from "./protocol.ts";
 
 const scope = self as unknown as { postMessage(m: Reply, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent<Request>) => void) | null };
 
+const PATIENCE_MS = 300; // how long another setup waits for the run of the network it does not want any more
+const DROPPED = new DepzError(ErrorCode.Aborted, "another setup was asked for");
 const FOREIGN_PICTURES = 30; // one after the other: the camera sends something else
 
 let core: Core | null = null;
 let setup: Setup = { method: "none", engine: "wasm", modelIndex: null, webgpuRuntimeUrl: null, view: null, points: false };
-let network: { key: string; net: Network } | null = null;
+let network: { key: string; net: NetworkLink } | null = null;
+let run: Promise<unknown> | null = null; // the network's, while it is not over
 let canvasOf = "";
 let canvas: Result["canvas"] = null;
 let calibrationSet = false;
@@ -73,12 +76,40 @@ function floats(kind: "depth" | "pointCloud"): FloatMap | null {
   return im && { width: im.width, height: im.height, data: new Float32Array(im.data as Float32Array) };
 }
 
+const presetOf = (s: Setup): ModelRecord | null => (s.method === "fast" || s.method === "balanced" || s.method === "accurate" ? modelOf(s.method) : null);
+const networkKey = (s: Setup): string | null => { const m = presetOf(s); return m && `${m.file} ${s.engine}`; };
+
+/** The setup's network, made when it is not there; the former one is let go once the new one runs. */
+async function networkOf(s: Setup): Promise<NetworkLink> {
+  const m = presetOf(s)!, key = networkKey(s)!;
+  if (network?.key !== key) {
+    const bytes = await loadModel(m, s.modelIndex, (progress) => scope.postMessage({ progress }));
+    const net = await NetworkLink.open(s.engine, bytes, s.webgpuRuntimeUrl);
+    network?.net.end(DROPPED);
+    network = { key, net };
+  }
+  return network.net;
+}
+
+/** Another network, or none, is asked for: a run of the present one that is not over soon is ended with
+ * it (Accurate on the processor takes half a minute). Should the new setup be refused, it is made again. */
+function dropRunFor(s: Setup): void {
+  const now = run;
+  if (now === null || networkKey(s) === network?.key) return;
+  setTimeout(() => {
+    if (run !== now) return;
+    network?.net.end(DROPPED);
+    network = null;
+  }, PATIENCE_MS);
+}
+
 /** The canvas for the setup and the frame's size; made again when one of them changed. */
 function fit(c: Core): void {
   const raw = c.image("raw")!;
   let w = 640, h = 360;
-  if (setup.method === "fast" || setup.method === "balanced" || setup.method === "accurate") {
-    ({ width: w, height: h } = modelOf(setup.method));
+  const preset = presetOf(setup);
+  if (preset !== null) {
+    ({ width: w, height: h } = preset);
   } else {
     const eyeW = raw.width / 2;
     if (eyeW <= 640 || setup.method === "none") { w = Math.floor(eyeW); h = raw.height; } else { h = Math.round((raw.height * 640) / eyeW); }
@@ -101,6 +132,7 @@ async function process(f: { index: number; ptsUs: number }): Promise<Result> {
     out.milliseconds.total = performance.now() - t0;
     return out;
   }
+  const net = presetOf(setup) && await networkOf(setup); // gone when a setup was refused after its run had been ended
   fit(c);
   c.rectify();
   const t1 = performance.now();
@@ -110,8 +142,15 @@ async function process(f: { index: number; ptsUs: number }): Promise<Result> {
       c.match(setup.method);
     } else {
       const { inputs, outputName } = c.networkInputs(modelOf(setup.method).family);
-      const o = await network!.net.run(inputs, outputName);
-      c.networkOutput(o.data, o.shape);
+      try {
+        const running = run = net!.run(inputs, outputName), o = await running;
+        c.networkOutput(o.data, o.shape);
+      } catch (e) {
+        if (e === DROPPED) return nothing({ index: f.index, ptsUs: f.ptsUs });
+        throw e;
+      } finally {
+        run = null;
+      }
     }
     out.depth = floats("depth");
     if (setup.points) { c.pointCloud(); out.points = floats("pointCloud"); }
@@ -165,15 +204,7 @@ const handlers: { [K in keyof Requests]: (a: Requests[K][0]) => Promise<Requests
     return info;
   },
   async setup(s) {
-    if (s.method === "fast" || s.method === "balanced" || s.method === "accurate") {
-      const m = modelOf(s.method), key = `${m.file} ${s.engine}`;
-      if (network?.key !== key) {
-        const bytes = await loadModel(m, s.modelIndex, (progress) => scope.postMessage({ progress }));
-        const net = await Network.open(s.engine, bytes, s.webgpuRuntimeUrl);
-        await network?.net.close();
-        network = { key, net };
-      }
-    }
+    if (presetOf(s) !== null) await networkOf(s);
     setup = s;
     return null;
   },
@@ -200,7 +231,7 @@ const handlers: { [K in keyof Requests]: (a: Requests[K][0]) => Promise<Requests
   raw({ after }) {
     if (taken <= after || !calibrationSet) return null;
     const im = theCore().image("raw");
-    const model = setup.method === "fast" || setup.method === "balanced" || setup.method === "accurate" ? modelOf(setup.method).family : "";
+    const model = presetOf(setup)?.family ?? "";
     return im && { number: taken, width: im.width, height: im.height, data: new Uint8Array(im.data as Uint8Array), model, focal: canvas?.fx ?? 0 };
   },
   recalOpen(a) {
@@ -217,6 +248,7 @@ const handlers: { [K in keyof Requests]: (a: Requests[K][0]) => Promise<Requests
 
 let queue: Promise<void> = Promise.resolve();
 scope.onmessage = ({ data }) => {
+  if (data.op === "setup") dropRunFor(data.args);
   queue = queue.then(async () => {
     try {
       const result = await (handlers[data.op] as (a: unknown) => unknown)(data.args);

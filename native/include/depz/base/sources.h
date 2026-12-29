@@ -78,6 +78,8 @@ DEPZ_API depz_status depz_source_open(depz_source *s);
  * DEPZ_E_BUSY. A source that can give no more frames (a camera gone): its
  * failure's code. One consumer only. */
 DEPZ_API depz_status depz_source_grab(depz_source *s, int32_t timeout_ms, depz_frame **out);
+/* Closes it; closed already: DEPZ_OK. A program's own source may call it from
+ * its own callbacks (open, grab, close): it does not wait for the call it is in. */
 DEPZ_API depz_status depz_source_close(depz_source *s);
 DEPZ_API void depz_source_release(depz_source *s);
 
@@ -145,7 +147,7 @@ typedef struct {
                                     with a part of the picture missing (dropped) */
   int64_t packets_without_time;  /* a camera: packets without a timestamp (skipped) */
   int64_t frames_skipped_at_start; /* a camera: pictures of the current stream that carried the
-                                    camera's calibration as a strip over the first lines (a Varius from firmware 6
+                                    camera's calibration as a strip over the first lines (a Varius from firmware 8
                                     on, a Varius V from 7 on; else 0). Nobody gets them;
                                     they count in frames_captured, not in frames_lost, and take
                                     no sequence */

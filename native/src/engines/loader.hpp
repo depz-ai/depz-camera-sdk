@@ -26,6 +26,7 @@
 #include <nlohmann/json.hpp>
 
 #include "engines/manifest.hpp"
+#include "engines/plugin_abi.h"
 #include "engines/plugin_name.hpp"
 #include "inference/objects.hpp"
 
@@ -205,6 +206,11 @@ class Loader {
   // their levels: for the caller's log; none from a plugin without the export.
   std::vector<std::pair<depz_log_level, std::string>> take_logs(const std::string &kind);
 
+  // fn is called before a long build in an open of this kind on this thread
+  // (depz_engine_plugin_on_build); NULL takes it back. The kind's plugin is loaded already
+  // (probe); one without the export never calls it.
+  void on_build(const std::string &kind, depz_engine_plugin_build_fn fn, void *user);
+
   // The vendor components this process has loaded: name -> folder (the tests).
   std::map<std::string, std::string> loaded_components() const;
 
@@ -221,6 +227,7 @@ class Loader {
     void *init = nullptr, *engine = nullptr;
     void *host_check = nullptr;  // optional (depz_engine_plugin_host_check)
     void *take_log = nullptr;  // optional (depz_engine_plugin_take_log)
+    void *on_build = nullptr;  // optional (depz_engine_plugin_on_build)
   };
   struct Loaded {
     std::string dir, version;
@@ -236,6 +243,8 @@ class Loader {
   };
 
   Plugin &plugin_locked(const std::string &kind);
+  // An optional export of the kind's loaded plugins.
+  std::vector<void *> plugin_exports(const std::string &kind, void *Plugin::*which);
   // The path of a plugin's file, loading nothing; "" with why when there is none.
   std::string plugin_file_locked(const std::string &kind, std::string *why, nlohmann::json *details) const;
   // The engine's state through the pack that serves it here (of several, the installed one

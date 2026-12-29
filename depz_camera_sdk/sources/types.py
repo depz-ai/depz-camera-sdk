@@ -299,7 +299,7 @@ class SourceStats:
 
     frames_skipped_at_start: int = 0
     """Pictures of the current stream that carried the camera's calibration
-    as a strip over the first lines: a Varius from firmware 6
+    as a strip over the first lines: a Varius from firmware 8
     on, a Varius V from 7 on; else 0. Nobody gets them (the pipeline, a recording, the automatic
     exposure). They are not lost: they count in :attr:`frames_captured`,
     not in :attr:`frames_lost`, and take no :attr:`RawFrame.sequence`."""

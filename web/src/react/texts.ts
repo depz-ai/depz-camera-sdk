@@ -40,6 +40,13 @@ export function textOf(e: DepzError): string {
   return BY_REASON[String(e.details.reason)] ?? BY_CODE[errorCodeName(e.code)] ?? "Something went wrong. Reload the page and try again.";
 }
 
+/** Pictures a second; a slow model's the other way round. */
+export const rateText = (fps: number): string => (fps >= 0.5 ? `${fps.toFixed(1)} fps` : `1 picture in ${Math.round(1 / fps)} s`);
+
+/** A picture that takes long: for how long already, and how long the one before took (0: there was none). */
+export const computingText = (seconds: number, before: number): string =>
+  `Computing the depth of this picture: ${seconds} s${before >= 1 ? `. The one before took ${Math.round(before)} s.` : ""}`;
+
 const GOOD = "#22c55e", FAIR = "#84cc16", BAD = "#ef4444", WAIT = "#f59e0b", WORK = "#3b82f6", NONE = "#9ca3af";
 const px = (v: number | null): string => (v === null ? "an unknown amount" : `${Math.abs(v).toFixed(2)} px`);
 

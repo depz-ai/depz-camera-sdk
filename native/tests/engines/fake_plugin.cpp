@@ -3,6 +3,7 @@
 // A stand-in engine plugin (tests/unit_engines.cpp): built several times, with
 // another plugin ABI or SDK version (FAKE_ABI, FAKE_SDK) for the refusal tests; FAKE_OLD: a
 // plugin of an engine pack of 0.3 (ABI 1: take_warning, no take_log).
+// Its open of a model named "new..." asks the host before a build (plugin_build.hpp).
 // Its open notes two records for the host's log (plugin_log.hpp): DEBUG and WARNING.
 // Its init loads the runtime the host names (by absolute path) and calls it (FAKE_LINKED:
 // linked to the runtime instead, as a C++-API plugin is);
@@ -13,6 +14,7 @@
 #include <dlfcn.h>
 
 #include "engines/plugin_abi.h"
+#include "engines/plugin_build.hpp"
 #include "engines/plugin_log.hpp"
 
 #ifndef FAKE_ABI
@@ -31,6 +33,7 @@ struct Echo {
 };
 
 depz_status open_echo(void *, const char *model, void **session) {
+  if (std::strncmp(model, "new", 3) == 0 && depz::engines::plugin_build::cancelled()) return DEPZ_E_ABORTED;
   depz::engines::plugin_log::note(DEPZ_LOG_DEBUG, std::string("fake compiled ") + model + " for CPU");
   depz::engines::plugin_log::note(DEPZ_LOG_WARNING, std::string("fake opened ") + model + " without its cache");
   *session = new Echo();
@@ -98,6 +101,9 @@ DEPZ_ENGINE_PLUGIN_API size_t depz_engine_plugin_take_warning(char *, size_t) { 
 #else
 DEPZ_ENGINE_PLUGIN_API size_t depz_engine_plugin_take_log(depz_log_level *level_out, char *out, size_t cap) {
   return depz::engines::plugin_log::take(level_out, out, cap);
+}
+DEPZ_ENGINE_PLUGIN_API void depz_engine_plugin_on_build(depz_engine_plugin_build_fn fn, void *user) {
+  depz::engines::plugin_build::set(fn, user);
 }
 #endif
 

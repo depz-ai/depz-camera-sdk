@@ -142,6 +142,80 @@ namespace Depz.Camera.Sdk.Tests
             pipe.Stop();
         }
 
+        /// <summary>Calls Hook in its Prepare ("prepare") or on its first frame ("process").</summary>
+        sealed class HookStage : Stage
+        {
+            readonly string _where;
+            public Action Hook = () => { };
+            public int Frames;
+            public TimeSpan Took;
+            public HookStage(string where) { _where = where; }
+            public override string Name => "hook";
+            public override Streams Streams => Streams.Disparity;
+            public override void Prepare(StageGeometry geometry) => At("prepare");
+            public override void Process(StageFrame frame) { if (Frames++ == 0) At("process"); }
+
+            void At(string where)
+            {
+                if (where != _where) return;
+                var t = System.Diagnostics.Stopwatch.StartNew();
+                Hook();
+                Took = t.Elapsed;
+            }
+        }
+
+        static PipelineConfig HookConfig => new PipelineConfig
+            { Streams = Streams.Raw | Streams.Disparity, MaxOutputQueue = 1, OutputDropPolicy = DropPolicy.Block, NoFramesAfterS = null };
+
+        /// <summary>Stop and Dispose from the pipeline's own worker do not wait for the call they are
+        /// made in, and do not free the pipeline under it or under a Get in progress.</summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_stage_may_stop_or_dispose_its_pipeline(bool dispose)
+        {
+            var src = new Synthetic(1000);
+            var stage = new HookStage("process");
+            using var pipe = new Pipeline(src, new Stage[] { stage }, HookConfig);
+            stage.Hook = dispose ? pipe.Dispose : pipe.Stop;
+            var t = System.Diagnostics.Stopwatch.StartNew();
+            pipe.Start();
+            try { while (pipe.Get(TimeSpan.FromSeconds(10)) is { } p) p.Dispose(); }
+            catch (ObjectDisposedException) { Assert.True(dispose); }   // disposed between two Gets
+            while (System.Threading.Volatile.Read(ref src.Closes) == 0 && t.Elapsed < TimeSpan.FromSeconds(10)) System.Threading.Thread.Sleep(5);
+            Assert.True(t.Elapsed < TimeSpan.FromSeconds(2), $"ended after {t.Elapsed}");
+            Assert.True(stage.Took < TimeSpan.FromSeconds(1), $"returned after {stage.Took}");
+            Assert.Equal((1, 1), (src.Closes, stage.Frames));
+            Assert.False(pipe.IsRunning);
+        }
+
+        /// <summary>A Stop from outside waits for the end of the one a stage began.</summary>
+        [Fact]
+        public void A_second_stop_waits_for_the_one_a_stage_began()
+        {
+            var src = new Synthetic(1000);
+            var stage = new HookStage("process");
+            using var asked = new System.Threading.ManualResetEventSlim();
+            using var pipe = new Pipeline(src, new Stage[] { stage }, HookConfig);
+            stage.Hook = () => { pipe.Stop(); asked.Set(); System.Threading.Thread.Sleep(200); };
+            pipe.Start();
+            Assert.True(asked.Wait(TimeSpan.FromSeconds(10)));
+            pipe.Stop();
+            Assert.Equal((1, 1), (src.Closes, stage.Frames));
+        }
+
+        [Fact]
+        public void A_stop_inside_Start_ends_that_Start()
+        {
+            var src = new Synthetic(1000);
+            var stage = new HookStage("prepare");
+            using var pipe = new Pipeline(src, new Stage[] { stage }, HookConfig);
+            stage.Hook = pipe.Stop;
+            Assert.Equal(ErrorCode.Aborted, Assert.Throws<DepzException>(() => pipe.Start()).Code);
+            Assert.Equal((1, 0), (src.Closes, stage.Frames));
+            Assert.False(pipe.IsRunning);
+        }
+
         /// <summary>Photo mode (Python's request_photo / wait_photo): the stage runs only on the
         /// requested frame, which is the photo; the others are previews without its streams.</summary>
         [Fact]

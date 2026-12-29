@@ -37,6 +37,9 @@ typedef depz_status (*depz_engine_plugin_init_fn)(const depz_engine_plugin_host_
 typedef depz_status (*depz_engine_plugin_engine_fn)(const char *slug, depz_engine_vtable_t *vt);
 typedef depz_status (*depz_engine_plugin_host_check_fn)(const char *slug, char *reason_out, size_t reason_cap);
 typedef size_t (*depz_engine_plugin_take_log_fn)(depz_log_level *level_out, char *out, size_t cap);
+/* What the host is told before a long build; nonzero: cancel it. */
+typedef int32_t (*depz_engine_plugin_build_fn)(void *user);
+typedef void (*depz_engine_plugin_on_build_fn)(depz_engine_plugin_build_fn fn, void *user);
 
 #if defined(DEPZ_BUILDING_ENGINE_PLUGIN)
 #define DEPZ_ENGINE_PLUGIN_API DEPZ_EXPORT_SYMBOL
@@ -67,6 +70,11 @@ DEPZ_ENGINE_PLUGIN_API depz_status depz_engine_plugin_host_check(const char *slu
  * the reference's engine logs it); the openvino plugin: DEBUG, the devices OpenVINO compiled
  * the model for (EXECUTION_DEVICES: the placement's evidence). */
 DEPZ_ENGINE_PLUGIN_API size_t depz_engine_plugin_take_log(depz_log_level *level_out, char *out, size_t cap);
+/* Optional: fn is called once by an open on the calling thread that has to build the model for
+ * minutes (the tensorrt plugin without a cached plan), before it builds; when fn returns nonzero
+ * the open fails with DEPZ_E_ABORTED. fn NULL: none. The host sets it before the open and takes
+ * it back after. */
+DEPZ_ENGINE_PLUGIN_API void depz_engine_plugin_on_build(depz_engine_plugin_build_fn fn, void *user);
 #endif
 
 #ifdef __cplusplus

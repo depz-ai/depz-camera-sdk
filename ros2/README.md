@@ -44,7 +44,7 @@ terminal now has ROS switched on.
 Download the file of your distribution from the SDK's release, `ros-jazzy-depz-camera_<version>-1noble_amd64.deb`
 (Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); on ARM64 the `_arm64.deb` beside it,
 `ros-jazzy-depz-camera_<version>-1noble_arm64.deb` or `ros-humble-depz-camera_<version>-1jammy_arm64.deb`;
-this package is version **0.8.0**. Install it with `apt`, which also takes the few ROS packages it needs:
+this package is version **0.8.1**. Install it with `apt`, which also takes the few ROS packages it needs:
 
 <!-- doc-check: skip — apt installs the file the user downloaded -->
 ```bash
@@ -880,6 +880,8 @@ Humble) with a DEPZ Clarity at 1280x720, 30 frames a second:
 
 The pictures come at the rate of the depth; `depth_model:=none` publishes them at the camera's own.
 
+On a Jetson the first start of each neural model takes about 5 minutes, while TensorRT prepares it; later starts take seconds.
+
 ### A robot without network
 
 A neural model's files are downloaded at the node's first start on a computer, into the cache of the user who runs it
@@ -1246,7 +1248,7 @@ second line says so, and the node goes on by itself when the write is done.
 
 <!-- doc-check: skip — the SDK's own refusals, as the node prints them -->
 ```text
-[FATAL] camera SERIAL has firmware 1; it is used from firmware 6 on: update it in the DEPZ viewer, or with 'python -m depz_camera_tools.update_firmware SERIAL' (pip install -U depz-camera-tools)
+[FATAL] camera SERIAL has firmware 1; it is used from firmware 8 on: update it in the DEPZ viewer, or with 'python -m depz_camera_tools.update_firmware SERIAL' (pip install -U depz-camera-tools)
 [FATAL] camera SERIAL has no calibration (number 0)
 [FATAL] no calibration of camera SERIAL verifies against its crc [flash: …; web: …]
 [FATAL] the serial of camera SERIAL names no model this SDK knows
@@ -1256,7 +1258,7 @@ The camera is there and the SDK will not use it; waiting would not change that, 
 code 1 (`exit_on_failure`). In a container (`container:=true`) it does not end the process: its status in `/diagnostics` is
 `ERROR`, `state` `FAILED`, `last_error` the same words, and the other cameras go on.
 
-- `has firmware 1; it is used from firmware 6 on`: the camera needs a firmware update, once; the node never writes firmware.
+- `has firmware 1; it is used from firmware 8 on`: the camera needs a firmware update, once; the node never writes firmware.
   See [Update the camera's firmware](#update-the-cameras-firmware).
 - `has no calibration`, or `no calibration … verifies against its crc`: the SDK reads the calibration from the camera
   and, when that copy cannot be used, asks depz.ai for it. The bracket lists each source it tried (the camera's flash, depz.ai) and what it said; a
@@ -1267,7 +1269,7 @@ code 1 (`exit_on_failure`). In a container (`container:=true`) it does not end t
 
 ### Update the camera's firmware
 
-From version 0.8.0 on a DEPZ Varius needs firmware 6 and a DEPZ Varius V firmware 7; a DEPZ Minima needs firmware 3. An older one is not used until it is updated.
+From version 0.8.1 on a DEPZ Varius needs firmware 8 and a DEPZ Varius V firmware 7; a DEPZ Minima needs firmware 3. An older one is not used until it is updated.
 The update takes about half a minute and keeps the camera's serial, calibration and correction; picture settings saved in
 the camera (exposure, white balance ...) return to their defaults. **Do not unplug the camera and do not switch the
 computer off while it runs.**

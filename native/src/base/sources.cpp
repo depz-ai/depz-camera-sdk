@@ -666,7 +666,19 @@ depz_source::~depz_source() {
 }
 
 namespace {
+// The source whose open, grab or close this thread is in, under its lock: a program's own source
+// may close it from there (its callback), which must not wait for that lock.
+thread_local const depz_source *t_in_source = nullptr;
+struct InSource {
+  const depz_source *before = t_in_source;
+  explicit InSource(const depz_source *s) { t_in_source = s; }
+  ~InSource() { t_in_source = before; }
+  InSource(const InSource &) = delete;
+  InSource &operator=(const InSource &) = delete;
+};
+
 // The source's lock for an open or a close: announced first, so a grab in a loop lets it in.
+// Held already by this thread (a call from the source's own callback): nothing to take.
 struct SourceLock {
   // lock_waiters raised while it waits, lowered however the wait ends (a throw included:
   // left raised, every later grab would wait for ever)
@@ -678,7 +690,9 @@ struct SourceLock {
     Waiting &operator=(const Waiting &) = delete;
   };
   std::unique_lock<std::mutex> lock;
-  explicit SourceLock(depz_source &s) {
+  InSource in;  // after the lock: ended before it
+  explicit SourceLock(depz_source &s) : in(&s) {
+    if (in.before == &s) return;
     const Waiting waiting(s.lock_waiters);
     lock = std::unique_lock<std::mutex>(s.mutex);
   }
@@ -704,6 +718,7 @@ depz_status depz_source::grab_frame(int32_t timeout_ms, bool seal, depz_frame **
   // for as long as the scheduler likes (seen: 2 minutes)
   while (lock_waiters.load() > 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   std::lock_guard<std::mutex> lock(mutex);
+  const InSource in(this);
   if (!is_open) {
     // CameraSource.grab: None between a close and a reopen (Pipeline.reset_camera_source
     // rides through it); a camera never opened is the caller's mistake

@@ -689,6 +689,9 @@ struct depz_pipeline : depz::detail::Object {
   // interrupted); joined by the next reset and by the pipeline's end, so no thread of the
   // pipeline outlives its release. Under reset_mu.
   std::thread reset_thread;
+  // The stop asked for in a callback (depz_pipeline_stop, t_worker_of), made there once; joined by
+  // the pipeline's end. It holds no reference (release_pipeline).
+  std::thread stop_thread;
 
   ~depz_pipeline() override;
 };

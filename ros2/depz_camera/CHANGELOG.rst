@@ -2,6 +2,13 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.8.1 (2026-12-29)
+------------------
+* A DEPZ Varius needs firmware 8: the node refuses one with an older firmware
+  and its log names the command that updates it (README, Update the camera's
+  firmware). A DEPZ Varius V stays on firmware 7.
+* Built with SDK 0.8.1.
+
 0.8.0 (2026-12-28)
 ------------------
 * A DEPZ Varius needs firmware 6 and a DEPZ Varius V firmware 7: the node refuses

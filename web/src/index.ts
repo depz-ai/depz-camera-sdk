@@ -173,6 +173,7 @@ export abstract class Pipeline {
   private _calibration: CalibrationInfo | null = null;
   private _recalibration: Recalibration | null = null;
   private second: WorkerLink | null = null;
+  private since: number | null = null;
   private changing: Promise<unknown> = Promise.resolve();
 
   /** @internal */
@@ -187,13 +188,27 @@ export abstract class Pipeline {
     return this._calibration;
   }
 
-  /** Another method, engine, view ... from the next frame on. What cannot run is refused and
+  /** Since when a picture is being worked on (as `performance.now()` counts); null: none is. "accurate" on the
+   * processor takes half a minute for one. */
+  get busySince(): number | null {
+    return this.since;
+  }
+
+  /** @internal */
+  protected async work(picture: Promise<Result>): Promise<Result> {
+    this.since = performance.now();
+    try { return await picture; } finally { this.since = null; }
+  }
+
+  /** Another method, engine, view ... from the next frame on. The picture being worked on is not waited for
+   * when its network is another one and takes long: that picture is left out. What cannot run is refused and
    * everything stays as it was. Changes asked for at once are made one after the other. */
   configure(change: Partial<PipelineOptions>): Promise<void> {
     const made = this.changing.then(async () => {
       const o = { ...this.options, ...change };
       await this.link.ask("setup", setupOf(o));
       this.options = o;
+      if (this.since !== null) this.since = performance.now(); // the next picture has waited until now
     });
     this.changing = made.catch(() => undefined);
     return made;
@@ -346,7 +361,7 @@ export class RecordingPipeline extends Pipeline {
         const early = start + (seek ?? at + 1) * step - now;
         if (early > 1) await wait(early);
       }
-      const r = await this.link.ask("step", { seek });
+      const r = await this.work(this.link.ask("step", { seek }));
       if (r.eof) {
         if (this.loop && frameCount > 0) { this.seekTo = 0; continue; }
         this.running = null;
@@ -470,7 +485,7 @@ export class CameraPipeline extends Pipeline {
     while (!this.closed) {
       const bitmap = await this.next();
       if (this.closed) { bitmap.close(); return; }
-      this.give(await this.link.ask("frame", { bitmap }, [bitmap]));
+      this.give(await this.work(this.link.ask("frame", { bitmap }, [bitmap])));
     }
   }
 

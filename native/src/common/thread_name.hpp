@@ -56,6 +56,7 @@ inline constexpr Name kPipeline{"depz-pipeline"};    // the pipeline's worker (r
 inline constexpr Name kWarmup{"depz-warmup"};        // the stages' warmup while start opens the source
 inline constexpr Name kViewTables{"depz-tables"};    // a wide-angle calibration's view tables while start opens the source
 inline constexpr Name kReopen{"depz-reopen"};        // a source reopened with a time limit
+inline constexpr Name kStop{"depz-stop"};            // the end of a pipeline stopped in a callback of its worker
 inline constexpr Name kInference{"depz-infer"};      // a model's runner (built-in engine slots, an own model)
 inline constexpr Name kRecalibration{"depz-recal"};  // the recalibration's measurements
 inline constexpr Name kCorrectionUpload{"depz-recal-up"};  // the correction store's web upload

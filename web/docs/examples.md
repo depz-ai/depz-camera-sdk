@@ -29,7 +29,8 @@ export function Page() {
 }
 ```
 
-`appUrl` is where the reminder "the application is faster" leads. `reminder` puts your own words in place of that English line, `iphone`
+`appUrl` is where the reminder "the application is faster" leads. On Android the viewer also has the button "Open the app": it opens the
+installed DEPZ Viewer app (from version 0.8.1), or `androidAppUrl`, its installation page, when there is none (default: `appUrl`). `reminder` puts your own words in place of that English line, `iphone`
 in place of the one that a browser on an iPhone does not work, and
 `options` takes `calibrationWeb`, `calibrationWebUrl`, `calibrationWebTimeoutS`, `modelIndex` and `webgpuRuntimeUrl`. The viewer's
 own words are in English only.

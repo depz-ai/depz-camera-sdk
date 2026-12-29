@@ -168,7 +168,7 @@
                 }
               ],
               "returns": "None",
-              "doc": "Stop the worker and release the source, the engine and any\nrecording. Idempotent. Also the cleanup call after a worker\ncrash (:attr:`is_running` already False, :attr:`last_error` set):\nthe device and the engine stay held until this runs."
+              "doc": "Stop the worker and release the source, the engine and any\nrecording. Idempotent. Also the cleanup call after a worker\ncrash (:attr:`is_running` already False, :attr:`last_error` set):\nthe device and the engine stay held until this runs. Called on the\npipeline's own worker (inside a stage's ``process``) it does not wait\nfor the worker, which ends after that call; called inside\n:meth:`start` (a stage's ``warmup`` or ``prepare``, a source's\n``open``) that start ends with ``DepzError`` ``aborted``."
             },
             {
               "name": "reset_camera_source",
@@ -5128,7 +5128,7 @@
               "name": "frames_skipped_at_start",
               "type": "int",
               "default": 0,
-              "doc": "Pictures of the current stream that carried the camera's calibration\nas a strip over the first lines: a Varius from firmware 6\non, a Varius V from 7 on; else 0. Nobody gets them (the pipeline, a recording, the automatic\nexposure). They are not lost: they count in :attr:`frames_captured`,\nnot in :attr:`frames_lost`, and take no :attr:`RawFrame.sequence`."
+              "doc": "Pictures of the current stream that carried the camera's calibration\nas a strip over the first lines: a Varius from firmware 8\non, a Varius V from 7 on; else 0. Nobody gets them (the pipeline, a recording, the automatic\nexposure). They are not lost: they count in :attr:`frames_captured`,\nnot in :attr:`frames_lost`, and take no :attr:`RawFrame.sequence`."
             }
           ],
           "members": []
@@ -5861,7 +5861,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.8.0",
+          "value": "0.8.1",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8543,7 +8543,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.8.0",
+          "value": "0.8.1",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -14020,7 +14020,7 @@
             {
               "name": "FRAMES",
               "value": "frames",
-              "doc": "The camera's first pictures (a Varius from firmware 6 on, a Varius V from 7 on)."
+              "doc": "The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on)."
             },
             {
               "name": "CACHE",
@@ -15483,7 +15483,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.8.0",
+          "value": "0.8.1",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]

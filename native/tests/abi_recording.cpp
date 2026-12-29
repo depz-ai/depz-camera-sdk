@@ -6427,7 +6427,7 @@ const std::set<std::string> &known_names() {
                                           t::kPipeline.text,      t::kWarmup.text,        t::kReopen.text,
                                           t::kInference.text,     t::kRecalibration.text, t::kCorrectionUpload.text,
                                           t::kRecorder.text,      t::kHttp.text,          t::kEnded.text,
-                                          t::kUsb.text,           t::kViewTables.text};
+                                          t::kUsb.text,           t::kViewTables.text,    t::kStop.text};
   return k;
 }
 

@@ -135,6 +135,18 @@ if(DEPZ_WITH_PRIVATE)
   set_tests_properties(abi.recalibration-hooks PROPERTIES LABELS abi TIMEOUT 900 RUN_SERIAL TRUE
     ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
 
+  # The calibration website seen from a program's calls. The program's own getaddrinfo and connect
+  # stand in for the system's in libcurl (exported from the executable): Linux only
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(abi_calibration_web abi_calibration_web.cpp)
+    set_target_properties(abi_calibration_web PROPERTIES ENABLE_EXPORTS TRUE)
+    target_link_libraries(abi_calibration_web PRIVATE depz depz_doctest depz_json depz_warnings depz::internal
+                          ${CMAKE_DL_LIBS})
+    add_test(NAME abi.calibration-web COMMAND abi_calibration_web)
+    set_tests_properties(abi.calibration-web PROPERTIES LABELS abi TIMEOUT 120
+                         ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+  endif()
+
   # App-provided cameras over a stand-in USB device (the usbfs backend's test seam,
   # usbfs::testing; contracts/usbfs/vectors.json app_scan): linked as above, Linux only
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "${DEPZ_CONTRACTS_DIR}/usbfs/vectors.json")

@@ -174,7 +174,7 @@ namespace Depz.Camera.Sdk
         private readonly PipelineConfig _config;
         private readonly Settings _settings = DepzSdk.CurrentSettings;   // in force when it was made: its own from then on
         private depz_pipeline_handle? _native;
-        private bool _started, _stopped;
+        private volatile bool _starting, _started, _stopped;   // Stop comes from the worker's callbacks too
 
         /// <summary>A pipeline on a source with its stages, run in this order on every frame.</summary>
         public Pipeline(FrameSource source, IEnumerable<Stage>? stages = null, PipelineConfig? config = null)
@@ -253,15 +253,24 @@ namespace Depz.Camera.Sdk
         {
             if (_started) throw new DepzException(ErrorCode.InvalidState, "a pipeline starts once");
             var p = Native;
-            Progress.Run(progress, (fn, user) => NativeMethods.depz_pipeline_start(p, fn, user));
-            _started = true;
             _source.AtEof = false;
+            _starting = true;   // the first frames' callbacks, which may Stop, run before start returns
+            try
+            {
+                Progress.Run(progress, (fn, user) => NativeMethods.depz_pipeline_start(p, fn, user));
+                _started = true;
+            }
+            finally { _starting = false; }
         }
 
-        /// <summary>Stops it: closes the source, stops the SDK's threads. Frames still held stay valid.</summary>
+        /// <summary>Stops it: closes the source, stops the SDK's threads. Frames still held stay
+        /// valid. Inside a stage's or a source's own call it returns at once, and the pipeline
+        /// ends after that call (a Stop from outside then waits for that end); inside a call that
+        /// Start makes, Start throws DepzException(Aborted).</summary>
         public void Stop()
         {
-            if (_native == null || !_started || _stopped) return;
+            // stopped already: again all the same, it waits for a stop begun in a callback
+            if (_native == null || _native.IsClosed || !(_starting || _started)) return;
             _stopped = true;
             Status.Check(NativeMethods.depz_pipeline_stop(_native));
         }

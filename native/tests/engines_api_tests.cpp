@@ -332,7 +332,9 @@ TEST_CASE("onnx-cuda with no pack: listed before onnx-cpu, not installed, the re
     CHECK(std::string(info.device) == "cuda");
     CHECK(info.installed == 0);
     CHECK(info.usable == -1);
-#if !DEPZ_TEST_WITH_PRIVATE
+#if defined(__linux__) && defined(__aarch64__)
+    CHECK(std::string(info.unavailable_reason).rfind("onnx-cuda is not offered on linux-aarch64: ", 0) == 0);
+#elif !DEPZ_TEST_WITH_PRIVATE
     CHECK(std::string(info.unavailable_reason) == "the onnx engine plugin is not part of this SDK build");
 #elif defined(__linux__) && defined(__x86_64__)
     CHECK(std::string(info.unavailable_reason) == "engine pack not installed: depz engines install cuda12-bundled");

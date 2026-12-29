@@ -41,8 +41,8 @@ To try it without writing a page, open the
 | Browser | Camera | Recording | Depth on |
 |---|---|---|---|
 | Chrome, Edge: Linux, Windows, macOS | yes | yes | graphics card or processor |
-| Firefox: Linux | a DEPZ Varius from firmware 6 on (a Varius V: 7), 768 x 432 per eye. Others: `mode_not_offered`; use Chrome or Chromium | yes | processor |
-| Chrome: Android | no: the one phone tried (Galaxy S22, Android 13) shows a web page no DEPZ camera, `listCameras()` is empty | yes (tried on the same phone) | tried with Fast |
+| Firefox: Linux | a DEPZ Varius from firmware 8 on (a Varius V: 7), 768 x 432 per eye. Others: `mode_not_offered`; use Chrome or Chromium | yes | processor |
+| Chrome: Android | no: the one phone tried (Galaxy S22, Android 13) shows a web page no DEPZ camera, `listCameras()` is empty. The React viewer has a button that opens the DEPZ Viewer app | yes (tried on the same phone) | tried with Fast |
 | any browser on an iPhone | no: `unsupported_platform` | no | - |
 | Safari, Firefox on Windows and macOS | not tried | not tried | - |
 

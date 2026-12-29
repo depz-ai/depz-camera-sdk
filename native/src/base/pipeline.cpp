@@ -817,8 +817,31 @@ StoredError stalled_end(depz_pipeline *p, const Worker &w) {
   return w.stall;
 }
 
-// The pipeline whose worker this thread is; its release must not wait for itself (depz_pipeline_release).
+// The pipeline whose worker or stop_thread this thread is, or whose source it closes under the
+// pipeline's mutex: a stop and a release in a callback there must not wait for this thread.
 thread_local const depz_pipeline *t_worker_of = nullptr;
+// The pipeline whose start this thread runs (the caller's, and the stages' warmup thread): start
+// holds the pipeline's mutex and waits for the warmup, so a stop from a callback there only asks.
+thread_local const depz_pipeline *t_starting = nullptr;
+struct Starting {
+  const depz_pipeline *before = t_starting;
+  explicit Starting(const depz_pipeline *p) { t_starting = p; }
+  ~Starting() { t_starting = before; }
+  Starting(const Starting &) = delete;
+  Starting &operator=(const Starting &) = delete;
+};
+
+// The pipeline's mutex is held: the source's close callback may stop the pipeline.
+depz_status close_source_of(depz_pipeline *p) {
+  struct Mark {
+    const depz_pipeline *before = t_worker_of;
+    explicit Mark(const depz_pipeline *now) { t_worker_of = now; }
+    ~Mark() { t_worker_of = before; }
+    Mark(const Mark &) = delete;
+    Mark &operator=(const Mark &) = delete;
+  } mark(p);
+  return depz_source_close(p->source.get());
+}
 
 void run_worker(depz_pipeline *p) {
   t_worker_of = p;
@@ -1364,7 +1387,81 @@ depz_status stop_locked(depz_pipeline *p, bool may_detach, bool close_source = t
   // returns; a close here would race the open.
   if (!close_source) return DEPZ_OK;
   p->source->owned_by_pipeline = false;
-  return depz_source_close(p->source.get());
+  return close_source_of(p);
+}
+
+// depz_pipeline_stop with the pipeline's mutex held.
+depz_status stop_under_mutex(depz_pipeline *p) {
+  // A reset's open under way (depz_pipeline_reset_camera_source, also the worker's automatic
+  // one) can hang (a camera that sends nothing): the stop does not wait for it (Python: the
+  // same, _release_resources). The stop is done now (the worker, the recording, the
+  // recalibration, the queue) save the source's close, which the reset does when its open
+  // returns; the last release still waits for that open.
+  if (p->reopening) {
+    std::shared_ptr<depz_pipeline::ResetJob> job;
+    {
+      std::lock_guard<std::mutex> rl(p->reset_mu);
+      job = p->reset_job;
+    }
+    bool pending = false;
+    if (job) {
+      std::lock_guard<std::mutex> jl(job->m);
+      if (!job->done) job->stop_pending = pending = true;
+    }
+    // everything a stop does now (the worker, the recording, the recalibration, the
+    // queue), save the source's close: the reset does it when its open returns
+    if (pending) return stop_locked(p, true, false);
+  }
+  return stop_locked(p, true);
+}
+
+// stop_thread: the stop asked for in a callback on the worker, once the worker has ended. It waits
+// without the pipeline's mutex, which that callback may need, and with no limit: to give the worker
+// up here would take a reference for it, perhaps after the last one is gone. Another thread's stop
+// and the last release give it up after its grace (release_pipeline), while they hold a reference.
+void finish_stop(depz_pipeline *p) {
+  const depz::threads::Named thread_name(depz::threads::kStop);
+  t_worker_of = p;
+  {
+    std::unique_lock<std::mutex> lock(p->qmu);
+    const auto exited = [&] { return p->worker_exited; };
+    if (!p->qcv.wait_for(lock, std::chrono::duration<double>(depz_pipeline::kWorkerStopGraceS), exited)) {
+      p->worker_done = true;  // nothing comes any more: a get with no limit ends
+      p->qcv.notify_all();
+      lock.unlock();
+      plog(p, DEPZ_LOG_WARNING,
+           "a callback that asked for the stop has not returned in " + seconds_1(depz_pipeline::kWorkerStopGraceS) +
+               "s: the pipeline ends when it returns");
+      lock.lock();
+      p->qcv.wait(lock, exited);
+    }
+  }
+  guarded([&] {
+    std::lock_guard<std::mutex> lock(p->mutex);
+    return stop_under_mutex(p);
+  });
+}
+
+// One reference less. The last one, after a stop asked for in a callback that has not returned yet,
+// waits for that callback at most the worker's grace, as a stop does, and gives the worker up here,
+// where the reference is still there: the worker then holds the pipeline until the callback returns
+// (never freed when it never does). In the destructor it could only wait without a limit.
+void release_pipeline(depz_pipeline *p) {
+  if (p == nullptr) return;
+  uint32_t n = p->refs.load(std::memory_order_acquire);
+  while (n > 1)
+    if (p->refs.compare_exchange_weak(n, n - 1, std::memory_order_acq_rel, std::memory_order_acquire)) return;
+  bool in_callback;
+  {
+    std::lock_guard<std::mutex> lock(p->qmu);
+    in_callback = p->stop_thread.joinable() && !p->worker_exited;
+  }
+  if (in_callback)
+    guarded([&] {
+      std::lock_guard<std::mutex> lock(p->mutex);
+      return stop_under_mutex(p);
+    });
+  depz::detail::release(p);
 }
 
 // _STREAM_DEPS of the reference: depth needs disparity, the cloud depth and disparity.
@@ -1619,8 +1716,13 @@ depz_pipeline::~depz_pipeline() {
   // a reset with a time limit still opening the source: waited for (bounded by the open's
   // own time), never left running past the release
   if (reset_thread.joinable()) reset_thread.join();
-  std::lock_guard<std::mutex> lock(mutex);
-  if (state == State::running) stop_locked(this, false);
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (state == State::running) stop_locked(this, false);
+  }
+  // Only a callback makes it (the worker's, a reset's close), and those have ended. Never this thread: a release in a
+  // callback there is handed to another one (depz_pipeline_release).
+  if (stop_thread.joinable()) stop_thread.join();
 }
 
 // Python: Pipeline._open_and_spawn up to the worker. The stages' warmup runs on a
@@ -1634,6 +1736,7 @@ depz_status open_and_prepare(depz_pipeline *p, depz_progress_fn progress, void *
   p->warmup_s = -1;
   std::thread warmup([p, &warmup_error] {
     const depz::threads::Named thread_name(depz::threads::kWarmup);
+    const Starting starting(p);
     const int64_t t0 = now_ns();
     bool ran = false;
     for (auto &st : p->stages) {
@@ -1720,7 +1823,7 @@ depz_status open_and_prepare(depz_pipeline *p, depz_progress_fn progress, void *
   }
   if (const depz_status w = join(); w != DEPZ_OK) return w;
   if (progress != nullptr) progress(user, "warmup", 1, 1);  // may not cancel
-  return DEPZ_OK;
+  return join();                                             // but it may have called stop
 }
 
 extern "C" {
@@ -1831,11 +1934,15 @@ DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_fn prog
       return fail(DEPZ_E_BUSY, "another pipeline runs on this source");
     p->started_ns = now_ns();
     p->stop_requested = false;
-    const depz_status s = open_and_prepare(p, progress, user);
+    const depz_status s = [&] {
+      const Starting starting(p);
+      return open_and_prepare(p, progress, user);
+    }();
     if (s != DEPZ_OK) {
       p->source->owned_by_pipeline = false;
       depz::detail::CallbackScope keep;  // closing must not replace the failure
-      depz_source_close(p->source.get());
+      p->stopping = true;  // it has ended: a stop in the close has nothing to do
+      close_source_of(p);
       keep.finish(DEPZ_OK, "source.close");
       p->state = depz_pipeline::State::stopped;
       return s;
@@ -1951,42 +2058,33 @@ DEPZ_API depz_status depz_pipeline_wait_photo(depz_pipeline *p, int32_t timeout_
 DEPZ_API depz_status depz_pipeline_stop(depz_pipeline *p) {
   return guarded([&]() -> depz_status {
     if (p == nullptr) return depz::detail::null_argument("p");
-    p->stop_requested = true;  // a start in its warmup ends with aborted (it holds mutex)
-    std::lock_guard<std::mutex> lock(p->mutex);
-    // A reset's open under way (depz_pipeline_reset_camera_source, also the worker's automatic
-    // one) can hang (a camera that sends nothing): the stop does not wait for it (Python: the
-    // same, _release_resources). The stop is done now (the worker, the recording, the
-    // recalibration, the queue) save the source's close, which the reset does when its open
-    // returns; the last release still waits for that open.
-    if (p->reopening) {
-      std::shared_ptr<depz_pipeline::ResetJob> job;
-      {
-        std::lock_guard<std::mutex> rl(p->reset_mu);
-        job = p->reset_job;
-      }
-      bool pending = false;
-      if (job) {
-        std::lock_guard<std::mutex> jl(job->m);
-        if (!job->done) job->stop_pending = pending = true;
-      }
-      // everything a stop does now (the worker, the recording, the recalibration, the
-      // queue), save the source's close: the reset does it when its open returns
-      if (pending) return stop_locked(p, true, false);
+    if (t_worker_of == p) {
+      // from a stage's or a source's callback: the stop would wait for this thread, so the pipeline's
+      // stop_thread does it. Another thread's stop meanwhile does the whole stop itself or waits
+      // for this one (mutex), and the last release joins it: neither returns before the end.
+      std::lock_guard<std::mutex> lock(p->qmu);
+      if (p->stopping.exchange(true)) return DEPZ_OK;  // asked for already
+      p->qcv.notify_all();
+      p->stop_thread = std::thread(finish_stop, p);
+      return DEPZ_OK;
     }
-    return stop_locked(p, true);
+    p->stop_requested = true;  // a start in its warmup ends with aborted (it holds mutex)
+    if (t_starting == p) return DEPZ_OK;  // from a callback of that start: it cannot wait for its end
+    std::lock_guard<std::mutex> lock(p->mutex);
+    return stop_under_mutex(p);
   });
 }
 
 DEPZ_API void depz_pipeline_release(depz_pipeline *p) {
   depz::detail::guarded_void([&] {
     if (p != nullptr && t_worker_of == p) {
-      // from a stage's or a source's callback: the last release joins the worker, so another
+      // from a stage's or a source's callback: the last release joins this thread, so another
       // thread does it, and the callback returns
       depz::detail::pin_library();
-      std::thread([p] { depz::detail::guarded_void([p] { depz::detail::release(p); }); }).detach();
+      std::thread([p] { depz::detail::guarded_void([p] { release_pipeline(p); }); }).detach();
       return;
     }
-    depz::detail::release(p);
+    release_pipeline(p);
   });
 }
 
@@ -2008,7 +2106,7 @@ depz_status reset_source_locked(depz_pipeline *p, bool &reopened, std::unique_lo
   p->source_resets++;
   {
     depz::detail::CallbackScope keep;  // a failed close is not the call's failure
-    const depz_status closed = depz_source_close(src);
+    const depz_status closed = close_source_of(p);
     if (closed != DEPZ_OK)
       plog(p, DEPZ_LOG_ERROR,
            "source close during reset failed (non-fatal): " + StoredError::of_thread(closed).message);
@@ -2110,7 +2208,7 @@ DEPZ_API depz_status depz_pipeline_reset_camera_source(depz_pipeline *p, int32_t
         if (stopped) {
           r = false;
           held->source->owned_by_pipeline = false;
-          const depz_status closed = depz_source_close(held->source.get());
+          const depz_status closed = close_source_of(held);
           if (closed != DEPZ_OK)
             plog(held, DEPZ_LOG_ERROR, "source close after the reopen (stopped meanwhile) failed: " +
                                             StoredError::of_thread(closed).message);

@@ -190,10 +190,12 @@ mkdir -p "$out/pack-smoke"
 pack="$(mktemp -d "$out/pack-smoke/run.XXXXXX")"
 top="$pack/src/depz-sdk-native-0.0.0-$(uname -m | sed 's/^x86_64$/linux-x86_64/; s/^aarch64$/linux-aarch64/')"
 mkdir -p "$top/lib" "$top/share/doc/depz/third_party/example" "$pack/arch"
-cp -R "$native/." "$top/lib/"
 printf 'EULA\n' > "$top/share/doc/depz/EULA"; printf 'LICENSE\n' > "$top/share/doc/depz/LICENSE"
 printf 'NOTICE\n' > "$top/share/doc/depz/NOTICE"; printf 'third party\n' > "$top/share/doc/depz/third_party/example/LICENSE"
 if [ "$(uname -s)" = Linux ]; then
+  # the libraries only: a build folder also holds what its tests made, dist.installed's whole archive too
+  cp -RP "$native"/lib*.so* "$top/lib/"
+  if [ -d "$native/depz-engines" ]; then cp -RP "$native/depz-engines" "$top/lib/"; fi
   tar -C "$pack/src" -czf "$pack/arch/$(basename "$top").tar.gz" "$(basename "$top")"
   python3 "$here/tools/pack_nupkg.py" --archives "$pack/arch" --version 0.0.0 --allow-missing --out "$pack/out"
 fi

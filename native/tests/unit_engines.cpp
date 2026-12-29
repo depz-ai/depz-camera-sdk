@@ -2228,6 +2228,45 @@ TEST_CASE("a plugin's records reach the host with their levels, once") {
         }) == 0);
 }
 
+// The host hears of a long build before it starts, and may cancel it.
+TEST_CASE("a plugin asks the host before it builds a model") {
+  TempDir w, dir;
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  {
+    Fetcher f(fetcher(m, dir.str(), w.str()));
+    f.install({"cpu"});
+  }
+  CHECK(in_child([&] {
+          Loader l(loader_config(m, {plugins("good")}));
+          l.add_search_path(dir.str());
+          auto e = l.engine("onnx-cpu");
+          struct Host {
+            int asked = 0;
+            int32_t answer = 0;
+          } host;
+          const depz_engine_plugin_build_fn fn = [](void *u) {
+            static_cast<Host *>(u)->asked++;
+            return static_cast<Host *>(u)->answer;
+          };
+          void *session = nullptr;
+          auto open = [&](const char *model) {
+            const depz_status s = e->vt.open(e->vt.user, model, &session);
+            if (s == DEPZ_OK) e->vt.close(session);
+            return s;
+          };
+          l.on_build("onnx", fn, &host);
+          l.on_build("tensorrt", fn, &host);  // no such plugin loaded: nothing
+          if (open("cached.onnx") != DEPZ_OK || host.asked != 0) return 2;
+          if (open("new.onnx") != DEPZ_OK || host.asked != 1) return 3;
+          host.answer = 1;
+          if (open("new.onnx") != DEPZ_E_ABORTED || host.asked != 2) return 4;
+          l.on_build("onnx", nullptr, nullptr);
+          if (open("new.onnx") != DEPZ_OK || host.asked != 2) return 5;
+          return 0;
+        }) == 0);
+}
+
 // The manifest of manifest_json with the pack's plugin linked to its runtime (a C++ API: MNN).
 std::string linked_manifest(const Wheel &wheel) {
   json m = json::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));

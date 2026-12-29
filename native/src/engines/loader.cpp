@@ -789,6 +789,7 @@ Loader::Plugin &Loader::plugin_locked(const std::string &kind) {
     p.engine = eng;
     p.host_check = symbol(h, "depz_engine_plugin_host_check");
     p.take_log = symbol(h, "depz_engine_plugin_take_log");
+    p.on_build = symbol(h, "depz_engine_plugin_on_build");
     if (!refused.empty()) p.details["refused_plugins"] = refused;
     return p;
   }
@@ -1658,24 +1659,31 @@ std::shared_ptr<DepzEngine> Loader::engine(const std::string &slug) {
   return engines_.at(slug);
 }
 
+std::vector<void *> Loader::plugin_exports(const std::string &kind, void *Plugin::*which) {
+  std::vector<void *> out;
+  std::lock_guard<std::recursive_mutex> lock(mutex_);
+  // by the kind, not the file: a kind may have a second build of its plugin ("tensorrt11")
+  for (const auto &[file, plugin] : plugins_)
+    if (file.rfind(kind, 0) == 0 && file.find_first_not_of("0123456789", kind.size()) == std::string::npos &&
+        plugin.valid && plugin.*which != nullptr)
+      out.push_back(plugin.*which);
+  return out;
+}
+
+void Loader::on_build(const std::string &kind, depz_engine_plugin_build_fn fn, void *user) {
+  for (void *set : plugin_exports(kind, &Plugin::on_build))
+    reinterpret_cast<depz_engine_plugin_on_build_fn>(set)(fn, user);
+}
+
 std::vector<std::pair<depz_log_level, std::string>> Loader::take_logs(const std::string &kind) {
-  std::vector<depz_engine_plugin_take_log_fn> takes;
-  {
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
-    // by the kind, not the file: a kind may have a second build of its plugin ("tensorrt11")
-    for (const auto &[file, plugin] : plugins_)
-      if (file.rfind(kind, 0) == 0 && file.find_first_not_of("0123456789", kind.size()) == std::string::npos &&
-          plugin.valid && plugin.take_log != nullptr)
-        takes.push_back(reinterpret_cast<depz_engine_plugin_take_log_fn>(plugin.take_log));
-  }
   std::vector<std::pair<depz_log_level, std::string>> out;
   // The plugin's queue is per thread: called on the thread that opened. A line longer than the
   // buffer arrives cut short (the plugin hands each line once).
   std::vector<char> buf(4096);
-  for (const auto take : takes)
+  for (void *take : plugin_exports(kind, &Plugin::take_log))
     for (int i = 0; i < 64; i++) {
       depz_log_level level = DEPZ_LOG_WARNING;
-      const size_t n = take(&level, buf.data(), buf.size());
+      const size_t n = reinterpret_cast<depz_engine_plugin_take_log_fn>(take)(&level, buf.data(), buf.size());
       if (n == 0) break;
       out.emplace_back(level, buf.data());
     }

@@ -784,7 +784,7 @@ Closes and reopens a live camera source while the pipeline runs (a wedged camera
 public func stop() throws(DepzError)
 ```
 
-Closes the source and stops the SDK's threads of this pipeline. Frames still held stay valid.
+Closes the source and stops the SDK's threads of this pipeline. Frames still held stay valid. In a stage's or a source's own call it returns at once; a later stop waits for the end.
 
 #### Pipeline.lastError
 
@@ -3307,7 +3307,7 @@ Where a camera's calibration came from (Python: CameraInfo.calibration_source).
 - `name`: The word in the camera's USB name (schemes 5 and 8).
 - `flash`: The camera's flash record (schemes 51, 81, 30, ...).
 - `web`: The web copy, by serial and calibration number.
-- `frames`: The camera's first pictures (a Varius from firmware 6 on, a Varius V from 7 on).
+- `frames`: The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on).
 - `cache`: This computer's copy of a calibration the first pictures or the web gave before (`Settings/calibrationCache`).
 
 ### CameraStatus
@@ -7339,7 +7339,7 @@ A camera: packets without a timestamp (skipped).
 public let framesSkippedAtStart: Int64
 ```
 
-A camera: pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 6 on, a Varius V from 7 on; else 0). Nobody gets them; they count in `framesCaptured`, not in `framesLost`.
+A camera: pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on; else 0). Nobody gets them; they count in `framesCaptured`, not in `framesLost`.
 
 ### GrayImage
 

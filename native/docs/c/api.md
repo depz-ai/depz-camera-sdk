@@ -858,7 +858,7 @@ enum {
   DEPZ_CALIBRATION_SOURCE_FLASH = 2,  /* the camera's flash record (schemes 51, 81, 30, ...) */
   DEPZ_CALIBRATION_SOURCE_WEB = 3,    /* the website, by serial and calibration number */
   DEPZ_CALIBRATION_SOURCE_FRAMES = 4, /* the camera's first pictures (a Varius from
-                                         firmware 6 on, a Varius V from 7 on) */
+                                         firmware 8 on, a Varius V from 7 on) */
   DEPZ_CALIBRATION_SOURCE_CACHE = 5   /* this computer's copy of what FRAMES or WEB gave before
                                          (depz_config_t.calibration_cache) */
 };
@@ -1614,7 +1614,8 @@ failure's code. One consumer only.
 DEPZ_API depz_status depz_source_close(depz_source *s);
 ```
 
-See [`depz_source_grab`](#depz_source_grab).
+Closes it; closed already: DEPZ_OK. A program's own source may call it from
+its own callbacks (open, grab, close): it does not wait for the call it is in.
 
 ### depz_source_release
 
@@ -1622,7 +1623,7 @@ See [`depz_source_grab`](#depz_source_grab).
 DEPZ_API void depz_source_release(depz_source *s);
 ```
 
-See [`depz_source_grab`](#depz_source_grab).
+See [`depz_source_close`](#depz_source_close).
 
 ### depz_source_info_t
 
@@ -1706,7 +1707,7 @@ typedef struct {
                                     with a part of the picture missing (dropped) */
   int64_t packets_without_time;  /* a camera: packets without a timestamp (skipped) */
   int64_t frames_skipped_at_start; /* a camera: pictures of the current stream that carried the
-                                    camera's calibration as a strip over the first lines (a Varius from firmware 6
+                                    camera's calibration as a strip over the first lines (a Varius from firmware 8
                                     on, a Varius V from 7 on; else 0). Nobody gets them;
                                     they count in frames_captured, not in frames_lost, and take
                                     no sequence */
@@ -2118,7 +2119,14 @@ hangs (depz_pipeline_reset_camera_source, also the worker's automatic one:
 no_frames_after_s): it stops everything (the worker, a recording, the
 recalibration) save the source's close, which the reopen does when its open
 returns (a close under the open would race it); the last release still
-waits for that open.
+waits for that open. From a callback on the pipeline's own worker (a
+stage's, a source's) it asks for the stop and returns at once: the worker
+ends after the callback, and the rest is done on another thread. A later
+stop from another thread, and the last release, wait for that end, each at
+most those 5 s: a worker still in its callback then is given up as above,
+and keeps the pipeline until the callback returns. From a callback inside
+depz_pipeline_start (progress, a stage's warmup or prepare, a source's open)
+it returns at once too, and that start ends with DEPZ_E_ABORTED.
 
 ### depz_pipeline_release
 

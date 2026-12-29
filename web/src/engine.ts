@@ -3,9 +3,16 @@
 // An engine that cannot run is an error; no other one is taken in its place.
 import { DepzError, ErrorCode } from "./errors.ts";
 import type { NetworkInput } from "./core.ts";
+import { hasActivationsInARow } from "./onnx.ts";
 import { webgpuRuntime } from "./runtime.ts";
 
 export type EngineName = "webgpu" | "wasm";
+
+// onnxruntime-web 1.31.1 on WebGPU puts an activation into the convolution before it, and then a second one in the
+// first one's place, which is lost: Accurate computed tanh(x) for tanh(leakyRelu(x)), and on some pictures 43 % of the
+// depth was more than 10 % off. Mended in its later versions (their pull request 33666): not needed with one of those.
+// Only for a model with such a pair: without this step Balanced takes 5 % longer on an Intel graphics processor.
+const ONE_BY_ONE = { extra: { optimization: { disable_specified_optimizers: "ConvActivationFusion" } } };
 
 type Ort = typeof import("onnxruntime-web");
 let loaded: { engine: EngineName; ort: Ort } | null = null;
@@ -48,19 +55,21 @@ export class Network {
     }
     try {
       const ort = await runtime(engine, runtimeUrl);
-      return new Network(engine, ort, await ort.InferenceSession.create(model, { executionProviders: [engine] }));
+      return new Network(engine, ort, await ort.InferenceSession.create(model, {
+        executionProviders: [engine], ...(engine === "webgpu" && hasActivationsInARow(model) ? ONE_BY_ONE : {}),
+      }));
     } catch (e) {
       if (e instanceof DepzError) throw e;
       throw new DepzError(ErrorCode.EngineBuildFailed, `the engine "${engine}" could not be made: ${textOf(e)}`, { engine });
     }
   }
 
+  /** The inputs are not to change until it is over. */
   async run(inputs: readonly NetworkInput[], outputName: string | null): Promise<{ data: Float32Array; shape: readonly number[] }> {
     const names = this.session.inputNames;
     if (names.length !== inputs.length) throw new DepzError(ErrorCode.Internal, "the network's inputs are not the model's");
     const feeds: Record<string, import("onnxruntime-web").Tensor> = {};
-    // a copy: the core's memory may move while the network runs
-    inputs.forEach((t, i) => { feeds[names[i]] = new this.ort.Tensor("float32", t.data.slice(), t.shape); });
+    inputs.forEach((t, i) => { feeds[names[i]] = new this.ort.Tensor("float32", t.data, t.shape); });
     const wanted = outputName ?? this.session.outputNames[0];
     try {
       const out = (await this.session.run(feeds, [wanted]))[wanted];

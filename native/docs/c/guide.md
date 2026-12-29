@@ -90,7 +90,9 @@ depz --version                        # the SDK's version (also: depz version)
 ```
 
 On a Jetson TensorRT comes with JetPack (JetPack 6: TensorRT 10.3): `tensorrt-fp16` and
-`tensorrt-fp32` use the system's TensorRT, nothing to install with `depz engines`.
+`tensorrt-fp32` use the system's TensorRT, nothing to install with `depz engines`. The first start of
+each model takes about 5 minutes there, while TensorRT prepares it (the progress function hears
+`"build"`, the log handler one warning); later starts take seconds.
 
 `depz engines install` and the model downloads use the system's HTTP stack: libcurl on Linux
 (the package `libcurl4`) and macOS, WinHTTP on Windows; the system's certificates and proxies
