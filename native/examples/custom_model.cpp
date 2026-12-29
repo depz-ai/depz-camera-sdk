@@ -69,7 +69,7 @@ int main() {
       }
     }
     pipeline.stop();
-    // flush before exit: on Windows a pipe-captured stdout can be lost at process exit (see winhw-flk1)
+    // flush before exit: on Windows a pipe-captured stdout can be lost at process exit
     std::fflush(stdout);
     return 0;
   } catch (const depz::DepzError &e) {

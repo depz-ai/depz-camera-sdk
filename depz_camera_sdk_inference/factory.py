@@ -862,7 +862,7 @@ _SKIPPABLE = frozenset({ErrorCode.UNAVAILABLE,
                         ErrorCode.MODEL_NOT_OFFERED, ErrorCode.DOWNLOAD_FAILED, ErrorCode.NOT_FOUND})
 
 
-def first_usable(choose, attempt):
+def first_usable(choose, attempt, skippable=_SKIPPABLE):
     """The default engine's rule (contracts/models/default_fallthrough.json;
     native: inference/first_usable.hpp): ``choose(skip)`` gives the engine
     the order takes when the engines in ``skip`` are left out (``DepzError``
@@ -873,14 +873,16 @@ def first_usable(choose, attempt):
     ``details["skipped_engines"]`` (engine: why) when something was skipped.
     What was skipped is logged once: at INFO, or as a WARNING when a file was not
     downloaded (the next start may run on the faster engine). An engine asked for by name
-    never comes here: it is the one that runs or the error."""
+    never comes here: it is the one that runs or the error.
+    ``skippable``: another list of codes, for the contract's cases of the web SDK (its named
+    exception there); the SDK itself never gives one."""
     skipped: "dict[str, str]" = {}
     while True:
         engine = choose(frozenset(skipped))
         try:
             out = attempt(engine)
         except DepzError as e:
-            nxt = e.code in _SKIPPABLE
+            nxt = e.code in skippable
             if nxt:
                 try:
                     choose(frozenset(skipped) | {engine})

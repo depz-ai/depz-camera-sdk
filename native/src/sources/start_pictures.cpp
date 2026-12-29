@@ -277,7 +277,8 @@ bool StartPictures::note(std::optional<bool> strip, bool doubtful) {
   seen_++;
   if (marked) {
     if (sends_) doubts_++;
-  } else if (doubtful && doubts_ > 0) {
+    pattern_ = true;
+  } else if (doubtful && doubts_ > 0 && !clean_to_end()) {
     doubts_--;
     marked = true;
   }
@@ -292,7 +293,7 @@ bool StartPictures::note(std::optional<bool> strip, bool doubtful) {
   } else if (strip) {
     clean_++;
   }
-  if (clean_ >= kCleanToEnd) {
+  if (clean_to_end() && !pattern_) {
     looking_ = false;
   } else if (seen_ >= longest_) {
     looking_ = false;

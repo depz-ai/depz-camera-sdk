@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run the native SDK's parity harness on the contract vectors and report each family.
 
-    python3 tests/run_parity.py --build <cmake build dir> [--contracts <contracts dir>]
+    python3 tests/run_parity.py --build <cmake build dir> [--contracts <contracts dir>] [--reports]
 
 The harness (tests/parity/parity.cpp, built as <build>/tests/parity) runs the vectors of
 contracts/ - made by the Python reference - against the native library. This driver runs
-it, prints one line per vector family ("not implemented: skipped" families count as
+it - or, with --reports, takes what the parity.* tests of the ctest run just made wrote into
+<build>/parity-reports/: one part per family, every one of them there and newer than the harness -
+and prints one line per vector family ("not implemented: skipped" families count as
 expected failures, xfail, until they are ported, a known gap of the release with its reason
 in brackets; so do the vectors of closed code in a build without the closed part, "closed
 part not in this build: skipped") with the largest
@@ -31,16 +33,47 @@ DEFAULT_CONTRACTS = HERE.parents[2] / "contracts"
 VECTOR_NAME = re.compile(r"(^|/)([^/]*vectors[^/]*|[^/]*cases[^/]*|manifest)\.json$")
 
 
+def merged_reports(folder: Path, exe: Path) -> tuple[dict | None, list[str]]:
+    """The whole report from the parts ctest's parity.* entries wrote (tests/CMakeLists.txt), as
+    one run of the harness writes it, and what is wrong with the parts."""
+    names = (folder / "families.txt").read_text(encoding="utf-8").split()
+    parts, problems = {}, []
+    for part in ["unit"] + [f"family-{n}" for n in names]:
+        path = folder / f"{part}.json"
+        if not path.exists():
+            problems.append(f"{path} is missing: ctest did not run parity.{part.removeprefix('family-')}")
+        elif path.stat().st_mtime < exe.stat().st_mtime:
+            problems.append(f"{path} is older than the harness: run ctest again")
+        else:
+            parts[part] = json.loads(path.read_text(encoding="utf-8"))
+    if problems:
+        return None, problems
+    report = dict(parts["unit"])                # unknown, ambiguous: its own test case
+    report["families"] = [f for n in names for f in parts[f"family-{n}"]["families"]]
+    if len(report["families"]) != len(names) and report["state"] != "contracts not found: skipped":
+        problems.append(f"{len(report['families'])} families reported, {len(names)} expected")
+    problems += [f"parity.{k.removeprefix('family-')} failed" for k, r in parts.items() if r["state"] == "failed"]
+    return report, problems
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(allow_abbrev=False, description=__doc__.split("\n\n")[0])
     ap.add_argument("--build", required=True, type=Path, help="the CMake build directory")
     ap.add_argument("--contracts", type=Path, default=DEFAULT_CONTRACTS, help="contracts/ of the reference")
+    ap.add_argument("--reports", action="store_true",
+                    help="the report of the ctest run just made (<build>/parity-reports/) instead of a run of the harness")
     args = ap.parse_args(argv)
 
     exe = args.build / "tests" / ("parity.exe" if os.name == "nt" else "parity")
     if not exe.exists():
         print(f"no harness at {exe}: build first (make native)", file=sys.stderr)
         return 2
+    if args.reports:
+        report, problems = merged_reports(args.build / "parity-reports", exe)
+        if report is None:
+            print("\n".join(f"FAIL: {p}" for p in problems))
+            return 1
+        return print_report(report, problems, args.contracts)
     with tempfile.TemporaryDirectory() as tmp:
         report_path = Path(tmp) / "parity_report.json"
         env = None
@@ -52,12 +85,19 @@ def main(argv: list[str] | None = None) -> int:
             print(run.stdout + run.stderr, file=sys.stderr)
             return run.returncode or 1
         report = json.loads(report_path.read_text(encoding="utf-8"))
+    problems = []
+    if run.returncode != 0:
+        print(run.stdout[-4000:])
+        problems.append(f"the harness exited with {run.returncode}")
+    return print_report(report, problems, args.contracts)
 
+
+def print_report(report: dict, problems: list[str], contracts: Path) -> int:
     if report["state"] == "contracts not found: skipped":
-        print(f"parity: contracts not found: skipped ({args.contracts})")
+        print(f"parity: contracts not found: skipped ({contracts})")
         return 0
 
-    problems = [f"no family for {p}" for p in report["unknown"]]
+    problems = problems + [f"no family for {p}" for p in report["unknown"]]
     problems += [f"two families for {p}" for p in report["ambiguous"]]
     for fam in report["families"]:
         if fam["kind"] in ("data", "api", "not_ported"):
@@ -91,10 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"total: {totals['passed']} passed, {totals['failed']} failed, {totals['xfail']} xfail")
     for p in problems:
         print(f"FAIL: {p}")
-    if run.returncode != 0:
-        print(run.stdout[-4000:])
-        print(f"FAIL: the harness exited with {run.returncode}")
-    return 1 if (problems or run.returncode != 0 or totals["failed"]) else 0
+    return 1 if (problems or totals["failed"]) else 0
 
 
 if __name__ == "__main__":

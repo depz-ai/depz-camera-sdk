@@ -416,7 +416,7 @@ class _Coded(str, enum.Enum):
 class RecalibrationMode(_Coded):
     """What recalibration does while the pipeline runs."""
 
-    OFF = ("off", "keeps the stored correction in force but does not change or store it; "
+    OFF = ("off", "keeps the stored correction in force and does not change it; "
                   "only watches (status misalignment, every few seconds)")
     MANUAL = ("manual", "measures; corrects only on Recalibration.trigger()")
     CONTINUOUS = ("continuous", "measures and corrects by itself")
@@ -577,7 +577,7 @@ class RecalibrationConfig:
     mode: RecalibrationMode = RecalibrationMode.CONTINUOUS
     """``continuous`` (measure and correct), ``manual`` (measure; correct
     only on :meth:`Recalibration.trigger`) or ``off`` (the correction
-    the camera stores stays in force but is not changed or stored; it only
+    the camera stores stays in force and is not changed; it only
     watches: the status's misalignment, every few seconds)."""
 
     profile: RecalibrationProfile = field(default_factory=lambda: _board_profile())

@@ -69,7 +69,7 @@ The firmware also advertises 65 modes the SDK does not offer (a crop of the sens
 
 ## Firmware
 
-The SDK uses a DEPZ Varius from firmware 8 on; an older one is refused (`legacy_camera`) until it is updated, once: in the DEPZ viewer, or on a computer without it with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). On Android the DEPZ Viewer app does it from version 0.7.4 on (tried with a Minima only).
+The SDK uses a DEPZ Varius from firmware 8 on; an older one is refused (`legacy_camera`) until it is updated, once: in the DEPZ viewer, or on a computer without it with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). On Android the DEPZ Viewer app does it from version 0.8.1 on (tried with a Minima only).
 
 ## Controls
 

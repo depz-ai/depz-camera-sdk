@@ -87,11 +87,13 @@ namespace Depz.Camera.Sdk
             Check();
             depz_image_t img;
             img.struct_size = (uint)sizeof(depz_image_t);
-            if (NativeMethods.depz_frame_image(_lent, (int)kind, &img) != NativeMethods.DEPZ_OK) return null;
+            var st = NativeMethods.depz_frame_image(_lent, (int)kind, &img);
+            if (st == NativeMethods.DEPZ_E_UNAVAILABLE) return null;   // the frame does not carry it
+            Status.Check(st);
             return new ImageView(_ref, img);
         }
 
-        /// <summary>The frame's number, times and eye.</summary>
+        /// <summary>The frame's number.</summary>
         public long FrameNumber
         {
             get
@@ -110,7 +112,7 @@ namespace Depz.Camera.Sdk
             Check();
             var bpp = format == PixelFormat.Bgr8 ? 3 : format == PixelFormat.F32 ? 4 : 12;
             var stride = strideBytes == 0 ? width * bpp : strideBytes;
-            if (width <= 0 || height <= 0 || stride < width * bpp || pixels.Length < stride * (height - 1) + width * bpp)
+            if (width <= 0 || height <= 0 || stride < (long)width * bpp || pixels.Length < (long)stride * (height - 1) + (long)width * bpp)
                 throw new ArgumentException("pixels, width, height and stride do not describe the image");
             fixed (byte* p = pixels)
             {

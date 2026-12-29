@@ -130,7 +130,7 @@ public enum RecalibrationGrade: Sendable, Equatable, Hashable {
 public enum RecalibrationDistance: Sendable, Equatable, Hashable {
     /// Nothing checks the depth scale: the factory's, a stored one, or the tracker's own.
     case unverified
-    /// The depth scale was set from a known distance in this run in this run.
+    /// The depth scale was set from a known distance in this run.
     case verified
     /// The tracker sees the depth scale off by more than its bar, and it is not corrected.
     case shifted

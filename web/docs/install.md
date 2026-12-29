@@ -36,7 +36,8 @@ On the first visit, compressed. The browser keeps the depth model; the other fil
 | When | What | Size |
 |---|---|---|
 | a camera or a recording is opened | the core | 1.5 MB |
-| depth is asked for, on the graphics card | the runtime, and the model Fast | 7.1 MB + 24.3 MB |
+| depth is asked for, on the graphics card through WebGPU | the runtime, and the model Fast | 7.1 MB + 24.3 MB |
+| depth is asked for, on the graphics card through WebGL | the shaders, and the model Fast | under 0.1 MB + 24.3 MB |
 | depth is asked for, on the processor | the runtime, and the model Fast | 3.8 MB + 24.3 MB |
 
 The model Balanced has 41.7 MB, Accurate 62.5 MB. The models come from depz.ai. To serve them yourself, give the address of

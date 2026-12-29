@@ -201,8 +201,8 @@ typedef struct {
   depz_eye eye;
   /* Where the rectified eye sits in the canvas: depz_canvas_layout_t's fields
    * (as depz_calibration_canvas_layout gives them), when the pipeline rectifies
-   * (has_layout; is_rectified is then 1 too: a source with a calibration; a
-   * program's own source has none, both stay 0). */
+   * (has_layout; is_rectified is then 1 too: a source with a calibration;
+   * without one both stay 0). */
   int32_t has_layout;
   double layout_scale;
   int32_t layout_valid_w, layout_valid_h;

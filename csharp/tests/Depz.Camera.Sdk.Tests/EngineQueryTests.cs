@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using Depz.Camera.Sdk.Native;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -221,6 +222,14 @@ namespace Depz.Camera.Sdk.Tests
                 bo.ForEach(t => t.Dispose());
             }
             finally { inputs.ForEach(t => t.Dispose()); }
+        }
+
+        [Fact]
+        public void An_engine_class_this_binding_does_not_know_is_unknown()
+        {
+            Assert.Equal(new[] { "cpu", "igpu", "nvidia", "unknown" },
+                new[] { NativeMethods.DEPZ_ENGINE_CLASS_CPU, NativeMethods.DEPZ_ENGINE_CLASS_IGPU, NativeMethods.DEPZ_ENGINE_CLASS_NVIDIA, 99 }
+                    .Select(EngineInfo.EngineClassOf));
         }
 
         [Fact]

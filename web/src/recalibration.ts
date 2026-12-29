@@ -29,12 +29,11 @@ type Four = [number, number, number, number];
  * newer of the two is taken (calibration.ts). */
 export type KeptCorrection = Correction & { measured_at: string | null };
 
-/** key null: nothing is kept. c null: the one that was there goes. */
-export function keepCorrection(key: string | null, c: KeptCorrection | null): void {
+/** key null: nothing is kept. */
+export function keepCorrection(key: string | null, c: KeptCorrection): void {
   if (key === null) return;
   try {
-    if (c === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(c));
+    localStorage.setItem(key, JSON.stringify(c));
   } catch (e) {
     console.warn("the correction could not be kept in this browser:", String(e));
   }

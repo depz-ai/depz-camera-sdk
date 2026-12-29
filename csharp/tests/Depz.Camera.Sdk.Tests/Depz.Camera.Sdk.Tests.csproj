@@ -22,6 +22,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Remove="AbiProbe.g.c" />
-    <None Include="$(DepzNativeDir)/**/*" Condition="'$(DepzNativeDir)' != ''" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
+    <!-- the libraries and the engine plugins alone: DepzNativeDir may be a whole build folder -->
+    <None Include="$(DepzNativeDir)/*.dll;$(DepzNativeDir)/*.so;$(DepzNativeDir)/*.so.*;$(DepzNativeDir)/*.dylib" Condition="'$(DepzNativeDir)' != ''" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
+    <None Include="$(DepzNativeDir)/depz-engines/**/*" Condition="'$(DepzNativeDir)' != ''" CopyToOutputDirectory="PreserveNewest" LinkBase="depz-engines" />
   </ItemGroup>
 </Project>

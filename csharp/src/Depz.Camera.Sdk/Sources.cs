@@ -63,7 +63,7 @@ namespace Depz.Camera.Sdk
     /// stream (gaps in the driver's frame sequence; Linux only).</param>
     /// <param name="PacketsWithoutTime">Packets the capture library gave without a timestamp (skipped).</param>
     /// <param name="FramesSkippedAtStart">Pictures of the current stream that carried the camera's
-    /// calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on; else 0). Nobody
+    /// calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody
     /// gets them; they count in FramesCaptured, not in FramesLost.</param>
     public sealed record SourceStats(long FramesCaptured = 0, long FramesLost = 0, long PacketsWithoutTime = 0,
         long FramesSkippedAtStart = 0);
@@ -156,7 +156,7 @@ namespace Depz.Camera.Sdk
         /// declare for the stream) when they differ from the delivered size Open reports, else null
         /// (Python: capture_size). A recording of a camera with turned eyes: the frames as stored,
         /// unturned. A live camera: null - the C ABI gives no streamed size of a live source yet
-        /// (depz_source_info_t has the delivered one; FINDINGS F-swift-04).</summary>
+        /// (depz_source_info_t has the delivered one).</summary>
         public virtual (int Width, int Height)? CaptureSize => null;
 
         private unsafe depz_source_anchors_t Anchors()
@@ -330,8 +330,12 @@ namespace Depz.Camera.Sdk
         /// <summary>A frame decoded with the source's own geometry (<see cref="DecodeToBgr(ReadOnlySpan{byte})"/>
         /// of its payload; Python: decode_to_bgr(raw)). A frame this source's Grab gave: its own picture,
         /// decoded once (<see cref="RawFrame.Image"/>); it stays valid after the frame is disposed.</summary>
-        public ImageView? DecodeToBgr(RawFrame frame) =>
-            ReferenceEquals(frame.GrabbedFrom, this) && !frame.Payload.IsEmpty ? frame.OwnPicture() : DecodeToBgr(frame.Payload);
+        public ImageView? DecodeToBgr(RawFrame frame)
+        {
+            var picture = ReferenceEquals(frame.GrabbedFrom, this) && !frame.Payload.IsEmpty ? frame.OwnPicture() : DecodeToBgr(frame.Payload);
+            GC.KeepAlive(frame);   // its payload's Span keeps nothing
+            return picture;
+        }
 
         /// <summary>A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's own
         /// source (Python: FrameSource.decode_to_bgr's default): YUYV (fourcc "YUYV" in any case,
@@ -388,7 +392,12 @@ namespace Depz.Camera.Sdk
 
         /// <summary>A frame as grayscale (<see cref="DecodeToGray(ReadOnlySpan{byte}, int)"/> of its payload;
         /// Python: decode_to_gray(raw, reduce)).</summary>
-        public GrayImage? DecodeToGray(RawFrame frame, int reduce = 1) => DecodeToGray(frame.Payload, reduce);
+        public GrayImage? DecodeToGray(RawFrame frame, int reduce = 1)
+        {
+            var gray = DecodeToGray(frame.Payload, reduce);
+            GC.KeepAlive(frame);
+            return gray;
+        }
 
         /// <summary>The calibration in force on the source (Python: active_calibration): a recording's
         /// at its position (its base before), a camera's base, a program's source's latest; null when
@@ -783,9 +792,9 @@ namespace Depz.Camera.Sdk
         public SourceImage(ReadOnlyMemory<byte> bgr, int width, int height, long ptsUs, int strideBytes = 0)
         {
             var stride = strideBytes == 0 ? width * 3 : strideBytes;
-            if (width <= 0 || height <= 0 || stride < width * 3)
+            if (width <= 0 || height <= 0 || stride < width * 3L)
                 throw new ArgumentException("width, height and stride must describe a BGR8 image");
-            if (bgr.Length < stride * (height - 1) + width * 3)
+            if (bgr.Length < (long)stride * (height - 1) + width * 3L)
                 throw new ArgumentException("bgr is smaller than the image");
             Bgr = bgr;
             Width = width;
@@ -819,7 +828,7 @@ namespace Depz.Camera.Sdk
         /// <summary>Opens it and describes it.</summary>
         protected abstract SourceInfo OpenSource();
 
-        /// <summary>The next picture within timeout (-1 ms: no limit); null: nothing in time.
+        /// <summary>The next picture within timeout (null: no limit); null: nothing in time.
         /// The end of a finite source: throw DepzException(ErrorCode.EndOfStream).</summary>
         protected abstract SourceImage? GrabImage(TimeSpan? timeout);
 

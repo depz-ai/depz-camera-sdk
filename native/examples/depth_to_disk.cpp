@@ -138,7 +138,7 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "failed: %s (%s)\n", depz::code_name(e.code()), e.what());
   }
   std::printf("%d file(s) written\n", written);
-  // flush before exit: on Windows a pipe-captured stdout can be lost at process exit (see winhw-flk1)
+  // flush before exit: on Windows a pipe-captured stdout can be lost at process exit
   std::fflush(stdout);
   return written > 0 ? 0 : 1;
 }

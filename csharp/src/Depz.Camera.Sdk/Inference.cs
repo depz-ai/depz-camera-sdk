@@ -100,7 +100,7 @@ namespace Depz.Camera.Sdk
 
         /// <summary>The engine's coarse hardware class: "cpu", "igpu" or "nvidia" (engines.json
         /// engine_class; the classes and their ranks are its engine_classes); "cpu" for an engine
-        /// the contract does not name (a program's own); "" for a class this binding does not know
+        /// the contract does not name (a program's own); "unknown" for a class this binding does not know
         /// (a later library's). What a model's recommended and minimum engine class are matched
         /// against. Python: EngineInfo.engine_class.</summary>
         public string EngineClass { get; init; } = "cpu";
@@ -110,7 +110,7 @@ namespace Depz.Camera.Sdk
             NativeMethods.DEPZ_ENGINE_CLASS_CPU => "cpu",
             NativeMethods.DEPZ_ENGINE_CLASS_IGPU => "igpu",
             NativeMethods.DEPZ_ENGINE_CLASS_NVIDIA => "nvidia",
-            _ => "",
+            _ => "unknown",
         };
     }
 

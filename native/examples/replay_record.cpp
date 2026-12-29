@@ -69,7 +69,7 @@ int main(int argc, char **argv) {
     pipeline.stop();
     std::printf("replayed %d frames; the copy holds %lld frames, %lld bytes, %.3f s\n", frames,
                 static_cast<long long>(r.frames), static_cast<long long>(r.bytes), r.duration_s);
-    // flush before exit: on Windows a pipe-captured stdout can be lost at process exit (see winhw-flk1)
+    // flush before exit: on Windows a pipe-captured stdout can be lost at process exit
     std::fflush(stdout);
     return r.frames > 0 && !r.has_error ? 0 : 1;
   } catch (const depz::DepzError &e) {

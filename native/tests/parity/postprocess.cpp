@@ -104,8 +104,8 @@ Result run_postprocess(const fs::path &contracts) {
     bool ok = true;
     for (const json &slug : doc.at("chain")) {
       depz_filter *f = nullptr;
-      ok = c.truth("create " + slug.get<std::string>() + ": " + error_text(),
-                   depz_filter_create(ctx, slug.get<std::string>().c_str(), &f) == DEPZ_OK);
+      ok = depz_filter_create(ctx, slug.get<std::string>().c_str(), &f) == DEPZ_OK;
+      c.truth("create " + slug.get<std::string>() + ": " + error_text(), ok);
       if (!ok) break;
       chain.emplace_back(f);
       depz_filter_domain d = DEPZ_FILTER_DISPARITY;
@@ -117,9 +117,8 @@ Result run_postprocess(const fs::path &contracts) {
       const std::string slug = set[0], name = set[1];
       size_t i = 0;
       while (i < chain.size() && doc.at("chain")[i].get<std::string>() != slug) i++;
-      ok = c.truth("set " + slug + "." + name + ": " + error_text(),
-                   i < chain.size() &&
-                       depz_filter_control_set_number(chain[i].get(), name.c_str(), number(set[2])) == DEPZ_OK);
+      ok = i < chain.size() && depz_filter_control_set_number(chain[i].get(), name.c_str(), number(set[2])) == DEPZ_OK;
+      c.truth("set " + slug + "." + name + ": " + error_text(), ok);
       if (!ok) break;
     }
     if (!ok) continue;

@@ -155,7 +155,7 @@ inline int reflect(int v, int n) {  // cv2.BORDER_REFLECT: fedcba|abcdefgh|hgfed
 // Both eyes side by side, BGR8: the right eye is the left one DISPARITY px to the left and
 // rows_off rows lower (the reference's warpAffine [[1, 0, -DISPARITY], [0, 1, rows_off]]).
 inline std::vector<uint8_t> side_by_side(int rows_off) {
-  const std::vector<uint8_t> left = scene();
+  static const std::vector<uint8_t> left = scene();  // drawn once: half a second in a sanitizer build
   std::vector<uint8_t> out(static_cast<size_t>(EYE_W) * 2 * EYE_H * 3);
   for (int y = 0; y < EYE_H; ++y)
     for (int x = 0; x < EYE_W; ++x) {

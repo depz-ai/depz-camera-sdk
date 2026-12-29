@@ -396,9 +396,9 @@ namespace Depz.Camera.Sdk.Tests
                                 MonoEye = withModel ? Eye.Right : null,
                                 Recalibration = new RecalibrationConfig { Mode = RecalibrationMode.Off, Persist = false, WebCopy = false },
                             });
-                        pipe.Start();
+                        // paused before the start (it opens paused): a frame grabbed before a pause could still land in the recording
                         pipe.Replay.Pause();
-                        while (pipe.Get(TimeSpan.FromMilliseconds(300)) is { } inFlight) inFlight.Dispose();
+                        pipe.Start();
                         Assert.True(pipe.Replay.IsPaused);
                         pipe.Recording.Start(outPath);
                         pipe.Replay.Seek(frame: 0);   // the pipeline's seek: the end it may have seen is gone

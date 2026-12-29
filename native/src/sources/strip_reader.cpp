@@ -98,7 +98,7 @@ StripResult StripReader::note(Seen seen, const StripPiece *piece) {
   start_.note(seen == Seen::kUnreadable ? std::nullopt : std::optional<bool>(strip), seen == Seen::kDoubtful);
   sends_ = sends_ || strip;
   if (strip && piece != nullptr && add(*piece)) result_ = StripResult::kWhole;
-  else if (!start_.looking()) stop();
+  else if (start_.clean_to_end() || !start_.looking()) stop();
   return result_;
 }
 

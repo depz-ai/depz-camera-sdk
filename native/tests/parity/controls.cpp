@@ -120,17 +120,21 @@ void refusal_equal(Check &c, const std::string &path, depz_status got, const jso
 
 void run_public_writes(Result &r, const fs::path &contracts, const json &cases) {
   // the C entries on the contract's recording, a pipeline on it (DEPZ_SCOPE_CAMERA) and the
-  // source itself; without the recording, the camera scope alone
+  // source itself
   depz_context *ctx = nullptr;
   depz_source *src = nullptr;
   depz_pipeline *p = nullptr;
   const fs::path mkv = contracts / "recording" / "tiny_stereo.mkv";
-  if (fs::exists(mkv) && depz_context_create(nullptr, &ctx) == DEPZ_OK &&
+  if (depz_context_create(nullptr, &ctx) == DEPZ_OK &&
       depz_source_create_recording(ctx, mkv.string().c_str(), nullptr, &src) == DEPZ_OK) {
     depz_pipeline_config_t cfg;
     depz_pipeline_config_init(&cfg);
     cfg.streams = DEPZ_STREAM_RAW;
     if (depz_pipeline_create(src, nullptr, 0, &cfg, &p) != DEPZ_OK) p = nullptr;
+  }
+  {
+    Check c(r, "public write: a pipeline on tiny_stereo.mkv");
+    c.truth("created", p != nullptr);
   }
   for (const json &cs : cases) {
     const std::string name = cs.at("name");

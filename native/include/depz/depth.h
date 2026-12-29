@@ -121,7 +121,7 @@ typedef struct {
   int32_t full_width, full_height; /* the whole frame's model input (the region's density);
                                       0, 0 (default): the whole frame's own. Every calibration
                                       shows a region (a wide-angle one: a part of its view
-                                      window); the lens_model that followed until 0.3.4 is gone */
+                                      window) */
 } depz_region_query_t;
 static inline void depz_region_query_init(depz_region_query_t *q) {
   memset(q, 0, sizeof *q);

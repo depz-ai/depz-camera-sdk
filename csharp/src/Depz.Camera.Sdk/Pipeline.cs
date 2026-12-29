@@ -527,6 +527,7 @@ namespace Depz.Camera.Sdk
             var img = disparity.Native();
             fixed (float* pd = depth)
                 Status.Check(NativeMethods.depz_pipeline_disparity_to_depth(Native, &img, pd, disparity.Width * 4));
+            GC.KeepAlive(disparity);
         }
 
         /// <summary>Stops it and releases the native pipeline.</summary>

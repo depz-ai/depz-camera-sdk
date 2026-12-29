@@ -146,11 +146,12 @@ class Settings:
 
     correction_local_copy: bool = _setting(
         True, "DEPZ_CORRECTION_LOCAL_COPY", "switch",
-        "keep a correction the camera cannot take (a system without its storage controls) on this "
-        "computer (the data folder's corrections/) and read it there; the variable off / none / 0: neither")
-    """Keep a correction on this computer (``corrections`` in
-    :attr:`data_dir`) where the camera cannot take it: a system that
-    gives none of its storage controls."""
+        "keep the camera's correction on this computer too (the data folder's corrections/) and read it "
+        "there when the camera holds none; the variable off / none / 0: neither")
+    """Keep the camera's correction on this computer too (``corrections``
+    in :attr:`data_dir`). It is read when the camera holds none (another
+    program erased it) and where the system gives none of the camera's
+    storage controls."""
 
     correction_store: bool = _setting(
         True, "DEPZ_CORRECTION_STORE", "switch",

@@ -460,10 +460,7 @@ typedef struct depz_inference depz_inference;
  * DEPZ_E_ABORTED, nothing created - and (1, 1) after it, also when that failed (its
  * return ignored); a classical matcher reports no "prepare".
  * A cached file costs only stat() calls. To run without network access, fetch first
- * with depz_model_download, or set model_index to a mirror (a local folder or server).
- * Then "prepare" (0, 1) before the engine is created for a network - nonzero
- * cancels: DEPZ_E_ABORTED, nothing created - and (1, 1) after it, also when
- * that failed (its return ignored); a classical matcher reports no "prepare". */
+ * with depz_model_download, or set model_index to a mirror (a local folder or server). */
 DEPZ_INFERENCE_API depz_status depz_inference_create(depz_context *ctx, const char *slug, const char *variant,
                                                      const char *engine, int32_t in_w, int32_t in_h,
                                                      depz_progress_fn progress, void *user,

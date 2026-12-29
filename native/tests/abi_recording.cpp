@@ -82,6 +82,13 @@ depz_source *replay(depz_context *ctx, const std::string &path, depz_replay_mode
   return s;
 }
 
+std::string text_control(depz_pipeline *p, const char *name) {
+  depz_control_t c{};
+  c.struct_size = sizeof c;
+  REQUIRE(depz_control_get(p, DEPZ_SCOPE_PIPELINE, nullptr, name, &c) == DEPZ_OK);
+  return c.value_text;
+}
+
 std::string text(depz_status (*fn)(const depz_source *, char *, size_t, size_t *), const depz_source *s) {
   size_t needed = 0;
   REQUIRE(fn(s, nullptr, 0, &needed) == DEPZ_E_INVALID_ARGUMENT);
@@ -1324,8 +1331,13 @@ TEST_CASE("an every-frame replay blocks by default: a late consumer gets every f
   depz_source_release(s);
 
   // A zero-filled config (a caller that sets no policy by hand) is DEPZ_DROP_OLDEST, as before.
-  CHECK(DEPZ_DROP_OLDEST == 0);
-  CHECK(DEPZ_DROP_BLOCK == 1);
+  static_assert(DEPZ_DROP_OLDEST == 0 && DEPZ_DROP_BLOCK == 1);
+  cfg.output_drop_policy = 0;
+  s = replay(c.ctx, recording("tiny_stereo.mkv"));
+  REQUIRE(depz_pipeline_create(s, nullptr, 0, &cfg, &p) == DEPZ_OK);
+  CHECK(text_control(p, "output_drop_policy") == "drop_oldest");
+  depz_pipeline_release(p);
+  depz_source_release(s);
   cfg.output_drop_policy = 3;  // no policy
   s = replay(c.ctx, recording("tiny_stereo.mkv"));
   CHECK(depz_pipeline_create(s, nullptr, 0, &cfg, &p) == DEPZ_E_INVALID_ARGUMENT);
@@ -1725,6 +1737,7 @@ struct WedgedSource {
   static inline std::mutex mu;
   static inline std::condition_variable cv;
   static inline bool wedge = false, in_grab = false;
+  static inline std::atomic<int> closed{0};
   static inline unsigned char pixels[4][16][3]{};
   static inline int64_t n = 0;
   static depz_source *make(depz_context *ctx) {
@@ -1754,7 +1767,10 @@ struct WedgedSource {
       *pts = n++ * 1000;
       return static_cast<depz_status>(DEPZ_OK);
     };
-    vt.close = [](void *) { return static_cast<depz_status>(DEPZ_OK); };
+    vt.close = [](void *) {
+      closed++;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
     depz_source *s = nullptr;
     REQUIRE(depz_source_create_custom(ctx, &vt, &s) == DEPZ_OK);
     return s;
@@ -1772,12 +1788,6 @@ struct WedgedSource {
   }
 };
 
-std::string text_control(depz_pipeline *p, const char *name) {
-  depz_control_t c{};
-  c.struct_size = sizeof c;
-  REQUIRE(depz_control_get(p, DEPZ_SCOPE_PIPELINE, nullptr, name, &c) == DEPZ_OK);
-  return c.value_text;
-}
 
 }  // namespace
 
@@ -1883,9 +1893,13 @@ TEST_CASE("stop gives up on a wedged worker after 5 s; start refuses while it is
     depz_pipeline_release(p);
   }
   SUBCASE("released by its program while wedged: the worker ends later on its own reference") {
+    const int closed = WedgedSource::closed;
     depz_pipeline_release(p);  // the program's last reference
+    CHECK(WedgedSource::closed == closed);  // the worker still reads it
     WedgedSource::set(false);
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));  // it ends, closes, releases
+    for (int i = 0; i < 1000 && WedgedSource::closed == closed; i++)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    CHECK(WedgedSource::closed == closed + 1);  // it ends, closes, releases
   }
   depz_source_release(s);
 }
@@ -2910,6 +2924,129 @@ TEST_CASE("the canvas: a stage after an asynchronous one gets the frame's canvas
     CHECK(second.seen[i].bytes > 0);
   }
   for (const CanvasKeeper::Seen &k : second.seen) depz_frame_release(k.frame);
+}
+
+namespace {
+
+// An asynchronous stage whose runs end when the gate opens.
+struct GatedStage {
+  std::mutex mu;
+  std::condition_variable cv;
+  int submitted = 0;
+  bool open = false;
+
+  depz_stage *make() {
+    depz_stage_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.name = "gated";
+    vt.streams = DEPZ_STREAM_DISPARITY;
+    vt.user = this;
+    vt.parallel_runs = 1;
+    vt.process = [](void *, depz_frame *) { return static_cast<depz_status>(DEPZ_OK); };
+    vt.submit = [](void *u, depz_frame *, void **run) {
+      auto *s = static_cast<GatedStage *>(u);
+      std::lock_guard<std::mutex> lock(s->mu);
+      s->submitted++;
+      *run = s;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.wait = [](void *u, void *, int32_t ms) {
+      auto *s = static_cast<GatedStage *>(u);
+      std::unique_lock<std::mutex> lock(s->mu);
+      return static_cast<depz_status>(
+          s->cv.wait_for(lock, std::chrono::milliseconds(ms), [s] { return s->open; }) ? DEPZ_OK : DEPZ_E_TIMEOUT);
+    };
+    vt.complete = [](void *, void *, depz_frame *) { return static_cast<depz_status>(DEPZ_OK); };
+    vt.cancel = [](void *, void *) {};
+    depz_stage *st = nullptr;
+    REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
+    return st;
+  }
+};
+
+}  // namespace
+
+// The recording's next calibration puts the frames in flight out first; a seek of the consumer's
+// runs while one of them waits for room. The frame that brought the calibration is from before the
+// seek: it is not put out, and its calibration is not adopted over the one the seek took.
+TEST_CASE("a seek while a calibration change waits for room: the first frame after it is the target's") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;  // the recorded calibrations are the closed part's
+  Context c;
+  // the recording's frame times and its first frame with another calibration than frame 0's
+  std::vector<int64_t> pts;
+  int change = 0;
+  {
+    depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
+    REQUIRE(depz_source_open(s) == DEPZ_OK);
+    std::shared_ptr<const depz::geometry::Calibration> first;
+    for (;;) {
+      depz_frame *f = nullptr;
+      if (depz_source_grab(s, 1000, &f) != DEPZ_OK) break;
+      depz_frame_info_t i{};
+      i.struct_size = sizeof i;
+      REQUIRE(depz_frame_info(f, &i) == DEPZ_OK);
+      depz_frame_release(f);
+      pts.push_back(i.pts_us);
+      depz_calibration *cal = nullptr;
+      REQUIRE(depz_source_active_calibration(s, &cal) == DEPZ_OK);
+      if (!first) first = cal->cal;
+      if (change == 0 && cal->cal != first) change = static_cast<int>(pts.size()) - 1;
+      depz_calibration_release(cal);
+    }
+    depz_source_release(s);
+  }
+  REQUIRE(change >= 2);  // one frame fills the queue, one waits for room
+  REQUIRE(pts.size() >= 3);
+
+  GatedStage stage;
+  depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
+  depz_stage *st = stage.make();
+  depz_recal_config_t rc;
+  depz_recal_config_init(&rc);
+  rc.mode = DEPZ_RECAL_OFF;
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.recalibration = &rc;
+  cfg.output_drop_policy = DEPZ_DROP_BLOCK;
+  cfg.max_output_queue = 1;
+  cfg.pipeline_depth = 64;
+  cfg.streams = DEPZ_STREAM_DISPARITY;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, &st, 1, &cfg, &p) == DEPZ_OK);
+  depz_stage_release(st);
+  depz_source_release(s);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  const auto wait_for = [](const std::function<bool()> &done) {
+    for (int i = 0; i < 2000 && !done(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return done();
+  };
+  // every frame before the change is in flight: the worker is at the one that brings it
+  REQUIRE(wait_for([&] {
+    std::lock_guard<std::mutex> lock(stage.mu);
+    return stage.submitted == change;
+  }));
+  {
+    std::lock_guard<std::mutex> lock(stage.mu);
+    stage.open = true;
+  }
+  stage.cv.notify_all();
+  REQUIRE(wait_for([&] {
+    std::lock_guard<std::mutex> lock(p->qmu);
+    return p->queue.size() == 1;
+  }));
+  REQUIRE(depz_replay_seek_frame(p, 0) == DEPZ_OK);
+  for (size_t k = 0; k < 3; k++) {
+    depz_frame *f = nullptr;
+    REQUIRE(depz_pipeline_get(p, 5000, &f) == DEPZ_OK);
+    depz_frame_info_t i{};
+    i.struct_size = sizeof i;
+    REQUIRE(depz_frame_info(f, &i) == DEPZ_OK);
+    depz_frame_release(f);
+    CHECK(i.pts_us == pts[k]);
+    CHECK(i.frame_number == static_cast<int64_t>(k));
+  }
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
 }
 
 TEST_CASE("the canvas without stages: the configured size, else the eye's; rectified eyes go out") {
@@ -5283,6 +5420,9 @@ TEST_CASE("a live camera's recording goes on across a reopen of its capture: eve
   depz_pipeline_config_t pc;
   depz_pipeline_config_init(&pc);
   pc.output_drop_policy = DEPZ_DROP_OLDEST;
+  // the opens counted below are the reset's: on a loaded machine the gate's frames came further
+  // apart than the default, and the pipeline reopened the "stalled" camera once more by itself
+  pc.no_frames_after_s = -1.0;
   depz_pipeline *p = nullptr;
   REQUIRE(depz_pipeline_create(src, nullptr, 0, &pc, &p) == DEPZ_OK);
   p->recorder_options = [](depz::recording::RecorderOptions &o) {

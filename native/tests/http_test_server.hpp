@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// A small HTTP/1.1 server on 127.0.0.1 for the download tests (tests/unit_http.cpp,
+// A small HTTP/1.1 server on 127.0.0.1 for the download tests (tests/unit_http_local.cpp,
 // tests/unit_engines.cpp) and the web client's (unit_web_client in the closed part): one
 // thread, one request per connection (Connection: close). Each path is a Route: a body served
 // with Range support, or one of the ways a server goes wrong (a Range ignored, a transfer cut

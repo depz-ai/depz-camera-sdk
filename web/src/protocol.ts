@@ -12,9 +12,12 @@ import type { TiledMode } from "./tiles.ts";
 /** How the pictures become depth: a preset's network, a classical matcher, or not at all. */
 export type DepthMethod = Preset | "sgbm" | "stereo-bm" | "none";
 
+/** An engine by its name, or "auto": the first of `enginesOf` that runs here. */
+export type EngineChoice = EngineName | "auto";
+
 export interface Setup {
   method: DepthMethod;
-  engine: EngineName;
+  engine: EngineChoice;
   modelIndex: string | null;
   webgpuRuntimeUrl: string | null;
   view: ViewRequest | null;
@@ -34,6 +37,8 @@ export interface Result {
   depth: FloatMap | null;
   points: FloatMap | null;
   canvas: CanvasInfo | null;
+  /** What made the depth; null: no network did. */
+  engine: EngineName | null;
   milliseconds: { rectify: number; depth: number; total: number };
 }
 
@@ -61,7 +66,8 @@ export interface Requests {
   look: [{ bitmap: ImageBitmap | null }, { foreign: boolean } & Look];
   recording: [{ file: File | Uint8Array }, RecordingInfo];
   calibration: [{ calibration: object | null }, CalibrationInfo];
-  setup: [Setup, null];
+  /** The engine the network runs on; null: the method has no network. */
+  setup: [Setup, EngineName | null];
   step: [{ seek: number | null }, Result];
   frame: [{ bitmap: ImageBitmap }, Result];
   /** The newest raw picture, when it is newer than `after`. */

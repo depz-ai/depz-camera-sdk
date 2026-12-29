@@ -4,10 +4,11 @@
 import createDepzWeb from "../wasm/out/depz_web.mjs";
 import { modelOf, type ModelRecord } from "./catalog.ts";
 import { Core, type RecordingFrame } from "./core.ts";
+import type { EngineName } from "./engine.ts";
 import { DepzError, ErrorCode, recordOfError } from "./errors.ts";
 import { readStrip, StartReader } from "./firstFrames.ts";
 import { loadModel } from "./models.ts";
-import { NetworkLink } from "./networkLink.ts";
+import { enginesFor, firstOf, type NetworkLink } from "./networkLink.ts";
 import { restIsBlank, type TiledMode, untile } from "./tiles.ts";
 import type { FloatMap, Picture, RawPicture, Reply, Request, Requests, Result, Setup } from "./protocol.ts";
 
@@ -19,7 +20,8 @@ const FOREIGN_PICTURES = 30; // one after the other: the camera sends something 
 
 let core: Core | null = null;
 let setup: Setup = { method: "none", engine: "wasm", modelIndex: null, webgpuRuntimeUrl: null, view: null, points: false };
-let network: { key: string; net: NetworkLink } | null = null;
+let network: { key: string; engine: EngineName; net: NetworkLink } | null = null;
+let took: { key: string; engine: EngineName } | null = null; // what the setup's network runs on, also while it is gone
 let run: Promise<unknown> | null = null; // the network's, while it is not over
 let canvasOf = "";
 let canvas: Result["canvas"] = null;
@@ -61,7 +63,7 @@ function pair(bitmap: ImageBitmap): { data: Uint8ClampedArray; width: number; he
 /** Whether this picture of a stream's start carries the calibration's strip: nobody gets it. */
 function leftOut(im: { data: Uint8ClampedArray; width: number; height: number }): boolean {
   if (!start.looking) return false;
-  const out = start.note(readStrip(im.data, im.width, im.height, [size], sends));
+  const out = start.note(readStrip(im.data, im.width, im.height, [size], start.loose));
   if (start.gaveUp) console.warn("the camera does not stop sending its calibration in the pictures: they are shown as they are");
   return out;
 }
@@ -80,15 +82,16 @@ const presetOf = (s: Setup): ModelRecord | null => (s.method === "fast" || s.met
 const networkKey = (s: Setup): string | null => { const m = presetOf(s); return m && `${m.file} ${s.engine}`; };
 
 /** The setup's network, made when it is not there; the former one is let go once the new one runs. */
-async function networkOf(s: Setup): Promise<NetworkLink> {
+async function networkOf(s: Setup): Promise<{ engine: EngineName; net: NetworkLink }> {
   const m = presetOf(s)!, key = networkKey(s)!;
   if (network?.key !== key) {
     const bytes = await loadModel(m, s.modelIndex, (progress) => scope.postMessage({ progress }));
-    const net = await NetworkLink.open(s.engine, bytes, s.webgpuRuntimeUrl);
+    const made = await firstOf(enginesFor(s.engine, m.preset, took?.key === key ? took.engine : null), bytes, s.webgpuRuntimeUrl);
     network?.net.end(DROPPED);
-    network = { key, net };
+    network = { key, ...made };
+    took = { key, engine: made.engine };
   }
-  return network.net;
+  return network;
 }
 
 /** Another network, or none, is asked for: a run of the present one that is not over soon is ended with
@@ -124,7 +127,7 @@ async function process(f: { index: number; ptsUs: number }): Promise<Result> {
   const c = theCore(), t0 = performance.now();
   taken++;
   const out: Result = {
-    eof: false, skipped: false, index: f.index, ptsUs: f.ptsUs, left: null, right: null, depth: null, points: null, canvas: null,
+    eof: false, skipped: false, index: f.index, ptsUs: f.ptsUs, left: null, right: null, depth: null, points: null, canvas: null, engine: null,
     milliseconds: { rectify: 0, depth: 0, total: 0 },
   };
   if (!calibrationSet) { // the pictures as the camera sends them, until its calibration is known
@@ -143,10 +146,14 @@ async function process(f: { index: number; ptsUs: number }): Promise<Result> {
     } else {
       const { inputs, outputName } = c.networkInputs(modelOf(setup.method).family);
       try {
-        const running = run = net!.run(inputs, outputName), o = await running;
+        const running = run = net!.net.run(inputs, outputName), o = await running;
         c.networkOutput(o.data, o.shape);
       } catch (e) {
         if (e === DROPPED) return nothing({ index: f.index, ptsUs: f.ptsUs });
+        if (e instanceof DepzError && e.code === ErrorCode.EngineDeviceLost) { // it gives no answer any more: the next picture makes another, on the same engine
+          net!.net.end(e);
+          if (network === net) network = null;
+        }
         throw e;
       } finally {
         run = null;
@@ -157,6 +164,7 @@ async function process(f: { index: number; ptsUs: number }): Promise<Result> {
     out.milliseconds.depth = performance.now() - t1;
   }
   out.canvas = canvas;
+  out.engine = net?.engine ?? null;
   out.left = picture("rectifiedLeft");
   out.right = picture("rectifiedRight");
   out.milliseconds.total = performance.now() - t0;
@@ -164,7 +172,7 @@ async function process(f: { index: number; ptsUs: number }): Promise<Result> {
 }
 
 const nothing = (o: Partial<Result>): Result => ({
-  eof: false, skipped: true, index: -1, ptsUs: 0, left: null, right: null, depth: null, points: null, canvas: null,
+  eof: false, skipped: true, index: -1, ptsUs: 0, left: null, right: null, depth: null, points: null, canvas: null, engine: null,
   milliseconds: { rectify: 0, depth: 0, total: 0 }, ...o,
 });
 
@@ -204,9 +212,9 @@ const handlers: { [K in keyof Requests]: (a: Requests[K][0]) => Promise<Requests
     return info;
   },
   async setup(s) {
-    if (presetOf(s) !== null) await networkOf(s);
+    const engine = presetOf(s) === null ? null : (await networkOf(s)).engine;
     setup = s;
-    return null;
+    return engine;
   },
   async step({ seek }) {
     const c = theCore();

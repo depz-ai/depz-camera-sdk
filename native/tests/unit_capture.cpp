@@ -341,6 +341,8 @@ struct StandInCamera {
   std::shared_ptr<std::deque<int64_t>> times = std::make_shared<std::deque<int64_t>>();
   std::string family;              // "": no timing model: frames timed by their arrival, no metadata node
   std::string delivered = "MJPG";  // what the stand-in stream says it sends
+  int32_t asked_width = 1280;      // the stream itself is 1280 x 360
+  std::function<void(depz_log_level, const std::string &)> log;
   std::mutex mu;
   std::vector<depz::recording::RecFrame> frames;
   depz::sources::CaptureOptions options(std::optional<int64_t> t0 = std::nullopt) {
@@ -349,8 +351,9 @@ struct StandInCamera {
     o.camera_family = family;
     o.fourcc = "MJPG";
     o.fps = family.empty() ? 0 : 30;
-    o.width = 1280;
+    o.width = asked_width;
     o.height = 360;
+    o.log = log;
     o.camera_clock = false;
     o.t0_monotonic_ns = t0;
     auto t = times;
@@ -410,6 +413,24 @@ TEST_CASE("R10-15: t0_utc_ns stays the UTC of pts_us = 0 after a reopen") {
   cam.stream(again, {kLater + 10 * kPeriod});
   REQUIRE(cam.frames.size() == 1);
   CHECK(cam.frames[0].pts_us == (kLater + 10 * kPeriod - kFirst) / 1000);
+}
+
+TEST_CASE("another frame size than the one asked for is taken and logged") {
+  StandInCamera cam;
+  for (const int32_t more : {0, 2}) {
+    std::vector<std::string> warned;
+    cam.asked_width = 1280 + more;  // the stand-in's stream is 1280 x 360
+    cam.log = [&](depz_log_level level, const std::string &msg) {
+      if (level == DEPZ_LOG_WARNING) warned.push_back(msg);
+    };
+    depz::sources::CameraCapture cap(cam.options());
+    cap.open();
+    CHECK(cap.capture_width() == 1280);
+    cap.close();
+    size_t about = 0;
+    for (const std::string &m : warned) about += m.find("the system gives") != std::string::npos;
+    CHECK(about == (more ? 1 : 0));
+  }
 }
 
 TEST_CASE("macOS's NV12 (an MJPG mode decoded by the system) is timed by the MJPG model") {

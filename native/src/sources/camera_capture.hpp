@@ -9,8 +9,7 @@
 //
 // The exposure is the timing model's: the controls a CameraSource reads back now
 // and then (exposure_poll_s) and the camera's own frame records (an Odin's) are
-// read through the camera's control handle, which is the closed camera part's;
-// they are not followed here yet (porting.md, N3).
+// followed here (the frame records' reader is the closed camera part's).
 //
 // Internal: never installed.
 #pragma once

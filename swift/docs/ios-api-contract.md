@@ -48,7 +48,7 @@ The calibration is looked for in this order: the camera's name; the camera's mem
 device's own copy; the camera's first pictures (for cameras that will send it there); the website. The copy is kept in
 `Library/Application Support/depz/calibrations` for a camera whose name says which calibration it has, and is checked against that name at every
 read; a camera calibrated again has another name, and its old copy is dropped. `CameraInfo.calibrationSource` is `.cache`
-then; `Settings.calibrationCache = false` keeps and reads none. A correction the camera cannot take is kept on the device too
+then; `Settings.calibrationCache = false` keeps and reads none. The camera's correction is kept on the device too
 (`Settings.correctionLocalCopy`), in `corrections` beside it. Neither is in the cache folder, which the system may empty.
 
 `Settings.calibrationWeb = false` (default true) switches the website off: nothing is read from it or sent to it.

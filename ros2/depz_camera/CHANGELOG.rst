@@ -2,6 +2,12 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.8.2 (2026-12-29)
+------------------
+* A DEPZ Clarity needs firmware 2: the node refuses one with firmware 1 and its
+  log names the command that updates it (README, Update the camera's firmware).
+* Built with SDK 0.8.2.
+
 0.8.1 (2026-12-29)
 ------------------
 * A DEPZ Varius needs firmware 8: the node refuses one with an older firmware

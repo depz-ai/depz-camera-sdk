@@ -72,6 +72,8 @@ Run cl /nologo /W4 /I "$repo\contracts\sdk\include" "$here\tests\Depz.Camera.Sdk
 Pop-Location
 & "$out\abi_probe.exe" | Set-Content -Encoding ascii "$out\abi_probe.json"
 $env:DEPZ_ABI_PROBE_JSON = "$out\abi_probe.json"; $env:DEPZ_REPO = $repo
+# The machine the vectors assume: no NVIDIA GPU (-1: an empty value would remove the variable).
+$env:CUDA_VISIBLE_DEVICES = '-1'
 # No test reaches a site (the repository's conftest.py, the native ctest's environment): the
 # calibration web off, the native HTTP client held to this machine - unless DEPZ_TESTS_MAY_STORE=1.
 if ($env:DEPZ_TESTS_MAY_STORE -ne "1") {

@@ -3,14 +3,14 @@
 // happens in this page. The surrounding page gives the links and nothing else.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  type CameraInfo, CameraPipeline, checkPlatform, DepzError, type DepthMethod, type EngineName, ErrorCode, type FramePacket, listCameras, modelOf, onAndroid,
+  type CameraInfo, CameraPipeline, checkPlatform, DepzError, type DepthMethod, type EngineChoice, type EngineName, enginesOf, ErrorCode, type FramePacket, listCameras, modelOf, onAndroid,
   openCamera, openRecording, type Pipeline, type PipelineOptions, type RecalibrationMode, type RecalibrationStatus, RecordingPipeline, stereoModes, onFirefoxLinux,
-  webgpuProblem,
+  webglProblem, webgpuProblem,
 } from "../index.ts";
 import { androidAppLink } from "./androidApp.ts";
 import { depthRange, drawDepth, drawPicture } from "./draw.ts";
 import { Rate } from "./rate.ts";
-import { computingText, rateText, recalibrationText, textOf } from "./texts.ts";
+import { computingText, ENGINE_TEXT, rateText, recalibrationText, textOf } from "./texts.ts";
 
 export interface CameraViewerProps {
   /** Where the application is offered: the reminder's link. */
@@ -31,14 +31,15 @@ const SOURCE_TEXT = { name: "from the camera's name", cache: "kept in this brows
 const ONE_EYE = "Depth from one eye is not in the browser viewer yet: use the application.";
 const RECALIBRATION = [{ value: "continuous", label: "Continuous" }, { value: "manual", label: "Manual" }, { value: "off", label: "Off" }] as const;
 /** What the first use of a model loads, in MB: its file and the runtime of the engine. */
-const RUNTIME_MB = { webgpu: 7, wasm: 15 } as const;
+const RUNTIME_MB = { webgpu: 7, webgl: 0, wasm: 15 } as const;
+const NOT_ON_WEBGL = "Through WebGL only the model Fast runs.";
 const firstLoadMb = (m: "fast" | "balanced" | "accurate", e: EngineName): number => Math.round(modelOf(m).sizeBytes / 1e6) + RUNTIME_MB[e];
 const RATES = [30, 25, 20, 15, 10, 5];
 
 interface Stats { fps: number | null; delay: number }
 
 function Choice<T extends string>({ name, value, options, onChange, disabled = false }: {
-  name: string; value: T; options: readonly { value: T; label: string; blocked?: string | null }[]; onChange: (v: T) => void; disabled?: boolean;
+  name: string; value: T; options: readonly { value: T; label: string; hint?: string; blocked?: string | null }[]; onChange: (v: T) => void; disabled?: boolean;
 }) {
   return (
     <div className="depzv-row">
@@ -46,7 +47,7 @@ function Choice<T extends string>({ name, value, options, onChange, disabled = f
       <div role="radiogroup" aria-label={name} className="depzv-choice">
         {options.map((o) => (
           <button key={o.value} type="button" role="radio" aria-checked={o.value === value} disabled={disabled || !!o.blocked}
-            title={o.blocked ?? undefined} onClick={() => { if (o.value !== value) onChange(o.value); }}>{o.label}</button>
+            title={o.blocked || o.hint} onClick={() => { if (o.value !== value) onChange(o.value); }}>{o.label}</button>
         ))}
       </div>
     </div>
@@ -93,8 +94,9 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
   const [pipeline, setPipeline] = useState<Pipeline | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [method, setMethod] = useState<Method>("none");
-  const [engine, setEngine] = useState<EngineName>("webgpu");
-  const [noGpu, setNoGpu] = useState<string | null>(null);
+  const [engine, setEngine] = useState<EngineChoice>("auto");
+  const [runsOn, setRunsOn] = useState<EngineName | null>(null); // what the depth model really runs on
+  const [no, setNo] = useState<Partial<Record<EngineName, string | null>>>({}); // why an engine does not run in this browser
   const [consent, setConsent] = useState(false);
   const [asking, setAsking] = useState(false);
   const [size, setSize] = useState("1280x360");
@@ -113,8 +115,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
 
   useEffect(() => {
     gone.current = false;
-    // the engine is this page's choice, shown and changeable; the SDK never takes another by itself
-    void webgpuProblem().then((why) => { setNoGpu(why); if (why !== null) setEngine("wasm"); });
+    void webgpuProblem().then((webgpu) => setNo({ webgpu, webgl: webglProblem() }));
     return () => { gone.current = true; current.current?.close(); };
   }, []);
 
@@ -137,6 +138,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
     }
     setHasDepth(f.depth !== null);
     if (f.index >= 0) setAt(f.index);
+    setRunsOn(f.engine);
     setStats({ fps: shown.current.note(performance.now()), delay: f.milliseconds.total });
   }, []);
 
@@ -146,6 +148,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
     setPipeline(null);
     setStats(null);
     setHasDepth(false);
+    setRunsOn(null);
     setRecal(null);
     last.current = range.current = null;
     shown.current.clear();
@@ -209,9 +212,9 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
     }
   };
 
-  const change = async (m: Method, e: EngineName, accepted = consent) => {
+  const change = async (m: Method, e: EngineChoice, accepted = consent) => {
     if (m === "accurate" && !accepted) { setAsking(true); return; }
-    const p = current.current, was: [Method, EngineName] = [method, engine];
+    const p = current.current, was: [Method, EngineChoice] = [method, engine];
     setMethod(m);
     setEngine(e);
     if (p === null) return;
@@ -283,7 +286,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
             {method === "none" && pipeline?.calibration?.isStereo && (
               <div className="depzv-panel depzv-wide depzv-offer">
                 <button type="button" className="depzv-main" disabled={busy !== null} onClick={() => void change("fast", engine)}>Show depth</button>
-                <span>The first time, the depth model is loaded: up to {firstLoadMb("fast", engine)} MB. It is then kept in this browser.</span>
+                <span>The first time, the depth model is loaded: up to {firstLoadMb("fast", engine === "auto" ? enginesOf("fast").find((e) => !no[e])! : engine)} MB. It is then kept in this browser.</span>
               </div>
             )}
             <div className="depzv-wide" hidden={!hasDepth}>
@@ -297,10 +300,16 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
         </div>
         <aside className="depzv-side">
           <h2>Depth</h2>
-          <Choice name="Model" value={method} disabled={busy !== null} options={METHODS.map(([value, label]) => ({ value, label }))} onChange={(m) => void change(m, engine)} />
+          <Choice name="Model" value={method} disabled={busy !== null} options={METHODS.map(([value, label]) => ({ value, label, blocked: engine === "webgl" && (value === "balanced" || value === "accurate") ? NOT_ON_WEBGL : null }))} onChange={(m) => void change(m, engine)} />
           <Choice name="Runs on" value={engine} disabled={busy !== null}
-            options={[{ value: "webgpu", label: "Graphics card", blocked: noGpu && "This browser cannot use the graphics card." }, { value: "wasm", label: "Processor" }]}
+            options={[
+              { value: "auto", label: "Auto", hint: "The graphics card when this browser can use it, else the processor" },
+              { value: "webgpu", label: "WebGPU", hint: ENGINE_TEXT.webgpu, blocked: no.webgpu && "This browser cannot use the graphics card through WebGPU." },
+              { value: "webgl", label: "WebGL", hint: ENGINE_TEXT.webgl, blocked: no.webgl ? "This browser cannot use the graphics card through WebGL." : method === "balanced" || method === "accurate" ? NOT_ON_WEBGL : null },
+              { value: "wasm", label: ENGINE_TEXT.wasm },
+            ]}
             onChange={(e) => void change(method, e)} />
+          {runsOn && <div className="depzv-row"><span className="depzv-label">Now on</span><span data-testid="engine">{ENGINE_TEXT[runsOn]}</span></div>}
           <h2>Camera</h2>
           {camera && cameras.length > 1 && <Pick name="Camera" value={camera.camera.deviceId} disabled={busy !== null}
             options={cameras.map((c) => [c.deviceId, c.isNamed ? c.label : "Camera without a name"])} onChange={(id) => void connect(size, rate, id)} />}

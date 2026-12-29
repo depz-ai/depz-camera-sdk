@@ -329,10 +329,9 @@ TEST_CASE("a trigger that cannot start from the stored correction is refused") {
 // F-m2-hang-01: a stop while the recalibration's thread is about to put a correction in force
 // on the worker. The stop holds the pipeline's lock while it joins that thread; the thread's
 // worker command used to wait for the same lock (a deadlock: depz_pipeline_stop never
-// returned). Here the web copy's restore is held in apply_patch (patch_delay_ms) until the stop
-// has the lock; the stop must return, and the correction is still put in force (on the stopped
-// pipeline, as before the worker command). The restore found the worker running and waits
-// (worker_command_delay_ms) until the stop holds the lock and the worker has ended.
+// returned). Here the web copy's restore is held in its worker command (worker_command_delay_ms)
+// until the stop has the lock; the stop must return, and the correction is still put in force (on the stopped
+// pipeline, as before the worker command).
 TEST_CASE("a stop while recalibration puts a correction in force returns") {
   Context c;
   Rig rig(true);
@@ -340,7 +339,7 @@ TEST_CASE("a stop while recalibration puts a correction in force returns") {
   rig.hooks->worker_command_delay_ms = 1500;
   depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_MANUAL);
   REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
-  std::this_thread::sleep_for(std::chrono::milliseconds(300));  // the restore is held in apply_patch
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));  // the restore is held in its worker command
   auto stopped = std::async(std::launch::async, [p] { return depz_pipeline_stop(p); });
   if (stopped.wait_for(std::chrono::seconds(60)) != std::future_status::ready) {
     // deadlocked: no way to unwind the threads; end the process so that the run fails, not hangs
@@ -1015,6 +1014,43 @@ TEST_CASE("a stand-in camera's stored correction: read, clear, refusals") {
     REQUIRE(depz_camera_clear_correction(cam) == DEPZ_OK);
     REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
     CHECK(stored == 0);
+    depz_camera_release(cam);
+  }
+  SUBCASE("a given base calibration without the camera's store: a correction never reaches the camera") {
+    StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"}, {"ptz", true},
+                          {"base_record", v["base_record"]}});
+    depz_camera *cam = stand_in_camera(ctx, "VRX6L1PSJ4");
+    depz_calibration *base = nullptr;
+    REQUIRE(depz_camera_calibration(cam, &base) == DEPZ_OK);
+    for (const int32_t has_store : {0, 1}) {
+      CAPTURE(has_store);
+      depz_source *s = nullptr;
+      REQUIRE(depz_source_create_camera(cam, nullptr, 0, 0, &s) == DEPZ_OK);
+      REQUIRE(depz_source_set_base_calibration(s, base, has_store) == DEPZ_OK);
+      depz_recal_config_t rc;
+      depz_recal_config_init(&rc);
+      rc.mode = DEPZ_RECAL_MANUAL;
+      depz_pipeline_config_t cfg;
+      depz_pipeline_config_init(&cfg);
+      cfg.recalibration = &rc;
+      depz_pipeline *p = nullptr;
+      REQUIRE(depz_pipeline_create(s, nullptr, 0, &cfg, &p) == DEPZ_OK);
+      depz_source_release(s);
+      {
+        Running r(p);
+        // a frame: the stream runs, its control handle is there
+        depz_frame *f = nullptr;
+        REQUIRE(depz_pipeline_get(p, 30000, &f) == DEPZ_OK);
+        depz_frame_release(f);
+        CHECK(reached([&] {
+          return recal::testing::apply_now(p, 0.002, 0, 0, 0) == DEPZ_OK &&
+                 storage(p) == (has_store ? "camera" : "none");
+        }, 30000));
+      }
+      REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+      CHECK(stored == has_store);
+    }
+    depz_calibration_release(base);
     depz_camera_release(cam);
   }
   SUBCASE("its flash holds a correction (\"storage\"): the vectors' one, then cleared") {

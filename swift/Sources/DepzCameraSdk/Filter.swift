@@ -97,13 +97,15 @@ public final class Filter {
                             details: ["width": .int(Int64(width)), "height": .int(Int64(height)),
                                       "stride": .int(Int64(stride))])
         }
-        let need = height == 0 ? 0 : (Int(height) - 1) * stride + row
-        guard data.count >= need else {
+        // height - 1 whole strides and a row, without a product that may not fit an Int
+        guard height == 0 || (data.count >= row && (height == 1 || (data.count - row) / (Int(height) - 1) >= stride)) else {
             throw DepzError(.invalidArgument, "\(data.count) values for \(height) rows of \(row) in a stride of \(stride)",
-                            details: ["values": .int(Int64(data.count)), "needed": .int(Int64(need))])
+                            details: ["values": .int(Int64(data.count)), "height": .int(Int64(height)),
+                                      "stride": .int(Int64(stride))])
         }
+        let strideBytes = Int64((height > 1 ? stride : row) * MemoryLayout<Float>.size)
         let st = data.withUnsafeMutableBufferPointer { b in
-            depz_filter_apply(raw, b.baseAddress, width, height, Int64(stride * MemoryLayout<Float>.size))
+            depz_filter_apply(raw, b.baseAddress, width, height, strideBytes)
         }
         try check(st)
     }

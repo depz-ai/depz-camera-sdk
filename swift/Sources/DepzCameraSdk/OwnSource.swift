@@ -20,9 +20,10 @@ public struct SourceImage: Sendable, Equatable {
     /// strideBytes nil: width x 3. bgr, width, height and stride that do not describe the
     /// picture: `invalid_argument`.
     public init(bgr: [UInt8], width: Int32, height: Int32, ptsUs: Int64, strideBytes: Int32? = nil) throws(DepzError) {
-        let stride = strideBytes ?? width * 3
-        guard width > 0, height > 0, stride >= width * 3,
-              bgr.count >= Int(stride) * Int(height - 1) + Int(width) * 3 else {
+        let row = Int(width) * 3
+        let stride = strideBytes ?? Int32(clamping: row)
+        guard width > 0, height > 0, Int(stride) >= row,
+              bgr.count >= Int(stride) * (Int(height) - 1) + row else {
             throw DepzError(.invalidArgument, "bgr, width, height and stride do not describe the picture",
                             details: ["width": .int(Int64(width)), "height": .int(Int64(height)),
                                       "stride_bytes": .int(Int64(stride)), "bytes": .int(Int64(bgr.count))])

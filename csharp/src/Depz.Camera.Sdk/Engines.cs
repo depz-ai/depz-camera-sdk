@@ -38,8 +38,11 @@ namespace Depz.Camera.Sdk
         private GCHandle _pin;
         private bool _valid = true;
 
-        internal Tensor(depz_tensor_t t)
+        private readonly object? _owner;   // whose memory it is (EngineOutputs), kept while the tensor is
+
+        internal Tensor(depz_tensor_t t, object? owner = null)
         {
+            _owner = owner;
             Type = (TensorType)t.type;
             var shape = new long[t.rank];
             for (var i = 0; i < t.rank; i++) shape[i] = t.shape[i];
@@ -415,7 +418,11 @@ namespace Depz.Camera.Sdk
 
         /// <summary>Runs a bound slot: no allocation. Slots run concurrently, one run per slot at a
         /// time. A slot never bound: DepzException(InvalidState). Blocks.</summary>
-        public void RunBound(int slot) => Status.Check(NativeMethods.depz_engine_session_run_bound(_h, slot));
+        public void RunBound(int slot)
+        {
+            Status.Check(NativeMethods.depz_engine_session_run_bound(_h, slot));
+            GC.KeepAlive(this);   // the bound tensors
+        }
 
         /// <summary>One run. Blocks.</summary>
         public void Run(IReadOnlyList<Tensor> inputs, IReadOnlyList<Tensor> outputs)
@@ -426,6 +433,8 @@ namespace Depz.Camera.Sdk
             for (var i = 0; i < outs.Length; i++) outs[i] = outputs[i].Native();
             fixed (depz_tensor_t* pi = ins) fixed (depz_tensor_t* po = outs)
                 Status.Check(NativeMethods.depz_engine_session_run(_h, pi, (nuint)ins.Length, po, (nuint)outs.Length));
+            GC.KeepAlive(inputs);
+            GC.KeepAlive(outputs);
         }
 
         /// <summary>One run whose outputs the library allocates, of the shapes the run gives (an
@@ -439,6 +448,7 @@ namespace Depz.Camera.Sdk
             fixed (depz_tensor_t* pi = ins)
             {
                 Status.Check(NativeMethods.depz_engine_session_run_outputs(_h, pi, (nuint)ins.Length, out var h));
+                GC.KeepAlive(inputs);
                 return new EngineOutputs(h);
             }
         }
@@ -465,7 +475,7 @@ namespace Depz.Camera.Sdk
                 depz_tensor_t t;
                 t.struct_size = (uint)sizeof(depz_tensor_t);
                 Status.Check(NativeMethods.depz_engine_outputs_at(_h, i, &t));
-                _tensors[(int)i] = new Tensor(t);
+                _tensors[(int)i] = new Tensor(t, this);
             }
         }
 

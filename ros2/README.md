@@ -44,7 +44,7 @@ terminal now has ROS switched on.
 Download the file of your distribution from the SDK's release, `ros-jazzy-depz-camera_<version>-1noble_amd64.deb`
 (Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); on ARM64 the `_arm64.deb` beside it,
 `ros-jazzy-depz-camera_<version>-1noble_arm64.deb` or `ros-humble-depz-camera_<version>-1jammy_arm64.deb`;
-this package is version **0.8.1**. Install it with `apt`, which also takes the few ROS packages it needs:
+this package is version **0.8.2**. Install it with `apt`, which also takes the few ROS packages it needs:
 
 <!-- doc-check: skip — apt installs the file the user downloaded -->
 ```bash
@@ -1269,7 +1269,7 @@ code 1 (`exit_on_failure`). In a container (`container:=true`) it does not end t
 
 ### Update the camera's firmware
 
-From version 0.8.1 on a DEPZ Varius needs firmware 8 and a DEPZ Varius V firmware 7; a DEPZ Minima needs firmware 3. An older one is not used until it is updated.
+From version 0.8.1 on a DEPZ Varius needs firmware 8 and a DEPZ Varius V firmware 7; a DEPZ Minima needs firmware 3; from 0.8.2 on a DEPZ Clarity needs firmware 2. An older one is not used until it is updated.
 The update takes about half a minute and keeps the camera's serial, calibration and correction; picture settings saved in
 the camera (exposure, white balance ...) return to their defaults. **Do not unplug the camera and do not switch the
 computer off while it runs.**

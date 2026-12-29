@@ -181,9 +181,9 @@ writes:
 - `<name>.xcframework.zip`: each one, zipped reproducibly, and `checksums.json` with their SwiftPM
   checksums (the SHA-256 of the zip, as `swift package compute-checksum` prints it);
 - `DepzCameraSdk/`: a package on the three binary targets (`path:`), with the Swift layer and the
-  examples. A consumer builds it with no flags;
-- `Package.release.swift`: the same manifest with `url:` and `checksum:` for the zips at
-  `--base-url`, which is what a release would publish.
+  examples. A consumer builds it with no flags.
+
+The release's own manifest (`url:` and `checksum:`) is `tools/make_public_package.py`'s.
 
 On macOS, `tools/run_tests.sh` builds that consumer package and runs `ReplayDepth` from it with no
 `DYLD_*` variables: SGBM, and LightStereo on `onnx-cpu` through the framework's plugins.

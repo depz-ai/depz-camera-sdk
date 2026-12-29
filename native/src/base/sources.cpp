@@ -26,6 +26,7 @@
 #include "cameras/name_rule.hpp"
 #include "common/abi.hpp"
 #include "common/log.hpp"
+#include "common/pin_library.hpp"
 #include "geometry/calibration.hpp"
 #include "platform/camera_controls.hpp"
 #include "platform/camera_listing.hpp"
@@ -644,6 +645,33 @@ void depz_source::close_controls() {
     c = std::exchange(controls, nullptr);
   }
   if (c) c->close();  // a holder of it (a correction store) then reads none
+}
+
+namespace {
+// The source whose fan-out callbacks this thread, its pump, is in.
+thread_local const depz_source *t_in_fanout_of = nullptr;
+struct InFanout {
+  explicit InFanout(const depz_source *s) { t_in_fanout_of = s; }
+  ~InFanout() { t_in_fanout_of = nullptr; }
+  InFanout(const InFanout &) = delete;
+  InFanout &operator=(const InFanout &) = delete;
+};
+}  // namespace
+
+// Released in its own fan-out callback: the destructor waits for this very thread, the pump, which
+// still uses the source after the callback. Another thread ends it: it waits for the callbacks
+// (fanout_mu), then for the pump. The list is emptied here: nobody is called after the release.
+void depz_source::last_release() noexcept {
+  if (t_in_fanout_of != this) {
+    delete this;
+    return;
+  }
+  user_fanouts.clear();  // under fanout_mu, this thread's
+  has_user_fanouts = false;
+  depz::detail::guarded_void([this] {
+    depz::detail::pin_library();
+    std::thread([this] { delete this; }).detach();
+  });
 }
 
 depz_source::~depz_source() {
@@ -1354,6 +1382,7 @@ depz::detail::Ref<depz_frame> fanout_frame(const std::string &payload, int64_t p
 // a callback that adds or removes one must not reach that lock again (see add_fanout).
 void call_user_fanouts(depz_source &s, depz_frame &f) {
   std::lock_guard<std::recursive_mutex> lock(s.fanout_mu);
+  const InFanout in_fanout(&s);
   // the registrations as they were at this frame; one removed meanwhile (by a callback) is
   // not called; one added meanwhile: from the next frame
   const std::vector<depz_source::UserFanout> now = s.user_fanouts;

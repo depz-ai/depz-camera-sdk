@@ -103,7 +103,7 @@ int main(void) {
                        .data = y, .size_bytes = sizeof y};
   if (depz_engine_session_run(s, &in, 1, &out, 1) != DEPZ_OK) return fail("run");
   printf("echo: %g %g %g %g\n", y[0], y[1], y[2], y[3]);
-  /* flush before exit: on Windows a pipe-captured stdout can be lost at process exit (see winhw-flk1) */
+  /* flush before exit: on Windows a pipe-captured stdout can be lost at process exit */
   fflush(stdout);
   int same = memcmp(x, y, sizeof x) == 0;
 

@@ -232,7 +232,7 @@ V4l2Stream::V4l2Stream(const StreamRequest &r) : req_(r), node_(r.os_id), fourcc
       throw DepzError(DEPZ_E_MODE_NOT_OFFERED, node_ + ": the camera does not send " + fourcc,
                       "{\"os_id\": " + json_string(node_) + "}");
     width_ = static_cast<int32_t>(fmt.fmt.pix.width);
-    height_ = static_cast<int32_t>(fmt.fmt.pix.height);  // another size: as FFmpeg, taken (logged by the caller)
+    height_ = static_cast<int32_t>(fmt.fmt.pix.height);  // another size: as FFmpeg, taken (CameraCapture::open logs it)
     if (fps > 0) {
       v4l2_streamparm parm{};
       parm.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;

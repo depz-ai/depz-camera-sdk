@@ -316,6 +316,8 @@ struct Object {
   Object(const Object &) = delete;
   Object &operator=(const Object &) = delete;
   virtual ~Object() = default;
+  // The last reference is gone, on this thread: frees it (a source on its own pump: elsewhere).
+  virtual void last_release() noexcept { delete this; }
 };
 
 template <class T>
@@ -325,7 +327,7 @@ T *retain(T *o) noexcept {
 }
 
 inline void release(Object *o) noexcept {
-  if (o && o->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) delete o;
+  if (o && o->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) o->last_release();
 }
 
 // One counted reference, held by another object.

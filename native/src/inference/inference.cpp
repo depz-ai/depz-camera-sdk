@@ -546,7 +546,7 @@ DEPZ_INFERENCE_API depz_status depz_inference_set_intrinsics(depz_inference *inf
 
 namespace {
 
-// An own model's controls: none (depz_inference::controls nullptr), so every name is
+// The controls of an own model that declares none (depz_inference::controls nullptr): every name is
 // DEPZ_E_NOT_FOUND with the message of the depth stage's DEPZ_SCOPE_INFERENCE for it.
 class NoControls : public depz::controls::Owner {
  public:

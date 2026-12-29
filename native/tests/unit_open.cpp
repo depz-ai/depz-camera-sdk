@@ -352,6 +352,9 @@ TEST_CASE("camera_identity keeps the USB serial number's text alive (regression)
   const auto b = cameras::camera_identity(vid, pid, std::nullopt, name, usb);
   CHECK(a.serial == b.serial);
   CHECK(a.kind == b.kind);
+  CHECK(a.usb_serial == std::optional<std::string>("RN8P7C9IN2-01-002-003-abcd-and-more-text"));
+  CHECK(a.serial == std::optional<std::string>("RN8P7C9IN2"));
+  CHECK(a.kind == "unrecognised");  // no such USB serial number: not-of-the-scheme
 }
 
 TEST_CASE("the camera specifications: one default mode per family, offered modes native or scaled") {

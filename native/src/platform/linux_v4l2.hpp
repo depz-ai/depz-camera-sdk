@@ -61,7 +61,7 @@ class UvcMetaReader final : public FrameClock {
 // A capture stream: fourcc ("MJPG" or "YUYV"), size and rate set, memory-mapped
 // buffers streamed. Throws DepzError: camera_not_found, camera_permission_denied,
 // camera_busy, usb_bandwidth (ENOSPC at STREAMON), mode_not_offered (the driver
-// chose another format or size), io_error.
+// chose another format), io_error. Another size is taken as given: width() / height().
 // Its frames: ts_ns the buffer's timestamp (CLOCK_MONOTONIC; µs resolution),
 // error V4L2_BUF_FLAG_ERROR.
 class V4l2Stream final : public CaptureStream {

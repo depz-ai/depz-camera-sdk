@@ -4653,8 +4653,8 @@ is a runtime control seeded from its descriptor default::
 
     inf = SgbmInference(canvas_size=(360, 640))
     # Tune controls at runtime via the pipeline:
-    pipe.set_inference_control("num_disparities", 128)
-    pipe.set_inference_control("block_size", 7)
+    pipe.controls("inference").set("num_disparities", 128)
+    pipe.controls("inference").set("block_size", 7)
 
 **Runtime controls** — read via the attribute, set via the owner's `set_*` API:
 
@@ -4848,8 +4848,8 @@ Construction takes only the canvas size; every matcher parameter
 is a runtime control seeded from its descriptor default::
 
     inf = StereoBMInference(canvas_size=(360, 640))
-    pipe.set_inference_control("num_disparities", 96)
-    pipe.set_inference_control("block_size", 9)
+    pipe.controls("inference").set("num_disparities", 96)
+    pipe.controls("inference").set("block_size", 9)
 
 **Runtime controls** — read via the attribute, set via the owner's `set_*` API:
 

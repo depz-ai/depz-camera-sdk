@@ -1047,6 +1047,7 @@ void run_worker(depz_pipeline *p) {
     int64_t rectify_us = 0;
     bool rectified = false;  // step 5 ran (its latency is noted, clamped to >= 1 us as the reference's)
     bool layout_changed = false;  // the source's calibration changed its eye layout (step 5's sync)
+    bool moved = false;           // a seek or a step ran in that sync: this frame is from before it
     bool ok = true;
     // The calibration changed (recalibration's correction, the user's calibration or its
     // controls, a recording's calibration packet): the canvas again, and every stage's
@@ -1068,7 +1069,7 @@ void run_worker(depz_pipeline *p) {
         } relock{controls_lock};
         controls_lock.unlock();
         try {
-          depz::detail::sync_calibration_to_source(p, true, f->epoch.get());
+          moved = depz::detail::sync_calibration_to_source(p, true, f->epoch.get());
         } catch (const depz::detail::DepzError &e) {
           // a calibration of the other eye layout (calibration.cpp: details "is_stereo"): the
           // worker stops on it (below); any other failure drops that frame as before
@@ -1078,6 +1079,7 @@ void run_worker(depz_pipeline *p) {
           throw;
         }
       }
+      if (moved) return DEPZ_OK;
       // recorded (a source that does not feed the recorder itself), and the calibration
       // it is rectified with, in one step with the recording's calibration packets
       if (auto cal = depz::base::take_frame(p, *f.get());
@@ -1107,6 +1109,7 @@ void run_worker(depz_pipeline *p) {
       f->info.eye = p->canvas->geometry().eye;
       return DEPZ_OK;
     });
+    if (moved) continue;
     if (s != DEPZ_OK && layout_changed) {  // the source's eye layout changed: the worker ends
       end = StoredError::of_thread(s);
       set_last(p, end);
@@ -1551,21 +1554,26 @@ depz_status rebuild_geometry(depz_pipeline *p) {
   return build_canvas_locked(p, depz::detail::pipeline_calibration(p));
 }
 
-void complete_in_flight(depz_pipeline *p) {
+bool complete_in_flight(depz_pipeline *p) {
   // Python _complete_inflight: the stage state is the worker's (a command's Worker is not
   // the loop's: a failure here is logged without the loop's throttle).
   Worker w{p};
   w.first_logged = true;
+  bool moved = false;
   const int64_t deadline = now_ns() + kInFlightBudgetMs * 1'000'000;
   while (!p->in_flight.empty() && now_ns() < deadline) {
     const size_t n = p->in_flight.size();
     depz::base::StagePending *pending = p->in_flight.front().pending.get();
     if (pending != nullptr) pending->wait(std::max<int64_t>(0, (deadline - now_ns()) / 1'000'000));
-    if (w.drain_completed() != Worker::Out::ok) break;
+    if (const Worker::Out out = w.drain_completed(); out != Worker::Out::ok) {
+      moved = out == Worker::Out::seeked;
+      break;
+    }
     if (p->in_flight.size() == n && (pending == nullptr || !pending->done())) break;
   }
   while (!p->in_flight.empty()) drop_front(p);
   set_in_flight_metric(p);
+  return moved;
 }
 
 }  // namespace depz::base
@@ -1670,8 +1678,9 @@ depz_status run_between_frames(depz_pipeline *p, const std::function<void()> &ch
       if (!stopped) done();  // before start: start builds the geometry
     }
   }
-  // stop is final (no start or worker after it): the canvas rebuilt here, p->mutex released
-  // (the rebuild takes ctlmu; a control scope holds ctlmu, then asks p->mutex)
+  // stop is final (no start or worker after it): the canvas rebuilt here, p->mutex released (the
+  // rebuild takes ctlmu for long). Where both are held: p->mutex first, never under ctlmu
+  // (depz_control_set in controls.cpp says why)
   if (here) {
     if (stopped) rebuild();
     return DEPZ_OK;

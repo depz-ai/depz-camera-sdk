@@ -17,7 +17,7 @@ import ucrt
 
 /// What recalibration does while the pipeline runs (Python: RecalibrationMode).
 public enum RecalibrationMode: Sendable, Equatable, Hashable {
-    /// Keeps the stored correction in force but does not change or store it; only watches (status misalignment, every few seconds).
+    /// Keeps the stored correction in force and does not change it; only watches (status misalignment, every few seconds).
     case off
     /// Measures; corrects only on a trigger.
     case manual
@@ -87,8 +87,8 @@ public struct Settings: Sendable, Equatable {
     /// folder, calibrations/) and read it there while the camera's name says it is the same one
     /// (DEPZ_CALIBRATION_CACHE).
     public var calibrationCache: Bool
-    /// Keep a correction the camera cannot take on this device (data folder, corrections/) and read it there
-    /// (DEPZ_CORRECTION_LOCAL_COPY).
+    /// Keep the camera's correction on this device too (data folder, corrections/) and read it there when the
+    /// camera holds none (DEPZ_CORRECTION_LOCAL_COPY).
     public var correctionLocalCopy: Bool
     /// Read and write the calibration correction in the camera.
     public var correctionStore: Bool
@@ -154,7 +154,7 @@ public struct InferenceSettings: Sendable, Equatable {
     /// A mirror of the model files: a base URL (https://, file://) serving each at
     /// <base>/<registry slug>, asked instead of the depz.ai resolver; nil: the resolver.
     public var modelIndex: String?
-    /// A mirror of the engine packs' files for ``installEngines(_:options:progress:)`` (a base URL
+    /// A mirror of the engine packs' files for ``installEngines(_:progress:options:)`` (a base URL
     /// https://, http://, file://, or a folder serving each pinned file by its name; the options'
     /// ``EngineInstallOptions/indexMirror`` wins); nil: the manifest's URLs. The files are checked
     /// by the same sizes and hashes (Python: engine_index, DEPZ_ENGINE_INDEX).

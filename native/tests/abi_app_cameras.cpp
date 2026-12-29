@@ -192,13 +192,18 @@ struct Fd {
 
 // An empty sysfs tree of the test's own (DEPZ_TEST_SYSFS_ROOT): the system lists no camera.
 std::string empty_sysfs() {
-  static const std::string dir = [] {
-    char t[] = "/tmp/depz-app-cameras-XXXXXX";
-    const char *d = ::mkdtemp(t);
-    REQUIRE(d != nullptr);
-    return std::string(d);
-  }();
-  return dir;
+  struct Dir {
+    std::string path;
+    Dir() {
+      char t[] = "/tmp/depz-app-cameras-XXXXXX";
+      const char *d = ::mkdtemp(t);
+      REQUIRE(d != nullptr);
+      path = d;
+    }
+    ~Dir() { ::rmdir(path.c_str()); }  // the program's end
+  };
+  static const Dir dir;
+  return dir.path;
 }
 
 using LogFn = std::function<void(depz_log_level, const std::string &)>;

@@ -39,7 +39,7 @@
 .depzv-label { color: var(--soft); text-align: left; flex: none; }
 .depzv-row select { padding: 3px 8px; }
 .depzv-choice { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.depzv-choice button { border: 0; border-radius: 0; padding: 4px 9px; font-size: 12px; }
+.depzv-choice button { border: 0; border-radius: 0; padding: 4px 7px; font-size: 12px; }
 .depzv-choice button[aria-checked="true"] { background: var(--ink); color: #fff; opacity: 1; }
 .depzv-player { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: #fff; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .depzv-player input { flex: 1; }

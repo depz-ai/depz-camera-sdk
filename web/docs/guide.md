@@ -46,7 +46,7 @@ import { openRecording } from "@depz/camera-sdk-web";
 
 const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
 input.onchange = async () => {
-  const pipeline = await openRecording(input.files![0], { method: "fast", engine: "webgpu", loop: true });
+  const pipeline = await openRecording(input.files![0], { method: "fast", loop: true });
   console.log(pipeline.recording.name, pipeline.recording.frameCount, "frames");
   pipeline.onFrame = (frame) => console.log(frame.index);
   pipeline.play();
@@ -66,22 +66,35 @@ The `.mkv` files of the DEPZ viewer and of every DEPZ SDK play. A recording carr
 | `"accurate"` | C-Fast-FoundationStereo, 640x384. Under NVIDIA's licence: show it to the person, then pass `acceptLicence: true` |
 | `"sgbm"`, `"stereo-bm"` | classical matchers. No model to load; they run on the processor |
 
-`engine` says where a model runs: `"webgpu"` (default) is the graphics card, `"wasm"` the processor. The SDK never takes another one by
-itself. When the named one cannot run, the call fails. `webgpuProblem()` says so before:
+`engine` says what a model runs on:
+
+| `engine` | What it is | Models |
+|---|---|---|
+| `"webgpu"` | the graphics card, through WebGPU | all |
+| `"webgl"` | the graphics card, through WebGL 2, for browsers without WebGPU: Firefox on Linux, Chrome on Linux in X11 sessions | `"fast"` only |
+| `"wasm"` | the processor | all |
+| `"auto"` (default) | the first of these that runs in this browser, in this order | all |
+
+An engine that is named runs, or the call fails: the SDK never takes another one in its place. `webgpuProblem()` and `webglProblem()` say
+so before; WebGL that the browser computes on the processor is refused too. With `"auto"`, `pipeline.engine` says what was taken; when
+none runs, the error's `details.skipped_engines` says why each one before the last did not. The choice is made when the network is
+made: a pipeline keeps its engine until you ask for another model or engine. The processor is much slower: tell the person.
 
 ```ts
-import { type CameraInfo, openCamera, webgpuProblem } from "@depz/camera-sdk-web";
+import { type CameraInfo, openCamera, webglProblem, webgpuProblem } from "@depz/camera-sdk-web";
 
 declare const camera: CameraInfo;
-const problem = await webgpuProblem();                  // null: the graphics card can be used
-if (problem) console.log("no graphics card here:", problem);
+console.log(await webgpuProblem(), webglProblem());     // null: it can be used; else why not
 const pipeline = await openCamera(camera, {
   method: "fast",
-  engine: problem ? "wasm" : "webgpu",                  // your choice, not the SDK's: tell the person, it is much slower
   onProgress: (share) => console.log(`model ${Math.round(share * 100)} %`),
 });
+if (pipeline.engine === "wasm") console.log("no graphics card here: depth is slow");
 await pipeline.configure({ method: "balanced" });       // from the next frame on
 ```
+
+A browser can take the graphics card away from a page, for example when its driver starts again. The pipeline then ends with
+`engine_device_lost`; opened or played again, it makes the network anew; played again, on the same engine.
 
 On the processor Accurate takes about half a minute for one picture. `pipeline.busySince` says since when a picture is being worked
 on (as `performance.now()` counts; `null`: none is), to show that. `configure()` with another model or engine and `close()` do not
@@ -95,7 +108,7 @@ A camera needs its calibration to give depth. The page looks for it in this orde
 
 1. the camera's name, which holds the calibration of some cameras;
 2. the copy this browser kept from an earlier visit;
-3. the camera's first pictures, for a camera that sends its calibration in them (a Varius from firmware 8 on, a Varius V from 7 on);
+3. the camera's first pictures, for a camera that sends its calibration in them (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on);
 4. depz.ai, by the camera's serial. A camera that sends its calibration in its first pictures is never looked up there.
 
 `pipeline.calibrationSource` says which one it was (`"name"`, `"cache"`, `"frames"`, `"web"`). A copy is used only when it belongs to this very calibration of the camera: a
@@ -127,7 +140,7 @@ begins with `await pipeline.startRecalibration()`.
 
 The correction stays in this browser. It is never written into the camera and never sent to depz.ai. To keep one in the camera,
 use the DEPZ application. At a start, a correction that the camera itself holds comes first (Chrome and Edge can read it); without one, the newer
-of depz.ai's and this browser's.
+of depz.ai's and this browser's. The browser keeps a copy of the camera's own too, for the case that another program erases it.
 
 ## Errors
 
@@ -152,7 +165,7 @@ try {
 | `mode_not_offered` | the browser does not give this picture size. Firefox on Linux gives both eyes of a DEPZ Varius from firmware 8 on (a Varius V: 7) only: `details.reason` starts with "firefox_linux" |
 | `legacy_camera` | the camera's firmware must be updated first, in the DEPZ viewer application |
 | `unsupported_platform` | `details.reason`: "iphone_browser", "insecure_page" (no https) or "no_camera_access" |
-| `unavailable` | the engine does not run here, such as WebGPU without a graphics card |
+| `unavailable` | the engine does not run here, such as WebGPU or WebGL without a graphics card |
 | `model_not_offered` | the licence of "accurate" was not accepted |
 | `download_failed` | the model did not load: no network, or the file is not the right one |
 | `capture_stopped`, `no_frames` | the camera was unplugged, or sends nothing |

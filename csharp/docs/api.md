@@ -783,7 +783,7 @@ An image of the frame by kind; null when it does not carry it. The view is valid
 public long FrameNumber { get; }
 ```
 
-The frame's number, times and eye.
+The frame's number.
 
 #### StageFrame.PutImage
 
@@ -1016,7 +1016,7 @@ Parameters:
 - `FramesCaptured`: Frames the capture read from the device since the source was made (across a reopen): a liveness signal independent of a slow or stalled pipeline.
 - `FramesLost`: Frames the camera sent that the capture did not deliver in the current stream (gaps in the driver's frame sequence; Linux only).
 - `PacketsWithoutTime`: Packets the capture library gave without a timestamp (skipped).
-- `FramesSkippedAtStart`: Pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on; else 0). Nobody gets them; they count in FramesCaptured, not in FramesLost.
+- `FramesSkippedAtStart`: Pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody gets them; they count in FramesCaptured, not in FramesLost.
 
 ### FrameSource
 
@@ -1120,7 +1120,7 @@ The length of the source, µs; null when it has none (a camera) or says none (Py
 public virtual (int Width, int Height)? CaptureSize { get; }
 ```
 
-(Width, Height) of the frames in `RawFrame.Payload` (what a recorder must declare for the stream) when they differ from the delivered size Open reports, else null (Python: capture_size). A recording of a camera with turned eyes: the frames as stored, unturned. A live camera: null - the C ABI gives no streamed size of a live source yet (depz_source_info_t has the delivered one; FINDINGS F-swift-04).
+(Width, Height) of the frames in `RawFrame.Payload` (what a recorder must declare for the stream) when they differ from the delivered size Open reports, else null (Python: capture_size). A recording of a camera with turned eyes: the frames as stored, unturned. A live camera: null - the C ABI gives no streamed size of a live source yet (depz_source_info_t has the delivered one).
 
 #### FrameSource.T0MonotonicNs *(property)*
 
@@ -1381,7 +1381,7 @@ Moves to the frame of this index of the file's frame index (0: the first), pause
 public override (int Width, int Height)? CaptureSize { get; }
 ```
 
-(Width, Height) of the frames in `RawFrame.Payload` (what a recorder must declare for the stream) when they differ from the delivered size Open reports, else null (Python: capture_size). A recording of a camera with turned eyes: the frames as stored, unturned. A live camera: null - the C ABI gives no streamed size of a live source yet (depz_source_info_t has the delivered one; FINDINGS F-swift-04).
+(Width, Height) of the frames in `RawFrame.Payload` (what a recorder must declare for the stream) when they differ from the delivered size Open reports, else null (Python: capture_size). A recording of a camera with turned eyes: the frames as stored, unturned. A live camera: null - the C ABI gives no streamed size of a live source yet (depz_source_info_t has the delivered one).
 
 #### MkvSource.FrameCount *(property)*
 
@@ -1685,7 +1685,7 @@ Opens it and describes it.
 protected abstract SourceImage? GrabImage(TimeSpan? timeout)
 ```
 
-The next picture within timeout (-1 ms: no limit); null: nothing in time. The end of a finite source: throw DepzException(ErrorCode.EndOfStream).
+The next picture within timeout (null: no limit); null: nothing in time. The end of a finite source: throw DepzException(ErrorCode.EndOfStream).
 
 #### CustomFrameSource.CloseSource
 
@@ -1847,7 +1847,7 @@ One engine the SDK knows and whether this host runs it (Python: EngineInfo).
 public string EngineClass { get; init; } = "cpu"
 ```
 
-The engine's coarse hardware class: "cpu", "igpu" or "nvidia" (engines.json engine_class; the classes and their ranks are its engine_classes); "cpu" for an engine the contract does not name (a program's own); "" for a class this binding does not know (a later library's). What a model's recommended and minimum engine class are matched against. Python: EngineInfo.engine_class.
+The engine's coarse hardware class: "cpu", "igpu" or "nvidia" (engines.json engine_class; the classes and their ranks are its engine_classes); "cpu" for an engine the contract does not name (a program's own); "unknown" for a class this binding does not know (a later library's). What a model's recommended and minimum engine class are matched against. Python: EngineInfo.engine_class.
 
 ### RegionLimits
 
@@ -2932,7 +2932,7 @@ Values per pixel (3 for BGR8 and XYZ, 1 for F32).
 public ReadOnlySpan<byte> Bytes { get; }
 ```
 
-All the image's bytes, rows StrideBytes apart.
+All the image's bytes, rows StrideBytes apart. A Span keeps nothing: hold the frame (or a decoded picture's view) for as long as the Span is read.
 
 #### ImageView.Row
 
@@ -3492,7 +3492,7 @@ Where a camera's calibration was read from (Python: CalibrationSource).
 - `Name`: The word in the camera's USB name (schemes 5 and 8).
 - `Flash`: The camera's flash record (schemes 51, 81, 30, ...).
 - `Web`: The web copy, by serial and calibration number.
-- `Frames`: The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on).
+- `Frames`: The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on).
 - `Cache`: This computer's copy of a calibration the first pictures or the web gave before (`Settings.CalibrationCache`).
 
 ### CameraInfo
@@ -4084,7 +4084,7 @@ public enum RecalibrationMode
 
 What recalibration does while the pipeline runs.
 
-- `Off`: Keeps the stored correction in force but does not change or store it; only watches (status misalignment, every few seconds).
+- `Off`: Keeps the stored correction in force and does not change it; only watches (the status's RowMisalignmentPx and DistanceShiftPx, every few seconds).
 - `Manual`: Measures; corrects only on Recalibration.Trigger().
 - `Continuous`: Measures and corrects by itself.
 
@@ -4130,7 +4130,7 @@ Recalibration's state (contracts/recalibration/status.json).
 - `Adjusting`: A correction is pending and will be applied.
 - `Drift`: A correction is pending and waits for a trigger.
 - `Misaligned`: Poor, nothing pending: see Reason.
-- `NotEnoughData`: Too few or too weak matches to judge the alignment (Grade Unknown): no evidence of a misalignment.
+- `NotEnoughData`: Too few or too weak matches to judge the alignment (ShapeGrade Unknown): no evidence of a misalignment.
 
 ### RecalibrationGrade
 
@@ -4803,7 +4803,7 @@ Keep a calibration that came from the camera's first pictures or the website on 
 public bool CorrectionLocalCopy { get; init; } = true
 ```
 
-Keep a correction the camera cannot take on this device (data folder, corrections/) and read it there (DEPZ_CORRECTION_LOCAL_COPY).
+Keep the camera's correction on this device too (data folder, corrections/) and read it there when the camera holds none (DEPZ_CORRECTION_LOCAL_COPY).
 
 #### Settings.CorrectionStore *(property)*
 

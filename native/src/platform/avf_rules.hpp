@@ -169,7 +169,7 @@ std::optional<DeviceOnPort> device_on_port(const std::vector<std::pair<std::stri
 // darwin._UvcTransport._find_depz_service): of the IOUSBHostDevice nodes in
 // registry order, each with the serial its product string parses to (none: not
 // a DEPZ camera's name), the one whose serial is the camera's; with no serial
-// asked, the first DEPZ camera (warned is set when there are several: the
+// asked, the first DEPZ camera (ambiguous is set when there are several: the
 // binding is then ambiguous). A serial asked and not attached, or no DEPZ
 // camera at all: camera_not_found.
 struct Pick {

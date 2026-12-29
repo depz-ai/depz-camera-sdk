@@ -130,8 +130,7 @@ std::vector<double> grid_rays(const Window &w, double u_offset = 0.0, bool unit 
 // The canvas border, per_side points a side, clockwise from the top left: (u, v).
 std::vector<std::array<double, 2>> outline_pixels(const Window &w, int32_t per_side = 24);
 
-// The view window of a canvas as a frame carries it (Python: ViewGeometry,
-// without the mask, which the closed part keeps beside it).
+// The view window of a canvas as a frame carries it (Python: ViewGeometry).
 struct Geometry {
   Window window;
   double azimuth_deg = 0, elevation_deg = 0;

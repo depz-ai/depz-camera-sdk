@@ -169,7 +169,11 @@ ojson mode_json(const depz_mode_t &m) {
 void same_mode(Check &c, const depz_mode_t &m, const ojson &w) {
   const ojson got = mode_json(m);
   for (const auto &[key, value] : w.items()) {
-    if (!got.contains(key)) continue;  // the lookup's own fields (refused, message, details)
+    if (key == "refused" || key == "message" || key == "details") continue;  // the lookup's own fields
+    if (!got.contains(key)) {
+      c.fail(std::string(m.slug) + "." + key + ": a field of the vectors this harness does not know");
+      continue;
+    }
     if (got.at(key) != value) c.fail(std::string(m.slug) + "." + key + ": " + got.at(key).dump() + " != " + value.dump());
   }
 }

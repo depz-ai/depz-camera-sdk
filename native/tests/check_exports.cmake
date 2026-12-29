@@ -5,15 +5,15 @@
 # The library's dynamic symbols are exactly the functions the header declares
 # (static inline ones excepted): no C++ symbol, nothing missing.
 if(DUMPBIN)
-  # Windows: the DLL's export table (dumpbin /exports: "ordinal hint RVA name" lines)
+  # Windows: the DLL's export table (dumpbin /exports: "ordinal hint RVA name" lines; a C++ name starts with "?")
   execute_process(COMMAND ${DUMPBIN} /nologo /exports ${LIB} OUTPUT_VARIABLE dump_out RESULT_VARIABLE rc)
   if(NOT rc EQUAL 0)
     message(FATAL_ERROR "dumpbin failed on ${LIB}")
   endif()
-  string(REGEX MATCHALL "\n +[0-9]+ +[0-9A-Fa-f]+ +[0-9A-Fa-f]+ +[A-Za-z_][A-Za-z0-9_]*" rows "${dump_out}")
+  string(REGEX MATCHALL "\n +[0-9]+ +[0-9A-Fa-f]+ +[0-9A-Fa-f]+ +[^ \r\n]+" rows "${dump_out}")
   set(exported "")
   foreach(row IN LISTS rows)
-    string(REGEX MATCH "[A-Za-z_][A-Za-z0-9_]*$" name "${row}")
+    string(REGEX MATCH "[^ ]+$" name "${row}")
     list(APPEND exported ${name})
   endforeach()
 else()

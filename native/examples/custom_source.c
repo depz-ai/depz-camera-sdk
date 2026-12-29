@@ -72,7 +72,7 @@ int main(void) {
   depz_error_t e = {.struct_size = sizeof e};
   depz_last_error(&e);
   printf("end of the source: %s, %d frames\n", depz_status_name(e.code), got);
-  /* flush before exit: on Windows a pipe-captured stdout can be lost at process exit (see winhw-flk1) */
+  /* flush before exit: on Windows a pipe-captured stdout can be lost at process exit */
   fflush(stdout);
   depz_pipeline_stop(p);
   depz_pipeline_release(p);

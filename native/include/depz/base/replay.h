@@ -63,7 +63,7 @@ DEPZ_API depz_status depz_source_recorded_pipeline_json(const depz_source *s, ch
  * at the frame handed out last or a seek's target; the base before). A live
  * camera: its base calibration for both. A snapshot (a reference the caller
  * releases). DEPZ_E_UNAVAILABLE: the source has none (a recording without a
- * calibration, a program's own source) or the build has no closed part.
+ * calibration, a program's own source that gives none) or the build has no closed part.
  * Python: MkvSource.base_calibration / active_calibration (None). */
 DEPZ_API depz_status depz_source_base_calibration(const depz_source *s, depz_calibration **out);
 DEPZ_API depz_status depz_source_active_calibration(const depz_source *s, depz_calibration **out);

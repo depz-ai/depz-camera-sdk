@@ -70,8 +70,8 @@ namespace Depz.Camera.Sdk
         /// it is the same one (DEPZ_CALIBRATION_CACHE).</summary>
         public bool CalibrationCache { get; init; } = true;
 
-        /// <summary>Keep a correction the camera cannot take on this device (data folder,
-        /// corrections/) and read it there (DEPZ_CORRECTION_LOCAL_COPY).</summary>
+        /// <summary>Keep the camera's correction on this device too (data folder,
+        /// corrections/) and read it there when the camera holds none (DEPZ_CORRECTION_LOCAL_COPY).</summary>
         public bool CorrectionLocalCopy { get; init; } = true;
 
         /// <summary>Read and write the calibration correction in the camera.</summary>

@@ -821,3 +821,103 @@ TEST_CASE("a pipeline decodes a frame once and copies an eye only for who asks")
   depz_pipeline_release(p);
   depz_source_release(s);
 }
+
+// The last reference to a source released inside its own fan-out callback, on the source's pump:
+// the release returns, nothing more is called, and the source ends once the callback has returned.
+// Each its own ctest entry (skip(): `--no-skip -tc=...`): it ended the process before 0.8.2.
+namespace {
+
+struct ReleaseInside {
+  depz_source *s = nullptr;            // the one reference
+  depz_pipeline *p = nullptr;          // or: a pipeline never started, which holds it
+  std::atomic<int> calls{0}, others{0};
+  std::atomic<bool> go{false};         // the test is done with its handles
+  std::atomic<bool> returned{false};
+};
+
+depz_status release_at_second(void *u, depz_frame *f) {
+  auto *x = static_cast<ReleaseInside *>(u);
+  while (!x->go) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  if (++x->calls != 2) return DEPZ_OK;
+  depz_source_release(std::exchange(x->s, nullptr));
+  depz_pipeline_release(std::exchange(x->p, nullptr));
+  // the frame of this call is still the callback's
+  const void *data = nullptr;
+  size_t size = 0;
+  CHECK(depz_frame_payload(f, &data, &size) == DEPZ_OK);
+  CHECK(size > 0);
+  x->returned = true;
+  return DEPZ_OK;
+}
+
+depz_status count_other(void *u, depz_frame *) {
+  static_cast<ReleaseInside *>(u)->others++;
+  return DEPZ_OK;
+}
+
+// The source is gone when nothing but the test holds the context.
+void check_source_ended(ReleaseInside &x, depz_context *ctx, int before) {
+  REQUIRE(reached([&] { return x.returned.load(); }));
+  REQUIRE(reached([&] { return ctx->refs.load() == 1; }));
+  CHECK(x.calls.load() == 2);
+  // registered before it: called for both frames; after it: not once the release began
+  CHECK(x.others.load() == 2 * before + 1);
+}
+
+}  // namespace
+
+TEST_CASE("released in its fan-out: a realtime recording" * doctest::skip()) {
+  for (const bool by_pipeline : {false, true}) {
+    CAPTURE(by_pipeline);
+    Context c;
+    ReleaseInside x;
+    x.s = replay(c.ctx, recording("tiny_stereo.mkv"), DEPZ_REPLAY_REALTIME);
+    REQUIRE(depz_source_add_fanout(x.s, count_other, &x, nullptr) == DEPZ_OK);
+    REQUIRE(depz_source_add_fanout(x.s, release_at_second, &x, nullptr) == DEPZ_OK);
+    REQUIRE(depz_source_add_fanout(x.s, count_other, &x, nullptr) == DEPZ_OK);
+    REQUIRE(depz_source_open(x.s) == DEPZ_OK);
+    if (by_pipeline) {
+      depz_pipeline_config_t pc;
+      depz_pipeline_config_init(&pc);
+      REQUIRE(depz_pipeline_create(x.s, nullptr, 0, &pc, &x.p) == DEPZ_OK);
+      depz_source_release(std::exchange(x.s, nullptr));
+    }
+    x.go = true;
+    check_source_ended(x, c.ctx, 1);
+  }
+}
+
+TEST_CASE("released in its fan-out: a camera" * doctest::skip()) {
+  auto gate = std::make_shared<LiveGate>();
+  const int64_t t0 = 1'000'000'000'000;
+  for (int k = 0; k < 6; k++) gate->frames.emplace_back(t0 + k * 33'000'000, t0 + k * 33'000'000 + 5'000'000);
+  gate->now_ns = t0;
+  Context c;
+  auto camera = depz::detail::Ref<depz_camera>::adopt(new depz_camera());
+  camera->ctx = depz::detail::Ref<depz_context>::share(c.ctx);
+  camera->serial = "CFAB12CD34";
+  camera->name = "DEPZ Varius stand-in";
+  camera->camera_family = "varius";
+  camera->os_id = "/dev/video-depz-stand-in";
+  camera->spec = depz::cameras::spec_by_camera_family("varius");
+  REQUIRE(camera->spec != nullptr);
+  ReleaseInside x;
+  REQUIRE(depz_source_create_camera(camera.get(), nullptr, 0, 0, &x.s) == DEPZ_OK);
+  x.s->stand_in = [gate](depz::sources::CaptureOptions &o) {
+    o.open_stream = [gate](const depz::platform::StreamRequest &) -> std::unique_ptr<depz::platform::CaptureStream> {
+      return std::make_unique<LiveStream>(gate);
+    };
+    o.camera_clock = false;
+    o.host_clock_ns = [gate] { return gate->now_ns.load(); };
+    o.utc_offset_ns = [] { return int64_t{1'700'000'000'000'000'000}; };
+  };
+  x.s->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
+  camera = {};  // the source holds it
+  REQUIRE(depz_source_add_fanout(x.s, count_other, &x, nullptr) == DEPZ_OK);
+  REQUIRE(depz_source_add_fanout(x.s, release_at_second, &x, nullptr) == DEPZ_OK);
+  REQUIRE(depz_source_add_fanout(x.s, count_other, &x, nullptr) == DEPZ_OK);
+  REQUIRE(depz_source_open(x.s) == DEPZ_OK);
+  gate->release(5);  // every frame at once
+  x.go = true;
+  check_source_ended(x, c.ctx, 1);
+}

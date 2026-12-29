@@ -210,10 +210,10 @@ std::shared_ptr<const depz::geometry::Calibration> pipeline_calibration(depz_pip
   return p->cal_view.out;
 }
 
-void sync_calibration_to_source(depz_pipeline *p, bool placing, const depz::recording::ReplayEpoch *at) {
+bool sync_calibration_to_source(depz_pipeline *p, bool placing, const depz::recording::ReplayEpoch *at) {
   {
     std::lock_guard<std::mutex> lock(p->qmu);
-    if (p->replay_calibration_mode == "none") return;  // the pipeline keeps its own
+    if (p->replay_calibration_mode == "none") return false;  // the pipeline keeps its own
   }
   // A replay's at one frame: its calibration, its packet and the correction it says (the
   // source's _active_correction; none for a source that does not say)
@@ -228,13 +228,13 @@ void sync_calibration_to_source(depz_pipeline *p, bool placing, const depz::reco
   } else {
     target = p->source->active_calibration();
   }
-  if (!target) return;
+  if (!target) return false;
   {
     std::lock_guard<std::mutex> lock(p->calmu);
     // made before the source had one (a program's source gives its first at its open):
     // the source's base is what the pipeline's own was made from
     if (!p->last_source_cal) p->last_source_cal = p->source->base_calibration();
-    if (target == p->last_source_cal) return;  // the same epoch (one object per packet)
+    if (target == p->last_source_cal) return false;  // the same epoch (one object per packet)
   }
   // The eye layout is the source's, fixed at the open: a calibration whose number of eyes
   // differs mid-replay (a recording that does not follow the format) is not adopted - the
@@ -256,7 +256,7 @@ void sync_calibration_to_source(depz_pipeline *p, bool placing, const depz::reco
   // _apply_update on the override), as the runtime patches are.
   nlohmann::ordered_json patch = nlohmann::ordered_json::parse(target->to_json());
   // Frames in flight were rectified with the old layout: put out with it.
-  depz::base::complete_in_flight(p);
+  if (depz::base::complete_in_flight(p)) return true;  // a seek or a step adopted its own position's
   // Recalibration on: it owns the stereo geometry; a replayed patch would overwrite its
   // correction, so the SDK parameters flow but the recorded cameras block does not.
   const bool cameras_kept = p->recal_session && p->recal_session->owns_geometry();
@@ -270,7 +270,7 @@ void sync_calibration_to_source(depz_pipeline *p, bool placing, const depz::reco
   {
     std::lock_guard<std::mutex> lock(p->calmu);
     const std::shared_ptr<const depz::geometry::Calibration> &current = p->in_force ? p->in_force : base;
-    if (!current) return;
+    if (!current) return false;
     if (mode == "exclude_controls") {
       // the pipeline's control values stay (the user's preferences win)
       for (const auto &c : current->control_list()) patch.erase(c.name);
@@ -302,6 +302,7 @@ void sync_calibration_to_source(depz_pipeline *p, bool placing, const depz::reco
 #if DEPZ_BASE_TEST_SEAMS
   if (placing && p->after_adoption) p->after_adoption();  // the test seam (objects.hpp)
 #endif
+  return false;
 }
 
 }  // namespace depz::detail
@@ -707,7 +708,7 @@ DEPZ_API depz_status depz_calibration_rectify(const depz_calibration *cal, depz_
       if (raw->struct_size < sizeof(depz_image_t))
         return fail(DEPZ_E_UNSUPPORTED_VERSION, "the struct_size of depz_image_t is too small to read");
       if (raw->format != DEPZ_PIX_BGR8 || raw->data == nullptr || raw->width < 1 || raw->height < 1 ||
-          raw->stride_bytes < 3 * raw->width)
+          raw->stride_bytes < int64_t{3} * raw->width)
         return fail(DEPZ_E_INVALID_ARGUMENT, "the raw eye must be a BGR8 image");
       const auto &c = *cal->cal;
       if (c.layout() == nullptr) return no_canvas();

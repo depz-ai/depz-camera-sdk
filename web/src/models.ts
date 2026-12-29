@@ -52,22 +52,22 @@ async function download(url: string, m: ModelRecord, progress: (share: number) =
 export async function loadModel(m: ModelRecord, index: string | null, progress: (share: number) => void): Promise<Uint8Array> {
   const key = `https://model.invalid/${m.file}/${m.sha256}`;
   const cache = await caches.open(CACHE).catch(() => null); // a private window may have none
-  const kept = await cache?.match(key);
+  const kept = await cache?.match(key).then((r) => r?.arrayBuffer()).catch(() => null); // a cache that does not read: loaded again
   if (kept) {
-    const b = new Uint8Array(await kept.arrayBuffer());
+    const b = new Uint8Array(kept);
     if (await isTheFile(m, b)) return b;
-    await cache!.delete(key);
+    await cache!.delete(key).catch(() => false);
   }
   let url: string;
   if (index !== null) {
     url = `${index.replace(/\/+$/, "")}/${encodeURIComponent(m.file)}`;
   } else {
     const r = await fetch(`${RESOLVER}?slug=${encodeURIComponent(m.file)}`).catch((e: unknown) => { throw failed(m, String(e)); });
-    const link = r.ok ? ((await r.json()) as { link?: unknown }).link : null;
+    const link = r.ok ? ((await r.json().catch(() => null)) as { link?: unknown } | null)?.link : null;
     if (typeof link !== "string") throw failed(m, `no address for it (HTTP ${r.status})`);
     url = link;
   }
-  const b = await unzipped(await download(url, m, progress));
+  const b = await unzipped(await download(url, m, progress)).catch((e: unknown) => { throw e instanceof DepzError ? e : failed(m, `it does not unpack: ${String(e)}`); });
   if (!(await isTheFile(m, b))) throw failed(m, "the file is not the catalog's");
   await cache?.put(key, new Response(b as BodyInit)).catch(() => undefined); // no room: loaded again next time
   return b;

@@ -81,7 +81,7 @@ TEST_CASE("a family without a model: frames timed by their arrival") {
   CHECK(t.frames_lost() == 0);
 }
 
-TEST_CASE("controls in force from the frame + the latency") {
+TEST_CASE("controls: the automatic exposure as written; a family without a model has no exposure times") {
   timing::FrameTimer t("no_such_family", "MJPG", 720, false, std::nullopt, timing::Platform::linux, "x");
   t.note_control("auto_exposure", 1.0, 0);  // manual
   CHECK(t.auto_exposure() == false);

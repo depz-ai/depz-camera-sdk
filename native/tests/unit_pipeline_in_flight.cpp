@@ -271,29 +271,35 @@ TEST_CASE("the awake clock: a computer's sleep is not an engine's time (contract
   CHECK(clock.read(now) - submitted == woken + 300 * kTick);
 }
 
+// 12 runs of 100 ms, 3 at once: about 400 ms; one at a time takes the runs' own time together
+// (at least 1200 ms), whatever the machine's load. A loaded machine can take longer for its own
+// reasons (6 s seen beside eight other tests), hence several attempts: one at a time passes none.
 TEST_CASE("frames in flight: the runs overlap, at most pipeline_depth in flight, packets in frame order") {
-  Source source;
-  SlowStage slow;
-  const auto t0 = Clock::now();
-  {
-    Run run(source, slow, DEPZ_DROP_BLOCK, 64);
-    const std::vector<int64_t> got = run.take(12, 10000);
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
-    std::vector<int64_t> want(12);
-    for (int64_t i = 0; i < 12; i++) want[size_t(i)] = i;
-    CHECK(got == want);
-    // 12 runs of 100 ms, 3 at once: about 400 ms (one at a time: 1200)
-    CHECK(ms < 1000);
-    depz_pipeline_metrics_t m{};
-    m.struct_size = sizeof m;
-    REQUIRE(depz_pipeline_metrics(run.p, &m) == DEPZ_OK);
-    CHECK(m.inference_in_flight >= 0);
-    CHECK(m.inference_in_flight <= 4);
+  long long ms = 0;
+  for (int attempt = 0; attempt < 6; attempt++) {
+    Source source;
+    SlowStage slow;
+    const auto t0 = Clock::now();
+    {
+      Run run(source, slow, DEPZ_DROP_BLOCK, 64);
+      const std::vector<int64_t> got = run.take(12, 10000);
+      ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
+      std::vector<int64_t> want(12);
+      for (int64_t i = 0; i < 12; i++) want[size_t(i)] = i;
+      CHECK(got == want);
+      depz_pipeline_metrics_t m{};
+      m.struct_size = sizeof m;
+      REQUIRE(depz_pipeline_metrics(run.p, &m) == DEPZ_OK);
+      CHECK(m.inference_in_flight >= 0);
+      CHECK(m.inference_in_flight <= 4);
+    }
+    CHECK(slow.max_running == 3);       // the stage's runs, all at once
+    CHECK(slow.max_outstanding == 4);   // pipeline_depth: parallel_runs + 1
+    CHECK(slow.outstanding == 0);       // every pending gone
+    CHECK(slow.finished == 12);
+    if (ms < 1000) break;
   }
-  CHECK(slow.max_running == 3);       // the stage's runs, all at once
-  CHECK(slow.max_outstanding == 4);   // pipeline_depth: parallel_runs + 1
-  CHECK(slow.outstanding == 0);       // every pending gone
-  CHECK(slow.finished == 12);
+  CHECK(ms < 1000);
 }
 
 TEST_CASE("frames in flight: a failed run drops its frame only; the others in order") {
@@ -319,6 +325,8 @@ TEST_CASE("frames in flight: drop_oldest keeps the order of what it hands out") 
   std::this_thread::sleep_for(std::chrono::milliseconds(400));  // the consumer late: drops
   const std::vector<int64_t> got = run.take(30, 1500);
   REQUIRE(!got.empty());
+  CHECK(got.size() < 30);     // some were dropped
+  CHECK(got.back() == 29);  // never the last one
   CHECK(std::is_sorted(got.begin(), got.end()));
   CHECK(std::adjacent_find(got.begin(), got.end()) == got.end());
 }

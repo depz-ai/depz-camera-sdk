@@ -8,10 +8,8 @@
 //   - With the closed part (the onnx plugin) and the pinned cpu wheel in
 //     DEPZ_WHEEL_DIR: the cpu pack installed by depz_engines_install over file://
 //     into a temporary engines directory; describe (installed, nothing loaded),
-//     probe (one libonnxruntime mapped), and engine-level parity with the
-//     reference (contracts/engines/onnx_cpu/, tools/native/make_engine_vectors.py):
-//     bit-exact on a processor of the vectors' instruction-set flags, within
-//     rtol = atol = 1e-4 otherwise; intra_op threads default and 1; a session
+//     probe (one libonnxruntime mapped), and the models of contracts/engines/onnx_cpu/
+//     run (their outputs against the reference's: the parity family engines-onnx-cpu); a session
 //     run plain and through bound slots. An output whose dimension comes from the data
 //     (contracts/engines/dynamic_output/, tools/native/make_dynamic_output_vectors.py) on
 //     onnx-cpu and openvino-CPU: the run's shape, an empty one internal as the reference's.
@@ -377,6 +375,7 @@ TEST_CASE("engine_class: each engine's class of the contract, an OpenVINO device
                                     {"openvino-GPU.0", DEPZ_ENGINE_CLASS_IGPU}}) {
     const depz_engine_info_t info = find_engine(slug);  // listed where this build has the engine
     if (info.slug[0] != '\0') CHECK(info.engine_class == klass);
+    else MESSAGE(slug << ": not listed here, its class not checked");
   }
 }
 
@@ -1069,7 +1068,7 @@ TEST_CASE("openvino: the pack installed, described with no vendor library mapped
     MESSAGE("skipped: " << why);
     return;
   }
-  const fs::path contracts = fs::path(DEPZ_CONTRACTS) / "engines" / "openvino";
+  const fs::path contracts = contracts_dir() / "engines" / "openvino";
   const fs::path engines = g_home / "engines-openvino";
   const std::string e = engines.string();
   depz_engines_options_t o;
@@ -1912,7 +1911,7 @@ TEST_CASE("listed usable => created; refused by its probe => listed not usable, 
   };
   // the contract model each runtime opens (contracts/engines/<dir>/)
   auto model_of = [](const std::string &kind) -> std::string {
-    const fs::path base = fs::path(DEPZ_CONTRACTS) / "engines";
+    const fs::path base = contracts_dir() / "engines";
     if (kind == "onnx") return (base / "onnx_cpu" / "model.onnx").string();
     if (kind == "openvino") return (base / "openvino" / "model.onnx").string();
     if (kind == "mnn") return (base / "mnn" / "model.mnn").string();
@@ -1992,7 +1991,8 @@ TEST_CASE("listed usable => created; refused by its probe => listed not usable, 
       depz_engine_session_release(s);
     }
   }
-  MESSAGE(listed.size() << " engines listed available, " << opened << " opened");
+  if (listed.empty()) MESSAGE("skipped: no engine is available here");
+  else MESSAGE(listed.size() << " engines listed available, " << opened << " opened");
 }
 
 int main(int argc, char **argv) {

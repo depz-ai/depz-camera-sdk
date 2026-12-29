@@ -21,7 +21,7 @@ namespace depz::platform {
 
 // One frame as the system handed it over.
 struct StreamFrame {
-  std::string payload;           // the camera's bytes: MJPEG or YUYV
+  std::string payload;           // the camera's bytes: MJPEG or YUYV (macOS: NV12 too)
   std::optional<int64_t> ts_ns;  // the capture library's frame time (clock_domain()); none: a packet
                                  // without a time (skipped and counted, as the reference's pkt.pts None)
   int64_t sequence = 0;          // the system's frame number, where it gives one (else 0)

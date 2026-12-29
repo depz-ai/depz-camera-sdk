@@ -131,7 +131,7 @@ void fetch_file(const FetchRequest &req) {
 using CURL = void;
 using CURLcode = int;
 #if !DEPZ_NET_IOS
-constexpr int kOptUrl = 10002, kOptWriteFunction = 20011, kOptWriteData = 10001, kOptFollowLocation = 52,
+constexpr int kOptUrl = 10002, kOptWriteFunction = 20011, kOptWriteData = 10001, kOptFollowLocation = 52, kOptMaxRedirs = 68,
               kOptFailOnError = 45, kOptResumeFromLarge = 30116, kOptXferInfoFunction = 20219,
               kOptXferInfoData = 10057, kOptNoProgress = 43, kOptUserAgent = 10018, kOptProtocols = 181,
               kOptRedirProtocols = 182, kOptErrorBuffer = 10010, kOptConnectTimeout = 78,
@@ -334,6 +334,7 @@ void fetch_curl(const FetchRequest &req) {
   set_ca(c, h);
   set_system_proxy(c, h, req.url);
   c.easy_setopt(h, kOptFollowLocation, 1L);
+  c.easy_setopt(h, kOptMaxRedirs, static_cast<long>(winhttp::kMaxRedirects));  // libcurl before 8.3: no limit
   c.easy_setopt(h, kOptFailOnError, 1L);
   c.easy_setopt(h, kOptNoSignal, 1L);
   c.easy_setopt(h, kOptConnectTimeout, 30L);
@@ -389,6 +390,7 @@ Response request_curl(const Request &req) {
   set_ca(c, h);
   set_system_proxy(c, h, req.url);
   c.easy_setopt(h, kOptFollowLocation, req.method == "GET" ? 1L : 0L);
+  c.easy_setopt(h, kOptMaxRedirs, static_cast<long>(winhttp::kMaxRedirects));  // libcurl before 8.3: no limit
   c.easy_setopt(h, kOptNoSignal, 1L);
   c.easy_setopt(h, kOptConnectTimeoutMs, ms);
   c.easy_setopt(h, kOptTimeoutMs, ms);

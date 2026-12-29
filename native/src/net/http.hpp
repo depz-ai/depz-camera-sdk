@@ -132,6 +132,7 @@ constexpr int kMaxRedirects = 10;
 // macOS the same variables apply): https:// -> https_proxy / HTTPS_PROXY, http:// ->
 // http_proxy / HTTP_PROXY; none when the host is in no_proxy / NO_PROXY ("*", or
 // a comma-separated list of names, each matching the host and its subdomains).
+// Unlike libcurl it reads HTTP_PROXY too, and no all_proxy / ALL_PROXY.
 // "host:port" without a scheme ("http://h:3128/" -> "h:3128"); "" for no proxy
 // (then the system's settings apply). The values are passed in: plain code,
 // tested on every system.

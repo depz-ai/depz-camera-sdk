@@ -185,6 +185,8 @@ public final class EngineSession: @unchecked Sendable {
     public let engine: String
     /// The model file.
     public let modelPath: String
+    /// Each slot's latest binding, the one the library runs: its buffers live as long.
+    private let bound = Locked<[Int32: SlotBinding]>([:])
 
     /// Opens modelPath on engine. An unknown engine: `invalid_argument`.
     public init(engine: String, modelPath: String, options: [String: JSONValue]? = nil) throws(DepzError) {
@@ -287,12 +289,37 @@ public final class EngineSession: @unchecked Sendable {
 
     /// Binds input and output buffers (of these types and shapes; the inputs' data written
     /// first) to slot (0 ..< parallelRuns()) once: ``BoundSlot/run()`` then runs it with no
-    /// allocation. A later bind of the slot replaces this one; keep the BoundSlot until then.
+    /// allocation. After the next bind of the slot, which waits for a run of it under way, the former
+    /// BoundSlot runs no more (`invalid_state`).
     public func bind(slot: Int32, inputs: [Tensor], outputs: [Tensor]) throws(DepzError) -> BoundSlot {
-        let ins = try NativeTensors(inputs, sized: false)
-        let outs = try NativeTensors(outputs, sized: true)
-        try check(depz_engine_session_bind(raw, slot, ins.array, ins.count, outs.array, outs.count))
-        return BoundSlot(session: self, slot: slot, inputs: ins, outputs: outs)
+        let new = SlotBinding(inputs: try NativeTensors(inputs, sized: false), outputs: try NativeTensors(outputs, sized: true))
+        try bound.withLock { (b) throws(DepzError) in
+            let bindNew = { () throws(DepzError) in
+                try check(depz_engine_session_bind(self.raw, slot, new.ins.array, new.ins.count, new.outs.array, new.outs.count))
+            }
+            if let former = b[slot] {
+                try former.replaced.withLock { (replaced) throws(DepzError) in
+                    try bindNew()
+                    replaced = true
+                }
+            } else {
+                try bindNew()
+            }
+            b[slot] = new
+        }
+        return BoundSlot(session: self, slot: slot, binding: new)
+    }
+}
+
+/// One bind of a slot: its buffers, and whether a later bind took the slot (locked during a run).
+final class SlotBinding: Sendable {
+    let ins: NativeTensors
+    let outs: NativeTensors
+    let replaced = Locked(false)
+
+    init(inputs: NativeTensors, outputs: NativeTensors) {
+        ins = inputs
+        outs = outputs
     }
 }
 
@@ -303,14 +330,14 @@ public final class BoundSlot: @unchecked Sendable {
     public let session: EngineSession
     /// The slot.
     public let slot: Int32
-    private let ins: NativeTensors
-    private let outs: NativeTensors
+    private let binding: SlotBinding
+    private var ins: NativeTensors { binding.ins }
+    private var outs: NativeTensors { binding.outs }
 
-    init(session: EngineSession, slot: Int32, inputs: NativeTensors, outputs: NativeTensors) {
+    init(session: EngineSession, slot: Int32, binding: SlotBinding) {
         self.session = session
         self.slot = slot
-        ins = inputs
-        outs = outputs
+        self.binding = binding
     }
 
     /// Writes input i's bytes (the size it was bound with).
@@ -325,9 +352,13 @@ public final class BoundSlot: @unchecked Sendable {
         bytes.withUnsafeBytes { if let b = $0.baseAddress, !bytes.isEmpty { p.copyMemory(from: b, byteCount: bytes.count) } }
     }
 
-    /// Runs the slot (no allocation in the library); slots may run at once.
+    /// Runs the slot (no allocation in the library); slots may run at once. The slot bound again
+    /// since: `invalid_state`.
     public func run() throws(DepzError) {
-        try check(depz_engine_session_run_bound(session.raw, slot))
+        try binding.replaced.withLock { (replaced) throws(DepzError) in
+            if replaced { throw DepzError(.invalidState, "the slot \(slot) was bound again: run the new binding") }
+            try check(depz_engine_session_run_bound(session.raw, slot))
+        }
     }
 
     /// Output i after a run, with its data.

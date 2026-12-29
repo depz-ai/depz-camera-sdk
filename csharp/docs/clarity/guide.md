@@ -46,6 +46,10 @@ The modes the SDK offers (each the sensor's whole picture, at one scale), by the
 
 The firmware also advertises 88 modes the SDK does not offer (a crop of the sensor's picture, or squeezed unevenly): asking for one, or opening a recording made in one, is refused with the error `mode_not_offered`.
 
+## Firmware
+
+The SDK uses a DEPZ Clarity from firmware 2 on; an older one is refused (`legacy_camera`) until it is updated, once: in the DEPZ viewer, or on a computer without it with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). On Android the DEPZ Viewer app does it from version 0.8.2 on (tried with a Minima only).
+
 ## Controls
 
 | Control | Type | On Windows |

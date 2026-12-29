@@ -82,10 +82,11 @@ Result run_filters_ceiling(const fs::path &contracts) {
     mv.infer = ramp_infer;
     mv.max_disparity_px = cs.at("max_disparity_px").is_null() ? 0.0 : cs.at("max_disparity_px").get<double>();
     depz_inference *inf = nullptr;
-    if (!c.truth("an own model: " + error_text(), depz_inference_create_custom(ctx, &mv, &inf) == DEPZ_OK)) continue;
+    const bool made = depz_inference_create_custom(ctx, &mv, &inf) == DEPZ_OK;
+    if (!c.truth("an own model: " + error_text(), made)) continue;
     depz_inference_info_t info{};
     info.struct_size = sizeof info;
-    if (depz_inference_info(inf, &info) == DEPZ_OK) {
+    if (c.equal("depz_inference_info", depz_inference_info(inf, &info), DEPZ_OK)) {
       const json &want = cs.at("context").at("disparity_ceiling_px");
       const double shift = cs.at("context").at("disparity_floor_px").get<double>();
       // the stage's ceiling = the inference's max_disparity_px + the shift (0: none)
@@ -115,10 +116,10 @@ Result run_filters_ceiling(const fs::path &contracts) {
     cfg.recalibration = &recal;
     cfg.disparity_offset_px = cs.at("disparity_offset_px").get<int32_t>();
     depz_pipeline *p = nullptr;
-    const depz_status made = depz_pipeline_create(src, &depth, 1, &cfg, &p);
+    const depz_status created = depz_pipeline_create(src, &depth, 1, &cfg, &p);
     depz_stage_release(depth);
     depz_source_release(src);
-    if (!c.truth("the pipeline: " + error_text(), made == DEPZ_OK)) continue;
+    if (!c.truth("the pipeline: " + error_text(), created == DEPZ_OK)) continue;
     const bool set = depz_control_set_number(p, DEPZ_SCOPE_FILTER, "reliability", "enabled", 1) == DEPZ_OK &&
                      depz_control_set_number(p, DEPZ_SCOPE_FILTER, "reliability", "no_match", 0) == DEPZ_OK &&
                      depz_control_set_number(p, DEPZ_SCOPE_FILTER, "reliability", "range_margin",

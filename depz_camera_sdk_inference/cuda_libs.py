@@ -18,7 +18,7 @@ The facts themselves are contract data: ``contracts/models/engines.json``'s
 ``cuda_lines``, which this module serves (from its generated copy
 ``_cuda_lines.py``) and from which the native SDK's onnx plugin table is
 generated. Installed code reads them from here: the SDK's Windows DLL
-pre-load (:mod:`.windows`), the viewer's "is a system CUDA runtime
+pre-load (``cuda_runtime``), the viewer's "is a system CUDA runtime
 present?" probe and its driver-trouble checks, so a CUDA or cuDNN version
 bump is a contract edit and ``scripts/export_contracts.py``.
 

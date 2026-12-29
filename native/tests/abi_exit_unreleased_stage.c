@@ -118,7 +118,10 @@ static int child(const char *recording, const char *engine, const char *model, c
   for (i = 0; i < frames; i++) {
     depz_frame *f = NULL;
     const depz_status s = depz_pipeline_get(p, 30000, &f);
-    if (s != DEPZ_OK) break;
+    if (s != DEPZ_OK) {
+      fail("get");
+      break;
+    }
     got++;
     depz_frame_release(f);
   }
@@ -131,7 +134,7 @@ static int child(const char *recording, const char *engine, const char *model, c
   depz_context_release(ctx);
   printf("released\n"); /* the parent's clock starts here */
   fflush(stdout);
-  return got > 0 ? 0 : 4;
+  return got == frames ? 0 : 4;
 
 early: /* not got to the test: everything released, the stage too */
   depz_pipeline_release(p);

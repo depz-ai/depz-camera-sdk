@@ -2532,7 +2532,7 @@
               "name": "mode",
               "type": "depz_camera_sdk.RecalibrationMode",
               "default": "continuous",
-              "doc": "``continuous`` (measure and correct), ``manual`` (measure; correct\nonly on :meth:`Recalibration.trigger`) or ``off`` (the correction\nthe camera stores stays in force but is not changed or stored; it only\nwatches: the status's misalignment, every few seconds)."
+              "doc": "``continuous`` (measure and correct), ``manual`` (measure; correct\nonly on :meth:`Recalibration.trigger`) or ``off`` (the correction\nthe camera stores stays in force and is not changed; it only\nwatches: the status's misalignment, every few seconds)."
             },
             {
               "name": "profile",
@@ -5128,7 +5128,7 @@
               "name": "frames_skipped_at_start",
               "type": "int",
               "default": 0,
-              "doc": "Pictures of the current stream that carried the camera's calibration\nas a strip over the first lines: a Varius from firmware 8\non, a Varius V from 7 on; else 0. Nobody gets them (the pipeline, a recording, the automatic\nexposure). They are not lost: they count in :attr:`frames_captured`,\nnot in :attr:`frames_lost`, and take no :attr:`RawFrame.sequence`."
+              "doc": "Pictures of the current stream that carried the camera's calibration\nas a strip over the first lines: a Varius from firmware 8\non, a Varius V from 7 on, a Clarity from 2 on; else 0. Nobody gets them (the pipeline, a recording, the automatic\nexposure). They are not lost: they count in :attr:`frames_captured`,\nnot in :attr:`frames_lost`, and take no :attr:`RawFrame.sequence`."
             }
           ],
           "members": []
@@ -5861,7 +5861,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.8.1",
+          "value": "0.8.2",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -7382,7 +7382,7 @@
               "name": "usable",
               "type": "Optional[bool]",
               "default": null,
-              "doc": "Whether it was probed and runs here: True / False, None when not\nprobed yet. :func:`describe_engines` probes every engine (the first\ncall of a process loads the runtimes), so here it is never None and\nequals ``available``; the native SDK's describe does not load runtimes\nand leaves it unknown until ``depz_engine_probe`` or the first model."
+              "doc": "Whether it was probed and runs here: True / False, None when not\nprobed yet: :func:`describe_engines` loads no runtime, so an engine stays\nunknown until its first model (native: or ``depz_engine_probe``). A build\nof the SDK in pure Python probes every engine there: never None."
             },
             {
               "name": "runtime_version",
@@ -7541,7 +7541,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/_records.py",
-            "line": 109
+            "line": 108
           },
           "exported_as": [
             "depz_camera_sdk_inference.ModelSupport",
@@ -7680,7 +7680,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/_records.py",
-            "line": 84
+            "line": 83
           },
           "exported_as": [
             "depz_camera_sdk_inference.RegionLimits",
@@ -7778,7 +7778,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/_records.py",
-            "line": 178
+            "line": 177
           },
           "exported_as": [
             "depz_camera_sdk_inference.RunningEngineInfo",
@@ -7914,7 +7914,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/_records.py",
-            "line": 204
+            "line": 203
           },
           "exported_as": [
             "depz_camera_sdk_inference.EngineCacheStatus",
@@ -8543,7 +8543,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.8.1",
+          "value": "0.8.2",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -10757,7 +10757,7 @@
           "exported_as": [
             "depz_camera_sdk_depth.SgbmInference"
           ],
-          "doc": "Classical Semi-Global Block Matching (cv2.StereoSGBM).\n\nConstruction takes only the canvas size; every matcher parameter\nis a runtime control seeded from its descriptor default::\n\n    inf = SgbmInference(canvas_size=(360, 640))\n    # Tune controls at runtime via the pipeline:\n    pipe.set_inference_control(\"num_disparities\", 128)\n    pipe.set_inference_control(\"block_size\", 7)",
+          "doc": "Classical Semi-Global Block Matching (cv2.StereoSGBM).\n\nConstruction takes only the canvas size; every matcher parameter\nis a runtime control seeded from its descriptor default::\n\n    inf = SgbmInference(canvas_size=(360, 640))\n    # Tune controls at runtime via the pipeline:\n    pipe.controls(\"inference\").set(\"num_disparities\", 128)\n    pipe.controls(\"inference\").set(\"block_size\", 7)",
           "attributes": [
             {
               "name": "OUTPUTS_DEPTH",
@@ -11182,7 +11182,7 @@
           "exported_as": [
             "depz_camera_sdk_depth.StereoBMInference"
           ],
-          "doc": "Classical block matching (cv2.StereoBM).\n\nConstruction takes only the canvas size; every matcher parameter\nis a runtime control seeded from its descriptor default::\n\n    inf = StereoBMInference(canvas_size=(360, 640))\n    pipe.set_inference_control(\"num_disparities\", 96)\n    pipe.set_inference_control(\"block_size\", 9)",
+          "doc": "Classical block matching (cv2.StereoBM).\n\nConstruction takes only the canvas size; every matcher parameter\nis a runtime control seeded from its descriptor default::\n\n    inf = StereoBMInference(canvas_size=(360, 640))\n    pipe.controls(\"inference\").set(\"num_disparities\", 96)\n    pipe.controls(\"inference\").set(\"block_size\", 9)",
           "attributes": [
             {
               "name": "OUTPUTS_DEPTH",
@@ -14020,7 +14020,7 @@
             {
               "name": "FRAMES",
               "value": "frames",
-              "doc": "The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on)."
+              "doc": "The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on)."
             },
             {
               "name": "CACHE",
@@ -15483,7 +15483,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.8.1",
+          "value": "0.8.2",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]
@@ -16001,7 +16001,7 @@
               "name": "correction_local_copy",
               "type": "bool",
               "default": true,
-              "doc": "Keep a correction on this computer (``corrections`` in\n:attr:`data_dir`) where the camera cannot take it: a system that\ngives none of its storage controls."
+              "doc": "Keep the camera's correction on this computer too (``corrections``\nin :attr:`data_dir`). It is read when the camera holds none (another\nprogram erased it) and where the system gives none of the camera's\nstorage controls."
             },
             {
               "name": "correction_store",
@@ -16092,7 +16092,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/_settings.py",
-            "line": 317
+            "line": 318
           },
           "exported_as": [
             "depz_camera_sdk.configure"
@@ -16107,7 +16107,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/_settings.py",
-            "line": 307
+            "line": 308
           },
           "exported_as": [
             "depz_camera_sdk.current_settings"

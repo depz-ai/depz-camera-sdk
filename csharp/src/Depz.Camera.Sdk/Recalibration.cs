@@ -9,7 +9,7 @@ namespace Depz.Camera.Sdk
     /// <summary>What recalibration does while the pipeline runs.</summary>
     public enum RecalibrationMode
     {
-        /// <summary>Keeps the stored correction in force but does not change or store it; only watches (status misalignment, every few seconds).</summary>
+        /// <summary>Keeps the stored correction in force and does not change it; only watches (the status's RowMisalignmentPx and DistanceShiftPx, every few seconds).</summary>
         Off = NativeMethods.DEPZ_RECAL_OFF,
         /// <summary>Measures; corrects only on Recalibration.Trigger().</summary>
         Manual = NativeMethods.DEPZ_RECAL_MANUAL,
@@ -45,7 +45,7 @@ namespace Depz.Camera.Sdk
         Drift = NativeMethods.DEPZ_RECAL_STATE_DRIFT,
         /// <summary>Poor, nothing pending: see Reason.</summary>
         Misaligned = NativeMethods.DEPZ_RECAL_STATE_MISALIGNED,
-        /// <summary>Too few or too weak matches to judge the alignment (Grade Unknown): no evidence of a misalignment.</summary>
+        /// <summary>Too few or too weak matches to judge the alignment (ShapeGrade Unknown): no evidence of a misalignment.</summary>
         NotEnoughData = NativeMethods.DEPZ_RECAL_STATE_NOT_ENOUGH_DATA,
     }
 

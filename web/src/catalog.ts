@@ -2,6 +2,7 @@
 // The models a page offers and the cameras' modes (generated from the contracts).
 import { FAMILY_MODES, FIREFOX_LINUX_MODES, MODEL_FAMILY, MODELS, STRIP_FROM_FIRMWARE } from "./generated/catalog.g.ts";
 import { onFirefoxLinux } from "./platform.ts";
+import type { EngineName } from "./engine.ts";
 import type { TiledMode } from "./tiles.ts";
 
 export type Preset = "fast" | "balanced" | "accurate";
@@ -34,6 +35,11 @@ export { MODELS };
 
 export function modelOf(preset: Preset): ModelRecord {
   return MODELS.find((m) => m.preset === preset)!;
+}
+
+/** What a preset's network can run on, in the order the engine "auto" tries them: the graphics card before the processor. */
+export function enginesOf(preset: Preset): readonly EngineName[] {
+  return preset === "fast" ? ["webgpu", "webgl", "wasm"] : ["webgpu", "wasm"];
 }
 
 /** Whether a camera of this model and firmware number is known to send its calibration in its first pictures. */

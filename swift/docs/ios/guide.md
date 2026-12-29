@@ -39,7 +39,7 @@ a new one when it is active again. A pipeline that was not stopped ends with `ca
 | Model | Call | |
 |---|---|---|
 | Fast | `buildInference("lite-any-stereo", "v2-s-320x192")` | for every device |
-| Balanced | `buildInference("lite-any-stereo-m", "v2-m-640x384")` | finer; on the iPad Pro with M5 it takes the Neural Engine by itself |
+| Balanced | `buildInference("lite-any-stereo-m", "v2-m-640x384")` | finer; on the iPad Pro with M5 and on the iPhone 17 (`iPhone18,3`) it takes the Neural Engine by itself, on other devices the GPU |
 
 Without an engine's name the SDK takes the first that fits the device. `engine:` names one, and then no other is taken:
 

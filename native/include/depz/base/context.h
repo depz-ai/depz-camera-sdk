@@ -65,8 +65,8 @@ typedef struct {
   depz_switch calibration_cache; /* keep a base calibration that came from the camera's first
                                     pictures or the website on this computer (data folder, calibrations/)
                                     and read it there; default on (DEPZ_CALIBRATION_CACHE) */
-  depz_switch correction_local_copy; /* keep a correction the camera cannot take on this computer
-                                    (data folder, corrections/) and read it there; default on
+  depz_switch correction_local_copy; /* keep the camera's correction on this computer too (data
+                                    folder, corrections/), read when the camera holds none; default on
                                     (DEPZ_CORRECTION_LOCAL_COPY) */
   depz_switch correction_store;  /* read and write the correction in the camera; default on
                                     (DEPZ_CORRECTION_STORE) */

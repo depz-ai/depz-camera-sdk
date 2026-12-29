@@ -5,7 +5,7 @@
 c_api.md section 3: no C++ exception crosses the interface. The list of the
 exported functions is generated from the headers (include/depz/*.h, their
 DEPZ_API / DEPZ_INFERENCE_API / DEPZ_DEPTH_API declarations); each must have
-exactly one definition under src/ whose body is one of:
+a definition under src/, and the body of every one is one of:
 
   - ``return guarded(...)`` / ``return depz::detail::guarded(...)``
     (a status; common/abi.hpp maps every exception to one),

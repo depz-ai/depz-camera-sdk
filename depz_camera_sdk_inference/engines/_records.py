@@ -48,10 +48,9 @@ class EngineInfo:
     the runtime must also see a device it runs on."""
     usable: Optional[bool] = None
     """Whether it was probed and runs here: True / False, None when not
-    probed yet. :func:`describe_engines` probes every engine (the first
-    call of a process loads the runtimes), so here it is never None and
-    equals ``available``; the native SDK's describe does not load runtimes
-    and leaves it unknown until ``depz_engine_probe`` or the first model."""
+    probed yet: :func:`describe_engines` loads no runtime, so an engine stays
+    unknown until its first model (native: or ``depz_engine_probe``). A build
+    of the SDK in pure Python probes every engine there: never None."""
     runtime_version: Optional[str] = None
     """The vendor runtime's version as ``"major.minor.patch"`` (``"1.26.0"``;
     TensorRT 10.3.0.30 is ``"10.3.0"``: :func:`registry.runtime_version_form`,

@@ -76,7 +76,7 @@ int main(void) {
     }
   }
   printf("%u camera(s)\n", (unsigned)n);
-  /* flush before exit: on Windows a pipe-captured stdout can be lost at process exit (see winhw-flk1) */
+  /* flush before exit: on Windows a pipe-captured stdout can be lost at process exit */
   fflush(stdout);
   depz_camera_list_release(cams);
   depz_context_release(ctx);

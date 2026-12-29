@@ -6,7 +6,7 @@
 # opening a stream takes the camera. So, by the text of the sources (a grep, so
 # that the next test or example cannot forget it):
 #   - every TEST_CASE of the tests (open and closed) that calls the scan, the
-#     find, the capture, the stream or the flash read either reads its gate
+#     find (by a USB port too), the capture, the stream or the flash read either reads its gate
 #     (getenv("DEPZ_TEST_CAMERA...")), or works on stand-ins only: the flash
 #     read on a sysfs tree of its own and a stand-in node (sysfs_root, .open),
 #     the scan or the find of stand-in cameras (setenv("DEPZ_TEST_SYSFS_ROOT"): a
@@ -28,13 +28,17 @@
 # cmake -DNATIVE=<native tree> -DPRIVATE=<closed tree> -DCONTRACTS=<contracts> -P hardware_gate.cmake
 cmake_minimum_required(VERSION 3.28)
 
+# (depz_camera_on_usb_port finds a camera as the find does. depz_usb_device_add and
+# depz_camera_from_usb_fd are not calls of this list: they take a descriptor the program opened.)
+# (the port's call with its "(": its name in a comment is no call)
 # (depz::scan_cameras / depz::find_camera: depz.hpp's wrappers of the two)
-set(CAMERA_CALLS "depz_scan_cameras|depz_find_camera|depz::scan_cameras|depz::find_camera|CameraCapture|read_flash_linux|V4l2Transport|V4l2Stream|open_capture_stream|open_mf_stream|open_media_source")
+set(CAMERA_CALLS "depz_scan_cameras|depz_find_camera|depz_camera_on_usb_port *\\(|depz::camera_on_usb_port *\\(|depz::scan_cameras|depz::find_camera|CameraCapture|read_flash_linux|V4l2Transport|V4l2Stream|open_capture_stream|open_mf_stream|open_media_source")
 set(problems "")
 
-file(GLOB tests "${NATIVE}/tests/*.cpp" "${NATIVE}/tests/*.c" "${NATIVE}/tests/parity/*.cpp")
+file(GLOB tests "${NATIVE}/tests/*.cpp" "${NATIVE}/tests/*.c" "${NATIVE}/tests/parity/*.cpp"
+     "${NATIVE}/tests/*.hpp" "${NATIVE}/tests/parity/*.hpp")
 if(PRIVATE AND IS_DIRECTORY "${PRIVATE}/tests")
-  file(GLOB private_tests "${PRIVATE}/tests/*.cpp")
+  file(GLOB private_tests "${PRIVATE}/tests/*.cpp" "${PRIVATE}/tests/*.hpp")
   list(APPEND tests ${private_tests})
 endif()
 
@@ -78,7 +82,7 @@ foreach(f IN LISTS tests)
     endif()
     if(chunk MATCHES "${CAMERA_CALLS}" AND NOT chunk MATCHES "getenv\\(\"DEPZ_TEST_CAMERA")
       set(ok TRUE)
-      if(chunk MATCHES "depz_scan_cameras|depz_find_camera|depz::scan_cameras|depz::find_camera|open_capture_stream|open_mf_stream")
+      if(chunk MATCHES "depz_scan_cameras|depz_find_camera|depz_camera_on_usb_port *\\(|depz::camera_on_usb_port *\\(|depz::scan_cameras|depz::find_camera|open_capture_stream|open_mf_stream")
         set(ok FALSE)
       endif()
       # the scan and the find on stand-in cameras only: the Linux listing on a sysfs tree

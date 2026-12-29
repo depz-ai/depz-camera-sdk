@@ -37,8 +37,8 @@ std::vector<std::pair<std::string, std::string>> avf_video_device_ids();
 
 // The stream of a mode. Opening: the permission (camera_permission_denied), the
 // device by its index (camera_busy when there is none), the format of the mode
-// (mode_not_offered), the session started, the first sample (it decides MJPG
-// or YUYV and is not delivered; none within kFirstFrameWaitS: no_frames).
+// (mode_not_offered), the session started, the first sample (it decides MJPG,
+// YUYV or NV12 and is not delivered; none within kFirstFrameWaitS: no_frames).
 // Streaming: the newest sample (late ones dropped); the device unplugged or the
 // session failed: capture_stopped.
 class AvfStream final : public CaptureStream {

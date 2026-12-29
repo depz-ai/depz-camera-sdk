@@ -496,12 +496,11 @@ TEST_CASE("inference config: the context copies it, versions and values are chec
   cfg.struct_size = static_cast<uint32_t>(offsetof(depz_inference_config_t, tensorrt_opt_level));
   cfg.tensorrt_opt_level = 99;
   CHECK(depz_inference_configure(c.ctx, &cfg) == DEPZ_OK);
-  // the mirror is copied: the caller's text may go
+  // a mirror is taken
   depz_inference_config_init(&cfg);
-  std::string mirror = "file:///srv/m";
+  const std::string mirror = "file:///srv/m";
   cfg.model_index = mirror.c_str();
   CHECK(depz_inference_configure(c.ctx, &cfg) == DEPZ_OK);
-  mirror.assign(mirror.size(), 'x');
 }
 
 // The cache root: resolved when the context is made (the rules against the reference:
@@ -584,7 +583,11 @@ TEST_CASE("config: inline init, the context copies it, versions are checked") {
   std::string dir = "/tmp/depz-cache";
   cfg.cache_dir = dir.c_str();
   REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
-  dir.assign("changed afterwards");
+  dir.assign(dir.size(), 'x');  // the caller's text, in place
+  char kept[256];
+  size_t kept_n = 0;
+  CHECK(depz_context_cache_dir(ctx, kept, sizeof kept, &kept_n) == DEPZ_OK);
+  CHECK(std::filesystem::path(kept) == std::filesystem::path("/tmp/depz-cache"));  // Windows keeps it with its own separator
   depz_context_release(ctx);
 
   cfg.api_version = DEPZ_API_VERSION + 1;
@@ -3086,6 +3089,8 @@ TEST_CASE("controls: a program's stage through its vtable, the depth stage's own
       std::fprintf(stderr, "filters: also checked under LC_NUMERIC=%s\n", got);
       check_all();
       std::setlocale(LC_NUMERIC, before.c_str());
+    } else {
+      std::fprintf(stderr, "filters: no locale with a \",\" decimal point here: the C locale only\n");
     }
     for (int k = 0; k < 8; k++)
       REQUIRE(depz_control_set_number(p, DEPZ_SCOPE_FILTER, names[k][0], names[k][1], saved[k]) == DEPZ_OK);
@@ -3364,12 +3369,9 @@ TEST_CASE("closed entry points") {
       {"depz_pipeline_set_calibration", depz_pipeline_set_calibration(nullptr, nullptr)},
       {"depz_pipeline_apply_correction", depz_pipeline_apply_correction(nullptr, 0.0, 0.0, 0.0, 0.0)},
   };
-  // One per hook of src/common/closed.hpp: BaseHooks 18 (camera_calibration and the stored
-  // correction's three below; camera_record_of_json, the stand-in's, and frame_records: no C function;
-  // recal_session, the pipeline's, and calibration_controls, the calibration scope's: no C
-  // function), InferenceHooks 10 (all below: the model base's three, inference_create
-  // (_with_options) of N6b, the files of a download and the engine caches of N8c, the input
-  // sizes of N7e; depz_model_default elsewhere), DepthHooks 4 (plan_region below).
+  // The hooks of src/common/closed.hpp that have a C function: BaseHooks' here and the camera's
+  // calibration and stored correction below, InferenceHooks' and DepthHooks' below
+  // (depz_model_default elsewhere). A new one is added by hand.
   CHECK(calls.size() == 13);
   for (const auto &[name, status] : calls) {
     CAPTURE(name);
@@ -3629,6 +3631,9 @@ TEST_CASE("calibration: from JSON, controls, rescaled, a canvas, rectify, depth"
   REQUIRE(depz_calibration_rectify(k, DEPZ_EYE_DEFAULT, &img, out.data(), 320 * 3) == DEPZ_OK);
   CHECK(std::all_of(out.begin(), out.end(), [](unsigned char v) { return v == 117; }));
   CHECK(depz_calibration_rectify(k, DEPZ_EYE_LEFT, &img, out.data(), 320 * 3 - 1) == DEPZ_E_INVALID_ARGUMENT);
+  img.width = 0x55555556;  // 3 * width is 2 in 32 bits
+  CHECK(depz_calibration_rectify(k, DEPZ_EYE_LEFT, &img, out.data(), 320 * 3) == DEPZ_E_INVALID_ARGUMENT);
+  img.width = 1280;
   img.format = DEPZ_PIX_F32;
   CHECK(depz_calibration_rectify(k, DEPZ_EYE_LEFT, &img, out.data(), 320 * 3) == DEPZ_E_INVALID_ARGUMENT);
   CHECK(depz_calibration_rectify(cal, DEPZ_EYE_LEFT, &img, out.data(), 320 * 3) != DEPZ_OK);
@@ -4334,6 +4339,8 @@ TEST_CASE("filters: a control stores the reference's value, in any locale") {
     std::fprintf(stderr, "filters: also checked under LC_NUMERIC=%s\n", got);
     check_all();
     std::setlocale(LC_NUMERIC, before.c_str());
+  } else {
+    std::fprintf(stderr, "filters: no locale with a \",\" decimal point here: the C locale only\n");
   }
   depz_filter_release(zclip);
   depz_filter_release(bbox);

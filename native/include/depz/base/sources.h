@@ -148,7 +148,7 @@ typedef struct {
   int64_t packets_without_time;  /* a camera: packets without a timestamp (skipped) */
   int64_t frames_skipped_at_start; /* a camera: pictures of the current stream that carried the
                                     camera's calibration as a strip over the first lines (a Varius from firmware 8
-                                    on, a Varius V from 7 on; else 0). Nobody gets them;
+                                    on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody gets them;
                                     they count in frames_captured, not in frames_lost, and take
                                     no sequence */
 } depz_source_stats_t;
@@ -189,9 +189,11 @@ typedef depz_status (*depz_source_fanout_fn)(void *user, depz_frame *frame);
  * call it (it has a pump: a camera, a realtime recording; open or not), 0 when
  * not (an every-frame recording, a program's own source): registered either
  * way. Kept across a reopen. The same (fn, user) twice: called twice. From
- * inside a callback: allowed, it takes effect from the next frame. fn must not
- * close or release the source. None is called once the source's release
- * began. */
+ * inside a callback: allowed, it takes effect from the next frame. fn may
+ * release the source, also its last reference: the release returns at once,
+ * and the source ends on another thread when the callback has returned. fn
+ * must not close it, nor stop or release a pipeline that runs on it. None is
+ * called once the source's release began. */
 DEPZ_API depz_status depz_source_add_fanout(depz_source *s, depz_source_fanout_fn fn, void *user,
                                             int32_t *fans_out);
 /* Removes one registration of (fn, user); none: nothing. When it returns, fn

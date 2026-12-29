@@ -130,6 +130,10 @@ void CameraCapture::open() {
   }
   capture_w_ = stream_->width();
   capture_h_ = stream_->height();
+  if (o_.log && (capture_w_ != o_.width || capture_h_ != o_.height))
+    o_.log(DEPZ_LOG_WARNING, "camera " + (o_.serial.empty() ? o_.node : o_.serial) + ": asked for " +
+                                 std::to_string(o_.width) + "x" + std::to_string(o_.height) + ", the system gives " +
+                                 std::to_string(capture_w_) + "x" + std::to_string(capture_h_));
   // What the camera sends: the mode's fourcc, unless the system chose another
   // format of the same size and rate (macOS); the timing model follows it.
   fourcc_ = stream_->fourcc();
@@ -201,7 +205,7 @@ std::optional<CameraCapture::NoFirstFrame> CameraCapture::no_first_frame(int32_t
 
 namespace {
 // The settle pauses of both stacks (the reference's SETTLE_PAUSES): 5.0 s in all.
-// (used on Windows only: [[maybe_unused]] elsewhere, where Clang warns of an unused constant)
+// (Windows: the open and the find; macOS: the find; [[maybe_unused]] elsewhere, where Clang warns of an unused constant)
 [[maybe_unused]] constexpr int kSettlePausesMs[] = {250, 500, 1000, 1250, 2000};
 }  // namespace
 

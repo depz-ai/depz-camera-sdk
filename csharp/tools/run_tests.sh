@@ -29,20 +29,23 @@ fi
 export DOTNET_ROOT="$dotnet_dir" PATH="$dotnet_dir:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 dotnet --version
 
-native="${DEPZ_NATIVE_DIR:-}"
-if [ -z "$native" ]; then
+build="${DEPZ_NATIVE_DIR:-}"
+if [ -z "$build" ]; then
   # always (incremental): a build folder left by another checkout must not be tested
   build="${NATIVE_BUILD:-$repo/build/native}"
   make -C "$repo" native NATIVE_BUILD="$build"
-  native="$out/native"
-  mkdir -p "$native/depz-engines"
-  for lib in depz depz_inference depz_depth; do
-    for f in "$build/lib$lib.so.1" "$build/lib$lib.1.dylib"; do
-      [ -e "$f" ] && cp -L "$f" "$native/"
-    done
-  done
-  if [ -d "$build/depz-engines" ]; then cp -RL "$build/depz-engines/." "$native/depz-engines/"; fi
 fi
+# The libraries and the engine plugins alone, in a folder made anew: a given folder may be a whole
+# build (4 GB, with an old install folder in it), and each test project and the package copy it.
+native="$out/libs"
+rm -rf "${out:?}/libs"
+mkdir -p "$native/depz-engines"
+for lib in depz depz_inference depz_depth; do
+  for f in "$build/lib$lib.so.1" "$build/lib$lib.1.dylib"; do
+    if [ -e "$f" ]; then cp -L "$f" "$native/"; fi
+  done
+done
+if [ -d "$build/depz-engines" ]; then cp -RL "$build/depz-engines/." "$native/depz-engines/"; fi
 ls -la "$native"
 
 # the cpu engine pack (onnx-cpu: onnxruntime) through the native SDK's own CLI, as a user
@@ -50,7 +53,7 @@ ls -la "$native"
 # reference's onnx-cpu vectors. A pack that cannot be installed fails nothing here: the test's
 # line "engines not on this host: ..." names it.
 cli="${DEPZ_CLI:-}"
-if [ -z "$cli" ] && [ -n "${build:-}" ] && [ -x "$build/depz" ]; then cli="$build/depz"; fi
+if [ -z "$cli" ] && [ -x "$build/depz" ]; then cli="$build/depz"; fi
 if [ -n "$cli" ]; then
   "$cli" engines install cpu --yes || echo "run_tests: WARNING: the cpu engine pack was not installed" >&2
   "$cli" engines list | head -3
@@ -62,6 +65,9 @@ fi
 cc -std=c99 -Wall -Wextra -I "$repo/contracts/sdk/include" "$here/tests/Depz.Camera.Sdk.Tests/AbiProbe.g.c" -o "$out/abi_probe"
 "$out/abi_probe" > "$out/abi_probe.json"
 export DEPZ_ABI_PROBE_JSON="$out/abi_probe.json" DEPZ_REPO="$repo"
+# The machine the vectors assume: no NVIDIA GPU (the driver then lists none, to the library, the
+# runner and the coverage gate alike). model_support answers by GPU 0's generation.
+export CUDA_VISIBLE_DEVICES=""
 # No test reaches a site (the repository's conftest.py, the native ctest's environment): the
 # calibration web off, the native HTTP client held to this machine - unless DEPZ_TESTS_MAY_STORE=1.
 if [ "${DEPZ_TESTS_MAY_STORE:-}" != "1" ]; then

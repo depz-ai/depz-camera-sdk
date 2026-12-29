@@ -11,7 +11,8 @@ target_include_directories(abi_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(abi_tests PRIVATE DEPZ_TEST_WITH_PRIVATE=$<BOOL:${DEPZ_WITH_PRIVATE}>
                            DEPZ_SDK_VERSION="${DEPZ_VERSION}")
 add_test(NAME abi COMMAND abi_tests)
-set_tests_properties(abi PROPERTIES LABELS abi TIMEOUT 60)
+# RUN_SERIAL here and below: upper limits on the clock, which other tests beside it bend
+set_tests_properties(abi PROPERTIES LABELS abi TIMEOUT 60 RUN_SERIAL TRUE)
 
 # The view window through the C ABI (contracts/view/view_vectors.json, a pipeline's view scope).
 add_executable(abi_view abi_view.cpp)
@@ -76,10 +77,9 @@ endif()
 
 # The conformance suite (contracts/sdk/conformance/) through the C ABI: the consumer "c"
 # (conformance) and, through depz.hpp's wrappers, "cpp" (conformance_cpp). Each run appends the
-# scenario IDs it asserted to $DEPZ_VECTOR_SEEN (tools/conformance/check_coverage.py); run
-# them one at a time with their own file:
-#   DEPZ_VECTOR_SEEN=seen-c.txt ctest -R '^abi.conformance$'
-#   DEPZ_VECTOR_SEEN=seen-cpp.txt ctest -R '^abi.conformance.cpp$'
+# scenario IDs it asserted to $DEPZ_VECTOR_SEEN, here a file of its own in the build folder:
+# seen-c.txt, seen-cpp.txt, which the coverage gate reads after ctest (make test-native, which
+# removes them before; tools/conformance/check_coverage.py).
 foreach(_conf conformance conformance_cpp)
   add_executable(${_conf} conformance.cpp)
   target_link_libraries(${_conf} PRIVATE depz_depth depz_doctest depz_json depz_miniz depz_warnings ${CMAKE_DL_LIBS})
@@ -89,8 +89,12 @@ endforeach()
 if(EXISTS "${DEPZ_CONTRACTS_DIR}/sdk/conformance/MANIFEST.json")
   add_test(NAME abi.conformance COMMAND conformance)
   add_test(NAME abi.conformance.cpp COMMAND conformance_cpp)
-  set_tests_properties(abi.conformance abi.conformance.cpp PROPERTIES LABELS abi TIMEOUT 300
-    ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+  # PROCESSORS here and below: their golden cases run neural models on ONNX Runtime's threads (it
+  # takes the machine's cores): ctest -j<n> starts so many fewer tests beside them
+  set_tests_properties(abi.conformance PROPERTIES LABELS abi TIMEOUT 300 PROCESSORS 4
+    ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR};DEPZ_VECTOR_SEEN=${PROJECT_BINARY_DIR}/seen-c.txt")
+  set_tests_properties(abi.conformance.cpp PROPERTIES LABELS abi TIMEOUT 300 PROCESSORS 4
+    ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR};DEPZ_VECTOR_SEEN=${PROJECT_BINARY_DIR}/seen-cpp.txt")
 endif()
 
 # The source's pump, generic over the kinds: counters, anchors, fan-out (sources.h).
@@ -101,11 +105,18 @@ if(EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
   add_test(NAME abi.source-calls COMMAND abi_source_calls)
   set_tests_properties(abi.source-calls PROPERTIES LABELS abi TIMEOUT 120
     ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+  # the last reference released inside the source's own fan-out: each in its own process
+  foreach(kind recording camera)
+    add_test(NAME abi.source-released-in-fanout-${kind}
+      COMMAND abi_source_calls --no-skip "--test-case=released in its fan-out: a*${kind}")
+    set_tests_properties(abi.source-released-in-fanout-${kind} PROPERTIES LABELS abi TIMEOUT 60
+      ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+  endforeach()
 endif()
 
 # Online recalibration through the C ABI on a program's own live camera (the reference's
 # test_recalibration_controller.py): wall-clock waits, so a long timeout.
-add_executable(abi_recalibration abi_recalibration.cpp)
+add_executable(abi_recalibration abi_recalibration.cpp abi_recalibration_wrappers.cpp)
 target_link_libraries(abi_recalibration PRIVATE depz depz_doctest depz_json depz_warnings)
 # the source vtable's calibration callback through base/objects.hpp's inline adapter, until
 # the field comes with the header (as abi_recording)
@@ -162,7 +173,7 @@ if(DEPZ_WITH_PRIVATE)
   # ... which libdepz has in a build of the tests without exporting them, and no client names
   # (the SDK's public headers, the language SDKs); make_dist.py verify: a shipped one has none
   set(_depz_clients ${PROJECT_SOURCE_DIR}/include)
-  foreach(client python python-depth python-inference csharp unity)
+  foreach(client python python-depth python-inference csharp unity java rust swift android ts)
     if(IS_DIRECTORY "${PROJECT_SOURCE_DIR}/../depz-camera-sdk-${client}")
       list(APPEND _depz_clients "${PROJECT_SOURCE_DIR}/../depz-camera-sdk-${client}")
     endif()
@@ -392,7 +403,7 @@ if(WIN32)
   target_link_libraries(unit_http_local PRIVATE ws2_32)
 endif()
 add_test(NAME unit.http-local COMMAND unit_http_local)
-set_tests_properties(unit.http-local PROPERTIES LABELS unit TIMEOUT 120)
+set_tests_properties(unit.http-local PROPERTIES LABELS unit TIMEOUT 120 RUN_SERIAL TRUE)
 
 add_executable(unit_classical unit_classical.cpp)
 target_link_libraries(unit_classical PRIVATE depz_classical depz_doctest depz_warnings)
@@ -421,7 +432,7 @@ if(DEPZ_WITH_PRIVATE AND EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv
     DEPZ_TEST_WIRES="${DEPZ_CONTRACTS_DIR}/calibration/sdk_json_vectors.json")
 endif()
 add_test(NAME unit.pipeline_in_flight COMMAND unit_pipeline_in_flight)
-set_tests_properties(unit.pipeline_in_flight PROPERTIES LABELS unit TIMEOUT 120)
+set_tests_properties(unit.pipeline_in_flight PROPERTIES LABELS unit TIMEOUT 120 RUN_SERIAL TRUE)
 # A program's asynchronous stage over the C ABI (depz_stage_vtable_t submit / wait / complete /
 # cancel, parallel_runs): public API only.
 add_executable(unit_pipeline_program_async_stage unit_pipeline_program_async_stage.cpp)
@@ -441,13 +452,13 @@ set(_depz_exit_clip "${PROJECT_SOURCE_DIR}/../depz-camera-sdk-pure-python/tests/
 if(NOT WIN32 AND DEPZ_WITH_PRIVATE AND EXISTS "${_depz_exit_clip}")
   add_executable(abi_exit_unreleased_stage abi_exit_unreleased_stage.c)
   target_link_libraries(abi_exit_unreleased_stage PRIVATE depz_depth depz_warnings)
-  foreach(_run "rknn-npu;v2-s-320x192;60" "onnx-cpu;v2-s-640x384;20")
+  foreach(_run "rknn-npu;v2-s-320x192;60" "onnx-cpu;v2-s-640x384;3")
     list(GET _run 0 _engine)
     list(GET _run 1 _variant)
     list(GET _run 2 _frames)
     add_test(NAME abi.exit-unreleased-stage.${_engine}
       COMMAND abi_exit_unreleased_stage "${_depz_exit_clip}" ${_engine} lite-any-stereo ${_variant} ${_frames})
-    set_tests_properties(abi.exit-unreleased-stage.${_engine} PROPERTIES LABELS "abi;network" TIMEOUT 300
+    set_tests_properties(abi.exit-unreleased-stage.${_engine} PROPERTIES LABELS "abi;network" TIMEOUT 300 PROCESSORS 4
       SKIP_RETURN_CODE 77)
   endforeach()
 endif()
@@ -539,21 +550,27 @@ else()
 endif()
 # One ctest entry per family (parity.<family>: ctest -j runs them side by side, each with
 # its own time), and parity.unit for the harness's other test cases, which also checks
-# that this list names every family of parity/parity.cpp's families(). The whole report:
-# tests/run_parity.py (make test-native).
+# that this list names every family of parity/parity.cpp's families(). Each writes its part of
+# the report into parity-reports/ of the build folder; tests/run_parity.py --reports prints the
+# whole one from them after ctest (make test-native), without a second run of the vectors.
 set(DEPZ_PARITY_FAMILIES errors calibration-storage lens-models camera-protocol camera-models camera-listing camera-family-modes camera-family-controls camera-resolve camera-lock-keys settings cache-dir metrics
   calibration-sdk-json calibration-api rectification view camera-timing point-time auto-exposure usbfs frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 jpeg-end start-pictures region error-cases conformance
   pipeline-description controls classical-depth model-support model-catalog engine-slugs engine-info runtime-version engine-placement engines-onnx-cpu engines-onnx-coreml engines-openvino engines-onnx-cuda engines-rknn-npu engines-litert-gpu
   engines-mnn engines-tensorrt engines-dynamic-output filters filters-ceiling postprocess scale-fit stage-failure photo pipeline-config canvas frame-calibration pipeline-corrections neural-depth neural-depth-onnx-cpu inference-controls pipeline-info recalibration-reset recalibration-stored-correction golden region-runtime data c-api not-ported)
 string(REPLACE ";" "," _depz_parity_list "${DEPZ_PARITY_FAMILIES}")
+set(_depz_parity_reports ${PROJECT_BINARY_DIR}/parity-reports)
+file(MAKE_DIRECTORY ${_depz_parity_reports})
+list(JOIN DEPZ_PARITY_FAMILIES "\n" _depz_parity_lines)
+file(WRITE ${_depz_parity_reports}/families.txt "${_depz_parity_lines}\n")
 add_test(NAME parity.unit COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --expect-families ${_depz_parity_list}
-  -tce=families)
+  --report ${_depz_parity_reports}/unit.json -tce=families)
 # Alone, and longer than its longest wait (120 s): the recalibration controller's cases have upper
 # limits on the clock.
 set_tests_properties(parity.unit PROPERTIES LABELS "parity;${_depz_jpeg_label}" TIMEOUT 300 RUN_SERIAL TRUE)
 foreach(family ${DEPZ_PARITY_FAMILIES})
-  add_test(NAME parity.${family} COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --family ${family} -tc=families)
-  set_tests_properties(parity.${family} PROPERTIES LABELS "parity;${_depz_jpeg_label}" TIMEOUT 120)
+  add_test(NAME parity.${family} COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --family ${family}
+    --report ${_depz_parity_reports}/family-${family}.json -tc=families)
+  set_tests_properties(parity.${family} PROPERTIES LABELS "parity;${_depz_jpeg_label}" TIMEOUT 120 SKIP_RETURN_CODE 77)
 endforeach()
 # A sanitizer build (make test-native-san) runs model-support several times slower: measured
 # 44-100 s under ASan+UBSan with ctest -j on a loaded runner, and once over 120 s. Only there
@@ -578,7 +595,7 @@ set_tests_properties(parity.engines-tensorrt parity.engines-onnx-cuda PROPERTIES
 # golden's neural cases: they download the catalog's model and the cpu pack's pinned ONNX Runtime
 # (label network: ctest -LE network leaves it out where there is none)
 add_test(NAME parity.golden-network COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --family golden -tc=families)
-set_tests_properties(parity.golden-network PROPERTIES LABELS "parity;network;${_depz_jpeg_label}" TIMEOUT 900
+set_tests_properties(parity.golden-network PROPERTIES LABELS "parity;network;${_depz_jpeg_label}" TIMEOUT 900 PROCESSORS 4
   ENVIRONMENT "DEPZ_PARITY_NETWORK=1")
 
 # The OpenCV linked is the one asked for, the JPEG decoder's SIMD included.

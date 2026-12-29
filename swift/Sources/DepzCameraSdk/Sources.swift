@@ -80,7 +80,14 @@ final class SourceRef: @unchecked Sendable {
         self.raw = raw
     }
 
-    deinit { depz_source_release(raw) }
+    deinit {
+        // a pipeline whose last reference went inside one of its own calls still reads the source
+        // for a while: its capture thread must not call what goes away here
+        for (_, probe) in fanouts.withLock({ $0 }).values {
+            _ = depz_source_remove_fanout(raw, fanoutCall, Unmanaged.passUnretained(probe).toOpaque())
+        }
+        depz_source_release(raw)
+    }
 }
 
 /// A source of frames a pipeline runs on (Python: FrameSource). The SDK's own: ``MkvSource``,
@@ -323,7 +330,7 @@ public final class CameraSource: FrameSource {
             guard exposurePollS.isFinite else {
                 throw DepzError(.invalidArgument, "exposure_poll_s is not a number", details: ["exposure_poll_s": .double(exposurePollS)])
             }
-            try check(depz_source_set_exposure_poll_ns(ref.raw, Int64(max(0, exposurePollS) * 1e9)))
+            try check(depz_source_set_exposure_poll_ns(ref.raw, Int64(min(max(0, exposurePollS), 1e9) * 1e9)))
         }
         super.init(ref)
     }

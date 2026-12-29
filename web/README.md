@@ -10,7 +10,7 @@ A browser is slower than the DEPZ application and shows fewer frames.
 import { listCameras, openCamera } from "@depz/camera-sdk-web";
 
 const [camera] = await listCameras();            // call it from a click: the browser asks the person
-const pipeline = await openCamera(camera, { method: "fast", engine: "webgpu" });
+const pipeline = await openCamera(camera, { method: "fast" });
 pipeline.onFrame = (frame) => console.log(frame.depth);   // metres; 0: not measured
 pipeline.onEnd = (error) => console.log(error);
 ```
@@ -35,7 +35,7 @@ Compressed, on the first visit; the second visit loads nothing again.
 | When | What | Size |
 |---|---|---|
 | a camera or a recording is opened | the core, one `.wasm` | 1.5 MB |
-| depth is asked for | the model Fast, and the runtime of its engine: WebGPU 7.1 MB, processor 3.8 MB (14.8 MB when the server does not compress `.wasm`) | 24.3 MB + runtime |
+| depth is asked for | the model Fast, and the runtime of its engine: WebGPU 7.1 MB, WebGL under 0.1 MB, processor 3.8 MB (14.8 MB when the server does not compress `.wasm`) | 24.3 MB + runtime |
 
 The viewer opens with the two eyes; "Show depth" loads the rest.
 
@@ -43,8 +43,8 @@ The viewer opens with the two eyes; "Show depth" loads the rest.
 
 | Browser | Camera | Depth on |
 |---|---|---|
-| Chrome, Edge: Windows, macOS, Linux | yes | graphics card (WebGPU) or processor |
-| Firefox: Linux | a DEPZ Varius from firmware 8 on (a Varius V: 7), in a mode made for it (960x720). Others: `mode_not_offered`, `reason` "firefox_linux". Recordings play | processor |
+| Chrome, Edge: Windows, macOS, Linux | yes | graphics card (WebGPU; the model Fast also through WebGL) or processor |
+| Firefox: Linux | a DEPZ Varius from firmware 8 on (a Varius V: 7), in a mode made for it (960x720). Others: `mode_not_offered`, `reason` "firefox_linux". Recordings play | graphics card (WebGL, the model Fast) or processor |
 | Chrome: Android | no: the one phone tried (Galaxy S22, Android 13) shows a web page no DEPZ camera, `listCameras` gives an empty list. Recordings play (tried on the same phone). The React viewer has a button that opens the DEPZ Viewer app | tried with Fast |
 | any browser on an iPhone | no: `unsupported_platform` | - |
 
@@ -55,8 +55,10 @@ macOS, an iPad, and the model Accurate.
 The page must be served over https or from localhost. No special headers are needed. A page that
 forbids cameras by its own header must allow them: `Permissions-Policy: camera=(self)`.
 
-`engine` is what the depth model runs on. The SDK never takes another one by itself: when
-`"webgpu"` does not run, `openCamera` fails with a code. `webgpuProblem()` says beforehand.
+`engine` is what the depth model runs on. Without it (`"auto"`) the SDK takes the first that runs here: WebGPU, for Fast then
+WebGL, then the processor; `pipeline.engine` says which one it is, and the pipeline keeps it. By name: `"webgpu"` or `"webgl"`, the
+graphics card, or `"wasm"`, the processor. A named one runs, or `openCamera` fails with a code: no other is taken. `webgpuProblem()`
+and `webglProblem()` say beforehand. `"webgl"` runs the model Fast only.
 
 The page needs a bundler (Vite, webpack): it puts the worker and the `.wasm` files beside the
 page's own; none is over 15 MB (the WebGPU runtime is a compressed file, checked by its SHA-256;
@@ -65,7 +67,7 @@ page's own; none is over 15 MB (the WebGPU runtime is a compressed file, checked
 
 ## The calibration
 
-Looked for in this order: the camera's name, this browser's copy, the camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on), depz.ai. A camera that sends its
+Looked for in this order: the camera's name, this browser's copy, the camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on), depz.ai. A camera that sends its
 calibration in its first pictures is never looked up on depz.ai. `calibrationWeb: false` leaves the website out, `calibrationWebTimeoutS` is its time (2 s).
 
 ## Recalibration

@@ -134,7 +134,7 @@
             <summary>The web copy, by serial and calibration number.</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.CalibrationSource.Frames">
-            <summary>The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on).</summary>
+            <summary>The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on).</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.CalibrationSource.Cache">
             <summary>This computer's copy of a calibration the first pictures or the web gave before
@@ -1341,7 +1341,8 @@
             <summary>Values per pixel (3 for BGR8 and XYZ, 1 for F32).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.ImageView.Bytes">
-            <summary>All the image's bytes, rows StrideBytes apart.</summary>
+            <summary>All the image's bytes, rows StrideBytes apart. A Span keeps nothing: hold the
+            frame (or a decoded picture's view) for as long as the Span is read.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.ImageView.Row(System.Int32)">
             <summary>Row y's bytes.</summary>
@@ -1359,6 +1360,9 @@
         </member>
         <member name="M:Depz.Camera.Sdk.ImageView.ToArray">
             <summary>A copy of the pixels, rows packed (Width * BytesPerPixel apart).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.ImageView.Native">
+            <summary>For a native call: the caller keeps this view (GC.KeepAlive) until it returned.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.FrameTiming">
             <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).
@@ -1600,7 +1604,7 @@
         <member name="P:Depz.Camera.Sdk.EngineInfo.EngineClass">
             <summary>The engine's coarse hardware class: "cpu", "igpu" or "nvidia" (engines.json
             engine_class; the classes and their ranks are its engine_classes); "cpu" for an engine
-            the contract does not name (a program's own); "" for a class this binding does not know
+            the contract does not name (a program's own); "unknown" for a class this binding does not know
             (a later library's). What a model's recommended and minimum engine class are matched
             against. Python: EngineInfo.engine_class.</summary>
         </member>
@@ -2636,7 +2640,7 @@
             <summary>What recalibration does while the pipeline runs.</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.RecalibrationMode.Off">
-            <summary>Keeps the stored correction in force but does not change or store it; only watches (status misalignment, every few seconds).</summary>
+            <summary>Keeps the stored correction in force and does not change it; only watches (the status's RowMisalignmentPx and DistanceShiftPx, every few seconds).</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.RecalibrationMode.Manual">
             <summary>Measures; corrects only on Recalibration.Trigger().</summary>
@@ -2681,7 +2685,7 @@
             <summary>Poor, nothing pending: see Reason.</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.RecalibrationState.NotEnoughData">
-            <summary>Too few or too weak matches to judge the alignment (Grade Unknown): no evidence of a misalignment.</summary>
+            <summary>Too few or too weak matches to judge the alignment (ShapeGrade Unknown): no evidence of a misalignment.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.RecalibrationGrade">
             <summary>The alignment's grade.</summary>
@@ -3074,8 +3078,8 @@
             it is the same one (DEPZ_CALIBRATION_CACHE).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.Settings.CorrectionLocalCopy">
-            <summary>Keep a correction the camera cannot take on this device (data folder,
-            corrections/) and read it there (DEPZ_CORRECTION_LOCAL_COPY).</summary>
+            <summary>Keep the camera's correction on this device too (data folder,
+            corrections/) and read it there when the camera holds none (DEPZ_CORRECTION_LOCAL_COPY).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.Settings.CorrectionStore">
             <summary>Read and write the calibration correction in the camera.</summary>
@@ -3257,7 +3261,7 @@
             stream (gaps in the driver's frame sequence; Linux only).</param>
             <param name="PacketsWithoutTime">Packets the capture library gave without a timestamp (skipped).</param>
             <param name="FramesSkippedAtStart">Pictures of the current stream that carried the camera's
-            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on; else 0). Nobody
+            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody
             gets them; they count in FramesCaptured, not in FramesLost.</param>
         </member>
         <member name="M:Depz.Camera.Sdk.SourceStats.#ctor(System.Int64,System.Int64,System.Int64,System.Int64)">
@@ -3269,7 +3273,7 @@
             stream (gaps in the driver's frame sequence; Linux only).</param>
             <param name="PacketsWithoutTime">Packets the capture library gave without a timestamp (skipped).</param>
             <param name="FramesSkippedAtStart">Pictures of the current stream that carried the camera's
-            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on; else 0). Nobody
+            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody
             gets them; they count in FramesCaptured, not in FramesLost.</param>
         </member>
         <member name="P:Depz.Camera.Sdk.SourceStats.FramesCaptured">
@@ -3285,7 +3289,7 @@
         </member>
         <member name="P:Depz.Camera.Sdk.SourceStats.FramesSkippedAtStart">
             <summary>Pictures of the current stream that carried the camera's
-            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on; else 0). Nobody
+            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody
             gets them; they count in FramesCaptured, not in FramesLost.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.FrameSource">
@@ -3343,7 +3347,7 @@
             declare for the stream) when they differ from the delivered size Open reports, else null
             (Python: capture_size). A recording of a camera with turned eyes: the frames as stored,
             unturned. A live camera: null - the C ABI gives no streamed size of a live source yet
-            (depz_source_info_t has the delivered one; FINDINGS F-swift-04).</summary>
+            (depz_source_info_t has the delivered one).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.FrameSource.T0MonotonicNs">
             <summary>The host clock's time of pts_us = 0, ns, on <see cref="P:Depz.Camera.Sdk.SourceInfo.ClockDomain"/>'s
@@ -3650,7 +3654,7 @@
             <summary>Opens it and describes it.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.CustomFrameSource.GrabImage(System.Nullable{System.TimeSpan})">
-            <summary>The next picture within timeout (-1 ms: no limit); null: nothing in time.
+            <summary>The next picture within timeout (null: no limit); null: nothing in time.
             The end of a finite source: throw DepzException(ErrorCode.EndOfStream).</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.CustomFrameSource.CloseSource">
@@ -3744,7 +3748,7 @@
             valid only inside Process.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.StageFrame.FrameNumber">
-            <summary>The frame's number, times and eye.</summary>
+            <summary>The frame's number.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.StageFrame.PutImage(Depz.Camera.Sdk.ImageKind,System.ReadOnlySpan{System.Byte},System.Int32,System.Int32,Depz.Camera.Sdk.PixelFormat,System.Int32)">
             <summary>Puts an image into the frame (copied); one of this kind is replaced.</summary>

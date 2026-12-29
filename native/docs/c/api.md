@@ -343,8 +343,8 @@ typedef struct {
   depz_switch calibration_cache; /* keep a base calibration that came from the camera's first
                                     pictures or the website on this computer (data folder, calibrations/)
                                     and read it there; default on (DEPZ_CALIBRATION_CACHE) */
-  depz_switch correction_local_copy; /* keep a correction the camera cannot take on this computer
-                                    (data folder, corrections/) and read it there; default on
+  depz_switch correction_local_copy; /* keep the camera's correction on this computer too (data
+                                    folder, corrections/), read when the camera holds none; default on
                                     (DEPZ_CORRECTION_LOCAL_COPY) */
   depz_switch correction_store;  /* read and write the correction in the camera; default on
                                     (DEPZ_CORRECTION_STORE) */
@@ -526,7 +526,7 @@ typedef struct depz_camera depz_camera;
 ```
 
 A resolved camera: identity, capture modes, calibration. A value: holds no
-device open. Python: CameraInfo (formerly DepzCameraInfo).
+device open. Python: CameraInfo.
 
 ### depz_camera_list
 
@@ -858,7 +858,7 @@ enum {
   DEPZ_CALIBRATION_SOURCE_FLASH = 2,  /* the camera's flash record (schemes 51, 81, 30, ...) */
   DEPZ_CALIBRATION_SOURCE_WEB = 3,    /* the website, by serial and calibration number */
   DEPZ_CALIBRATION_SOURCE_FRAMES = 4, /* the camera's first pictures (a Varius from
-                                         firmware 8 on, a Varius V from 7 on) */
+                                         firmware 8 on, a Varius V from 7 on, a Clarity from 2 on) */
   DEPZ_CALIBRATION_SOURCE_CACHE = 5   /* this computer's copy of what FRAMES or WEB gave before
                                          (depz_config_t.calibration_cache) */
 };
@@ -1708,7 +1708,7 @@ typedef struct {
   int64_t packets_without_time;  /* a camera: packets without a timestamp (skipped) */
   int64_t frames_skipped_at_start; /* a camera: pictures of the current stream that carried the
                                     camera's calibration as a strip over the first lines (a Varius from firmware 8
-                                    on, a Varius V from 7 on; else 0). Nobody gets them;
+                                    on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody gets them;
                                     they count in frames_captured, not in frames_lost, and take
                                     no sequence */
 } depz_source_stats_t;
@@ -1781,9 +1781,11 @@ time as each other. \*fans_out (may be NULL): 1 when the source will really
 call it (it has a pump: a camera, a realtime recording; open or not), 0 when
 not (an every-frame recording, a program's own source): registered either
 way. Kept across a reopen. The same (fn, user) twice: called twice. From
-inside a callback: allowed, it takes effect from the next frame. fn must not
-close or release the source. None is called once the source's release
-began.
+inside a callback: allowed, it takes effect from the next frame. fn may
+release the source, also its last reference: the release returns at once,
+and the source ends on another thread when the callback has returned. fn
+must not close it, nor stop or release a pipeline that runs on it. None is
+called once the source's release began.
 
 ### depz_source_remove_fanout
 
@@ -2022,7 +2024,7 @@ A pipeline on a source with its stages, run in this order on every frame
 DEPZ_STREAM_RECTIFIED (its default), the eyes rectified by the calibration in
 force onto canvas_width x canvas_height (else the eye's capture size), the
 valid region of the canvas (none without a calibration: a program's own
-source, an open-only build). Takes references to
+source that gives none, an open-only build). Takes references to
 the source and the stages. No I/O. cfg NULL: the defaults. Two stages of one
 name: DEPZ_E_INVALID_ARGUMENT. What Python's InferenceRoi, PipelineConfig and DepthStage
 refuse is DEPZ_E_INVALID_ARGUMENT with their message, details {}, in their order
@@ -2309,7 +2311,7 @@ typedef struct {
   double camera_drops_per_s, output_drops_per_s;
   int64_t decode_p50_us, rectify_p50_us, inference_p50_us, inference_p95_us;
   int64_t postprocess_p50_us, worker_loop_p50_us, worker_loop_p95_us;
-  int64_t inference_in_flight;   /* engine runs under way (1 until N5's pipelining; 0 without stages) */
+  int64_t inference_in_flight;   /* engine runs under way (0 without stages) */
 } depz_pipeline_metrics_t;
 ```
 
@@ -2342,7 +2344,7 @@ The calibration in force now (with its correction): a snapshot. From the
 pipeline's creation on, started or not (before the first frame: the
 source's base calibration; once a frame was placed, with the canvas on it:
 depz_calibration_canvas_layout gives where the eye sits). DEPZ_E_UNAVAILABLE:
-the source has none (a program's own source) or the build has no closed
+the source has none (a program's own source without one) or the build has no closed
 part. Python: Pipeline.active_calibration.
 
 ### depz_pipeline_set_calibration
@@ -2626,7 +2628,7 @@ known before open) or the one in force at its position (the track's packet
 at the frame handed out last or a seek's target; the base before). A live
 camera: its base calibration for both. A snapshot (a reference the caller
 releases). DEPZ_E_UNAVAILABLE: the source has none (a recording without a
-calibration, a program's own source) or the build has no closed part.
+calibration, a program's own source that gives none) or the build has no closed part.
 Python: MkvSource.base_calibration / active_calibration (None).
 
 ### depz_source_active_calibration
@@ -4096,8 +4098,8 @@ typedef struct {
   depz_eye eye;
   /* Where the rectified eye sits in the canvas: depz_canvas_layout_t's fields
    * (as depz_calibration_canvas_layout gives them), when the pipeline rectifies
-   * (has_layout; is_rectified is then 1 too: a source with a calibration; a
-   * program's own source has none, both stay 0). */
+   * (has_layout; is_rectified is then 1 too: a source with a calibration;
+   * without one both stay 0). */
   int32_t has_layout;
   double layout_scale;
   int32_t layout_valid_w, layout_valid_h;
@@ -4992,9 +4994,6 @@ DEPZ_E_ABORTED, nothing created - and (1, 1) after it, also when that failed (it
 return ignored); a classical matcher reports no "prepare".
 A cached file costs only stat() calls. To run without network access, fetch first
 with depz_model_download, or set model_index to a mirror (a local folder or server).
-Then "prepare" (0, 1) before the engine is created for a network - nonzero
-cancels: DEPZ_E_ABORTED, nothing created - and (1, 1) after it, also when
-that failed (its return ignored); a classical matcher reports no "prepare".
 
 ### DEPZ_CPUS_*
 
@@ -5885,7 +5884,7 @@ typedef struct {
   int32_t full_width, full_height; /* the whole frame's model input (the region's density);
                                       0, 0 (default): the whole frame's own. Every calibration
                                       shows a region (a wide-angle one: a part of its view
-                                      window); the lens_model that followed until 0.3.4 is gone */
+                                      window) */
 } depz_region_query_t;
 ```
 

@@ -101,4 +101,25 @@ TEST_CASE("any field changed is a change") {
   CHECK(changed([](depz_stage_geometry_t &g) { g.px_per_rad_x = 300.0; }));
   CHECK(changed([](depz_stage_geometry_t &g) { g.px_per_rad_y = 300.0; }));
   CHECK(changed([](depz_stage_geometry_t &g) { g.layout_is_view = 1; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.canvas_height = 99; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.fy = 401.5; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.cx = 1.5; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.cy = 1.5; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.eye_rotations_deg[0] = 180; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.eye_rotations_deg[1] = 180; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.eyes_swapped = 1; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.is_stereo = 0; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.is_rectified = 0; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.has_layout = 0; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.layout_valid_w = 511; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.layout_valid_h = 229; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.layout_pad_x = 1; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.layout_eye_w = 641; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.layout_eye_h = 361; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.layout_frame_x = 1; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.layout_frame_y = 1; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.layout_frame_w = 1; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.layout_frame_h = 1; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.layout_canvas_width = 513; }));
+  CHECK(changed([](depz_stage_geometry_t &g) { g.layout_canvas_height = 257; }));
 }

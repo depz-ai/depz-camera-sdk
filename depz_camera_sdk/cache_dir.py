@@ -22,7 +22,7 @@ What this computer keeps of the cameras is not in the cache but in the
 data directory: ``calibrations/``, base calibrations that came from the
 website or a camera's first pictures, which let a camera open without a
 network (contracts/calibration-storage/FORMAT.md 5.5), and ``corrections/``,
-the correction of a camera that cannot take it, which may exist nowhere
+the cameras' corrections; one of a camera that cannot take it may exist nowhere
 else (6.6). :func:`data_dir` is :attr:`Settings.data_dir`, else
 
      - Linux:   ``$XDG_DATA_HOME/depz``, else ``~/.local/share/depz``

@@ -120,7 +120,8 @@ namespace Depz.Camera.Sdk
             if (_frame != null && !_frame.IsAlive) throw new ObjectDisposedException(nameof(ImageView), "its frame was disposed");
         }
 
-        /// <summary>All the image's bytes, rows StrideBytes apart.</summary>
+        /// <summary>All the image's bytes, rows StrideBytes apart. A Span keeps nothing: hold the
+        /// frame (or a decoded picture's view) for as long as the Span is read.</summary>
         public ReadOnlySpan<byte> Bytes
         {
             get { CheckAlive(); return new ReadOnlySpan<byte>(_data, Height == 0 ? 0 : Length); }
@@ -164,9 +165,11 @@ namespace Depz.Camera.Sdk
             var row = Width * BytesPerPixel;
             var a = new byte[row * Height];
             for (var y = 0; y < Height; y++) Row(y).CopyTo(new Span<byte>(a, y * row, row));
+            GC.KeepAlive(this);   // the spans keep no frame
             return a;
         }
 
+        /// <summary>For a native call: the caller keeps this view (GC.KeepAlive) until it returned.</summary>
         internal depz_image_t Native() => new depz_image_t
         {
             struct_size = (uint)sizeof(depz_image_t), data = _data, width = Width, height = Height,
@@ -373,7 +376,9 @@ namespace Depz.Camera.Sdk
         {
             depz_image_t img;
             img.struct_size = (uint)sizeof(depz_image_t);
-            if (NativeMethods.depz_frame_image(f.Handle, (int)kind, &img) != NativeMethods.DEPZ_OK) return null;
+            var st = NativeMethods.depz_frame_image(f.Handle, (int)kind, &img);
+            if (st == NativeMethods.DEPZ_E_UNAVAILABLE) return null;   // the frame does not carry it
+            Status.Check(st);
             return new ImageView(f, img, owns);
         }
 

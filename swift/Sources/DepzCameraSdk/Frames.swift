@@ -77,6 +77,12 @@ public enum ImageKind: Sendable, Equatable, Hashable, CaseIterable {
     case depth
     /// Metres, XYZ Float.
     case pointCloud
+    /// The whole canvas a stage works on, its border included, BGR8: inside an ``OwnStage``'s
+    /// process only, nil elsewhere, and its pixels hold until process returns (the next frames are
+    /// rectified into them); it is not put (Python: StageFrame.left).
+    case canvasLeft
+    /// The same of the right eye (Python: StageFrame.right).
+    case canvasRight
 
     var native: depz_image_kind {
         switch self {
@@ -88,12 +94,14 @@ public enum ImageKind: Sendable, Equatable, Hashable, CaseIterable {
         case .disparity: return depz_image_kind(DEPZ_IMAGE_DISPARITY)
         case .depth: return depz_image_kind(DEPZ_IMAGE_DEPTH)
         case .pointCloud: return depz_image_kind(DEPZ_IMAGE_POINT_CLOUD)
+        case .canvasLeft: return depz_image_kind(DEPZ_IMAGE_CANVAS_LEFT)
+        case .canvasRight: return depz_image_kind(DEPZ_IMAGE_CANVAS_RIGHT)
         }
     }
 }
 
 /// An image of a frame, read in place: it keeps its frame alive, and its bytes are never
-/// written again.
+/// written again (a stage's canvas, ``ImageKind/canvasLeft``: until the stage's process returns).
 public struct ImageView: @unchecked Sendable {
     /// Pixels.
     public let width: Int32

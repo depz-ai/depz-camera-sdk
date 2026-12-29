@@ -58,7 +58,7 @@ foreach(lang c cpp)
               -DRECORDING=${DEPZ_CONTRACTS_DIR}/recording/tiny_mono.mkv -DFRAMES=1 -DENGINE=onnx-cpu
               -DMONO_CATALOG=${DEPZ_CONTRACTS_DIR}/models/catalog.json
               -P ${CMAKE_CURRENT_SOURCE_DIR}/check_depth_to_disk.cmake)
-    set_tests_properties(example.${_name}.mono PROPERTIES LABELS "example;network" TIMEOUT 300
+    set_tests_properties(example.${_name}.mono PROPERTIES LABELS "example;network" TIMEOUT 300 PROCESSORS 4
       SKIP_REGULAR_EXPRESSION "engine pack not installed;download_failed")
   endif()
 endforeach()

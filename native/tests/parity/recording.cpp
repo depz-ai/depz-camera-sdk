@@ -526,10 +526,10 @@ void rerecorded(Check &c, const fs::path &dir, const json &want) {
   fail_on(depz_source_create_recording(ctx, (dir / name).string().c_str(), &ro, &s), "depz_source_create_recording");
   std::unique_ptr<depz_source, void (*)(depz_source *)> src_ref(s, depz_source_release);
   depz_stage *stage = nullptr;
-  if (with_mono_model) {  // its depth: the input's grey level (any map: the eye is what is recorded)
+  if (with_mono_model) {  // its depth: 1 everywhere (any map: the eye is what is recorded)
     depz_model_vtable_t vt{};
     vt.struct_size = sizeof vt;
-    vt.slug = "rerecord-grey";
+    vt.slug = "rerecord-constant";
     vt.mono = 1;
     vt.outputs_depth = 1;
     vt.input_width = 64;  // the clips' eye (the reference's engine: input shape 1 x 3 x 36 x 64)
@@ -560,6 +560,13 @@ void rerecorded(Check &c, const fs::path &dir, const json &want) {
   fail_on(depz_pipeline_create(s, stage ? &stage : nullptr, stage ? 1 : 0, &pc, &p), "depz_pipeline_create");
   std::unique_ptr<depz_pipeline, void (*)(depz_pipeline *)> p_ref(p, depz_pipeline_release);
   const fs::path out = fs::temp_directory_path() / ("depz-parity-" + std::to_string(::getpid()) + "-rerecorded-" + name);
+  struct Remove {
+    fs::path path;
+    ~Remove() {
+      std::error_code ec;
+      fs::remove(path, ec);
+    }
+  } remove{out};
   fail_on(depz_pipeline_start(p, nullptr, nullptr), "depz_pipeline_start");
   {
     struct Stop {
@@ -596,13 +603,6 @@ void rerecorded(Check &c, const fs::path &dir, const json &want) {
     fail_on(depz_recording_stop(p, &result), "depz_recording_stop");
     if (result.has_error) throw std::runtime_error(name + ": the re-recording failed: " + result.error);
   }
-  struct Remove {
-    fs::path path;
-    ~Remove() {
-      std::error_code ec;
-      fs::remove(path, ec);
-    }
-  } remove{out};
   std::vector<std::string> fed;  // the committed file's payloads, as replayed
   {
     rec::Replay replayed((dir / name).string(), rec::ReplayOptions{false, false, false});

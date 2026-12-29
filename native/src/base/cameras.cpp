@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Cameras (open, owner 2026-12-03): the attached devices (platform/, Linux's
-// sysfs for now), the DEPZ name rule (cameras/name_rule.hpp), the camera's
+// Cameras (open, owner 2026-12-03): the attached devices (platform/), the DEPZ name rule (cameras/name_rule.hpp), the camera's
 // family spec (cameras/camera_specs.hpp). Reading a camera's calibration is
 // closed (its storage: native-private, through the camera_calibration hook) and
 // is part of resolving it, as in the reference (camera_info.resolve_camera): a
@@ -58,9 +57,6 @@ struct Device {
   std::shared_ptr<void> usb_hold;       // an app-provided camera's handle (its descriptor's duplicate)
 };
 
-// The DEPZ cameras among the attached devices, in the system's order (Python:
-// PlatformBackend.list_cameras): platform/camera_listing.hpp, which each
-// system's backend feeds (Linux today; Windows and macOS with their backends).
 // TESTS ONLY: a listing that gave the stand-in camera of DEPZ_TEST_STAND_IN_CAMERA says so, a
 // WARNING on the scan's channel - never silently a camera that is not there (and no real one
 // listed) - once per process and file (a viewer lists every second; c_api.md section 7: the one
@@ -109,6 +105,9 @@ std::vector<depz::platform::AppDevices::Held> listed_with_apps(depz_context *ctx
   return apps;
 }
 
+// The DEPZ cameras among the attached devices, in the system's order (Python:
+// PlatformBackend.list_cameras): platform/camera_listing.hpp, which each
+// system's backend feeds.
 std::vector<Device> list_cameras(depz_context *ctx = nullptr, bool usbfs = false) {
   std::vector<depz::platform::ListedCamera> listed;
   const std::vector<depz::platform::AppDevices::Held> apps = listed_with_apps(ctx, usbfs, listed);

@@ -4,25 +4,26 @@
 // serial and for a model's file, no more.
 //
 //   const [camera] = await listCameras();
-//   const pipeline = await openCamera(camera, { method: "fast", engine: "webgpu" });
+//   const pipeline = await openCamera(camera, { method: "fast" });
 //   pipeline.onFrame = (f) => draw(f.left, f.depth);
 //   await pipeline.close();
 import { correctionKeyOf, findCalibration, isCalibrationMissing, type CalibrationSource, type CalibrationWeb } from "./calibration.ts";
-import { firefoxLinuxMode, modelOf, MODELS, sendsCalibration, stereoModes, type ModelRecord, type ModeRecord, type Preset } from "./catalog.ts";
+import { enginesOf, firefoxLinuxMode, modelOf, MODELS, sendsCalibration, stereoModes, type ModelRecord, type ModeRecord, type Preset } from "./catalog.ts";
 import type {
   CalibrationInfo, CameraAnswer, CameraEvidence, CanvasInfo, RecalibrationMode, RecalibrationProfile, RecalibrationStatus, RecordingInfo, ViewRequest,
 } from "./core.ts";
 import { webgpuProblem, type EngineName } from "./engine.ts";
+import { webglProblem } from "./webglContext.ts";
 import { DepzError, ErrorCode, errorCodeName, errorOfRecord } from "./errors.ts";
 import { type FirstPictures, readStarts, type Start } from "./firstFrames.ts";
 import { checkCameraAccess, checkPlatform, onAndroid, onFirefox, onFirefoxLinux } from "./platform.ts";
 import { type Correction, Recalibration } from "./recalibration.ts";
 import type { TiledMode } from "./tiles.ts";
-import type { DepthMethod, FloatMap, Op, Picture, Reply, Requests, Result, Setup } from "./protocol.ts";
+import type { DepthMethod, EngineChoice, FloatMap, Op, Picture, Reply, Requests, Result, Setup } from "./protocol.ts";
 
-export { checkCameraAccess, checkPlatform, DepzError, ErrorCode, errorCodeName, modelOf, MODELS, onAndroid, Recalibration, stereoModes, onFirefoxLinux, webgpuProblem };
+export { checkCameraAccess, checkPlatform, DepzError, enginesOf, ErrorCode, errorCodeName, modelOf, MODELS, onAndroid, Recalibration, stereoModes, onFirefoxLinux, webglProblem, webgpuProblem };
 export type {
-  CalibrationInfo, CalibrationSource, CalibrationWeb, CameraAnswer, CanvasInfo, DepthMethod, EngineName, FloatMap, ModelRecord, ModeRecord, Picture,
+  CalibrationInfo, CalibrationSource, CalibrationWeb, CameraAnswer, CanvasInfo, DepthMethod, EngineChoice, EngineName, FloatMap, ModelRecord, ModeRecord, Picture,
   Preset, RecalibrationMode, RecalibrationProfile, RecalibrationStatus, RecordingInfo, ViewRequest,
 };
 
@@ -47,14 +48,18 @@ export interface FramePacket {
   /** x, y, z in metres of every pixel of `depth` (options.points). */
   readonly points: FloatMap | null;
   readonly canvas: CanvasInfo | null;
+  /** What the depth model ran on; null: no model did. */
+  readonly engine: EngineName | null;
   readonly milliseconds: { readonly rectify: number; readonly depth: number; readonly total: number };
 }
 
 export interface PipelineOptions extends CalibrationWeb {
   /** How depth is made. Default "none": the straightened pair. */
   method?: DepthMethod;
-  /** What runs a preset's network. No other is taken when it cannot. Default "webgpu". */
-  engine?: EngineName;
+  /** What runs a preset's network. One that is named runs it or the call fails: no other is taken. "webgl" runs "fast"
+   * only. Default "auto": the first of `enginesOf(method)` that runs here when the network is made; `pipeline.engine` says
+   * which, and the pipeline keeps it. */
+  engine?: EngineChoice;
   /** The person has accepted the licence of a model with `asksConsent`. */
   acceptLicence?: boolean;
   points?: boolean;
@@ -94,8 +99,11 @@ export async function listCameras(): Promise<CameraInfo[]> {
   let found = await videos();
   if (found.length > 0 && found.every((d) => d.label === "")) {
     const s = await navigator.mediaDevices.getUserMedia({ video: true }).catch((e: unknown) => { throw cameraError(e, ""); });
-    found = await videos();
-    for (const t of s.getTracks()) t.stop();
+    try {
+      found = await videos();
+    } finally {
+      for (const t of s.getTracks()) t.stop();
+    }
   }
   const hidden = onAndroid();
   return found
@@ -173,6 +181,7 @@ export abstract class Pipeline {
   private _calibration: CalibrationInfo | null = null;
   private _recalibration: Recalibration | null = null;
   private second: WorkerLink | null = null;
+  private _engine: EngineName | null = null;
   private since: number | null = null;
   private changing: Promise<unknown> = Promise.resolve();
 
@@ -206,12 +215,17 @@ export abstract class Pipeline {
   configure(change: Partial<PipelineOptions>): Promise<void> {
     const made = this.changing.then(async () => {
       const o = { ...this.options, ...change };
-      await this.link.ask("setup", setupOf(o));
+      this._engine = await this.link.ask("setup", setupOf(o));
       this.options = o;
       if (this.since !== null) this.since = performance.now(); // the next picture has waited until now
     });
     this.changing = made.catch(() => undefined);
     return made;
+  }
+
+  /** What the depth model runs on; null: the method has none. */
+  get engine(): EngineName | null {
+    return this._engine;
   }
 
   /** null: none runs (no stereo calibration, or a recording it was not asked for). */
@@ -224,6 +238,7 @@ export abstract class Pipeline {
 
   /** Begins the recalibration, or changes its mode. Refused for one eye and without a calibration. */
   async startRecalibration(mode: RecalibrationMode = "continuous"): Promise<Recalibration> {
+    if (this.closed) throw CLOSED; // else its worker would stay
     const profile = this.options.recalibrationProfile ?? "normal";
     if (this._recalibration !== null) {
       await this._recalibration.configure(mode, profile);
@@ -257,7 +272,8 @@ export abstract class Pipeline {
 
   /** @internal */
   protected give(r: Result): void {
-    if (!r.skipped && !this.closed) this.onFrame?.(r);
+    if (r.skipped || this.closed) return;
+    this.onFrame?.(r);
   }
 
   /** @internal */
@@ -281,8 +297,10 @@ function setupOf(o: PipelineOptions): Setup {
     const m = modelOf(method);
     if (m.asksConsent && o.acceptLicence !== true)
       throw new DepzError(ErrorCode.ModelNotOffered, `the licence of this model is to be accepted first: ${m.licenceUrl}`, { reason: "licence", licence: m.licence, licence_url: m.licenceUrl });
+    if (o.engine === "webgl" && !enginesOf(method).includes("webgl"))
+      throw new DepzError(ErrorCode.ModelNotOffered, `the engine "webgl" runs the model "fast" only, not "${method}"`, { reason: "not_on_webgl", engine: o.engine, method });
   }
-  return { method, engine: o.engine ?? "webgpu", modelIndex: o.modelIndex ?? null, webgpuRuntimeUrl: o.webgpuRuntimeUrl ?? null, view: o.view ?? null, points: o.points === true };
+  return { method, engine: o.engine ?? "auto", modelIndex: o.modelIndex ?? null, webgpuRuntimeUrl: o.webgpuRuntimeUrl ?? null, view: o.view ?? null, points: o.points === true };
 }
 
 async function begin(o: PipelineOptions): Promise<WorkerLink> {

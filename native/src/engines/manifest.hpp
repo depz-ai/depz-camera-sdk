@@ -131,7 +131,7 @@ struct Pack {
   const std::string &plugin_file() const { return plugin_build.empty() ? plugin : plugin_build; }
   std::vector<std::string> engines;
   std::vector<std::string> components;
-  // The plugin is linked to its runtime (a C++ API: MNN, TensorRT): it is loaded only
+  // The plugin is linked to its runtime (a C++ API: MNN): it is loaded only
   // after the runtime is preloaded (depz_engine_probe), never by describe.
   bool plugin_links_runtime = false;
   // The CUDA major its engines run on (engines.json packs[].cuda; 0: none): its engines need
@@ -221,7 +221,8 @@ std::string engine_base_slug(const std::string &slug);
 // Dotted versions compared numerically: -1, 0, 1. "1.26.0" < "1.100".
 int compare_versions(const std::string &a, const std::string &b);
 
-// Why this host cannot run a component file ("" when it can): arch, glibc, macOS.
+// Why this host cannot run a component file ("" when it can): platform, arch, glibc. macos_min is
+// recorded, not checked.
 // glibc: the version this process runs on (the test passes its own).
 std::string host_refusal(const ComponentFile &f, const std::string &host_platform_name,
                          const std::string &glibc_version);

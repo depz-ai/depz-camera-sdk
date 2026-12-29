@@ -38,7 +38,7 @@ int main() {
         std::printf("    mode %s%s\n", mode.slug, mode.is_default ? " (default)" : "");
     }
     std::printf("%u camera(s)\n", static_cast<unsigned>(cameras.size()));
-    // flush before exit: on Windows a pipe-captured stdout can be lost at process exit (see winhw-flk1)
+    // flush before exit: on Windows a pipe-captured stdout can be lost at process exit
     std::fflush(stdout);
     return 0;
   } catch (const depz::DepzError &e) {

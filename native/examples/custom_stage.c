@@ -139,7 +139,7 @@ int main(void) {
     depz_frame_release(f);
   }
   if (depz_stage_info(stage, info, sizeof info, NULL) == DEPZ_OK) printf("stage info: %s\n", info);
-  /* flush before exit: on Windows a pipe-captured stdout can be lost at process exit (see winhw-flk1) */
+  /* flush before exit: on Windows a pipe-captured stdout can be lost at process exit */
   fflush(stdout);
   depz_pipeline_stop(p);
   depz_pipeline_release(p);

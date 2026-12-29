@@ -2282,7 +2282,7 @@ that does not is not the camera's and is not used:
 2. the camera's flash record,
 3. the copy this computer kept of source 4 or 5 (`calibrations/` in the data folder;
    `calibration_cache=False` keeps none),
-4. the camera's first frames, for a camera that sends its calibration in them (a Varius from firmware 8 on, a Varius V from 7 on),
+4. the camera's first frames, for a camera that sends its calibration in them (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on),
 5. the website, for a camera without source 4.
 
 For source 4 the camera is opened for a moment while it is looked up, 4 s at most; when another program has it, the error is `camera_busy`.
@@ -2321,7 +2321,8 @@ A camera model is used from a certain firmware number on; an older camera is ref
 updated. SDK 0.7.3 needs firmware 4 on a DEPZ Varius (it brings 60 frames per second at 1280×720 and 90 at
 640×360 per eye), 3 on a Varius V, 3 on a Minima (the same rates) and 1 on a Clarity. SDK 0.7.5 needs firmware 5 on a Varius V: it brings
 60 frames per second at 1280×720 per eye there too. SDK 0.8.1 needs firmware 8 on a Varius and 7 on a Varius V: the camera sends its
-calibration in the first pictures (a Varius with firmware 8 leaves no line in the pictures between), and a web page in Firefox on Linux gets both eyes. Recordings made with an older firmware still
+calibration in the first pictures (a Varius with firmware 8 leaves no line in the pictures between), and a web page in Firefox on Linux gets both eyes. SDK 0.8.2 needs firmware 2 on a Clarity: it sends its
+calibration in the first pictures too. Recordings made with an older firmware still
 play. A camera that cannot be updated now goes on working with SDK 0.7.2, which opens the older firmware.
 
 One update takes about half a minute. It keeps the camera's serial, calibration and correction; picture settings saved

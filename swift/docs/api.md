@@ -2536,6 +2536,8 @@ public enum ImageKind: Sendable, Equatable, Hashable, CaseIterable {
     case disparity
     case depth
     case pointCloud
+    case canvasLeft
+    case canvasRight
 }
 ```
 
@@ -2545,6 +2547,8 @@ The images of a frame.
 - `disparity`: Canvas pixels, Float; valid above 0.1 px.
 - `depth`: Metres, Float; 0 = no depth.
 - `pointCloud`: Metres, XYZ Float.
+- `canvasLeft`: The whole canvas a stage works on, its border included, BGR8: inside an `OwnStage`'s process only, nil elsewhere, and its pixels hold until process returns (the next frames are rectified into them); it is not put (Python: StageFrame.left).
+- `canvasRight`: The same of the right eye (Python: StageFrame.right).
 
 ### ImageView
 
@@ -2552,7 +2556,7 @@ The images of a frame.
 public struct ImageView: @unchecked Sendable
 ```
 
-An image of a frame, read in place: it keeps its frame alive, and its bytes are never written again.
+An image of a frame, read in place: it keeps its frame alive, and its bytes are never written again (a stage's canvas, `ImageKind/canvasLeft`: until the stage's process returns).
 
 #### ImageView.width *(property)*
 
@@ -3307,7 +3311,7 @@ Where a camera's calibration came from (Python: CameraInfo.calibration_source).
 - `name`: The word in the camera's USB name (schemes 5 and 8).
 - `flash`: The camera's flash record (schemes 51, 81, 30, ...).
 - `web`: The web copy, by serial and calibration number.
-- `frames`: The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on).
+- `frames`: The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on).
 - `cache`: This computer's copy of a calibration the first pictures or the web gave before (`Settings/calibrationCache`).
 
 ### CameraStatus
@@ -4409,7 +4413,7 @@ public enum RecalibrationMode: Sendable, Equatable, Hashable {
 
 What recalibration does while the pipeline runs (Python: RecalibrationMode).
 
-- `off`: Keeps the stored correction in force but does not change or store it; only watches (status misalignment, every few seconds).
+- `off`: Keeps the stored correction in force and does not change it; only watches (status misalignment, every few seconds).
 - `manual`: Measures; corrects only on a trigger.
 - `continuous`: Measures and corrects by itself.
 
@@ -4489,7 +4493,7 @@ Keep a calibration that came from the camera's first pictures or the website on 
 public var correctionLocalCopy: Bool
 ```
 
-Keep a correction the camera cannot take on this device (data folder, corrections/) and read it there (DEPZ_CORRECTION_LOCAL_COPY).
+Keep the camera's correction on this device too (data folder, corrections/) and read it there when the camera holds none (DEPZ_CORRECTION_LOCAL_COPY).
 
 #### Settings.correctionStore *(property)*
 
@@ -4577,7 +4581,7 @@ A mirror of the model files: a base URL (https://, file://) serving each at <bas
 public var engineIndex: String?
 ```
 
-A mirror of the engine packs' files for `installEngines(_:options:progress:)` (a base URL https://, http://, file://, or a folder serving each pinned file by its name; the options' `EngineInstallOptions/indexMirror` wins); nil: the manifest's URLs. The files are checked by the same sizes and hashes (Python: engine_index, DEPZ_ENGINE_INDEX).
+A mirror of the engine packs' files for `installEngines(_:progress:options:)` (a base URL https://, http://, file://, or a folder serving each pinned file by its name; the options' `EngineInstallOptions/indexMirror` wins); nil: the manifest's URLs. The files are checked by the same sizes and hashes (Python: engine_index, DEPZ_ENGINE_INDEX).
 
 #### InferenceSettings.init *(initializer)*
 
@@ -5922,7 +5926,7 @@ One run into outputs of the shapes the caller gives (`outputs`: type and shape, 
 public func bind(slot: Int32, inputs: [Tensor], outputs: [Tensor]) throws(DepzError) -> BoundSlot
 ```
 
-Binds input and output buffers (of these types and shapes; the inputs' data written first) to slot (0 ..< parallelRuns()) once: `BoundSlot/run()` then runs it with no allocation. A later bind of the slot replaces this one; keep the BoundSlot until then.
+Binds input and output buffers (of these types and shapes; the inputs' data written first) to slot (0 ..< parallelRuns()) once: `BoundSlot/run()` then runs it with no allocation. After the next bind of the slot, which waits for a run of it under way, the former BoundSlot runs no more (`invalid_state`).
 
 ### BoundSlot
 
@@ -5962,7 +5966,7 @@ Writes input i's bytes (the size it was bound with).
 public func run() throws(DepzError)
 ```
 
-Runs the slot (no allocation in the library); slots may run at once.
+Runs the slot (no allocation in the library); slots may run at once. The slot bound again since: `invalid_state`.
 
 #### BoundSlot.output
 
@@ -6610,7 +6614,7 @@ public enum RecalibrationDistance: Sendable, Equatable, Hashable {
 What the depth scale rests on (Python: RecalibrationDistance). A stereo pair shows its rows plainly and its depth scale hardly at all, so this is no grade.
 
 - `unverified`: Nothing checks the depth scale: the factory's, a stored one, or the tracker's own.
-- `verified`: The depth scale was set from a known distance in this run in this run.
+- `verified`: The depth scale was set from a known distance in this run.
 - `shifted`: The tracker sees the depth scale off by more than its bar, and it is not corrected.
 
 ### RecalibrationStatus
@@ -7339,7 +7343,7 @@ A camera: packets without a timestamp (skipped).
 public let framesSkippedAtStart: Int64
 ```
 
-A camera: pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on; else 0). Nobody gets them; they count in `framesCaptured`, not in `framesLost`.
+A camera: pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody gets them; they count in `framesCaptured`, not in `framesLost`.
 
 ### GrayImage
 

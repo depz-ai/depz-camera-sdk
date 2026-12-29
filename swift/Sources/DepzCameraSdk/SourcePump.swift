@@ -17,7 +17,7 @@ public struct SourceStats: Sendable, Equatable {
     /// A camera: packets without a timestamp (skipped).
     public let packetsWithoutTime: Int64
     /// A camera: pictures of the current stream that carried the camera's calibration as a strip
-    /// over the first lines (a Varius from firmware 8 on, a Varius V from 7 on; else 0). Nobody gets them; they
+    /// over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody gets them; they
     /// count in `framesCaptured`, not in `framesLost`.
     public let framesSkippedAtStart: Int64
 }
@@ -49,7 +49,7 @@ public final class Fanout: @unchecked Sendable {
 
 /// The one C function every fan-out goes through (its user: the Fanout), so that a removal
 /// names the same function.
-nonisolated(unsafe) private let fanoutCall: depz_source_fanout_fn = { user, frame in
+nonisolated(unsafe) let fanoutCall: depz_source_fanout_fn = { user, frame in
     guard let user, let frame else { return depzOK }
     let fanout = Unmanaged<Fanout>.fromOpaque(user).takeUnretainedValue()
     guard let f = try? RawFrame(owning: depz_frame_retain(frame)) else { return depzOK }
@@ -108,7 +108,7 @@ extension FrameSource {
         let probe = Fanout(fn, fansOut: false)
         let user = Unmanaged.passUnretained(probe).toOpaque()
         var fans: Int32 = 0
-        // registered under the probe's address; the Fanout given back is the probe itself
+        // registered under the probe's address; the Fanout given back also knows fansOut
         try check(depz_source_add_fanout(source.raw, fanoutCall, user, &fans))
         let fanout = Fanout(fn, fansOut: fans != 0)
         source.fanouts.withLock { $0[ObjectIdentifier(fanout)] = (fanout, probe) }

@@ -113,7 +113,7 @@ typedef struct depz_stage depz_stage;
  * DEPZ_STREAM_RECTIFIED (its default), the eyes rectified by the calibration in
  * force onto canvas_width x canvas_height (else the eye's capture size), the
  * valid region of the canvas (none without a calibration: a program's own
- * source, an open-only build). Takes references to
+ * source that gives none, an open-only build). Takes references to
  * the source and the stages. No I/O. cfg NULL: the defaults. Two stages of one
  * name: DEPZ_E_INVALID_ARGUMENT. What Python's InferenceRoi, PipelineConfig and DepthStage
  * refuse is DEPZ_E_INVALID_ARGUMENT with their message, details {}, in their order
@@ -327,7 +327,7 @@ typedef struct {
   double camera_drops_per_s, output_drops_per_s;
   int64_t decode_p50_us, rectify_p50_us, inference_p50_us, inference_p95_us;
   int64_t postprocess_p50_us, worker_loop_p50_us, worker_loop_p95_us;
-  int64_t inference_in_flight;   /* engine runs under way (1 until N5's pipelining; 0 without stages) */
+  int64_t inference_in_flight;   /* engine runs under way (0 without stages) */
 } depz_pipeline_metrics_t;
 DEPZ_API depz_status depz_pipeline_metrics(depz_pipeline *p, depz_pipeline_metrics_t *out);
 
@@ -339,7 +339,7 @@ DEPZ_API depz_status depz_pipeline_set_streams(depz_pipeline *p, uint32_t stream
  * pipeline's creation on, started or not (before the first frame: the
  * source's base calibration; once a frame was placed, with the canvas on it:
  * depz_calibration_canvas_layout gives where the eye sits). DEPZ_E_UNAVAILABLE:
- * the source has none (a program's own source) or the build has no closed
+ * the source has none (a program's own source without one) or the build has no closed
  * part. Python: Pipeline.active_calibration. */
 DEPZ_API depz_status depz_pipeline_calibration(depz_pipeline *p, depz_calibration **out);
 

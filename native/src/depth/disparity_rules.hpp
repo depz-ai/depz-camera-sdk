@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The depth stage's rules on a disparity before depth (open: the reference's
-// pipeline/postprocessor.py, Postprocessor.process and _checked_disparity):
+// depz_camera_sdk_depth/postprocess.py, Postprocessor.process and _checked_disparity):
 // the disparity offset added back, and the left-right check. float32 as NumPy
 // computes it (a Python float against a float32 array is a float32). Depth
 // from disparity and the point cloud are geometry/depth.hpp's.
 // Parity: contracts/imaging/classical_depth.json (family classical-depth:
 // disparity_offset, left_right), exact.
 //
-// Internal C++, not the C ABI: the depth stage takes them when it runs natively.
+// Internal C++, not the C ABI.
 #pragma once
 
 #include <cstdint>

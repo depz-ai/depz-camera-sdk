@@ -233,7 +233,7 @@ int main(int argc, char **argv) {
   }
   depz_pipeline_stop(p);
   printf("%d file(s) written\n", written);
-  /* flush before exit: on Windows a pipe-captured stdout can be lost at process exit (see winhw-flk1) */
+  /* flush before exit: on Windows a pipe-captured stdout can be lost at process exit */
   fflush(stdout);
   rc = written > 0 ? 0 : 1;
 

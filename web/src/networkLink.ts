@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // A network in a worker of its own, which can be ended in the middle of a run. Internal.
+import { enginesOf, type Preset } from "./catalog.ts";
 import type { NetworkInput } from "./core.ts";
 import type { EngineName } from "./engine.ts";
-import { DepzError, ErrorCode, errorOfRecord, type ErrorRecord } from "./errors.ts";
+import { DepzError, ErrorCode, errorCodeName, errorOfRecord, type ErrorRecord } from "./errors.ts";
+import type { EngineChoice } from "./protocol.ts";
 
 export interface NetworkOutput { data: Float32Array; shape: readonly number[] }
 export type NetworkRequest =
@@ -56,4 +58,34 @@ export class NetworkLink {
       this.worker.postMessage(m, transfer);
     });
   }
+}
+
+/** What lets the engine "auto" try the next one: this one does not work here. The web SDK's own list, an exception with
+ * its reason in contracts/models/default_fallthrough.json ("web"). */
+const GIVES_WAY: readonly ErrorCode[] = [ErrorCode.Unavailable, ErrorCode.EngineBuildFailed, ErrorCode.EngineDeviceLost, ErrorCode.EngineOutOfMemory];
+
+/** The engines a network may be made on. `took`: the one it ran on before (its graphics card was lost, or its long run was
+ * ended for a change that was then refused): a pipeline keeps its engine. */
+export const enginesFor = (choice: EngineChoice, preset: Preset, took: EngineName | null): readonly EngineName[] =>
+  took !== null ? [took] : choice === "auto" ? enginesOf(preset) : [choice];
+
+/** The network on the first of these engines that runs here. When none does, the last one's refusal, with what was
+ * skipped before it and why: `details.skipped_engines`. */
+export async function firstOf(engines: readonly EngineName[], model: Uint8Array, runtimeUrl: string | null): Promise<{ engine: EngineName; net: NetworkLink }> {
+  const skipped: Record<string, string> = {};
+  for (const [i, engine] of engines.entries()) {
+    try {
+      return { engine, net: await NetworkLink.open(engine, i < engines.length - 1 ? model.slice() : model, runtimeUrl) };
+    } catch (e) {
+      if (!(e instanceof DepzError)) throw e;
+      const next = engines[i + 1];
+      if (next === undefined || !GIVES_WAY.includes(e.code)) {
+        if (i > 0) e.details.skipped_engines = skipped;
+        throw e;
+      }
+      skipped[engine] = `${errorCodeName(e.code)}: ${e.message}`;
+      console.info(`depth does not run on "${engine}" here (${e.message}): trying "${next}"`);
+    }
+  }
+  throw new DepzError(ErrorCode.Internal, "no engine was named");
 }

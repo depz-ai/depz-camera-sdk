@@ -17,7 +17,8 @@ void drop_in_flight(depz_pipeline *p);
 
 // _complete_inflight: waits for them and puts them out with the geometry in force (the
 // one they were made with); what does not finish within 2 s is dropped - a replay's
-// calibration packet adopted.
-void complete_in_flight(depz_pipeline *p);
+// calibration packet adopted. true: a seek or a step ran while one waited for room (they are
+// dropped then, and what the caller holds is from before it).
+bool complete_in_flight(depz_pipeline *p);
 
 }  // namespace depz::base

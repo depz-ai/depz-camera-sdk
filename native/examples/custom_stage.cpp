@@ -114,7 +114,7 @@ int main() {
     } catch (const depz::DepzError &e) {
       std::printf("start after stop: %s (%s)\n", depz::code_name(e.code()), e.what());
     }
-    // flush before exit: on Windows a pipe-captured stdout can be lost at process exit (see winhw-flk1)
+    // flush before exit: on Windows a pipe-captured stdout can be lost at process exit
     std::fflush(stdout);
     return 0;
   } catch (const depz::DepzError &e) {

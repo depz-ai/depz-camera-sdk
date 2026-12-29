@@ -194,7 +194,8 @@ Result run_filters(const fs::path &contracts) {
     const std::string slug = facts.at("slug");
     Check c(r, "facts " + slug);
     Filter f;
-    if (!c.truth("create: " + last_error_text(), depz_filter_create(ctx, slug.c_str(), &f.f) == DEPZ_OK)) continue;
+    const bool made = depz_filter_create(ctx, slug.c_str(), &f.f) == DEPZ_OK;
+    if (!c.truth("create: " + last_error_text(), made)) continue;
     const json info = info_of(f.f);
     c.equal("label", info.at("label").get<std::string>(), facts.at("label").get<std::string>());
     c.equal("operates_on", info.at("operates_on").get<std::string>(), facts.at("operates_on").get<std::string>());
@@ -297,7 +298,8 @@ Result run_filters(const fs::path &contracts) {
     const std::string name = run.at("case"), slug = run.at("filter");
     Check c(r, "run " + name);
     Filter f;
-    if (!c.truth("create: " + last_error_text(), depz_filter_create(ctx, slug.c_str(), &f.f) == DEPZ_OK)) continue;
+    const bool made = depz_filter_create(ctx, slug.c_str(), &f.f) == DEPZ_OK;
+    if (!c.truth("create: " + last_error_text(), made)) continue;
     depz_filter_domain d = 0;
     depz_filter_domain_of(f.f, &d);
     const int32_t ch = d == DEPZ_FILTER_POINT_CLOUD ? 3 : 1;
@@ -331,9 +333,8 @@ Result run_filters(const fs::path &contracts) {
         const size_t row = size_t(w) * ch, stride = row + 5;
         std::vector<float> buf(stride * h, -12345.5f);
         for (int32_t y = 0; y < h; y++) std::memcpy(&buf[y * stride], &in[y * row], row * 4);
-        if (!c.equal(at + " apply " + last_error_text(),
-                     depz_filter_apply(f.f, buf.data(), w, h, int64_t(stride * 4)), DEPZ_OK))
-          break;
+        const depz_status applied = depz_filter_apply(f.f, buf.data(), w, h, int64_t(stride * 4));
+        if (!c.equal(at + " apply " + last_error_text(), applied, DEPZ_OK)) break;
         size_t bad = 0, first = 0;
         bool pad_ok = true;
         for (int32_t y = 0; y < h; y++) {

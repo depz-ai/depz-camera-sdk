@@ -29,7 +29,7 @@ of those texts in this package. Every archive's share/doc/depz/ must be the same
 the packed files are checked against it.
 
 --version is the release's (PEP 440, as the archives are named: 0.3.0rc1); the package's NuGet
-version is its SemVer form (0.3.0-rc1): nuget_version().
+version is its SemVer form (0.3.0-rc.1): nuget_version().
 """
 from __future__ import annotations
 

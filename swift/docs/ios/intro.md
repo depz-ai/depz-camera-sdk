@@ -50,6 +50,8 @@ func readDepth() async throws {
   has not been tried yet.
 - On an iPhone 17 (iOS 27.2.1): depth from a recording with the model Fast (320x192), 12.5 ms from one frame to the next at the median.
 - On the same iPad the model Balanced (640x384) takes 16 ms a frame on the Neural Engine, and 42 ms on the GPU.
+- On the iPhone 17 the same model on the Neural Engine keeps up with 30 pictures a second for 10 minutes and stays cool
+  (24 ms a picture); on the GPU it reaches 12 a second. Measured with stored pictures, without a camera.
 
 Measured in December 2026.
 

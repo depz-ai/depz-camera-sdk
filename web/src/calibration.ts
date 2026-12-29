@@ -120,16 +120,26 @@ export async function findCalibration(
 }
 
 /** The camera's own correction, else the newer of the website's and this browser's (FORMAT.md 6.4). What is
- * in force is then also what this browser keeps; beside the camera's own it keeps none. */
+ * in force is then also what this browser keeps, the camera's too: another program can erase that one, and
+ * its four controls are then all 0. */
 async function withCorrection(asked: Ask, evidence: CameraEvidence, answer: CameraAnswer, web: CalibrationWeb): Promise<CameraAnswer> {
   const key = correctionKeyOf(answer);
-  if (answer.correctionSource === "camera") { keepCorrection(key, null); return answer; }
-  const [correctionDocument, localCorrection] = [await ask(web, answer, "/correction"), recallCorrection(key)];
-  if (correctionDocument === null && localCorrection === null) return answer;
-  const a = await asked({ ...evidence, correctionDocument, localCorrection });
+  const kept = recallCorrection(key);
+  if (answer.correctionSource === "camera") {
+    const c = answer.correction as Correction;
+    // when the camera's was measured is not known; the same one again keeps its time
+    if (!sameAngles(kept, c)) keepCorrection(key, { ...c, measured_at: new Date().toISOString() });
+    return answer;
+  }
+  const correctionDocument = await ask(web, answer, "/correction"), erased = evidence.controls != null && Object.values(evidence.controls).every((v) => v === 0);
+  const a = correctionDocument === null && kept === null ? answer : await asked({ ...evidence, correctionDocument, localCorrection: kept });
+  if (erased) console.info(`${answer.serial}: the camera's four correction controls are all 0 (never written, or erased by another program); ${a.correctionSource === "web" ? "the website's copy is used" : a.correctionSource === "local" ? "this browser's copy is used" : "no copy of it was found"}`);
   if (a.correctionSource === "web") keepCorrection(key, { ...(a.correction as Correction), measured_at: a.correctionMeasuredAt });
   return a;
 }
+
+const sameAngles = (kept: object | null, c: Correction): boolean =>
+  kept !== null && (["pitch", "roll", "yaw", "ty"] as const).every((k) => (kept as Correction)[k] === c[k]);
 
 function recallCorrection(key: string | null): object | null {
   try {

@@ -3046,15 +3046,14 @@ TEST_CASE("fetcher over http: a cancel during the wait before the next try stops
   cfg.progress = [&](const char *, uint64_t, uint64_t) {
     // the first try is over (one request, 503) when the server has seen it: from then on, stop
     if (server.requests().empty()) return true;
-    ++asked_in_wait;
-    return std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(300);
+    return ++asked_in_wait < 3;
   };
   Fetcher f(cfg);
   const EngineError e = expect_error([&] { f.install({"cpu"}); });
   const auto took = std::chrono::steady_clock::now() - t0;
   CHECK(e.code() == DEPZ_E_ABORTED);
   CHECK(took < std::chrono::seconds(5));
-  CHECK(asked_in_wait >= 2);  // asked in slices, not once at the end
+  CHECK(asked_in_wait == 3);  // asked in slices, not once at the end
   CHECK(server.requests().size() == 1);
   CHECK(fs::exists(dir.path / "_downloads" / (wheel.sha + ".part")));
   CHECK(f.stats().download_retries == 0);

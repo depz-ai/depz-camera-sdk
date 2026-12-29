@@ -53,7 +53,7 @@ export const FIREFOX_LINUX_MODES: Readonly<Record<string, TiledMode>> = {
 export const STRIP_FROM_FIRMWARE: Readonly<Record<string, number | null>> = {
   "varius": 6,
   "minima": null,
-  "clarity": null,
+  "clarity": 2,
   "odin": null,
   "odin_mini": null,
 };

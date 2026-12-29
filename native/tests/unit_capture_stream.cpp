@@ -749,6 +749,33 @@ TEST_CASE("a picture with the calibration strip goes to nobody, is not lost and 
   CHECK(log.count(DEPZ_LOG_WARNING, "strip") == 0);
 }
 
+TEST_CASE("strips after many clean pictures go to nobody either") {
+  // a Clarity's start with two changes of the exposure while its strip was hidden; its firmware not known to send one
+  const std::string strip = [] {  // YUYV, 320 x 64
+    std::string p(320 * 64 * 2, '\x5a');
+    for (size_t y = 0; y < 4; y++)
+      for (size_t x = 0; x < 64; x++) p[(y * 320 + x) * 2] = (0xD52C >> (15 - x / 4) & 1) ? '\xeb' : '\x10';
+    return p;
+  }();
+  const std::string clean(320 * 64 * 2, '\x5a'), seen = "ss.s......s.s.s.s........";
+  Script s;
+  s.width = 320;
+  s.height = 64;
+  for (size_t k = 0; k < seen.size(); k++)
+    s.frames.push_back(frame(seen[k] == 's' ? strip : clean, INT64_C(1000000000) + static_cast<int64_t>(k) * INT64_C(33000000)));
+  Fanned fanned;
+  depz::sources::CameraCapture cap(stand_in_options(s, "YUYV", "linux_monotonic", false, [&](depz::sources::CaptureOptions &o) {
+    o.width = 320;
+    o.height = 64;
+    o.fanout = std::ref(fanned);
+  }));
+  cap.open();
+  REQUIRE(fanned.wait(18) == 18);
+  cap.close();
+  for (const auto &f : fanned.got) CHECK(f.payload == clean);
+  CHECK(cap.skipped_at_start()[0] == 7);
+}
+
 TEST_CASE("a scene that looks like a strip: nothing is left out unless the camera's firmware is known to send one") {
   std::string scene;  // YUYV, 1280 x 40, a sharp edge where a strip would end (line 24)
   for (int y = 0; y < 40; y++)

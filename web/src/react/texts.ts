@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // What a person reads when something does not work, by the error's code.
 import type { RecalibrationStatus } from "../core.ts";
+import type { EngineName } from "../engine.ts";
 import { type DepzError, errorCodeName } from "../errors.ts";
 import { IPHONE_TEXT } from "../platform.ts";
 
@@ -16,6 +17,7 @@ const BY_REASON: Record<string, string> = {
   firefox_linux_update: "Firefox on Linux does not give this page the pictures of both eyes. Open the page in Chrome or Chromium, or update the camera's firmware in the DEPZ viewer application.",
   first_frames_damaged: "The camera's calibration arrived damaged. Unplug the camera, plug it in again, then connect.",
   first_frames_missing: "The camera's calibration did not arrive. The camera sends it only when it starts: if another tab, page or program shows this camera, close it there, then connect again. Otherwise unplug the camera and plug it in again.",
+  not_on_webgl: "Through WebGL only the model Fast runs. Choose Fast, or Auto under \"Runs on\".",
   no_camera_access: "This browser gives web pages no cameras. Try Chrome or Edge.",
 };
 const BY_CODE: Record<string, string> = {
@@ -30,8 +32,8 @@ const BY_CODE: Record<string, string> = {
   recording_unsupported: "This file is not a recording of the DEPZ viewer.",
   recording_needs_migration: "This recording is of an old version. Open it in the DEPZ viewer application first.",
   download_failed: "The depth model could not be loaded. Check the internet connection.",
-  unavailable: "This browser cannot use the graphics card. Choose Processor.",
-  engine_build_failed: "The depth model does not run here. Choose another one, or Processor.",
+  unavailable: "This browser cannot use the graphics card. Choose Auto or Processor.",
+  engine_build_failed: "The depth model does not run here. Choose another one, or Auto or Processor.",
   engine_device_lost: "The graphics card stopped answering. Connect again.",
   model_not_offered: "Accept the model's licence first.",
 };
@@ -39,6 +41,9 @@ const BY_CODE: Record<string, string> = {
 export function textOf(e: DepzError): string {
   return BY_REASON[String(e.details.reason)] ?? BY_CODE[errorCodeName(e.code)] ?? "Something went wrong. Reload the page and try again.";
 }
+
+/** What a person reads for an engine. */
+export const ENGINE_TEXT: Readonly<Record<EngineName, string>> = { webgpu: "Graphics card (WebGPU)", webgl: "Graphics card (WebGL)", wasm: "Processor" };
 
 /** Pictures a second; a slow model's the other way round. */
 export const rateText = (fps: number): string => (fps >= 0.5 ? `${fps.toFixed(1)} fps` : `1 picture in ${Math.round(1 / fps)} s`);

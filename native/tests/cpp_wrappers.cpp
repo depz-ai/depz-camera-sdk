@@ -524,8 +524,7 @@ TEST_CASE("pipeline on the contract's recording: the calibration in force and th
     const depz::Calibration again = depz::Calibration::from_json(json);
     CHECK(again.focal_native_px() == doctest::Approx(cal.focal_native_px()));
     CHECK(std::isnan(again.focal_canvas_px()));
-    const std::vector<depz::RecalibrationEvent> h = p.recalibration().history();
-    CHECK(h.size() < 1000);
+    CHECK(p.recalibration().history().size() < 1000);  // records: abi_recalibration.cpp
   } else {
     CHECK(code_of([&] { (void)p.active_calibration(); }) == depz::ErrorCode::UNAVAILABLE);
   }
@@ -1585,7 +1584,7 @@ TEST_CASE("pipeline: Recalibration::samples and set_region on the contract's rec
       break;
     }
   }
-  // the measurements: each one with an estimate, oldest first
+  // the measurements: each one with an estimate, oldest first (a list with records: abi_recalibration.cpp)
   const std::vector<depz::RecalibrationSample> all = p.recalibration().samples();
   CHECK(all.size() <= 1200);
   for (size_t i = 0; i < all.size(); i++) {

@@ -159,6 +159,8 @@ export type StartResult = "whole" | "damaged" | "none" | "unfinished";
 export class StartReader {
   /** false: the pattern is over, no picture has to be looked at any more. */
   looking = true;
+  /** Whether the looser test still counts: not after CLEAN_TO_END clean pictures running. */
+  get loose(): boolean { return this.known && this.clean < CLEAN_TO_END; }
   /** The looking ended by its longest time, or with one strip more than are left out. */
   gaveUp = false;
   /** A strip was seen: this camera sends its calibration, whether it came out or not. */
@@ -196,14 +198,15 @@ export class StartReader {
     this.pictures++;
     const piece = typeof p === "object" ? p : null, strip = piece !== null || p === "strip";
     let out = strip;
-    if (strip) { if (this.known) this.doubts++; } else if (p === "doubtful" && this.doubts > 0) { this.doubts--; out = true; }
+    if (strip) { if (this.known) this.doubts++; } else if (p === "doubtful" && this.doubts > 0 && this.loose) { this.doubts--; out = true; }
     this.sends ||= strip;
     if (out && this.skipped >= this.most) { this.looking = false; this.gaveUp = true; this.stop(); return false; }
     if (out) { this.clean = 0; this.skipped++; } else if (p !== null) this.clean++;
     if (piece !== null && this.result === null && this.add(piece)) this.result = "whole";
-    if (this.clean >= CLEAN_TO_END) this.looking = false;
+    // A change of the exposure holds the pattern: at a camera that sends one, strips can follow clean pictures.
+    if (this.clean >= CLEAN_TO_END && !this.known && !this.sends) this.looking = false;
     else if (this.pictures >= this.longest) { this.looking = false; this.gaveUp = out; }
-    if (!this.looking) this.stop();
+    if (!this.looking || this.clean >= CLEAN_TO_END) this.stop();
     return out;
   }
 

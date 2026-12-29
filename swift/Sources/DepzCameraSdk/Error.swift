@@ -125,6 +125,7 @@ func timeoutMs(_ t: Duration?) -> Int32 {
     guard let t else { return -1 }
     let (s, atto) = t.components
     if t < .zero { return 0 }
+    if s > Int64(Int32.max) { return Int32.max }
     let ms = s * 1000 + atto / 1_000_000_000_000_000
     return Int32(clamping: ms)
 }

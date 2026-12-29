@@ -161,8 +161,8 @@ struct depz_inference : depz::detail::Object {
   // (libdepz_depth) and depz_inference_control_set_* reach the model through it (porting.md,
   // n/inference-controls).
   depz::controls::Owner *controls = nullptr;
-  // A network's asynchronous runs (N5; owned by vt.user); nullptr: infer only (a classical
-  // matcher, an own model: the reference's synchronous models).
+  // The asynchronous runs: a network's (owned by vt.user) or an own model's whose vtable has them
+  // (own_runner); nullptr: infer only (a classical matcher, an own model without them).
   depz::inference_async::Runner *runner = nullptr;
   // A metric model whose depth is metres only with the canvas's focal length
   // (depz_inference_set_intrinsics; Metric3D: set by the closed part). Python:

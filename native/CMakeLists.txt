@@ -91,11 +91,15 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND CMAKE_CXX_COMPILE
     add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-march=x86-64>" "$<$<COMPILE_LANGUAGE:C,CXX>:-mtune=generic>")
   endif()
   separate_arguments(_depz_cxx_flags UNIX_COMMAND "${CMAKE_CXX_FLAGS}")
+  separate_arguments(_depz_c_flags UNIX_COMMAND "${CMAKE_C_FLAGS}")
   depz_x86_64_isa(_depz_isa ${_depz_pin} ${_depz_cxx_flags})
+  if(NOT _depz_isa)
+    depz_x86_64_isa(_depz_isa ${_depz_pin} ${_depz_c_flags})
+  endif()
   if(_depz_isa AND DEPZ_ALLOW_ABOVE_X86_64_BASELINE)
-    message(WARNING "DEPZ native: the C++ flags (\"${CMAKE_CXX_FLAGS}\") enable ${_depz_isa}: this build runs only on such CPUs")
+    message(WARNING "DEPZ native: the C/C++ flags (\"${CMAKE_C_FLAGS}\", \"${CMAKE_CXX_FLAGS}\") enable ${_depz_isa}: this build runs only on such CPUs")
   elseif(_depz_isa)
-    message(FATAL_ERROR "DEPZ native: the C++ flags (\"${CMAKE_CXX_FLAGS}\") enable ${_depz_isa}, above the x86-64 "
+    message(FATAL_ERROR "DEPZ native: the C/C++ flags (\"${CMAKE_C_FLAGS}\", \"${CMAKE_CXX_FLAGS}\") enable ${_depz_isa}, above the x86-64 "
                         "baseline the SDK ships for (DEPZ_ALLOW_ABOVE_X86_64_BASELINE=ON to build anyway)")
   else()
     message(STATUS "DEPZ native: x86-64 baseline (no AVX, AVX2, FMA)")

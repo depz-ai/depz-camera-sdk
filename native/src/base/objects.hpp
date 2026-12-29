@@ -335,6 +335,7 @@ struct depz_source : depz::detail::Object {
   int32_t captured_rows() const;
 
   ~depz_source() override;
+  void last_release() noexcept override;
   // One frame, sealed or not (a pipeline's frame goes through its stages first).
   depz_status grab_frame(int32_t timeout_ms, bool seal, depz_frame **out);
 };
@@ -717,7 +718,8 @@ void pipeline_active_calibration_fields(depz_pipeline *p, std::string &fit_mode,
 // on; the frames in flight are put out first. Throws what the calibration's update throws.
 // placing: the worker's step that builds the canvas on it next (p->adopting until then).
 // at: the frame's own state of the recording (depz_frame::epoch); none: the source's now (a seek).
-void sync_calibration_to_source(depz_pipeline *p, bool placing = false,
+// true: nothing adopted, a seek or a step ran meanwhile and the frame is from before it.
+bool sync_calibration_to_source(depz_pipeline *p, bool placing = false,
                                 const depz::recording::ReplayEpoch *at = nullptr);
 // The reference's Pipeline._base_calibration: the source's base calibration through its
 // JSON (a copy of the pipeline's own); none: the source has none.

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// An asynchronous stage (N5): the SDK's own stages only (the depth stage on a
-// network); the C ABI's depz_stage_vtable_t stays synchronous (pipeline.md:
-// no future in the C ABI). Python: Stage.process returning a StagePending, and
+// An asynchronous stage: the SDK's depth stage on a network, or a program's stage
+// whose vtable has submit / wait / complete / cancel (stages.cpp, own_async). Python: Stage.process returning a StagePending, and
 // the pipeline's frames in flight (_inflight, pipeline_depth).
 #pragma once
 
@@ -35,7 +34,7 @@ struct StagePending {
   virtual depz_status finish(depz_frame *f) = 0;
 };
 
-// What an SDK stage gives the pipeline beside its vtable (depz_stage::async; the
+// What an asynchronous stage gives the pipeline beside its vtable (depz_stage::async; the
 // stage's user owns it). submit replaces vtable.process: *out empty and DEPZ_OK when
 // the frame is done (its streams written), else the pending. The canvases are read
 // inside submit only (they are the next frame's afterwards).

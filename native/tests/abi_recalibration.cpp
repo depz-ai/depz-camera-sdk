@@ -21,6 +21,11 @@
 #include <fstream>
 #include <random>
 
+// abi_recalibration_wrappers.cpp: depz.hpp's Recalibration::samples and history of the pipeline (in a
+// file of its own: depz.hpp and the library's internal headers do not go into one).
+std::vector<depz_recal_sample_t> wrapped_samples(depz_pipeline *p);
+std::vector<depz_recal_event_t> wrapped_history(depz_pipeline *p);
+
 // The base everything below stands on (the reference's public twin
 // test_continuous_mode_aligns_the_eyes_of_a_programs_camera).
 TEST_CASE("continuous mode aligns the eyes of a program's camera") {
@@ -335,6 +340,20 @@ TEST_CASE("recal samples: the shape and the distance of a measurement, and struc
   CHECK(std::all_of(b + offsetof(depz_recal_sample_t, coverage), b + sizeof old,
                     [](unsigned char x) { return x == 0xAB; }));
   depz_recal_samples_release(sm);
+  // the C++ wrapper's lists: the same records
+  const std::vector<depz_recal_sample_t> samples = wrapped_samples(p);
+  REQUIRE(samples.size() == n);
+  CHECK(samples[0].time == now.time);
+  CHECK(samples[0].row_misalignment_px == now.row_misalignment_px);
+  CHECK(samples[0].points == now.points);
+  const std::vector<depz_recal_event_t> events = history(p);
+  const std::vector<depz_recal_event_t> wrapped = wrapped_history(p);
+  REQUIRE(!events.empty());
+  REQUIRE(wrapped.size() == events.size());
+  for (size_t i = 0; i < events.size(); i++) {
+    CHECK(wrapped[i].kind == events[i].kind);
+    CHECK(wrapped[i].time == events[i].time);
+  }
   depz_pipeline_release(p);
 }
 

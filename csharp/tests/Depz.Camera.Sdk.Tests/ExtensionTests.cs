@@ -506,6 +506,19 @@ namespace Depz.Camera.Sdk.Tests
             }
         }
 
+        [Theory]
+        [InlineData(1431655766, 1, 0)]   // 3 * width is 2 in 32 bits
+        [InlineData(1, 1431655767, 3)]   // 3 * height is 5
+        public void A_picture_larger_than_its_bytes_is_refused_whatever_its_size(int width, int height, int stride) =>
+            Assert.ThrowsAny<ArgumentException>(() => new SourceImage(new byte[16], width, height, 0, stride));
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static (Tensor Output, WeakReference Owner) OutputAlone(ModelSession s, Tensor input)
+        {
+            var outs = s.RunOutputs(new[] { input });
+            return (outs.Tensors.Single(), new WeakReference(outs));
+        }
+
         [Fact]
         public void An_own_engine_is_registered_opened_and_run_by_its_slug()
         {
@@ -538,6 +551,14 @@ namespace Depz.Camera.Sdk.Tests
                         Assert.Equal(new float[] { 2, 4, 6, 9 }, kept.As<float>().ToArray());
                     }
                     Assert.Throws<ObjectDisposedException>(() => kept.As<float>().ToArray());
+                    // an output tensor kept without its EngineOutputs: its memory stays
+                    var (alone, owner) = OutputAlone(s, ti);
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect();
+                    Assert.True(owner.IsAlive, "the outputs were collected under their tensor");
+                    Assert.Equal(new float[] { 2, 4, 6, 9 }, alone.As<float>().ToArray());
+                    GC.KeepAlive(alone);
                 }
                 Assert.True(Doubler.Closed >= 1);
                 var e = Assert.Throws<DepzException>(() => ModelSession.Open("csharp-doubler", model + ".missing"));

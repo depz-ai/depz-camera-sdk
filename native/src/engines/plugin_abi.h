@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* The interface between libdepz_inference and an engine plugin
- * (libdepz_engine_<kind>: onnx, tensorrt, openvino, rknn, mnn). The plugins
+ * (libdepz_engine_<kind>: onnx, tensorrt, openvino, rknn, mnn, litert). The plugins
  * are the SDK's own and ship with it (<libdir>/depz-engines/); this header is
  * internal and not installed. A plugin exports exactly the symbols below
- * (its export map: depz_engine_plugin_*), links no vendor runtime, and
+ * (its export map: depz_engine_plugin_*), links no vendor runtime (but mnn: the manifest's plugin_links_runtime), and
  * reaches its runtime only through the absolute paths the host gives it.
  *
  * libdepz_inference refuses a plugin whose ABI or SDK version is not its
@@ -55,7 +55,7 @@ DEPZ_ENGINE_PLUGIN_API depz_status depz_engine_plugin_init(const depz_engine_plu
                                                            size_t version_cap);
 /* The vtable of one of the plugin's engines ("onnx-cpu"), after init. */
 DEPZ_ENGINE_PLUGIN_API depz_status depz_engine_plugin_engine(const char *slug, depz_engine_vtable_t *vt);
-/* Optional (a plugin may leave it out; the ABI stays 1): whether this host can have
+/* Optional (a plugin may leave it out): whether this host can have
  * the engine's device at all, from files only - the "installed" level of
  * depz_describe_engines, before init: no runtime loaded, no device opened (sysfs,
  * a driver's files). DEPZ_E_UNAVAILABLE with the reason for people (naming the

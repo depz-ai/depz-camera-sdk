@@ -69,6 +69,11 @@ TEST_CASE("the IORegistry's USB devices: read without opening one") {
     MESSAGE("  " << depz::platform::avf::usb_hex(d.vid.value_or(0)) << ":"
                  << depz::platform::avf::usb_hex(d.pid.value_or(0)) << " " << d.name.value_or("(no name)"));
   CHECK(depz::platform::avf::depz_usb_devices(reg, "1bcf").size() <= reg.size());
+  // what it lists depends on the Mac (a virtual one may have no USB device): each has the ids every device gives
+  for (const auto &d : reg) {
+    CHECK(d.vid.has_value());
+    CHECK(d.pid.has_value());
+  }
 }
 
 TEST_CASE("a device index past the list: camera_busy (FFmpeg's invalid index), after the permission") {

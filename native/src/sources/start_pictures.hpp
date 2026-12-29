@@ -30,7 +30,9 @@ inline constexpr int32_t kStripTileRatio = 4;
 inline constexpr int32_t kStripTiles = 20;
 inline constexpr int32_t kStripEdge = 4;
 inline constexpr int32_t kDoubtfulMore = 3;
-inline constexpr int32_t kCleanToEnd = 6;            // so many pictures running without a strip end the looking
+// So many pictures running without a strip end the looking at a camera that has shown none and is not known to. At any
+// other they end only the looser test: a change of the exposure holds the pattern, so more strips can follow.
+inline constexpr int32_t kCleanToEnd = 6;
 inline constexpr int32_t kLongestMessage = 12543;  // the longest calibration a camera draws, in bytes
 
 // After so many pictures of a stream the looking ends in any case.
@@ -63,12 +65,14 @@ class StartPictures {
         most_(most_left_out(width, height)),
         doubts_(sends ? kDoubtfulMore : 0),
         sends_(sends),
+        pattern_(sends),
         looking_(true) {}
   // The stream's next picture: true when nobody may get it.
   bool leave_out(std::string_view payload, std::string_view fourcc) {
     if (!looking_) return false;
     const std::optional<bool> strip = has_strip(payload, fourcc, width_, height_, false);
-    return note(strip, !strip.value_or(false) && doubts_ > 0 && may_be_strip(payload, fourcc, width_, height_));
+    return note(strip, !strip.value_or(false) && doubts_ > 0 && !clean_to_end() &&
+                           may_be_strip(payload, fourcc, width_, height_));
   }
   // leave_out of a picture looked at already (none: not readable, neither clean nor marked;
   // doubtful: the looser test's answer)
@@ -76,12 +80,14 @@ class StartPictures {
   bool looking() const noexcept { return looking_; }  // false once the pattern is over
   bool gave_up() const noexcept { return gave_up_; }  // over by its longest time, or one strip too many
   int64_t skipped() const noexcept { return skipped_; }
-  bool clean_to_end() const noexcept { return clean_ >= kCleanToEnd; }  // over by clean pictures
+  bool clean_to_end() const noexcept { return clean_ >= kCleanToEnd; }  // the last kCleanToEnd readable ones were clean
 
  private:
   int32_t width_ = 0, height_ = 0, longest_ = 0, most_ = 0, seen_ = 0, clean_ = 0;
   int32_t doubts_ = 0;  // doubtful pictures that may still be left out
-  bool sends_ = false, looking_ = false, gave_up_ = false;
+  bool sends_ = false;
+  bool pattern_ = false;  // the camera sends strips: known, or seen
+  bool looking_ = false, gave_up_ = false;
   int64_t skipped_ = 0;
 };
 

@@ -151,7 +151,8 @@ const std::vector<Family> &families() {
        "N2",
        {{"camera-timing/vectors.json",
          {"models", "captures", "synthetic_sync", "synthetic_drift_change", "synthetic_dropped_sample",
-          "synthetic_sequence_back", "synthetic_overflow", "synthetic_one_pts", "synthetic_frame_records", "synthetic_pair", "exposure"}},
+          "synthetic_sequence_back", "synthetic_overflow", "synthetic_one_pts", "synthetic_frame_records",
+          "synthetic_arrival", "synthetic_anti_banding", "synthetic_latch", "synthetic_pair", "exposure", "mains_rows"}},
         {"camera-timing/captures.json", {}},
         {"camera-timing/timing.json", {}},
         // the clock read by command: replayed by the closed part's command_clock_tests.cpp (parity.unit)
@@ -264,7 +265,7 @@ const std::vector<Family> &families() {
        {}},
       // the coercion of a control's value (ControlOwner._coerce); the UVC rows are the camera
       // controls' data (n/4c)
-      {"controls", "vectors", "N4c", {{"controls.json", {"controls", "coercion"}}}, depz::parity::run_controls},
+      {"controls", "vectors", "N4c", {{"controls.json", {"controls", "coercion", "public_writes"}}}, depz::parity::run_controls},
       {"classical-depth",
        "vectors",
        "N6a",
@@ -810,6 +811,7 @@ std::string pending_why(const std::string &name) {
   if (name == "pipeline-description")
     return "the description is the client's vendored reference Python (pipeline/description.py): "
            "test_pipeline_description.py runs on the client";
+  if (name == "engine-placement") return "checked by the ctest of the closed part's placement_tests.cpp";
   if (name == "runtime-version") return "checked by unit_engines.cpp (the engine loader's runtime_version form)";
   return "";
 }
@@ -822,6 +824,7 @@ bool closed_family(const std::string &name) {
                                                  "engines-onnx-cuda", "engines-onnx-coreml",
                                                  "engines-rknn-npu", "engines-litert-gpu", "engines-tensorrt",
                                                  "engines-mnn", "engines-dynamic-output", "model-support", "engine-info",
+                                                 "view", "engine-placement",
                                                  "neural-depth", "neural-depth-onnx-cpu",
                                                  "inference-controls", "golden", "region-runtime"};
   return std::find(names.begin(), names.end(), name) != names.end();
@@ -972,6 +975,8 @@ TEST_CASE("families") {
   }
 }
 
+constexpr int kSkipped = 77;  // ctest: SKIP_RETURN_CODE
+
 int main(int argc, char **argv) {
   std::vector<char *> rest;
   rest.push_back(argv[0]);
@@ -1001,7 +1006,7 @@ int main(int argc, char **argv) {
     std::printf("contracts not found: skipped (%s)\n", contracts.empty() ? "no --contracts" : contracts.c_str());
     g_contracts = contracts;
     write_report("contracts not found: skipped");
-    return 0;
+    return g_only.empty() ? 0 : kSkipped;  // the whole report (run_parity.py) says it itself
   }
   g_contracts = fs::canonical(contracts);
   doctest::Context ctx;
@@ -1009,5 +1014,11 @@ int main(int argc, char **argv) {
   const int rc = ctx.run();
   print_table();
   write_report(rc == 0 ? "passed" : "failed");
+  // one family asked for (its ctest entry) that this harness does not run: skipped, not passed
+  if (rc == 0 && g_only.size() == 1)
+    for (const FamilyReport &f : g_families)
+      if (f.status.rfind("not implemented: skipped", 0) == 0 ||
+          f.status.rfind("closed part not in this build: skipped", 0) == 0)
+        return kSkipped;
   return rc;
 }

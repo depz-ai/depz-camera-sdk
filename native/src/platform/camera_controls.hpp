@@ -48,10 +48,10 @@ inline constexpr int64_t kPanTiltUnit = 3600;
 // The row of a control by its canonical name; null for a name the SDK does not know.
 const ControlRow *control_row(std::string_view name) noexcept;
 
-// Python: platform.base.CameraControls. Safe to call from several threads.
 // Told once when a control handle opens degraded: why (the open's last failure).
 using ControlsDegraded = std::function<void(const std::string &why)>;
 
+// Python: platform.base.CameraControls. Safe to call from several threads.
 class CameraControls {
  public:
   virtual ~CameraControls() = default;

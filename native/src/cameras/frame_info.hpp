@@ -5,8 +5,8 @@
 // the head and the ring, nothing else) and the pairing of the camera's frame
 // counter with the stream's frames. Python: depz_camera_sdk.cameras.frame_info
 // (parse_entry, entry_bytes, FrameRingReader, probe, CounterPairing). The
-// source's polling thread and the Linux extension-unit access come with the
-// capture backend (N3).
+// source's polling thread: sources/frame_records.cpp; the extension-unit access: the closed
+// part's.
 #pragma once
 
 #include <array>
@@ -97,7 +97,8 @@ class CounterPairing {
   struct Pending {
     int64_t a, b, c;
   };
-  // the frame the newest entry at a head read in [a, b] belongs to; 0: says nothing; 1: not yet
+  // the frame the newest entry at a head read in [a, b] belongs to (int64_t); monostate: says
+  // nothing; bool: not yet
   std::variant<int64_t, std::monostate, bool> place(int64_t a, int64_t b) const;
 
   int64_t before_ns_, after_ns_, lag_, agree_, max_wait_ns_;
