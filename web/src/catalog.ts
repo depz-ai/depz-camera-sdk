@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The models a page offers and the cameras' modes (generated from the contracts).
 import { FAMILY_MODES, FIREFOX_LINUX_MODES, MODEL_FAMILY, MODELS, STRIP_FROM_FIRMWARE } from "./generated/catalog.g.ts";
-import { onFirefoxLinux } from "./platform.ts";
+import { onAndroid, onFirefoxLinux } from "./platform.ts";
 import type { EngineName } from "./engine.ts";
 import type { TiledMode } from "./tiles.ts";
 
@@ -37,9 +37,11 @@ export function modelOf(preset: Preset): ModelRecord {
   return MODELS.find((m) => m.preset === preset)!;
 }
 
-/** What a preset's network can run on, in the order the engine "auto" tries them: the graphics card before the processor. */
-export function enginesOf(preset: Preset): readonly EngineName[] {
-  return preset === "fast" ? ["webgpu", "webgl", "wasm"] : ["webgpu", "wasm"];
+/** What a preset's network can run on, in the order the engine "auto" tries them: the graphics card before the processor.
+ * On Android WebGL comes first: there it was nearly three times as fast as WebGPU with a right answer (Galaxy S22). */
+export function enginesOf(preset: Preset, android: boolean = onAndroid(globalThis.navigator?.userAgent ?? "")): readonly EngineName[] {
+  if (preset !== "fast") return ["webgpu", "wasm"];
+  return android ? ["webgl", "webgpu", "wasm"] : ["webgpu", "webgl", "wasm"];
 }
 
 /** Whether a camera of this model and firmware number is known to send its calibration in its first pictures. */

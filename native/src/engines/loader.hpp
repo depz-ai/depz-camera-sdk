@@ -176,6 +176,8 @@ struct EngineState {
   nlohmann::json details = nlohmann::json::object();
   std::string runtime_version;  // runtime_version_form of the runtime's version
   bool untested = false;
+  // depz_engine_info_t.available: installed, not known to be unusable, nothing in the way
+  bool available() const { return installed && usable != 0 && reason.empty(); }
 };
 
 class Loader {

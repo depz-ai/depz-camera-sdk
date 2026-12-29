@@ -52,7 +52,7 @@ depz_status pack_engine_info(const depz::engines::EngineState &s, depz_engine_in
   if (depz_status bad = depz::detail::copy_text(info.device, tail_of(s.slug), "device")) return bad;
   info.installed = s.installed ? 1 : 0;
   info.usable = s.usable;
-  info.available = (s.installed && s.usable != 0 && s.reason.empty()) ? 1 : 0;
+  info.available = s.available() ? 1 : 0;
   info.unavailable_code = info.available ? DEPZ_OK : DEPZ_E_UNAVAILABLE;
   depz::detail::copy_message(info.unavailable_reason, info.available ? std::string() : s.reason);
   if (depz_status bad = depz::detail::copy_text(info.runtime_version, s.runtime_version, "runtime_version")) return bad;

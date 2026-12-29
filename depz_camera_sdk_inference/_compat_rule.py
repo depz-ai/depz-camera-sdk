@@ -6,7 +6,7 @@ this file by its path: it imports nothing else of the SDK).
 No imports, no I/O: the entries are passed in.
 """
 
-__all__ = ["engine_matches", "runtime_applies", "compat_entry", "precision_on_gpu"]
+__all__ = ["engine_matches", "runtime_applies", "runtime_asked", "compat_entry", "precision_on_gpu"]
 
 
 def engine_matches(pattern: str, engine_slug: str) -> bool:
@@ -53,6 +53,16 @@ def runtime_applies(entry, runtime_version):
     limit = _version_numbers(below)
     n = max(len(v), len(limit))
     return v + (0,) * (n - len(v)) < limit + (0,) * (n - len(limit))
+
+
+def runtime_asked(entries, family, engine_slug, variant=None):
+    """Whether the engine's runtime version can change the entry that decides ``family``
+    (/ ``variant``) on ``engine_slug``: an entry with ``runtime_below`` speaks of that engine
+    and of that family. Reading the version looks at the installed engines, so it is read
+    only then."""
+    names = {family, "*"} if variant is None else {family, "*", f"{family}/{variant}"}
+    return any(e.get("runtime_below") and e["family"] in names and engine_matches(e["engine"], engine_slug)
+               for e in entries)
 
 
 def compat_entry(entries, family, engine_slug, variant=None, runtime_version=None):

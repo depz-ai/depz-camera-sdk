@@ -18,6 +18,35 @@ interface Running { run(inputs: readonly NetworkInput[], outputName: string | nu
 // Only for a model with such a pair: without this step Balanced takes 5 % longer on an Intel graphics processor.
 const ONE_BY_ONE = { extra: { optimization: { disable_specified_optimizers: "ConvActivationFusion" } } };
 
+// onnxruntime-web on WebGPU turns the pictures round before and after each convolution, to have the channels last. That
+// step is wrong on Qualcomm's graphics processors (a Galaxy S22's Adreno 730; others report an Adreno 660: their driver
+// makes something else of its shader): the depth was 21 to 52 pixels of disparity off, and nothing said so. With the
+// channels first it is not needed; that is slower, up to two and a half times. So the quick layout is only for the graphics cards the
+// depth was compared on (tests/engines.mjs), and every other one, one without a name too, gets the other.
+// Not on the list though exact in both ways: Intel "xe-lpg" (Arrow Lake, Chrome 158, Linux, the 12 pairs of tests/engines.mjs, Fast
+// 36 ms against 87, Balanced 107 against 141), for its driver on Windows is another one and was not compared.
+/** `vendor` and `architecture` as the browser names them (GPUAdapterInfo); null: every architecture of the vendor. */
+const QUICK_LAYOUT_COMPARED: Readonly<Record<string, readonly string[] | null>> = { nvidia: null, apple: null };
+/** Of the browser's GPUAdapterInfo. Our own shape: the package's .d.ts must not need @webgpu/types. */
+type Card = { readonly vendor?: string; readonly architecture?: string } | null | undefined;
+
+export function quickLayout(card: Card): boolean {
+  const vendor = card?.vendor?.toLowerCase() ?? "";
+  if (!Object.hasOwn(QUICK_LAYOUT_COMPARED, vendor)) return false;
+  return QUICK_LAYOUT_COMPARED[vendor]?.includes(card?.architecture?.toLowerCase() ?? "") ?? true;
+}
+
+type SessionOptions = import("onnxruntime-web").InferenceSession.SessionOptions;
+
+/** How ONNX Runtime Web opens a model; `card`: the graphics card it is for. */
+export function sessionOptions(engine: OrtEngine, model: Uint8Array, card: Card): SessionOptions {
+  if (engine === "wasm") return { executionProviders: ["wasm"] };
+  return {
+    executionProviders: [{ name: "webgpu", preferredLayout: quickLayout(card) ? "NHWC" : "NCHW" }],
+    ...(hasActivationsInARow(model) ? ONE_BY_ONE : {}),
+  };
+}
+
 type Ort = typeof import("onnxruntime-web");
 let loaded: { engine: OrtEngine; ort: Ort } | null = null;
 
@@ -55,10 +84,15 @@ class OrtNetwork implements Running {
 
   static async open(engine: OrtEngine, model: Uint8Array, runtimeUrl: string | null): Promise<OrtNetwork> {
     const ort = await runtime(engine, runtimeUrl);
-    const session = await ort.InferenceSession.create(model, {
-      executionProviders: [engine], ...(engine === "webgpu" && hasActivationsInARow(model) ? ONE_BY_ONE : {}),
-    });
-    return new OrtNetwork(ort, session, engine === "webgpu" ? ((await ort.env.webgpu.device) as GPUDevice) : null);
+    if (engine === "wasm") return new OrtNetwork(ort, await ort.InferenceSession.create(model, sessionOptions(engine, model, null)), null);
+    const asked = (await navigator.gpu.requestAdapter())?.info; // as the runtime asks for its own
+    let session = await ort.InferenceSession.create(model, sessionOptions(engine, model, asked));
+    const device = (await ort.env.webgpu.device) as GPUDevice;
+    if (quickLayout(asked) !== quickLayout(device.adapterInfo)) { // a computer with two cards: the runtime took the other one
+      await session.release();
+      session = await ort.InferenceSession.create(model, sessionOptions(engine, model, device.adapterInfo));
+    }
+    return new OrtNetwork(ort, session, device);
   }
 
   /** Whether a run failed because the browser took the graphics card away. The runtime's error names a buffer then, not

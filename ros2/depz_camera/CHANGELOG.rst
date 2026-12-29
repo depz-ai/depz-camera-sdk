@@ -2,6 +2,10 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.8.4 (2026-12-29)
+------------------
+* Released with SDK 0.8.4.
+
 0.8.3 (2026-12-29)
 ------------------
 * Built with SDK 0.8.3: the first start after an installation no longer waits

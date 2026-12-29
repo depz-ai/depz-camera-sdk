@@ -21,6 +21,8 @@ export interface CameraViewerProps {
   reminder?: ReactNode;
   /** In place of the English text that a browser on an iPhone does not work (the page's own language). */
   iphone?: ReactNode;
+  /** What depth runs on until the person chooses another under "Runs on". Default "auto". "webgl" runs the model Fast only. */
+  engine?: EngineChoice;
   /** Settings of the SDK (the website's address, a mirror of the models). */
   options?: Pick<PipelineOptions, "calibrationWeb" | "calibrationWebUrl" | "calibrationWebTimeoutS" | "modelIndex" | "webgpuRuntimeUrl">;
 }
@@ -86,7 +88,7 @@ function Computing({ pipeline, before }: { pipeline: Pipeline; before: number })
   return seconds < 1 ? null : <p className="depzv-busy" role="timer" data-testid="computing">{computingText(seconds, before)}</p>;
 }
 
-export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone, options }: CameraViewerProps) {
+export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone, engine: first = "auto", options }: CameraViewerProps) {
   const [problem, setProblem] = useState<DepzError | null>(() => {
     try { checkPlatform(); return null; } catch (e) { return e as DepzError; }
   });
@@ -94,7 +96,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
   const [pipeline, setPipeline] = useState<Pipeline | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [method, setMethod] = useState<Method>("none");
-  const [engine, setEngine] = useState<EngineChoice>("auto");
+  const [engine, setEngine] = useState<EngineChoice>(first);
   const [runsOn, setRunsOn] = useState<EngineName | null>(null); // what the depth model really runs on
   const [no, setNo] = useState<Partial<Record<EngineName, string | null>>>({}); // why an engine does not run in this browser
   const [consent, setConsent] = useState(false);

@@ -69,6 +69,13 @@ bool runtime_applies(const CompatEntry &e, const std::string &runtime_version);
 // else its precision_elsewhere.
 std::optional<std::string> precision_on_gpu(const CompatEntry &e, const std::string &gpu_arch);
 
+// _compat_rule.runtime_asked: whether the engine's runtime version can change the entry that
+// decides `family` (/ `variant`) on `engine_slug`: an entry with runtime_below speaks of that
+// engine and of that family. Reading the version looks for the engine's files, so it is read
+// only then.
+bool runtime_asked(const std::vector<CompatEntry> &entries, const std::string &family,
+                   const std::string &engine_slug, const std::string *variant);
+
 // _compat_rule.engine_matches: "tensorrt" matches "tensorrt-fp16", "openvino-NPU"
 // matches "openvino-NPU.0", "rknn" matches "rknn-npu".
 bool engine_matches(const std::string &pattern, const std::string &engine_slug);

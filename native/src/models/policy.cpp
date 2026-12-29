@@ -271,6 +271,14 @@ bool runtime_applies(const CompatEntry &e, const std::string &runtime_version) {
   return v < limit;
 }
 
+bool runtime_asked(const std::vector<CompatEntry> &entries, const std::string &family,
+                   const std::string &engine_slug, const std::string *variant) {
+  return std::any_of(entries.begin(), entries.end(), [&](const CompatEntry &e) {
+    return has_text(e.runtime_below) && engine_matches(e.engine, engine_slug) &&
+           (e.family == "*" || e.family == family || (variant != nullptr && e.family == family + "/" + *variant));
+  });
+}
+
 RuntimeView::RuntimeView(const ModelBase &base, const RuntimeVersions &runtimes, std::string device)
     : base_(base), device_(std::move(device)) {
   for (const auto &e : base.compat()) {
