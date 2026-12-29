@@ -37,3 +37,11 @@ func callbackStatus(_ body: () throws -> Void) -> depz_status {
         return reportFailure(error)
     }
 }
+
+/// A callback that gives a count and no status: a failure is the error it sets, the count 0. A
+/// success clears the error a call of the SDK may have left that the program dealt with itself.
+func callbackCount(_ body: () throws -> Int) -> Int {
+    var n = 0
+    if callbackStatus({ n = try body() }) == depzOK { depz_error_set(depzOK, nil, nil) }
+    return n
+}

@@ -917,7 +917,7 @@ namespace Depz.Camera.Sdk
                 {
                     var self = UserPtr.Get<CustomFrameSource>(user);
                     self._listed = self.ListCameraControls();
-                    return (nuint)self._listed.Count;
+                    return Status.Counted(self._listed.Count);
                 }
                 catch (Exception ex) { Status.FromException(ex); return 0; }
             }

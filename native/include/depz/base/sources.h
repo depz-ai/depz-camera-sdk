@@ -79,7 +79,9 @@ DEPZ_API depz_status depz_source_open(depz_source *s);
  * failure's code. One consumer only. */
 DEPZ_API depz_status depz_source_grab(depz_source *s, int32_t timeout_ms, depz_frame **out);
 /* Closes it; closed already: DEPZ_OK. A program's own source may call it from
- * its own callbacks (open, grab, close): it does not wait for the call it is in. */
+ * its own callbacks (open, grab, close): it does not wait for the call it is in.
+ * Inside a fan-out callback of the source (depz_source_add_fanout):
+ * DEPZ_E_INVALID_STATE. */
 DEPZ_API depz_status depz_source_close(depz_source *s);
 DEPZ_API void depz_source_release(depz_source *s);
 
@@ -191,9 +193,13 @@ typedef depz_status (*depz_source_fanout_fn)(void *user, depz_frame *frame);
  * way. Kept across a reopen. The same (fn, user) twice: called twice. From
  * inside a callback: allowed, it takes effect from the next frame. fn may
  * release the source, also its last reference: the release returns at once,
- * and the source ends on another thread when the callback has returned. fn
- * must not close it, nor stop or release a pipeline that runs on it. None is
- * called once the source's release began. */
+ * and the source ends on another thread when the callback has returned. None
+ * is called once the source's release began. What waits for fn to return is
+ * refused inside it, DEPZ_E_INVALID_STATE: closing the source, stopping a
+ * pipeline on it. A release of that pipeline returns at once, and the pipeline
+ * ends on another thread; fn may be called until then. fn must not make any
+ * other call on the source or on that pipeline that waits (a replay's pause or
+ * seek, the source's counters). */
 DEPZ_API depz_status depz_source_add_fanout(depz_source *s, depz_source_fanout_fn fn, void *user,
                                             int32_t *fans_out);
 /* Removes one registration of (fn, user); none: nothing. When it returns, fn

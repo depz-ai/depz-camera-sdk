@@ -6,7 +6,11 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <iterator>
+
+#include "cameras/test_machine.hpp"
+#include "common/u8path.hpp"
 
 namespace depz::cameras {
 
@@ -24,16 +28,22 @@ bool contains_any(const std::string &text, const std::vector<std::string> &needl
                      [&](const std::string &n) { return text.find(n) != std::string::npos; });
 }
 
+// Whether this computer has the files that name a board: Linux, or a test's folder.
+bool names_boards() {
+#ifdef __linux__
+  return true;
+#else
+  return test_machine_root().has_value();
+#endif
+}
+
 // A device-tree text; "" off Linux or when it cannot be read (system.read_device_tree).
 std::string read_device_tree(const char *path) {
-#ifdef __linux__
-  std::ifstream in(path, std::ios::binary);
-  if (!in) return {};
-  return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-#else
-  (void)path;
-  return {};
-#endif
+  if (!names_boards()) return {};
+  std::ifstream in(u8::path(machine_path(path)), std::ios::binary);
+  std::ostringstream text;
+  if (in) text << in.rdbuf();  // a folder in its place reads as "" (an istreambuf_iterator throws)
+  return text.str();
 }
 
 }  // namespace
@@ -69,13 +79,8 @@ std::string board_recalibration_profile(const BoardData *board) {
 
 const BoardData *this_board() {
   const std::function<bool(const std::string &)> exists = [](const std::string &path) {
-#ifdef __linux__
     std::error_code ec;
-    return std::filesystem::exists(path, ec);
-#else
-    (void)path;
-    return false;
-#endif
+    return names_boards() && std::filesystem::exists(u8::path(machine_path(path)), ec);
   };
   return board_entry(read_device_tree("/proc/device-tree/model"),
                      read_device_tree("/proc/device-tree/compatible"), exists);

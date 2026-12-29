@@ -12,6 +12,7 @@
 #include "cameras/camera_specs.hpp"
 #include "common/abi.hpp"
 #include "common/pynum.hpp"
+#include "common/read_json.hpp"
 #include "geometry/hooks.hpp"
 #include "sources/decode.hpp"
 #include "common/u8path.hpp"
@@ -157,7 +158,7 @@ void Replay::read_record(const MkvReader &r) {
   for (const MkvAttachment &a : r.attachments()) {
     if (a.name != kCameraAttachment || a.data.empty()) continue;
     try {
-      ojson doc = ojson::parse(a.data);
+      ojson doc = read_json<ojson>(a.data);
       if (doc.is_object())
         camera_ = std::move(doc);
       else if (log_)
@@ -226,6 +227,7 @@ ReplayInfo Replay::open() {
   close();
   at_eof_ = false;
   bypass_ = false;
+  slot_generation_.reset();
   frame_pts_.clear();
   frame_block_.clear();
   fps_measured_.reset();
@@ -265,7 +267,7 @@ ReplayInfo Replay::open() {
       if (t.kind != TrackKind::subtitle || t.title != title) continue;
       for (const MkvBlock &b : reader_->blocks(i)) {
         try {
-          found.emplace_back(b.offset, b.time_ms * 1000, ojson::parse(reader_->read(b)));
+          found.emplace_back(b.offset, b.time_ms * 1000, read_json<ojson>(reader_->read(b)));
         } catch (const ojson::exception &) {
           // a packet that is not JSON: skipped (the reference logs it)
         }
@@ -699,11 +701,15 @@ void Replay::reposition_locked(size_t block) {
 // After a move (reposition_locked), without mu_ (the pump holds slot_mu_ while it fans
 // out, and the fan-out may read the replay): the frame waiting in the slot is from before
 // the move; the pump is woken to pick again. bypass: a paused replay shows the one frame
-// it lands on (a seek, a step).
+// it lands on (a seek, a step). The pump may have been quicker, between reposition_locked and
+// here (it runs, or the bypass of the seek before this one is still there): the frame the move
+// lands on is out already; dropping it would show the next one in its place, or none at the end.
 void Replay::moved(bool bypass) {
   std::lock_guard<std::mutex> lock(slot_mu_);
-  latest_.reset();
-  if (bypass) bypass_ = true;
+  if (slot_generation_ != pace_generation_.load()) {
+    latest_.reset();
+    if (bypass) bypass_ = true;
+  }
   slot_cv_.notify_all();
 }
 
@@ -811,6 +817,7 @@ void Replay::pump_frames() {
     if (fanout_) fanout_(*f);
     if (latest_) dropped_++;
     latest_ = std::move(f);  // drop-to-latest
+    slot_generation_ = due->generation;
     slot_cv_.notify_all();
     lock.unlock();
     std::lock_guard<std::mutex> pace_lock(mu_);
@@ -873,9 +880,12 @@ void Replay::seek_relative_us(int64_t pts_us) {
     std::lock_guard<std::mutex> lock(mu_);
     if (!reader_) throw DepzError(DEPZ_E_INVALID_STATE, "the recording is not open");
     const auto &blocks = reader_->blocks(video_);
-    size_t i = 0;  // the packet at or before pts_us (libav's backward seek; the first before it)
+    // The target in the file's milliseconds, the nearest one (the reference: round(pts_us /
+    // 1e6 / time_base)): 499500 us is the frame at 500 ms, as half of a recording's length is.
+    const auto target_ms = static_cast<int64_t>(depz::py::round_half_even(static_cast<double>(pts_us) / 1000000.0 / 0.001));
+    size_t i = 0;  // the packet at or before it (libav's backward seek; the first before it)
     for (size_t k = 0; k < blocks.size(); k++)
-      if (blocks[k].time_ms * 1000 <= pts_us) i = k;
+      if (blocks[k].time_ms <= target_ms) i = k;
     reposition_locked(i);
     advance_to(std::max<int64_t>(0, pts_us));  // the reference's optimistic position: the target's
     // the frame it lands on: a step right after it, before that frame is out, goes on from there

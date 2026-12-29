@@ -112,6 +112,9 @@ if(EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
     set_tests_properties(abi.source-released-in-fanout-${kind} PROPERTIES LABELS abi TIMEOUT 60
       ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
   endforeach()
+  add_test(NAME abi.source-refused-in-fanout COMMAND abi_source_calls --no-skip "--test-case=refused in its fan-out*")
+  set_tests_properties(abi.source-refused-in-fanout PROPERTIES LABELS abi TIMEOUT 60
+    ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
 endif()
 
 # Online recalibration through the C ABI on a program's own live camera (the reference's
@@ -595,7 +598,7 @@ set_tests_properties(parity.engines-tensorrt parity.engines-onnx-cuda PROPERTIES
 # golden's neural cases: they download the catalog's model and the cpu pack's pinned ONNX Runtime
 # (label network: ctest -LE network leaves it out where there is none)
 add_test(NAME parity.golden-network COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --family golden -tc=families)
-set_tests_properties(parity.golden-network PROPERTIES LABELS "parity;network;${_depz_jpeg_label}" TIMEOUT 900 PROCESSORS 4
+set_tests_properties(parity.golden-network PROPERTIES LABELS "parity;network;${_depz_jpeg_label}" TIMEOUT 900 SKIP_RETURN_CODE 77 PROCESSORS 4
   ENVIRONMENT "DEPZ_PARITY_NETWORK=1")
 
 # The OpenCV linked is the one asked for, the JPEG decoder's SIMD included.

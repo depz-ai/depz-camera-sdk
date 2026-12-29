@@ -282,7 +282,7 @@ namespace Depz.Camera.Sdk
             [MonoPInvokeCallback(typeof(NativeMethods.depz_stage_vtable_t_control_count))]
             private static nuint OnControlCount(void* user)
             {
-                try { return (nuint)UserPtr.Get<Stage>(user).Controls().Count; }
+                try { return Status.Counted(UserPtr.Get<Stage>(user).Controls().Count); }
                 catch (Exception ex) { Status.FromException(ex); return 0; }
             }
 

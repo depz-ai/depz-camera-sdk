@@ -235,7 +235,7 @@ namespace Depz.Camera.Sdk
             [MonoPInvokeCallback(typeof(NativeMethods.depz_engine_vtable_t_input_count))]
             private static nuint OnInputCount(void* session)
             {
-                try { return (nuint)UserPtr.Get<EngineSession>(session).Inputs.Count; }
+                try { return Status.Counted(UserPtr.Get<EngineSession>(session).Inputs.Count); }
                 catch (Exception ex) { Status.FromException(ex); return 0; }
             }
 
@@ -249,7 +249,7 @@ namespace Depz.Camera.Sdk
             [MonoPInvokeCallback(typeof(NativeMethods.depz_engine_vtable_t_output_count))]
             private static nuint OnOutputCount(void* session)
             {
-                try { return (nuint)UserPtr.Get<EngineSession>(session).Outputs.Count; }
+                try { return Status.Counted(UserPtr.Get<EngineSession>(session).Outputs.Count); }
                 catch (Exception ex) { Status.FromException(ex); return 0; }
             }
 
@@ -730,7 +730,7 @@ namespace Depz.Camera.Sdk
             [MonoPInvokeCallback(typeof(NativeMethods.depz_model_vtable_t_control_count))]
             private static nuint OnControlCount(void* user)
             {
-                try { return (nuint)UserPtr.Get<Runner>(user).Controls().Length; }
+                try { return Status.Counted(UserPtr.Get<Runner>(user).Controls().Length); }
                 catch (Exception ex) { Status.FromException(ex); return 0; }
             }
 

@@ -18,14 +18,17 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <initializer_list>
 #include <limits>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -840,4 +843,76 @@ TEST_CASE("view: a pipeline's view scope (Python: controls('view'), FramePacket.
     depz_source_release(s);
   }
   depz_context_release(ctx);
+}
+
+// The reference logs it when the calibration is made (calibration/wide_angle.py, opencv_basic.py);
+// here the pipeline does at its start: contracts/sdk/log_events.json lens-model-folds, distortion-folds.
+TEST_CASE("a lens model that turns back inside the image is logged once at the start, as the reference logs it") {
+  if (contracts_dir() == nullptr || !DEPZ_TEST_WITH_PRIVATE) return;
+  struct Got {
+    std::mutex mu;
+    std::vector<std::tuple<std::string, int, std::string>> folds;  // (logger, level, message)
+    static void handler(void *user, depz_log_level level, const char *logger, const char *msg) {
+      auto *g = static_cast<Got *>(user);
+      std::lock_guard<std::mutex> lock(g->mu);
+      if (std::string(msg).find("turns back inside the image") != std::string::npos)
+        g->folds.emplace_back(logger, static_cast<int>(level), msg);
+    }
+  };
+  const auto case_of = [](const std::string &file, const char *list, const std::string &name) {
+    const json doc = load(file);
+    for (const json &c : doc.at(list))
+      if (c.at("case") == name) return c;
+    FAIL("no such case");
+    return json();
+  };
+  const auto folds_of = [](const std::string &wire, int32_t w, int32_t h, bool stereo) {
+    Got got;
+    depz_config_t cfg;
+    depz_config_init(&cfg);
+    cfg.log = Got::handler;
+    cfg.log_user = &got;
+    cfg.log_level = DEPZ_LOG_INFO;
+    depz_context *ctx = nullptr;
+    REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
+    OwnSource src;
+    src.eye_w = w;
+    src.eye_h = h;
+    src.stereo = stereo;
+    src.calibration_json = wire;
+    depz_source *s = src.make(ctx);
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(s, nullptr, 0, nullptr, &p) == DEPZ_OK);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    depz_frame_release(next_frame(p));
+    depz_pipeline_stop(p);
+    depz_pipeline_release(p);
+    depz_source_release(s);
+    depz_context_release(ctx);
+    return got.folds;
+  };
+  const auto percent = [](const json &c) {
+    char b[16];
+    std::snprintf(b, sizeof b, "(at %.0f %%", 100.0 * c.at("distortion_reach").get<double>());
+    return std::string(b);
+  };
+  SUBCASE("a splined pair: info") {
+    const json c = case_of("view/view_vectors.json", "cases", "splined_bent_stereo");
+    const auto folds = folds_of(c.at("wire").dump(), 480, 270, true);
+    REQUIRE(folds.size() == 1);
+    CHECK(std::get<0>(folds[0]) == "depz_camera_sdk.calibration.wide_angle");
+    CHECK(std::get<1>(folds[0]) == DEPZ_LOG_INFO);
+    CHECK(std::get<2>(folds[0]).find(percent(c)) != std::string::npos);
+  }
+  SUBCASE("an OpenCV pair: a warning") {
+    const json c = case_of("rectification/rectification_vectors.json", "pinhole_stereo", "opencv5_folding_stereo");
+    const auto folds = folds_of(c.at("wire").dump(), 640, 360, true);
+    REQUIRE(folds.size() == 1);
+    CHECK(std::get<0>(folds[0]) == "depz_camera_sdk.calibration.opencv_basic");
+    CHECK(std::get<1>(folds[0]) == DEPZ_LOG_WARNING);
+    CHECK(std::get<2>(folds[0]).find(percent(c)) != std::string::npos);
+  }
+  SUBCASE("a lens that does not turn back: nothing") {
+    CHECK(folds_of(Wires().by_case.at("splined_stereo").dump(), 480, 270, true).empty());
+  }
 }

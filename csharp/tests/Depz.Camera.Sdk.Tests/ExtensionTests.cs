@@ -519,6 +519,78 @@ namespace Depz.Camera.Sdk.Tests
             return (outs.Tensors.Single(), new WeakReference(outs));
         }
 
+        sealed class ListlessSource : CustomFrameSource
+        {
+            protected override SourceInfo OpenSource() => new SourceInfo("listless", "", 2 * EyeW, EyeH, 30.0, true);
+            protected override SourceImage? GrabImage(TimeSpan? timeout) => null;
+            protected override IReadOnlyList<Control> ListCameraControls() => throw new InvalidOperationException("no controls today");
+        }
+
+        sealed class Listless : InferenceEngine
+        {
+            public override string Slug => "csharp-listless";
+            public override EngineSession Open(string modelPath, IReadOnlyDictionary<string, object?> options) => new Session();
+            sealed class Session : EngineSession
+            {
+                public override IReadOnlyList<TensorSpec> Inputs => throw new InvalidOperationException("no inputs today");
+                public override IReadOnlyList<TensorSpec> Outputs => throw new InvalidOperationException("no outputs today");
+                public override void Run(IReadOnlyList<Tensor> inputs, IReadOnlyList<Tensor> outputs) { }
+            }
+        }
+
+        /// <summary>Its list meets an error of the SDK, deals with it and is empty.</summary>
+        sealed class Settled : InferenceEngine
+        {
+            public override string Slug => "csharp-settled";
+            public override EngineSession Open(string modelPath, IReadOnlyDictionary<string, object?> options) => new Session();
+            sealed class Session : EngineSession
+            {
+                public override IReadOnlyList<TensorSpec> Inputs
+                {
+                    get
+                    {
+                        try { ModelSession.Open("no-such-engine", "model").Dispose(); }
+                        catch (DepzException) { }
+                        return Array.Empty<TensorSpec>();
+                    }
+                }
+                public override IReadOnlyList<TensorSpec> Outputs => Inputs;
+                public override void Run(IReadOnlyList<Tensor> inputs, IReadOnlyList<Tensor> outputs) { }
+            }
+        }
+
+        [Fact]
+        public void An_empty_list_stays_one_after_an_error_it_dealt_with()
+        {
+            var model = Path.Combine(Repo.TempDir(), "model.bin");
+            File.WriteAllBytes(model, new byte[] { 1 });
+            InferenceEngine.Register(new Settled());
+            try
+            {
+                using var s = ModelSession.Open("csharp-settled", model);
+                Assert.Empty(s.Inputs);
+                Assert.Empty(s.Outputs);
+            }
+            finally { InferenceEngine.Unregister("csharp-settled"); }
+        }
+
+        [Fact]
+        public void A_list_that_throws_fails_with_its_text()
+        {
+            using (var pipe = new Pipeline(new ListlessSource(), Array.Empty<Stage>()))
+                Assert.Contains("no controls today", Assert.Throws<DepzException>(() => pipe.Controls(ControlScope.Camera).List()).Message);
+            var model = Path.Combine(Repo.TempDir(), "model.bin");
+            File.WriteAllBytes(model, new byte[] { 1 });
+            InferenceEngine.Register(new Listless());
+            try
+            {
+                using var s = ModelSession.Open("csharp-listless", model);
+                Assert.Contains("no inputs today", Assert.Throws<DepzException>(() => s.Inputs).Message);
+                Assert.Contains("no outputs today", Assert.Throws<DepzException>(() => s.Outputs).Message);
+            }
+            finally { InferenceEngine.Unregister("csharp-listless"); }
+        }
+
         [Fact]
         public void An_own_engine_is_registered_opened_and_run_by_its_slug()
         {

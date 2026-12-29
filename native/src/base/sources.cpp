@@ -658,11 +658,13 @@ struct InFanout {
 };
 }  // namespace
 
+bool depz_source::in_own_fanout() const noexcept { return t_in_fanout_of == this; }
+
 // Released in its own fan-out callback: the destructor waits for this very thread, the pump, which
 // still uses the source after the callback. Another thread ends it: it waits for the callbacks
 // (fanout_mu), then for the pump. The list is emptied here: nobody is called after the release.
 void depz_source::last_release() noexcept {
-  if (t_in_fanout_of != this) {
+  if (!in_own_fanout()) {
     delete this;
     return;
   }
@@ -1110,6 +1112,8 @@ DEPZ_API depz_status depz_source_grab(depz_source *s, int32_t timeout_ms, depz_f
 DEPZ_API depz_status depz_source_close(depz_source *s) {
   return guarded([&]() -> depz_status {
     if (s == nullptr) return depz::detail::null_argument("s");
+    if (s->in_own_fanout())
+      return fail(DEPZ_E_INVALID_STATE, "a source cannot be closed inside its own fan-out callback: the close waits for it");
     const SourceLock lock(*s);
     if (!s->is_open) return DEPZ_OK;
     s->is_open = false;

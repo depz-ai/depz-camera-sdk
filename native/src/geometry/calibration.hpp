@@ -109,6 +109,9 @@ class Calibration {
   virtual std::array<int32_t, 2> image_size() const = 0;  // width, height of one eye
   virtual double baseline_m() const = 0;                  // 0 for a mono calibration
   virtual double focal_native_px() const = 0;
+  // The share of the way to the image's border every eye's lens model keeps mapping outward: 1
+  // when none turns back inside the image (Python: Calibration.distortion_reach).
+  virtual double distortion_reach() const noexcept = 0;
 
   // ---- the JSON form (contracts/calibration/sdk_json.md, section 4)
   virtual std::string to_json() const = 0;

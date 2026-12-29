@@ -262,6 +262,7 @@ class Replay {
   std::mutex slot_mu_;
   std::condition_variable slot_cv_;
   std::optional<ReplayFrame> latest_;
+  std::optional<uint64_t> slot_generation_;  // pace_generation_ of the last frame put in the slot (slot_mu_)
   bool pump_exited_ = false;
   std::exception_ptr pump_error_;  // what ended the pump (slot_mu_); given by grab
   std::function<void(const ReplayFrame &)> fanout_;  // under slot_mu_

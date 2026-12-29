@@ -336,6 +336,9 @@ struct depz_source : depz::detail::Object {
 
   ~depz_source() override;
   void last_release() noexcept override;
+  // Whether this thread is in one of the source's fan-out callbacks: what waits for its pump
+  // (a close, a stop of the pipeline on it) would wait for itself.
+  bool in_own_fanout() const noexcept;
   // One frame, sealed or not (a pipeline's frame goes through its stages first).
   depz_status grab_frame(int32_t timeout_ms, bool seal, depz_frame **out);
 };

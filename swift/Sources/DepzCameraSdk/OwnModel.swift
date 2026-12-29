@@ -146,7 +146,7 @@ extension DepthInferenceBase {
         let box = ModelBox(self)
         if box.hasControls {
             vt.control_count = { user in
-                ModelBox.of(user).controls().count
+                callbackCount { ModelBox.of(user).controls().count }
             }
             vt.control_at = { user, i, out in
                 callbackStatus { try writeControl(ModelBox.of(user).controls(), i, out) }

@@ -224,7 +224,7 @@ public final class CustomStage: Stage, @unchecked Sendable {
         vt.reset = { user in OwnStageBox.of(user).own.reset() }
         vt.requested_canvas = { user, req, wanted in OwnStageBox.of(user).requestedCanvas(req, wanted) }
         vt.warmup = { user in OwnStageBox.of(user).warmup() }
-        vt.control_count = { user in OwnStageBox.of(user).own.controls.count }
+        vt.control_count = { user in callbackCount { OwnStageBox.of(user).own.controls.count } }
         vt.control_at = { user, i, out in callbackStatus { try writeControl(OwnStageBox.of(user).own.controls, i, out) } }
         vt.control_enum_member = { user, name, i, out in
             callbackStatus { try writeEnumMember(OwnStageBox.of(user).own.controls, name, i, out) }

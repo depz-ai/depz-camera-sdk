@@ -152,6 +152,14 @@ namespace Depz.Camera.Sdk.Interop
             throw new DepzException(ErrorCode.Internal, "text result keeps growing");
         }
 
+        /// <summary>The count a callback without a status gives: the library reads the thread's error
+        /// after it, so one that a call of the SDK left and the program dealt with itself is cleared.</summary>
+        public static unsafe nuint Counted(int n)
+        {
+            NativeMethods.depz_error_set(NativeMethods.DEPZ_OK, null, null);
+            return (nuint)n;
+        }
+
         /// <summary>How a callback reports an exception to the library: depz_error_set with
         /// the exception's code, message and details; the status it returns.</summary>
         public static int FromException(Exception ex)

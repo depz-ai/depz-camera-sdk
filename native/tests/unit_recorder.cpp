@@ -320,6 +320,50 @@ TEST_CASE("a recording in an offered mode opens") {
   fs::remove(path, ec);
 }
 
+// The file may come from anybody. nlohmann/json reads any depth, but copies, compares and writes
+// a value by recursion: a value nested thousands deep would use up the stack.
+TEST_CASE("a recording whose JSON is nested without end is read, that JSON left out") {
+  constexpr size_t kDeep = 400'000;
+  const std::string deep = std::string(kDeep, '[') + std::string(kDeep, ']');
+  std::string objects;
+  for (size_t i = 0; i < kDeep; i++) objects += "{\"a\":";
+  objects += "1" + std::string(kDeep, '}');
+  const std::string camera = R"({"serial": "RRX6L1PSJ4", "name": "DEPZ Varius"})";
+  struct Row {
+    const char *what;
+    std::string camera, packet;
+    bool camera_read;
+  };
+  const std::vector<Row> rows{
+      {"the calibration", R"({"serial": "RRX6L1PSJ4", "base_calibration": )" + objects + "}", "{}", false},
+      {"the serial", R"({"serial": )" + deep + "}", "{}", false},
+      {"the whole attachment", deep, "{}", false},
+      {"a packet of a track", camera, R"({"calibration": )" + objects + "}", true},
+      {"a packet that is a list", camera, deep, true},
+  };
+  const fs::path path = temp("deep.mkv");
+  const std::string jpeg = noise_jpeg();
+  for (const Row &row : rows) {
+    CAPTURE(std::string(row.what));
+    {
+      MkvWriter w(path.string(), {"V_MJPEG", "", 640, 240}, std::vector<std::string>(kTracks.begin(), kTracks.end()), "test");
+      w.set_tag(std::string(kSchemaTag), std::to_string(kSchema));
+      w.set_tag("CAPTURE_MODE", "320x240@30/MJPG/stereo");
+      w.add_attachment("camera.json", "application/json", row.camera);
+      for (size_t t = 0; t < kTracks.size(); t++) w.write_subtitle(t, 0, row.packet);
+      w.write_video(0, jpeg);
+      w.close();
+    }
+    const ReplayOptions o{false, false, false};
+    Replay r(path.string(), o);
+    r.open();
+    CHECK(r.recording_info().camera.has_value() == row.camera_read);
+    CHECK(r.grab(1000).has_value());
+    r.close();
+  }
+  fs::remove(path);
+}
+
 TEST_CASE("a folder that cannot be written refuses start with io_error") {
   // a "folder" that is a file: nothing can be created under it (also as root)
   const fs::path blocker = temp("blocker");

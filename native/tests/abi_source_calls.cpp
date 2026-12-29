@@ -921,3 +921,40 @@ TEST_CASE("released in its fan-out: a camera" * doctest::skip()) {
   x.go = true;
   check_source_ended(x, c.ctx, 1);
 }
+
+// What would wait for the callback it is called from is refused there (invalid_state): closing the
+// source, stopping a pipeline that runs on it. A release of that pipeline returns, and it ends on
+// another thread. Its own ctest entry: each of the three hung before 0.8.3.
+TEST_CASE("refused in its fan-out: the source's close, its pipeline's stop" * doctest::skip()) {
+  struct State {
+    depz_source *s = nullptr;
+    depz_pipeline *p = nullptr;
+    std::atomic<bool> go{false}, returned{false};
+    depz_status close = DEPZ_OK, stop = DEPZ_OK;
+  } x;
+  auto fn = [](void *u, depz_frame *) -> depz_status {
+    auto *st = static_cast<State *>(u);
+    while (!st->go) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (st->returned) return DEPZ_OK;
+    st->close = depz_source_close(st->s);
+    st->stop = depz_pipeline_stop(st->p);
+    depz_pipeline_release(std::exchange(st->p, nullptr));
+    st->returned = true;
+    return DEPZ_OK;
+  };
+  Context c;
+  x.s = replay(c.ctx, recording("tiny_stereo.mkv"), DEPZ_REPLAY_REALTIME);
+  REQUIRE(depz_source_add_fanout(x.s, fn, &x, nullptr) == DEPZ_OK);
+  REQUIRE(depz_pipeline_create(x.s, nullptr, 0, nullptr, &x.p) == DEPZ_OK);
+  REQUIRE(depz_pipeline_start(x.p, nullptr, nullptr) == DEPZ_OK);
+  x.go = true;
+  REQUIRE(reached([&] { return x.returned.load(); }));
+  CHECK(x.close == DEPZ_E_INVALID_STATE);
+  CHECK(x.stop == DEPZ_E_INVALID_STATE);
+  // the pipeline has ended: the source is the test's alone, closed, and opens again
+  REQUIRE(reached([&] { return x.s->refs.load() == 1; }));
+  CHECK_FALSE(x.s->is_open.load());
+  REQUIRE(depz_source_open(x.s) == DEPZ_OK);
+  CHECK(depz_source_close(x.s) == DEPZ_OK);
+  depz_source_release(x.s);
+}

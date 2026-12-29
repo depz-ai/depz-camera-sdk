@@ -474,6 +474,25 @@ void plog(const depz_pipeline *p, depz_log_level level, const std::string &msg) 
   depz::detail::log(p->source->ctx.get(), level, L::pipeline, msg);
 }
 
+// A lens model that turns back inside the image is told once, at the pipeline's start (the
+// reference's calibrations tell it whenever they are made; a calibration made here has no
+// context, so no log handler). A mono pinhole one: nothing, as there.
+void note_folded_lens(const depz_pipeline *p, const depz::geometry::Calibration &cal) {
+  const double reach = cal.distortion_reach();
+  const bool wide_angle = cal.supports_view();
+  if (!(reach < 1.0) || (!wide_angle && !cal.is_stereo())) return;
+  char percent[16];
+  std::snprintf(percent, sizeof percent, "%.0f", 100.0 * reach);
+  if (wide_angle)
+    depz::detail::log(p->source->ctx.get(), DEPZ_LOG_INFO, L::wide_angle,
+                      std::string("the calibration's lens model turns back inside the image (at ") + percent +
+                          " % of the way to its edge): the picture is wrong near there");
+  else
+    depz::detail::log(p->source->ctx.get(), DEPZ_LOG_WARNING, L::opencv_basic,
+                      std::string("the calibration's distortion turns back inside the image (at ") + percent +
+                          " % of the way to its edge): the rectification's camera matrices are chosen without it");
+}
+
 constexpr int64_t kInFlightBudgetMs = 2000;  // _INFLIGHT_DRAIN_BUDGET_S: one deadline for all
 
 // A frame in flight that is a photo's snapshot is counted for other threads (under qmu).
@@ -1815,7 +1834,9 @@ depz_status open_and_prepare(depz_pipeline *p, depz_progress_fn progress, void *
   if (s == DEPZ_OK) {
     s = guarded([&]() -> depz_status {  // _rebuild_calibration_geometry
       auto canvas = std::make_unique<depz::base::Canvas>();
-      canvas->build(p, depz::detail::pipeline_calibration(p));
+      const auto cal = depz::detail::pipeline_calibration(p);
+      if (cal) note_folded_lens(p, *cal);
+      canvas->build(p, cal);
       p->canvas = std::move(canvas);
       publish_intrinsics(p);
       publish_model_geometry(p);
@@ -2077,6 +2098,9 @@ DEPZ_API depz_status depz_pipeline_stop(depz_pipeline *p) {
       p->stop_thread = std::thread(finish_stop, p);
       return DEPZ_OK;
     }
+    if (p->source->in_own_fanout())
+      return fail(DEPZ_E_INVALID_STATE,
+                  "a pipeline cannot be stopped inside a fan-out callback of its source: the stop waits for it");
     p->stop_requested = true;  // a start in its warmup ends with aborted (it holds mutex)
     if (t_starting == p) return DEPZ_OK;  // from a callback of that start: it cannot wait for its end
     std::lock_guard<std::mutex> lock(p->mutex);
@@ -2086,8 +2110,13 @@ DEPZ_API depz_status depz_pipeline_stop(depz_pipeline *p) {
 
 DEPZ_API void depz_pipeline_release(depz_pipeline *p) {
   depz::detail::guarded_void([&] {
-    if (p != nullptr && t_worker_of == p) {
-      // from a stage's or a source's callback: the last release joins this thread, so another
+    // (one never started has nothing to wait for: it goes here, and its source with it, which then calls nobody)
+    const auto was_started = [p] {
+      std::lock_guard<std::mutex> q(p->qmu);
+      return p->worker_started;
+    };
+    if (p != nullptr && (t_worker_of == p || (p->source->in_own_fanout() && was_started()))) {
+      // from a stage's or a source's callback, or its source's fan-out: the last release joins this thread, so another
       // thread does it, and the callback returns
       depz::detail::pin_library();
       std::thread([p] { depz::detail::guarded_void([p] { release_pipeline(p); }); }).detach();

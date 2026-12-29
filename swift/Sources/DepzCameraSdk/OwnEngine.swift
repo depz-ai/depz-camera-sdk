@@ -525,7 +525,7 @@ final class SessionBox: @unchecked Sendable {
     }
 
     func count(outputs: Bool) -> Int {
-        (try? list(outputs: outputs).count) ?? 0
+        callbackCount { try list(outputs: outputs).count }
     }
 
     func shape(outputs: Bool, _ i: Int, _ out: UnsafeMutablePointer<depz_tensor_t>?) -> depz_status {

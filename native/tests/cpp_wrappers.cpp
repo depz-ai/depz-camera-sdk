@@ -1626,6 +1626,55 @@ class PlusOneEngine : public depz::Engine {
 
 }  // namespace
 
+namespace {
+struct Listless : PlusOne {
+  std::vector<depz_tensor_t> inputs() const override { throw std::runtime_error("no inputs today"); }
+  std::vector<depz_tensor_t> outputs() const override { throw std::runtime_error("no outputs today"); }
+};
+class ListlessEngine : public depz::Engine {
+ public:
+  std::string slug() const override { return "cpp-wrappers-listless"; }
+  std::unique_ptr<depz::EngineModel> open(const std::string &) override { return std::make_unique<Listless>(); }
+};
+// A call of the SDK that fails inside a listing, dealt with there.
+struct Settled : PlusOne {
+  static std::vector<depz_tensor_t> none() {
+    try {
+      (void)depz::EngineSession::open("no-such-engine", "model", "{}");
+    } catch (const depz::DepzError &) {
+    }
+    return {};
+  }
+  std::vector<depz_tensor_t> inputs() const override { return none(); }
+  std::vector<depz_tensor_t> outputs() const override { return none(); }
+};
+class SettledEngine : public depz::Engine {
+ public:
+  std::string slug() const override { return "cpp-wrappers-settled"; }
+  std::unique_ptr<depz::EngineModel> open(const std::string &) override { return std::make_unique<Settled>(); }
+};
+}  // namespace
+
+TEST_CASE("engines: an own session whose listing throws fails with its text") {
+  depz::register_engine(std::make_unique<ListlessEngine>());
+  {
+    const depz::EngineSession s = depz::EngineSession::open("cpp-wrappers-listless", "model", "{}");
+    CHECK_THROWS_WITH_AS((void)s.inputs(), doctest::Contains("no inputs today"), depz::DepzError);
+    CHECK_THROWS_WITH_AS((void)s.outputs(), doctest::Contains("no outputs today"), depz::DepzError);
+  }
+  depz::unregister_engine("cpp-wrappers-listless");
+}
+
+TEST_CASE("engines: an own session's empty list stays one after a failed call it dealt with itself") {
+  depz::register_engine(std::make_unique<SettledEngine>());
+  {
+    const depz::EngineSession s = depz::EngineSession::open("cpp-wrappers-settled", "model", "{}");
+    CHECK(s.inputs().empty());
+    CHECK(s.outputs().empty());
+  }
+  depz::unregister_engine("cpp-wrappers-settled");
+}
+
 TEST_CASE("engines: probe_engine, a session's options, engine_info, parallel_runs, bind / run_bound") {
   depz::register_engine(std::make_unique<PlusOneEngine>());
   const char *slug = "cpp-wrappers-plus-one";

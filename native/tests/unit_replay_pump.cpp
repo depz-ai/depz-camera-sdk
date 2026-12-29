@@ -293,3 +293,73 @@ TEST_CASE("a paced replay whose frame is made late keeps the recorded gap to the
   CHECK(std::llabs(gaps[1] - 34000000) < 1000000);  // the next one its recorded 34 ms after it, not at once
   for (int64_t g : gaps) CHECK(g >= 32000000);
 }
+
+TEST_CASE("a seek at the moment a replay ends is not lost") {
+  // the reference: test_replay_fixture.py test_a_seek_while_the_end_is_noticed_is_not_lost
+  ReplayOptions o;
+  o.realtime = true;
+  o.loop = false;
+  o.pace = false;
+  Replay r(recording("tiny_stereo.mkv"), o);
+  std::atomic<bool> at_the_last{false};
+  std::atomic<int64_t> last{-1};
+  r.set_test_frame_made([&](int64_t idx) {  // the pump, with the last frame in its hands
+    if (idx == last && at_the_last.exchange(false)) r.seek_relative_us(0);
+  });
+  r.open();
+  last = static_cast<int64_t>(r.frame_count()) - 1;
+  std::vector<int64_t> pts = r.frame_pts();
+  for (int64_t &t : pts) t -= r.frame_pts().front();
+  auto soon = [](const std::function<bool()> &condition) {  // looked at without a pause: the moment matters
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!condition()) {
+      if (std::chrono::steady_clock::now() > end) return false;
+      std::this_thread::yield();
+    }
+    return true;
+  };
+  auto next = [&]() -> int64_t {
+    std::optional<ReplayFrame> f;
+    const bool came = within(5000, [&] { return (f = r.grab(50)).has_value(); });
+    return came ? f->source_frame_idx : -1;
+  };
+  r.pause();  // every round begins paused: the pump waits behind the frame of its seek
+  for (int i = 0; i < 300; i++) {
+    CAPTURE(i);
+    r.seek_relative_us(pts[pts.size() - 2]);
+    at_the_last = i % 3 == 0;
+    r.resume();
+    if (i % 3 == 0) {
+      REQUIRE(soon([&] { return !at_the_last; }));  // (a grab here could take the frame looked for)
+    } else if (i % 3 == 1) {  // as soon as it says so
+      REQUIRE(soon([&] { return r.at_eof(); }));
+      r.seek_relative_us(0);
+    } else {  // about then
+      for (int k = 0; k < i; k++) std::this_thread::yield();
+      r.seek_relative_us(0);
+    }
+    REQUIRE(next() >= 0);
+    r.pause();
+    r.seek_relative_us(0);  // paused: the frame it lands on
+    REQUIRE(next() == 0);
+    CHECK_FALSE(r.at_eof());
+  }
+  // to the last frame while it plays: that frame comes, then the end
+  int lost = 0;
+  for (int i = 0; i < 2000; i++) {
+    r.pause();
+    r.seek_relative_us(0);
+    REQUIRE(next() == 0);
+    r.resume();
+    r.seek_relative_us(pts.back());
+    int64_t seen = -1;
+    while (seen != last) {
+      const auto f = r.grab(100);
+      if (!f) break;
+      seen = f->source_frame_idx;
+    }
+    if (seen != last) lost++;
+  }
+  CHECK(lost == 0);
+  r.close();
+}

@@ -298,6 +298,15 @@ depz_status guarded(F &&f) noexcept {
   }
 }
 
+/* A callback that gives a count and no status: a failure is the error it sets, the count 0. A
+ * success clears the error a call of the SDK may have left that f() dealt with itself. */
+template <class F>
+size_t guarded_count(F &&f) noexcept {
+  size_t n = 0;
+  if (guarded([&] { n = f(); }) == DEPZ_OK) depz_error_set(DEPZ_OK, nullptr, nullptr);
+  return n;
+}
+
 /* An extension's item i into the caller's struct, up to the caller's struct_size. */
 template <class T>
 void give_at(const std::vector<T> &all, size_t i, T *out, const char *what) {
@@ -2232,10 +2241,7 @@ inline Source make_source(const Context &ctx, std::unique_ptr<FrameSource> impl)
   if (impl->lists_camera_controls()) {
     vt.camera_controls_count = [](void *u) -> size_t {
       auto *f = static_cast<FrameSource *>(u);
-      size_t n = 0;
-      if (detail::guarded([&] { f->listed_camera_controls_ = f->camera_controls(); }) == DEPZ_OK)
-        n = f->listed_camera_controls_.size();
-      return n;
+      return detail::guarded_count([&] { return (f->listed_camera_controls_ = f->camera_controls()).size(); });
     };
     vt.camera_control_at = [](void *u, size_t i, depz_control_t *out) {
       return detail::guarded([&] {
@@ -2333,11 +2339,7 @@ inline StageHandle make_stage(std::unique_ptr<Stage> impl) {
     });
   };
   vt.control_count = [](void *u) -> size_t {
-    try {
-      return static_cast<Stage *>(u)->controls().size();
-    } catch (...) {
-      return 0;
-    }
+    return detail::guarded_count([&] { return static_cast<Stage *>(u)->controls().size(); });
   };
   vt.control_at = [](void *u, size_t i, depz_control_t *out) {
     return detail::guarded([&] { detail::give_at(static_cast<Stage *>(u)->controls(), i, out, "control"); });
@@ -2421,11 +2423,7 @@ inline void register_engine(std::unique_ptr<Engine> impl) {
     return detail::guarded([&] { *session = static_cast<Engine *>(u)->open(path).release(); });
   };
   vt.input_count = [](void *s) -> size_t {
-    try {
-      return static_cast<EngineModel *>(s)->inputs().size();
-    } catch (...) {
-      return 0;
-    }
+    return detail::guarded_count([&] { return static_cast<EngineModel *>(s)->inputs().size(); });
   };
   vt.input_at = [](void *s, size_t i, depz_tensor_t *out) {
     return detail::guarded([&] { detail::give_at(static_cast<EngineModel *>(s)->inputs(), i, out, "input"); });
@@ -2434,11 +2432,7 @@ inline void register_engine(std::unique_ptr<Engine> impl) {
     return detail::guarded([&] { static_cast<EngineModel *>(s)->run(in, n_in, out, n_out); });
   };
   vt.output_count = [](void *s) -> size_t {
-    try {
-      return static_cast<EngineModel *>(s)->outputs().size();
-    } catch (...) {
-      return 0;
-    }
+    return detail::guarded_count([&] { return static_cast<EngineModel *>(s)->outputs().size(); });
   };
   vt.output_at = [](void *s, size_t i, depz_tensor_t *out) {
     return detail::guarded([&] { detail::give_at(static_cast<EngineModel *>(s)->outputs(), i, out, "output"); });
@@ -2559,9 +2553,7 @@ inline Inference make_inference(const Context &ctx, std::unique_ptr<Model> impl)
     return detail::guarded([&] { static_cast<Model *>(u)->engine_info(*out); });
   };
   vt.control_count = [](void *u) -> size_t {
-    size_t n = 0;
-    detail::guarded([&] { n = static_cast<Model *>(u)->controls().size(); });  // a failure: its error is set
-    return n;
+    return detail::guarded_count([&] { return static_cast<Model *>(u)->controls().size(); });
   };
   vt.control_at = [](void *u, size_t i, depz_control_t *out) {
     return detail::guarded([&] { detail::give_at(static_cast<Model *>(u)->controls(), i, out, "control"); });

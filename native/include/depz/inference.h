@@ -715,7 +715,9 @@ typedef struct {
   /* Appended (struct_size). The session's outputs, in declared order, as
    * input_count / input_at: type, rank and shape, -1 for a dimension the
    * model leaves free until a run; rank 0 when the engine knows the shape
-   * only after a run (mnn). NULL: the engine lists no outputs. */
+   * only after a run (mnn). NULL: the engine lists no outputs. Neither count
+   * has a status: one that fails sets its error with depz_error_set, and the
+   * call that asked fails with it (as a source's camera_controls_count). */
   size_t (*output_count)(void *session);
   depz_status (*output_at)(void *session, size_t i, depz_tensor_t *out);
   /* Appended (struct_size). What the session runs as (depz_engine_session_running_info,
@@ -758,7 +760,9 @@ DEPZ_INFERENCE_API depz_status depz_engine_open(const char *engine, const char *
 DEPZ_INFERENCE_API depz_status depz_engine_session_input_count(const depz_engine_session *s, size_t *n);
 DEPZ_INFERENCE_API depz_status depz_engine_session_input(const depz_engine_session *s, size_t i,
                                                          depz_tensor_t *out);
-/* DEPZ_E_ENGINE_STALLED: the run was given up on and may still end: keep its
+/* A tensor whose shape is more bytes than memory can hold: DEPZ_E_INVALID_ARGUMENT
+ * (as in _bind and _run_outputs).
+ * DEPZ_E_ENGINE_STALLED: the run was given up on and may still end: keep its
  * buffers (these, or the slot's bound ones) for the rest of the process. */
 DEPZ_INFERENCE_API depz_status depz_engine_session_run(depz_engine_session *s, const depz_tensor_t *inputs,
                                                        size_t n_inputs, depz_tensor_t *outputs,

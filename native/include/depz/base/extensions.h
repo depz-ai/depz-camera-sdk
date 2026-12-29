@@ -130,7 +130,9 @@ typedef struct {
    * those functions on; the library does not serialize them with grab.
    * - camera_controls_count / camera_control_at: the controls listed, each
    *   with its current value (has_value 0: unknown); both or neither. NULL:
-   *   none listed. A control's enum members (enum_count of them):
+   *   none listed. The count has no status: one that fails sets its error with
+   *   depz_error_set, and the listing fails with it (an error it dealt with itself, left by a
+   *   call of the SDK: depz_error_set(DEPZ_OK, NULL, NULL)). A control's enum members (enum_count of them):
    *   camera_control_enum_member; NULL: an enum lists none.
    * - camera_control_set: the control handle (Python: camera_controls not
    *   None). The value as given (no rounding, no clamping): *taken 1 when the
@@ -256,7 +258,8 @@ typedef struct {
    * "exception_type" (the message then "<exception_type>: <message>"; the key
    * is not kept in last_error's details). */
   depz_status (*process)(void *user, depz_frame *f);
-  /* Its controls (scope DEPZ_SCOPE_STAGE with its name). NULL: none. */
+  /* Its controls (scope DEPZ_SCOPE_STAGE with its name). NULL: none. The count fails
+   * as a source's camera_controls_count does. */
   size_t (*control_count)(void *user);
   depz_status (*control_at)(void *user, size_t i, depz_control_t *out);
   depz_status (*control_set_number)(void *user, const char *name, double value);

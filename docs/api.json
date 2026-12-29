@@ -4570,7 +4570,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/mkv_source.py",
-            "line": 231
+            "line": 230
           },
           "exported_as": [
             "depz_camera_sdk.MkvSource",
@@ -5630,7 +5630,7 @@
           "module": "depz_camera_sdk.sources.recording_schema",
           "source": {
             "file": "depz_camera_sdk/sources/recording_schema.py",
-            "line": 226
+            "line": 248
           },
           "exported_as": [
             "depz_camera_sdk.sources.recording_schema.RecordedCamera"
@@ -5745,7 +5745,7 @@
           "module": "depz_camera_sdk.sources.recording_schema",
           "source": {
             "file": "depz_camera_sdk/sources/recording_schema.py",
-            "line": 269
+            "line": 291
           },
           "exported_as": [
             "depz_camera_sdk.sources.recording_schema.RecordingInfo"
@@ -5819,7 +5819,7 @@
           "module": "depz_camera_sdk.sources.recording_schema",
           "source": {
             "file": "depz_camera_sdk/sources/recording_schema.py",
-            "line": 346
+            "line": 368
           },
           "exported_as": [
             "depz_camera_sdk.sources.recording_schema.read_recording_info"
@@ -5861,7 +5861,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.8.2",
+          "value": "0.8.3",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8543,7 +8543,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.8.2",
+          "value": "0.8.3",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -15483,7 +15483,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.8.2",
+          "value": "0.8.3",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ]

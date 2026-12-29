@@ -193,6 +193,23 @@ depz_status call_extension(const char *callback, F &&f) noexcept {
   }
 }
 
+// A callback that gives a count and so has no status: one that fails sets its error
+// (depz_error_set), which is the call's then, with *n 0.
+template <class F>
+depz_status call_count(const char *callback, size_t *n, F &&f) noexcept {
+  *n = 0;
+  size_t given = 0;
+  const depz_status s = call_extension(callback, [&]() -> depz_status {
+    given = f();
+    depz_error_t e{};
+    e.struct_size = sizeof e;
+    depz_last_error(&e);
+    return e.code;
+  });
+  if (s == DEPZ_OK) *n = given;
+  return s;
+}
+
 // ---- struct_size ---------------------------------------------------------------
 
 // The checks of an output struct: NULL is invalid_argument, a struct_size too

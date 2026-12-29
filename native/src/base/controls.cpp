@@ -83,10 +83,7 @@ depz::sources::ProgramControls program_controls(const depz_source_vtable_t &vt) 
     auto *at = vt.camera_control_at;
     c.list = [count, at, user]() {
       size_t n = 0;
-      check_callback(call_extension("source.camera_controls_count", [&] {
-        n = count(user);
-        return DEPZ_OK;
-      }));
+      check_callback(depz::detail::call_count("source.camera_controls_count", &n, [&] { return count(user); }));
       std::vector<depz_control_t> out;
       for (size_t i = 0; i < n; i++) {
         depz_control_t one{};

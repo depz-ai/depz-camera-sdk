@@ -3240,6 +3240,68 @@ std::string set_many(depz_pipeline *p, const char *values) {
 
 }  // namespace
 
+// camera_controls_count has no status: a listing that fails says so with depz_error_set.
+TEST_CASE("controls: a program's source that cannot list its controls fails with its error") {
+  Context c;
+  depz_source_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.open = [](void *, depz_source_info_t *info) {
+    info->width = 16;
+    info->height = 4;
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  vt.grab = [](void *, int32_t, depz_image_t *, int64_t *) { return static_cast<depz_status>(DEPZ_E_TIMEOUT); };
+  vt.close = [](void *) { return static_cast<depz_status>(DEPZ_OK); };
+  vt.camera_controls_count = [](void *) -> size_t {
+    depz_error_set(DEPZ_E_INVALID_DATA, "no controls today", nullptr);
+    return 0;
+  };
+  vt.camera_control_at = [](void *, size_t, depz_control_t *) { return static_cast<depz_status>(DEPZ_OK); };
+  depz_source *src = nullptr;
+  REQUIRE(depz_source_create_custom(c.ctx, &vt, &src) == DEPZ_OK);
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(src, nullptr, 0, nullptr, &p) == DEPZ_OK);
+  size_t n = 0;
+  depz_error_t e{};
+  e.struct_size = sizeof e;
+  CHECK(depz_source_controls_count(src, &n) == DEPZ_E_INVALID_DATA);
+  depz_last_error(&e);
+  CHECK(std::string(e.message) == "no controls today");
+  CHECK(depz_controls_count(p, DEPZ_SCOPE_CAMERA, nullptr, &n) == DEPZ_E_INVALID_DATA);
+  depz_last_error(&e);
+  CHECK(std::string(e.message) == "no controls today");
+  depz_pipeline_release(p);
+  depz_source_release(src);
+}
+
+TEST_CASE("controls: a program's stage that cannot list its controls fails with its error") {
+  Context c;
+  CountingSource cs;
+  depz_source *src = cs.make(c.ctx);
+  depz_stage_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.name = "listless";
+  vt.process = [](void *, depz_frame *) { return static_cast<depz_status>(DEPZ_OK); };
+  vt.control_count = [](void *) -> size_t {
+    depz_error_set(DEPZ_E_INVALID_DATA, "no controls today", nullptr);
+    return 0;
+  };
+  vt.control_at = [](void *, size_t, depz_control_t *) { return static_cast<depz_status>(DEPZ_OK); };
+  depz_stage *st = nullptr;
+  REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(src, &st, 1, nullptr, &p) == DEPZ_OK);
+  size_t n = 0;
+  CHECK(depz_controls_count(p, DEPZ_SCOPE_STAGE, "listless", &n) == DEPZ_E_INVALID_DATA);
+  depz_error_t e{};
+  e.struct_size = sizeof e;
+  depz_last_error(&e);
+  CHECK(std::string(e.message) == "no controls today");
+  depz_pipeline_release(p);
+  depz_stage_release(st);
+  depz_source_release(src);
+}
+
 TEST_CASE("controls: a program's source's camera controls through its vtable (Pipeline._camera_control_*)") {
   Context c;
   ControlSource cs;

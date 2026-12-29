@@ -134,6 +134,32 @@ bool dense_bytes(const depz_tensor_t &t, size_t *bytes) {
   return true;
 }
 
+// Whether the caller's tensors are of shapes whose bytes a size can hold, before any engine
+// multiplies them: a product that wrapped would pass its check against size_bytes. The rest
+// (type, rank, negative dimensions, size_bytes) is the engine's to refuse.
+depz_status check_sizes(const depz_tensor_t *t, size_t n, const char *which) {
+  for (size_t i = 0; i < n; i++) {
+    if (t[i].rank < 0 || t[i].rank > 8) continue;
+    const int64_t *end = t[i].shape + t[i].rank;
+    if (std::any_of(t[i].shape, end, [](int64_t d) { return d <= 0; })) continue;
+    uint64_t bytes = std::max<size_t>(element_size(t[i].type), 1);
+    for (const int64_t *d = t[i].shape; d != end; d++) {
+      if (bytes > (SIZE_MAX >> 1) / static_cast<uint64_t>(*d))
+        return fail(DEPZ_E_INVALID_ARGUMENT, "a tensor larger than memory",
+                    "{\"" + std::string(which) + "\": " + std::to_string(i) + "}");
+      bytes *= static_cast<uint64_t>(*d);
+    }
+  }
+  return DEPZ_OK;
+}
+
+// The outputs a session's engine lists (none: 0).
+depz_status output_count(const depz_engine_session &s, size_t *n) {
+  *n = 0;
+  if (s.engine->vt.output_count == nullptr) return DEPZ_OK;
+  return depz::detail::call_count("engine.output_count", n, [&] { return s.engine->vt.output_count(s.session); });
+}
+
 // The code of the thread's last error (set by a failed alloc_output); internal when none is.
 depz_status last_code() {
   depz_error_t e{};
@@ -189,7 +215,8 @@ void *alloc_output(void *alloc_user, size_t i, const depz_tensor_t *output) noex
 // an output with a free dimension: not_implemented (the engine runs into caller buffers only).
 depz_status static_outputs(const depz_engine_session &s, depz_engine_outputs &o) {
   const auto &vt = s.engine->vt;
-  const size_t n = vt.output_count ? vt.output_count(s.session) : 0;
+  size_t n = 0;
+  if (depz_status st = output_count(s, &n)) return st;
   if (n == 0 || vt.output_at == nullptr)
     return fail(DEPZ_E_NOT_IMPLEMENTED, "the engine lists no outputs and has no run_outputs",
                 "{\"engine\": " + depz::detail::json_string(s.engine->slug) + "}");
@@ -347,8 +374,9 @@ DEPZ_INFERENCE_API depz_status depz_engine_session_input_count(const depz_engine
   return depz::detail::guarded([&]() -> depz_status {
     if (s == nullptr) return depz::detail::null_argument("s");
     if (n == nullptr) return depz::detail::null_argument("n");
-    *n = s->engine->vt.input_count ? s->engine->vt.input_count(s->session) : 0;
-    return DEPZ_OK;
+    *n = 0;
+    if (s->engine->vt.input_count == nullptr) return DEPZ_OK;
+    return depz::detail::call_count("engine.input_count", n, [&] { return s->engine->vt.input_count(s->session); });
   });
 }
 
@@ -373,8 +401,7 @@ DEPZ_INFERENCE_API depz_status depz_engine_session_output_count(const depz_engin
   return depz::detail::guarded([&]() -> depz_status {
     if (s == nullptr) return depz::detail::null_argument("s");
     if (n == nullptr) return depz::detail::null_argument("n");
-    *n = s->engine->vt.output_count ? s->engine->vt.output_count(s->session) : 0;
-    return DEPZ_OK;
+    return output_count(*s, n);
   });
 }
 
@@ -403,10 +430,12 @@ DEPZ_INFERENCE_API depz_status depz_engine_session_run_outputs(depz_engine_sessi
     *out = nullptr;
     if (s == nullptr) return depz::detail::null_argument("s");
     if (n_inputs > 0 && inputs == nullptr) return depz::detail::null_argument("inputs");
+    if (depz_status st = check_sizes(inputs, n_inputs, "input")) return st;
     auto o = std::make_unique<depz_engine_outputs>();
     const auto &vt = s->engine->vt;
     if (vt.run_outputs) {
-      const size_t n = vt.output_count ? vt.output_count(s->session) : 0;
+      size_t n = 0;
+      if (depz_status st = output_count(*s, &n)) return st;
       OutputSink sink{o.get(), n};
       const depz::threads::Neutral neutral;  // a pool started or grown at a run (TBB's, a slot's session)
       const depz_status st = depz::detail::call_extension(
@@ -458,6 +487,8 @@ DEPZ_INFERENCE_API depz_status depz_engine_session_run(depz_engine_session *s, c
     if (s == nullptr) return depz::detail::null_argument("s");
     if (n_inputs > 0 && inputs == nullptr) return depz::detail::null_argument("inputs");
     if (n_outputs > 0 && outputs == nullptr) return depz::detail::null_argument("outputs");
+    if (depz_status st = check_sizes(inputs, n_inputs, "input")) return st;
+    if (depz_status st = check_sizes(outputs, n_outputs, "output")) return st;
     const depz::threads::Neutral neutral;
     return depz::detail::call_extension("engine.run", [&] {
       return s->engine->vt.run(s->session, inputs, n_inputs, outputs, n_outputs);
@@ -483,6 +514,8 @@ DEPZ_INFERENCE_API depz_status depz_engine_session_bind(depz_engine_session *s, 
       return fail(DEPZ_E_INVALID_ARGUMENT, "no slot of this number", "{\"slots\": " + std::to_string(s->slots.size()) + "}");
     if (n_inputs > 0 && inputs == nullptr) return depz::detail::null_argument("inputs");
     if (n_outputs > 0 && outputs == nullptr) return depz::detail::null_argument("outputs");
+    if (depz_status st = check_sizes(inputs, n_inputs, "input")) return st;
+    if (depz_status st = check_sizes(outputs, n_outputs, "output")) return st;
     auto &b = *s->slots[static_cast<size_t>(slot)];
     std::lock_guard<std::mutex> lock(b.mutex);
     if (s->engine->vt.bind) {

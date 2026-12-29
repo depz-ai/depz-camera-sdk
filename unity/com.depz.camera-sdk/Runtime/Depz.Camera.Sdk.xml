@@ -2026,6 +2026,10 @@
         <member name="M:Depz.Camera.Sdk.Interop.Status.Text(Depz.Camera.Sdk.Interop.TextCall)">
             <summary>A text result by the buffer rule: asks for the size, then reads.</summary>
         </member>
+        <member name="M:Depz.Camera.Sdk.Interop.Status.Counted(System.Int32)">
+            <summary>The count a callback without a status gives: the library reads the thread's error
+            after it, so one that a call of the SDK left and the program dealt with itself is cleared.</summary>
+        </member>
         <member name="M:Depz.Camera.Sdk.Interop.Status.FromException(System.Exception)">
             <summary>How a callback reports an exception to the library: depz_error_set with
             the exception's code, message and details; the status it returns.</summary>

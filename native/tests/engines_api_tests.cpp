@@ -479,6 +479,107 @@ TEST_CASE("litert-gpu: describing it maps no LiteRT; off a Linux aarch64 host it
 #endif
 }
 
+// input_count and output_count have no status: a listing that fails says so with depz_error_set.
+TEST_CASE("a program's own engine that cannot list its inputs or outputs fails with its error") {
+  static int listed;  // the runs that got as far as the engine
+  listed = 0;
+  depz_engine_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.slug = "program-listless";
+  vt.open = echo_open;
+  vt.input_count = [](void *) -> size_t {
+    depz_error_set(DEPZ_E_INVALID_DATA, "no inputs today", "{\"why\": \"in\"}");
+    return 0;
+  };
+  vt.input_at = echo_input;
+  vt.output_count = [](void *) -> size_t {
+    depz_error_set(DEPZ_E_INVALID_DATA, "no outputs today", nullptr);
+    return 0;
+  };
+  vt.output_at = echo_input;
+  vt.run = [](void *, const depz_tensor_t *, size_t, depz_tensor_t *, size_t) -> depz_status {
+    listed++;
+    return DEPZ_OK;
+  };
+  vt.close = echo_close;
+  const auto message = [] {
+    depz_error_t e{};
+    e.struct_size = sizeof e;
+    depz_last_error(&e);
+    return std::string(e.message);
+  };
+  REQUIRE(depz_engine_register(&vt) == DEPZ_OK);
+  depz_engine_session *s = nullptr;
+  REQUIRE(depz_engine_open("program-listless", "any", &s) == DEPZ_OK);
+  size_t n = 9;
+  CHECK(depz_engine_session_input_count(s, &n) == DEPZ_E_INVALID_DATA);
+  CHECK(message() == "no inputs today");
+  CHECK(n == 0);
+  n = 9;
+  CHECK(depz_engine_session_output_count(s, &n) == DEPZ_E_INVALID_DATA);
+  CHECK(message() == "no outputs today");
+  CHECK(n == 0);
+  depz_engine_outputs *o = nullptr;
+  CHECK(depz_engine_session_run_outputs(s, nullptr, 0, &o) == DEPZ_E_INVALID_DATA);
+  CHECK(message() == "no outputs today");
+  CHECK(o == nullptr);
+  CHECK(listed == 0);
+  depz_engine_session_release(s);
+  CHECK(depz_engine_unregister("program-listless") == DEPZ_OK);
+}
+
+// A shape whose bytes do not fit 64 bits: their product wraps to a small number, so an engine
+// that compares it with size_bytes would take the tensor. Refused before any engine sees it.
+TEST_CASE("a tensor larger than memory is refused before the engine") {
+  static int runs;
+  runs = 0;
+  depz_engine_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.slug = "program-sizes";
+  vt.open = echo_open;
+  vt.run = [](void *, const depz_tensor_t *, size_t, depz_tensor_t *, size_t) -> depz_status {
+    runs++;
+    return DEPZ_OK;
+  };
+  vt.close = echo_close;
+  REQUIRE(depz_engine_register(&vt) == DEPZ_OK);
+  depz_engine_session *s = nullptr;
+  REQUIRE(depz_engine_open("program-sizes", "any", &s) == DEPZ_OK);
+  float bytes[4] = {};
+  depz_tensor_t good{};
+  good.struct_size = sizeof good;
+  good.type = DEPZ_TENSOR_F32;
+  good.rank = 1;
+  good.shape[0] = 4;
+  good.data = bytes;
+  good.size_bytes = sizeof bytes;
+  depz_tensor_t wraps = good;  // 2^62 floats: 2^64 bytes, 0 in 64 bits
+  wraps.rank = 2;
+  wraps.shape[0] = wraps.shape[1] = int64_t{1} << 31;
+  depz_engine_outputs *o = nullptr;
+  CHECK(depz_engine_session_run(s, &wraps, 1, &good, 1) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_engine_session_run(s, &good, 1, &wraps, 1) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_engine_session_bind(s, 0, &wraps, 1, &good, 1) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_engine_session_bind(s, 0, &good, 1, &wraps, 1) == DEPZ_E_INVALID_ARGUMENT);
+  CHECK(depz_engine_session_run_bound(s, 0) == DEPZ_E_INVALID_STATE);  // nothing was bound
+  CHECK(depz_engine_session_run_outputs(s, &wraps, 1, &o) == DEPZ_E_INVALID_ARGUMENT);
+  depz_error_t e{};
+  e.struct_size = sizeof e;
+  depz_last_error(&e);
+  CHECK(std::string(e.message) == "a tensor larger than memory");
+  CHECK(runs == 0);
+  // as large as the check lets through; an empty one, whatever its other dimensions
+  wraps.shape[1] = 1;
+  CHECK(depz_engine_session_run(s, &wraps, 1, &good, 1) == DEPZ_OK);
+  wraps.rank = 3;
+  wraps.shape[1] = wraps.shape[0];
+  wraps.shape[2] = 0;
+  CHECK(depz_engine_session_run(s, &wraps, 1, &good, 1) == DEPZ_OK);
+  CHECK(runs == 2);
+  depz_engine_session_release(s);
+  CHECK(depz_engine_unregister("program-sizes") == DEPZ_OK);
+}
+
 TEST_CASE("a program's own engine runs with no pack installed, plainly and through a bound slot") {
   depz_engine_vtable_t vt{};
   vt.struct_size = sizeof vt;

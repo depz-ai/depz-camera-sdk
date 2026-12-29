@@ -193,13 +193,15 @@ DEPZ_API depz_status depz_pipeline_wait_photo(depz_pipeline *p, int32_t timeout_
  * most those 5 s: a worker still in its callback then is given up as above,
  * and keeps the pipeline until the callback returns. From a callback inside
  * depz_pipeline_start (progress, a stage's warmup or prepare, a source's open)
- * it returns at once too, and that start ends with DEPZ_E_ABORTED. */
+ * it returns at once too, and that start ends with DEPZ_E_ABORTED. Inside a
+ * fan-out callback of its source (depz_source_add_fanout): DEPZ_E_INVALID_STATE,
+ * nothing stopped. */
 DEPZ_API depz_status depz_pipeline_stop(depz_pipeline *p);
 /* The last reference's release stops a running pipeline (depz_pipeline_stop)
  * and waits for a reset under way (depz_pipeline_reset_camera_source past its
  * limit): when it returns, no thread of the pipeline runs (save a worker given
  * up as above). From a callback on the pipeline's own worker (a stage's, a
- * source's) it returns at once, and the pipeline ends on another thread. */
+ * source's) or a fan-out callback of its source it returns at once, and the pipeline ends on another thread. */
 DEPZ_API void depz_pipeline_release(depz_pipeline *p);
 
 /* Closes the running pipeline's live source and opens it again in place (a

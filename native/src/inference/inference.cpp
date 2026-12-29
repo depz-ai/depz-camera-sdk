@@ -255,14 +255,7 @@ class OwnControls final : public ctl::Owner {
  public:
   OwnControls(const depz_model_vtable_t &vt, std::string slug) : vt_(vt), slug_(std::move(slug)) {
     size_t n = 0;
-    check_callback(depz::detail::call_extension("model.control_count", [&] {
-      n = vt_.control_count(vt_.user);
-      // a count has no status: a failure is the error it set (depz_error_set)
-      depz_error_t e{};
-      e.struct_size = sizeof e;
-      depz_last_error(&e);
-      return e.code;
-    }));
+    check_callback(depz::detail::call_count("model.control_count", &n, [&] { return vt_.control_count(vt_.user); }));
     for (size_t i = 0; i < n; i++) {
       const depz_control_t c = read(i);
       const std::string name = field(c.name);

@@ -1616,6 +1616,8 @@ DEPZ_API depz_status depz_source_close(depz_source *s);
 
 Closes it; closed already: DEPZ_OK. A program's own source may call it from
 its own callbacks (open, grab, close): it does not wait for the call it is in.
+Inside a fan-out callback of the source (depz_source_add_fanout):
+DEPZ_E_INVALID_STATE.
 
 ### depz_source_release
 
@@ -1783,9 +1785,13 @@ not (an every-frame recording, a program's own source): registered either
 way. Kept across a reopen. The same (fn, user) twice: called twice. From
 inside a callback: allowed, it takes effect from the next frame. fn may
 release the source, also its last reference: the release returns at once,
-and the source ends on another thread when the callback has returned. fn
-must not close it, nor stop or release a pipeline that runs on it. None is
-called once the source's release began.
+and the source ends on another thread when the callback has returned. None
+is called once the source's release began. What waits for fn to return is
+refused inside it, DEPZ_E_INVALID_STATE: closing the source, stopping a
+pipeline on it. A release of that pipeline returns at once, and the pipeline
+ends on another thread; fn may be called until then. fn must not make any
+other call on the source or on that pipeline that waits (a replay's pause or
+seek, the source's counters).
 
 ### depz_source_remove_fanout
 
@@ -2128,7 +2134,9 @@ stop from another thread, and the last release, wait for that end, each at
 most those 5 s: a worker still in its callback then is given up as above,
 and keeps the pipeline until the callback returns. From a callback inside
 depz_pipeline_start (progress, a stage's warmup or prepare, a source's open)
-it returns at once too, and that start ends with DEPZ_E_ABORTED.
+it returns at once too, and that start ends with DEPZ_E_ABORTED. Inside a
+fan-out callback of its source (depz_source_add_fanout): DEPZ_E_INVALID_STATE,
+nothing stopped.
 
 ### depz_pipeline_release
 
@@ -2140,7 +2148,7 @@ The last reference's release stops a running pipeline (depz_pipeline_stop)
 and waits for a reset under way (depz_pipeline_reset_camera_source past its
 limit): when it returns, no thread of the pipeline runs (save a worker given
 up as above). From a callback on the pipeline's own worker (a stage's, a
-source's) it returns at once, and the pipeline ends on another thread.
+source's) or a fan-out callback of its source it returns at once, and the pipeline ends on another thread.
 
 ### depz_pipeline_reset_camera_source
 
@@ -4004,7 +4012,9 @@ typedef struct {
    * those functions on; the library does not serialize them with grab.
    * - camera_controls_count / camera_control_at: the controls listed, each
    *   with its current value (has_value 0: unknown); both or neither. NULL:
-   *   none listed. A control's enum members (enum_count of them):
+   *   none listed. The count has no status: one that fails sets its error with
+   *   depz_error_set, and the listing fails with it (an error it dealt with itself, left by a
+   *   call of the SDK: depz_error_set(DEPZ_OK, NULL, NULL)). A control's enum members (enum_count of them):
    *   camera_control_enum_member; NULL: an enum lists none.
    * - camera_control_set: the control handle (Python: camera_controls not
    *   None). The value as given (no rounding, no clamping): *taken 1 when the
@@ -4172,7 +4182,8 @@ typedef struct {
    * "exception_type" (the message then "<exception_type>: <message>"; the key
    * is not kept in last_error's details). */
   depz_status (*process)(void *user, depz_frame *f);
-  /* Its controls (scope DEPZ_SCOPE_STAGE with its name). NULL: none. */
+  /* Its controls (scope DEPZ_SCOPE_STAGE with its name). NULL: none. The count fails
+   * as a source's camera_controls_count does. */
   size_t (*control_count)(void *user);
   depz_status (*control_at)(void *user, size_t i, depz_control_t *out);
   depz_status (*control_set_number)(void *user, const char *name, double value);
@@ -5352,7 +5363,9 @@ typedef struct {
   /* Appended (struct_size). The session's outputs, in declared order, as
    * input_count / input_at: type, rank and shape, -1 for a dimension the
    * model leaves free until a run; rank 0 when the engine knows the shape
-   * only after a run (mnn). NULL: the engine lists no outputs. */
+   * only after a run (mnn). NULL: the engine lists no outputs. Neither count
+   * has a status: one that fails sets its error with depz_error_set, and the
+   * call that asked fails with it (as a source's camera_controls_count). */
   size_t (*output_count)(void *session);
   depz_status (*output_at)(void *session, size_t i, depz_tensor_t *out);
   /* Appended (struct_size). What the session runs as (depz_engine_session_running_info,
@@ -5442,6 +5455,8 @@ DEPZ_INFERENCE_API depz_status depz_engine_session_run(depz_engine_session *s, c
                                                        size_t n_outputs);
 ```
 
+A tensor whose shape is more bytes than memory can hold: DEPZ_E_INVALID_ARGUMENT
+(as in \_bind and \_run_outputs).
 DEPZ_E_ENGINE_STALLED: the run was given up on and may still end: keep its
 buffers (these, or the slot's bound ones) for the rest of the process.
 

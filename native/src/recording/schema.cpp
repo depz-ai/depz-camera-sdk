@@ -10,6 +10,7 @@
 #include "common/abi.hpp"
 #include "common/py_repr.hpp"
 #include "common/pynum.hpp"
+#include "common/read_json.hpp"
 
 namespace depz::recording {
 
@@ -235,7 +236,7 @@ RecordingInfo recording_info(const std::map<std::string, std::string> &tags,
   if (camera_json && !camera_json->empty()) {
     ojson doc;
     try {
-      doc = ojson::parse(*camera_json);
+      doc = read_json<ojson>(*camera_json);
     } catch (const ojson::exception &) {
       doc = nullptr;
     }

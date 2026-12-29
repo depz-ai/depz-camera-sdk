@@ -458,6 +458,8 @@ endif()
 # depz::depz_inference, depz::depz_depth), pkg-config files (depz, depz-inference,
 # depz-depth), the licences and notices, and the examples' sources.
 # iOS has no such tree: an app holds the frameworks (packages/depz-camera-sdk-swift/tools/build_native_ios.sh).
-if(NOT IOS)
+# Nor has the web SDK, one .wasm; and with CMake 4.2.0 to 4.2.5 and 4.3.0 to 4.3.2 Emscripten makes the shared
+# libraries static ones, which the CMake package cannot name.
+if(NOT IOS AND NOT EMSCRIPTEN)
   include(cmake/Install.cmake)
 endif()

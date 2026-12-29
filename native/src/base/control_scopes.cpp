@@ -206,11 +206,9 @@ class VtableScope : public Scope {
   VtableScope(depz_stage &st, std::unique_lock<std::mutex> lock) : st_(st), lock_(std::move(lock)) {}
   size_t count() override {
     if (st_.vt.control_count == nullptr) return 0;
-    try {
-      return st_.vt.control_count(st_.vt.user);
-    } catch (...) {
-      throw DepzError(DEPZ_E_INTERNAL, "an extension's callback failed", "{\"callback\": \"stage.control_count\"}");
-    }
+    size_t n = 0;
+    check(detail::call_count("stage.control_count", &n, [&] { return st_.vt.control_count(st_.vt.user); }));
+    return n;
   }
   void at(size_t i, depz_control_t *out) override {
     const size_t n = count();

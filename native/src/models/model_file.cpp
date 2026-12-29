@@ -2,6 +2,7 @@
 //
 // Model files into the cache: the reference's inference/model_file.py and
 // inference/_download.py.
+#include "common/read_json.hpp"
 #include "models/model_file.hpp"
 
 #include <nlohmann/json.hpp>
@@ -80,7 +81,7 @@ std::optional<nlohmann::json> read_meta(const std::string &target) {
   if (!in) return std::nullopt;
   std::stringstream ss;
   ss << in.rdbuf();
-  const nlohmann::json j = nlohmann::json::parse(ss.str(), nullptr, false);
+  const nlohmann::json j = try_read_json<nlohmann::json>(ss.str());
   if (j.is_discarded() || !j.is_object()) return std::nullopt;
   return j;
 }
@@ -162,7 +163,7 @@ std::string resolve_link(const std::string &slug) {
     throw EngineError(e.code() == DEPZ_E_UNAVAILABLE ? DEPZ_E_UNAVAILABLE : DEPZ_E_DOWNLOAD_FAILED,
                       "failed to resolve slug '" + slug + "': " + why, d);
   }
-  const nlohmann::json j = nlohmann::json::parse(body, nullptr, false);
+  const nlohmann::json j = try_read_json<nlohmann::json>(body);
   std::string link;
   if (!j.is_discarded() && j.is_object() && j.contains("link") && j["link"].is_string()) link = j["link"];
   if (link.empty())

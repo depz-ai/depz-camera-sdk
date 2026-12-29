@@ -23,6 +23,7 @@ console.log(pipeline.identity?.modelName, pipeline.identity?.serial, pipeline.mo
 ## Frames
 
 `pipeline.onFrame` gets the newest frame. When the page or the depth model is slower than the camera, the frames between are left out.
+An error that `onFrame` throws is your page's own: the browser reports it (the console, `window.onerror`) and the next frame comes.
 
 | Field | What |
 |---|---|

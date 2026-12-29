@@ -149,7 +149,12 @@ class WorkerLink {
       if (this.over !== null) { fail(this.over); return; } // an ended worker would never answer
       const id = this.next++;
       this.waiting.set(id, { ok: ok as (r: never) => void, fail });
-      this.worker.postMessage({ id, op, args }, transfer);
+      try {
+        this.worker.postMessage({ id, op, args }, transfer);
+      } catch (e) { // the browser cannot copy it: a function among the options, for example
+        this.waiting.delete(id);
+        fail(new DepzError(ErrorCode.InvalidArgument, `not a value that can be given to the SDK's worker: ${e instanceof Error ? e.message : String(e)}`));
+      }
     });
   }
 
@@ -168,6 +173,7 @@ const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)
 /** A camera or a recording being shown. `onFrame` gets the newest frame; when the page or the
  * network is slower than the source, the frames between are left out. */
 export abstract class Pipeline {
+  /** What it throws is the page's own error: the browser reports it (`window.onerror`), and the next frame comes. */
   onFrame: ((f: FramePacket) => void) | null = null;
   /** The recording ended, or the source failed: no more frames come. */
   onEnd: ((e: DepzError | null) => void) | null = null;
@@ -273,7 +279,7 @@ export abstract class Pipeline {
   /** @internal */
   protected give(r: Result): void {
     if (r.skipped || this.closed) return;
-    this.onFrame?.(r);
+    try { this.onFrame?.(r); } catch (e) { reportError(e); }
   }
 
   /** @internal */
@@ -475,9 +481,6 @@ export class CameraPipeline extends Pipeline {
     this.stream = stream;
     this.video = video;
     this.tiled = tiled;
-    stream.getVideoTracks()[0].onended = () => {
-      this.ended(new DepzError(ErrorCode.CaptureStopped, "the camera's stream stopped", { camera: camera.label }));
-    };
   }
 
   /** The size of both eyes side by side and the rate the browser gives. */
@@ -507,9 +510,9 @@ export class CameraPipeline extends Pipeline {
     }
   }
 
-  /** @internal */
-  begin(): void {
-    this.run().catch((e: unknown) => this.ended(e));
+  /** @internal broken: fails when the camera is unplugged. The first of the two failures is the only one told. */
+  begin(broken: Promise<never>): void {
+    Promise.race([this.run(), broken]).catch((e: unknown) => this.ended(e));
   }
 
   override close(): void {
@@ -560,7 +563,8 @@ class CameraStream implements Start {
   private readonly link: WorkerLink;
   private readonly label: string;
   private readonly time: ShownTime;
-  private readonly broken: Promise<never>;
+  /** Fails when the camera is unplugged. */
+  readonly broken: Promise<never>;
   private first: Promise<void> | null;
 
   constructor(link: WorkerLink, label: string, media: MediaStream, time: ShownTime) {
@@ -611,7 +615,7 @@ class CameraStream implements Start {
 export async function openCamera(camera: CameraInfo, options: CameraOptions = {}): Promise<CameraPipeline> {
   checkCameraAccess();
   const link = await begin(options), time = new ShownTime();
-  let last: CameraStream | null = null;
+  let last: CameraStream | null = null, opened: CameraPipeline | null = null;
   try {
     const ask = (e: CameraEvidence): Promise<CameraAnswer> => link.ask("camera", e), { label } = camera;
     const tiled = onFirefoxLinux() ? await firefoxMode(link, camera, options) : null;
@@ -628,21 +632,25 @@ export async function openCamera(camera: CameraInfo, options: CameraOptions = {}
     };
     let first: FirstPictures<CameraStream> | null = null;
     if (missing) first = await readStarts(() => time.without(open()), sends, time.now);
-    const { media, video } = first?.start ?? await open(), s = media.getVideoTracks()[0].getSettings() as MediaTrackSettings & Partial<Record<"pan" | "tilt" | "zoom" | "focusDistance", number>>;
+    const { media, video, broken } = first?.start ?? await open(), s = media.getVideoTracks()[0].getSettings() as MediaTrackSettings & Partial<Record<"pan" | "tilt" | "zoom" | "focusDistance", number>>;
     const controls = s.pan !== undefined && s.tilt !== undefined && s.zoom !== undefined && s.focusDistance !== undefined
       ? { pan: s.pan, tilt: s.tilt, zoom: s.zoom, focus: s.focusDistance } : null;
-    const p = new CameraPipeline(link, options, camera, media, video, tiled);
-    const found = await findCalibration(ask, { label, controls }, options, first, sends);
-    p.identity = found.answer;
-    p.calibrationSource = found.source;
-    if (found.answer.needsFirmwareUpdate)
-      throw new DepzError(ErrorCode.LegacyCamera, "the camera's firmware is to be updated first", { serial: found.answer.serial, firmware: found.answer.firmware });
-    if (found.answer.calibration !== null) await p.use(found.answer.calibration);
-    await p.configure({});
-    if (p.calibration?.isStereo) await p.startRecalibration(options.recalibration ?? "continuous");
-    p.begin();
+    const p = opened = new CameraPipeline(link, options, camera, media, video, tiled);
+    const prepare = async (): Promise<void> => {
+      const found = await findCalibration(ask, { label, controls }, options, first, sends);
+      p.identity = found.answer;
+      p.calibrationSource = found.source;
+      if (found.answer.needsFirmwareUpdate)
+        throw new DepzError(ErrorCode.LegacyCamera, "the camera's firmware is to be updated first", { serial: found.answer.serial, firmware: found.answer.firmware });
+      if (found.answer.calibration !== null) await p.use(found.answer.calibration);
+      await p.configure({});
+      if (p.calibration?.isStereo) await p.startRecalibration(options.recalibration ?? "continuous");
+    };
+    await Promise.race([prepare(), broken]); // a model may load for minutes: an unplugged camera is told at once
+    p.begin(broken);
     return p;
   } catch (e) {
+    opened?.close();
     (last as CameraStream | null)?.close();
     link.end(CLOSED);
     throw e;

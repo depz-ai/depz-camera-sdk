@@ -25,6 +25,7 @@
 #include "cameras/camera_models.hpp"
 #include "cameras/camera_specs.hpp"
 #include "common/abi.hpp"
+#include "common/read_json.hpp"
 #include "common/u8path.hpp"
 #include "recording/mkv.hpp"
 
@@ -70,7 +71,7 @@ RecordingFacts read_recording(const std::string &path, const std::string &file) 
     RecordingFacts out;
     for (const recording::MkvAttachment &a : r.attachments()) {
       if (a.name != "camera.json") continue;
-      const json cam = json::parse(a.data, nullptr, false);
+      const json cam = try_read_json<json>(a.data);
       if (!cam.is_object()) refuse(file, path + ": its camera.json is not a JSON object");
       if (cam.contains("serial") && cam["serial"].is_string()) out.serial = cam["serial"].get<std::string>();
       if (cam.contains("base_calibration") && cam["base_calibration"].is_object())
@@ -87,8 +88,7 @@ RecordingFacts read_recording(const std::string &path, const std::string &file) 
 void read_profile(const std::string &path, const std::string &file, StandInCamera &s) {
   std::ifstream in(depz::u8::path(path), std::ios::binary);
   if (!in) refuse(file, "cannot read the profile " + path);
-  const json doc = json::parse(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()),
-                               nullptr, false);
+  const json doc = try_read_json<json>(text_of(in));
   if (!doc.is_object() || !doc.contains("v4l2_controls") || !doc["v4l2_controls"].is_array())
     refuse(file, "the profile " + path + " has no \"v4l2_controls\" list");
   auto number = [&](const json &c, const char *key) -> double {
@@ -388,7 +388,7 @@ std::optional<StandInCamera> stand_in_camera() {
     throw DepzError(DEPZ_E_INVALID_ARGUMENT, "DEPZ_TEST_STAND_IN_CAMERA: cannot read " + file,
                     json{{"file", file}}.dump());
   const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  const json doc = json::parse(text, nullptr, false);
+  const json doc = try_read_json<json>(text);
   const bool has_cal = doc.is_object() && doc.contains("calibration");
   const bool has_rec = doc.is_object() && doc.contains("recording");
   if (doc.is_discarded() || !doc.is_object() || (!has_cal && !has_rec) ||
