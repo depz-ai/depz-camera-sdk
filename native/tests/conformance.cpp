@@ -52,6 +52,12 @@
 #else
 #include <dlfcn.h>
 #endif
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 
 #ifndef DEPZ_TEST_WITH_PRIVATE
 #define DEPZ_TEST_WITH_PRIVATE 0
@@ -172,15 +178,61 @@ depz_context *ctx() {
 }
 #endif
 
-std::string platform() {
+// The device tree's compatible text in lower case; "" without one.
+std::string compatible() {
   std::ifstream f("/proc/device-tree/compatible", std::ios::binary);
-  if (!f) return "none";
+  if (!f) return "";
   std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   std::transform(text.begin(), text.end(), text.begin(), [](char c) { return char(std::tolower(c)); });
+  return text;
+}
+
+std::string platform() {
+  const std::string text = compatible();
   for (const char *n : {"rk3588", "rk3576", "rk3568", "rk3562"})
     if (text.find(n) != std::string::npos) return n;
   if (text.find("rk3582") != std::string::npos) return "rk3588";
   if (text.find("rk3566") != std::string::npos) return "rk3568";
+  return "none";
+}
+
+// The operating system this runner was built for. The need os:<name> (README "needs").
+std::string os_name() {
+#if defined(__ANDROID__)
+  return "android";
+#elif defined(_WIN32)
+  return "windows";
+#elif defined(__APPLE__)
+#if TARGET_OS_OSX
+  return "macos";
+#else
+  return "ios";
+#endif
+#else
+  return "linux";
+#endif
+}
+
+// The GPU of this device as compat.json precision_by_gpu names it, known by its processor
+// (contracts/models/devices.json: a supported Rockchip board's "gpu", an Android device's by
+// ro.soc.model); "none" for any other. The need gpu_model:<name>.
+std::string gpu_model() {
+  const json devices = load(contracts() / "models" / "devices.json");
+  const std::string text = compatible();
+  if (text.find("rockchip") != std::string::npos)
+    for (const auto &d : devices.at("rockchip"))
+      for (const auto &m : d.at("match"))
+        if (text.find(m.get<std::string>()) != std::string::npos)
+          return d.value("supported", false) ? d.value("gpu", std::string("none")) : std::string("none");
+#if defined(__ANDROID__)
+  char value[PROP_VALUE_MAX] = {};
+  __system_property_get("ro.soc.model", value);
+  std::string soc = value;
+  std::transform(soc.begin(), soc.end(), soc.begin(), [](char c) { return char(std::tolower(c)); });
+  for (const auto &d : devices.at("android_gpus"))
+    for (const auto &m : d.at("soc_model"))
+      if (soc == m.get<std::string>()) return d.at("gpu").get<std::string>();
+#endif
   return "none";
 }
 
@@ -309,6 +361,11 @@ bool met(const std::string &need) {
   if (need.rfind("gpu_arch:", 0) == 0) {
     static const std::string arch = gpu_arch();
     return host_value_meets(arch, need.substr(9));
+  }
+  if (need.rfind("os:", 0) == 0) return host_value_meets(os_name(), need.substr(3));
+  if (need.rfind("gpu_model:", 0) == 0) {
+    static const std::string gpu = gpu_model();
+    return host_value_meets(gpu, need.substr(10));
   }
   if (need.rfind("tensorrt:", 0) == 0) {
     static const std::string major = tensorrt_major();

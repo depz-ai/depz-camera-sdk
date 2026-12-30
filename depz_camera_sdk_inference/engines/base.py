@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """InferenceEngine + InferenceFuture ABCs.
 
 Common contract for OpenVINO and ONNX backends. Both engines submit

@@ -75,6 +75,13 @@ if(EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
   set_tests_properties(abi.recording PROPERTIES TIMEOUT 300)
 endif()
 
+# A live camera that stops sending, or starts without JPEG headers, on a stand-in stream (the source's stand_in seam).
+add_executable(abi_live_stream abi_live_stream.cpp)
+target_link_libraries(abi_live_stream PRIVATE depz depz_doctest depz_json depz_opencv depz_warnings depz::internal
+  depz_timing)
+add_test(NAME abi.live-stream COMMAND abi_live_stream)
+set_tests_properties(abi.live-stream PROPERTIES LABELS abi TIMEOUT 120)
+
 # The conformance suite (contracts/sdk/conformance/) through the C ABI: the consumer "c"
 # (conformance) and, through depz.hpp's wrappers, "cpp" (conformance_cpp). Each run appends the
 # scenario IDs it asserted to $DEPZ_VECTOR_SEEN, here a file of its own in the build folder:
@@ -226,6 +233,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "${DEPZ_CONTRACTS_DIR}/usbfs/ve
   add_test(NAME unit.usb-stream COMMAND unit_usb_stream)
   set_tests_properties(unit.usb-stream PROPERTIES LABELS unit TIMEOUT 120
                        ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+endif()
+
+# The camera clock's node (UVC metadata) over a stand-in for the kernel, as unit_usb_stream: its buffers, the
+# pairing with the frames by their stamps, the node found in a sysfs tree of the test's own.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(unit_uvc_meta unit_uvc_meta.cpp)
+  target_link_libraries(unit_uvc_meta PRIVATE depz_capture depz_doctest depz_warnings)
+  target_link_options(unit_uvc_meta PRIVATE -Wl,--wrap=ioctl -Wl,--wrap=poll -Wl,--wrap=__poll_chk)
+  add_test(NAME unit.uvc-meta COMMAND unit_uvc_meta)
+  set_tests_properties(unit.uvc-meta PROPERTIES LABELS unit TIMEOUT 60)
 endif()
 
 # The rectification's own kernel (ARM64) against cv::remap, byte for byte.
@@ -448,19 +465,24 @@ set_tests_properties(unit.pipeline_program_async_stage PROPERTIES LABELS unit TI
 # A program that ends with a depth stage it never released: its model's runs end before the
 # engine's runtime is torn down (on an RK3588's NPU a run left in librknnrt at exit hung the
 # NPU, then SIGSEGV). Public API only; the stage on the reference's replay clip, a catalog
-# model (downloaded on first use: label network). Skipped (77) where the engine does not run
-# (rknn-npu: a Rockchip board with its NPU and the rknn pack; onnx-cpu: the cpu pack).
+# model from this machine's model cache (label network). Skipped (77) where the engine does not run
+# (rknn-npu: a Rockchip board with its NPU and the rknn pack; onnx-cpu: the cpu pack) and where the
+# model is not in the cache.
 # POSIX (posix_spawn).
-set(_depz_exit_clip "${PROJECT_SOURCE_DIR}/../depz-camera-sdk-pure-python/tests/fixtures/sample_stereo.mkv")
+set(_depz_exit_clip "${PROJECT_SOURCE_DIR}/../../tests/fixtures/sample_stereo.mkv")
 if(NOT WIN32 AND DEPZ_WITH_PRIVATE AND EXISTS "${_depz_exit_clip}")
   add_executable(abi_exit_unreleased_stage abi_exit_unreleased_stage.c)
   target_link_libraries(abi_exit_unreleased_stage PRIVATE depz_depth depz_warnings)
-  foreach(_run "rknn-npu;v2-s-320x192;60" "onnx-cpu;v2-s-640x384;3")
+  # onnx-cpu: a model of the golden cases (contracts/golden/manifest.json). The tests reach no site
+  # (DEPZ_TEST_LOOPBACK_ONLY), and those are the models a test machine has: with another one the test
+  # was skipped wherever nobody had downloaded it by hand.
+  foreach(_run "rknn-npu;lite-any-stereo;v2-s-320x192;60" "onnx-cpu;lightstereo;s-sceneflow-opt-256x512;3")
     list(GET _run 0 _engine)
-    list(GET _run 1 _variant)
-    list(GET _run 2 _frames)
+    list(GET _run 1 _model)
+    list(GET _run 2 _variant)
+    list(GET _run 3 _frames)
     add_test(NAME abi.exit-unreleased-stage.${_engine}
-      COMMAND abi_exit_unreleased_stage "${_depz_exit_clip}" ${_engine} lite-any-stereo ${_variant} ${_frames})
+      COMMAND abi_exit_unreleased_stage "${_depz_exit_clip}" ${_engine} ${_model} ${_variant} ${_frames})
     set_tests_properties(abi.exit-unreleased-stage.${_engine} PROPERTIES LABELS "abi;network" TIMEOUT 300 PROCESSORS 4
       SKIP_RETURN_CODE 77)
   endforeach()
@@ -566,11 +588,42 @@ file(MAKE_DIRECTORY ${_depz_parity_reports})
 list(JOIN DEPZ_PARITY_FAMILIES "\n" _depz_parity_lines)
 file(WRITE ${_depz_parity_reports}/families.txt "${_depz_parity_lines}\n")
 add_test(NAME parity.unit COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --expect-families ${_depz_parity_list}
-  --report ${_depz_parity_reports}/unit.json -tce=families)
+  --report ${_depz_parity_reports}/unit.json "-tce=families,physical*")
 # Alone, and longer than its longest wait (120 s): the recalibration controller's cases have upper
 # limits on the clock.
 set_tests_properties(parity.unit PROPERTIES LABELS "parity;${_depz_jpeg_label}" TIMEOUT 300 RUN_SERIAL TRUE)
+# Recalibration on rendered places (closed: recal_physical_tests.cpp): about 25 s on 8 cores, a minute and a half of one.
+if(DEPZ_WITH_PRIVATE AND TARGET depz_private_parity)
+  add_test(NAME parity.recalibration-physical COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} "-tc=physical*")
+  set_tests_properties(parity.recalibration-physical PROPERTIES LABELS "parity;slow" TIMEOUT 300 PROCESSORS 4)
+endif()
+# Compared by another program's test cases (run_family_elsewhere.cmake), where that program is built;
+# elsewhere the harness's own entry says "compared elsewhere: skipped".
+set(_depz_compared_by "")
+function(_depz_family_compared_by family program count cases)
+  add_test(NAME parity.${family} COMMAND ${CMAKE_COMMAND} -DPARITY=$<TARGET_FILE:parity> -DCONTRACTS=${DEPZ_CONTRACTS_DIR}
+    -DFAMILY=${family} -DREPORT=${_depz_parity_reports}/family-${family}.json -DPROGRAM=$<TARGET_FILE:${program}>
+    "-DCASES=${cases}" -DCOUNT=${count} -DBY=${program} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_family_elsewhere.cmake)
+  set_tests_properties(parity.${family} PROPERTIES LABELS parity TIMEOUT 300
+    ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}"
+    SKIP_REGULAR_EXPRESSION "^contracts not found: skipped")
+endfunction()
+if(DEPZ_WITH_PRIVATE)
+  _depz_family_compared_by(recalibration-reset abi_recalibration_hooks 1 "*(reset_vectors.json)*")
+  _depz_family_compared_by(recalibration-stored-correction abi_recalibration_hooks 2 "*(stored_correction_vectors.json)*")
+  # wall-clock waits, as abi.recalibration-hooks
+  set_tests_properties(parity.recalibration-reset parity.recalibration-stored-correction PROPERTIES RUN_SERIAL TRUE)
+  _depz_family_compared_by(engine-placement parity 1 "the placement guarantee's rules*")
+  list(APPEND _depz_compared_by recalibration-reset recalibration-stored-correction engine-placement)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")  # unit_engines, below
+  _depz_family_compared_by(runtime-version unit_engines 1 "EngineInfo.runtime_version is*")
+  list(APPEND _depz_compared_by runtime-version)
+endif()
 foreach(family ${DEPZ_PARITY_FAMILIES})
+  if(family IN_LIST _depz_compared_by)
+    continue()
+  endif()
   add_test(NAME parity.${family} COMMAND parity --contracts ${DEPZ_CONTRACTS_DIR} --family ${family}
     --report ${_depz_parity_reports}/family-${family}.json -tc=families)
   set_tests_properties(parity.${family} PROPERTIES LABELS "parity;${_depz_jpeg_label}" TIMEOUT 120 SKIP_RETURN_CODE 77)

@@ -153,7 +153,7 @@ void CameraCapture::open() {
   // the camera clock beside the stream (the pairing needs the frames' times on the host clock)
   if (o_.camera_clock && timer_->model() && host_clock_ts_) {
     try {
-      clock_ = platform::open_frame_clock(o_.node);
+      clock_ = o_.open_frame_clock ? o_.open_frame_clock(o_.node) : platform::open_frame_clock(o_.node);
     } catch (const DepzError &e) {
       clock_.reset();  // busy or not a metadata node: frames are timed by their arrival
       if (o_.log)

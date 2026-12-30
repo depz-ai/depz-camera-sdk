@@ -1,16 +1,17 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Contributing to the native SDK
 
-## The reference comes first
+## The contract comes first
 
-The behaviour of the SDK is defined by its reference implementation (Python)
-and by the contracts (data and test vectors) made from it. The native SDK
-follows them: a change of behaviour - an algorithm, a default, an error, a
-format - is made in the reference and its contracts first, and then here,
-where the parity harness checks it against the vectors. A pull request that
-changes behaviour only here cannot be taken as it is: describe the change in
-an issue, and it is carried into the reference first. Fixes of the port
-itself (a crash, a leak, a platform, the build) are welcome directly.
+The behaviour of the SDK is defined by its contracts: data and test vectors
+that this SDK and every binding over it are held to. A change of behaviour -
+an algorithm, a default, an error, a format - starts with the contract or
+with an expected value worked out without this code (by hand, from the
+physics, by an independent tool), then comes the C++ with a test on it, then
+the bindings. A pull request that changes behaviour without such a value
+cannot be taken as it is: describe the change in an issue, and the contract
+is changed first. Fixes that change no answer (a crash, a leak, a platform,
+the build) are welcome directly.
 
 ## Build and test
 
@@ -38,7 +39,7 @@ export check on its own.
   development repository's `scripts/export_contracts.py`: change the
   contract, not the copy.
   So are `src/timing/*.inc` and `src/cameras/camera_models.inc`, and
-  `tests/open_fixtures.inc` (the unit tests' cases, made by the reference
+  `tests/open_fixtures.inc` (the unit tests' cases, made
   through `tools/native/make_open_fixtures.py`): never edited by hand.
 
 ## Adding an extension
@@ -50,7 +51,7 @@ file in `examples/`, add one `depz_example(<name> <file>)` line to
 `examples/CMakeLists.txt` and keep it short: it is documentation that runs.
 
 A new kind of extension point is a change of the interface: it is drawn in
-the contract (`c_api.md`, section 12) with the reference's interface beside
+the contract (`c_api.md`, section 12) with the Python interface beside
 it, then implemented here with a vtable (`struct_size`, `user`, `release`),
 a base class in `depz.hpp`, a test and an example.
 

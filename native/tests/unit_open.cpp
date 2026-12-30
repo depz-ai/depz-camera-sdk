@@ -20,6 +20,7 @@
 #include "cameras/camera_specs.hpp"
 #include "cameras/frame_info.hpp"
 #include "cameras/name_rule.hpp"
+#include "cameras/resolve.hpp"
 #include "depth/disparity_rules.hpp"
 #include "geometry/depth.hpp"
 #include "geometry/lens.hpp"
@@ -188,6 +189,25 @@ TEST_CASE("the camera families' timing model") {
   }
 }
 
+TEST_CASE("every camera model of the catalog has a timing model in every mode it has") {
+  // the reference: test_every_catalog_model_and_mode_has_a_timing_model; the fast modes too: a mode without
+  // one would be timed by the frames' arrival without a word
+  for (const cameras::CameraModel &m : cameras::camera_models()) {
+    const cameras::FamilyData *family = cameras::spec_by_camera_family(m.camera_family);
+    REQUIRE_MESSAGE(family != nullptr, m.sku);
+    CHECK_MESSAGE(timing::family_table(m.camera_family) != nullptr, m.sku);
+    const cameras::FamilyData fast = cameras::with_fast_modes(*family, m.eye_rotations_deg != std::array<int32_t, 2>{0, 0});
+    REQUIRE(fast.n_modes > 0);
+    for (size_t i = 0; i < fast.n_modes; i++) {
+      const cameras::ModeData &mode = fast.modes[i];
+      CAPTURE(m.sku);
+      CAPTURE(std::string(mode.slug));
+      CHECK(timing::timing_model(m.camera_family, mode.fourcc, mode.height, mode.stereo,
+                                 static_cast<int64_t>(1e9 / mode.fps)).has_value());
+    }
+  }
+}
+
 TEST_CASE("the frame-info ring's entries") {
   namespace fi = cameras::frame_info;
   auto unhex = [](const std::string &h) {
@@ -338,6 +358,74 @@ TEST_CASE("the DEPZ name rule (read_name, camera_identity) and the Linux label")
     const std::string label = c["label"].get<std::string>();
     CHECK(d.label() == (label.empty() ? std::nullopt : std::optional<std::string>(label)));
     CHECK(of(cameras::record_format(label, usb)) == c["record_format"]);
+  }
+}
+
+// The refusals written by hand (the reference's test_camera_discovery.py): old firmware names itself in an old
+// form or carries too small a number and is offered the update; a name that is not of the scheme, a serial that
+// is none and another camera's product id are not, whatever else is right.
+TEST_CASE("which attached cameras are refused, and as what (refuse_identity)") {
+  struct Row {
+    const char *name, *usb, *pid;  // nullptr: the system gives none
+    depz_status code;              // DEPZ_OK: not refused
+    const char *serial;
+    json details = json::object();  // what the details say at least
+  };
+  const auto pid_of = [](const char *serial) { return cameras::camera_model_of_serial(serial)->usb_pid; };
+  CHECK(pid_of("RRX6L1PSJ4") == "e027");
+  const char *ok = "DEPZ Varius RRX6L1PSJ4-8-1-81-9ad0";
+  const depz_status legacy = DEPZ_E_LEGACY_CAMERA, other = DEPZ_E_UNRECOGNISED_CAMERA, serial = DEPZ_E_INVALID_SERIAL;
+  const std::vector<Row> rows{
+      {ok, nullptr, "e027", DEPZ_OK, ""},
+      {ok, nullptr, nullptr, DEPZ_OK, ""},
+      // the old name forms, on any product id
+      {"Varius v2.1 RNERTBB19W", nullptr, "a1b2", legacy, "RNERTBB19W"},
+      {"DEPZ Varius v2.1 RRX6L1PSJ4", "SOMETHINGELSE", "acb8", legacy, "RRX6L1PSJ4"},
+      {"DEPZ Varius v2.1 RRX6L1PSJ4", "RRX6L1PSJ4", "e027", legacy, "RRX6L1PSJ4"},
+      {"DEPZ Varius v2.1 RRX6L1PSJ4", "RRX6L1PSJ4", "e00b", legacy, "RRX6L1PSJ4"},
+      {"DEPZ Varius v2.1 RRX6L1PSJ4", nullptr, nullptr, legacy, "RRX6L1PSJ4"},
+      // neither form
+      {"DEPZ Varius v2.1 RRX6L1PSJ4-8-1-81", "RRX6L1PSJ4-8-1-81", "eed0", other, "RRX6L1PSJ4"},
+      {ok, "RRX6L1PSJ4-8-1-81", "e027", other, "RRX6L1PSJ4"},
+      {ok, "RRX6L1PSJ4-8-1-81", "eed0", other, "RRX6L1PSJ4"},
+      {"DEPZ Varius RRX6L1PSJ4-8-1", "RRX6L1PSJ4-8-1-81", "eed0", other, "RRX6L1PSJ4"},
+      {"DEPZ Varius v2.1 RRX6L1PSJ4-3", nullptr, nullptr, other, "RRX6L1PSJ4"},
+      {"DEPZ Varius v2.1 RRX6L1PSJ4 1AoALQDWhWrZWtYeAfFz8fRkCALATNPsAxP9iA9Vq-VrmRb4Vm_X0URgEQLbbM_-z_vgPnjIdms-FGS5oAnH-C4zf",
+       "RRX6L1PSJ4", "eed0", other, "RRX6L1PSJ4"},  // the calibration as an earlier program wrote it into the name
+      {"DEPZ Varius v2.1 RRX6.L1PSJ4", nullptr, nullptr, other, nullptr},
+      // of the scheme, but no camera of the catalog
+      {"DEPZ Minima TESTMPRM7UGHV-1-1-81-ceb4", nullptr, nullptr, serial, "TESTMPRM7UGHV", {{"reason", "invalid-serial"}}},
+      {"DEPZ Minima RRX6L1PSJ4X-1-1-81-20c8", nullptr, nullptr, serial, "RRX6L1PSJ4X", {{"reason", "invalid-serial"}}},
+      {ok, nullptr, "e00b", serial, "RRX6L1PSJ4", {{"reason", "wrong-product-id"}, {"pid", "e00b"}, {"expected_pid", "e027"}}},
+      {ok, nullptr, "eed0", serial, "RRX6L1PSJ4", {{"reason", "wrong-product-id"}, {"pid", "eed0"}, {"expected_pid", "e027"}}},
+      {ok, nullptr, "acb8", serial, "RRX6L1PSJ4", {{"reason", "wrong-product-id"}, {"pid", "acb8"}, {"expected_pid", "e027"}}},
+      // too small a firmware number: the least one of the model's own image
+      {"DEPZ Varius RRX6L1PSJ4-1-1-81-6b51", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 1}, {"min_firmware", 8}}},
+      {"DEPZ Varius RRX6L1PSJ4-7-1-81-91fc", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 7}, {"min_firmware", 8}}},
+      {"DEPZ Varius VVX6L1PSJ4-6-1-81-d235", nullptr, "e01b", legacy, "VVX6L1PSJ4", {{"firmware", 6}, {"min_firmware", 7}}},
+      {"DEPZ Minima ANX6L1PSJ4-1-1-81-d652", nullptr, "e00b", legacy, "ANX6L1PSJ4", {{"firmware", 1}, {"min_firmware", 3}}},
+      {"DEPZ Minima ANX6L1PSJ4-2-1-81-2824", nullptr, "e00b", legacy, "ANX6L1PSJ4", {{"firmware", 2}, {"min_firmware", 3}}},
+      {"DEPZ Minima ANX6L1PSJ4-3-1-81-7df6", nullptr, "e00b", DEPZ_OK, ""},
+      {"DEPZ Clarity CN00000001-1-1-81-df74", nullptr, "e001", legacy, "CN00000001", {{"firmware", 1}, {"min_firmware", 2}}},
+  };
+  for (const Row &r : rows) {
+    CAPTURE(std::string(r.name));
+    CAPTURE(std::string(r.usb ? r.usb : "(none)"));
+    CAPTURE(std::string(r.pid ? r.pid : "(none)"));
+    cameras::DeviceFacts d;
+    d.name = d.label = r.name;
+    if (r.usb) d.usb_serial = r.usb;
+    d.vid = "1bcf";
+    if (r.pid) d.pid = r.pid;
+    const std::optional<cameras::Refusal> got = cameras::refuse_identity(d);
+    CHECK((got ? got->code : DEPZ_OK) == r.code);
+    if (!got || got->code != r.code) continue;
+    if (r.serial) CHECK(got->serial == r.serial);
+    const json details = json::parse(got->details);
+    if (r.serial) CHECK(details["serial"] == r.serial);
+    for (const auto &[k, v] : r.details.items()) CHECK(details[k] == v);
+    // only old firmware is told to update
+    CHECK((got->message.find("update_firmware") != std::string::npos) == (r.code == legacy));
   }
 }
 

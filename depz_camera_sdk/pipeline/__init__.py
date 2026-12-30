@@ -1,98 +1,34 @@
-"""Pipeline + its stages + everything that lives inside its lifecycle.
+# SPDX-License-Identifier: Apache-2.0
+"""The pipeline (the reference's ``depz_camera_sdk.pipeline``): ``source`` -> decode ->
+rectify -> stages -> :class:`FramePacket`, over ``depz_pipeline_*``. The records are
+the reference's own (``types.py``, vendored); :class:`Pipeline` (``pipeline.py``) and
+its sub-objects (``handles.py``) are the binding's."""
+from __future__ import annotations
 
-Public API: :class:`Pipeline` with its stage interface (:class:`Stage`,
-:class:`CanvasRequest`, :class:`StageGeometry`, :class:`StageFrame`,
-:class:`StagePending`, :class:`StageBuildContext`; ``contracts/sdk/pipeline.md``;
-the depth model as a stage is ``depz_camera_sdk_depth.DepthStage``), the one
-factory from a description (:func:`build_pipeline`,
-:func:`register_stage_kind`), its settings (:class:`PipelineConfig`,
-:class:`Stream`), its sub-objects (:class:`ControlSet`, :class:`Replay`,
-:class:`Recording` with :class:`RecordingOptions`), the value types it
-produces (:class:`FramePacket`, :class:`PipelineInfo` with
-:class:`FilterInfo`, :class:`ErrorInfo`, :class:`PipelineMetrics`,
-:class:`RecordingStatus`, :class:`RecordingResult`,
-:class:`RecalibrationStatus`, :class:`RecalibrationEvent`,
-:class:`RecalibrationSample`) and :class:`Recalibration`, the object behind
-``pipeline.recalibration``, with its settings (:class:`RecalibrationConfig`,
-:class:`RecalibrationMode`, :class:`RecalibrationProfile`), the codes of its
-status (:class:`RecalibrationState`, :class:`RecalibrationGrade`,
-:class:`RecalibrationReason`, :class:`RecalibrationUnavailable`) and the
-:class:`Correction` it works in.
-
-Internal helpers (factory, metrics counters,
-recording_controller, recorder) are reachable as submodules but
-aren't re-exported here — application code shouldn't need them.
-"""
-
-from .pipeline import Pipeline
+from .handles import ControlSet, Recalibration, Recording, Replay
 from .description import StageBuildContext, build_pipeline, register_stage_kind
+from .pipeline import Pipeline
 from .stage import CanvasRequest, Stage, StageFrame, StageGeometry, StagePending
-from .handles import ControlSet, Recording, Replay
-from ..recalibration import Recalibration
-from .types import (
-    Correction,
-    ErrorInfo,
-    FilterInfo,
-    PipelineConfig,
-    PipelineInfo,
-    PipelineMetrics,
-    RecalibrationConfig,
-    RecalibrationEvent,
-    RecalibrationDistance,
-    RecalibrationGrade,
-    RecalibrationMode,
-    RecalibrationProfile,
-    RecalibrationReason,
-    RecalibrationSample,
-    RecalibrationState,
-    RecalibrationStatus,
-    RecalibrationUnavailable,
-    RecordingOptions,
-    RecordingResult,
-    RecordingStatus,
-    Stream,
-    FramePacket,
-    Intrinsics,
-)
+from .types import (Correction, ErrorInfo, FilterInfo, FramePacket, Intrinsics, PipelineConfig, PipelineInfo,
+                    PipelineMetrics, RecalibrationConfig, RecalibrationDistance, RecalibrationEvent,
+                    RecalibrationGrade,
+                    RecalibrationMode, RecalibrationProfile, RecalibrationReason,
+                    RecalibrationSample, RecalibrationState, RecalibrationStatus,
+                    RecalibrationUnavailable, RecordingOptions, RecordingResult, RecordingStatus,
+                    Stream)
 
 __all__ = [
-    "Pipeline",
-    "Stage",
-    "CanvasRequest",
-    "StageGeometry",
-    "StageBuildContext",
-    "StageFrame",
-    "StagePending",
-    "build_pipeline",
-    "register_stage_kind",
-    "PipelineConfig",
-    "PipelineInfo",
-    "FilterInfo",
-    "ErrorInfo",
-    "Stream",
-    "ControlSet",
-    "Replay",
-    "Recording",
-    "RecordingOptions",
-    "FramePacket",
-    "Intrinsics",
-    "PipelineMetrics",
-    "RecordingStatus",
-    "RecordingResult",
-    "Recalibration",
-    "RecalibrationConfig",
-    "RecalibrationMode",
-    "RecalibrationProfile",
-    "RecalibrationStatus",
-    "RecalibrationState",
-    "RecalibrationDistance",
-    "RecalibrationGrade",
+    "Pipeline", "PipelineConfig", "PipelineInfo", "FilterInfo", "ErrorInfo", "Stream", "Replay",
+    "Recording", "RecordingOptions", "FramePacket", "PipelineMetrics", "RecordingStatus",
+    "RecordingResult", "Recalibration", "RecalibrationConfig", "RecalibrationMode", "RecalibrationProfile",
+    "RecalibrationStatus", "RecalibrationState", "RecalibrationGrade", "RecalibrationDistance",
     "RecalibrationReason",
-    "RecalibrationUnavailable",
-    "RecalibrationEvent",
-    "RecalibrationSample",
-    "Correction",
+    "RecalibrationUnavailable", "RecalibrationEvent", "RecalibrationSample", "Correction",
+    "Stage", "StageFrame", "StageGeometry", "StagePending", "CanvasRequest",
+    "StageBuildContext", "build_pipeline", "register_stage_kind",
+    "ControlSet", "Intrinsics",
 ]
+
 
 # Every public class and function names this public path as its __module__ (_public_path).
 from depz_camera_sdk._public_path import publish as _publish  # noqa: E402

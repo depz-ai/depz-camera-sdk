@@ -477,6 +477,7 @@ TEST_CASE("a first frame that cannot be written does not cost the calibration") 
   o.height = 16;
   o.source_fourcc = "NV12";
   o.initial_calibration = calibration_packet("start", 1);
+  o.controls = [] { return ojson{{"exposure", 7}}; };
   Recorder rec(o);
   rec.start();
   rec.feed(frame("short", 0));  // not a whole picture: not written
@@ -491,6 +492,97 @@ TEST_CASE("a first frame that cannot be written does not cost the calibration") 
   CHECK(got[0].first == 0);
   CHECK(got[0].second == calibration_packet("start", 1));
   CHECK(got[1].second == calibration_packet("user", 2));
+  CHECK(got[1].first == 0);  // in force from the first frame that was written on
+  CHECK(packets(path, "camera_controls") == std::vector<std::pair<int64_t, ojson>>{{0, ojson{{"exposure", 7}}}});
+  std::error_code ec;
+  fs::remove(path, ec);
+}
+
+TEST_CASE("a jump back whose frame is not written is marked at the next one") {
+  // FORMAT.md 4.7: the jump is a pause from the last frame written to the next one written.
+  // Frames of 33.333 ms: 0, 1, 2, back to 0 (not a whole picture: lost), 1, 2.
+  const fs::path path = temp("jump-lost.mkv");
+  RecorderOptions o = options(path);
+  o.width = 64;
+  o.height = 16;
+  o.source_fourcc = "NV12";
+  Recorder rec(o);
+  rec.start();
+  const std::string whole(64 * 16 * 3 / 2, '\x80');
+  for (const int64_t k : {0, 1, 2}) rec.feed(frame(whole, k));
+  rec.feed(frame("short", 0));
+  for (const int64_t k : {1, 2}) rec.feed(frame(whole, k));
+  const RecordingResult r = rec.stop();
+  CHECK_FALSE(r.error.has_value());
+  CHECK(r.frames == 5);
+  CHECK(r.dropped == 1);
+  std::vector<int64_t> times;
+  {
+    const MkvReader mkv(path.string());
+    for (const MkvBlock &b : mkv.blocks(*mkv.video_track())) times.push_back(b.time_ms);
+  }
+  CHECK(times == Times{0, 33, 67, 100, 133});
+  CHECK(packets(path, "recording") ==
+        std::vector<std::pair<int64_t, ojson>>{{67, ojson{{"paused", true}}}, {100, ojson{{"paused", false}}}});
+  std::error_code ec;
+  fs::remove(path, ec);
+}
+
+TEST_CASE("the declared rate is the capture mode's, a fraction too") {
+  const fs::path path = temp("rate.mkv");
+  RecorderOptions o = options(path);
+  o.camera = ojson{{"serial", "PUMP-0001"}};
+  o.capture_mode = "320x240@7.5/MJPG/stereo";
+  Recorder rec(o);
+  rec.start();
+  rec.feed(frame(noise_jpeg(), 0));
+  CHECK_FALSE(rec.stop().error.has_value());
+  Replay src(path.string(), ReplayOptions{false, false, false});
+  src.open();
+  CHECK(src.mode_slug() == "320x240@7.5/MJPG/stereo");
+  CHECK(src.fps_target() == 7.5);
+  src.close();
+  std::error_code ec;
+  fs::remove(path, ec);
+}
+
+TEST_CASE("a frame_timing packet without rows reads as 0 rows, one whose rows is no integer is skipped") {
+  // FORMAT.md, frame_timing: `rows` came later than the track; 0 when not known.
+  const fs::path path = temp("rows.mkv");
+  const std::string jpeg = noise_jpeg();
+  const ojson base{{"exposure_start_ns", 1000},      {"exposure_end_ns", 9000},   {"exposure_ns", 5000},
+                   {"row_time_ns", 10},              {"timestamp_uncertainty_ns", 7}, {"exposure_uncertainty_ns", 3},
+                   {"utc_offset_ns", nullptr},       {"time_source", "device_clock"}, {"clock_domain", "linux_monotonic"}};
+  ojson with = base, bad = base;
+  with["rows"] = 240;
+  bad["rows"] = "240";
+  size_t track = 0;
+  while (track < kTracks.size() && kTracks[track] != "frame_timing") track++;
+  REQUIRE(track < kTracks.size());
+  {
+    MkvWriter w(path.string(), {"V_MJPEG", "", 640, 240}, std::vector<std::string>(kTracks.begin(), kTracks.end()), "test");
+    w.set_tag(std::string(kSchemaTag), std::to_string(kSchema));
+    w.set_tag("CAPTURE_MODE", "320x240@30/MJPG/stereo");
+    w.add_attachment("camera.json", "application/json", R"({"serial": "RRX6L1PSJ4"})");
+    int64_t t = 0;
+    for (const ojson &packet : {base, with, bad}) {
+      w.write_video(t, jpeg);
+      w.write_subtitle(track, t, packet.dump());
+      t += 33'000;
+    }
+    w.close();
+  }
+  Replay r(path.string(), ReplayOptions{false, false, false});
+  r.open();
+  const auto first = r.grab(1000), second = r.grab(1000), third = r.grab(1000);
+  REQUIRE((first && second && third));
+  REQUIRE(first->timing.has_value());
+  CHECK(first->timing->rows == 0);
+  CHECK(first->timing->exposure_ns == 5000);
+  REQUIRE(second->timing.has_value());
+  CHECK(second->timing->rows == 240);
+  CHECK_FALSE(third->timing.has_value());
+  r.close();
   std::error_code ec;
   fs::remove(path, ec);
 }
@@ -533,6 +625,9 @@ TEST_CASE("a calibration change is kept when the queue is full, and a resume's m
   CHECK(marks[0].second == ojson{{"paused", true}});
   CHECK(marks[1].second == ojson{{"paused", false}});
   CHECK(marks[1].first == (90 * kFrameUs + 500) / 1000);
+  const auto stats = packets(path, "stats");
+  REQUIRE_FALSE(stats.empty());
+  CHECK(stats.back().second.at("metadata_dropped") == 0);
   std::error_code ec;
   fs::remove(path, ec);
 }
@@ -566,25 +661,54 @@ TEST_CASE("a calibration change that found the queue full, with no frame after i
 }
 
 #if defined(__linux__)
+namespace {
+
+// No file of this process grows beyond a size (a full disk), until the end of the scope.
+struct Limit {
+  rlimit was{};
+  Limit() {
+    ::signal(SIGXFSZ, SIG_IGN);
+    ::getrlimit(RLIMIT_FSIZE, &was);
+  }
+  void set(rlim_t bytes) const {
+    rlimit now = was;
+    now.rlim_cur = bytes;
+    REQUIRE(::setrlimit(RLIMIT_FSIZE, &now) == 0);
+  }
+  ~Limit() {
+    ::setrlimit(RLIMIT_FSIZE, &was);
+    ::signal(SIGXFSZ, SIG_DFL);
+  }
+};
+
+}  // namespace
+
+TEST_CASE("a file that cannot be closed is an error of the recording") {
+  // The last data, the index and the duration are written at the stop: it says the file lacks them.
+  const fs::path path = temp("unclosed.mkv");
+  RecordingResult r;
+  {
+    const Limit limit;
+    Recorder rec(options(path));
+    rec.start();
+    rec.feed(frame(noise_jpeg(), 0));
+    rec.wait_idle();
+    CHECK_FALSE(rec.status().error.has_value());
+    limit.set(static_cast<rlim_t>(fs::file_size(path)));
+    r = rec.stop();
+  }
+  CHECK(r.frames == 1);
+  REQUIRE(r.error.has_value());
+  CAPTURE(*r.error);
+  CHECK(r.error->find(path.string()) != std::string::npos);
+  CHECK(r.error->find("write") != std::string::npos);
+  std::error_code ec;
+  fs::remove(path, ec);
+}
+
 TEST_CASE("a disk full for a moment leaves a whole file") {
   // A write that failed part way moved the file on: the next one landed after the torn piece and
   // every offset was wrong; a header that failed was never written again.
-  struct Limit {
-    rlimit was{};
-    Limit() {
-      ::signal(SIGXFSZ, SIG_IGN);
-      ::getrlimit(RLIMIT_FSIZE, &was);
-    }
-    void set(rlim_t bytes) const {
-      rlimit now = was;
-      now.rlim_cur = bytes;
-      REQUIRE(::setrlimit(RLIMIT_FSIZE, &now) == 0);
-    }
-    ~Limit() {
-      ::setrlimit(RLIMIT_FSIZE, &was);
-      ::signal(SIGXFSZ, SIG_DFL);
-    }
-  };
   const std::string jpeg = noise_jpeg();
   for (const rlim_t room : {rlim_t{100}, rlim_t{3'000'000}}) {  // within the header; within the second cluster
     CAPTURE(room);

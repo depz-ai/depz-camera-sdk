@@ -81,7 +81,7 @@ inline bool reached(F done, int deadline_ms = 180000) {
   return true;
 }
 
-// tests/_helpers.py make_calib_dict(640, 360): zero distortion, f 500, the principal
+// tests/helpers/_helpers.py make_calib_dict(640, 360): zero distortion, f 500, the principal
 // point at the centre, identity rotations, the right eye 6 cm to the side.
 inline json camera(int idx, const char *role, double tx) {
   json params = {{"f", {{"val", 500.0}}}, {"ar", {{"val", 1.0}}}, {"cx", {{"val", EYE_W / 2.0}}},

@@ -254,8 +254,8 @@ Result run_camera_timing(const std::filesystem::path &contracts) {
     }
   }
 
-  // synthetic_overflow, synthetic_one_pts: next_pts
-  for (const char *key : {"synthetic_overflow", "synthetic_one_pts"}) {
+  // synthetic_overflow, synthetic_one_pts, synthetic_off_headers: next_pts
+  for (const char *key : {"synthetic_overflow", "synthetic_one_pts", "synthetic_off_headers"}) {
     for (const json &o : v[key]) {
       Check c(r, std::string(key) + " " + o["what"].get<std::string>());
       FrameTimer timer(o["family"].get<std::string>(), o["fourcc"].get<std::string>(), o["eye_h"].get<int32_t>(),
@@ -347,9 +347,14 @@ Result run_camera_timing(const std::filesystem::path &contracts) {
     }
   }
 
-  // synthetic_latch: a manual write's start time against the camera's latch point
-  for (const json &s : v["synthetic_latch"]) {
-    Check c(r, "synthetic_latch " + s["what"].get<std::string>());
+  // synthetic_latch: a manual write's start time against the camera's latch point;
+  // synthetic_stale_pts: a PTS of the stream before, a step longer than any frame
+  std::vector<std::pair<std::string, const json *>> written;
+  for (const char *key : {"synthetic_latch", "synthetic_stale_pts"})
+    for (const json &s : v.at(key)) written.emplace_back(key, &s);
+  for (const auto &[key, item] : written) {
+    const json &s = *item;
+    Check c(r, key + " " + s["what"].get<std::string>());
     FrameTimer timer(s["family"].get<std::string>(), s["fourcc"].get<std::string>(), s["eye_h"].get<int32_t>(),
                      s["stereo"].get<bool>(), s["nominal_period_ns"].get<int64_t>(), timing::Platform::linux,
                      s["clock_domain"].get<std::string>());

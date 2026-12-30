@@ -1,7 +1,6 @@
-"""The engines' records: plain frozen dataclasses, no behaviour. The client binding
-carries this file as it is and fills the records from the C structs (contracts/sdk/
-porting.md, "Vendored Python modules"). Each is public where its module re-exports it
-(__module__: its public path)."""
+# SPDX-License-Identifier: Apache-2.0
+"""The engines' records: plain frozen dataclasses, no behaviour, filled from the
+C structs. Each is public where its module re-exports it (__module__: its public path)."""
 from dataclasses import dataclass, field
 from typing import Optional
 

@@ -58,7 +58,7 @@ Fast (320x192), a recording of 1280x360 with both eyes, Chrome 159 without a win
 | Depth runs on | Depth frames per second |
 |---|---|
 | NVIDIA RTX 5070 laptop graphics card, WebGPU | 39 and 58 (two runs) |
-| Intel Arrow Lake graphics in the processor, WebGPU | 25 and 26 (two runs) |
+| Intel Arrow Lake graphics in the processor, WebGPU | not measured with 0.8.4 (slower than the 25 and 26 of 0.8.3) |
 | the same computer's processor | 5 to 6 |
 
 Other programs were running on the computer. Measured in December 2026.
@@ -70,12 +70,12 @@ The network alone, milliseconds a picture (median), browsers of version 159 on L
 | NVIDIA RTX 5070 Ti laptop, Chrome, WebGPU | 10 to 13 | 19 |
 | the same, Chrome, WebGL | 7 to 8 | 17 |
 | the same, Firefox, WebGL | 12 | 21 to 22 |
-| Intel Arrow Lake graphics, Chrome, WebGPU | 36 to 37 | 89 |
+| Intel Arrow Lake graphics, Chrome, WebGPU (0.8.4) | 87 | not measured with 0.8.4 |
 | the same, Chrome, WebGL | 23 to 25 | 55 to 57 |
 | the same, Firefox, WebGL | 24 to 25 | 59 to 60 |
 | the processor, four cores, Chrome and Firefox | 172 to 176 | 684 to 698 |
 
-Two runs each, nothing else heavy on the computer.
+Two runs each, nothing else heavy on the computer. On Intel's graphics, WebGL is the quicker choice for Fast.
 
 The same on Windows and macOS, recorded pictures one after the other: median, and in brackets the 95th percentile. The disparity on
 WebGL and WebGPU was the processor's to 0.01 pixels (in Edge not compared).

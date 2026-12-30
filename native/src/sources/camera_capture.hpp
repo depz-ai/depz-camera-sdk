@@ -84,6 +84,8 @@ struct CaptureOptions {
   // The stream: the system's (platform::open_capture_stream) unless given (tests).
   std::function<std::unique_ptr<platform::CaptureStream>(const platform::StreamRequest &)> open_stream;
   bool camera_clock = true;  // read the camera clock (Linux: the metadata node), when the family has a model
+  // The camera clock beside the stream: the system's (platform::open_frame_clock) unless given (tests).
+  std::function<std::unique_ptr<platform::FrameClock>(const std::string &node)> open_frame_clock;
   // How often the pump reads the timing controls back (CameraSource's exposure_poll_s: a
   // camera's auto exposure changes them on its own); 0: once, when the controls come.
   int64_t exposure_poll_ns = 1000000000;

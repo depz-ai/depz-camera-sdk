@@ -14,6 +14,12 @@
 #include <string>
 #include <thread>
 
+#if !defined(_WIN32)
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 #include "engines/errors.hpp"
 #include "engines/file_lock.hpp"
 
@@ -84,3 +90,33 @@ TEST_CASE("a file lock: a folder that is not there is an io_error") {
     CHECK(e.details().at("path").get<std::string>().find("x.lock") != std::string::npos);
   }
 }
+
+#if !defined(_WIN32)
+TEST_CASE("a file lock: held against another process, free as soon as that one is killed") {
+  TempDir dir;
+  const std::string lock = (dir.path / "model.onnx.lock").string();
+  int ready[2];
+  REQUIRE(pipe(ready) == 0);
+  const pid_t pid = fork();
+  if (pid == 0) {
+    const FileLock held(lock);
+    const char ok = held.held() ? '1' : '0';
+    if (write(ready[1], &ok, 1) != 1) _exit(1);
+    for (;;) pause();  // never lets go by itself
+  }
+  char ok = 0;
+  CHECK(read(ready[0], &ok, 1) == 1);
+  CHECK(ok == '1');
+  {
+    FileLock mine(lock, false);
+    CHECK_FALSE(mine.held());
+  }
+  kill(pid, SIGKILL);
+  int status = 0;
+  CHECK(waitpid(pid, &status, 0) == pid);
+  FileLock after(lock, false);
+  CHECK(after.held());
+  close(ready[0]);
+  close(ready[1]);
+}
+#endif

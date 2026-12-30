@@ -155,6 +155,7 @@ class FrameTimer {
   int64_t delay_, delay_unc_;
   std::optional<ClockSync> sync_;
   std::optional<FrameRecordConfig> record_config_;
+  std::optional<int64_t> longest_ticks_;  // the longest frame the camera makes (longest_period_ns)
   std::mutex mu_;
 
   const tables::AntiBandingData *anti_banding_ = nullptr;

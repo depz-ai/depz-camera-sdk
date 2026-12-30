@@ -187,9 +187,10 @@ class Edge final : public Filter {
     const Map d = read(data, w, h, 1, stride);
     Map grad{std::vector<float>(d.v.size(), 0.0f), w, h, 1};
     const auto valid = [&](int32_t y, int32_t x) { return d.at(y, x) > 0.0f; };
-    // |a - b| * (both valid): NaN * 0 stays NaN, as numpy's multiply by the mask.
+    // a neighbour without depth (0, negative, NaN) makes no step and hides none
     const auto step = [&](int32_t y0, int32_t x0, int32_t y1, int32_t x1) {
-      const float diff = std::fabs(d.at(y1, x1) - d.at(y0, x0)) * (valid(y0, x0) && valid(y1, x1) ? 1.0f : 0.0f);
+      if (!valid(y0, x0) || !valid(y1, x1)) return;
+      const float diff = std::fabs(d.at(y1, x1) - d.at(y0, x0));
       grad.at(y0, x0) = np_max(grad.at(y0, x0), diff);
       grad.at(y1, x1) = np_max(grad.at(y1, x1), diff);
     };

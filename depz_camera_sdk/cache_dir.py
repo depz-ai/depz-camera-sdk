@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Where the SDK keeps files: its cache directory, and its data directory.
 
 The SDK and components built on it persist on-disk state across runs

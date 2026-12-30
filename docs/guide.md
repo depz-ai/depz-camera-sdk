@@ -35,7 +35,7 @@ source of truth.
 - [Extending the SDK](#extending-the-sdk)
   - [Running your own stereo / mono depth model](#running-your-own-stereo--mono-depth-model)
   - [Custom sources](#custom-sources)
-  - [Adding a new filter](#adding-a-new-filter)
+  - [A filter of your own](#a-filter-of-your-own)
   - [Adding a new lens model](#adding-a-new-lens-model)
 - [Appendix](#appendix)
   - [The camera's name and calibration](#the-cameras-name-and-calibration)
@@ -231,7 +231,7 @@ iteration through five stages:
    │  (1) grab         (2) decode/rectify    (3) inference    (4) post-    │
    │     │                 │                     │                process  │
    │     ▼                 ▼                     ▼                  ▼      │
-   │  FrameSource ──► Calibration ──► DepthInferenceBase ──► Postprocessor │
+   │  FrameSource ──► Calibration ──► DepthInferenceBase ──► post-process  │
    │  (jpeg+pts_us)   (canvas pair)   (disp / depth)         (filters,     │
    │                                                          depth,       │
    │                                                          cloud)       │
@@ -262,7 +262,7 @@ Stage by stage:
   (`pipeline_depth` defaults to 2). Classical backends compute
   synchronously and hand back a pre-completed `EventFuture` — the
   polling loop is uniform.
-- ④ **`Postprocessor.process()`** — `inference.postprocess` (squeeze
+- ④ **Post-processing** — `inference.postprocess` (squeeze
   + crop) → optional disparity filters → `disparity_to_depth` (only
   on the disparity branch) → depth filters → `depth_to_point_cloud`
   → cloud filters → `FramePacket`.
@@ -271,13 +271,13 @@ Stage by stage:
 
 **Branch on `inference.OUTPUTS_DEPTH`.** Stereo backends emit
 disparity in canvas pixels; mono backends emit depth (× scale +
-offset). The postprocessor takes the disparity → depth conversion
+offset). The post-processing takes the disparity → depth conversion
 out of the path on the depth branch — and `FramePacket.disparity` is
 `None`.
 
-**Filters live in `Postprocessor`**, not in the inference. Each
+**Filters live in the post-processing**, not in the inference. Each
 filter declares `OPERATES_ON ∈ {"disparity", "depth", "point_cloud"}`
-and the postprocessor partitions them around the projection steps.
+and the depth stage partitions them around the projection steps.
 
 ### Threading
 
@@ -1609,8 +1609,8 @@ with Pipeline(src, [DepthStage(inference, region=plan.region)]) as pipe:
   Runtime, OpenVINO and TensorRT (one extra file with free input size
   is downloaded on first use), and the classical matchers. `"listed"` —
   only the catalog sizes (other networks; the Rockchip NPU, which runs
-  converted fixed-size files): shape the region with
-  `snap_roi(..., sizes=...)`. On TensorRT every new input size builds
+  converted fixed-size files): `plan_region` for that engine gives a
+  region of such a size. On TensorRT every new input size builds
   its own plan (tens of seconds, cached afterwards).
 - **Moving a region** is cheap: `pipe.stage("depth").set_region(InferenceRoi(...))`
   rebuilds the rectification maps, not the model. A region that does not
@@ -1780,7 +1780,7 @@ colormap normalization and cloud render culling. Both useful,
 distinct.
 
 Writing your own filter is covered in
-[Extending the SDK](#adding-a-new-filter).
+[A filter of your own](#a-filter-of-your-own).
 
 ### Seek (replay only)
 
@@ -2210,32 +2210,33 @@ later frames on. On Windows stamp with
 `True` from `add_fanout(cb)` and calls `cb` for every frame; otherwise
 the pipeline feeds the recorder itself.
 
-### Adding a new filter
+### A filter of your own
 
-Subclass one of `DisparityFilter` /
-`DepthFilter` / `PointCloudFilter` (`depz_camera_sdk_depth.filters`), set `SLUG` + optional `LABEL`,
-declare your controls as typed-control class attributes (`BoolControl` /
-`IntControl` / `FloatControl` / `StrControl` — the first one MUST be an
-`enabled` `BoolControl`), implement `apply()`, then add it to the stock
-chain (`default_filter_chain()` in `depz_camera_sdk_depth/filters/_chain.py`,
-internal: the program reaches it by its slug, `"filter:<slug>"`).
-Read-only properties, default seeding, and the inherited `controls()`
-accessor all come from the control declarations — no boilerplate. The web UI
-surfaces the new panel automatically — no JS changes.
+The filters inside the depth stage are the SDK's: a program switches and sets them by their slug
+(`pipe.controls("filter:<slug>").set(...)`) and cannot add one. Your own runs on the frames you
+take: subclass `DisparityFilter`, `DepthFilter` or `PointCloudFilter`
+(`depz_camera_sdk_depth.filters`), set `SLUG`, declare the controls as class attributes (the first
+one is `enabled`), implement `apply()` and call it on the frame's array:
 
 ```python
+import numpy as np
+from depz_camera_sdk import BoolControl, FloatControl
 from depz_camera_sdk_depth.filters import DepthFilter
 
-class MyFilter(DepthFilter):
-    SLUG = "my_filter"
-    enabled  = BoolControl(default=False, label="Enable")
-    strength = FloatControl(default=0.5,
-                         min=0.0, max=1.0, step=0.05, label="Strength")
+class FarCut(DepthFilter):
+    """Depth beyond the limit is no measurement."""
+    SLUG = "far_cut"
+    enabled = BoolControl(default=True, label="Enable")
+    limit_m = FloatControl(default=4.0, min=0.5, max=20.0, step=0.1, label="Limit, m")
 
     def apply(self, frame):
-        if not self.enabled:          # generated read-only property
+        if not self.enabled:              # each control is a read-only property
             return frame
-        ...                           # use self.strength
+        return np.where(frame > self.limit_m, 0.0, frame)
+
+far_cut = FarCut()
+far_cut.control_set("limit_m", 3.0)       # checked against min, max and step
+depth = far_cut.apply(packet.depth)
 ```
 
 ### Lens models are the SDK's own
@@ -2244,8 +2245,7 @@ The lens models (`LensModel`, `contracts/calibration/lens_models.json`)
 are not an extension point: a new one is a change of the SDK (a
 `Calibration` subclass in `depz_camera_sdk/calibration/` with its
 `_POLYMORPHIC_NAME`, `_LENS_MODEL`, controls and rectification, a value of
-`LensModel` and a row of the contract), made in the reference first and
-carried into the native SDK.
+`LensModel` and a row of the contract).
 
 ---
 

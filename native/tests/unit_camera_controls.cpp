@@ -7,6 +7,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
+#include <cstring>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -158,11 +159,36 @@ TEST_CASE("the storage controls: always MANUAL, pan / tilt by 3600, never refuse
   CHECK(t.h->get("pan_absolute") == -3600);
 }
 
+// The four values of a stored correction through one handle and back through a handle opened later; focus_auto is
+// the focus property's flag alone: switched, it leaves the stored value.
+TEST_CASE("the storage controls: every value written is read by the next handle; focus_auto keeps the focus value") {
+  Handle t;
+  for (const int32_t prop : {0, 1, 3, 6}) t.cc->values[prop] = {0, MANUAL};  // pan, tilt, zoom, focus
+  const std::vector<std::pair<std::string, int64_t>> four{
+      {"pan_absolute", -3600 * 517}, {"tilt_absolute", 3600 * 31}, {"zoom_absolute", 16383}, {"focus_absolute", 8193}};
+  for (const auto &[name, v] : four) CHECK(t.h->set(name, v));
+  t.h->close();
+  t.h = std::make_unique<DshowControls>(std::make_unique<StandIn>(t.vpa), std::make_unique<StandIn>(t.cc));
+  const auto all_there = [&] {
+    for (const auto &[name, v] : four) {
+      CAPTURE(name);
+      CHECK(t.h->get(name) == v);
+    }
+  };
+  all_there();
+  t.cc->values[6].second = AUTO;
+  CHECK(t.h->get("focus_auto") == 1);
+  CHECK(t.h->set("focus_auto", 0));
+  CHECK(t.cc->sets.back() == S(6, 8193, MANUAL));
+  CHECK(t.h->get("focus_auto") == 0);
+  all_there();
+}
+
 TEST_CASE("unknown names, a missing interface, a failing call, close") {
   Handle t;
   CHECK_FALSE(t.h->get("no_such_control").has_value());
   CHECK_FALSE(t.h->set("no_such_control", 1));
-  CHECK_FALSE(t.h->get("power_line_frequency").has_value());  // no DirectShow property of its own
+  CHECK_FALSE(t.h->get("power_line_frequency").has_value());  // without the driver's own properties
   t.vpa->broken = true;
   CHECK_FALSE(t.h->get("brightness").has_value());
   CHECK_FALSE(t.h->set("brightness", 1));
@@ -173,6 +199,50 @@ TEST_CASE("unknown names, a missing interface, a failing call, close") {
   t.h->close();
   CHECK_FALSE(t.h->get("auto_exposure").has_value());
   CHECK_FALSE(t.h->set("auto_exposure", 3));
+}
+
+TEST_CASE("the mains filter is the driver's own property: KSPROPERTY_VIDEOPROCAMP_S as it is in memory") {
+  using depz::platform::KsVideoProcAmp;
+  auto vpa = std::make_shared<Property>(), cc = std::make_shared<Property>();
+  int32_t held = 1;
+  bool refused = false, silent = false;
+  std::vector<uint32_t> types;
+  DshowControls h(std::make_unique<StandIn>(vpa), std::make_unique<StandIn>(cc),
+                  std::make_unique<depz::platform::KsPropertySet>([&](KsVideoProcAmp &d) {
+                    if (silent) throw depz::detail::DepzError(DEPZ_E_TIMEOUT, "no answer", "{}");
+                    if (refused) throw std::runtime_error("E_PROP_SET_UNSUPPORTED");
+                    unsigned char raw[40];
+                    REQUIRE(sizeof d == sizeof raw);
+                    std::memcpy(raw, &d, sizeof raw);
+                    // the set's GUID, the id 13, at 16 and 20; the value at 24
+                    const unsigned char head[20] = {0x60, 0x33, 0xe1, 0xc6, 0xac, 0x30, 0xd0, 0x11, 0xa1, 0x8c,
+                                                    0x00, 0xa0, 0xc9, 0x11, 0x89, 0x56, 13,   0,    0,    0};
+                    CHECK(std::memcmp(raw, head, sizeof head) == 0);
+                    types.push_back(d.type);
+                    if (d.type == 1) d.value = held;
+                    else {
+                      CHECK(raw[20] == 2);
+                      CHECK(d.flags == static_cast<uint32_t>(MANUAL));
+                      std::memcpy(&held, raw + 24, sizeof held);
+                    }
+                  }));
+  CHECK(h.get("power_line_frequency") == 1);
+  CHECK(h.set("power_line_frequency", 2));
+  CHECK(held == 2);
+  CHECK(h.get("power_line_frequency") == 2);
+  CHECK(types == std::vector<uint32_t>{1, 2, 1});
+  CHECK((vpa->sets.empty() && cc->sets.empty()));
+  CHECK_FALSE(h.set("power_line_frequency", INT64_C(1) << 40));
+  refused = true;
+  CHECK_FALSE(h.get("power_line_frequency").has_value());
+  CHECK_FALSE(h.set("power_line_frequency", 1));
+  refused = false, silent = true;  // behind a request without an answer
+  CHECK_THROWS_AS(h.set("power_line_frequency", 1), depz::detail::DepzError);
+  silent = false;
+  CHECK(held == 2);
+  h.close();
+  CHECK_FALSE(h.get("power_line_frequency").has_value());
+  CHECK_FALSE(h.set("power_line_frequency", 1));
 }
 
 TEST_CASE("the control table's Windows and UVC columns (control_table.py)") {

@@ -16,6 +16,7 @@
 #include <unistd.h>
 #endif
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <fstream>
@@ -243,6 +244,151 @@ TEST_CASE("a frame too small is not measured on") {
   CHECK(st.corrections_applied == 0);
   CHECK(history(p).empty());
   CHECK(right_rotation(active_calibration(p)) == right_rotation(calib_dict()));  // as far off as it was: left as it is
+  depz_pipeline_stop(p);
+  depz_pipeline_release(p);
+}
+
+// ---- a fisheye pair ------------------------------------------------------------------------------
+
+namespace {
+
+constexpr int FISH_W = 640, FISH_H = 480;
+constexpr double FISH_F = 190.0;                     // equidistant: r = f theta, 193 degrees across
+constexpr double FISH_TURN = 1.5 * 3.14159265358979323846 / 180.0;
+
+json fisheye_calibration() {
+  json cal = calib_dict();
+  for (json &cam : cal["cameras"]) {
+    cam["model"]["polymorphic_name"] = "LENSMODEL_OPENCV_FISHEYE";
+    json &data = cam["model"]["ptr_wrapper"]["data"];
+    data["CameraModelCRT"]["CameraModelBase"]["imageSize"] = {{"width", FISH_W}, {"height", FISH_H}};
+    json params = {{"f", {{"val", FISH_F}}}, {"ar", {{"val", 1.0}}}, {"cx", {{"val", FISH_W / 2.0}}},
+                   {"cy", {{"val", FISH_H / 2.0}}}};
+    for (const char *k : {"k1", "k2", "k3", "k4"}) params[k] = {{"val", 0.0}};
+    data["parameters"] = params;
+  }
+  return cal;
+}
+
+// Both eyes inside a cube of walls 1.5 m away, the scene's picture on each (turned over from wall to wall). The
+// right eye stands 6 cm to the right and looks FISH_TURN off its calibration about the line between the eyes:
+// a ray (x, y, z) of its own is (x, c y - s z, s y + c z) in the left eye's frame.
+std::vector<uint8_t> fisheye_room() {
+  const std::vector<uint8_t> wall = scene();
+  constexpr double kHalf = 1.5;
+  const double c = std::cos(FISH_TURN), s = std::sin(FISH_TURN);
+  std::vector<uint8_t> out(static_cast<size_t>(FISH_W) * 2 * FISH_H * 3);
+  for (int eye = 0; eye < 2; ++eye)
+    for (int y = 0; y < FISH_H; ++y)
+      for (int x = 0; x < FISH_W; ++x) {
+        const double mx = (x - FISH_W / 2.0) / FISH_F, my = (y - FISH_H / 2.0) / FISH_F, theta = std::hypot(mx, my);
+        const double k = theta > 1e-12 ? std::sin(theta) / theta : 1.0;
+        std::array<double, 3> d{mx * k, my * k, std::cos(theta)};
+        if (eye == 1) d = {d[0], c * d[1] - s * d[2], s * d[1] + c * d[2]};
+        const std::array<double, 3> from{eye == 1 ? 0.06 : 0.0, 0.0, 0.0};
+        size_t axis = 0;
+        double nearest = 1e9;  // (not "far": a macro of windows.h)
+        for (size_t a = 0; a < 3; ++a) {
+          if (std::abs(d[a]) < 1e-12) continue;
+          const double t = (std::copysign(kHalf, d[a]) - from[a]) / d[a];
+          if (t < nearest) nearest = t, axis = a;
+        }
+        const size_t a = axis == 0 ? 1 : 0, b = axis == 2 ? 1 : 2;
+        double u = (from[a] + d[a] * nearest) / kHalf, v = (from[b] + d[b] * nearest) / kHalf;  // -1 .. 1 on the wall
+        if (axis == 1) std::swap(u, v);
+        if (d[axis] < 0) u = -u, v = -v;
+        const double px = std::clamp((u + 1) / 2 * (EYE_W - 1), 0.0, EYE_W - 1.001);
+        const double py = std::clamp((v + 1) / 2 * (EYE_H - 1), 0.0, EYE_H - 1.001);
+        const int ix = static_cast<int>(px), iy = static_cast<int>(py);
+        const double fx = px - ix, fy = py - iy;
+        const auto at = [&](int row, int col) { return static_cast<double>(wall[static_cast<size_t>(row) * EYE_W + col]); };
+        const double value = (1 - fy) * ((1 - fx) * at(iy, ix) + fx * at(iy, ix + 1)) +
+                             fy * ((1 - fx) * at(iy + 1, ix) + fx * at(iy + 1, ix + 1));
+        uint8_t *to = &out[(static_cast<size_t>(y) * FISH_W * 2 + static_cast<size_t>(eye) * FISH_W + x) * 3];
+        to[0] = to[1] = to[2] = static_cast<uint8_t>(std::lround(value));
+      }
+  return out;
+}
+
+depz_source *fisheye_source(depz_context *ctx) {
+  depz_source_vtable_t vt{};
+  vt.struct_size = sizeof vt;
+  vt.user = new Camera{fisheye_room()};
+  vt.open = [](void *, depz_source_info_t *info) {
+    info->width = FISH_W * 2;
+    info->height = FISH_H;
+    info->fps = 30.0;
+    info->is_live = 1;
+    info->is_stereo = 1;
+    std::snprintf(info->name, sizeof info->name, "%s", "Fake fisheye");
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  vt.grab = [](void *user, int32_t, depz_image_t *img, int64_t *pts) {
+    auto *cam = static_cast<Camera *>(user);
+    std::this_thread::sleep_for(std::chrono::milliseconds(33));
+    img->data = cam->pixels.data();
+    img->width = FISH_W * 2;
+    img->height = FISH_H;
+    img->stride_bytes = FISH_W * 2 * 3;
+    img->format = DEPZ_PIX_BGR8;
+    *pts = ++cam->frame * 33333;
+    return static_cast<depz_status>(DEPZ_OK);
+  };
+  vt.release = [](void *user) { delete static_cast<Camera *>(user); };
+  depz_source *s = nullptr;
+  REQUIRE(depz_source_create_custom(ctx, &vt, &s) == DEPZ_OK);
+  s->own_calibration = depz::detail::own_calibration_of(
+      [](void *, depz_calibration **out) { return depz_calibration_from_json(fisheye_calibration().dump().c_str(), out); },
+      vt.user);
+  return s;
+}
+
+}  // namespace
+
+// test_a_fisheye_pipeline_recalibrates(_of_a_programs_camera): the whole pipeline on a wide lens. The answer is the
+// turn the pictures were made with; the lenses stay the factory's, and the view window has no part in it.
+TEST_CASE("a fisheye pipeline recalibrates: the turn of its right eye is found, whatever window is looked through") {
+  Context c;
+  depz_source *s = fisheye_source(c.ctx);
+  depz_recal_config_t rc;
+  depz_recal_config_init(&rc);
+  rc.mode = DEPZ_RECAL_CONTINUOUS;
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.recalibration = &rc;
+  cfg.canvas_width = 640;
+  cfg.canvas_height = 360;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, nullptr, 0, &cfg, &p) == DEPZ_OK);
+  depz_source_release(s);
+  CHECK(status(p).available == 1);
+  CHECK(std::string(status(p).code).empty());
+  const json factory = active_calibration(p);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  REQUIRE(reached([&] {
+    const depz_recal_status_t st = status(p);
+    return st.corrections_applied >= 1 && st.state == DEPZ_RECAL_STATE_ALIGNED;
+  }));
+  // the correction turns what the left eye sees into the right one's frame: the inverse of the eye's own turn
+  const double tenth = 0.1 * 3.14159265358979323846 / 180.0;
+  const depz_recal_status_t st = status(p);
+  CHECK(std::abs(st.correction_pitch + FISH_TURN) < tenth);
+  CHECK(std::abs(st.correction_roll) < tenth);
+  CHECK(st.shape_grade == DEPZ_GRADE_GOOD);
+  const json now = active_calibration(p);
+  CHECK(right_rotation(now)["rx"].get<double>() == doctest::Approx(st.correction_pitch).epsilon(0.02));
+  for (size_t i = 0; i < 2; ++i) CHECK(now["cameras"][i]["model"] == factory["cameras"][i]["model"]);
+
+  char refused[64] = {};
+  size_t n = 0;
+  REQUIRE(depz_controls_set_many_json(p, DEPZ_SCOPE_VIEW, nullptr, "{\"coverage\": 0.2, \"azimuth_deg\": 25.0}", refused,
+                                      sizeof refused, &n) == DEPZ_OK);
+  CHECK(std::string(refused) == "[]");
+  const int64_t measured = status(p).measurements;
+  CHECK(reached([&] { return status(p).measurements >= measured + 2; }));
+  const depz_recal_status_t turned = status(p);
+  CHECK(std::abs(turned.correction_pitch + FISH_TURN) < tenth);
+  CHECK(turned.shape_grade == DEPZ_GRADE_GOOD);
   depz_pipeline_stop(p);
   depz_pipeline_release(p);
 }

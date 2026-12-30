@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The SDK's settings: one record, :class:`Settings`, and the one place the
 SDK reads its environment.
 

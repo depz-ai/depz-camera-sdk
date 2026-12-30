@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """What the CUDA 12 and CUDA 13 lines of ONNX Runtime's CUDA execution
 provider need from the host: runtime library file names, where NVIDIA's
 wheels put them, and the driver / GPU floors.

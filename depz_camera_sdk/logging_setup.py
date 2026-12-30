@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """SDK-wide logging bootstrap — console + per-session rotating log files.
 
 Plain-.py module (NOT in ``_compile_manifest.COMPILE``). Nothing here runs

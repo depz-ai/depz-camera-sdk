@@ -43,6 +43,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <utility>
@@ -1409,7 +1410,8 @@ TEST_CASE("openvino: the pack installed, described with no vendor library mapped
   depz_engine_session_release(s);
   // An output whose last dimension comes from the data: the partial shape (-1); no caller buffer
   // takes it (run and bind refuse one), run_outputs gives the run's shape.
-  check_dynamic_output("openvino-CPU", "{\"do_models_cache\": false}");
+  // fp32: OpenVINO's own default on an ARM processor is FP16 (contracts/models/compat.json).
+  check_dynamic_output("openvino-CPU", "{\"do_models_cache\": false, \"precision\": \"fp32\"}");
   {
     const fs::path dyn = contracts_dir() / "engines" / "dynamic_output";
     REQUIRE(depz_engine_open_with_options("openvino-CPU", (dyn / "model.onnx").string().c_str(), "{}", &s) == DEPZ_OK);
@@ -1846,6 +1848,25 @@ int mnn_child(const fs::path &dir) {
     return 1;
   }
   depz_engine_add_search_path(dir.string().c_str());
+#if defined(__linux__)
+  if (const char *threads = std::getenv("DEPZ_TEST_MNN_THREADS")) {  // the threads this many start
+    auto tasks = [] {
+      return static_cast<long>(std::distance(fs::directory_iterator("/proc/self/task"), fs::directory_iterator()));
+    };
+    info.struct_size = sizeof info;
+    if (!check(depz_engine_probe("mnn", &info) == DEPZ_OK, "probe: " + depz_test::mnn_last_error())) return 1;
+    const long before = tasks();
+    depz_engine_session *t = nullptr;
+    const std::string options = std::string("{\"cpus\": \"all\", \"num_threads\": ") + threads + "}";
+    const std::string file = (contracts_dir() / "engines" / "mnn" / "model.mnn").string();
+    if (!check(depz_engine_open_with_options("mnn", file.c_str(), options.c_str(), &t) == DEPZ_OK,
+               "open: " + depz_test::mnn_last_error()))
+      return 1;
+    std::printf("%ld\n", tasks() - before);
+    depz_engine_session_release(t);
+    return ok ? 0 : 1;
+  }
+#endif
   // Installed: described, its version read from the record; still nothing of it loaded.
   info = describe_one("mnn");
   ok &= check(info.installed == 1 && info.usable == -1 && info.available == 1,
@@ -1978,23 +1999,58 @@ int mnn_child(const fs::path &dir) {
   return ok ? 0 : 1;
 }
 
-TEST_CASE("mnn: describe maps no vendor library and not the plugin; the probe maps one libMNN; it runs") {
+// This program run again as a fresh process with DEPZ_TEST_MNN (and the variable given): its exit
+// status, and all it wrote to its stdout.
+int run_mnn_child(const fs::path &dir, const char *threads, std::string *output) {
+  const fs::path file = g_home / "mnn-stdout.txt";
   std::fflush(nullptr);
   const pid_t pid = fork();
   if (pid == 0) {
-    setenv("DEPZ_TEST_MNN", (g_home / "engines-mnn").c_str(), 1);
+    setenv("DEPZ_TEST_MNN", dir.c_str(), 1);
+    if (threads != nullptr) setenv("DEPZ_TEST_MNN_THREADS", threads, 1);
+    if (std::freopen(file.c_str(), "w", stdout) == nullptr) _exit(126);
     execl(self_exe().c_str(), "engines_api_tests", static_cast<char *>(nullptr));
     _exit(127);
   }
   int status = 0;
   waitpid(pid, &status, 0);
-  REQUIRE(WIFEXITED(status));
-  if (WEXITSTATUS(status) == 77) {
-    MESSAGE("skipped: the mnn component is not available here (see the child's output)");
+  std::ostringstream text;
+  text << std::ifstream(file).rdbuf();
+  *output = text.str();
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+TEST_CASE("mnn: describe maps no vendor library and not the plugin; the probe maps one libMNN; it runs") {
+  std::string output;
+  const int code = run_mnn_child(g_home / "engines-mnn", nullptr, &output);
+  if (code == 77) {
+    MESSAGE("the mnn component is not available here: " << output);
     return;
   }
-  CHECK(WEXITSTATUS(status) == 0);
+  CHECK(code == 0);
+  // MNN writes to stdout when it makes a runtime: none of it reaches the program's (a program
+  // whose stdout is data keeps it whole).
+  CHECK(output == "");
 }
+
+#if defined(__linux__)
+TEST_CASE("mnn: more than four threads are honoured: 8 start six more than 2, each in a process of its own") {
+  // MNN's pool is the process's, sized by the first runtime made; a default one has four threads.
+  long tasks[2] = {0, 0};
+  const char *threads[2] = {"2", "8"};
+  for (int i = 0; i < 2; i++) {
+    std::string output;
+    const int code = run_mnn_child(g_home / (std::string("engines-mnn-") + threads[i]), threads[i], &output);
+    if (code == 77) {
+      MESSAGE("the mnn component is not available here: " << output);
+      return;
+    }
+    REQUIRE(code == 0);
+    tasks[i] = std::stol(output);
+  }
+  CHECK(tasks[1] - tasks[0] == 6);
+}
+#endif
 #endif
 
 // Last (doctest runs in file order: after the cases above installed their packs into this process):

@@ -18,6 +18,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <fcntl.h>
@@ -157,6 +158,30 @@ TEST_CASE("the control table: the storage controls' V4L2 ids (contracts/controls
   CHECK(depz::platform::control_row("focus_auto")->v4l2_id == V4L2_CID_FOCUS_AUTO);
   CHECK(std::string(depz::platform::control_row("focus_auto")->storage).empty());
   CHECK(depz::platform::control_row("no_such_control") == nullptr);
+}
+
+TEST_CASE("the control table: every picture control's V4L2 id is the kernel header's") {
+  const std::pair<const char *, uint32_t> want[] = {
+      {"brightness", V4L2_CID_BRIGHTNESS},
+      {"contrast", V4L2_CID_CONTRAST},
+      {"saturation", V4L2_CID_SATURATION},
+      {"hue", V4L2_CID_HUE},
+      {"gain", V4L2_CID_GAIN},
+      {"gamma", V4L2_CID_GAMMA},
+      {"sharpness", V4L2_CID_SHARPNESS},
+      {"backlight_compensation", V4L2_CID_BACKLIGHT_COMPENSATION},
+      {"white_balance_auto", V4L2_CID_AUTO_WHITE_BALANCE},
+      {"white_balance", V4L2_CID_WHITE_BALANCE_TEMPERATURE},
+      {"power_line_frequency", V4L2_CID_POWER_LINE_FREQUENCY},
+      {"auto_exposure", V4L2_CID_EXPOSURE_AUTO},
+      {"exposure", V4L2_CID_EXPOSURE_ABSOLUTE},
+  };
+  for (const auto &[name, id] : want) {
+    CAPTURE(std::string(name));
+    const auto *row = depz::platform::control_row(name);
+    REQUIRE(row != nullptr);
+    CHECK(static_cast<uint32_t>(row->v4l2_id) == id);
+  }
 }
 
 TEST_CASE("the V4L2 control handle on a stand-in node: G_CTRL / S_CTRL of 8 bytes, refusals, close") {

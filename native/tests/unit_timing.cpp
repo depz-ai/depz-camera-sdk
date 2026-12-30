@@ -7,11 +7,16 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <stdexcept>
+#include <string>
+#include <thread>
 #include <tuple>
+#include <utility>
 
 #include "common/pynum.hpp"
 #include "timing/clock_sync.hpp"
@@ -374,4 +379,192 @@ TEST_CASE("a slower Varius mode reads out slower: row time, offset, next_pts sca
   timing::FrameTimer t("varius", "MJPG", 720, true, 100'000'000, timing::Platform::linux, "linux_monotonic");
   REQUIRE(t.model());
   CHECK(t.model()->row_time_ns == doctest::Approx(3 * 41'556.0).epsilon(1e-3));
+}
+
+// ── the clock of a real stream (the reference's tests: test_frame_timing.py; 48 MHz, a u32 that wraps every 89.5 s) ──
+
+namespace {
+constexpr int64_t kHz48 = 48'000'000, kP30 = 33'333'333;
+int64_t ticks_at(int64_t ns, int64_t hz = kHz48) {
+  // (whole seconds apart: ns * hz passes 63 bits after some minutes)
+  return py::mod(py::floordiv(ns, int64_t{1'000'000'000}) * hz +
+                     py::mod(ns, int64_t{1'000'000'000}) * hz / 1'000'000'000,
+                 int64_t{1} << 32);
+}
+int64_t lateness(int64_t i) { return i * 7919 % 13 * 3'000; }  // of a sample, bus and interrupt: 0..36 us
+}  // namespace
+
+TEST_CASE("the clock sync through what happens to a camera: a late frame, a reset, a pause of many wraps") {
+  struct Case {
+    const char *what;
+    int64_t late_ns;      // added to one sample at frame 600
+    int64_t clock_jump;   // of the camera's clock from frame 600 on (kBack: it starts at 0 again)
+    int64_t pause_ns;     // nothing comes for so long before frame 600
+    double host_ppm;
+    int64_t restarts;
+  };
+  constexpr int64_t kBack = -1;
+  const Case cases[] = {
+      {"one frame 60 ms late: dropped", 60'000'000, 0, 0, 0, 0},
+      {"the camera's clock starts at 0 again", 0, kBack, 0, 0, 1},
+      {"the camera's clock jumps 5 s forward", 0, 5'000'000'000, 0, 0, 1},
+      {"200 s without a frame, more than two wraps", 0, 0, 200'000'000'000, 6, 0},
+  };
+  for (const Case &c : cases) {
+    CAPTURE(std::string(c.what));
+    timing::ClockSync s = timing::new_clock_sync(kHz48);
+    int64_t dropped = 0, off = 0, uncertain = 0;
+    for (int64_t i = 0; i < 1200; i++) {
+      const int64_t t = i * kP30 + (i >= 600 ? c.pause_ns : 0);
+      const int64_t device = i < 600 ? t : c.clock_jump == kBack ? t - 600 * kP30 : t + c.clock_jump;
+      const int64_t host = 1'000'000'000'000 + t + std::llround(static_cast<double>(t) * c.host_ppm * 1e-6);
+      s.add(ticks_at(device), host + lateness(i) + (i == 600 ? c.late_ns : 0));
+      dropped += s.dropped ? 1 : 0;
+      if (s.dropped) continue;
+      const int64_t error = std::llabs(s.to_host_ns(ticks_at(device)).value() - host);
+      if (error > s.uncertainty_ns()) uncertain++;     // never surer than it is
+      if ((i > 200 && i < 600) || i >= 750) off = std::max(off, error);  // settled again after 5 s
+    }
+    CHECK(s.restarts == c.restarts);
+    CHECK((dropped > 0) == (c.late_ns > 0 || c.clock_jump == kBack));  // back: late until it is sure
+    CHECK(dropped < 30);
+    CHECK(uncertain == 0);
+    CHECK(off < 20'000);
+    CHECK(std::fabs(s.drift_ppm() - c.host_ppm) < 0.5);
+  }
+}
+
+TEST_CASE("a camera time is put on the turn nearest the last sample: right for half a wrap, then a turn off") {
+  timing::ClockSync s = timing::new_clock_sync(kHz48);
+  constexpr int64_t kWrap = (int64_t{1} << 32) * 1'000'000'000 / kHz48, kHost = 1'000'000'000'000;
+  constexpr int64_t kLast = 2999 * kP30;  // 100 s: the counter wrapped once
+  for (int64_t i = 0; i < 3000; i++) s.add(ticks_at(i * kP30), kHost + i * kP30 + lateness(i));
+  CHECK(s.restarts == 0);
+  const int64_t before_the_wrap = kWrap - 2'000'000'000, old = kLast - 60'000'000'000;
+  CHECK(std::llabs(*s.to_host_ns(ticks_at(before_the_wrap)) - (kHost + before_the_wrap)) < 20'000);
+  CHECK(std::llabs(*s.to_host_ns(ticks_at(old)) - (kHost + old + kWrap)) < 20'000);  // (a u32 cannot tell)
+}
+
+namespace {
+// Frame n of an Odin, its PTS and EOF at n periods of its 15 MHz clock.
+timing::UvcFrameTime odin_frame(int64_t n, int64_t host_ns, int64_t period, int64_t tick0 = 0) {
+  const auto ticks = static_cast<uint32_t>(py::mod(n * period * 15 / 1000 + tick0, int64_t{1} << 32));
+  timing::UvcFrameTime f;
+  f.sequence = n;
+  f.buffer_ns = host_ns;
+  f.headers = 1;
+  f.complete = true;
+  f.pts = ticks;
+  f.eof_stc = ticks;
+  f.sync_stc = ticks;
+  f.sync_host_ns = host_ns;
+  return f;
+}
+}  // namespace
+
+TEST_CASE("a timer's reset starts the stream over: clock, period, numbers and losses") {
+  constexpr int64_t p = 34'073'200, kHost = 1'000'000'000'000;
+  timing::FrameTimer t("odin", "MJPG", 1080, false, kP30, timing::Platform::linux, "linux_monotonic");
+  for (int64_t n = 1; n <= 50; n++) {
+    const auto f = odin_frame(n, kHost + n * p, p);
+    t.frame(n, f.buffer_ns + 3'000'000, &f);
+  }
+  CHECK(t.frames_lost() == 0);
+  CHECK(t.period_ns() == p);  // measured
+  t.reset();
+  CHECK(t.period_ns() == kP30);
+  CHECK_FALSE(t.clock_period_ns());
+  REQUIRE(t.sync());
+  CHECK_FALSE(t.sync()->synced());
+  int64_t last_end = 0;
+  for (int64_t n = 1; n <= 10; n++) {  // the camera's clock from another origin: a new sync, no restart
+    const auto f = odin_frame(n, kHost + 60'000'000'000 + n * p, p, 123'456'789);
+    const auto got = t.frame(n, f.buffer_ns + 3'000'000, &f);
+    CHECK(got.time_source == "device_clock");
+    if (n > 1) CHECK(std::llabs(got.exposure_end_ns - last_end - p) < 50'000);
+    last_end = got.exposure_end_ns;
+  }
+  CHECK(t.frames_lost() == 0);
+  CHECK(t.sync()->restarts == 0);
+}
+
+TEST_CASE("an Odin's exposure is in force four frames later, its gain two; what says nothing changes nothing") {
+  constexpr int64_t p = 34'073'200;
+  timing::FrameTimer t("odin", "MJPG", 1080, false, p, timing::Platform::linux, "linux_monotonic");
+  auto at = [&](int64_t n) { return t.frame(n, 1'000'000'000 + n * p); };
+  t.note_control("auto_exposure", 1, 0);
+  t.note_control("exposure", 50, 0);
+  // a gain, and controls that cannot be read, are no exposure
+  t.note_control("gain", 7, 1);
+  t.note_control("exposure", std::nullopt, 1);
+  t.note_control("auto_exposure", std::nullopt, 1);
+  t.note_control("brightness", 3, 1);
+  for (int64_t n = 1; n <= 9; n++) CHECK(at(n).exposure_ns == 5'000'000);
+  CHECK(t.auto_exposure() == std::optional<bool>(false));
+  t.note_control("exposure", 200, 10);  // read back while frame 10 was read out
+  for (int64_t n = 10; n <= 15; n++) CHECK(at(n).exposure_ns == (n < 14 ? 5'000'000 : 20'000'000));
+  t.note_control("gain", 0, 20, true);
+  t.note_control("gain", 9, 30, true);
+  t.note_control("exposure", 50, 30, true);  // together: neither waits for the other
+  for (int64_t n = 31; n <= 35; n++) {
+    const auto f = at(n);
+    CAPTURE(n);
+    CHECK(f.gain == std::optional<double>(n < 32 ? 0 : 9));
+    CHECK(f.exposure_ns == (n < 34 ? 20'000'000 : 5'000'000));
+  }
+}
+
+TEST_CASE("Windows' exposure value is the UVC one in log2 seconds: the same exposure") {
+  for (const auto &[family, h, stereo] : {std::tuple<const char *, int, bool>{"varius", 720, true}, {"odin", 1080, false}}) {
+    CAPTURE(std::string(family));
+    auto exposure = [&, fam = family, rows = h, both = stereo](timing::Platform platform, double value) {
+      timing::FrameTimer t(fam, "MJPG", rows, both, 40'000'000, platform, "linux_monotonic");
+      t.note_control("auto_exposure", 1, 0);
+      t.note_control("exposure", value, 0);
+      return t.frame(0, 1'000'000'000'000).exposure_ns;
+    };
+    CHECK(exposure(timing::Platform::linux, 312) > 0);
+    CHECK(std::llabs(exposure(timing::Platform::win32, -5) - exposure(timing::Platform::linux, 312)) <= 1);
+  }
+}
+
+TEST_CASE("an exposure without any limit is the contract's 0 +- 0; a reference the model has not is refused") {
+  using Est = std::pair<int64_t, int64_t>;
+  CHECK(timing::exposure_estimate(nullptr, std::nullopt, std::nullopt, std::nullopt, std::nullopt) == Est{0, 0});
+  CHECK(timing::exposure_estimate(nullptr, std::nullopt, std::nullopt, 40'000'000, std::nullopt) == Est{20'000'000, 20'000'000});
+  CHECK_THROWS(timing::frame_timing(nullptr, timing::RefEvent::pts, 0, 0, 0, 0, "linux_monotonic", std::nullopt,
+                                    timing::Platform::linux));
+  const auto odin = timing::timing_model("odin", "MJPG", 1080, false);
+  REQUIRE(odin);
+  CHECK_THROWS(timing::frame_timing(&*odin, timing::RefEvent::next_pts, 0, 0, 0, 0, "linux_monotonic", std::nullopt,
+                                    timing::Platform::linux));
+}
+
+TEST_CASE("controls noted from one thread while another times the frames") {
+  // the reference: test_controls_and_frames_do_not_interleave; here for ThreadSanitizer, and that no frame is
+  // sure of an exposure nobody wrote (writes so close together leave it in doubt between the two)
+  constexpr int64_t p = 34'073'200;
+  timing::FrameTimer t("odin", "MJPG", 1080, false, p, timing::Platform::linux, "linux_monotonic");
+  t.note_control("auto_exposure", 1, 0);
+  t.note_control("exposure", 50, 0);
+  std::atomic<int64_t> now{0};
+  std::atomic<bool> stop{false};
+  std::thread writer([&] {
+    for (int i = 0; !stop; i++) {
+      t.note_control("exposure", i % 2 ? 50 : 200, now + 1);
+      t.note_write("gain", i % 3, now + 1, std::nullopt)();
+      (void)t.frames_lost();
+    }
+  });
+  int wrong = 0;
+  for (int64_t n = 0; n < 2000; n++) {
+    now = n;
+    const auto f = t.frame(n, 1'000'000'000 + n * p);
+    if (std::llabs(f.exposure_ns - 5'000'000) > f.exposure_uncertainty_ns &&
+        std::llabs(f.exposure_ns - 20'000'000) > f.exposure_uncertainty_ns)
+      wrong++;
+  }
+  stop = true;
+  writer.join();
+  CHECK(wrong == 0);
 }

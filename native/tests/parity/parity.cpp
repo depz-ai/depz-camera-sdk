@@ -151,8 +151,8 @@ const std::vector<Family> &families() {
        "N2",
        {{"camera-timing/vectors.json",
          {"models", "captures", "synthetic_sync", "synthetic_drift_change", "synthetic_dropped_sample",
-          "synthetic_sequence_back", "synthetic_overflow", "synthetic_one_pts", "synthetic_frame_records",
-          "synthetic_arrival", "synthetic_anti_banding", "synthetic_latch", "synthetic_pair", "exposure", "mains_rows"}},
+          "synthetic_sequence_back", "synthetic_overflow", "synthetic_one_pts", "synthetic_off_headers", "synthetic_frame_records",
+          "synthetic_arrival", "synthetic_anti_banding", "synthetic_latch", "synthetic_stale_pts", "synthetic_pair", "exposure", "mains_rows"}},
         {"camera-timing/captures.json", {}},
         {"camera-timing/timing.json", {}},
         // the clock read by command: replayed by the closed part's command_clock_tests.cpp (parity.unit)
@@ -369,7 +369,8 @@ const std::vector<Family> &families() {
        "vectors",
        "N5",
        {{"model-support/vectors.json",
-         {"choice", "support", "support_gpu", "support_host_runtime", "input_size_support", "regions", "files", "file_table", "reasons"}},
+         {"choice", "support", "support_gpu", "support_host_runtime", "support_gpu_model", "input_size_support", "regions", "files",
+          "files_os_unoffered", "file_table", "reasons"}},
         {"model-support/cache_vectors.json", {"status", "clear", "default_model"}}},
        {}},
       // the onnx plugin's CUDA provider against the reference's OnnxEngine on CUDA (closed; N5b)
@@ -389,14 +390,14 @@ const std::vector<Family> &families() {
         {"engines/tensorrt/*.f32", {}},
         {"engines/tensorrt/*.onnx", {}}},
        {}},
-      // the rknn plugin against the reference's RknnEngine on an RK3588's NPU (closed: the plugin)
+      // the rknn plugin against Rockchip's own runtime on an RK3588's NPU (closed: the plugin)
       {"engines-rknn-npu",
        "vectors",
        "N5",
        {{"engines/rknn_npu/vectors.json", {"outputs"}},
         {"engines/rknn_npu/*.f32", {}},
-        {"engines/rknn_npu/model.rknn", {}},
-        {"engines/rknn_npu/model.json", {}}},
+        {"engines/rknn_npu/*.rknn", {}},
+        {"engines/rknn_npu/model*.json", {}}},
        {}},
       // the litert plugin against the reference's LiteRtEngine on an RK3588's Mali GPU, a 32-bit and a
       // mixed-precision file (closed: the plugin)
@@ -463,10 +464,8 @@ const std::vector<Family> &families() {
         {"sdk/language_parity_names.json", {}},
         // real-camera runs per language (tools/live_scenario/record.py): a record of runs, no vectors
         {"sdk/live_results.json", {}},
-        // the reference's signatures and the client Python SDK's allowed differences (the binding's test)
+        // the client Python SDK's signatures (the binding's test)
         {"sdk/public_signatures.json", {}},
-        {"sdk/client_surface_exceptions.json", {}},
-        {"sdk/client_surface_pending/*.json", {}},
         // the modules the client lacks by design (depz_pybind_plugin's survey runs): no vectors
         {"sdk/client_survey_absent_modules.json", {}},
         // the log records (c_api.md section 7, "Logs"): the replay scenario is the ctest abi.recording
@@ -491,6 +490,8 @@ const std::vector<Family> &families() {
         {"calibration/acceptance.json", {}},
         // the table of every link to depz.ai in the repository (scripts/check_site_links.py)
         {"site_links.json", {}},
+        // where every file here comes from (tools/contracts/frozen.py)
+        {"origins.json", {}},
         {"REFERENCE_ENV.json", {}}},
        {}},
   };
@@ -793,26 +794,26 @@ Result run_camera_lock_keys(const fs::path &contracts) {
 }
 
 // The vectors families with no runner in this harness, and where their vectors ARE checked
-// against this library: their status names it ("not implemented: skipped (<why>)"). A family
-// without an entry here is a real gap.
+// against this library: their status names it ("compared elsewhere: skipped (<where>)"). A family
+// without an entry here is a real gap ("not implemented: skipped"), which run_parity.py fails on.
 std::string pending_why(const std::string &name) {
   if (name == "pipeline-info")
-    return "checked through depz_pipeline_info by the client's test_pipeline_info.py and the C# PipelineInfoTests";
-  if (name == "conformance") return "run by the reference's and the bindings' runners, not the C harness";
+    return "compared through depz_pipeline_info by the client's test_pipeline_info.py (make test-pybind) and the bindings";
+  if (name == "conformance") return "compared by the ctests abi.conformance and abi.conformance.cpp and the bindings' runners";
   if (name == "recalibration-reset")
-    return "checked by the ctests abi.recalibration-hooks (the live cases, through the closed part's store "
+    return "compared by the ctests abi.recalibration-hooks (the live cases, through the closed part's store "
            "seams) and abi.recording (a recording's refusal)";
   if (name == "recalibration-stored-correction")
-    return "checked by the ctest abi.recalibration-hooks (the closed part's store seams and the stand-in "
+    return "compared by the ctest abi.recalibration-hooks (the closed part's store seams and the stand-in "
            "camera) and the bindings' stand-in camera tests";
   if (name == "error-cases")
-    return "checked through the client binding by test_client_surface.py (tools/sdk_error_cases.py) and the "
-           "conformance suite's errors.json";
+    return "compared by the client's test_client_surface.py (make test-pybind; tools/sdk_error_cases.py) and the "
+           "bindings";
   if (name == "pipeline-description")
     return "the description is the client's vendored reference Python (pipeline/description.py): "
-           "test_pipeline_description.py runs on the client";
-  if (name == "engine-placement") return "checked by the ctest of the closed part's placement_tests.cpp";
-  if (name == "runtime-version") return "checked by unit_engines.cpp (the engine loader's runtime_version form)";
+           "compared by test_pipeline_description.py on the client (make test-pybind)";
+  if (name == "engine-placement") return "compared by the closed part's placement_tests.cpp (parity.unit)";
+  if (name == "runtime-version") return "compared by unit_engines.cpp (the engine loader's runtime_version form; Linux)";
   return "";
 }
 
@@ -945,7 +946,8 @@ TEST_CASE("families") {
       rep.status = "data: not read yet";
     } else if (!f.run && closed_runners().count(f.name) == 0) {
       rep.status = closed_family(f.name) && !DEPZ_PARITY_CLOSED ? "closed part not in this build: skipped"
-                                                                 : "not implemented: skipped";
+                   : pending_why(f.name).empty()                 ? "not implemented: skipped"
+                                                                 : "compared elsewhere: skipped";
       if (!pending_why(f.name).empty()) rep.status += " (" + pending_why(f.name) + ")";
       if (closed_family(f.name) && !DEPZ_PARITY_CLOSED) rep.skipped = rep.vectors;
     } else {
@@ -1014,10 +1016,13 @@ int main(int argc, char **argv) {
   const int rc = ctx.run();
   print_table();
   write_report(rc == 0 ? "passed" : "failed");
-  // one family asked for (its ctest entry) that this harness does not run: skipped, not passed
+  // one family asked for (its ctest entry) that this harness does not run, or of which this host
+  // could compare nothing (an engine that is not there): skipped, not passed
   if (rc == 0 && g_only.size() == 1)
     for (const FamilyReport &f : g_families)
       if (f.status.rfind("not implemented: skipped", 0) == 0 ||
+          f.status.rfind("compared elsewhere: skipped", 0) == 0 ||
+          (f.kind == "vectors" && f.passed == 0 && f.failed == 0 && f.skipped > 0) ||
           f.status.rfind("closed part not in this build: skipped", 0) == 0)
         return kSkipped;
   return rc;

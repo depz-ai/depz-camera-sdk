@@ -1176,6 +1176,113 @@ TEST_CASE("frame records: a ring that cannot be read gives up after max_failures
   CHECK(p.interval_ns() == 1000000);
 }
 
+TEST_CASE("frame records of a camera on a clock of its own: missed polls, a slipped counter, a new stream") {
+  // the reference: test_frame_records.py. The firmware writes one entry per frame interrupt, two
+  // frames late, and counted some interrupts before the first frame the host gets; the exposure
+  // written for frame f is 700 + f, so a record handed to another frame shows.
+  namespace fi = depz::cameras::frame_info;
+  constexpr int64_t kMs = 1000000, kPeriodNs = 34 * kMs;
+  const auto model = depz::timing::timing_model("odin", "MJPG", 720, true);
+  REQUIRE(model.has_value());
+  REQUIRE(model->frame_record.has_value());
+  const depz::timing::FrameRecordConfig cfg = *model->frame_record;
+  REQUIRE(cfg.record_lag_frames == 2);
+  struct Odin {
+    int64_t t = 10000 * kMs, counter = 4000, irqs = 0, next_irq = 0, missed = -1, skip;
+    bool streaming = false, busy = false;
+    int32_t head = 0;
+    std::map<int32_t, uint8_t> mem;
+    explicit Odin(int64_t before_the_first) : skip(before_the_first) {
+      for (int i = 0; i < 70; i++) write(300);  // an earlier stream's
+    }
+    void write(int64_t exposure) {
+      counter++;
+      const auto e = fi::entry_bytes({counter & 0xFFFF, (counter * 26) & 0xFFFFFF, exposure, exposure + 500});
+      for (size_t i = 0; i < e.size(); i++)
+        mem[fi::kRing + head * fi::kEntry + static_cast<int32_t>(i)] = e[i];
+      head = (head + 1) % fi::kSlots;
+    }
+    void advance(int64_t to) {
+      for (; streaming && next_irq <= to; next_irq += kPeriodNs, irqs++)
+        if (irqs != missed) write(700 + irqs - skip - 2);
+      t = std::max(t, to);
+    }
+    int32_t read(int32_t addr) {
+      advance(t + kMs / 2);
+      if (addr == fi::kHead) return head;
+      const auto it = mem.find(addr);
+      return it == mem.end() ? 0xFF : it->second;
+    }
+  };
+  struct Ring final : depz::sources::FrameRecords {
+    fi::FrameRingReader r;
+    explicit Ring(Odin &cam)
+        : r([&cam](int32_t addr) { return cam.read(addr); },
+            [&cam]() -> std::function<void()> {
+              if (cam.busy) throw DepzError(DEPZ_E_CAMERA_BUSY, "taken");
+              return [] {};
+            },
+            [&cam] { return cam.t; }) {
+      const auto at = r.probe();
+      REQUIRE(at.has_value());
+      r.seed(at->first, at->second);
+    }
+    fi::FrameRingReader &reader() override { return r; }
+  };
+  struct Row {
+    int64_t skip, missed;
+  };
+  std::vector<int64_t> offsets;
+  for (const Row &row : {Row{12, -1}, Row{10, -1}, Row{12, 120}}) {
+    CAPTURE(row.skip);
+    CAPTURE(row.missed);
+    Odin cam(row.skip);
+    cam.missed = row.missed;
+    std::map<int64_t, int64_t> handed;
+    int resets = 0;
+    depz::sources::FrameRecordPoller p(
+        std::make_unique<Ring>(cam), cfg,
+        [&](int64_t frame, int64_t, const fi::FrameRecord &rec) { handed[frame] = rec.exposure_lines; },
+        [&] {
+          resets++;
+          handed.clear();
+        },
+        [] { return std::optional<bool>(); }, [&] { return cam.t; });
+    const int64_t t0 = cam.t, first = t0 + (row.skip + 1) * kPeriodNs + 2 * kMs;  // the kernel's stamp of frame 0
+    cam.streaming = true;
+    cam.next_irq = t0 + kPeriodNs;
+    int64_t frame = 0, next_poll = t0 + p.interval_ns();
+    for (int polls = 0; cam.t < t0 + 10000 * kMs;) {
+      const int64_t arrives = first + frame * kPeriodNs + 30 * kMs;
+      cam.advance(std::min(next_poll, arrives));
+      if (arrives <= cam.t) {
+        p.note_frame(frame, first + frame * kPeriodNs);
+        frame++;
+      }
+      if (cam.t >= next_poll) {
+        polls++;
+        cam.busy = polls >= 5 && polls <= 7;  // another program has the lock
+        const int64_t got = p.poll_once();
+        if (cam.busy) CHECK(got == 0);
+        CHECK(p.failures == (cam.busy ? polls - 4 : 0));
+        next_poll = cam.t + p.interval_ns();
+      }
+    }
+    REQUIRE(p.offset().has_value());
+    offsets.push_back(*p.offset() - (4000 + 70));
+    CHECK(resets == (row.missed < 0 ? 0 : 1));
+    CHECK(handed.size() >= 20);  // a poll hands over the newest entry
+    CHECK(handed.rbegin()->first > 250);  // to the end of the 10 s
+    for (const auto &[f, exposure] : handed) {
+      CAPTURE(f);
+      // (between the missed interrupt and the new pairing the reset took what was handed over)
+      CHECK(exposure == 700 + f);
+    }
+  }
+  CHECK(offsets[0] - offsets[1] == 2);  // each stream its own count
+  CHECK(offsets[0] - offsets[2] == 1);  // one interrupt missed
+}
+
 TEST_CASE("frame_records_active: an Odin's stream with its records on the host clock, until it closes") {
   struct Ring final : depz::sources::FrameRecords {
     depz::cameras::frame_info::FrameRingReader r{
@@ -1313,4 +1420,480 @@ TEST_CASE("a refused stream open names the camera by its serial, as the referenc
     CHECK(nlohmann::json::parse(e.details()) ==
           nlohmann::json{{"os_id", "0:none"}, {"errno", 16}, {"attempts", 1}, {"serial", ""}});
   }
+}
+
+// ---- frames timed by the camera's clock beside the stream (Linux: the UVC metadata node) -----------
+// The expected numbers are the reference's (test_camera_source_timing.py), written by hand from the
+// camera's own: a 48 MHz clock, 8 headers of a frame 125 us apart, the first data in the fifth.
+
+namespace {
+
+constexpr int64_t kPeriodUs = 33333;
+
+// Frame k of a Sunplus camera, its buffer stamped ts_us: 4 blanking headers with the PTS of the frame before,
+// then 4 with its own (the kernel's struct uvc_meta_buf: ns, sof, length, flags, then PTS, STC, SOF).
+std::string meta_of(int64_t k, int64_t ts_us) {
+  std::string out;
+  auto put = [&](uint64_t v, int bytes) {
+    for (int i = 0; i < bytes; i++) out += static_cast<char>((v >> (8 * i)) & 0xFF);
+  };
+  for (int i = 0; i < 8; i++) {
+    put(static_cast<uint64_t>(ts_us * 1000 + i * 125000 + 20000), 8);
+    put(0, 2);
+    put(12, 1);
+    put(static_cast<uint64_t>(0x8C | (k & 1) | (i == 7 ? 2 : 0)), 1);  // EOH, SCR, PTS, FID; the last: EOF
+    put(static_cast<uint64_t>((i < 4 ? k - 1 : k) * kPeriodUs * 48) & 0xFFFFFFFFu, 4);
+    put(static_cast<uint64_t>(k * kPeriodUs * 48 + i * 6000) & 0xFFFFFFFFu, 4);
+    put(0, 2);
+  }
+  return out;
+}
+
+struct NodeClock {  // the records the node has, by the frames' stamps (us)
+  std::map<int64_t, depz::platform::MetaBuffer> records;
+  std::optional<DepzError> broken;  // what every request answers instead
+  std::atomic<int> opened{0}, asked{0}, closed{0};
+  void add(int64_t sequence, int64_t k, int64_t ts_us) { records[ts_us] = {sequence, meta_of(k, ts_us), false}; }
+  std::function<std::unique_ptr<depz::platform::FrameClock>(const std::string &)> open() {
+    struct Clock final : depz::platform::FrameClock {
+      NodeClock &n;
+      explicit Clock(NodeClock &node) : n(node) { n.opened++; }
+      ~Clock() override { n.closed++; }
+      std::optional<depz::platform::MetaBuffer> buffer_for(int64_t ts_us, int32_t) override {
+        n.asked++;
+        if (n.broken) throw *n.broken;
+        const auto it = n.records.find(ts_us);
+        return it == n.records.end() ? std::nullopt : std::optional<depz::platform::MetaBuffer>(it->second);
+      }
+      void close() override {}
+    };
+    return [this](const std::string &node) {
+      CHECK(node == "0:none");
+      return std::make_unique<Clock>(*this);
+    };
+  }
+};
+
+// A Varius' 640x360@30/MJPG/stereo, its frames to `fanned`.
+std::function<void(depz::sources::CaptureOptions &)> varius_360(Script &s, Fanned &fanned) {
+  s.width = 1280;
+  s.height = 360;
+  return [&fanned](depz::sources::CaptureOptions &o) {
+    o.camera_family = "varius";
+    o.width = 1280;
+    o.height = 360;
+    o.fanout = std::ref(fanned);
+  };
+}
+
+void send(Script &s, int64_t ts_us) {
+  std::lock_guard<std::mutex> lock(s.mu);
+  s.frames.push_back(frame(jpeg('a'), ts_us * 1000));
+}
+
+int by_device_clock(const Fanned &fanned) {
+  return static_cast<int>(std::count_if(fanned.got.begin(), fanned.got.end(), [](const depz::recording::RecFrame &f) {
+    return f.timing && f.timing->time_source == "device_clock";
+  }));
+}
+
+}  // namespace
+
+TEST_CASE("the camera's clock beside the stream: every frame of a capture timed by it, unless it is switched off") {
+  // the reference: test_frames_timed_by_the_camera_clock, test_the_switch_camera_clock ("beside")
+  if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
+  struct Case {
+    bool on;
+    const char *domain;
+  };
+  for (const Case c : {Case{true, "linux_monotonic"}, Case{false, "linux_monotonic"}, Case{true, "windows_dshow"}}) {
+    CAPTURE(c.on);
+    CAPTURE(std::string(c.domain));
+    const bool timed = c.on && std::string(c.domain) == "linux_monotonic";  // the pairing needs the host clock's times
+    Script s;
+    Fanned fanned;
+    NodeClock node;
+    s.frames.push_back(frame(jpeg('a'), std::nullopt));  // no time: nobody's
+    std::vector<int64_t> ts;
+    for (int64_t k = 1; k <= 8; k++) {
+      ts.push_back(1000000000 + k * kPeriodUs);
+      node.add(k, k, ts.back());
+      send(s, ts.back());
+    }
+    auto controls = std::make_shared<TableControls>();
+    controls->values = {{"auto_exposure", 1}, {"exposure", 156}};
+    depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", c.domain, false, [&](depz::sources::CaptureOptions &o) {
+      varius_360(s, fanned)(o);
+      o.camera_clock = c.on;
+      o.open_frame_clock = node.open();
+      o.utc_offset_ns = [] { return INT64_C(1700000000000000000); };
+    }));
+    cap.open();
+    CHECK(cap.has_camera_clock() == timed);
+    REQUIRE(fanned.wait(8) == 8);
+    cap.set_controls(controls);
+    const auto t0_utc = cap.t0_utc_ns();
+    cap.close();
+    CHECK(node.opened == (timed ? 1 : 0));
+    CHECK(node.closed == node.opened);
+    CHECK_FALSE(cap.has_camera_clock());
+    CHECK(cap.counts()[2] == 1);
+    CHECK(cap.recording_stats() == std::array<int64_t, 3>{8, 0, 1});
+    CHECK(by_device_clock(fanned) == (timed ? 8 : 0));
+    for (size_t i = 0; i < 8; i++) {
+      const auto &f = fanned.got[i];
+      REQUIRE(f.timing);
+      CHECK(f.device.has_value() == timed);
+      if (!timed) {
+        CHECK(f.timing->timestamp_uncertainty_ns >= 3500000);
+        continue;
+      }
+      CHECK(f.device->sequence == static_cast<int64_t>(i) + 1);
+      CHECK(f.device->buffer_ns == ts[i] * 1000);
+      CHECK(f.device->first_data_stc == static_cast<uint32_t>((static_cast<int64_t>(i) + 1) * kPeriodUs * 48 + 4 * 6000));
+    }
+    if (!timed) continue;
+    // Row 0 is read out 8 rows (of 360, 2 x 41556 ns each) before the first data, which is there 4 headers
+    // (0.5 ms) and 20 us after the buffer's stamp, 150 us of which are the transfer's delay.
+    const auto &t = *fanned.got.back().timing;
+    const int64_t row0 = ts.back() * 1000 + 4 * 125000 + 20000 - 150000 - 8 * 2 * 41556;
+    CHECK(std::llabs(t.exposure_start_ns + t.exposure_ns - row0) < 20000);
+    CHECK(t.row_time_ns == 2 * 41556);
+    CHECK(t.clock_domain == depz::timing::host_clock(depz::timing::this_platform()).clock_domain);
+    REQUIRE(t0_utc);
+    CHECK(*t0_utc == ts.front() * 1000 + INT64_C(1700000000000000000));
+  }
+}
+
+TEST_CASE("the camera's clock beside the stream is given up when its records stay away, not while it starts") {
+  // the reference: test_a_camera_clock_that_stops_is_given_up, test_misses_before_the_first_record_...
+  if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
+  struct Case {
+    const char *what;
+    int frames, from, to;  // the frames with a record: [from, to)
+    bool open_at_the_end;
+    int asked, timed;
+    int again = -1;  // one more frame with a record
+  };
+  const Case cases[] = {
+      {"records stop: 30 in a row without one end it", 37, 0, 2, false, 2 + 30, -1},
+      {"29 in a row do not", 31, 0, 2, true, 31, -1},
+      {"29, one record, 29 again do not", 61, 0, 2, true, 61, 3, 31},
+      {"the node starts after the stream: 35 queued frames without a record", 45, 35, 45, true, 45, 10},
+      {"none ever: 300 frames end it", 303, 0, 0, false, 300, 0},
+      {"it breaks: ended at once", 5, 0, 0, false, 1, 0},
+  };
+  for (const Case &c : cases) {
+    CAPTURE(std::string(c.what));
+    Script s;
+    Fanned fanned;
+    NodeClock node;
+    if (c.frames == 5) node.broken = DepzError(DEPZ_E_IO_ERROR, "[Errno 19] No such device");
+    for (int64_t k = 0; k < c.frames; k++) {
+      const int64_t ts = 3000000000 + k * kPeriodUs;
+      if ((k >= c.from && k < c.to) || k == c.again) node.add(k, k + 1, ts);
+      send(s, ts);
+    }
+    depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false, [&](depz::sources::CaptureOptions &o) {
+      varius_360(s, fanned)(o);
+      o.open_frame_clock = node.open();
+    }));
+    cap.open();
+    REQUIRE(fanned.wait(static_cast<size_t>(c.frames)) == static_cast<size_t>(c.frames));
+    CHECK(cap.has_camera_clock() == c.open_at_the_end);  // while it streams
+    CHECK(node.closed == (c.open_at_the_end ? 0 : 1));
+    cap.close();
+    CHECK(node.closed == 1);
+    CHECK(node.asked == c.asked);
+    for (int k = 0; k < c.frames; k++) {
+      CAPTURE(k);
+      const auto &f = fanned.got[static_cast<size_t>(k)];
+      const bool record = (k >= c.from && k < c.to) || k == c.again;
+      CHECK(f.device.has_value() == record);
+      if (!record) CHECK(f.timing->time_source == "arrival");
+    }
+    if (c.timed >= 0) CHECK(by_device_clock(fanned) == c.timed);
+  }
+}
+
+TEST_CASE("one numbering per stream, the driver's: a write counts from the frame being read out, a reopen starts again") {
+  // the reference: test_one_frame_numbering_per_stream, test_a_written_exposure_counts_from_the_frame_being_read_out
+  // (in force from frame N + 4, N the one after the last frame the host has)
+  if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
+  constexpr int64_t kHeld = 1247000, kNew = 4987000;
+  Script s;
+  Fanned fanned;
+  NodeClock node;
+  auto controls = std::make_shared<TableControls>();
+  controls->values = {{"auto_exposure", 1}, {"exposure", 32}, {"power_line_frequency", 1}, {"gain", 0}};
+  const int64_t base = 4000000000;
+  for (int64_t k = 0; k < 20; k++)  // numbered from 100; frame 5 has no record, frames 15 and 16 never came
+    if (k != 5) node.add(100 + k, k + 1, base + k * kPeriodUs);
+  depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false, [&](depz::sources::CaptureOptions &o) {
+    varius_360(s, fanned)(o);
+    o.exposure_poll_ns = 0;
+    o.open_frame_clock = node.open();
+  }));
+  cap.open();
+  cap.set_controls(controls);
+  for (int64_t k = 0; k < 10; k++) send(s, base + k * kPeriodUs);
+  REQUIRE(fanned.wait(10) == 10);
+  CHECK(cap.recording_stats()[1] == 0);  // the frame without a record goes on in the driver's numbers
+  cap.note_write("exposure", 128, 1.0);  // after frame 109: 110 is being read out, in force from 114
+  for (int64_t k = 10; k < 20; k++)
+    if (k != 15 && k != 16) send(s, base + k * kPeriodUs);
+  REQUIRE(fanned.wait(18) == 18);
+  CHECK(cap.recording_stats()[1] == 2);
+  cap.close();
+  for (size_t i = 0; i < 18; i++) {
+    const int64_t k = static_cast<int64_t>(i) + (i >= 15 ? 2 : 0);
+    CAPTURE(k);
+    CHECK(fanned.got[i].device.has_value() == (k != 5));
+    CHECK(std::llabs(fanned.got[i].timing->exposure_ns - (k < 14 ? kHeld : kNew)) < 5000);
+    CHECK(fanned.got[i].timing->exposure_uncertainty_ns < 250000);
+  }
+
+  // Opened again: a write before the first frame is in force from frame 5, may be from 3 - of this stream.
+  fanned.got.clear();
+  node.records.clear();
+  cap.open();
+  cap.set_controls(controls);
+  cap.note_write("exposure", 128, 1.0);
+  const int64_t again = base + 60000000;
+  for (int64_t k = 0; k < 8; k++) {
+    node.records[again + k * kPeriodUs] = {k, meta_of(k + 1, again + k * kPeriodUs), false};
+  }
+  for (int64_t k = 0; k < 8; k++) send(s, again + k * kPeriodUs);
+  REQUIRE(fanned.wait(8) == 8);
+  CHECK(cap.recording_stats()[1] == 0);  // nothing of the stream before counts
+  cap.close();
+  CHECK(node.opened == 2);
+  CHECK(node.closed == 2);
+  for (size_t k = 0; k < 8; k++) {
+    CAPTURE(k);
+    CHECK((fanned.got[k].timing->exposure_uncertainty_ns < 250000) == (k < 3 || k >= 5));
+  }
+}
+
+TEST_CASE("without a camera clock a camera slower than its mode loses no frames") {
+  // the reference: test_a_slower_camera_without_a_camera_clock_loses_no_frames (16.7 fps in a 30 fps mode)
+  Script s;
+  Fanned fanned;
+  for (int64_t k = 0; k < 20; k++) send(s, 7000000000 + k * 60000);
+  depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false, varius_360(s, fanned)));
+  cap.open();
+  REQUIRE(fanned.wait(20) == 20);
+  cap.close();
+  CHECK(cap.recording_stats()[1] == 0);
+  CHECK(by_device_clock(fanned) == 0);
+}
+
+TEST_CASE("the timing model is of what the camera sends") {
+  for (const auto &[sends, first_data] : {std::pair<const char *, bool>{"MJPG", true}, {"YUYV", false}}) {
+    CAPTURE(std::string(sends));
+    Script s;
+    Fanned fanned;
+    depz::sources::CameraCapture cap(stand_in_options(s, sends, "linux_monotonic", false, varius_360(s, fanned)));
+    cap.open();
+    REQUIRE(cap.timing_model());
+    CHECK((cap.timing_model()->ref == depz::timing::RefEvent::first_data) == first_data);
+    cap.close();
+  }
+}
+
+TEST_CASE("the clock read by command beside the other one, refused, or none: which frames it times") {
+  // the reference: test_the_camera_clock_read_by_command ("both", "refused", "neither")
+  if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
+  for (const std::string has : {"both", "refused", "neither"}) {
+    CAPTURE(has);
+    Script s;
+    Fanned fanned;
+    Logged log;
+    NodeClock node;
+    for (int64_t k = 0; k < 4; k++) {
+      const int64_t ts = 2000000000 + k * kPeriodUs;
+      if (has == "both") node.add(k + 1, k + 1, ts);
+      send(s, ts);
+    }
+    std::vector<int64_t> asked_for;
+    depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false, [&](depz::sources::CaptureOptions &o) {
+      varius_360(s, fanned)(o);
+      o.log = log.fn();
+      if (has == "both") o.open_frame_clock = node.open();
+      else o.open_frame_clock = [](const std::string &) { return std::unique_ptr<depz::platform::FrameClock>(); };
+      o.open_command_clock = [&](int64_t hz, std::function<void(const std::string &)>)
+          -> std::unique_ptr<depz::sources::CommandClockSource> {
+        asked_for.push_back(hz);
+        if (has == "refused") throw DepzError(DEPZ_E_CAMERA_NOT_FOUND, "no such device");
+        return nullptr;
+      };
+    }));
+    cap.open();
+    REQUIRE(fanned.wait(4) == 4);
+    cap.close();
+    CHECK(asked_for == (has == "both" ? std::vector<int64_t>{} : std::vector<int64_t>{48000000}));
+    CHECK(by_device_clock(fanned) == (has == "both" ? 4 : 0));
+    CHECK(log.count(DEPZ_LOG_WARNING, "the camera's clock cannot be read") == (has == "refused" ? 1 : 0));
+  }
+}
+
+TEST_CASE("the controls are not polled while a request of the clock read by command is under way") {
+  // the reference: test_a_request_of_the_clocks_holds_up_neither_the_start_nor_a_frame
+  if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
+  auto waits = std::make_shared<std::atomic<bool>>(true);
+  struct Clock final : depz::sources::CommandClockSource {
+    std::shared_ptr<std::atomic<bool>> waits;
+    explicit Clock(std::shared_ptr<std::atomic<bool>> w) : waits(std::move(w)) {}
+    std::optional<depz::timing::ReadoutEnd> frame(int64_t) override { return std::nullopt; }
+    bool busy() const override { return *waits; }
+  };
+  Script s;
+  auto controls = std::make_shared<TableControls>();
+  controls->values = {{"auto_exposure", 1}, {"exposure", 156}};
+  Fanned fanned;
+  std::vector<int> reads;  // the exposure's, as each frame is given out
+  int opened_at = -1;
+  depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false, [&](depz::sources::CaptureOptions &o) {
+    varius_360(s, fanned)(o);
+    o.exposure_poll_ns = 1;
+    o.fanout = [&](const depz::recording::RecFrame &f) {
+      reads.push_back(controls->read("exposure"));
+      if (reads.size() == 3) *waits = false;
+      fanned(f);
+    };
+    o.open_command_clock = [&](int64_t, std::function<void(const std::string &)>) {
+      opened_at = static_cast<int>(reads.size());
+      return std::make_unique<Clock>(waits);
+    };
+  }));
+  cap.open();
+  cap.set_controls(controls);
+  CHECK(opened_at == -1);  // not before the stream runs
+  for (int64_t k = 0; k < 6; k++) send(s, 2000000000 + k * kPeriodUs);
+  REQUIRE(fanned.wait(6) == 6);
+  cap.close();
+  CHECK(opened_at == 0);
+  CHECK(reads == std::vector<int>{1, 1, 1, 2, 3, 4});
+}
+
+namespace {
+
+// Pictures handed over every period on a simulated host clock, as measured on RN198NKBJR (Raspberry Pi 5):
+// the kernel's stamp of a picture lies one period before it is handed over, that of picture 0 `early` before the
+// second one's. (The reference's "picture 0 waits for the pump" is FFmpeg's: its open returns with that picture.
+// A native open returns when the stream is on, half a second before the camera's first picture.)
+struct MeasuredStream {
+  int64_t period, start;
+  std::vector<int64_t> arrivals, stamps;
+  std::shared_ptr<std::atomic<int64_t>> now;
+  MeasuredStream(int fps, int64_t early, int64_t start_ns = 50000000000)
+      : period(1000000000 / fps), start(start_ns), now(std::make_shared<std::atomic<int64_t>>(start_ns)) {
+    for (int k = 0; k < 6; k++) {
+      arrivals.push_back(start + k * period);
+      stamps.push_back(arrivals.back() - period);
+    }
+    stamps[0] = stamps[1] - early;
+  }
+  // The options of its capture: the host clock moves to each picture's arrival as the stream hands it over.
+  void apply(Script &s, depz::sources::CaptureOptions &o) const {
+    struct Stream final : depz::platform::CaptureStream {
+      FakeStream of;
+      std::vector<int64_t> arrivals;
+      std::shared_ptr<std::atomic<int64_t>> now;
+      size_t k = 0;
+      Stream(Script &script, const MeasuredStream &m)
+          : of(script, "MJPG", "linux_monotonic", false), arrivals(m.arrivals), now(m.now) {}
+      std::optional<StreamFrame> next(int32_t ms) override {
+        auto f = of.next(ms);
+        if (f) *now = std::max(now->load(), arrivals.at(k++));
+        return f;
+      }
+      void close() override { of.close(); }
+      int32_t width() const noexcept override { return of.width(); }
+      int32_t height() const noexcept override { return of.height(); }
+      std::string fourcc() const override { return of.fourcc(); }
+      const char *clock_domain() const noexcept override { return of.clock_domain(); }
+      std::string trim_payload(std::string p) const override { return p; }
+    };
+    for (const int64_t t : stamps) send(s, t / 1000);
+    o.host_clock_ns = [at = now] { return at->load(); };
+    o.utc_offset_ns = [] { return INT64_C(1700000000000000000); };
+    o.open_stream = [&s, m = *this](const depz::platform::StreamRequest &) { return std::make_unique<Stream>(s, m); };
+  }
+};
+
+}  // namespace
+
+TEST_CASE("a stream's first picture is put right at every rate, after a reopen too; a stamp that is right stays") {
+  // the reference: test_the_first_picture_is_not_as_early_as_the_kernels_stamp, ..._after_a_reopen_too,
+  // test_a_first_stamp_that_is_right_stays (contracts/camera-timing/FORMAT.md 2.1)
+  constexpr int64_t kMs = 1000000;
+  struct Case {
+    int fps;
+    int64_t early;
+    bool right;
+  };
+  for (const Case c : {Case{30, 576 * kMs, false}, {15, 804 * kMs, false}, {5, 1856 * kMs, false},
+                       {30, 33333333, true}, {30, 60 * kMs, true}, {30, 30000 * kMs, true}}) {
+    CAPTURE(c.fps);
+    CAPTURE(c.early);
+    std::optional<int64_t> origin;
+    for (const bool reopened : {false, true}) {
+      if (reopened && c.right) continue;
+      CAPTURE(reopened);
+      const MeasuredStream m(c.fps, c.early, reopened ? INT64_C(90000000000) : INT64_C(50000000000));
+      Script s;
+      Fanned fanned;
+      depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false, [&](depz::sources::CaptureOptions &o) {
+        varius_360(s, fanned)(o);
+        o.fps = c.fps;
+        o.t0_monotonic_ns = origin;
+        m.apply(s, o);
+      }));
+      cap.open();
+      REQUIRE(fanned.wait(6) == 6);
+      const int64_t t0 = cap.t0_monotonic_ns().value(), utc = cap.t0_utc_ns().value();
+      cap.close();
+      if (c.right) {
+        CHECK(t0 == m.stamps[0] / 1000 * 1000);
+        continue;
+      }
+      if (!reopened) origin = t0;
+      CHECK(t0 == *origin);
+      CHECK(std::llabs(utc - t0 - INT64_C(1700000000000000000)) < 1000 * 1000);
+      CHECK(cap.recording_stats()[1] == 0);
+      const int64_t first = t0 + fanned.got[0].pts_us * 1000;
+      CHECK(std::llabs(first - (m.stamps[1] - m.period)) < 10000);
+      for (size_t k = 1; k < 6; k++) CHECK(std::llabs(fanned.got[k].pts_us - fanned.got[k - 1].pts_us - m.period / 1000) <= 10);
+    }
+  }
+}
+
+TEST_CASE("the first picture's record is found by the kernel's own stamp, its time is the clock's") {
+  // the reference: test_the_first_pictures_record_is_found_by_the_kernels_stamp
+  if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
+  const MeasuredStream m(30, 576000000);
+  Script s;
+  Fanned fanned;
+  NodeClock node;
+  for (size_t k = 0; k < 6; k++)
+    node.records[m.stamps[k] / 1000] = {static_cast<int64_t>(k),
+                                        meta_of(static_cast<int64_t>(k) + 1, (m.arrivals[k] - m.period) / 1000), false};
+  depz::sources::CameraCapture cap(stand_in_options(s, "MJPG", "linux_monotonic", false, [&](depz::sources::CaptureOptions &o) {
+    varius_360(s, fanned)(o);
+    m.apply(s, o);
+    o.open_frame_clock = node.open();
+  }));
+  cap.open();
+  REQUIRE(fanned.wait(6) == 6);
+  const int64_t t0 = cap.t0_monotonic_ns().value();
+  cap.close();
+  for (size_t k = 0; k < 6; k++) {
+    REQUIRE(fanned.got[k].device);
+    CHECK(fanned.got[k].device->sequence == static_cast<int64_t>(k));
+  }
+  CHECK(fanned.got[0].device->buffer_ns == m.stamps[0] / 1000 * 1000);
+  CHECK(fanned.got[0].timing->time_source == "device_clock");
+  CHECK(t0 == fanned.got[0].timing->exposure_end_ns - 33333333);
+  CHECK(cap.recording_stats()[1] == 0);
 }

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The model catalog (:func:`list_models` → :class:`ModelInfo`), the
 inference registry behind it and the cache-root helper.
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The pipeline description and the one factory that builds a pipeline from it.
 
 A description says which stages a pipeline runs, as data (JSON)::

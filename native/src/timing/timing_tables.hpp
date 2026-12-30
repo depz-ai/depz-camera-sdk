@@ -42,6 +42,7 @@ struct PeriodRuleData {
   int64_t overhead_uncertainty_ns;
   int64_t max_in_frame_ns;
   bool scales_with_readout = false;  // a rule in sensor rows: its times grow with the mode's row time
+  std::optional<int64_t> longest_period_ns = std::nullopt;  // no frame of the camera lasts longer (section 5 step 2)
 };
 
 struct FrameRecordData {

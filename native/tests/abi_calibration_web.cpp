@@ -1,18 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The calibration website seen from a program's calls (depz_config_t.calibration_web*): switched off
-// nothing touches the network, and a name lookup that never returns ends with the call's time limit.
+// nothing touches the network, a name lookup that never returns ends with the call's time limit, and a
+// first address that swallows everything leaves time for the second.
 // The reference's tests/test_calibration_sources.py (test_switched_off_nothing_touches_the_network,
-// test_switched_on_the_same_calls_do_use_the_network, test_a_name_that_never_resolves).
+// test_switched_on_the_same_calls_do_use_the_network, test_a_name_that_never_resolves,
+// test_the_first_address_does_not_use_up_the_time).
 // As the reference replaces socket.getaddrinfo and socket.connect, this program defines getaddrinfo
 // and connect itself: the system's libcurl, loaded by the library, then calls these (Linux only:
 // CMakeLists.txt). No camera and no site: a sysfs tree and the stand-in camera, a server on 127.0.0.1.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "abi_recalibration_scene.hpp"
 
+#include <arpa/inet.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 #include <condition_variable>
 #include <filesystem>
@@ -31,6 +38,9 @@ using recal_scene::reached;
 namespace {
 
 std::atomic<int> g_lookups{0}, g_connects{0};
+constexpr const char *kDeadAddress = "127.0.0.9";
+std::atomic<bool> g_dead_first{false};  // every name has two addresses: kDeadAddress, then this machine's
+std::atomic<int> g_dead_connects{0};
 
 // While `stuck`, a lookup waits; let go, it ends with this machine's address after all.
 struct Lookup {
@@ -46,6 +56,16 @@ extern "C" __attribute__((visibility("default"))) int getaddrinfo(const char *no
                                                                   const addrinfo *hints, addrinfo **res) {
   static const auto real = reinterpret_cast<decltype(&getaddrinfo)>(dlsym(RTLD_NEXT, "getaddrinfo"));
   g_lookups++;
+  if (g_dead_first) {
+    addrinfo *second = nullptr;
+    int failed = real("127.0.0.1", service, hints, &second);
+    if (failed == 0) failed = real(kDeadAddress, service, hints, res);
+    if (failed != 0) return failed;
+    addrinfo *last = *res;
+    while (last->ai_next != nullptr) last = last->ai_next;
+    last->ai_next = second;  // (glibc's freeaddrinfo frees a list entry by entry)
+    return 0;
+  }
   std::unique_lock<std::mutex> lock(g_lookup.mu);
   if (!g_lookup.stuck) {
     lock.unlock();
@@ -61,6 +81,9 @@ extern "C" __attribute__((visibility("default"))) int getaddrinfo(const char *no
 extern "C" __attribute__((visibility("default"))) int connect(int fd, const sockaddr *to, socklen_t size) {
   static const auto real = reinterpret_cast<decltype(&connect)>(dlsym(RTLD_NEXT, "connect"));
   if (to != nullptr && (to->sa_family == AF_INET || to->sa_family == AF_INET6)) g_connects++;
+  if (to != nullptr && to->sa_family == AF_INET &&
+      reinterpret_cast<const sockaddr_in *>(to)->sin_addr.s_addr == inet_addr(kDeadAddress))
+    g_dead_connects++;
   return real(fd, to, size);
 }
 
@@ -142,6 +165,37 @@ struct Program {
     REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
   }
   ~Program() { depz_context_release(ctx); }
+};
+
+// kDeadAddress at `port` as a route that swallows everything: a listener whose queue is full, so that the
+// kernel drops every further connection request without an answer.
+struct DeadAddress {
+  std::vector<int> fds;
+  sockaddr_in at{};
+  explicit DeadAddress(uint16_t port) {
+    at.sin_family = AF_INET;
+    at.sin_addr.s_addr = inet_addr(kDeadAddress);
+    at.sin_port = htons(port);
+    fds.push_back(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    REQUIRE(::bind(fds[0], reinterpret_cast<const sockaddr *>(&at), sizeof at) == 0);
+    REQUIRE(::listen(fds[0], 0) == 0);
+    bool dead = false;
+    for (int i = 0; i < 8 && !dead; i++) dead = !answers();
+    REQUIRE(dead);
+  }
+  bool answers() {
+    const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    REQUIRE(fd >= 0);
+    fds.push_back(fd);
+    if (::connect(fd, reinterpret_cast<const sockaddr *>(&at), sizeof at) == 0) return true;
+    pollfd p{fd, POLLOUT, 0};
+    return ::poll(&p, 1, 300) == 1;
+  }
+  ~DeadAddress() {
+    for (const int fd : fds) ::close(fd);
+  }
+  DeadAddress(const DeadAddress &) = delete;
+  DeadAddress &operator=(const DeadAddress &) = delete;
 };
 
 // The scan's one camera, the sysfs tree's (the list is released).
@@ -297,4 +351,31 @@ TEST_CASE("a name lookup that never returns: the call ends after calibration_web
   lock.unlock();
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   CHECK(site.seen().empty());
+}
+
+TEST_CASE("a website whose first address is dead: the second one is asked within the call's time") {
+  // as an IPv6 route that swallows everything beside an IPv4 one that works. The share of the time each address
+  // gets is libcurl's; that the limit the SDK gives it leaves the second one its turn is what is checked
+  constexpr double kLimit = 2.0;  // calibration_web_timeout_s as it is by default
+  const Folder dir;
+  depz::testing::HttpTestServer site;  // no route: 404, which is an answer
+  DeadAddress dead(site.port());
+  const Env loopback("DEPZ_TEST_LOOPBACK_ONLY", std::nullopt);  // (the lookup is this program's own)
+  const Env proxy("http_proxy", std::nullopt), all("all_proxy", std::nullopt), all_upper("ALL_PROXY", std::nullopt);
+  const Env tree("DEPZ_TEST_SYSFS_ROOT", std::nullopt), no_block("DEPZ_TEST_NO_DEVICES", std::nullopt);
+  setenv("DEPZ_TEST_SYSFS_ROOT", sysfs_tree(dir.path / "sys").c_str(), 1);
+  const Program c("http://calibration.invalid:" + std::to_string(site.port()), true, kLimit, dir.path / "data");
+  g_dead_connects = 0;
+  g_dead_first = true;
+  const auto began = std::chrono::steady_clock::now();
+  depz_camera *cam = nullptr;
+  const depz_status found = depz_find_camera(c.ctx, kNamed, &cam);
+  const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+  g_dead_first = false;
+  CHECK(found == kNone);
+  CHECK(g_dead_connects >= 1);           // it was tried
+  CHECK_FALSE(dead.answers());           // and is dead still
+  REQUIRE(site.seen().size() >= 1);      // the second one was asked
+  CHECK(site.seen()[0].path.find(kNamed) != std::string::npos);
+  CHECK(took < kLimit + 1.5 * recal_scene::kSanitizerDeadlineFactor);
 }

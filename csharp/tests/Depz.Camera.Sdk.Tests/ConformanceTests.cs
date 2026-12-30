@@ -131,6 +131,26 @@ namespace Depz.Camera.Sdk.Tests
             return null;
         }
 
+        // The operating system. The need os:<name> (README "needs").
+        static string OsName() => OperatingSystem.IsAndroid() ? "android" : OperatingSystem.IsWindows() ? "windows"
+            : OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsIOS() ? "ios" : "linux";
+
+        // The GPU of this device as compat.json precision_by_gpu names it, known by its processor
+        // (contracts/models/devices.json, a supported Rockchip board's "gpu"); "none" for any other: these
+        // tests run on computers and boards, not on a phone. The need gpu_model:<name>.
+        static readonly Lazy<string> GpuModel = new Lazy<string>(() =>
+        {
+            string text;
+            try { text = File.ReadAllText("/proc/device-tree/compatible").ToLowerInvariant(); }
+            catch (Exception) { return "none"; }
+            if (!text.Contains("rockchip")) return "none";
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(Dir, "..", "..", "models", "devices.json")));
+            foreach (var d in doc.RootElement.GetProperty("rockchip").EnumerateArray())
+                if (d.GetProperty("match").EnumerateArray().Any(m => text.Contains(m.GetString()!)))
+                    return d.GetProperty("supported").GetBoolean() && d.TryGetProperty("gpu", out var gpu) ? gpu.GetString()! : "none";
+            return "none";
+        });
+
         // GPU 0's compute capability as the reference reads it from the NVIDIA driver (libcuda.so.1 /
         // nvcuda.dll: cuInit, cuDeviceGet, cuDeviceGetAttribute 75 / 76): "sm_87"; "none" when no
         // driver or GPU answers. The need gpu_arch:<arch> (README "needs"): the C ABI does not say it.
@@ -268,6 +288,16 @@ namespace Depz.Camera.Sdk.Tests
             if (need.StartsWith("gpu_arch:", StringComparison.Ordinal))
             {
                 if (!HostValueMeets(GpuArch.Value, need.Substring("gpu_arch:".Length))) throw new Unmet($"needs {need} (GPU 0 is {GpuArch.Value})");
+                return;
+            }
+            if (need.StartsWith("os:", StringComparison.Ordinal))
+            {
+                if (!HostValueMeets(OsName(), need.Substring("os:".Length))) throw new Unmet($"needs {need} (this is {OsName()})");
+                return;
+            }
+            if (need.StartsWith("gpu_model:", StringComparison.Ordinal))
+            {
+                if (!HostValueMeets(GpuModel.Value, need.Substring("gpu_model:".Length))) throw new Unmet($"needs {need} (the GPU model is {GpuModel.Value})");
                 return;
             }
             if (need.StartsWith("tensorrt:", StringComparison.Ordinal))

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The inference package's settings: one record, :class:`InferenceSettings`,
 and the one place the package reads its environment.
 

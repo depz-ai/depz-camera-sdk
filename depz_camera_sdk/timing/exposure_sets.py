@@ -1,16 +1,17 @@
-"""The two ready sets of the SDK's automatic exposure (``contracts/auto-exposure``, ``sets``)."""
+# SPDX-License-Identifier: Apache-2.0
+"""The two ready sets of the SDK's automatic exposure (the reference's constants of the same
+names; depz.hpp has them for C++)."""
 from __future__ import annotations
 
 __all__: list = []          # internal: the API is the package's __all__
 
-
-from ._auto_exposure_defaults import AUTO_EXPOSURE
-
-EXPOSURE_LOW_NOISE: "dict[str, float]" = dict(AUTO_EXPOSURE["sets"]["low_noise"])
+EXPOSURE_LOW_NOISE: "dict[str, float]" = {
+    "auto_exposure": 3, "exposure_min_ms": 0, "exposure_max_ms": 0, "gain_max": 95,
+    "exposure_priority": 0}
 """Automatic exposure for the cleanest picture, the defaults: exposure first, as long as the frame
 allows, then gain. ``pipeline.controls("camera").set_many(EXPOSURE_LOW_NOISE)``."""
 
-EXPOSURE_LOW_BLUR: "dict[str, float]" = dict(AUTO_EXPOSURE["sets"]["low_blur"])
+EXPOSURE_LOW_BLUR: "dict[str, float]" = {**EXPOSURE_LOW_NOISE, "exposure_max_ms": 10, "exposure_priority": 1}
 """Automatic exposure for motion - SLAM, robots, a camera in the hand: gain first, and no exposure
 longer than one half period of the mains (10 ms at 50 Hz, 8.3 ms at 60 Hz), the shortest that has no
 bands under lamps. Where there are no lamps, or bands do not matter, less blur still is one more

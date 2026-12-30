@@ -76,12 +76,15 @@ struct Flash final : recal::ControlHandle {
 struct Web final : cal::WebClient {
   std::mutex mu;
   std::vector<Value> corrections;
+  std::atomic<bool> fail{false};  // the site answers 503
   Value get_calibration(const std::string &, int64_t) override { return Value(); }
   Value get_correction(const std::string &, int64_t) override {
+    if (fail) throw cal::WebError(503, "unavailable");
     std::lock_guard<std::mutex> lock(mu);
     return corrections.empty() ? Value() : corrections.back();
   }
   int post_correction(const std::string &, int64_t, const Value &body) override {
+    if (fail) throw cal::WebError(503, "unavailable");
     std::lock_guard<std::mutex> lock(mu);
     corrections.push_back(body);
     return 201;
@@ -404,6 +407,21 @@ TEST_CASE("off puts the web copy in force but not into the camera") {
   CHECK(status(r.p).correction_pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
 }
 
+// test_the_web_copy_restores_a_camera_that_lost_its_correction: any other mode writes it, unasked.
+TEST_CASE("manual puts the web copy in force and into the camera") {
+  Context c;
+  Rig rig(true);
+  rig.preload_web();
+  Running r(pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0));
+  CHECK(reached([&] { return rig.stored().has_value(); }, 60000));
+  REQUIRE(rig.stored());
+  CHECK(rig.stored()->pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
+  CHECK(status(r.p).correction_pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
+  const auto h = history(r.p);
+  REQUIRE(!h.empty());
+  CHECK(h.back().kind == DEPZ_RECAL_EVENT_RESTORE);
+}
+
 // ---- the thread ----------------------------------------------------------------------------
 
 // test_a_measurement_that_crashes_does_not_end_recalibration
@@ -463,6 +481,11 @@ TEST_CASE("a reset that cannot be applied changes nothing") {
   const auto h = history(r.p);
   REQUIRE(!h.empty());
   CHECK(h.back().kind == DEPZ_RECAL_EVENT_RESET);
+  CHECK(h.back().vertical_px == 0.0);
+  CHECK(storage(r.p) == "camera");  // "no correction", stored
+  // nothing of the old evidence stays in the way: the drift is seen again, and only said (manual)
+  CHECK(reached([&] { return status(r.p).state == DEPZ_RECAL_STATE_DRIFT; }));
+  CHECK(status(r.p).correction_pitch == 0.0);
 }
 
 // test_reset_in_every_mode_stores_zero_and_the_old_correction_never_comes_back: Reset correction
@@ -704,6 +727,427 @@ TEST_CASE("a change the caller was told timed out never lands") {
   CHECK(std::string(status(r.p).error) == "DepzError: the pipeline did not take the patch in time");
   REQUIRE(depz_recal_reset(r.p, 5000) == DEPZ_OK);
   CHECK(std::string(status(r.p).error).empty());
+}
+
+// ---- a patch of the tracker's own: in force at once, stored only once it held up --------------
+
+namespace {
+
+// A patch as if the tracker had made it, put on a camera whose eyes agree with its calibration.
+constexpr double WRONG_PITCH = 0.004;  // 2 rows at f 500
+
+void four_are(const depz_recal_status_t &st, const std::array<double, 4> &want, double tol = 1e-9) {
+  const std::array<double, 4> got{st.correction_pitch, st.correction_roll, st.correction_yaw, st.correction_ty};
+  for (size_t i = 0; i < 4; i++) {
+    CAPTURE(i);
+    CHECK(std::abs(got[i] - want[i]) <= tol);
+  }
+}
+void stored_are(Rig &rig, const std::array<double, 4> &want) {  // in the format's steps
+  const auto h = rig.held();
+  REQUIRE(h);
+  const std::array<double, 4> got{h->pitch, h->roll, h->yaw, h->ty};
+  for (size_t i = 0; i < 4; i++) {
+    CAPTURE(i);
+    CHECK(std::abs(got[i] - want[i]) <= 3e-5);
+  }
+}
+bool rolled_back(depz_pipeline *p) {
+  const auto h = history(p);
+  return !h.empty() && h.back().kind == DEPZ_RECAL_EVENT_ROLLBACK;
+}
+
+}  // namespace
+
+// test_a_patch_that_does_not_hold_up_is_taken_back_and_not_stored,
+// test_a_known_distance_does_not_store_a_patch_still_being_verified,
+// test_a_reset_during_verification_stores_no_part_of_the_patch. While no frame comes the check stays open.
+TEST_CASE("a wrong patch of the tracker's own reaches neither the camera nor the web, whatever comes in between") {
+  Context c;
+  recal::testing::forget_web_copies();
+  Rig rig(true);
+  Camera *cam = nullptr;
+  Running r(pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0, nullptr, 0, &cam));
+  REQUIRE(reached([&] { return status(r.p).measurements > 0; }));
+
+  // taken back to what was in force: nothing
+  REQUIRE(recal::testing::apply_now(r.p, WRONG_PITCH, 0, 0, 0, 30.0, true) == DEPZ_OK);
+  CHECK(storage(r.p) == "verifying");
+  CHECK(reached([&] { return rolled_back(r.p); }));
+  four_are(status(r.p), {0, 0, 0, 0});
+  CHECK(reached([&] { return storage(r.p) == "camera"; }));
+  CHECK(right_rotation(active_calibration(r.p)) == right_rotation(calib_dict()));
+  CHECK(!rig.held());
+  CHECK(web_count(*rig.web) == 0);
+
+  // a known distance (that changes nothing) while a patch is being checked: only the yaw the distance was
+  // measured with stays, and is stored
+  cam->stalled = true;
+  const double yaw = 0.0005;
+  REQUIRE(recal::testing::apply_now(r.p, WRONG_PITCH, 0.002, yaw, 0.003, 30.0, true) == DEPZ_OK);
+  CHECK(storage(r.p) == "verifying");
+  CHECK(!rig.held());
+  REQUIRE(depz_recal_set_reference_distance(r.p, 2.0, 2.0, 30000) == DEPZ_OK);
+  four_are(status(r.p), {0, 0, yaw, 0});
+  CHECK(status(r.p).distance == DEPZ_DISTANCE_VERIFIED);
+  CHECK(storage(r.p) == "camera");
+  stored_are(rig, {0, 0, yaw, 0});
+  CHECK(reached([&] { return web_count(*rig.web) == 1; }, 30000));
+
+  // the next wrong patch goes back to the known distance, not to the factory's
+  REQUIRE(recal::testing::apply_now(r.p, WRONG_PITCH, 0, yaw, 0, 30.0, true) == DEPZ_OK);
+  CHECK(storage(r.p) == "verifying");
+  cam->stalled = false;
+  CHECK(reached([&] { return rolled_back(r.p); }));
+  four_are(status(r.p), {0, 0, yaw, 0});
+  CHECK(status(r.p).distance == DEPZ_DISTANCE_VERIFIED);
+  CHECK(reached([&] { return storage(r.p) == "camera"; }));
+  stored_are(rig, {0, 0, yaw, 0});
+
+  // a reset while one is being checked stores zero, nothing of the patch
+  cam->stalled = true;
+  REQUIRE(recal::testing::apply_now(r.p, WRONG_PITCH, 0.002, yaw, 0, 30.0, true) == DEPZ_OK);
+  REQUIRE(depz_recal_reset(r.p, 30000) == DEPZ_OK);
+  four_are(status(r.p), {0, 0, 0, 0});
+  stored_are(rig, {0, 0, 0, 0});
+  CHECK(status(r.p).distance == DEPZ_DISTANCE_UNVERIFIED);
+  CHECK(reached([&] { return web_count(*rig.web) == 2; }, 30000));
+  for (const Value &sent : rig.web->corrections)
+    for (const char *t : {"pitch", "roll", "ty"}) CHECK(cal::get(sent, t).num() == 0.0);
+}
+
+namespace {
+
+// Every correction handed to the store, written or not.
+struct Offered {
+  std::mutex mu;
+  std::vector<std::array<double, 4>> all;
+  explicit Offered(Rig &rig) {
+    rig.hooks->before_save = [this](const std::array<double, 4> &c) {
+      std::lock_guard<std::mutex> lock(mu);
+      all.push_back(c);
+    };
+  }
+  size_t count() {
+    std::lock_guard<std::mutex> lock(mu);
+    return all.size();
+  }
+  bool only(const std::array<double, 4> &c) {
+    std::lock_guard<std::mutex> lock(mu);
+    return std::all_of(all.begin(), all.end(), [&](const std::array<double, 4> &o) { return o == c; });
+  }
+};
+
+}  // namespace
+
+// README of contracts/recalibration, "What a decision must hold to": only what held up is stored. What else
+// writes - the retry of a correction the camera refused, persist switched on, the stop - leaves a patch still
+// being checked out too.
+TEST_CASE("a patch still being checked is stored by nothing: not by a retry, not by persist switched on, not by the stop") {
+  Context c;
+  recal::testing::forget_web_copies();
+  Rig rig(true);
+  Offered offered(rig);
+  rig.hooks->keep_retry_s = std::make_pair(0.2, 0.4);
+  const std::array<double, 4> before{STORED_PITCH, 0, 0, 0};
+  {
+    Camera *cam = nullptr;
+    Running r(pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0, nullptr, 0, &cam));
+    REQUIRE(reached([&] { return status(r.p).measurements > 0; }));
+    rig.flash->refuse = true;
+    REQUIRE(recal::testing::apply_now(r.p, STORED_PITCH, 0, 0, 0) == DEPZ_OK);
+    CHECK(storage(r.p) == "not stored: camera_refused");
+    cam->stalled = true;  // no frame: the check of the next patch stays open
+    REQUIRE(recal::testing::apply_now(r.p, WRONG_PITCH, 0, 0, 0, 30.0, true) == DEPZ_OK);
+    CHECK(storage(r.p) == "verifying");
+    rig.flash->refuse = false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));  // several retry periods
+    CHECK(offered.only(before));
+    set_persist(r.p, false);
+    set_persist(r.p, true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    CHECK(offered.only(before));
+    CHECK(status(r.p).correction_pitch == doctest::Approx(WRONG_PITCH));  // in force all the while
+  }
+  CHECK(offered.only(before));
+  if (rig.held()) stored_are(rig, before);
+  std::lock_guard<std::mutex> lock(rig.web->mu);
+  for (const Value &sent : rig.web->corrections)
+    CHECK(cal::get(sent, "pitch").num() == doctest::Approx(STORED_PITCH).epsilon(0.03));
+}
+
+TEST_CASE("manual mode stores nothing it only proposes; a right patch is stored once it held up, not before") {
+  Context c;
+  Rig rig;
+  Offered offered(rig);
+  Camera *cam = nullptr;
+  Running r(pipeline(c.ctx, DEPZ_RECAL_MANUAL, ROWS_OFF, nullptr, 0, &cam));
+  REQUIRE(reached([&] { return status(r.p).state == DEPZ_RECAL_STATE_DRIFT; }));
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  CHECK(offered.count() == 0);
+  CHECK(!rig.held());
+
+  int32_t applied = 0;
+  REQUIRE(depz_recal_trigger(r.p, 120000, &applied) == DEPZ_OK);
+  REQUIRE(applied == 1);
+  const depz_recal_status_t st = status(r.p);
+  const std::array<double, 4> right{st.correction_pitch, st.correction_roll, st.correction_yaw, st.correction_ty};
+  REQUIRE(reached([&] { return storage(r.p) == "camera"; }));
+  CHECK(offered.only(right));
+  stored_are(rig, right);
+
+  // the same patch once more, without a frame to check it: it waits; with frames it is stored
+  REQUIRE(depz_recal_reset(r.p, 30000) == DEPZ_OK);
+  stored_are(rig, {0, 0, 0, 0});
+  cam->stalled = true;
+  const size_t n = offered.count();
+  REQUIRE(recal::testing::apply_now(r.p, right[0], right[1], right[2], right[3], 30.0, true) == DEPZ_OK);
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  CHECK(storage(r.p) == "verifying");
+  CHECK(offered.count() == n);
+  stored_are(rig, {0, 0, 0, 0});
+  cam->stalled = false;
+  CHECK(reached([&] { return storage(r.p) == "camera"; }));
+  stored_are(rig, right);
+}
+
+// test_persist_off_writes_nothing, test_switching_persist_on_stores_what_is_in_force: with a patch that held up.
+TEST_CASE("persist off: a patch that held up is not offered to the store; switched on, it is") {
+  Context c;
+  Rig rig;
+  Offered offered(rig);
+  Running r(pipeline(c.ctx, DEPZ_RECAL_MANUAL));
+  set_persist(r.p, false);
+  int32_t applied = 0;
+  REQUIRE(depz_recal_trigger(r.p, 120000, &applied) == DEPZ_OK);
+  REQUIRE(applied == 1);
+  CHECK(reached([&] { return status(r.p).state == DEPZ_RECAL_STATE_ALIGNED; }));
+  const int64_t n = status(r.p).measurements;
+  CHECK(reached([&] { return status(r.p).measurements >= n + 4; }));
+  CHECK(storage(r.p) == "none");
+  CHECK(offered.count() == 0);
+  CHECK(!rig.held());
+  const depz_recal_status_t st = status(r.p);
+  set_persist(r.p, true);
+  REQUIRE(reached([&] { return rig.held().has_value(); }));
+  CHECK(offered.only({st.correction_pitch, st.correction_roll, st.correction_yaw, st.correction_ty}));
+  stored_are(rig, {st.correction_pitch, st.correction_roll, st.correction_yaw, st.correction_ty});
+}
+
+// test_the_user_chooses_what_auto_recalibration_may_change: the terms held given with the pipeline
+TEST_CASE("terms held from the start are never corrected") {
+  Context c;
+  Rig rig;
+  depz_source *s = camera_source(c.ctx, ROWS_OFF);
+  depz_recal_config_t rc;
+  depz_recal_config_init(&rc);
+  rc.mode = DEPZ_RECAL_MANUAL;
+  rc.held_terms = DEPZ_TERM_PITCH | DEPZ_TERM_YAW;
+  depz_pipeline_config_t cfg;
+  depz_pipeline_config_init(&cfg);
+  cfg.recalibration = &rc;
+  cfg.canvas_width = EYE_W;
+  cfg.canvas_height = EYE_H;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(s, nullptr, 0, &cfg, &p) == DEPZ_OK);
+  depz_source_release(s);
+  Running r(p);
+  int32_t applied = 0;
+  REQUIRE(depz_recal_trigger(r.p, 120000, &applied) == DEPZ_OK);
+  CHECK(status(r.p).correction_pitch == 0.0);
+  CHECK(status(r.p).correction_yaw == 0.0);
+}
+
+// test_the_reference_keeps_every_other_term, test_a_verified_scale_is_for_this_run_only,
+// test_an_action_in_mode_off_starts_from_the_stored_correction
+TEST_CASE("a known distance moves the yaw alone, is verified for this run only, and starts from what is stored") {
+  Context c;
+  Rig rig;
+  const double pitch = 0.005, roll = 0.003, ty = 0.009;
+  double yaw = 0;
+  {
+    Camera *cam = nullptr;
+    Running r(pipeline(c.ctx, DEPZ_RECAL_OFF, 0, nullptr, 0, &cam));
+    cam->stalled = true;  // the patches below stay unchecked
+    REQUIRE(recal::testing::apply_now(r.p, pitch, roll, 0, ty) == DEPZ_OK);
+    CHECK(status(r.p).distance == DEPZ_DISTANCE_UNVERIFIED);
+    REQUIRE(depz_recal_set_reference_distance(r.p, 2.0, 2.1, 30000) == DEPZ_OK);
+    yaw = status(r.p).correction_yaw;
+    // the disparity a yaw adds near the centre is f yaw, a point at Z has f B / Z: B = 6 cm
+    CHECK(std::abs(yaw) == doctest::Approx(0.06 / 2.0 - 0.06 / 2.1).epsilon(0.02));
+    four_are(status(r.p), {pitch, roll, yaw, ty});
+    CHECK(status(r.p).distance == DEPZ_DISTANCE_VERIFIED);
+    {
+      const depz_recal_event_t e = history(r.p).back();
+      CHECK(e.kind == DEPZ_RECAL_EVENT_REFERENCE);
+      CHECK(e.correction_yaw == yaw);
+      CHECK(e.offset_px != 0.0);
+      CHECK(e.offset_px == doctest::Approx(status(r.p).offset_px));
+    }
+    stored_are(rig, {pitch, roll, yaw, ty});
+    // the turns only: the lens and the distance between the eyes are the factory's
+    const json now = active_calibration(r.p);
+    CHECK(now["cameras"][1]["model"]["ptr_wrapper"]["data"]["parameters"]["f"]["val"] == 500.0);
+    const json t = now["cameras"][1]["transform"]["translation"];
+    CHECK(std::hypot(t["x"].get<double>(), t["y"].get<double>(), t["z"].get<double>()) ==
+          doctest::Approx(0.06).epsilon(1e-9));
+    // rows alone: the distance still stands; the yaw without a known distance: it does not
+    REQUIRE(recal::testing::apply_now(r.p, pitch + 0.0002, roll, yaw, ty, 30.0, true) == DEPZ_OK);
+    CHECK(status(r.p).distance == DEPZ_DISTANCE_VERIFIED);
+    REQUIRE(recal::testing::apply_now(r.p, pitch, roll, yaw + 0.014, ty, 30.0, true) == DEPZ_OK);
+    CHECK(status(r.p).distance == DEPZ_DISTANCE_UNVERIFIED);
+    CHECK(storage(r.p) == "verifying");
+    stored_are(rig, {pitch, roll, yaw, ty});  // the verified one
+  }
+  {  // the next run: restored, not verified; a distance that is right changes nothing
+    Camera *cam = nullptr;
+    Running r(pipeline(c.ctx, DEPZ_RECAL_OFF, 0, nullptr, 0, &cam));
+    cam->stalled = true;
+    four_are(status(r.p), {pitch, roll, yaw, ty}, 3e-5);
+    CHECK(status(r.p).distance == DEPZ_DISTANCE_UNVERIFIED);
+    REQUIRE(depz_recal_set_reference_distance(r.p, 2.0, 2.0, 30000) == DEPZ_OK);
+    four_are(status(r.p), {pitch, roll, yaw, ty}, 3e-5);
+    stored_are(rig, {pitch, roll, yaw, ty});
+  }
+}
+
+TEST_CASE("a trigger in mode off keeps the stored yaw; a term held keeps its value") {
+  Context c;
+  Rig rig;
+  const double yaw = 0.0025;
+  {
+    recal::CorrectionStore s(fake_base(), [f = rig.flash] { return f; }, nullptr);
+    REQUIRE(s.save({0, 0, yaw, 0}) == "camera");
+  }
+  Running r(pipeline(c.ctx, DEPZ_RECAL_OFF));
+  int32_t applied = 0;
+  REQUIRE(depz_recal_trigger(r.p, 120000, &applied) == DEPZ_OK);
+  CHECK(applied == 1);
+  // ROWS_OFF rows at f 500, both turns of the right eye that lower its rows taken together
+  const depz_recal_status_t st = status(r.p);
+  CHECK(std::abs(st.vertical_px) == doctest::Approx(ROWS_OFF).epsilon(0.1));
+  CHECK(st.correction_yaw == doctest::Approx(yaw).epsilon(0.015));
+  REQUIRE(reached([&] { return storage(r.p) == "camera"; }));
+  stored_are(rig, {st.correction_pitch, st.correction_roll, yaw, st.correction_ty});
+
+  // test_the_user_chooses_what_auto_recalibration_may_change
+  REQUIRE(depz_recal_reset(r.p, 30000) == DEPZ_OK);
+  depz_recal_config_t rc;
+  depz_recal_config_init(&rc);
+  rc.mode = DEPZ_RECAL_MANUAL;
+  rc.held_terms = DEPZ_TERM_PITCH | DEPZ_TERM_YAW;
+  REQUIRE(depz_recal_configure(r.p, &rc) == DEPZ_OK);
+  REQUIRE(depz_recal_trigger(r.p, 120000, &applied) == DEPZ_OK);
+  CHECK(status(r.p).correction_pitch == 0.0);
+  CHECK(status(r.p).correction_yaw == 0.0);
+}
+
+// ---- what a trigger, a busy pipeline and a slow host say ---------------------------------------
+
+// test_status_never_says_applied_for_a_correction_that_was_not, test_a_slow_measurement_stretches_the_interval,
+// test_a_still_camera_says_which_terms_it_could_not_check
+TEST_CASE("a patch the pipeline cannot take is apply_deferred; then applied, and what was not checked is named") {
+  Context c;
+  Rig rig;
+  rig.hooks->defer_patches = 1000000;
+  Running r(pipeline(c.ctx, DEPZ_RECAL_CONTINUOUS));
+  CHECK(reached([&] { return std::string(status(r.p).reason) == "apply_deferred"; }));
+  CHECK(status(r.p).state == DEPZ_RECAL_STATE_ADJUSTING);
+  CHECK(status(r.p).corrections_applied == 0);
+  four_are(status(r.p), {0, 0, 0, 0});
+  rig.hooks->defer_patches = 0;
+  CHECK(reached([&] { return status(r.p).state == DEPZ_RECAL_STATE_ALIGNED && status(r.p).corrections_applied >= 1; }));
+  // the picture never moves: the rows are good, the yaw and the eye's move nobody checked
+  const depz_recal_status_t st = status(r.p);
+  CHECK((st.unverified_terms & DEPZ_TERM_YAW) != 0);
+  CHECK((st.unverified_terms & DEPZ_TERM_TY) != 0);
+  CHECK((st.unverified_terms & DEPZ_TERM_PITCH) == 0);
+  for (const uint32_t term : {DEPZ_TERM_YAW, DEPZ_TERM_TY}) {
+    char code[64] = "";
+    REQUIRE(depz_recal_unverified_reason(r.p, term, code, sizeof code) == DEPZ_OK);
+    const std::string why = code;
+    CHECK((why == "camera_still" || why == "too_early"));
+  }
+  // a measurement that takes 0.2 s is not repeated before 0.2 s / 30 % (right after start; later 5 %)
+  rig.hooks->measure_delay_ms = 200;
+  CHECK(reached([&] { return status(r.p).measure_ms >= 200 && status(r.p).interval_s >= 0.2 / 0.30 - 1e-6; }));
+  rig.hooks->measure_delay_ms = 0;
+}
+
+// test_a_trigger_without_frames_gives_up, test_a_request_whose_caller_gave_up_is_not_acted_on
+TEST_CASE("a trigger without frames gives up; a request whose caller gave up is withdrawn") {
+  Context c;
+  Rig rig;
+  rig.hooks->trigger_timeout_s = 0.3;
+  Camera *cam = nullptr;
+  Running r(pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0, nullptr, 0, &cam));
+  REQUIRE(reached([&] { return status(r.p).measurements > 0; }));
+  cam->stalled = true;
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));  // the last frame is through
+  int32_t applied = 7;
+  CHECK(depz_recal_trigger(r.p, 60000, &applied) == DEPZ_E_TIMEOUT);
+  CHECK(last_message() == "recalibration got no frames to measure");
+  CHECK(reached([&] { return !status(r.p).busy; }, 30000));
+
+  cam->stalled = false;
+  rig.hooks->trigger_timeout_s = 30.0;
+  rig.hooks->measure_delay_ms = 700;
+  REQUIRE(depz_recal_trigger(r.p, 0, nullptr) == DEPZ_OK);  // measured back to back
+  const int64_t n = status(r.p).measurements;
+  REQUIRE(reached([&] { return status(r.p).measurements > n; }));
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));  // the next one runs
+  CHECK(depz_recal_set_reference_distance(r.p, 2.0, 2.2, 100) == DEPZ_E_TIMEOUT);
+  CHECK(last_message().find("did not start in time; it was withdrawn") != std::string::npos);
+  rig.hooks->measure_delay_ms = 0;
+  CHECK(reached([&] { return status(r.p).measurements > n + 2; }));
+  four_are(status(r.p), {0, 0, 0, 0});
+  CHECK(!rig.stored());
+}
+
+// ---- the store beside the run ------------------------------------------------------------------
+
+// test_switching_persist_on_stores_the_correction_already_in_force, test_the_web_copy_goes_on_after_a_camera_reset,
+// test_a_correction_whose_write_broke_off_is_not_called_stored_and_is_tried_again (the store's part:
+// correction_store_tests.cpp)
+TEST_CASE("persist switched on stores what is in force; a camera opened again keeps its store and web copy") {
+  Context c;
+  recal::testing::forget_web_copies();
+  Rig rig(true);
+  Running r(pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0));
+  set_persist(r.p, false);
+  REQUIRE(recal::testing::apply_now(r.p, STORED_PITCH, 0, 0, 0) == DEPZ_OK);
+  CHECK(storage(r.p) == "none");
+  CHECK(!rig.stored());
+  CHECK(web_count(*rig.web) == 0);
+  set_persist(r.p, true);
+  CHECK(reached([&] { return rig.stored().has_value(); }, 30000));
+  stored_are(rig, {STORED_PITCH, 0, 0, 0});
+  CHECK(reached([&] { return web_count(*rig.web) == 1; }, 30000));
+  int32_t reopened = 0;
+  REQUIRE(depz_pipeline_reset_camera_source(r.p, -1, &reopened) == DEPZ_OK);
+  CHECK(reopened == 1);
+  REQUIRE(recal::testing::apply_now(r.p, 0.002, 0, 0, 0) == DEPZ_OK);
+  stored_are(rig, {0.002, 0, 0, 0});
+  CHECK(reached([&] { return web_count(*rig.web) == 2; }, 30000));
+}
+
+// test_a_stored_correction_the_pipeline_cannot_take_at_start_is_kept_in_the_camera (controller_failures)
+TEST_CASE("a stored correction the pipeline cannot take at start stays in the camera") {
+  Context c;
+  Rig rig;
+  rig.preload();
+  rig.hooks->defer_patches = 1000000;
+  {
+    Running r(pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0));
+    CHECK(status(r.p).available == 1);
+    CHECK(reached([&] { return status(r.p).measurements > 0; }));
+    CHECK(status(r.p).correction_pitch == 0.0);
+    CHECK(rig.saves == 0);
+    stored_are(rig, {STORED_PITCH, 0, 0, 0});
+  }
+  rig.hooks->defer_patches = 0;
+  Running r(pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0));  // the next start takes it
+  CHECK(status(r.p).correction_pitch == doctest::Approx(STORED_PITCH).epsilon(0.03));
 }
 
 // ---- a correction and the canvas: in force together ------------------------------------------
@@ -963,11 +1407,55 @@ TEST_CASE("clearing a camera's stored correction without a pipeline (stored_corr
   depz_calibration_release(base);
   // a camera that holds none is cleared all the same
   CHECK(depz_camera_clear_correction(cam) == DEPZ_OK);
-  // the camera refuses the write: io_error (camera_refused), the web copy not sent
+  // the camera refuses the write: io_error (camera_refused), the web copy not sent, the correction still there
+  hold(rig, clear["before"], json::array({0.0021, -0.0013, 0.0007, 0.0004}));
+  recal::testing::forget_web_copies();  // or the zero sent above would not be sent twice anyway
+  const size_t sent = web_count(*rig.web);
   rig.flash->refuse = true;
   CHECK(depz_camera_clear_correction(cam) == DEPZ_E_IO_ERROR);
   CHECK(last_details().find("\"camera_refused\"") != std::string::npos);
   rig.flash->refuse = false;
+  for (const auto &[control, was] : clear["before"].items()) CHECK(rig.flash->get(control) == was.get<int64_t>());
+  CHECK(web_count(*rig.web) == sent);
+  REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+  CHECK(stored == 1);
+  // the site fails: the camera's own is cleared all the same, within the site's time limit
+  rig.web->fail = true;
+  const auto t0 = std::chrono::steady_clock::now();
+  CHECK(depz_camera_clear_correction(cam) == DEPZ_OK);
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(2 * kSanitizerDeadlineFactor));
+  REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+  CHECK(stored == 0);
+  depz_camera_release(cam);
+}
+
+// test_a_failing_web_gives_the_base_calibration, test_a_control_handle_that_cannot_be_opened_falls_back_to_the_web_copy
+TEST_CASE("a stored correction only the web has: taken without the camera's controls, none when the site fails") {
+  const json v = stored_vectors();
+  Context c;
+  StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"}});
+  recal::testing::forget_web_copies();
+  Rig rig(true);
+  rig.hooks->store = [w = rig.web] {
+    return std::make_unique<recal::CorrectionStore>(fake_base(), [] { return std::shared_ptr<recal::ControlHandle>(); }, w);
+  };
+  hold(rig, json::object(), json::array({0.0021, -0.0013, 0.0007, 0.0004}));
+  depz_camera *cam = stand_in_camera(c.ctx, "VRX6L1PSJ4");
+  int32_t stored = 0;
+  double terms[4];
+  REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+  CHECK(stored == 1);
+  CHECK(terms[0] == doctest::Approx(0.0021).epsilon(0.02));
+  rig.web->fail = true;
+  recal::testing::forget_web_copies();
+  REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+  CHECK(stored == 0);
+  depz_calibration *base = nullptr, *corrected = nullptr;
+  REQUIRE(depz_camera_calibration(cam, &base) == DEPZ_OK);
+  REQUIRE(depz_camera_corrected_calibration(cam, &corrected) == DEPZ_OK);
+  CHECK(corrected == base);
+  depz_calibration_release(corrected);
+  depz_calibration_release(base);
   depz_camera_release(cam);
 }
 
@@ -984,6 +1472,12 @@ TEST_CASE("a stand-in camera's stored correction: read, clear, refusals") {
   REQUIRE(depz_context_create(&ccfg, &ctx) == DEPZ_OK);
   int32_t stored = -1;
   double terms[4];
+  const auto one_stored = [&v]() -> json {
+    for (const json &k : v["cases"])
+      if (k["name"] == "one_stored") return k["controls"];
+    FAIL("no case one_stored");
+    return nullptr;
+  };
   SUBCASE("ptz and a base record: a pipeline's correction is read back, then cleared") {
     StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"}, {"ptz", true},
                           {"base_record", v["base_record"]}});
@@ -1094,9 +1588,46 @@ TEST_CASE("a stand-in camera's stored correction: read, clear, refusals") {
   }
   SUBCASE("the camera streams for another program: camera_busy, nothing written") {
     StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"}, {"ptz", true},
-                          {"base_record", v["base_record"]}, {"failures", {{"busy_opens", 100}}}});
+                          {"base_record", v["base_record"]}, {"storage", one_stored()},
+                          {"failures", {{"busy_opens", 100}}}});
     depz_camera *cam = stand_in_camera(ctx, "VRX6L1PSJ4");
     CHECK(depz_camera_clear_correction(cam) == DEPZ_E_CAMERA_BUSY);
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    CHECK(stored == 1);
+    depz_camera_release(cam);
+  }
+  SUBCASE("a camera read through usbfs, which nothing is written into: none, nothing to clear (no_store)") {
+    StandIn stand_in(json{{"calibration", v["calibration"]}, {"serial", "VRX6L1PSJ4"}, {"ptz", true},
+                          {"base_record", v["base_record"]}, {"storage", one_stored()}});
+    depz_camera *cam = stand_in_camera(ctx, "VRX6L1PSJ4");
+    cam->read_only = true;  // as the listing sets it for usbfs
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    CHECK(stored == 0);
+    CHECK(depz_camera_clear_correction(cam) == DEPZ_E_UNAVAILABLE);
+    CHECK(last_details().find("\"no_store\"") != std::string::npos);
+    cam->read_only = false;
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    CHECK(stored == 1);  // untouched
+    depz_camera_release(cam);
+  }
+  SUBCASE("a camera with one eye: none, its base calibration, nothing to clear (mono)") {
+    // PR: an Odin; the scene's left eye alone
+    json one_eye = v["calibration"];
+    one_eye["cameras"].erase(1);
+    one_eye["cameras"][0].erase("role");
+    StandIn stand_in(json{{"calibration", one_eye}, {"serial", "PRX6L1PSJ4"}, {"ptz", true},
+                          {"base_record", v["base_record"]}, {"storage", one_stored()}});
+    depz_camera *cam = stand_in_camera(ctx, "PRX6L1PSJ4");
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    CHECK(stored == 0);
+    depz_calibration *base = nullptr, *corrected = nullptr;
+    REQUIRE(depz_camera_calibration(cam, &base) == DEPZ_OK);
+    REQUIRE(depz_camera_corrected_calibration(cam, &corrected) == DEPZ_OK);
+    CHECK(corrected == base);
+    depz_calibration_release(corrected);
+    depz_calibration_release(base);
+    CHECK(depz_camera_clear_correction(cam) == DEPZ_E_UNAVAILABLE);
+    CHECK(last_details().find("\"mono\"") != std::string::npos);
     depz_camera_release(cam);
   }
   SUBCASE("correction_store off: none, and nothing to clear (no_store)") {
@@ -1124,6 +1655,11 @@ TEST_CASE("a stand-in camera's stored correction: read, clear, refusals") {
     CHECK(last_details().find("\"no_store\"") != std::string::npos);
     depz_camera_release(cam);
     depz_context_release(off);
+    // nothing was written: with the store on the correction is there
+    cam = stand_in_camera(ctx, "VRX6L1PSJ4");
+    REQUIRE(depz_camera_stored_correction(cam, &stored, terms) == DEPZ_OK);
+    CHECK(stored == 1);
+    depz_camera_release(cam);
   }
   SUBCASE("the camera gone: camera_not_found") {
     depz_camera *cam = nullptr;

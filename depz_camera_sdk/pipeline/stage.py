@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The stage interface of :class:`~depz_camera_sdk.Pipeline`.
 
 A stage adds its streams to the frames of a pipeline: the depth model is

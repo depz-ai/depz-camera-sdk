@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Error codes of the SDK: one exception type, :class:`DepzError`, and its code.
 
 Every failure the SDK reports is a :class:`DepzError` with an :class:`ErrorCode`

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Source-side value types — produced by :class:`FrameSource` and
 consumed by the rest of the SDK.
 

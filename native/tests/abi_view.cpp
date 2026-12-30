@@ -500,6 +500,7 @@ struct OwnSource {
   std::string calibration_json;
   bool given = false;
   int64_t frames = 0;
+  std::atomic<int> opens{0}, closes{0};
 
   static depz_status calibration(void *u, depz_calibration **out) {
     auto *s = static_cast<OwnSource *>(u);
@@ -517,6 +518,7 @@ struct OwnSource {
     vt.user = this;
     vt.open = [](void *u, depz_source_info_t *info) {
       auto *s = static_cast<OwnSource *>(u);
+      s->opens++;
       info->width = s->stereo ? 2 * s->eye_w : s->eye_w;
       info->height = s->eye_h;
       info->is_stereo = s->stereo ? 1 : 0;
@@ -534,7 +536,10 @@ struct OwnSource {
       *pts = s->frames++ * 33'000;
       return static_cast<depz_status>(DEPZ_OK);
     };
-    vt.close = [](void *) { return static_cast<depz_status>(DEPZ_OK); };
+    vt.close = [](void *u) {
+      static_cast<OwnSource *>(u)->closes++;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
     vt.calibration = calibration;
     depz_source *s = nullptr;
     REQUIRE(depz_source_create_custom(ctx, &vt, &s) == DEPZ_OK);
@@ -545,7 +550,7 @@ struct OwnSource {
 // A stage that keeps the geometry it was prepared with.
 struct GeometryStage {
   depz_stage_geometry_t g{};
-  int prepares = 0;
+  std::atomic<int> prepares{0}, warmups{0};
   depz_stage *make() {
     depz_stage_vtable_t vt{};
     vt.struct_size = sizeof vt;
@@ -556,6 +561,10 @@ struct GeometryStage {
       auto *s = static_cast<GeometryStage *>(u);
       s->g = *geom;
       s->prepares++;
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    vt.warmup = [](void *u) {
+      static_cast<GeometryStage *>(u)->warmups++;
       return static_cast<depz_status>(DEPZ_OK);
     };
     vt.process = [](void *, depz_frame *) { return static_cast<depz_status>(DEPZ_OK); };
@@ -772,7 +781,14 @@ TEST_CASE("view: a pipeline's view scope (Python: controls('view'), FramePacket.
     c.struct_size = sizeof c;
     REQUIRE(depz_control_get(p, DEPZ_SCOPE_VIEW, nullptr, "azimuth_deg", &c) == DEPZ_OK);
     CHECK(c.value == doctest::Approx(33.0));
+    // not one of these windows opened the source or warmed the stage up again (Python:
+    // test_view_window.py); the stage was told of the new geometry
+    CHECK(gs.warmups == 1);
+    CHECK(gs.prepares > 1);
+    CHECK(src.opens == 1);
+    CHECK(src.closes == 0);
     depz_pipeline_stop(p);
+    CHECK(src.closes == 1);
     depz_pipeline_release(p);
     depz_stage_release(stage);
     depz_source_release(s);

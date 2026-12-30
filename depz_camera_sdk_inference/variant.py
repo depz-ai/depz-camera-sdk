@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Inference variants: one concrete configuration of an inference
 (:class:`InferenceVariant`) and the common one-ONNX-file catalog entry
 (:func:`onnx_variant`).

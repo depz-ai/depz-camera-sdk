@@ -20,8 +20,8 @@
 namespace depz::platform {
 
 // The metadata node of the same USB interface as video_node ("/dev/videoN"):
-// sysfs `index` 1 under the same device; none without one. Opens nothing.
-std::optional<std::string> find_meta_node(const std::string &video_node);
+// sysfs `index` 1 under the same device; none without one. Opens nothing. (sysfs_root: a test's own tree)
+std::optional<std::string> find_meta_node(const std::string &video_node, const std::string &sysfs_root = "/sys");
 
 // Streams a UVC metadata node (V4L2_META_FMT_UVC); buffer_for pairs its buffers
 // with video frames by their kernel timestamp. 8 buffers of 64 KiB

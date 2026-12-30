@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Progress of a blocking call: ``progress=`` of :func:`~depz_camera_sdk_inference.build_inference`,
 :func:`~depz_camera_sdk_inference.download_model` and :meth:`Pipeline.start
 <depz_camera_sdk.Pipeline.start>`.

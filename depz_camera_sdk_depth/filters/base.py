@@ -1,9 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
 """Filter ABC + Control descriptor.
 
 A :class:`Filter` is one self-describing post-processing stage that
 runs on the disparity map, the depth map or the point cloud. Each
-filter owns its own state + parameters; the pipeline composes them into
-a list and walks them once per frame.
+filter owns its own state + parameters. The filters inside a depth stage
+are the SDK's own (``pipe.controls("filter:<slug>")``); one a program
+writes on these classes the program calls on the frames it takes.
 
 Concrete filters subclass :class:`DisparityFilter` / :class:`DepthFilter`
 / :class:`PointCloudFilter` (which fixes ``OPERATES_ON``), set ``SLUG``
@@ -40,15 +42,12 @@ __all__ = [
 class Filter(ABC, ControlOwner):
     """One depth/disparity post-processing stage.
 
-    Lifecycle (per pipeline):
-      - construction: filter holds default param values, ``enabled=False``.
-      - per-frame: pipeline calls ``apply(frame)`` (no-op when disabled).
-      - on seek / canvas resize / disable→enable flip: pipeline calls
-        ``reset()``.
-      - param change: caller goes through the pipeline
-        (``set_filter_control``), which calls
-        ``control_set(name, value)`` on the filter from the worker
-        thread.
+    The program that wrote the filter drives it (a pipeline does not call it):
+      - construction: the filter holds its controls' defaults.
+      - per frame: ``apply(frame)`` on the packet's array (no-op when disabled).
+      - after a seek or a change of the picture's size: ``reset()``.
+      - ``control_set(name, value)`` changes a parameter, checked against
+        its descriptor.
 
     Subclass contract:
       - set ``SLUG`` (canonical id, e.g. ``"median"``) — the stable
@@ -94,10 +93,9 @@ class Filter(ABC, ControlOwner):
         have nothing to reset). Stateful filters override."""
 
     def set_context(self, context: "FilterContext") -> None:
-        """Facts about the frames this filter is about to see — the
-        pipeline calls it whenever the canvas geometry or the model
-        changes. Default no-op; filters that need the geometry (e.g.
-        the ``reliability`` filter) override."""
+        """Facts about the frames this filter is about to see: call it
+        when the geometry or the model changes. Default no-op; filters
+        that need the geometry override."""
 
     # Control descriptors are introspected via the inherited
     # :meth:`ControlOwner.controls`. First entry is the ``"enabled"`` boolean.
@@ -108,9 +106,7 @@ class Filter(ABC, ControlOwner):
 # Concrete filters subclass DisparityFilter / DepthFilter /
 # PointCloudFilter to declare which stage of the pipeline they slot
 # into. The intermediate ABC pre-fills :attr:`Filter.OPERATES_ON`, so
-# concrete classes don't repeat it. The pipeline / postprocessor can
-# also do `isinstance(f, DepthFilter)` for type-checked routing if
-# they need to.
+# concrete classes don't repeat it.
 
 class DisparityFilter(Filter):
     """Runs on the raw disparity map (h1 × w1 float32 pixels) before

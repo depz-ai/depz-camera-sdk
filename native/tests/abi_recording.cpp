@@ -1028,6 +1028,12 @@ TEST_CASE("capture_still: one frame") {
   CHECK(depz_source_grab(b, 1000, &f) == DEPZ_OK);
   depz_frame_release(f);
   CHECK(depz_source_grab(b, 1000, &f) == DEPZ_E_END_OF_STREAM);
+  // the camera travels with it: its serial and its base calibration, the played recording's
+  const json was = json::parse(text(depz_source_embedded_camera_json, s));
+  const json now = json::parse(text(depz_source_embedded_camera_json, b));
+  CHECK(now.at("serial") == "RRX6L1PSJ4");
+  REQUIRE(now.at("base_calibration").is_object());
+  CHECK(now.at("base_calibration") == was.at("base_calibration"));
   depz_source_release(b);
   depz_source_release(s);
   std::error_code ec;
@@ -3426,6 +3432,155 @@ TEST_CASE("the depth region while the pipeline runs: set, refused and kept, clea
   depz_pipeline_release(p);
 }
 
+namespace {
+
+// A depth stage on a model of 64 x 36 that answers one value everywhere (`value`, the test's to
+// change): a stereo model's disparity (px) or, mono, the depth itself (m); on tiny_stereo.mkv.
+struct Flat {
+  std::atomic<float> value{0.0f};
+  depz_pipeline *p = nullptr;
+  Flat(depz_context *ctx, bool mono, uint32_t streams, const depz_roi_t *roi = nullptr, int32_t offset = 0) {
+    depz_model_vtable_t vt{};
+    vt.struct_size = sizeof vt;
+    vt.slug = "own-flat";
+    vt.mono = mono ? 1 : 0;
+    vt.outputs_depth = mono ? 1 : 0;
+    vt.input_width = 64;
+    vt.input_height = 36;
+    vt.user = &value;
+    vt.infer = [](void *u, const depz_image_t *l, const depz_image_t *, float *out, int32_t stride) {
+      const float v = *static_cast<std::atomic<float> *>(u);
+      for (int32_t y = 0; y < l->height; y++)
+        std::fill_n(reinterpret_cast<float *>(reinterpret_cast<char *>(out) + int64_t(y) * stride), l->width, v);
+      return static_cast<depz_status>(DEPZ_OK);
+    };
+    depz_inference *inf = nullptr;
+    REQUIRE(depz_inference_create_custom(ctx, &vt, &inf) == DEPZ_OK);
+    depz_stage *depth = nullptr;
+    REQUIRE(depz_depth_stage_create(inf, &depth) == DEPZ_OK);
+    depz_inference_release(inf);
+    depz_source *s = replay(ctx, recording("tiny_stereo.mkv"));
+    depz_pipeline_config_t cfg;
+    depz_pipeline_config_init(&cfg);
+    cfg.output_drop_policy = DEPZ_DROP_BLOCK;
+    cfg.max_output_queue = 1;
+    cfg.streams = streams;
+    cfg.roi = roi;
+    cfg.disparity_offset_px = offset;
+    REQUIRE(depz_pipeline_create(s, &depth, 1, &cfg, &p) == DEPZ_OK);
+    depz_stage_release(depth);
+    depz_source_release(s);
+  }
+  Flat(const Flat &) = delete;
+  Flat &operator=(const Flat &) = delete;
+  ~Flat() {
+    depz_pipeline_stop(p);
+    depz_pipeline_release(p);
+  }
+  // The map of the frame with this number in the recording: its middle row.
+  std::vector<float> row(int64_t index, depz_image_kind kind) {
+    for (int tries = 0; tries < 10; tries++) {
+      depz_frame *f = nullptr;
+      REQUIRE(depz_pipeline_get(p, 10000, &f) == DEPZ_OK);
+      depz_frame_info_t fi{};
+      fi.struct_size = sizeof fi;
+      REQUIRE(depz_frame_info(f, &fi) == DEPZ_OK);
+      std::vector<float> out;
+      if (fi.source_frame_index == index) {
+        depz_image_t im{};
+        im.struct_size = sizeof im;
+        REQUIRE(depz_frame_image(f, kind, &im) == DEPZ_OK);
+        const auto *at = reinterpret_cast<const float *>(static_cast<const char *>(im.data) +
+                                                         int64_t(im.height / 2) * im.stride_bytes);
+        out.assign(at, at + im.width);
+      }
+      depz_frame_release(f);
+      if (!out.empty()) return out;
+    }
+    FAIL("the frame did not come");
+    return {};
+  }
+};
+
+}  // namespace
+
+// The reliability filter's no_match drops a pixel whose match lies left of what the right eye
+// shows: disparity > column + room. The room is the scene the right canvas holds left of the maps'
+// first column (its padding and the disparity offset), at most what the frame has there.
+TEST_CASE("pixels without a match in view: the room left of a region and of a disparity offset") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;  // the rectification is the closed part's
+  Context c;
+  // regions of a rectified frame 128 wide on the 64 x 36 canvas. The middle half fills it, with 32
+  // columns of the frame left of it. A quarter of 32 x 18 from column 64 on leaves 32 columns over: they
+  // all go to its left, where the matches of its left edge are, as far as the frame has them.
+  depz_roi_t half{};
+  half.struct_size = sizeof half;
+  half.x = half.y = 0.25;
+  half.w = half.h = 0.5;
+  half.frame_width = 128;
+  depz_roi_t quarter = half;
+  quarter.x = 0.5;
+  quarter.w = quarter.h = 0.25;
+  depz_roi_t near_edge = quarter;  // from column 16 on
+  near_edge.x = 0.125;
+  struct Case {
+    const char *what;
+    const depz_roi_t *roi;
+    int32_t offset;
+    float disparity;  // the model's; the map's is this plus the offset
+    size_t columns;
+    int room;
+  };
+  const Case cases[] = {
+      {"the whole frame", nullptr, 0, 20.0f, 64, 0},
+      {"the whole frame, an offset: nothing of it lies further left", nullptr, 10, 20.0f, 64, 0},
+      {"a region: its padding", &quarter, 0, 40.0f, 32, 32},
+      {"a region and an offset", &quarter, 10, 40.0f, 32, 42},
+      {"a region and a large offset: the frame ends", &quarter, 40, 40.0f, 32, 64},
+      {"a region near the frame's edge: no more padding than the frame has", &near_edge, 0, 20.0f, 32, 16},
+      {"a region as large as the canvas: no padding", &half, 0, 20.0f, 64, 0},
+      {"a region as large as the canvas, an offset", &half, 10, 20.0f, 64, 10},
+  };
+  for (const Case &k : cases) {
+    CAPTURE(std::string(k.what));
+    Flat flat(c.ctx, false, DEPZ_STREAM_DISPARITY, k.roi, k.offset);
+    flat.value = k.disparity;
+    REQUIRE(depz_control_set_number(flat.p, DEPZ_SCOPE_FILTER, "reliability", "enabled", 1) == DEPZ_OK);
+    REQUIRE(depz_control_set_number(flat.p, DEPZ_SCOPE_FILTER, "reliability", "range_margin", 0) == DEPZ_OK);
+    REQUIRE(depz_pipeline_start(flat.p, nullptr, nullptr) == DEPZ_OK);
+    const std::vector<float> got = flat.row(0, DEPZ_IMAGE_DISPARITY);
+    const float d = k.disparity + static_cast<float>(k.offset);
+    std::vector<float> want(k.columns);
+    for (size_t x = 0; x < k.columns; x++) want[x] = d > static_cast<float>(x) + static_cast<float>(k.room) ? 0.0f : d;
+    CHECK(got == want);
+  }
+}
+
+// A new rectification moves every pixel: the frame before it is not blended into the ones after.
+TEST_CASE("a change of rectify_alpha clears the temporal filter") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;
+  Context c;
+  Flat flat(c.ctx, true, DEPZ_STREAM_DEPTH);
+  flat.value = 2.0f;
+  REQUIRE(depz_control_set_number(flat.p, DEPZ_SCOPE_FILTER, "temporal_ema", "enabled", 1) == DEPZ_OK);
+  REQUIRE(depz_control_set_number(flat.p, DEPZ_SCOPE_FILTER, "temporal_ema", "alpha", 0.5) == DEPZ_OK);
+  REQUIRE(depz_control_set_number(flat.p, DEPZ_SCOPE_FILTER, "temporal_ema", "motion_gate", 0) == DEPZ_OK);
+  REQUIRE(depz_pipeline_start(flat.p, nullptr, nullptr) == DEPZ_OK);
+  REQUIRE(depz_replay_pause(flat.p) == DEPZ_OK);
+  REQUIRE(depz_replay_seek_frame(flat.p, 0) == DEPZ_OK);
+  const auto middle = [&](int64_t index) {
+    const std::vector<float> r = flat.row(index, DEPZ_IMAGE_DEPTH);
+    return r[r.size() / 2];
+  };
+  CHECK(middle(0) == 2.0f);
+  flat.value = 4.0f;
+  REQUIRE(depz_replay_step(flat.p, 1) == DEPZ_OK);
+  CHECK(middle(1) == 3.0f);  // half of 4 and half of the frame before
+  REQUIRE(depz_control_set_number(flat.p, DEPZ_SCOPE_CALIBRATION, nullptr, "rectify_alpha", 0.3) == DEPZ_OK);
+  REQUIRE(depz_replay_step(flat.p, 1) == DEPZ_OK);
+  CHECK(middle(2) == 4.0f);  // its own, not 3.5
+}
+
 // Photo mode with a depth region (the reference's
 // test_photo_mode_previews_say_which_region_they_show): a preview carries no depth and
 // no disparity (the stages did not run) but says which region it shows; the photo then
@@ -4260,7 +4415,7 @@ depz_pipeline *depth_replay(Context &c) {
   o.replay_mode = DEPZ_REPLAY_EVERY_FRAME;
   o.pace_playback = DEPZ_SWITCH_OFF;
   depz_source *s = nullptr;
-  const auto sample = contracts() / ".." / "packages" / "depz-camera-sdk-pure-python" / "tests" / "fixtures" /
+  const auto sample = contracts() / ".." / "tests" / "fixtures" /
                       "sample_stereo.mkv";
   REQUIRE(depz_source_create_recording(c.ctx, sample.string().c_str(), &o, &s) == DEPZ_OK);
   depz_pipeline_config_t cfg;
@@ -5500,6 +5655,87 @@ TEST_CASE("a live camera's recording goes on across a reopen of its capture: eve
   CHECK(last["packets_without_time"] == 0);
   depz_source_release(r);
   depz_source_release(src);
+  depz_context_release(ctx);
+  std::error_code ec;
+  fs::remove(out, ec);
+}
+
+// RecordingController.start: the payloads are recorded as the camera sent them, so the file's
+// size is the capture's (8 x 2), not the delivered eyes' (2 x 1).
+TEST_CASE("a live camera that delivers smaller eyes is recorded at its capture size") {
+  auto gate = std::make_shared<LiveGate>();
+  const int64_t t0 = 1'000'000'000'000;
+  gate->frames.emplace_back(t0, t0 + 5'000'000);
+  gate->now_ns = t0;
+  depz_config_t cfg;
+  depz_config_init(&cfg);
+  cfg.correction_store = DEPZ_SWITCH_OFF;
+  cfg.calibration_web = cfg.calibration_cache = cfg.correction_local_copy = DEPZ_SWITCH_OFF;
+  cfg.recalibration = DEPZ_RECAL_OFF;
+  depz_context *ctx = nullptr;
+  REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
+  auto camera = depz::detail::Ref<depz_camera>::adopt(new depz_camera());
+  camera->ctx = depz::detail::Ref<depz_context>::share(ctx);
+  camera->serial = "CFAB12CD34";
+  camera->name = "DEPZ Varius stand-in";
+  camera->camera_family = "varius";
+  camera->os_id = "/dev/video-depz-stand-in";
+  camera->spec = depz::cameras::spec_by_camera_family("varius");
+  REQUIRE(camera->spec != nullptr);
+  depz_source *src = nullptr;
+  REQUIRE(depz_source_create_camera(camera.get(), nullptr, 2, 1, &src) == DEPZ_OK);
+  src->stand_in = [gate](depz::sources::CaptureOptions &o) {
+    o.open_stream = [gate](const depz::platform::StreamRequest &) -> std::unique_ptr<depz::platform::CaptureStream> {
+      return std::make_unique<LiveStream>(gate);
+    };
+    o.camera_clock = false;
+    o.host_clock_ns = [gate] { return gate->now_ns.load(); };
+    o.utc_offset_ns = [] { return int64_t{1'700'000'000'000'000'000}; };
+  };
+  src->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
+  depz_pipeline_config_t pc;
+  depz_pipeline_config_init(&pc);
+  pc.streams = DEPZ_STREAM_RAW;
+  pc.no_frames_after_s = -1.0;
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(src, nullptr, 0, &pc, &p) == DEPZ_OK);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  const fs::path out = temp("live-smaller.mkv");
+  REQUIRE(depz_recording_start(p, out.string().c_str(), nullptr) == DEPZ_OK);
+  gate->release(0);
+  depz_frame *f = nullptr;
+  REQUIRE(depz_pipeline_get(p, 10000, &f) == DEPZ_OK);
+  depz_image_t delivered{};
+  delivered.struct_size = sizeof delivered;
+  REQUIRE(depz_frame_image(f, DEPZ_IMAGE_RAW, &delivered) == DEPZ_OK);
+  CHECK(delivered.height == 1);  // what the program gets is the smaller picture
+  depz_frame_release(f);
+  depz_recording_result_t res{};
+  res.struct_size = sizeof res;
+  REQUIRE(depz_recording_stop(p, &res) == DEPZ_OK);
+  CHECK(res.has_error == 0);
+  CHECK(res.frames == 1);
+  CHECK(res.width == 8);
+  CHECK(res.height == 2);
+  REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
+  depz_source_release(src);
+
+  depz_source *r = replay(ctx, out.string());
+  REQUIRE(depz_source_open(r) == DEPZ_OK);
+  REQUIRE(depz_source_grab(r, 1000, &f) == DEPZ_OK);
+  const void *data = nullptr;
+  size_t size = 0;
+  REQUIRE(depz_frame_payload(f, &data, &size) == DEPZ_OK);
+  CHECK(std::string(static_cast<const char *>(data), size) == std::string(8 * 2 * 2, '\x80'));  // as sent
+  depz_image_t im{};
+  im.struct_size = sizeof im;
+  REQUIRE(depz_frame_image(f, DEPZ_IMAGE_RAW, &im) == DEPZ_OK);
+  CHECK(im.width == 8);
+  CHECK(im.height == 2);
+  depz_frame_release(f);
+  depz_source_release(r);
+  camera = {};
   depz_context_release(ctx);
   std::error_code ec;
   fs::remove(out, ec);

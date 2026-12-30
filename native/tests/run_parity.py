@@ -8,12 +8,12 @@ The harness (tests/parity/parity.cpp, built as <build>/tests/parity) runs the ve
 contracts/ - made by the Python reference - against the native library. This driver runs
 it - or, with --reports, takes what the parity.* tests of the ctest run just made wrote into
 <build>/parity-reports/: one part per family, every one of them there and newer than the harness -
-and prints one line per vector family ("not implemented: skipped" families count as
-expected failures, xfail, until they are ported, a known gap of the release with its reason
-in brackets; so do the vectors of closed code in a build without the closed part, "closed
-part not in this build: skipped") with the largest
-error per quantity, and fails when the harness fails, when a file of contracts/ belongs to
-no family, or when a file that looks like vectors (*vectors*.json, *cases*.json,
+and prints one line per vector family with the largest error per quantity. A family another test
+compares says which ("compared elsewhere", with the place in brackets; "compared by <program>" when
+ctest ran it, run_family_elsewhere.cmake); those not compared in this run are counted and named in the
+last line, like the vectors of closed code in a build without the closed part ("closed part not in
+this build: skipped") and of an engine that is not on this host. It fails when the harness fails, when
+nothing compares a family ("not implemented"), when a file of contracts/ belongs to no family, or when a file that looks like vectors (*vectors*.json, *cases*.json,
 manifest.json) is filed as data, as the C API or as not ported. Standard library only.
 Without contracts it reports "contracts not found: skipped".
 """
@@ -104,23 +104,31 @@ def print_report(report: dict, problems: list[str], contracts: Path) -> int:
             problems += [f"{p} looks like vectors but is in the {fam['kind']} family {fam['name']}"
                          for p in fam["paths"] if VECTOR_NAME.search(p)]
 
+    problems += [f"nothing compares the family {f['name']} ({f['vectors']} vectors)" for f in report["families"]
+                 if f["kind"] == "vectors" and f["status"].startswith("not implemented: skipped")]
+    uncompared: list[str] = []
     totals = {"passed": 0, "failed": 0, "xfail": 0}
     print(f"parity of the native SDK against {report['contracts']}")
     print(f"{'family':22} {'port':6} {'vectors':>8}  result")
     for fam in report["families"]:
         if fam["kind"] != "vectors":
             continue
-        if fam["status"].startswith(("not implemented: skipped", "closed part not in this build: skipped")):
+        if fam["status"].startswith(("not implemented: skipped", "compared elsewhere: skipped", "closed part not in this build: skipped")):
             result = f"xfail {fam['vectors']} ({fam['status']})"
             totals["xfail"] += fam["vectors"]
+            uncompared.append(fam["name"])
         else:
             result = f"passed {fam['passed']}, failed {fam['failed']}"
+            if fam["status"].startswith("compared by "):
+                result += f" ({fam['status'].rsplit(':', 1)[0]})"
             if fam.get("not_ported"):
                 result += f", not ported {fam['not_ported']} (tools: {'; '.join(fam.get('notes', []))})"
             if fam.get("skipped"):
                 why = fam.get("skipped_why") or "see the report's notes"
                 result += f", xfail {fam['skipped']} ({why}: skipped)"
                 totals["xfail"] += fam["skipped"]
+                if not fam["passed"] and not fam["failed"]:
+                    uncompared.append(fam["name"])
             totals["passed"] += fam["passed"]
             totals["failed"] += fam["failed"]
         print(f"{fam['name']:22} {fam['milestone']:6} {fam['vectors']:>8}  {result}")
@@ -129,6 +137,8 @@ def print_report(report: dict, problems: list[str], contracts: Path) -> int:
     others = [f"{f['name']} ({f['kind']}, {f['files']} files)" for f in report["families"] if f["kind"] != "vectors"]
     print("not vectors: " + ", ".join(others))
     print(f"total: {totals['passed']} passed, {totals['failed']} failed, {totals['xfail']} xfail")
+    if uncompared:
+        print(f"NOT COMPARED in this run, {len(uncompared)} families: {', '.join(uncompared)}")
     for p in problems:
         print(f"FAIL: {p}")
     return 1 if (problems or totals["failed"]) else 0

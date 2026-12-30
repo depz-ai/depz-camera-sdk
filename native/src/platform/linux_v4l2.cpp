@@ -72,8 +72,8 @@ uint32_t fourcc_code(const std::string &f) {
 
 }  // namespace
 
-std::optional<std::string> find_meta_node(const std::string &video_node) {
-  const fs::path sysfs = "/sys/class/video4linux";
+std::optional<std::string> find_meta_node(const std::string &video_node, const std::string &sysfs_root) {
+  const fs::path sysfs = fs::path(sysfs_root) / "class" / "video4linux";
   const std::string name = fs::path(video_node).filename().string();
   std::error_code ec;
   const fs::path dev = fs::canonical(sysfs / name / "device", ec);

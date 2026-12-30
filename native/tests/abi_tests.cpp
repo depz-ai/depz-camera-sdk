@@ -3973,6 +3973,106 @@ TEST_CASE("cameras: a stand-in camera is scanned and listed; its calibration hoo
 #endif
 
 #if defined(__linux__)
+// Two cameras attached, one of them unusable: the good one is found by its serial, and without
+// one, wherever it is in the list; the other's serial gives that camera's own reason.
+TEST_CASE("cameras: two attached, one unusable: each is found by its own serial, in any order") {
+  if (!DEPZ_TEST_WITH_PRIVATE) return;  // the calibration of the good one is read by the closed part
+  namespace fs = std::filesystem;
+  struct Unit {
+    std::string label, usb_serial, pid;
+  };
+  // its calibration is in its name (contracts/cameras/resolve.json): usable without its flash
+  const Unit good{
+      "DEPZ Varius RRX6L1PSJ4-8-1-8-6c11 "
+          "\u2801\u2a1f\u25d0\u1398\u133d\u297f\u1398\u162c\u1450\u2349\u220f\u1675\u220b\u16e6\u2914\ua589"
+          "\u25dc\u143a\ua618\u21f4\ua549\u1455\u2238\u21a8\u2927\ua6d6\ua6de\u2300\u1640\u28ad\u162a\ua611"
+          "\u2ae8\u23e2\u2348\u2335\u162c\u1567\u2d87\ua589\u123e\u2807\u1482\u29d4\u15aa\u22f7\u2273\u4dc8"
+          "\u1609\u1522\u22fb\u250d\u2917\ua516\u4de8\u1395\u18b9\u2af1\ua5fe\u1296\u21c5\u2257\ua6c4\u2970"
+          "\u2825\u2ad9",
+      "RRX6L1PSJ4-8-1-8-6c11", "e027"};
+  struct Bad {
+    Unit unit;
+    const char *serial;
+    depz_status code;
+    depz_camera_state state;
+  };
+  const Bad bads[] = {
+      {{"DEPZ Minima TESTMPRM7UGHV-1-1-81-ceb4", "TESTMPRM7UGHV-1-1-81-ceb4", "e000"},
+       "TESTMPRM7UGHV", DEPZ_E_INVALID_SERIAL, DEPZ_CAMERA_UNUSABLE},
+      {{"DEPZ Minima v2.1 MRQ7K2ZT4A", "MRQ7K2ZT4A", "acb8"},
+       "MRQ7K2ZT4A", DEPZ_E_LEGACY_CAMERA, DEPZ_CAMERA_NEEDS_UPDATE},
+  };
+  depz_scan_options_t offline;
+  depz_scan_options_init(&offline);
+  offline.web = 0;
+  for (const Bad &bad : bads)
+    for (const bool good_first : {false, true}) {
+      CAPTURE(std::string(bad.serial));
+      CAPTURE(good_first);
+      const fs::path root = fs::temp_directory_path() / ("depz-abi-two-" + std::to_string(std::chrono::steady_clock::now()
+                                                                                             .time_since_epoch()
+                                                                                             .count()));
+      REQUIRE(root.filename().string().rfind("depz-abi-two-", 0) == 0);
+      const auto put = [](const fs::path &p, const std::string &text) {
+        fs::create_directories(p.parent_path());
+        std::ofstream(p) << text;
+      };
+      const auto attach = [&](const Unit &u, const std::string &port, const std::string &node) {
+        const fs::path usb = root / "devices" / "usb9" / port;
+        put(usb / "idVendor", "1bcf\n");
+        put(usb / "idProduct", u.pid + "\n");
+        put(usb / "product", u.label + "\n");
+        put(usb / "serial", u.usb_serial + "\n");
+        put(usb / (port + ":1.0") / "interface", u.label + "\n");
+        put(root / "class" / "video4linux" / node / "index", "0\n");
+        fs::create_directory_symlink(usb / (port + ":1.0"), root / "class" / "video4linux" / node / "device");
+      };
+      attach(good, "9-1", good_first ? "video96" : "video98");
+      attach(bad.unit, "9-2", "video97");
+      setenv("DEPZ_TEST_SYSFS_ROOT", root.string().c_str(), 1);
+      {
+        Context c;
+        for (const char *serial : {"RRX6L1PSJ4", static_cast<const char *>(nullptr)}) {
+          depz_camera *cam = nullptr;
+          REQUIRE(depz_find_camera_with_options(c.ctx, serial, &offline, &cam) == DEPZ_OK);
+          depz_camera_info_t info{};
+          info.struct_size = sizeof info;
+          REQUIRE(depz_camera_info(cam, &info) == DEPZ_OK);
+          CHECK(std::string(info.serial) == "RRX6L1PSJ4");
+          depz_camera_release(cam);
+        }
+        std::string lower = bad.serial;
+        for (char &ch : lower)
+          if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+        depz_camera *none = nullptr;
+        CHECK(depz_find_camera_with_options(c.ctx, lower.c_str(), &offline, &none) == bad.code);
+        CHECK(none == nullptr);
+        CAPTURE(last_details());
+        CHECK(last_details().find(std::string("\"serial\":\"") + bad.serial + "\"") != std::string::npos);
+        depz_camera_list *list = nullptr;
+        REQUIRE(depz_scan_cameras_with_options(c.ctx, &offline, &list) == DEPZ_OK);
+        size_t n = 0;
+        REQUIRE(depz_camera_list_count(list, &n) == DEPZ_OK);
+        REQUIRE(n == 2);
+        for (size_t i = 0; i < n; i++) {
+          depz_camera_status_t st{};
+          st.struct_size = sizeof st;
+          REQUIRE(depz_camera_list_status(list, i, &st) == DEPZ_OK);
+          const bool is_good = (i == 0) == good_first;
+          CHECK(std::string(st.serial) == (is_good ? "RRX6L1PSJ4" : bad.serial));
+          CHECK(st.state == (is_good ? DEPZ_CAMERA_USABLE : bad.state));
+          CHECK(st.code == (is_good ? DEPZ_OK : bad.code));
+        }
+        depz_camera_list_release(list);
+      }
+      unsetenv("DEPZ_TEST_SYSFS_ROOT");
+      std::error_code ec;
+      fs::remove_all(root, ec);
+    }
+}
+#endif
+
+#if defined(__linux__)
 // depz_camera_on_usb_port (Python: camera_on_usb_port; F-lead-35): a camera on its factory
 // firmware (no DEPZ name: depz_list_cameras skips it) found by its USB port in a sysfs tree of
 // the test's own, as the model named (its family, the turn of its eyes, no serial, no
@@ -4591,8 +4691,8 @@ struct CanvasStage {
   std::atomic<int> warmups{0}, prepared{0}, processed{0}, canvas_seen{0};
   std::atomic<int> prepared_before_warmup_end{0};
   depz_stage_geometry_t geometry{};
-  int32_t canvas_w = 0, canvas_h = 0;
-  depz_status put_canvas = DEPZ_OK;
+  std::atomic<int32_t> canvas_w{0}, canvas_h{0};  // a running pipeline writes them while the test reads
+  std::atomic<depz_status> put_canvas{DEPZ_OK};
 
   depz_stage *make(const char *name) {
     depz_stage_vtable_t vt{};
@@ -4687,16 +4787,17 @@ TEST_CASE("canvas: a stage reads the canvas inside process only; it is never put
   CHECK(a.geometry.eye == DEPZ_EYE_LEFT);
   depz_frame *f = nullptr;
   REQUIRE(depz_pipeline_get(p, 1000, &f) == DEPZ_OK);
-  CHECK(a.canvas_seen >= 1);
-  CHECK(a.canvas_w == 8);  // one eye of the 16 x 4 side-by-side picture
-  CHECK(a.canvas_h == 4);
-  CHECK(a.put_canvas == DEPZ_E_INVALID_ARGUMENT);
   depz_image_t none{};
   none.struct_size = sizeof none;
   CHECK(depz_frame_image(f, DEPZ_IMAGE_CANVAS_LEFT, &none) == DEPZ_E_UNAVAILABLE);  // handed out: no canvas
   CHECK(depz_frame_image(f, DEPZ_IMAGE_CANVAS_RIGHT, &none) == DEPZ_E_UNAVAILABLE);
   depz_frame_release(f);
   CHECK(depz_pipeline_stop(p) == DEPZ_OK);
+  // what the stage saw: read when its thread has ended
+  CHECK(a.canvas_seen >= 1);
+  CHECK(a.canvas_w == 8);  // one eye of the 16 x 4 side-by-side picture
+  CHECK(a.canvas_h == 4);
+  CHECK(a.put_canvas == DEPZ_E_INVALID_ARGUMENT);
   CHECK(a.warmups == 1);  // once, in start
   depz_pipeline_release(p);
   depz_stage_release(sa);

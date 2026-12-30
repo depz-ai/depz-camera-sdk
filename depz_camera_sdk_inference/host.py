@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """What this computer can run models on: :func:`host_info` -> :class:`HostInfo` (the NVIDIA
 GPU through NVML, the CUDA line of the installed ONNX Runtime and its missing libraries, WSL,
 NVIDIA Jetson, the Rockchip processor and its NPU runtime, the CPU clusters). The board, the

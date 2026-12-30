@@ -11,6 +11,7 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -18,12 +19,20 @@
 #include <random>
 #include <optional>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "engines/errors.hpp"
 #include "engines/sha256.hpp"
 #include "http_test_server.hpp"
 #include "models/model_file.hpp"
 #include "net/http.hpp"
+#if !defined(_WIN32)
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 #if defined(__APPLE__)
 #include <CFNetwork/CFNetwork.h>
 
@@ -444,6 +453,232 @@ TEST_CASE("models over http: resolved, the sha256 checked, a wrong file refused,
   depz::models::set_resolver_url_for_tests("");
   depz::models::set_retry_delays_for_tests(depz::models::kModelRetryDelaysMs);
 }
+
+// ── test_model_download.py: what a program is told when a download goes wrong ─────────────
+
+namespace {
+
+depz::models::ModelFile file_of(const std::string &slug, const std::string &body) {
+  depz::engines::Sha256 h;
+  h.update(body.data(), body.size());
+  depz::models::ModelFile f;
+  f.slug = slug;
+  f.filename = "model.onnx";
+  f.sha256 = h.hex();
+  f.size_bytes = body.size();
+  return f;
+}
+
+// The resolver on the test's server and the waits between tries, put back on scope exit.
+struct ModelDownloads {
+  ModelDownloads(const std::string &resolver, const std::vector<int> &delays_ms) {
+    depz::models::set_resolver_url_for_tests(resolver);
+    depz::models::set_retry_delays_for_tests(delays_ms);
+  }
+  ~ModelDownloads() {
+    depz::models::set_resolver_url_for_tests("");
+    depz::models::set_retry_delays_for_tests(depz::models::kModelRetryDelaysMs);
+  }
+};
+
+std::vector<std::string> paths_of(const HttpTestServer &s, size_t from = 0) {
+  std::vector<std::string> out;
+  const auto all = s.requests();
+  for (size_t i = from; i < all.size(); i++) out.push_back(all[i].first);
+  return out;
+}
+
+size_t parts_in(const fs::path &folder) {
+  size_t n = 0;
+  for (const auto &e : fs::directory_iterator(folder)) n += e.path().extension() == ".part" ? 1 : 0;
+  return n;
+}
+
+}  // namespace
+
+TEST_CASE("models over http: a kept link that answers 403 or 404 is resolved again once, a fresh one is not") {
+  REQUIRE_HTTP();
+  HttpTestServer s;
+  const ModelDownloads settings(s.url("/resolve"), {});
+  const std::string body = body_of(5000, 11);
+  const depz::models::ModelFile f = file_of("some_model", body);
+  for (const int status : {403, 404}) {
+    CAPTURE(status);
+    TempDir t;
+    depz::models::set_resolver_url_for_tests(s.url("/resolve"));  // forgets the kept links
+    s.set("/old", Route{body});
+    s.set("/resolve", Route{"{\"link\": \"" + s.url("/old") + "\"}"});
+    depz::models::resolve(f, (t.path / "first.onnx").string(), nullptr);
+    // the signed link expired; the registry gives another
+    Route expired;
+    expired.status = status;
+    s.set("/old", expired);
+    s.set("/fresh", Route{body});
+    s.set("/resolve", Route{"{\"link\": \"" + s.url("/fresh") + "\"}"});
+    size_t before = s.requests().size();
+    const std::string second = (t.path / "second.onnx").string();
+    depz::models::resolve(f, second, nullptr);
+    CHECK(read_file(second) == body);
+    CHECK(paths_of(s, before) == std::vector<std::string>{"/old", "/resolve?slug=some_model", "/fresh"});
+    // the fresh link is the kept one now
+    before = s.requests().size();
+    depz::models::resolve(f, (t.path / "third.onnx").string(), nullptr);
+    CHECK(paths_of(s, before) == std::vector<std::string>{"/fresh"});
+
+    // a link just resolved that answers the same is the answer
+    s.set("/resolve-gone", Route{"{\"link\": \"" + s.url("/old") + "\"}"});
+    depz::models::set_resolver_url_for_tests(s.url("/resolve-gone"));
+    before = s.requests().size();
+    const EngineError gone = expect_error([&] { depz::models::resolve(f, (t.path / "gone.onnx").string(), nullptr); });
+    CHECK(gone.code() == DEPZ_E_DOWNLOAD_FAILED);
+    CHECK(gone.details().at("status") == status);
+    CHECK(paths_of(s, before) == std::vector<std::string>{"/resolve-gone?slug=some_model", "/old"});
+  }
+}
+
+TEST_CASE("models over http: a server's 503 and 429 are tried again after each wait, 403 and 404 are the answer") {
+  REQUIRE_HTTP();
+  HttpTestServer s;
+  const ModelDownloads settings("", {0, 0});
+  const depz::models::ModelFile f = file_of("some_model", "the model");
+  for (const auto &[status, tries] : std::vector<std::pair<int, size_t>>{{503, 3}, {429, 3}, {403, 1}, {404, 1}}) {
+    CAPTURE(status);
+    TempDir t;
+    Route bad;
+    bad.status = status;
+    s.set("/files/some_model", bad);
+    const size_t before = s.requests().size();
+    const EngineError e =
+        expect_error([&] { depz::models::resolve(f, (t.path / "model.onnx").string(), nullptr, s.url("/files")); });
+    CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
+    CHECK(e.details().at("status") == status);
+    CHECK(e.details().at("slug") == "some_model");
+    CHECK(s.requests().size() - before == tries);
+    CHECK_FALSE(fs::exists(t.path / "model.onnx"));
+    CHECK(parts_in(t.path) == 0);
+  }
+}
+
+TEST_CASE("models over http: the resolver's error status and its answer without a link are download_failed") {
+  REQUIRE_HTTP();
+  HttpTestServer s;
+  const ModelDownloads settings(s.url("/resolve"), {});
+  TempDir t;
+  const depz::models::ModelFile f = file_of("some_model", "x");
+  Route missing;
+  missing.status = 404;
+  s.set("/resolve", missing);
+  const EngineError e = expect_error([&] { depz::models::resolve(f, (t.path / "m").string(), nullptr); });
+  CHECK(e.code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(e.details().at("http_status") == 404);
+  CHECK(std::string(e.what()).find("some_model") != std::string::npos);
+  s.set("/resolve", Route{"{\"nolink\": 1}"});
+  CHECK(expect_error([&] { depz::models::resolve(f, (t.path / "m").string(), nullptr); }).code() ==
+        DEPZ_E_DOWNLOAD_FAILED);
+  // the registry refuses a program that does not say what it is: every request names ours
+  s.set("/resolve", Route{"{\"link\": \"" + s.url("/m") + "\"}"});
+  s.set("/m", Route{"x"});
+  depz::models::resolve(f, (t.path / "m").string(), nullptr);
+  for (const auto &r : s.seen()) CHECK(r.header("user-agent").rfind("depz", 0) == 0);
+}
+
+TEST_CASE("models over http: two threads that want one file download it once") {
+  REQUIRE_HTTP();
+  HttpTestServer s;
+  const ModelDownloads settings("", {});
+  TempDir t;
+  const std::string body = body_of(100000, 12);
+  const depz::models::ModelFile f = file_of("some_model", body);
+  Route slow{body};
+  slow.stall_ms = 400;  // the second thread comes while the first one waits for the answer
+  s.set("/files/some_model", slow);
+  const std::string target = (t.path / "model.onnx").string();
+  std::string wrong[2];
+  std::vector<std::thread> threads;
+  for (std::string &w : wrong)
+    threads.emplace_back([&] {
+      try {
+        depz::models::resolve(f, target, nullptr, s.url("/files"));
+      } catch (const std::exception &e) {
+        w = e.what();
+      }
+    });
+  for (auto &th : threads) th.join();
+  CHECK(wrong[0] == "");
+  CHECK(wrong[1] == "");
+  CHECK(read_file(target) == body);
+  CHECK(s.requests().size() == 1);
+  CHECK(parts_in(t.path) == 0);
+}
+
+TEST_CASE("model files: the sidecar says what was stored; another file's part stays; a folder that cannot be made is io_error") {
+  TempDir t;
+  const std::string body = body_of(3000, 13);
+  const depz::models::ModelFile f = file_of("some_model", body);
+  fs::create_directories(t.path / "mirror");
+  std::ofstream(t.path / "mirror" / "some_model", std::ios::binary) << body;
+  const std::string mirror = (t.path / "mirror").generic_string();
+  const std::string index = (mirror[0] == '/' ? "file://" : "file:///") + mirror;
+  const fs::path cache = t.path / "cache";
+  fs::create_directories(cache);
+  std::ofstream(cache / "model.onnx.part") << "an old leftover";
+  std::ofstream(cache / "model.onnx_data.abc123.part") << "another file's live download";
+  depz::models::resolve(f, (cache / "model.onnx").string(), nullptr, index);
+  CHECK(read_file((cache / "model.onnx.meta.json").string()) ==
+        "{\"size\": 3000, \"sha256\": \"" + *f.sha256 + "\", \"slug\": \"some_model\"}");
+  CHECK_FALSE(fs::exists(cache / "model.onnx.part"));
+  CHECK(fs::exists(cache / "model.onnx_data.abc123.part"));
+
+  std::ofstream(t.path / "models") << "a file where the cache folder should be";
+  const EngineError e =
+      expect_error([&] { depz::models::resolve(f, (t.path / "models" / "model.onnx").string(), nullptr, index); });
+  CHECK(e.code() == DEPZ_E_IO_ERROR);
+  CHECK(e.details().at("path").get<std::string>().find("model.onnx") != std::string::npos);
+}
+
+#if !defined(_WIN32)
+TEST_CASE("model files: a full disk is io_error, not the network; a new file has the permissions of any new file") {
+  TempDir t;
+  const std::string body = body_of(200000, 14);
+  const depz::models::ModelFile f = file_of("some_model", body);
+  fs::create_directories(t.path / "mirror");
+  std::ofstream(t.path / "mirror" / "some_model", std::ios::binary) << body;
+  const std::string index = "file://" + (t.path / "mirror").string();
+  // A process of its own: the limit on a file's size stands for the disk that takes no more bytes.
+  const pid_t pid = fork();
+  if (pid == 0) {
+    std::signal(SIGXFSZ, SIG_IGN);  // the write fails instead (EFBIG)
+    const rlimit limit{50000, 50000};
+    int rc = 2;
+    if (setrlimit(RLIMIT_FSIZE, &limit) == 0) {
+      rc = 3;
+      try {
+        depz::models::resolve(f, (t.path / "full" / "model.onnx").string(), nullptr, index);
+      } catch (const EngineError &e) {
+        rc = e.code() == DEPZ_E_IO_ERROR ? 0 : 4;
+      } catch (...) {
+      }
+    }
+    _exit(rc);
+  }
+  int status = 0;
+  REQUIRE(waitpid(pid, &status, 0) == pid);
+  REQUIRE(WIFEXITED(status));
+  CHECK(WEXITSTATUS(status) == 0);
+  CHECK_FALSE(fs::exists(t.path / "full" / "model.onnx"));
+  CHECK(parts_in(t.path / "full") == 0);
+
+  const mode_t old = umask(022);
+  depz::models::resolve(f, (t.path / "shared" / "model.onnx").string(), nullptr, index);
+  umask(old);
+  for (const char *name : {"model.onnx", "model.onnx.meta.json"}) {
+    CAPTURE(name);
+    struct stat st {};
+    REQUIRE(::stat((t.path / "shared" / name).c_str(), &st) == 0);
+    CHECK((st.st_mode & 0777) == 0644);
+  }
+}
+#endif
 
 // net::request (the calibration web API's client: src/calibration/web_client in the closed part):
 // a method, the headers given, a body, an answer of any status with its body, a server not

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Pipeline-side value types — what :class:`Pipeline` produces.
 
 :class:`FramePacket` is the per-frame output of :meth:`Pipeline.get`.
@@ -103,8 +104,8 @@ class FramePacket:
     """Disparity map in canvas pixels, h1×w1 float32 (the canvas's valid
     region, row-major). A pixel is valid when its disparity is above
     0.1 px (``DISPARITY_VALID_PX``); an invalid one holds 0 or less (the
-    classical matchers write -1 where they find no match, the left-right
-    check writes 0). Off-by-default in packet exposure; flip via
+    classical matchers write 0 where they find no match, the left-right
+    check where the two directions disagree). Off-by-default in packet exposure; flip via
     `set_stream_enabled("disparity", True)`."""
 
     depth: Optional[np.ndarray] = None
@@ -234,8 +235,9 @@ class FramePacket:
 
 @dataclass(frozen=True, slots=True)
 class RecordingStatus:
+    """What :meth:`Recording.status` tells: the recording that runs now, or that none does."""
     is_recording: bool
-    """True between `start_recording()` and `stop_recording()`."""
+    """True between :meth:`Recording.start` and :meth:`Recording.stop`."""
 
     path: Optional[str]
     """Active MKV path; `None` when idle."""
@@ -280,6 +282,7 @@ class RecordingStatus:
 
 @dataclass(frozen=True, slots=True)
 class RecordingResult:
+    """What :meth:`Recording.stop` returns: the finished file."""
     path: str
     """Final on-disk path of the produced MKV."""
 

@@ -158,6 +158,9 @@ void run_public_writes(Result &r, const fs::path &contracts, const json &cases) 
       c.equal("camera scope message", std::string(refused->what()), want.at("message").get<std::string>());
       c.equal("camera scope details", json::parse(refused->details()).dump(), want.at("details").dump());
       c.truth("the device not asked", handle->written.empty());
+      handle->written[name] = 12345;  // what the camera holds: the refusal is of the write alone
+      const depz_control_t held = scope.get(name);
+      c.truth("still read", held.has_value != 0 && held.value == 12345.0);
       if (p != nullptr) {
         refusal_equal(c, "DEPZ_SCOPE_CAMERA", depz_control_set_number(p, DEPZ_SCOPE_CAMERA, nullptr, name.c_str(), 1),
                       want);

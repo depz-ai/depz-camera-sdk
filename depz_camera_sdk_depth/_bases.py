@@ -1,32 +1,35 @@
-"""The depth models' base classes.
+# SPDX-License-Identifier: Apache-2.0
+"""The depth models' base classes for a program's own model, the client: the reference's
+``depz_camera_sdk_depth/models/base.py`` with its names, semantics and messages.
 
-Concrete models live in ``models/<network>.py``, one file per network.
+A subclass is a program's own model; the native depth stage runs it through the inference
+package's own-model adapter (``depz_camera_sdk_inference._extensions``,
+``depz_inference_create_custom``) like a catalog model. The catalog's own networks are the
+native library's (``build_inference``); their classes are not in the client (R11-D1).
+
+Differences from the reference: no OpenCV. The input blob is the same arithmetic in numpy
+(BGR -> RGB, ``(x - BLOB_MEAN) * BLOB_SCALE`` in float32, NCHW), identical to
+``cv2.dnn.blobFromImageWithParams`` with :meth:`NeuralInferenceBase.make_blob_params`;
+``make_blob_params`` needs OpenCV (``blob_params`` is ``None`` without it). The classical scaffold
+converts to grey with ``cv2.COLOR_BGR2GRAY``'s fixed-point weights; its matcher is the
+subclass's own (an OpenCV matcher brings OpenCV with it).
 
 Hierarchy::
 
-    depz_camera_sdk_inference.InferenceBase   ← any model: catalog facts,
-    │                                           variants, input size, submit,
-    │                                           lifecycle
-    └── DepthInferenceBase             ← a depth model: what DepthStage runs
-        │                                (postprocess → disparity or depth,
-        │                                disparity ceiling, intrinsics hook)
-        ├── NeuralInferenceBase        ← engine + input normalisation
-        │   │                            (BLOB_MEAN / BLOB_SCALE) +
-        │   │                            output → 2-D map extraction
-        │   ├── NeuralStereoInferenceBase  ← two-eye preprocess, disparity out
-        │   └── NeuralMonoInferenceBase    ← one-eye preprocess, depth out,
-        │                                     depth_scale/offset controls
-        └── ClassicStereoInferenceBase ← cv2-matcher scaffold
+    depz_camera_sdk_inference.InferenceBase
+    └── DepthInferenceBase
+        ├── NeuralInferenceBase
+        │   ├── NeuralStereoInferenceBase
+        │   └── NeuralMonoInferenceBase
+        └── ClassicStereoInferenceBase
+"""
+from __future__ import annotations
 
-The descriptor (:class:`Control`) and the get/set/coerce machinery are
-shared with :class:`~depz_camera_sdk_depth.filters.Filter` via the base
-SDK's ``ControlOwner``."""
-
+import dataclasses
 import time
 from abc import abstractmethod
-from typing import ClassVar, Optional
+from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
-import cv2
 import numpy as np
 
 from depz_camera_sdk._controls import BoolControl, FloatControl
@@ -35,7 +38,11 @@ from depz_camera_sdk.errors import DepzError, ErrorCode
 from depz_camera_sdk_inference import InferenceBase
 from depz_camera_sdk_inference.engines import (EventFuture, InferenceEngine, InferenceFuture,
                                                RunningEngineInfo)
-from .._records import StereoPairOutput  # noqa: F401  (the records: _records.py)
+
+from ._records import StereoPairOutput
+
+if TYPE_CHECKING:
+    import cv2
 
 __all__ = [
     "DepthInferenceBase",
@@ -43,28 +50,20 @@ __all__ = [
     "NeuralStereoInferenceBase",
     "NeuralMonoInferenceBase",
     "ClassicStereoInferenceBase",
-    "StereoPairOutput",
-    "IMAGENET_BLOB_MEAN",
-    "IMAGENET_BLOB_SCALE",
 ]
 
-# ───────────────────────── Input normalisation ────────────────────────
-# A network input blob is ``(RGB - mean) * scale`` per channel, NCHW
-# float32 — one ``cv2.dnn.blobFromImageWithParams`` call. The two
-# recipes every catalog model uses:
-
-# ImageNet statistics on the 0..255 scale: (img/255 - mean) / std.
-IMAGENET_BLOB_MEAN = (0.485 * 255.0, 0.456 * 255.0, 0.406 * 255.0, 0.0)
-IMAGENET_BLOB_SCALE = (
-    1.0 / (255.0 * 0.229),
-    1.0 / (255.0 * 0.224),
-    1.0 / (255.0 * 0.225),
-    0.0,
-)
-
-# Raw RGB in [0, 255] — for exports that normalise inside the graph.
+# Raw RGB in [0, 255] - for exports that normalise inside the graph.
 _RAW_BLOB_MEAN = (0.0, 0.0, 0.0, 0.0)
 _RAW_BLOB_SCALE = (1.0, 1.0, 1.0, 0.0)
+
+
+def _bgr_to_gray(bgr: np.ndarray) -> np.ndarray:
+    """``cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)``: Y = 0.299 R + 0.587 G + 0.114 B with its
+    fixed-point weights (15 bits, rounded)."""
+    b = bgr[..., 0].astype(np.uint32)
+    g = bgr[..., 1].astype(np.uint32)
+    r = bgr[..., 2].astype(np.uint32)
+    return ((b * 3735 + g * 19235 + r * 9798 + 16384) >> 15).astype(np.uint8)
 
 
 class DepthInferenceBase(InferenceBase):
@@ -85,25 +84,14 @@ class DepthInferenceBase(InferenceBase):
         coerces + clamps via the descriptor and stores via setattr.
         Subclasses override to add side effects (e.g. SGBM rebuilds
         its matcher when controls change) — call ``super().set(...)``
-        first.
-    """
+        first."""
 
-    # When True, ``postprocess`` returns metric-ish depth (HxW float32
-    # meters) directly. The stage skips disparity filters and the
-    # calibration's :meth:`disparity_to_depth` step, routing the value
-    # straight into the depth-domain stage. Used by monocular depth
-    # backends (Depth Anything, etc.). Stereo backends leave it False
-    # and emit disparity in canvas pixels (the existing contract).
+    # When True, ``postprocess`` returns metric-ish depth (HxW float32 metres); stereo
+    # backends leave it False and emit disparity in canvas pixels.
     OUTPUTS_DEPTH: ClassVar[bool] = False
 
-    # A model of the catalog has its disparity ceiling and whether a
-    # disparity offset was verified with it in the catalog
-    # (contracts/models.json: ``max_disparity_px``,
-    # ``disparity_offset_verified``; ModelInfo). A program's own model,
-    # outside the catalog, declares them here: the largest disparity, in
-    # input pixels, it can output at any input size (``None``: no such
-    # fixed ceiling, or not known), and whether the depth stage's
-    # ``disparity_offset_px`` was measured to work with it.
+    # A program's own model, outside the catalog, declares its disparity ceiling (input
+    # pixels; None: none or not known) and whether disparity_offset_px was measured with it.
     MAX_DISPARITY_PX: ClassVar["float | None"] = None
     DISPARITY_OFFSET_VERIFIED: ClassVar[bool] = False
     # What the depth is (the catalog's ``depth_output``; a program's own model
@@ -130,21 +118,19 @@ class DepthInferenceBase(InferenceBase):
         return float(value) if value is not None else None
 
     @property
-    def disparity_offset_verified(self) -> bool:
-        """Whether a disparity offset was measured to work with this model
-        (the catalog's ``disparity_offset_verified``;
-        :attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it)."""
-        return bool(self._catalog_fact("disparity_offset_verified",
-                                       self.DISPARITY_OFFSET_VERIFIED))
-
-    @property
     def depth_output(self) -> str:
         """What the model's depth is: ``"metric"`` or ``"relative_inverse"``
         (the catalog's ``depth_output``; :attr:`DEPTH_OUTPUT` for a model
         outside it)."""
         return str(self._catalog_fact("depth_output", self.DEPTH_OUTPUT))
 
-    # ── Hot-path inference API ────────────────────────────────────────
+    @property
+    def disparity_offset_verified(self) -> bool:
+        """Whether a disparity offset was measured to work with this model
+        (the catalog's ``disparity_offset_verified``;
+        :attr:`DISPARITY_OFFSET_VERIFIED` for a model outside it)."""
+        return bool(self._catalog_fact("disparity_offset_verified",
+                                       self.DISPARITY_OFFSET_VERIFIED))
 
     @abstractmethod
     def submit(self,
@@ -161,8 +147,6 @@ class DepthInferenceBase(InferenceBase):
         """Raw inference output → 2D disparity in canvas pixels
         (``valid_h × valid_w`` float32, sliced to the unpadded region
         of the canvas)."""
-
-    # ── Camera-aware hook (focus-aware mono backends) ────────────────
 
     def set_intrinsics(self,
                        fx: float, fy: float,
@@ -182,12 +166,58 @@ class DepthInferenceBase(InferenceBase):
         angular resolution there) and ``cx`` / ``cy`` its centre. All four are NaN when the canvas has no focal length at
         all: forget the previous ones."""
 
-    # Runtime controls are introspected via the inherited
-    # :meth:`ControlOwner.controls` (empty for inferences with no
-    # runtime controls: neural stereo).
+    def _depz_postprocess(self, raw_output, canvas_layout: CanvasLayout) -> np.ndarray:
+        """What the own-model adapter calls on a raw output (the reference's
+        ``Postprocessor.process`` step 1): a network that ran twice for the
+        left-right check (:class:`StereoPairOutput`) is checked on whole
+        canvases; any other output goes to :meth:`postprocess`."""
+        if isinstance(raw_output, StereoPairOutput):
+            return _checked_disparity(self, raw_output, canvas_layout)
+        return self.postprocess(raw_output, canvas_layout)
 
 
-# ──────────────────────── Neural intermediate bases ──────────────────
+def _checked_disparity(inference: DepthInferenceBase,
+                       pair: StereoPairOutput,
+                       layout: CanvasLayout) -> np.ndarray:
+    """Left-right check (the reference's postprocess._checked_disparity):
+    disparity of the valid region with the pixels the two passes disagree
+    on set to 0."""
+    canvas_h, canvas_w = inference.input_size
+    whole = dataclasses.replace(layout, valid_w=canvas_w, valid_h=canvas_h,
+                                pad_x=0, pad_y=0)
+    left = inference.postprocess(pair.left, whole)
+    # The second pass ran on the mirrored pair, so its map is the right
+    # eye's disparity, mirrored.
+    right = inference.postprocess(pair.mirrored, whole)[:, ::-1]
+    keep = _left_right_consistent(left, right, pair.tolerance_px)
+    left = np.where(keep, left, np.float32(0.0)).astype(np.float32, copy=False)
+    y, x = layout.pad_y, layout.pad_x
+    return np.ascontiguousarray(
+        left[y: y + layout.valid_h, x: x + layout.valid_w])
+
+
+def _left_right_consistent(left: np.ndarray, right: np.ndarray,
+                           tolerance_px: float = 1.0) -> np.ndarray:
+    """Boolean map: the left-eye disparity agrees with the right eye's (the
+    reference's postprocess.left_right_consistent). ``right`` read at
+    ``x - left[y, x]`` as ``cv2.remap`` reads it (INTER_LINEAR: the position
+    in 1/32 px, the two neighbours of the row weighted; outside the canvas
+    -1e6, which fails)."""
+    h, w = left.shape
+    r = np.ascontiguousarray(right, dtype=np.float32)
+    xs = np.arange(w, dtype=np.float32)[None, :] - left.astype(np.float32, copy=False)
+    q = np.rint(xs * np.float32(32)).astype(np.int64)
+    x0 = q >> 5
+    a = (q & 31).astype(np.float32) / np.float32(32)
+    rows = np.broadcast_to(np.arange(h)[:, None], (h, w))
+    border = np.float32(-1e6)
+
+    def at(xi):
+        inside = (xi >= 0) & (xi < w)
+        return np.where(inside, r[rows, np.clip(xi, 0, w - 1)], border)
+
+    seen = at(x0) * (np.float32(1) - a) + at(x0 + 1) * a
+    return np.abs(seen - left) <= np.float32(tolerance_px)
 
 
 class NeuralInferenceBase(DepthInferenceBase):
@@ -202,41 +232,32 @@ class NeuralInferenceBase(DepthInferenceBase):
 
     OUTPUTS_DEPTH: ClassVar[bool] = False
 
-    # Input normalisation: blob = (RGB - BLOB_MEAN) * BLOB_SCALE per
-    # channel (4-tuples: R, G, B, unused). The default feeds raw RGB in
-    # [0, 255], for exports that normalise inside the graph; set both to
-    # IMAGENET_BLOB_MEAN / IMAGENET_BLOB_SCALE for exports that expect
-    # ImageNet-normalised input.
+    # blob = (RGB - BLOB_MEAN) * BLOB_SCALE per channel (4-tuples: R, G, B, unused).
     BLOB_MEAN: ClassVar[tuple] = _RAW_BLOB_MEAN
     BLOB_SCALE: ClassVar[tuple] = _RAW_BLOB_SCALE
 
-    # Which channel of a ``(1, C, H, W)`` output is the map. ``None``
-    # (default): the output has a single map and must squeeze to 2-D.
-    # Set for networks that emit more (CREStereo: channel 0 of a 2-channel
-    # flow field is the horizontal disparity).
+    # Which channel of a (1, C, H, W) output is the map; None: a single map that squeezes to 2-D.
     OUTPUT_CHANNEL: ClassVar["int | None"] = None
 
-    # INPUT_SIZE / OUTPUT_NAME (the engine binding: a dynamic-shape
-    # export's input size, a multi-output export's output) are
-    # InferenceBase's; Metric3D V2 sets both.
-
     def __init__(self, engine: InferenceEngine) -> None:
-        """Bind to a pre-built engine (already loaded with the .onnx
-        file). :func:`build_inference` constructs the engine via
-        :func:`make_engine`; tests pass mock engines."""
+        """Bind to a pre-built engine (already loaded with its model file)."""
         self._engine: InferenceEngine = engine
-        self.blob_params = self.make_blob_params()
-        """The ``cv2.dnn.Image2BlobParams`` this instance converts a BGR
-        canvas with — see :meth:`make_blob_params`."""
+        try:
+            self.blob_params = self.make_blob_params()
+            """The ``cv2.dnn.Image2BlobParams`` this instance converts a BGR
+            canvas with — see :meth:`make_blob_params` (``None`` without OpenCV)."""
+        except ImportError:
+            self.blob_params = None
         self._init_extra_state()
 
     @classmethod
-    def make_blob_params(cls) -> "cv2.dnn.Image2BlobParams":
+    def make_blob_params(cls) -> cv2.dnn.Image2BlobParams:
         """The network's input recipe as ``cv2.dnn.Image2BlobParams``:
         BGR uint8 HxWx3 → RGB, ``(x - BLOB_MEAN) * BLOB_SCALE``, NCHW
         float32, no resize. A classmethod so tools can preprocess for a
         network without building an engine:
         ``cv2.dnn.blobFromImageWithParams(img, cls.make_blob_params())``."""
+        import cv2
         return cv2.dnn.Image2BlobParams(
             scalefactor=cls.BLOB_SCALE,
             size=(0, 0),
@@ -246,13 +267,15 @@ class NeuralInferenceBase(DepthInferenceBase):
         )
 
     def _init_extra_state(self) -> None:
-        """Subclass hook, called at the end of ``__init__``: set up any
-        extra per-instance state (mono's control defaults, Metric3D's
-        focal bookkeeping). Default: nothing."""
+        """Subclass hook, called at the end of ``__init__``. Default: nothing."""
 
     def _to_blob(self, canvas: np.ndarray) -> np.ndarray:
         """One BGR canvas → the network's NCHW float32 input blob."""
-        return cv2.dnn.blobFromImageWithParams(canvas, self.blob_params)
+        mean = np.asarray(self.BLOB_MEAN[:3], dtype=np.float32)
+        scale = np.asarray(self.BLOB_SCALE[:3], dtype=np.float32)
+        rgb = np.asarray(canvas)[..., 2::-1].astype(np.float32)
+        blob = (rgb - mean) * scale
+        return np.ascontiguousarray(blob.transpose(2, 0, 1)[None])
 
     def _extract_map(self, raw_output: np.ndarray,
                      canvas_layout: CanvasLayout) -> np.ndarray:
@@ -283,8 +306,6 @@ class NeuralInferenceBase(DepthInferenceBase):
         y, x = canvas_layout.pad_y, canvas_layout.pad_x
         h, w = canvas_layout.valid_h, canvas_layout.valid_w
         return np.ascontiguousarray(out[y: y + h, x: x + w])
-
-    # ── Read-only props ─────────────────────────────────────────────
 
     @property
     def engine_slug(self) -> str:
@@ -318,8 +339,6 @@ class NeuralInferenceBase(DepthInferenceBase):
                 return got
         return RunningEngineInfo(slug=getattr(self._engine, "slug", "") or "")
 
-    # ── Lifecycle ───────────────────────────────────────────────────
-
     def warmup(self) -> None:
         self._engine.warmup()
 
@@ -328,8 +347,6 @@ class NeuralInferenceBase(DepthInferenceBase):
 
     def shutdown(self, abandon: bool = False) -> None:
         self._engine.shutdown(abandon=abandon)
-
-    # ── Per-network adapter ─────────────────────────────────────────
 
     @abstractmethod
     def preprocess(self,
@@ -351,8 +368,6 @@ class NeuralInferenceBase(DepthInferenceBase):
         (``valid_h × valid_w`` float32, sliced to the unpadded region
         of the canvas). Stereo subclasses return disparity; mono
         subclasses return depth (or relative depth)."""
-
-    # ── Inference ───────────────────────────────────────────────────
 
     def submit(self,
                canvas_l: np.ndarray,
@@ -400,8 +415,7 @@ class NeuralStereoInferenceBase(NeuralInferenceBase):
     is dropped. It costs a second inference per frame and removes most
     wrong pixels together with everything one eye cannot see: on
     Middlebury crops 77–95 % of the wrong pixels and 12–25 % of the
-    correct ones.
-    """
+    correct ones."""
 
     OUTPUTS_DEPTH = False
 
@@ -446,15 +460,11 @@ class NeuralMonoInferenceBase(NeuralInferenceBase):
 
     The two controls ``depth_scale`` and ``depth_offset`` apply
     ``scale·raw + offset`` (defaults 1.0 / 0.0 — a no-op). Tune them
-    once you know one reference distance.
-    """
+    once you know one reference distance."""
 
     OUTPUTS_DEPTH = True
     MONO = True
 
-    # depth_scale / depth_offset — affine ``scale·raw + offset`` applied
-    # at the tail of postprocess. Typed control descriptors; subclasses
-    # inherit them. ControlOwner seeds the defaults and collects them.
     # No step grid: a fit (DepthStage.fit_depth_scale) sets any value.
     depth_scale = FloatControl(default=1.0, label="Depth scale",
                             min=0.001, max=1000.0)
@@ -462,8 +472,6 @@ class NeuralMonoInferenceBase(NeuralInferenceBase):
                              min=-100.0, max=100.0, unit="m")
 
     def _init_extra_state(self) -> None:
-        # Seed the affine controls from their descriptor defaults so
-        # postprocess works without an explicit setter call.
         self._seed_control_defaults()
 
     def preprocess(self,
@@ -479,16 +487,12 @@ class NeuralMonoInferenceBase(NeuralInferenceBase):
             self._extract_map(raw_output, canvas_layout))
 
     def _apply_depth_affine(self, depth: np.ndarray) -> np.ndarray:
-        """Apply ``scale·depth + offset`` if either control differs from
-        default."""
+        """Apply ``scale·depth + offset`` if either control differs from default."""
         if self.depth_scale != 1.0 or self.depth_offset != 0.0:
             depth = (depth * np.float32(self.depth_scale)
                      + np.float32(self.depth_offset))
             depth = np.ascontiguousarray(depth, dtype=np.float32)
         return depth
-
-
-# ──────────────────────── Classical intermediate base ────────────────
 
 
 class ClassicStereoInferenceBase(DepthInferenceBase):
@@ -500,8 +504,7 @@ class ClassicStereoInferenceBase(DepthInferenceBase):
     :meth:`controls` (the runtime control descriptor list). Everything
     else — fixed canvas size, grayscale conversion, sync future,
     int16-to-pixel cast, postprocess crop, set() rebuild trigger —
-    is shared here.
-    """
+    is shared here."""
 
     def __init__(self, canvas_size: "tuple[int, int]") -> None:
         if (len(canvas_size) != 2
@@ -511,8 +514,6 @@ class ClassicStereoInferenceBase(DepthInferenceBase):
                 f"canvas_size must be (H, W) of positive ints; "
                 f"got {canvas_size!r}")
         self._canvas_h, self._canvas_w = canvas_size
-        # Seed control backing attrs from descriptor defaults; the subclass
-        # __init__ calls `_rebuild_matcher()` once super() returns.
         self._seed_control_defaults()
         self._matcher = None    # type: ignore[assignment]
 
@@ -523,12 +524,10 @@ class ClassicStereoInferenceBase(DepthInferenceBase):
     def submit(self,
                canvas_l: np.ndarray,
                canvas_r: np.ndarray) -> InferenceFuture:
-        gray_l = cv2.cvtColor(canvas_l, cv2.COLOR_BGR2GRAY)
-        gray_r = cv2.cvtColor(canvas_r, cv2.COLOR_BGR2GRAY)
+        gray_l = _bgr_to_gray(canvas_l)
+        gray_r = _bgr_to_gray(canvas_r)
         assert self._matcher is not None
-        # CV_16S, scaled by 16. We defer the /16 cast to postprocess
-        # so the engine-output contract (raw matcher output) matches
-        # how neural backends behave.
+        # CV_16S scaled by 16; the /16 cast is postprocess's, as a neural backend's raw output.
         raw = self._matcher.compute(gray_l, gray_r)
         fut = EventFuture()
         fut.set_result(raw)
@@ -537,10 +536,7 @@ class ClassicStereoInferenceBase(DepthInferenceBase):
     def postprocess(self,
                     raw_output: np.ndarray,
                     canvas_layout: CanvasLayout) -> np.ndarray:
-        # The matcher marks "no match" as (min_disparity - 1) * 16: below
-        # min_disparity * 16, and positive once min_disparity >= 2, where
-        # it would read as an ordinary disparity. Everything below the
-        # search range is invalid (0) before the scale.
+        # Everything below the search range (the matcher's "no match") is invalid (0).
         floor = int(getattr(self, "min_disparity", 0)) * 16
         disp = np.where(raw_output < floor, 0, raw_output).astype(np.float32) / 16.0
         if disp.ndim != 2:
@@ -552,18 +548,16 @@ class ClassicStereoInferenceBase(DepthInferenceBase):
         h, w = canvas_layout.valid_h, canvas_layout.valid_w
         return np.ascontiguousarray(disp[y: y + h, x: x + w])
 
-    def control_set(self, name, value):
-        # Default coerce + setattr, then rebuild matcher so the next
-        # submit() picks up the new control. Pipeline funnels control
-        # writes through its command queue, so the worker is the only
-        # caller — no extra locking needed.
-        # A value the matcher refuses is refused here: the previous value
-        # and matcher stay, so the state never shows a value not in use.
+    def control_set(self, name: str, value: Any) -> Any:
+        # A value the matcher refuses is refused here: the previous value and matcher stay.
         previous = self.control_get(name)
         applied = super().control_set(name, value)
         try:
             self._rebuild_matcher()
-        except (cv2.error, DepzError, TypeError, ValueError) as exc:
+        except Exception as exc:  # the matcher's own errors (cv2.error, ...)
+            if not isinstance(exc, (DepzError, TypeError, ValueError)) and \
+                    type(exc).__module__.split(".")[0] != "cv2":
+                raise
             self._store_control_raw(name, previous)
             raise DepzError(
                 ErrorCode.INVALID_ARGUMENT,
@@ -573,8 +567,6 @@ class ClassicStereoInferenceBase(DepthInferenceBase):
         return applied
 
     def _rebuild_matcher(self) -> None:
-        """Build / rebuild the cv2 matcher from the current attribute
-        values. Called once at the end of __init__ and after every
-        control mutation. Subclass-specific."""
+        """Build / rebuild the matcher from the current attribute values. Called once at the
+        end of the subclass's __init__ and after every control mutation."""
         raise DepzError(ErrorCode.NOT_IMPLEMENTED, f"{type(self).__name__} does not implement _rebuild_matcher()")
-

@@ -14,5 +14,5 @@ inline constexpr UvcMetaData kUvcMeta = {INT64_C(150000), INT64_C(100000), INT64
 inline constexpr FirstPictureData kFirstPicture = {INT64_C(2), INT64_C(10000000000)};
 inline constexpr ClockSyncParams kClockSync = {INT64_C(1000000000), INT64_C(30), INT64_C(3), INT64_C(2000), INT64_C(200000), INT64_C(50000000), INT64_C(3)};
 inline constexpr int64_t kDirectshowUvcUnitNs = INT64_C(100000);
-inline constexpr const char *kTimingSha256 = "c81f6aaed93c138be44d6e189b32c3a1bd09c7d13098427ddbe3658ead682e69";
+inline constexpr const char *kTimingSha256 = "8fd510b20130d45d0906ecd7cc6c802e7fd697d12d10d6a6aa17ae32e20415c8";
 inline constexpr int64_t kTimingVersion = INT64_C(1);

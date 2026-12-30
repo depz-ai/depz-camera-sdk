@@ -17,7 +17,13 @@
 // resolve.json's about), the details (an hresult the reference could not read, null,
 // is any number natively). Not compared (counted as skipped, with why): what native
 // never sees - FFmpeg's errors without an errno on Linux, an errno without an HRESULT
-// on Windows - and macOS (AVFoundation's own refusals, avf_rules; 0.3.x).
+// on Windows. On macOS AVFoundation gives no errno at all: native's open says "did not open"
+// as FFmpeg's I/O error does (avf::open_refusal, errno 5), so that vector is compared; of a
+// vector with another errno only what native has of its own is: the one of a busy camera
+// (EBUSY) the same but for that number. A permission refused, a camera gone and a mode not
+// offered are found before the open there, with details of their own (unit_avf_rules:
+// access_refusal, mode_refusal; avf_stream.mm's camera_not_found), and there is no refusal for
+// want of USB bandwidth: skipped.
 #include <depz/depz.h>
 
 #include <regex>
@@ -26,6 +32,7 @@
 #include "cameras/camera_specs.hpp"
 #include "common/abi.hpp"
 #include "parity.hpp"
+#include "platform/avf_rules.hpp"
 #include "platform/capture_stream.hpp"
 #include "platform/windows_enum.hpp"
 #include "platform/windows_mf.hpp"
@@ -98,10 +105,15 @@ void run_open_failures(const json &doc, Result &r) {
     std::string stand_in;
     json got;
     if (sys == "macos") {
-      macos++;
-      continue;
-    }
-    if (sys == "linux") {
+      const std::string name = failure.at("errno").get<std::string>();
+      if (name != "EIO" && name != "EBUSY") {
+        macos++;
+        continue;
+      }
+      const depz::platform::avf::Refusal refused = depz::platform::avf::open_refusal(os_id, failure.at("text"));
+      got = json{{"code", depz_status_name(refused.code)}, {"message", refused.message}, {"details", json::parse(refused.details)}};
+      if (name == "EBUSY" && got["details"]["errno"] == 5) got["details"]["errno"] = failure.at("errno_number");
+    } else if (sys == "linux") {
       if (failure.at("errno_number").is_null()) {
         no_errno++;
         continue;
@@ -148,7 +160,7 @@ void run_open_failures(const json &doc, Result &r) {
                       " Windows errno(s) without an HRESULT not compared (Media Foundation always gives one)");
   if (macos)
     r.notes.push_back("open_failures: " + std::to_string(macos) +
-                      " macOS vector(s) not compared (AVFoundation's refusals: avf_rules; macOS is 0.3.x)");
+                      " macOS vector(s) not compared (an errno AVFoundation never gives: unit_avf_rules has its own refusals)");
   r.skipped += no_errno + no_hresult + macos;
 }
 

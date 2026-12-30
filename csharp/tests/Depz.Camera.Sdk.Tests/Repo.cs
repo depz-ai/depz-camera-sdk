@@ -29,7 +29,7 @@ namespace Depz.Camera.Sdk.Tests
         public static string Contracts(params string[] parts) => Path.Combine(Root, "contracts", Path.Combine(parts));
 
         public static string SampleMkv =>
-            Path_("packages", "depz-camera-sdk-pure-python", "tests", "fixtures", "sample_stereo.mkv");
+            Path_("tests", "fixtures", "sample_stereo.mkv");
 
         public static string TempDir()
         {

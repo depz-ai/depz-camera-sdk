@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Facts about this computer that the base needs: :func:`system_info` ->
 :class:`SystemInfo` (the single-board computer it is, the operating system,
 the attached DEPZ cameras). Facts only, read when asked, never raises.

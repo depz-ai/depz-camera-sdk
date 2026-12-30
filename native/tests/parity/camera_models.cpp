@@ -3,6 +3,7 @@
 // The camera-models family (contracts/camera_models.json, usb_pids.json): the
 // catalog's camera models, their lookups by serial, product id and sku, and the
 // serial rule (cameras/camera_models.hpp; Python: depz_camera_metadata_codec.codec).
+#include <array>
 #include <string>
 
 #include "cameras/camera_models.hpp"
@@ -34,6 +35,32 @@ std::string upper(std::string s) {
   for (char &c : s)
     if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
   return s;
+}
+
+// The contract's firmware rules, read here by hand: min_firmware per image ("turned_eyes" for a model with
+// turned eyes; an image it does not name is not judged), right_half_turned_firmware as [first, last or null].
+void check_firmware(Check &c, const cameras::CameraModel &m, const json &doc) {
+  const bool turned = m.eye_rotations_deg != std::array<int32_t, 2>{0, 0};
+  const json &least = doc.at("min_firmware");
+  const std::string image = turned ? "turned_eyes" : m.firmware_image;
+  // no optional for the wanted number: GCC 13 takes comparing one for a read of an uninitialized value
+  const bool judged = least.contains(image);
+  const int want = judged ? least.at(image).get<int>() : 0;
+  const auto got_least = cameras::min_firmware(&m);
+  c.truth("min_firmware", got_least.has_value() == judged && got_least.value_or(0) == want);
+  c.truth("no firmware number: not judged", !cameras::needs_firmware_update(&m, std::nullopt));
+  for (int64_t f = 0; f <= 100; f++) {
+    c.truth("needs_firmware_update " + std::to_string(f), cameras::needs_firmware_update(&m, f) == (judged && f < want));
+    bool half = false;
+    for (const json &r : doc.at("right_half_turned_firmware"))
+      half = half || (f >= r.at(0).get<int64_t>() && (r.at(1).is_null() || f <= r.at(1).get<int64_t>()));
+    std::array<int32_t, 2> eyes = m.eye_rotations_deg;
+    if (half) eyes[m.eyes_swapped ? 0 : 1] *= -1;  // the eye the frame's right half holds
+    const sources::EyeLayout got = cameras::eye_layout(&m, f);
+    c.truth("eye_layout " + std::to_string(f), got.rotations == eyes && got.swapped == m.eyes_swapped);
+  }
+  const sources::EyeLayout mounted = cameras::eye_layout(&m, std::nullopt);
+  c.truth("eye_layout without a firmware", mounted.rotations == m.eye_rotations_deg && mounted.swapped == m.eyes_swapped);
 }
 
 }  // namespace
@@ -75,6 +102,7 @@ Result run_camera_models(const std::filesystem::path &contracts) {
     const auto sensor = [](int32_t x) { return x == 0 || x == 90 || x == -90; };
     c.truth("eye_rotations_deg (" + std::to_string(rot[0]) + ", " + std::to_string(rot[1]) + ")",
             sensor(rot[0]) && sensor(rot[1]) && (rot[0] != 0) == (rot[1] != 0));
+    check_firmware(c, *found[0], models);
   }
   const json pids = load(contracts / "usb_pids.json");
   for (const json &p : pids.at("usb_pids")) {

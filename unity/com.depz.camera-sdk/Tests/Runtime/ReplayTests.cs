@@ -2,7 +2,7 @@
 // PlayMode smoke: a recording plays while the player loop runs, and gives depth through the
 // classical model (sgbm, no download). The recording: DEPZ_UNITY_TEST_RECORDING, else
 // DepzTestData/recording.mkv in the project (run_unity.py prepare puts the repository's
-// packages/depz-camera-sdk-pure-python/tests/fixtures/sample_stereo.mkv there; the tests run
+// tests/fixtures/sample_stereo.mkv there; the tests run
 // with the project as the current folder). The native SDK gives depth from a disparity model
 // (n/6c): a frame with disparity but no depth fails the test.
 using System;

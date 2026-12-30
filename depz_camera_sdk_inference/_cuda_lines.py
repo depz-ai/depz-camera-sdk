@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """What ONNX Runtime's CUDA provider needs from the host, per CUDA line:
 contracts/models/engines.json's cuda_lines (cuda_lines_about there).
 

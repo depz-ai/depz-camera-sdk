@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The model catalog as data: ``contracts/models.json``, the source.
 
 A family's identity and its variants (slug, label, input size, the files to

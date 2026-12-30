@@ -179,4 +179,19 @@ TEST_CASE("camera lock: a holder that dies releases it; files 0666; links and ot
   fs::create_directory(own.path / "port-dir.lock");
   CHECK_THROWS(CameraLock::try_shared("port-dir", d));
 }
+
+TEST_CASE("camera lock: another user's file, read-only to this one, is locked all the same") {
+  // (root may write any file: there the case checks only that the lock is taken)
+  OwnDir own;
+  const std::string d = own.path.string();
+  const fs::path file = own.path / "port-r.lock";
+  std::ofstream(file).close();
+  REQUIRE(chmod(file.c_str(), 0444) == 0);
+  const CameraLock held = CameraLock::hold_exclusive("port-r", d, 0);
+  REQUIRE(held.held());
+  CHECK_FALSE(CameraLock::try_shared("port-r", d).held());
+  struct stat st {};
+  REQUIRE(stat(file.c_str(), &st) == 0);
+  CHECK((st.st_mode & 0777) == 0444);  // the other user's file as it was
+}
 #endif

@@ -55,6 +55,8 @@ FrameTimer::FrameTimer(std::string_view family, std::string_view fourcc, int32_t
   if (model_) {
     sync_.emplace(new_clock_sync(model_->clock_hz));
     record_config_ = model_->frame_record;
+    if (const auto rule = period_rule_of(&*model_); rule && rule->longest_period_ns)
+      longest_ticks_ = *rule->longest_period_ns * model_->clock_hz / 1'000'000'000;
   }
   reset_locked();
 }
@@ -357,7 +359,9 @@ bool FrameTimer::pair_locked(const Write &second) {
     for (const std::optional<double> &x : {a.other, b.other})
       if (x) low = std::min(low, *x);
     b.other = low;
-    b.effective = static_cast<double>(first->counts + latency_frames_ + rule.extra_frames);
+    const int64_t late = last_end_ ? 0 : late_frames_;
+    b.effective = static_cast<double>(std::max(first->counts, first->other.value_or(first->counts)) + latency_frames_ +
+                                      rule.extra_frames + late);
     return true;
   }
   const double from = a.effective;
@@ -568,6 +572,9 @@ FrameTiming FrameTimer::frame(int64_t sequence, int64_t arrival_ns, const UvcFra
         break;
       default: break;
     }
+    if (ticks && longest_ticks_ && device->sync_stc &&
+        std::llabs(signed_ticks(*ticks - *device->sync_stc)) > *longest_ticks_)
+      ticks.reset();  // stale: of the stream before, both are of one frame's packets
     if (m->next_offset_ns) {
       const std::optional<ReadoutEndTicks> end = readout_end_ticks(sequence, *device);
       if (!ticks && end) {
@@ -606,7 +613,8 @@ FrameTiming FrameTimer::frame(int64_t sequence, int64_t arrival_ns, const UvcFra
   } else if (ref == RefEvent::next_pts) {
     clock_period_ = sync_->ticks_to_ns(*pts_step_);
   } else if (ref_ticks && prev_ref_ticks_ && consecutive && prev_ref_ == ref) {
-    clock_period_ = sync_->ticks_to_ns(py::mod(*ref_ticks - *prev_ref_ticks_, kU32));
+    const int64_t step = py::mod(*ref_ticks - *prev_ref_ticks_, kU32);
+    if (!longest_ticks_ || step <= *longest_ticks_) clock_period_ = sync_->ticks_to_ns(step);
   }
   prev_ref_ = ref;
   prev_ref_ticks_ = ref_ticks;
