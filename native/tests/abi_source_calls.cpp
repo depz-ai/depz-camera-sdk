@@ -529,11 +529,18 @@ TEST_CASE("a camera: its counters, anchors at the first frame, the pump's counts
 }
 
 // depz_config_t.camera_clock (CameraSource._open_frame_timing, _plan_command_clock): the clock beside the
-// stream unless it is off, the one read by command (Windows) when it is on or by default there.
+// stream unless it is off, the one read by command (Windows, macOS) when it is on or by default there.
 TEST_CASE("the context's camera_clock is what a camera's capture gets") {
 #if defined(_WIN32)
   for (const char *family : {"clarity", "minima", "varius"}) CHECK(depz::sources::command_clock_by_default(family, false));
   CHECK_FALSE(depz::sources::command_clock_by_default("varius", true));  // a Varius V was not tried
+#elif defined(__APPLE__)
+  CHECK(depz::sources::command_clock_by_default("clarity", false));
+  CHECK_FALSE(depz::sources::command_clock_by_default("clarity", true));
+  for (const char *family : {"minima", "varius"})  // not tried on a Mac yet (FORMAT.md section 6.1)
+    CHECK_FALSE(depz::sources::command_clock_by_default(family, false));
+#else
+  for (const char *family : {"clarity", "minima", "varius"}) CHECK_FALSE(depz::sources::command_clock_by_default(family, false));
 #endif
   for (const std::string kind : {"minima", "varius", "clarity", "varius v"}) {
     const bool turned = kind == "varius v";
@@ -570,7 +577,7 @@ TEST_CASE("the context's camera_clock is what a camera's capture gets") {
       s->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
       CHECK(depz_source_open(s) == DEPZ_E_CAMERA_BUSY);
       CHECK(beside == (clock != DEPZ_SWITCH_OFF));
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__APPLE__)
       CHECK_FALSE(by_command);
 #else
       // on: the closed part's, none in an open-only build (its hooks are not exported by depz.dll: the build says it)

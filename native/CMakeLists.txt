@@ -214,6 +214,7 @@ add_library(depz_timing STATIC
   src/cameras/boards.cpp
   src/cameras/camera_models.cpp
   src/cameras/camera_specs.cpp
+  src/cameras/frame_block.cpp
   src/cameras/frame_info.cpp
   src/cameras/name_rule.cpp
   src/cameras/resolve.cpp

@@ -113,7 +113,9 @@ typedef struct {
   /* Appended (struct_size): 1 while this stream's exposures come from the
      camera's own record of each frame (a DEPZ Odin with the firmware feature
      frame-info, on Linux) - read when asked: 0 once the thread that reads them
-     gave up; 0 for every other source (a recording, a program's own).
+     gave up; for a Varius that writes them into its MJPG pictures
+     (contracts/frame-block) 1 when the last picture had one; 0 for every
+     other source (a recording, a program's own).
      Python: CameraSource.frame_records_active. */
   int32_t is_frame_records_active;
 } depz_source_info_t;

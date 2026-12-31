@@ -38,7 +38,7 @@ using depz::detail::DepzError;
 
 // A DEPZ Minima of the catalog (serial prefix AN, USB product id e00b): the stand-in's serial
 // when neither the file nor its recording names one.
-constexpr const char *kDefaultSerial = "AN8OTLFRM4";
+constexpr const char *kDefaultSerial = "ANSTANDIN0";
 // The rest of the USB serial of a camera of the scheme (the first firmware the serial's model is
 // run with, else 1; calibration 2 of scheme 81, a crc): the name rule takes it; the stand-in's
 // calibration is its file's, so the crc is checked by nothing.

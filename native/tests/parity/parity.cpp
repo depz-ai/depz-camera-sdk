@@ -157,7 +157,8 @@ const std::vector<Family> &families() {
         {"camera-timing/timing.json", {}},
         // the clock read by command: replayed by the closed part's command_clock_tests.cpp (parity.unit)
         {"camera-timing/command_clock.json", {}},
-        {"camera-timing/command_clock_vectors.json", {}}},
+        {"camera-timing/command_clock_vectors.json", {}},
+        {"camera-timing/stamp_rule_vectors.json", {}}},  // stamp_rule_tests.cpp
        depz::parity::run_camera_timing},
       // the time of a point of a frame's picture (closed: the canvases' maps; parity_point_time.cpp)
       {"point-time", "vectors", "N2", {{"point-time/vectors.json", {"raw", "rectified"}}}, {}},
@@ -179,6 +180,13 @@ const std::vector<Family> &families() {
          {"camera", "strings", "alt_choice", "alt_settings", "negotiation", "reassembly", "errors", "flash_read",
           "controls", "auto_exposure"}}},
        run_usbfs_family},
+      {"frame-block",
+       "vectors",
+       "0.9.5",
+       {{"frame-block/vectors.json", {"pictures", "blocks", "streams", "lights"}},
+        {"frame-block/frame_block.json", {}},
+        {"frame-block/captures.json", {}}},  // the vectors' inputs
+       depz::parity::run_frame_block},
       {"frame-info",
        "vectors",
        "N2",

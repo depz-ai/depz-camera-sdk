@@ -52,7 +52,8 @@ using depz::testing::Route;
 
 // A name server that leaves the question for the IPv6 address open, as a Jetson's was: the program's
 // own getaddrinfo, which libcurl finds before libc's (the target's ENABLE_EXPORTS). Names under
-// .depz-test only: "v4." answers IPv4 alone, "none." nothing.
+// .depz-test only: "v4." answers IPv4 alone, "none." nothing, and
+// "dead." is a name server that does not answer: the system gives up after two seconds.
 static std::atomic<int> g_both{0}, g_v4{0};
 extern "C" __attribute__((visibility("default"))) int getaddrinfo(const char *node, const char *service,
                                                                  const struct addrinfo *hints, struct addrinfo **res) {
@@ -62,6 +63,7 @@ extern "C" __attribute__((visibility("default"))) int getaddrinfo(const char *no
   if (name.size() < 10 || name.compare(name.size() - 10, 10, ".depz-test") != 0) return real(node, service, hints, res);
   const bool v4 = hints != nullptr && hints->ai_family == AF_INET;
   (v4 ? g_v4 : g_both)++;
+  if (name.rfind("dead.", 0) == 0) std::this_thread::sleep_for(std::chrono::seconds(2));
   return v4 && name.rfind("v4.", 0) == 0 ? real("127.0.0.1", service, hints, res) : EAI_AGAIN;
 }
 #define DEPZ_TEST_NAMES 1
@@ -274,6 +276,57 @@ TEST_CASE("http: a name server that answers for IPv4 only: the download goes on 
   CHECK(depz::net::nothing_reached(e.what()));
   CHECK_FALSE(depz::net::no_answer(e.what()));
   CHECK(e.details().at("http_status") == 0);
+}
+#endif
+
+#if DEPZ_TEST_NAMES
+TEST_CASE("model download: a dead name server is given up in time, one that fails for a moment is asked again") {
+  REQUIRE_HTTP();
+  EnvVar any_site("DEPZ_TEST_LOOPBACK_ONLY", nullptr);
+  EnvVar p1("HTTP_PROXY", nullptr), p2("http_proxy", nullptr), p3("ALL_PROXY", nullptr), p4("all_proxy", nullptr);
+  struct Waits {  // put back on scope exit
+    const depz::net::Limits was = depz::net::limits();
+    explicit Waits(depz::net::Limits l) {
+      depz::net::limits() = l;
+      depz::models::set_retry_delays_for_tests(std::vector<int>(8, 1));
+    }
+    ~Waits() {
+      depz::net::limits() = was;
+      depz::models::set_retry_delays_for_tests(depz::models::kModelRetryDelaysMs);
+    }
+  } waits({0.3, 0.3, 1.0});
+  TempDir t;
+  depz::models::ModelFile f;
+  f.slug = "m";
+  f.filename = "m.onnx";
+  int again = 0;
+  std::vector<int64_t> told;
+  const auto log = [&](int32_t, const std::string &line) {
+    if (line.find("trying again in") != std::string::npos) again++;
+  };
+  const auto progress = [&](int64_t done, int64_t) {
+    told.push_back(done);
+    return true;
+  };
+  const auto fetch = [&](const std::string &index, const depz::models::DownloadProgress &tell) {
+    return expect_error([&] { depz::models::resolve(f, (t.path / "m.onnx").string(), tell, index, log); });
+  };
+  const auto from = std::chrono::steady_clock::now();
+  const EngineError dead = fetch("http://dead.depz-test:9", progress);
+  const std::chrono::duration<double> took = std::chrono::steady_clock::now() - from;
+  CHECK(dead.code() == DEPZ_E_DOWNLOAD_FAILED);
+  CHECK(depz::net::nothing_reached(dead.what()));
+  CHECK(again <= 2);  // of 8: the time is up, not the tries
+  REQUIRE_FALSE(told.empty());  // the program knew that it was downloading
+  CHECK(told.front() == 0);
+  const std::string curl = depz::net::libcurl_version();
+  if (std::atof(curl.c_str()) >= 7.87) CHECK(took.count() < 2.0);  // no lookup was waited for (older: libcurl's own is)
+  again = 0;
+  fetch("http://none.depz-test:9", nullptr);  // fails at once: every try is used
+  CHECK(again == 8);
+  // stopped by the program while a lookup hangs
+  int asked = 0;
+  CHECK(fetch("http://dead.depz-test:9", [&](int64_t, int64_t) { return ++asked < 3; }).code() == DEPZ_E_ABORTED);
 }
 #endif
 

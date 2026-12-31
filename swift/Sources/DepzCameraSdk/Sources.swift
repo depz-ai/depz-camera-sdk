@@ -27,7 +27,7 @@ public struct SourceInfo: Sendable, Equatable {
     /// "MJPG", "YUYV"; "" = no payload.
     public let fourcc: String
     /// The exposures come from the camera's own record of each frame (a DEPZ Odin with the
-    /// firmware feature, on Linux; Python: CameraSource.frame_records_active).
+    /// firmware feature, on Linux; a Varius that writes it into its pictures; Python: CameraSource.frame_records_active).
     public let frameRecordsActive: Bool
 
     /// What a program's own source delivers (``OwnSource/open()``).

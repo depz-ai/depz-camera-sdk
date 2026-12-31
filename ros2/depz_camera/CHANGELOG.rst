@@ -2,6 +2,14 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.5 (2026-12-31)
+------------------
+* Released with SDK 0.9.5.
+* The exposure and the gain beside each image of a Varius (firmware 6 and later,
+  a Varius V: 7) are the camera's own, also while its own automatic exposure runs.
+* When a parameter call that switches the automatic exposure on is refused, the
+  camera has its manual exposure and gain back, not the automatic's last ones.
+
 0.9.4 (2026-12-31)
 ------------------
 * Released with SDK 0.9.4.

@@ -77,9 +77,10 @@ typedef struct {
    * (Intrinsics: fx, fy, cx, cy). */
   int32_t has_intrinsics;
   double intrinsics_fx, intrinsics_fy, intrinsics_cx, intrinsics_cy;
-  /* Appended (struct_size): a DEPZ Odin's own record of a frame (firmware feature
-   * frame-info, contracts/frame-info) this frame's exposure was taken from (a live
-   * DEPZ Odin with frame records, or its recording); has_frame_record 0: the
+  /* Appended (struct_size): the camera's own record of a frame this frame's exposure was
+   * taken from: a DEPZ Odin's (firmware feature frame-info, contracts/frame-info) or the block
+   * a Varius writes into its MJPG pictures (firmware 6 and later, a Varius V 7,
+   * contracts/frame-block; both eyes exposed alike), live or recorded; has_frame_record 0: the
    * exposure came from the controls (the frame_record_* fields are 0). The frame it
    * was recorded for (the stream's numbering), the camera's frame counter, the
    * exposure and the frame length in sensor lines. Python: RawFrame.frame_record
@@ -147,8 +148,10 @@ typedef struct {
   int32_t rows;                  /* rows per eye of the captured frame; 0 when not known */
   /* The camera's `gain` control the frame was taken with (its value, not a factor), when it is
    * certain: written by this program in manual exposure or by the SDK's automatic exposure, and in
-   * force for this frame. has_gain 0: not known (the camera's own automatic runs, the value was
-   * only read back, or the frame lies around a change of it). */
+   * force for this frame; or said by the camera in the picture (a Varius with firmware 6 or later,
+   * a Varius V 7, MJPG; contracts/frame-block), then in the camera's own automatic too. has_gain 0:
+   * not known (the camera's own automatic runs, the value was only read back, or the frame lies
+   * around a change of it). */
   int32_t has_gain;
   double gain;
 } depz_frame_timing_t;

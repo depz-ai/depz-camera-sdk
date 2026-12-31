@@ -12,7 +12,8 @@ target_compile_definitions(abi_tests PRIVATE DEPZ_TEST_WITH_PRIVATE=$<BOOL:${DEP
                            DEPZ_SDK_VERSION="${DEPZ_VERSION}")
 add_test(NAME abi COMMAND abi_tests)
 # RUN_SERIAL here and below: upper limits on the clock, which other tests beside it bend
-set_tests_properties(abi PROPERTIES LABELS abi TIMEOUT 60 RUN_SERIAL TRUE)
+# 40 s of it are waits (17 s: the offline download tries again; 8 s more on Windows, where a refused port takes 2 s)
+set_tests_properties(abi PROPERTIES LABELS abi TIMEOUT 120 RUN_SERIAL TRUE)
 
 # The view window through the C ABI (contracts/view/view_vectors.json, a pipeline's view scope).
 add_executable(abi_view abi_view.cpp)
@@ -272,11 +273,19 @@ set_tests_properties(unit.stand-in-camera PROPERTIES LABELS unit TIMEOUT 60
 # test_a_pause_while_the_pump_makes_a_frame_holds_that_frame) and a pacing wait that wakes
 # late (test_a_paced_replay_woken_late_keeps_the_recorded_gap_to_the_next_frame), on the
 # contract's recordings.
+add_executable(unit_frame_block unit_frame_block.cpp)
+target_link_libraries(unit_frame_block PRIVATE depz_capture depz_doctest depz_warnings)
+if(EXISTS "${DEPZ_CONTRACTS_DIR}/frame-block/captures.json")
+  add_test(NAME unit.frame_block COMMAND unit_frame_block)
+  set_tests_properties(unit.frame_block PROPERTIES LABELS unit TIMEOUT 120
+    ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+endif()
+
 add_executable(unit_replay_pump unit_replay_pump.cpp)
 target_link_libraries(unit_replay_pump PRIVATE depz_capture depz_doctest depz_warnings)
 if(EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
   add_test(NAME unit.replay_pump COMMAND unit_replay_pump)
-  set_tests_properties(unit.replay_pump PROPERTIES LABELS unit TIMEOUT 60
+  set_tests_properties(unit.replay_pump PROPERTIES LABELS unit TIMEOUT 60 RUN_SERIAL TRUE
     ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
 endif()
 
@@ -597,7 +606,7 @@ endif()
 # It links the timing and geometry code itself (internal C++, not the C ABI) and,
 # with the closed part, the closed part's runners (parity/parity.hpp).
 add_executable(parity parity/parity.cpp parity/cache_dir.cpp parity/metrics.cpp parity/calibration_api.cpp parity/camera_listing.cpp parity/camera_models.cpp parity/camera_timing.cpp parity/classical_depth.cpp
-  parity/controls.cpp parity/filters.cpp parity/filters_ceiling.cpp parity/postprocess.cpp parity/frame_info.cpp parity/stage_failure.cpp parity/photo.cpp parity/pipeline_config.cpp parity/canvas.cpp parity/pipeline_corrections.cpp parity/lens_models.cpp
+  parity/controls.cpp parity/filters.cpp parity/filters_ceiling.cpp parity/postprocess.cpp parity/frame_block.cpp parity/frame_info.cpp parity/stage_failure.cpp parity/photo.cpp parity/pipeline_config.cpp parity/canvas.cpp parity/pipeline_corrections.cpp parity/lens_models.cpp
   parity/model_catalog.cpp parity/scale_fit.cpp parity/engine_slugs.cpp parity/recording.cpp parity/view_thumbnail.cpp parity/decode_gray.cpp parity/decode_nv12.cpp parity/jpeg_end.cpp parity/start_pictures.cpp
   parity/open_failures.cpp parity/usbfs.cpp)
 target_link_libraries(parity PRIVATE depz_depth depz_capture depz_classical depz_controls depz_timing depz_doctest depz_json
@@ -629,7 +638,7 @@ endif()
 # the report into parity-reports/ of the build folder; tests/run_parity.py --reports prints the
 # whole one from them after ctest (make test-native), without a second run of the vectors.
 set(DEPZ_PARITY_FAMILIES errors calibration-storage lens-models camera-protocol camera-models camera-listing camera-family-modes camera-family-controls camera-resolve camera-lock-keys settings cache-dir metrics
-  calibration-sdk-json calibration-api rectification view camera-timing point-time auto-exposure usbfs frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 jpeg-end start-pictures region error-cases conformance
+  calibration-sdk-json calibration-api rectification view camera-timing point-time auto-exposure usbfs frame-block frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 jpeg-end start-pictures region error-cases conformance
   pipeline-description controls classical-depth model-support model-catalog engine-slugs engine-info runtime-version engine-placement engines-onnx-cpu engines-onnx-coreml engines-openvino engines-onnx-cuda engines-rknn-npu engines-litert-gpu
   engines-mnn engines-tensorrt engines-dynamic-output filters filters-ceiling postprocess scale-fit stage-failure photo pipeline-config canvas frame-calibration pipeline-corrections neural-depth neural-depth-onnx-cpu inference-controls pipeline-info recalibration-reset recalibration-stored-correction golden region-runtime data c-api not-ported)
 string(REPLACE ";" "," _depz_parity_list "${DEPZ_PARITY_FAMILIES}")

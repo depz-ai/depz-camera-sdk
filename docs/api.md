@@ -1371,7 +1371,8 @@ close(self) -> None
 
 Whether this stream's exposures come from the camera's own record
 of each frame (a DEPZ Odin with the firmware feature frame-info, on
-Linux) - while the thread that reads them runs.
+Linux) - while the thread that reads them runs; a Varius that writes
+them into its MJPG pictures: when the last picture had one.
 
 #### CameraSource.camera_info *(property)*
 
@@ -2313,7 +2314,7 @@ Times are integer nanoseconds on the host clock :attr:`clock_domain`
 :attr:`timestamp_uncertainty_ns` (when rows were read out) and
 :attr:`exposure_uncertainty_ns` (how long they were exposed), honestly:
 a camera clock read through the Linux metadata node gives tens of
-microseconds, a frame timed by its arrival (Windows, macOS) milliseconds.
+microseconds, a frame timed by its arrival milliseconds.
 The model and its constants: ``contracts/camera-timing/``.
 
 #### FrameTiming.mid_exposure_ns *(property)*

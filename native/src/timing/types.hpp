@@ -90,4 +90,14 @@ struct CameraFrameRecord {
   int64_t frame_length_lines = 0;
 };
 
+// The light of one frame as the camera itself wrote it into the frame (cameras/frame_block.hpp).
+struct OwnExposure {
+  int64_t exposure_ns = 0, uncertainty_ns = 0;
+  std::optional<double> gain;  // the gain control's value
+  std::optional<CameraFrameRecord> record;
+};
+
+// `t` with the exposure and the gain of `own`: when its rows were read out stays.
+void take_exposure(FrameTiming &t, const OwnExposure &own) noexcept;
+
 }  // namespace depz::timing

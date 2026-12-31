@@ -314,7 +314,7 @@ ExposureParameters::Result ExposureParameters::set(
       try {
         write(*camera, changes, before);
       } catch (const depz::DepzError &) {
-        try {  // backwards: the exposure and gain before the switch that locks them
+        try {  // backwards: what was written last goes back first
           for (auto was = before.rbegin(); was != before.rend(); ++was) {
             camera->set_camera_control(was->first.c_str(), was->second);
           }
@@ -344,6 +344,14 @@ void ExposureParameters::write(
 {
   for (const Row * row : in_order(camera, settings)) {
     const std::optional<double> was = read(camera, row->control);
+    // The automatic overwrites the exposure and gain set by hand: they go back after the switch.
+    if (row->control == std::string("auto_exposure") && was == kManual &&
+      settings.at(row->parameter) != kManual)
+    {
+      for (const char * held : {"gain", "exposure"}) {
+        if (const auto v = read(camera, held)) {before.emplace_back(held, *v);}
+      }
+    }
     camera.set_camera_control(row->control, settings.at(row->parameter));
     if (was) {before.emplace_back(row->control, *was);}
   }

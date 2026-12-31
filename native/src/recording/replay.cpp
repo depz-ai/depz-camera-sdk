@@ -15,8 +15,10 @@
 #include "common/read_json.hpp"
 #include "geometry/hooks.hpp"
 #include "sources/decode.hpp"
+#include "timing/exposure_model.hpp"
 #include "common/u8path.hpp"
 #include "common/thread_name.hpp"
+#include "common/wake_on_time.hpp"
 
 namespace depz::recording {
 
@@ -445,6 +447,18 @@ ReplayInfo Replay::open() {
   // by the model and the firmware number the record names (a record without one was made on a
   // firmware that turned no sensor)
   eyes_ = cameras::eye_layout(cm, camera_ ? int_or_none(member(*camera_, "firmware")) : std::nullopt);
+  block_family_ = nullptr;
+  block_model_.reset();
+  blocks_at_.reset();
+  if (cm != nullptr && fourcc_ == "MJPG" && camera_) {
+    block_family_ = cameras::frame_block::family_of(
+        cm->camera_family, cm->eye_rotations_deg[0] != 0 || cm->eye_rotations_deg[1] != 0,
+        int_or_none(member(*camera_, "firmware")));
+    block_stereo_ = !is_mono();
+    if (block_family_ != nullptr && fps_target_ > 0)
+      block_model_ = timing::timing_model(cm->camera_family, fourcc_, stream_h_, block_stereo_,
+                                          static_cast<int64_t>(1e9 / fps_target_));
+  }
   const auto [dw, dh] = sources::rotated_size(stream_w_, stream_h_, eyes_, !is_mono());
   info.name = name;
   info.serial = serial;
@@ -584,8 +598,40 @@ ReplayFrame Replay::to_frame(size_t index) {
   auto t = frame_timing_.find(f.pts_us);
   if (t != frame_timing_.end()) std::tie(f.timing, f.device, f.record) = t->second;
   else untimed_++;
+  if (block_model_) read_block(index, f);
   read_++;
   return f;
+}
+
+std::optional<int64_t> Replay::camera_sequence(size_t index) const {
+  const auto t = frame_timing_.find(reader_->blocks(video_)[index].time_ms * 1000);
+  if (t == frame_timing_.end() || !std::get<1>(t->second)) return std::nullopt;
+  return std::get<1>(t->second)->sequence;
+}
+
+void Replay::read_block(size_t index, ReplayFrame &f) {
+  namespace fb = cameras::frame_block;
+  const auto take = [&](size_t i, std::string_view payload) {
+    int64_t steps = 1;
+    if (i > 0)
+      if (const auto now = camera_sequence(i), before = camera_sequence(i - 1); now && before) steps = *now - *before;
+    const auto block = fb::of_jpeg(payload);
+    return blocks_.take(steps, block).believed ? block : std::nullopt;
+  };
+  if (!blocks_at_ || *blocks_at_ + 1 != index) {
+    // after a jump: the pictures before it say whether this one's block is to be believed, as without the jump
+    blocks_ = {};
+    for (size_t i = index - std::min<size_t>(index, static_cast<size_t>(fb::kSettleFrames) + 1); i < index; i++)
+      take(i, reader_->read(reader_->blocks(video_)[i]));
+  }
+  blocks_at_ = index;
+  const auto block = take(index, f.payload);
+  if (!block || !f.timing || f.record) return;  // (a record: the timing was made with the camera's own already)
+  const int64_t frame = camera_sequence(index).value_or(static_cast<int64_t>(index));
+  if (const auto own = fb::exposure_of(*block, *block_family_, block_stereo_, *block_model_, frame)) {
+    timing::take_exposure(*f.timing, *own);
+    f.record = own->record;
+  }
 }
 
 int64_t Replay::paused_between(int64_t a, int64_t b) const {
@@ -668,9 +714,10 @@ void Replay::sleep_ns(int64_t ns) {
 // when the frame goes out (paced_out_locked), with whatever else delayed it.
 bool Replay::wait_due(const Due &due) {
   const int64_t due_ns = *due.at_ns;
+  const wake::OnTime on_time;
   for (int64_t now = clock_now(); due_ns - now > 1000000; now = clock_now()) {
     if (stop_ || pace_generation_.load() != due.generation) return false;
-    clock_sleep(std::min<int64_t>(due_ns - now, 50000000));
+    clock_sleep(wake::nap_ns(due_ns - now));
   }
   return !(stop_ || pace_generation_.load() != due.generation);
 }

@@ -186,8 +186,9 @@ DEPZ_API depz_status depz_source_control_enum_member(depz_source *s, const char 
 DEPZ_API depz_status depz_source_control_set_number(depz_source *s, const char *name, double value);
 /* A live camera's initial controls (Python: CameraSource(initial_controls=...)):
  * values_json a JSON object {name: value}, kept by the source and applied at every
- * depz_source_open right after its control handle opens, in the order given, as
- * the reference's: each value as Python's float() reads it (a number, a bool, a
+ * depz_source_open right after its control handle opens: the automatic switches
+ * (auto_exposure, white_balance_auto, focus_auto) first, for the automatic overwrites
+ * an exposure or a gain sent before its switch, the rest in the order given. Each value as Python's float() reads it (a number, a bool, a
  * number's text), written as a whole number (an exposure limit: as given); one that cannot be read or written
  * (a storage control among them) is logged as a warning and skipped; one the
  * camera refuses is skipped. Without a control handle none is applied. NULL or "{}"

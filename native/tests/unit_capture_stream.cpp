@@ -993,7 +993,7 @@ TEST_CASE("the camera's clock read by command: its frames are timed by it, the o
     int asked = 0;
     explicit Clock(std::shared_ptr<std::atomic<int>> a) : alive(std::move(a)) { ++*alive; }
     ~Clock() override { --*alive; }
-    std::optional<depz::timing::ReadoutEnd> frame(int64_t arrival_ns) override {
+    std::optional<depz::timing::ReadoutEnd> frame(int64_t arrival_ns, std::optional<int64_t>) override {
       if (asked++ % 2) return std::nullopt;
       return depz::timing::ReadoutEnd{arrival_ns - 5000000, 400000, 33333000};
     }
@@ -1075,7 +1075,7 @@ TEST_CASE("a frame that comes late counts as lost on the host clock's times only
   struct Clock final : depz::sources::CommandClockSource {
     int64_t &asked;
     explicit Clock(int64_t &a) : asked(a) {}
-    std::optional<depz::timing::ReadoutEnd> frame(int64_t arrival_ns) override {
+    std::optional<depz::timing::ReadoutEnd> frame(int64_t arrival_ns, std::optional<int64_t>) override {
       asked = arrival_ns;
       return depz::timing::ReadoutEnd{arrival_ns - 5000000, 400000, 33333000};
     }
@@ -1110,7 +1110,7 @@ TEST_CASE("a frame that comes late counts as lost on the host clock's times only
 TEST_CASE("the driver's stamp of a stream's first picture is long before it: put right on the host clock") {
   // measured on RN198NKBJR (contracts/camera-timing/FORMAT.md 2.1): 0.54 to 1.86 s before the second stamp
   struct Clock final : depz::sources::CommandClockSource {
-    std::optional<depz::timing::ReadoutEnd> frame(int64_t arrival_ns) override {
+    std::optional<depz::timing::ReadoutEnd> frame(int64_t arrival_ns, std::optional<int64_t>) override {
       return depz::timing::ReadoutEnd{arrival_ns - 5000000, 400000, 33333000};
     }
   };
@@ -1744,7 +1744,7 @@ TEST_CASE("the controls are not polled while a request of the clock read by comm
   struct Clock final : depz::sources::CommandClockSource {
     std::shared_ptr<std::atomic<bool>> waits;
     explicit Clock(std::shared_ptr<std::atomic<bool>> w) : waits(std::move(w)) {}
-    std::optional<depz::timing::ReadoutEnd> frame(int64_t) override { return std::nullopt; }
+    std::optional<depz::timing::ReadoutEnd> frame(int64_t, std::optional<int64_t>) override { return std::nullopt; }
     bool busy() const override { return *waits; }
   };
   Script s;

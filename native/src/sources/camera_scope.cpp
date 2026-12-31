@@ -353,10 +353,22 @@ std::vector<std::pair<std::string, ojson>> writes_of(const std::vector<depz_cont
     const auto v = values.find(c.name);
     if (v != values.end() && !(c.has_value && v->is_number() && v->get<double>() == c.value)) changed.insert(c.name);
   }
+  // manual once this is written: what is asked for it, else what the camera has
+  const auto manual = [&](const std::string &gate) {
+    for (const depz_control_t &c : now)
+      if (gate == c.name) {
+        const auto v = values.find(gate);
+        const std::optional<double> is = v != values.end() && v->is_number() ? std::optional(v->get<double>())
+                                         : c.has_value                       ? std::optional(c.value)
+                                                                             : std::nullopt;
+        return is == (c.type == DEPZ_CONTROL_BOOL ? 0.0 : 1.0);
+      }
+    return false;
+  };
   const auto written = [&](const std::string &n) {
     if (!values.contains(n) || (n == "exposure" && values.contains("exposure_ms") && names.count("exposure_ms"))) return false;
     const auto gate = gate_of.find(n);
-    return !names.count(n) || changed.count(n) || (gate != gate_of.end() && changed.count(gate->second));
+    return !names.count(n) || changed.count(n) || (gate != gate_of.end() && (changed.count(gate->second) || manual(gate->second)));
   };
   std::vector<std::pair<std::string, ojson>> out;
   for (const bool gate : {true, false})
@@ -383,7 +395,13 @@ void apply_initial_controls(platform::CameraControls &handle, ExposureSettings *
     limits->set("gain_min", 0);
     limits->set("gain_max", 95);
   }
-  for (const auto &[name, given] : values.items()) {
+  // the automatic switches first: a step of the automatic takes the place of the values written before the switch
+  std::vector<std::pair<std::string, ojson>> ordered;
+  for (const bool switches : {true, false})
+    for (const auto &[name, given] : values.items())
+      if ((name == "auto_exposure" || name == "white_balance_auto" || name == "focus_auto") == switches)
+        ordered.emplace_back(name, given);
+  for (const auto &[name, given] : ordered) {
     auto failed = [&] {
       if (warn) warn("initial control " + depz::py::str_repr(name) + "=" + value_repr(given) + " failed (non-fatal)");
     };

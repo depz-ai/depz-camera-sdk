@@ -260,7 +260,7 @@ TEST_CASE("many values in one call: the switch first, and what it gates is writt
     c.value = value;
     return c;
   };
-  const std::vector<depz_control_t> now{row("brightness", 0, ""), row("exposure", 284, "auto_exposure"), row("auto_exposure", 3, ""),
+  std::vector<depz_control_t> now{row("brightness", 0, ""), row("exposure", 284, "auto_exposure"), row("auto_exposure", 3, ""),
                                         row("gain", 20, "auto_exposure"), row("exposure_ms", 9.97, "auto_exposure")};
   const auto text = [&](const char *values) {
     std::string out;
@@ -273,9 +273,54 @@ TEST_CASE("many values in one call: the switch first, and what it gates is writt
   // the switch stays: what reads the same is left out
   CHECK(text(R"({"exposure_ms": 9.97, "gain": 21, "auto_exposure": 3, "zzz": 1})") == "gain=21 zzz=1 ");
   CHECK(text(R"({"exposure": 78, "auto_exposure": 1})") == "auto_exposure=1 exposure=78 ");
+  // in manual exposure already: written though it reads the same, for that may be the system's copy
+  now[2].value = 1;
+  CHECK(text(R"({"exposure": 284, "gain": 20, "brightness": 0, "auto_exposure": 1})") == "exposure=284 gain=20 ");
+  CHECK(text(R"({"gain": 20})") == "gain=20 ");
+  CHECK(text(R"({"gain": 20, "auto_exposure": 3})") == "auto_exposure=3 gain=20 ");  // (refused then, and said so)
 }
 
-TEST_CASE("initial controls: in the order given; what fails warned of and skipped, a refusal skipped quietly") {
+// The cameras' own firmware: each step of its automatic overwrites the exposure and the gain set by hand, and
+// a write of them while it runs is refused.
+TEST_CASE("the exposure and the gain given with manual exposure are in force, whatever the automatic did before") {
+  struct Firmware final : depz::platform::CameraControls {
+    std::map<std::string, int64_t> v{{"auto_exposure", 3}, {"exposure", 150}, {"gain", 95}};
+    std::optional<int64_t> get(const std::string &n) override {
+      const auto it = v.find(n);
+      return n == "gain" ? std::optional<int64_t>(95) : it == v.end() ? std::nullopt : std::optional(it->second);  // Linux: its own copy
+    }
+    bool set(const std::string &n, int64_t value) override {
+      if (n != "auto_exposure" && v["auto_exposure"] != 1) return false;
+      v[n] = value;
+      return true;
+    }
+    void close() override {}
+    void step() { v["exposure"] = 9984, v["gain"] = 7; }
+  };
+  const auto in_force = [](Firmware &f) { return std::pair(f.v["exposure"], f.v["gain"]); };
+  for (const char *text : {R"({"exposure": 150, "gain": 95, "auto_exposure": 1})", R"({"auto_exposure": 1, "gain": 95, "exposure": 150})"}) {
+    const ojson values = ojson::parse(text);
+    Firmware opened;
+    opened.step();
+    depz::sources::apply_initial_controls(opened, nullptr, values, {}, {});
+    CHECK(in_force(opened) == std::pair<int64_t, int64_t>(150, 95));
+
+    for (const int64_t before : {3, 1}) {  // the automatic on, or switched off by itself a moment ago
+      auto f = std::make_shared<Firmware>();
+      f->step();
+      f->v["auto_exposure"] = before;
+      CameraScopeSource s;
+      s.kind = CameraScopeSource::Kind::camera;
+      s.family = "varius";
+      s.handle = f;
+      CameraScope cam(std::move(s));
+      for (const auto &[n, v] : depz::sources::writes_of(cam.list(), values)) cam.set(n, v.get<double>());
+      CHECK(in_force(*f) == std::pair<int64_t, int64_t>(150, 95));
+    }
+  }
+}
+
+TEST_CASE("initial controls: the switches first, the rest in the order given; what fails warned of and skipped, a refusal skipped quietly") {
   FakeControls h;
   h.refuse.insert("contrast");
   h.throws.insert("hue");
@@ -292,10 +337,10 @@ TEST_CASE("initial controls: in the order given; what fails warned of and skippe
         return [&taken] { taken.pop_back(); };
       }, nullptr, {}});
   const std::vector<std::pair<std::string, int64_t>> want{
-      {"exposure", 300}, {"auto_exposure", 1}, {"gain", 24}, {"brightness", 1}, {"white_balance", 4600}};
-  CHECK(h.writes == want);  // the order given, each as int(float(value))
+      {"auto_exposure", 1}, {"exposure", 300}, {"gain", 24}, {"brightness", 1}, {"white_balance", 4600}};
+  CHECK(h.writes == want);  // each as int(float(value))
   const std::vector<std::pair<std::string, double>> heard{
-      {"exposure", 300.0}, {"auto_exposure", 1.0}, {"gain", 24.0}, {"brightness", 1.0}, {"white_balance", 4600.7}};
+      {"auto_exposure", 1.0}, {"exposure", 300.0}, {"gain", 24.0}, {"brightness", 1.0}, {"white_balance", 4600.7}};
   CHECK(taken == heard);  // the frame timer hears float(value); a refused or failed write is taken back
   const std::vector<std::string> warnings{
       "initial control 'contrast'=5 failed (non-fatal)",  // (refused by the camera)

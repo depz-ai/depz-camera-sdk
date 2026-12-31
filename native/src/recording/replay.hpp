@@ -33,6 +33,7 @@
 #include "recording/mkv.hpp"
 #include "recording/schema.hpp"
 #include "sources/decode.hpp"
+#include "cameras/frame_block.hpp"
 #include "timing/types.hpp"
 #include "timing/uvc_meta.hpp"
 
@@ -204,6 +205,9 @@ class Replay {
   int64_t clock_now() const;
   void clock_sleep(int64_t ns) const;
   ReplayFrame to_frame(size_t index);
+  // The frame block in the picture (cameras/frame_block.hpp), where the recorded timing was made without it: under mu_
+  void read_block(size_t index, ReplayFrame &f);
+  std::optional<int64_t> camera_sequence(size_t index) const;  // the driver's count of the frame, when recorded
   void advance_to(int64_t pts_us);
   std::optional<int64_t> pace_deadline(int64_t pts_us);
   int64_t pace_due_ns(int64_t pts_us) const;
@@ -238,6 +242,11 @@ class Replay {
   std::vector<bool> base_packets_;
   std::vector<std::shared_ptr<const geometry::Calibration>> built_;  // per calibration packet (null: not built)
   std::vector<bool> unbuildable_;
+  const cameras::frame_block::Family *block_family_ = nullptr;  // the recorded camera's firmware writes blocks
+  std::optional<timing::TimingModel> block_model_;
+  bool block_stereo_ = true;
+  cameras::frame_block::PictureBlocks blocks_;
+  std::optional<size_t> blocks_at_;  // the frame blocks_ was given last
   std::map<int64_t, std::tuple<timing::FrameTiming, std::optional<timing::UvcFrameTime>,
                                std::optional<timing::CameraFrameRecord>>> frame_timing_;
   std::vector<std::tuple<int64_t, int64_t, int64_t>> pauses_;

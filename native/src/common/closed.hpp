@@ -166,12 +166,13 @@ struct BaseHooks {
                                                                     const ::depz::timing::TimingModel &model,
                                                                     int64_t period_ns, int64_t mains_filter,
                                                                     bool everywhere);
-  // The camera's clock read by command beside the stream (Windows, asked for when
+  // The camera's clock read by command beside the stream (Windows and macOS, asked for when
   // depz_config_t.camera_clock is on; Python: the backend's open_command_clock) of the camera on usb_port,
-  // clock_hz its clock's rate: null without a port. gave_up: told once why the reading ended for good. NULL: none
-  // (an open-only build; not Windows). No C function.
+  // clock_hz its clock's rate, mode_period_ns the mode's nominal frame period: null without a port. gave_up: told once why the reading ended for good. NULL: none
+  // (an open-only build; not these systems). No C function.
   std::unique_ptr<::depz::sources::CommandClockSource> (*command_clock)(
-      const std::string &usb_port, int64_t clock_hz, std::function<void(const std::string &)> gave_up);
+      const std::string &usb_port, int64_t clock_hz, int64_t mode_period_ns,
+      std::function<void(const std::string &)> gave_up);
   // A locked white balance (sources/white_balance.hpp). unlock: the automatic on in a camera that is
   // locked, before its stream starts; whether it was. lock: in front of the handle of the stream that
   // started. NULL: a lock is written as it is asked. No C function.

@@ -63,6 +63,7 @@ struct Memory
   Values values;
   std::vector<std::string> written;  // the names, in order
   std::set<std::string> refuses;
+  bool steps = false;  // its automatic overwrites the exposure and gain set by hand
 
   double at(const std::string & name)
   {
@@ -116,6 +117,10 @@ public:
     const bool limit = name == "exposure_max_ms" || name == "exposure_min_ms";
     v[name] = limit && value == 10.0 ? 9.97 : name == "exposure_max_ms" && value == 80.0 ? 59.84 :
       name == "exposure_ms" && value == 5.0 ? 4.99 : value;
+    if (name == "auto_exposure" && value != 1.0 && memory_->steps) {
+      v["exposure"] = 9984;
+      v["gain"] = 7;
+    }
     memory_->written.push_back(name);
     return true;
   }
@@ -341,6 +346,20 @@ TEST_F(Exposure, a_refused_value_changes_nothing_and_says_why) {
   EXPECT_EQ(camera->at("exposure_ms"), 9.97);
   EXPECT_TRUE(rig.flag("auto_exposure"));
   EXPECT_EQ(rig.number("exposure_ms"), 0);
+}
+
+// The camera's automatic overwrites the exposure and gain set by hand: the switch back alone would
+// leave its last ones.
+TEST_F(Exposure, a_refused_switch_to_automatic_gives_the_manual_exposure_back) {
+  Rig rig("refused_auto", {{"auto_exposure", false}, {"exposure_ms", 5.0}, {"gain", 20}});
+  const auto camera = rig.plug(new_memory(true));
+  camera->values["exposure"] = 150;
+  camera->steps = true;
+  camera->refuses = {"exposure_lock"};
+  EXPECT_FALSE(rig.set({{"auto_exposure", true}, {"exposure_lock", true}}).successful);
+  EXPECT_EQ(camera->at("auto_exposure"), 1);
+  EXPECT_EQ(camera->at("exposure"), 150);
+  EXPECT_EQ(camera->at("gain"), 20);
 }
 
 TEST_F(Exposure, a_camera_that_comes_back_gets_the_settings_again) {

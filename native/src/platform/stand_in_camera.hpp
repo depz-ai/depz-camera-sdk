@@ -17,7 +17,7 @@
 //
 // Set, the listing gives this one camera and no other, also while DEPZ_TEST_NO_DEVICES
 // blocks real devices (it is none):
-// - its serial: "serial", else the recording's camera's (camera.json), else AN8OTLFRM4 (a
+// - its serial: "serial", else the recording's camera's (camera.json), else ANSTANDIN0 (a
 //   DEPZ Minima). Its model is the serial's catalog model (stereo or mono, its family, its
 //   turned sensors), its name "DEPZ <family word>", its USB product id the model's; a serial
 //   the catalog does not hold is refused as a real camera's is (invalid_serial);

@@ -100,8 +100,9 @@ public struct Settings: Sendable, Equatable {
     /// How the SDK reaches cameras on Linux (DEPZ_LINUX_BACKEND; other systems ignore it).
     public var linuxBackend: LinuxBackend
     /// Time a live camera's frames by its own clock (``FrameTiming/timeSource`` "device_clock"); false:
-    /// every frame by its arrival, with a larger uncertainty; nil: on on Linux. macOS gives a program
-    /// no camera clock (DEPZ_CAMERA_CLOCK).
+    /// every frame by its arrival, with a larger uncertainty; nil: on on Linux; on macOS, where the
+    /// clock is read by command, for a Clarity only: about 80 % of its frames have the camera's time, the others say
+    /// "arrival" (DEPZ_CAMERA_CLOCK).
     public var cameraClock: Bool?
 
     /// Settings; every argument has the SDK's default.

@@ -338,4 +338,11 @@ FrameTiming frame_timing(const TimingModel *model, RefEvent ref, int64_t ref_hos
   return t;
 }
 
+void take_exposure(FrameTiming &t, const OwnExposure &own) noexcept {
+  t.exposure_start_ns += t.exposure_ns - own.exposure_ns;
+  t.exposure_ns = own.exposure_ns;
+  t.exposure_uncertainty_ns = own.uncertainty_ns;
+  t.gain = own.gain;
+}
+
 }  // namespace depz::timing

@@ -1371,7 +1371,7 @@ public let fourcc: String
 public let frameRecordsActive: Bool
 ```
 
-The exposures come from the camera's own record of each frame (a DEPZ Odin with the firmware feature, on Linux; Python: CameraSource.frame_records_active).
+The exposures come from the camera's own record of each frame (a DEPZ Odin with the firmware feature, on Linux; a Varius that writes it into its pictures; Python: CameraSource.frame_records_active).
 
 #### SourceInfo.init *(initializer)*
 
@@ -2842,7 +2842,7 @@ Where the times come from (Python: FrameTiming.time_source).
 public let gain: Double?
 ```
 
-The camera's gain control the frame was taken with (its value, not a factor); nil: not known (the camera's own automatic runs, or the frame lies around a change of it).
+The camera's gain control the frame was taken with (its value, not a factor); nil: not known (the camera's own automatic runs, or the frame lies around a change of it). A Varius with firmware 6 or later (a Varius V: 7) says it in its MJPG pictures once a change has settled, in its own automatic too.
 
 #### FrameTiming.rowExposureNs
 
@@ -3288,7 +3288,7 @@ The raw camera-clock record the frame's timing was made from (the frame's UVC pa
 public var frameRecord: CameraFrameRecord? { get }
 ```
 
-The camera's own record of this frame its exposure was taken from (a live DEPZ Odin with frame records, or its recording); nil when the exposure came from the controls (Python: RawFrame.frame_record).
+The camera's own record of this frame its exposure was taken from (a DEPZ Odin with frame records, a Varius that writes them into its pictures, live or recorded); nil when the exposure came from the controls (Python: RawFrame.frame_record).
 
 #### RawFrame.payload
 
@@ -4573,7 +4573,7 @@ How the SDK reaches cameras on Linux (DEPZ_LINUX_BACKEND; other systems ignore i
 public var cameraClock: Bool?
 ```
 
-Time a live camera's frames by its own clock (`FrameTiming/timeSource` "device_clock"); false: every frame by its arrival, with a larger uncertainty; nil: on on Linux. macOS gives a program no camera clock (DEPZ_CAMERA_CLOCK).
+Time a live camera's frames by its own clock (`FrameTiming/timeSource` "device_clock"); false: every frame by its arrival, with a larger uncertainty; nil: on on Linux; on macOS, where the clock is read by command, for a Clarity only: about 80 % of its frames have the camera's time, the others say "arrival" (DEPZ_CAMERA_CLOCK).
 
 #### Settings.init *(initializer)*
 

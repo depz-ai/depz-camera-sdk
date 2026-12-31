@@ -4114,7 +4114,7 @@
               "name": "frame_records_active",
               "kind": "property",
               "returns": "bool",
-              "doc": "Whether this stream's exposures come from the camera's own record\nof each frame (a DEPZ Odin with the firmware feature frame-info, on\nLinux) - while the thread that reads them runs."
+              "doc": "Whether this stream's exposures come from the camera's own record\nof each frame (a DEPZ Odin with the firmware feature frame-info, on\nLinux) - while the thread that reads them runs; a Varius that writes\nthem into its MJPG pictures: when the last picture had one."
             },
             {
               "name": "camera_info",
@@ -5257,7 +5257,7 @@
               "name": "frame_record",
               "type": "Optional[CameraFrameRecord]",
               "default": null,
-              "doc": "The camera's own record the frame's exposure was taken from\n(:class:`CameraFrameRecord`: a DEPZ Odin with the firmware feature\nframe-info, Linux) - this frame's, or a neighbour's when this frame's had\nnot been read yet; ``None`` when the exposure came from the controls.\nFor recording and diagnostics."
+              "doc": "The camera's own record the frame's exposure was taken from\n(:class:`CameraFrameRecord`: a DEPZ Odin with the firmware feature\nframe-info, Linux) - this frame's, or a neighbour's when this frame's had\nnot been read yet - or the block a Varius writes into its MJPG pictures\n(firmware 6 and later, a Varius V 7); ``None`` when the exposure came from the controls.\nFor recording and diagnostics."
             }
           ],
           "members": []
@@ -5329,12 +5329,12 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 112
+            "line": 114
           },
           "exported_as": [
             "depz_camera_sdk.FrameTiming"
           ],
-          "doc": "When a frame was exposed, row by row, on the host clock.\n\nA DEPZ camera has a rolling shutter: sensor row ``y`` (``y`` = 0 at the top of\nthe captured frame, before any turn of a Varius V's eyes) was exposed from\n``exposure_start_ns + y * row_time_ns`` for ``exposure_ns``. :attr:`exposure_end_ns`\nis the end of the last row's.\n\nThese rows are those of the CAPTURED frame (:attr:`rows` of them, per eye), not of a\npicture you hold: that one may be scaled, turned or rectified. When a pixel of it was\nexposed says :meth:`FramePacket.point_time_ns`.\n\nTimes are integer nanoseconds on the host clock :attr:`clock_domain`\n(:func:`depz_camera_sdk.host_clock_ns` reads it now); UTC is\n``t + utc_offset_ns``. How good they are says\n:attr:`timestamp_uncertainty_ns` (when rows were read out) and\n:attr:`exposure_uncertainty_ns` (how long they were exposed), honestly:\na camera clock read through the Linux metadata node gives tens of\nmicroseconds, a frame timed by its arrival (Windows, macOS) milliseconds.\nThe model and its constants: ``contracts/camera-timing/``.",
+          "doc": "When a frame was exposed, row by row, on the host clock.\n\nA DEPZ camera has a rolling shutter: sensor row ``y`` (``y`` = 0 at the top of\nthe captured frame, before any turn of a Varius V's eyes) was exposed from\n``exposure_start_ns + y * row_time_ns`` for ``exposure_ns``. :attr:`exposure_end_ns`\nis the end of the last row's.\n\nThese rows are those of the CAPTURED frame (:attr:`rows` of them, per eye), not of a\npicture you hold: that one may be scaled, turned or rectified. When a pixel of it was\nexposed says :meth:`FramePacket.point_time_ns`.\n\nTimes are integer nanoseconds on the host clock :attr:`clock_domain`\n(:func:`depz_camera_sdk.host_clock_ns` reads it now); UTC is\n``t + utc_offset_ns``. How good they are says\n:attr:`timestamp_uncertainty_ns` (when rows were read out) and\n:attr:`exposure_uncertainty_ns` (how long they were exposed), honestly:\na camera clock read through the Linux metadata node gives tens of\nmicroseconds, a frame timed by its arrival milliseconds.\nThe model and its constants: ``contracts/camera-timing/``.",
           "dataclass_fields": [
             {
               "name": "exposure_start_ns",
@@ -5391,7 +5391,7 @@
               "name": "gain",
               "type": "Optional[float]",
               "default": null,
-              "doc": "The camera's ``gain`` control this frame was taken with (its value, not a factor), when it is\ncertain: written by this program in manual exposure or by the SDK's automatic, and in force for\nthis frame. ``None``: not known - the camera's own automatic runs, the value was only read back,\nor the frame lies between two values."
+              "doc": "The camera's ``gain`` control this frame was taken with (its value, not a factor), when it is\ncertain: written by this program in manual exposure or by the SDK's automatic, and in force for\nthis frame; or said by the camera in the picture (a Varius with firmware 6 or later, a Varius V 7,\nMJPG), then in the camera's own automatic too. ``None``: not known - the camera's own automatic runs, the value was only read back,\nor the frame lies between two values."
             }
           ],
           "members": [
@@ -5461,7 +5461,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 200
+            "line": 203
           },
           "exported_as": [
             "depz_camera_sdk.PointTime"
@@ -5555,7 +5555,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 229
+            "line": 232
           },
           "exported_as": [
             "depz_camera_sdk.SourceInfo"
@@ -5640,7 +5640,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 281
+            "line": 284
           },
           "exported_as": [
             "depz_camera_sdk.SourceStats"
@@ -6062,7 +6062,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.4",
+          "value": "0.9.5",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8743,7 +8743,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.4",
+          "value": "0.9.5",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -15866,7 +15866,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.4",
+          "value": "0.9.5",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ],
@@ -16247,7 +16247,7 @@
               "name": "camera_clock",
               "type": "Optional[bool]",
               "default": null,
-              "doc": "Time a live camera's frames by its own clock (``FrameTiming.time_source``\n``\"device_clock\"``). ``False``: every frame by its arrival (``\"arrival\"``, with\na larger ``timestamp_uncertainty_ns``). ``None``: on on Linux; on Windows,\nwhere the clock of a Varius, a Minima and a Clarity is read by command beside\nthe stream while the camera delivers up to 40 frames a second (whatever the\nmode's rate), on by default for some camera families only (docs/guide.md). macOS gives a program no camera clock:\nalways by arrival. A source keeps what was in force when it was made."
+              "doc": "Time a live camera's frames by its own clock (``FrameTiming.time_source``\n``\"device_clock\"``). ``False``: every frame by its arrival (``\"arrival\"``, with\na larger ``timestamp_uncertainty_ns``). ``None``: on on Linux; on Windows and macOS,\nwhere the clock of a Varius, a Minima and a Clarity is read by command beside\nthe stream while the camera delivers up to 40 frames a second (whatever the\nmode's rate), on by default for some camera families only: on macOS for the Clarity, about 80 % of whose\nframes have the camera's time, the others say ``\"arrival\"`` (docs/guide.md). A source keeps what was in force when it was made."
             }
           ],
           "members": [
@@ -16308,7 +16308,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/_settings.py",
-            "line": 319
+            "line": 320
           },
           "exported_as": [
             "depz_camera_sdk.configure"
@@ -16323,7 +16323,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/_settings.py",
-            "line": 309
+            "line": 310
           },
           "exported_as": [
             "depz_camera_sdk.current_settings"

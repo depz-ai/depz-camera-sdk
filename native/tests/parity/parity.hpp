@@ -190,6 +190,7 @@ Result run_scale_fit(const std::filesystem::path &contracts);
 Result run_engine_slugs(const std::filesystem::path &contracts);
 Result run_controls(const std::filesystem::path &contracts);
 Result run_lens_models(const std::filesystem::path &contracts);
+Result run_frame_block(const std::filesystem::path &contracts);
 Result run_frame_info(const std::filesystem::path &contracts);
 Result run_recording(const std::filesystem::path &contracts);
 Result run_view_thumbnail(const std::filesystem::path &contracts);

@@ -131,13 +131,14 @@ class CameraScope {
 
 // What ControlSet.set_many writes of `values` to a camera whose controls read `now`, in order: the
 // automatic switches first, then the camera's own order, unknown names last. A value already in
-// force is left out, but not when its switch is written too: the automatic may have set another one
-// by then. With exposure_ms, `exposure` is left out: the same setting twice.
+// force is left out, but not one that a switch gates which is manual then: a step of the automatic
+// overwrites the value set by hand in the camera, and what reads back may be the system's copy of the
+// old one (contracts/auto-exposure/FORMAT.md section 5). With exposure_ms, `exposure` is left out: the same setting twice.
 std::vector<std::pair<std::string, recording::ojson>> writes_of(const std::vector<depz_control_t> &now,
                                                                 const recording::ojson &values);
 
 // CameraSource.open's initial controls (camera_source.py, after open_controls): each
-// {name: value} in the order given, as the reference's
+// {name: value}, the automatic switches first, the rest in the order given, as the reference's
 //   self._controls.set(_name, float(_value))
 // inside try / except Exception: _LOGGER.warning("initial control %r=%r failed
 // (non-fatal)"). float() of the value (a number, a bool, a text Python reads as a

@@ -21,6 +21,7 @@
 #include "common/abi.hpp"
 #include "platform/camera_controls.hpp"
 #include "platform/darwin_controls.hpp"
+#include "platform/shared_open.hpp"
 #include "platform/uvc_controls.hpp"
 
 using namespace depz::platform;
@@ -227,4 +228,28 @@ TEST_CASE("darwin opening rule: the device opened by another program for a momen
   int total = 0;
   for (const int ms : kOpenRetryMs) total += ms;
   CHECK(total < 2000);  // a camera never opened costs under 2 s
+}
+
+TEST_CASE("a device the system opens once is shared, and closed by the last to leave") {
+  struct Device {
+    int &open;
+    explicit Device(int &o) : open(o) { open++; }
+    ~Device() { open--; }
+  };
+  int open = 0, opens = 0;
+  SharedOpen<Device> all;
+  const auto make = [&] {
+    CHECK(open == 0);  // never a second one, nor one while the other closes
+    opens++;
+    return std::make_unique<Device>(open);
+  };
+  auto a = all.take(7, make), b = all.take(7, make);
+  CHECK((a.get() == b.get() && opens == 1));
+  a.reset();
+  CHECK(open == 1);
+  b.reset();
+  CHECK(open == 0);
+  CHECK_THROWS_AS(all.take(7, []() -> std::unique_ptr<Device> { throw 1; }), int);
+  const auto c = all.take(7, make);  // a refused open leaves nothing behind
+  CHECK((open == 1 && opens == 2));
 }

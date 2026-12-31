@@ -76,8 +76,13 @@ class FrameTimer {
 
   // The timing of the frame numbered `sequence`, handed over at arrival_ns.
   // readout_end: by the camera clock read by command, used where device gives no event.
+  // own: the frame's light by its own frame block, in place of what the records and the controls say; last_setting
+  // stays the controls' (the SDK's automatic exposure compares it with what it wrote).
   FrameTiming frame(int64_t sequence, int64_t arrival_ns, const UvcFrameTime *device = nullptr,
-                    std::optional<int64_t> utc_offset_ns = std::nullopt, const ReadoutEnd *readout_end = nullptr);
+                    std::optional<int64_t> utc_offset_ns = std::nullopt, const ReadoutEnd *readout_end = nullptr,
+                    const OwnExposure *own = nullptr);
+  // The camera made `n` pictures more than the frames' sequence says: lost.
+  void note_missing(int64_t n);
 
   std::optional<int64_t> period_ns();        // measured by the camera clock, else nominal
   std::optional<int64_t> clock_period_ns();  // measured by the camera clock

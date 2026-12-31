@@ -81,7 +81,8 @@ class RawFrame:
     """The camera's own record the frame's exposure was taken from
     (:class:`CameraFrameRecord`: a DEPZ Odin with the firmware feature
     frame-info, Linux) - this frame's, or a neighbour's when this frame's had
-    not been read yet; ``None`` when the exposure came from the controls.
+    not been read yet - or the block a Varius writes into its MJPG pictures
+    (firmware 6 and later, a Varius V 7); ``None`` when the exposure came from the controls.
     For recording and diagnostics."""
 
 
@@ -89,7 +90,8 @@ class RawFrame:
 class CameraFrameRecord:
     """What a camera recorded itself about one frame of its sensor
     (``contracts/frame-info``: a DEPZ Odin with the firmware feature
-    frame-info keeps it for every frame): the exposure and the frame length
+    frame-info keeps it for every frame; ``contracts/frame-block``: a Varius
+    writes it into its pictures): the exposure and the frame length
     in sensor lines. ``contracts/camera-timing/timing.json`` gives the line
     time of each mode."""
 
@@ -128,7 +130,7 @@ class FrameTiming:
     :attr:`timestamp_uncertainty_ns` (when rows were read out) and
     :attr:`exposure_uncertainty_ns` (how long they were exposed), honestly:
     a camera clock read through the Linux metadata node gives tens of
-    microseconds, a frame timed by its arrival (Windows, macOS) milliseconds.
+    microseconds, a frame timed by its arrival milliseconds.
     The model and its constants: ``contracts/camera-timing/``.
     """
 
@@ -175,7 +177,8 @@ class FrameTiming:
     gain: Optional[float] = None
     """The camera's ``gain`` control this frame was taken with (its value, not a factor), when it is
     certain: written by this program in manual exposure or by the SDK's automatic, and in force for
-    this frame. ``None``: not known - the camera's own automatic runs, the value was only read back,
+    this frame; or said by the camera in the picture (a Varius with firmware 6 or later, a Varius V 7,
+    MJPG), then in the camera's own automatic too. ``None``: not known - the camera's own automatic runs, the value was only read back,
     or the frame lies between two values."""
 
     @property

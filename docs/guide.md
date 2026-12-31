@@ -1911,15 +1911,19 @@ depz_camera_sdk.host_clock_ns()          # now, on the same host clock
 On Linux the camera's own clock is read beside the stream (the UVC
 metadata node, no root needed) and put on the host clock: tens of
 microseconds (measured: frame times on a line within 36 µs rms, the USB
-packet grid). On Windows and macOS frames are timed by their arrival,
-with milliseconds of uncertainty. Several constants are provisional until
+packet grid). On Windows and macOS it is read by command for some cameras
+(below); every other frame is timed by its arrival, with milliseconds of uncertainty. Several constants are provisional until
 the LED calibration (`contracts/camera-timing/timing.json`): the reported
 uncertainty counts them. Compare with `host_clock_ns()`, never with
 `time.monotonic_ns()` on Windows (15.6 ms steps on Python ≤ 3.12). The
 exposure in force is followed from the exposure controls (written through
 `camera_controls`, read back every `exposure_poll_s`, in force 2 to 4 frames
 later, by the camera and the mode); a frame that may have the old value or the
-new one has `gain` None and says so in `exposure_uncertainty_ns`. Under auto exposure an Odin's control does not read back the
+new one has `gain` None and says so in `exposure_uncertainty_ns`. A Varius with firmware 6 or later (a Varius V: 7) writes
+the exposure and the gain of each MJPG picture into the picture itself. The SDK takes them from there, on every system, in a
+replay too, also when the camera's own automatic sets them. `exposure_uncertainty_ns` is then about 20 microseconds at
+30 fps (from the controls: 190). For about 7 frames after a change, up to 16 after a start, the camera says "not known"; such a
+frame, and one whose data is missing or damaged, is timed from the controls as before. Under auto exposure an Odin's control does not read back the
 exposure: it comes from the camera's own frame records when it has them,
 else from a frame period longer than the sensor's own, but only one the
 camera clock measured. A frame timed by its arrival measures no period
@@ -1938,7 +1942,13 @@ depz_camera_sdk.configure(replace(depz_camera_sdk.current_settings(), camera_clo
 
 `False`: every frame is timed by its arrival, and says so (`time_source` `"arrival"`, a larger
 `timestamp_uncertainty_ns`). `None`, the default: on on Linux; on Windows on for a
-Minima, a Varius and a Clarity, off for a Varius V. macOS gives a program no camera clock, whatever the setting.
+Minima, a Varius and a Clarity, off for a Varius V; on macOS on for a Clarity, off for
+a Varius and a Minima until one was tried on a Mac.
+
+On a Mac about 80 % of a Clarity's frames have the camera's time at 30 fps; no time was wrong in three trials with one camera.
+The others are timed by their arrival and say so: those of the first seconds of a stream and a few after each change of the
+exposure. While the clock is read, setting the exposure takes 4 ms as a rule, one time in twenty more than 7.5 ms, and the
+longest took about 17 ms (without the clock 8). `camera_clock=False` turns it off.
 
 On Windows the clock of a Varius, a Minima or a Clarity is read by command beside the stream, while
 the camera delivers up to 40 frames a second (a 60 fps mode slowed down by a long exposure too): by default, for a Varius V only with `camera_clock=True` (`DEPZ_CAMERA_CLOCK=on`).

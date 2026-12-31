@@ -7,7 +7,11 @@
 // camera controls (UVC GET_CUR / SET_CUR of the control table) and the
 // extension unit's flash read (closed: calibration/darwin_flash) both send
 // through it. Which device: avf::pick_usb_device (by the serial its product
-// string parses to).
+// string parses to), or the one on a USB port.
+//
+// macOS opens a camera's device once, in the same program too (measured, macOS 27.2.1): everyone
+// here shares the open one (shared_open.hpp), so the flash and the camera's clock are read while the
+// controls hold it. One request to a camera at a time: control() takes its request_gate.
 //
 // HARDWARE-TESTED 2026-12-04 (porting.md; the DEPZ Clarity CN7U6JFABC on a
 // Mac): macOS lets the class requests through to the interface its UVC driver
@@ -35,7 +39,9 @@ class DarwinUsb {
   // Opens the IOUSBHostDevice of the camera with this serial (none: the first
   // DEPZ camera). Throws DepzError camera_not_found (no such camera attached),
   // unavailable (IOUSBHost cannot be used), io_error (the device did not open).
-  DarwinUsb(const std::optional<std::string> &serial, const SerialOf &serial_of);
+  // usb_port ("0x" + the locationID): the camera on that port only.
+  DarwinUsb(const std::optional<std::string> &serial, const SerialOf &serial_of,
+            const std::optional<std::string> &usb_port = std::nullopt);
   ~DarwinUsb();
   DarwinUsb(const DarwinUsb &) = delete;
   DarwinUsb &operator=(const DarwinUsb &) = delete;
@@ -45,6 +51,10 @@ class DarwinUsb {
   // the system refuses it (Python: control() returning None).
   bool control(uint8_t bm_request_type, uint8_t b_request, uint16_t w_value, uint16_t w_index, std::string &data,
                uint16_t size);
+  // The same without the camera's gate, which the caller holds. timeout_s: the system ends the request
+  // after it (false); 0: IOUSBHost's own limit.
+  bool send(uint8_t bm_request_type, uint8_t b_request, uint16_t w_value, uint16_t w_index, std::string &data,
+            uint16_t size, double timeout_s = 0);
   void close();
 
   struct Impl;

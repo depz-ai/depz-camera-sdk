@@ -360,13 +360,18 @@ std::string Fetcher::download(const ComponentFile &f, const std::string &downloa
     }
     if (std::fclose(out) != 0) throw EngineError(DEPZ_E_IO_ERROR, "a download cannot be written", {{"path", u8::str(part)}});
   };
+  auto reached = std::chrono::steady_clock::now();  // when bytes last came, or the first try began
   for (size_t attempt = 0; have < f.size; ++attempt) {
+    const uint64_t had = have;
     try {
       one_try();
       break;
     } catch (const EngineError &e) {
       if (e.code() != DEPZ_E_DOWNLOAD_FAILED || !download_retryable(url, e.details(), e.what())) throw;
-      if (attempt >= cfg_.retry_delays_ms.size()) {
+      if (have > had) reached = std::chrono::steady_clock::now();
+      const std::chrono::duration<double> waited = std::chrono::steady_clock::now() - reached;
+      const bool dead = net::nothing_reached(e.what()) && waited.count() >= net::limits().unreachable_s;
+      if (dead || attempt >= cfg_.retry_delays_ms.size()) {
         nlohmann::json d = e.details().is_object() ? e.details() : nlohmann::json::object();
         d["tries"] = attempt + 1;
         d["have"] = have;

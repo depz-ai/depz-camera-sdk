@@ -5,7 +5,7 @@
 #if defined(_WIN32)
 inline constexpr std::string_view kCommandClockByDefault[] = {"clarity", "minima", "varius"};
 #elif defined(__APPLE__)
-inline constexpr std::string_view kCommandClockByDefault[] = {""};
+inline constexpr std::string_view kCommandClockByDefault[] = {"clarity"};
 #else
 inline constexpr std::string_view kCommandClockByDefault[] = {""};
 #endif

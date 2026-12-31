@@ -311,6 +311,8 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
     const std::optional<int> firmware =
         c.by_port ? c.port_firmware : depz::cameras::record_firmware(c.label, c.usb_serial);
     o.sends_strip = depz::cameras::sends_calibration_strip(*c.spec, firmware);
+    o.frame_block = depz::cameras::frame_block::family_of(
+        c.camera_family, c.eyes.rotations[0] != 0 || c.eyes.rotations[1] != 0, firmware);
     o.log = log;
     o.exposure_poll_ns = s.exposure_poll_ns;  // CameraSource(exposure_poll_s=...)
     // the camera's own frame records (an Odin's, Linux): the closed part's
@@ -331,8 +333,10 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
         h != nullptr && h->command_clock != nullptr && usb_port) {
       auto open_clock = h->command_clock;
       o.hold_command_clock = true;  // released at the end of this open
-      o.open_command_clock = [open_clock, port = *usb_port](int64_t hz, std::function<void(const std::string &)> gave_up) {
-        return open_clock(port, hz, std::move(gave_up));
+      const int64_t period = m.fps > 0 ? static_cast<int64_t>(1e9 / m.fps) : 0;
+      o.open_command_clock = [open_clock, port = *usb_port, period](int64_t hz,
+                                                                    std::function<void(const std::string &)> gave_up) {
+        return open_clock(port, hz, period, std::move(gave_up));
       };
     }
     if (s.stand_in) s.stand_in(o);

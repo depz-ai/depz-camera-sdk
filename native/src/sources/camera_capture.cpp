@@ -148,6 +148,8 @@ void CameraCapture::open() {
                                                 timing::host_clock(timing::this_platform()).clock_domain);
   clock_misses_ = 0;
   clock_matched_ = false;
+  blocks_ = {};
+  has_block_ = false;
   frame_no_ = -1;
   frame_no_pts_ns_.reset();
   // the camera clock beside the stream (the pairing needs the frames' times on the host clock)
@@ -305,6 +307,7 @@ void CameraCapture::close() {
     controls_.reset();  // the source closes the handle itself
   }
   poller.reset();  // its thread stopped, the records closed
+  has_block_ = false;
   command_clock_.reset();  // its requests end before the device's handles do
   close_clock();
   if (stream_) stream_->close();
@@ -396,7 +399,19 @@ recording::RecFrame CameraCapture::frame_of(std::string payload, int64_t &pts_ns
       seq = got->sequence;
     }
   }
+  const bool counted = seq.has_value();  // by the system
   if (!seq) seq = next_frame_no(pts_ns);
+  std::optional<timing::OwnExposure> own;
+  if (o_.frame_block != nullptr && fourcc_ == "MJPG") {
+    const auto block = cameras::frame_block::of_jpeg(payload);
+    has_block_ = block.has_value();
+    const int64_t before = frame_no_.load();
+    const auto taken = blocks_.take(before < 0 ? 1 : std::max<int64_t>(1, *seq - before), block);
+    if (counted) timer_->note_missing(taken.missing);
+    else *seq += taken.missing;  // the frame timer counts the gap
+    if (taken.believed && timer_->model())
+      own = cameras::frame_block::exposure_of(*block, *o_.frame_block, o_.stereo, *timer_->model(), *seq);
+  }
   frame_no_ = *seq;
   if (command_clock_due_ && !command_clock_held_.load()) open_command_clock();
   poll_controls(arrival_ns, *seq);
@@ -415,9 +430,12 @@ recording::RecFrame CameraCapture::frame_of(std::string payload, int64_t &pts_ns
   const int64_t handed_over_ns =
       clock_domain_ == "windows_dshow" || words_time ? std::min(arrival_ns, pts_ns) : arrival_ns;
   const std::optional<timing::ReadoutEnd> end =
-      command_clock_ ? command_clock_->frame(handed_over_ns) : std::optional<timing::ReadoutEnd>();
+      command_clock_ ? command_clock_->frame(handed_over_ns, clock_domain_ == "macos_avfoundation"
+                                                                 ? std::optional<int64_t>(stamp_ns)
+                                                                 : std::nullopt)
+                     : std::optional<timing::ReadoutEnd>();
   raw.timing = timer_->frame(*seq, words_time ? handed_over_ns : arrival_ns, raw.device ? &*raw.device : nullptr, utc_offset_ns_,
-                             end ? &*end : nullptr);
+                             end ? &*end : nullptr, own ? &*own : nullptr);
   if (first && raw.timing->time_source == "device_clock")
     pts_ns = timing::first_picture_ns(stamp_ns, raw.timing->exposure_end_ns, timer_->period_ns());
   frame_no_pts_ns_ = pts_ns;
@@ -660,6 +678,7 @@ void CameraCapture::make_record_poller(std::unique_ptr<FrameRecords> records) {
 }
 
 bool CameraCapture::frame_records_active() const {
+  if (has_block_.load()) return true;
   std::lock_guard<std::mutex> lock(mu_);
   return poller_ && !poller_->gave_up();
 }

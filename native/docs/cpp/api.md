@@ -822,8 +822,8 @@ struct CameraFrameRecord {
 ```
 
 What a camera recorded itself about one frame of its sensor (contracts/frame-info: a DEPZ
-Odin with the firmware feature frame-info): the exposure and the frame length in sensor
-lines. Python: CameraFrameRecord (RawFrame.frame_record).
+Odin with the firmware feature frame-info; contracts/frame-block: a Varius writes it into its
+pictures): the exposure and the frame length in sensor lines. Python: CameraFrameRecord (RawFrame.frame_record).
 
 ### PointTime
 
@@ -958,9 +958,9 @@ recording of one); std::nullopt when the system gave none. Python: RawFrame.devi
 std::optional<CameraFrameRecord> frame_record() const;
 ```
 
-A grabbed (or fanned-out) frame's record by the camera its exposure was taken from (a live
-DEPZ Odin with frame records, or its recording); std::nullopt when the exposure came from
-the controls. Python: RawFrame.frame_record.
+A grabbed (or fanned-out) frame's record by the camera its exposure was taken from (a
+DEPZ Odin with frame records, a Varius that writes them into its pictures, live or recorded);
+std::nullopt when the exposure came from the controls. Python: RawFrame.frame_record.
 
 #### Frame.has_image
 
@@ -1067,8 +1067,8 @@ SourceInfo info() const;
 bool frame_records_active() const;
 ```
 
-Whether a live DEPZ Odin's own frame records give its frames' exposure (Python:
-CameraSource.frame_records_active); false for any other source.
+Whether a live camera's own frame records give its frames' exposure (a DEPZ Odin with frame
+records; a Varius that writes them into its pictures. Python: CameraSource.frame_records_active); false for any other source.
 
 #### Source.recording_tracks_json
 

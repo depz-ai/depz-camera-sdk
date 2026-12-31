@@ -61,6 +61,15 @@ bool no_answer(const std::string &why);
 // The URL names this machine: 127.0.0.1, localhost or ::1.
 bool is_loopback(const std::string &url);
 
+// How long a download waits for a server that is not reached, seconds. connect_s: one try's name lookup
+// and connection; lookup_s: after that the lookup of the IPv4 address alone (libcurl's systems).
+// unreachable_s: a download is not tried again once nothing has been reached for so long - a dead
+// name server takes 25 s a try, and the user waits for the message. Tests set shorter ones.
+struct Limits {
+  double connect_s = 15, lookup_s = 10, unreachable_s = 45;
+};
+Limits &limits();
+
 // Fetches req.url from req.offset to its end into req.sink. Throws
 // depz::engines::EngineError: download_failed (HTTP status, network, a
 // certificate the system does not trust), unavailable (no libcurl: the message

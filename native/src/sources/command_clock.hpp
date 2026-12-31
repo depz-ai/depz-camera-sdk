@@ -29,8 +29,9 @@ constexpr bool command_clock_by_default(std::string_view camera_family, bool tur
 struct CommandClockSource {
   virtual ~CommandClockSource() = default;  // stops the reading
   // The readout end of the frame that arrived at arrival_ns; none: time it by its arrival.
-  // Never waits for the camera. The capture thread's.
-  virtual std::optional<timing::ReadoutEnd> frame(int64_t arrival_ns) = 0;
+  // stamp_ns: the system's own time of the frame on the host clock, where it has one (macOS names the frame
+  // by it). Never waits for the camera. The capture thread's.
+  virtual std::optional<timing::ReadoutEnd> frame(int64_t arrival_ns, std::optional<int64_t> stamp_ns) = 0;
   // A request is under way: another one to the camera would wait for it, up to 5 s when it gets no answer.
   virtual bool busy() const { return false; }
 };

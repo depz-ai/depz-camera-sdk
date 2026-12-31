@@ -88,8 +88,8 @@ namespace Depz.Camera.Sdk
         public LinuxBackend LinuxBackend { get; init; } = LinuxBackend.V4l2;
 
         /// <summary>Time a live camera's frames by its own clock (FrameTiming.TimeSource "device_clock"); false:
-        /// every frame by its arrival, with a larger uncertainty; null: on on Linux; on Windows, where the
-        /// clock is read by command, on by default for some camera families only (docs/guide.md). macOS gives none (DEPZ_CAMERA_CLOCK).</summary>
+        /// every frame by its arrival, with a larger uncertainty; null: on on Linux; on Windows and macOS, where the
+        /// clock is read by command, on by default for some camera families only: on macOS for the Clarity (docs/guide.md) (DEPZ_CAMERA_CLOCK).</summary>
         public bool? CameraClock { get; init; }
 
         /// <summary>The SDK's log records (level, logger, message), at or above

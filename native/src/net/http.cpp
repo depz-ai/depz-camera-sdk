@@ -7,6 +7,8 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -14,6 +16,7 @@
 
 #include "common/file64.hpp"
 #include "engines/errors.hpp"
+#include "common/pin_library.hpp"
 #include "common/u8path.hpp"
 #include "common/thread_name.hpp"
 #if defined(__APPLE__)
@@ -67,6 +70,11 @@ using depz::engines::EngineError;
 namespace depz::net {
 
 static std::string url_host(const std::string &url);  // below
+
+Limits &limits() {
+  static Limits l;
+  return l;
+}
 
 namespace {
 
@@ -140,8 +148,8 @@ using CURLcode = int;
 constexpr int kOptUrl = 10002, kOptWriteFunction = 20011, kOptWriteData = 10001, kOptFollowLocation = 52, kOptMaxRedirs = 68,
               kOptFailOnError = 45, kOptResumeFromLarge = 30116, kOptXferInfoFunction = 20219,
               kOptXferInfoData = 10057, kOptNoProgress = 43, kOptUserAgent = 10018, kOptProtocols = 181,
-              kOptRedirProtocols = 182, kOptErrorBuffer = 10010, kOptConnectTimeout = 78,
-              kOptLowSpeedLimit = 19, kOptLowSpeedTime = 20, kOptNoSignal = 99, kOptCustomRequest = 10036,
+              kOptRedirProtocols = 182, kOptErrorBuffer = 10010,
+              kOptLowSpeedLimit = 19, kOptLowSpeedTime = 20, kOptNoSignal = 99, kOptQuickExit = 322, kOptCustomRequest = 10036,
               kOptPostFields = 10015, kOptPostFieldSizeLarge = 30120, kOptHttpHeader = 10023,
               kOptTimeoutMs = 155, kOptConnectTimeoutMs = 156, kOptCaPath = 10097, kOptCaInfo = 10065,
               kOptResolve = 10203;
@@ -247,7 +255,8 @@ Curl &curl() {
   }
 #else
   const std::string soname = g_soname_override.empty() ? default_soname() : g_soname_override;
-  c->lib = dlopen(soname.c_str(), RTLD_NOW | RTLD_LOCAL);
+  // NODELETE: a lookup that was not waited for (kOptQuickExit) runs on in its code
+  c->lib = dlopen(soname.c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
   if (c->lib == nullptr) {
     c->why_not = kNoCurl;
   } else {
@@ -325,9 +334,61 @@ int on_progress(void *user, int64_t dltotal, int64_t dlnow, int64_t, int64_t) {
   return 0;
 }
 
-// "host:port:address" for CURLOPT_RESOLVE, the address by the system's IPv4 lookup; "": none, or the
-// host is an address already.
-std::string ipv4_entry(const std::string &url) {
+// What `work` returns, or T() when it has not ended after `seconds` or go_on() said false: it then runs
+// on in its thread, and nobody waits for it.
+template <typename T>
+T within(double seconds, std::function<T()> work, const std::function<bool()> &go_on) {
+  struct Shared {
+    std::mutex mu;
+    std::condition_variable done;
+    std::optional<T> out;
+  };
+  const auto shared = std::make_shared<Shared>();
+  std::thread worker([shared, work = std::move(work)] {
+    const threads::Named thread_name(threads::kHttp);
+    T out = work();
+    const std::lock_guard<std::mutex> lock(shared->mu);
+    shared->out = std::move(out);
+    shared->done.notify_all();
+  });
+  const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+  std::unique_lock<std::mutex> lock(shared->mu);
+  while (!shared->out && std::chrono::steady_clock::now() < until) {
+    shared->done.wait_for(lock, std::chrono::milliseconds(200));
+    if (shared->out) break;
+    lock.unlock();
+    const bool on = go_on();
+    lock.lock();
+    if (!on) break;
+  }
+  const bool ended = shared->out.has_value();
+  T out = ended ? std::move(*shared->out) : T();
+  lock.unlock();
+  if (ended) {
+    worker.join();
+  } else {
+    detail::pin_library();
+    worker.detach();
+  }
+  return out;
+}
+
+// The host's first IPv4 address by the system's lookup, "": none. It blocks for as long as the system
+// asks: 10 s and more a name server on Linux, 30 s and more on macOS, when none answers.
+std::string ipv4_of(const std::string &host) {
+  addrinfo hints{}, *found = nullptr;
+  hints.ai_family = AF_INET;
+  hints.ai_socktype = SOCK_STREAM;
+  if (getaddrinfo(host.c_str(), nullptr, &hints, &found) != 0 || found == nullptr) return "";
+  char text[INET_ADDRSTRLEN] = {};
+  const bool ok = inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in *>(found->ai_addr)->sin_addr, text, sizeof text) != nullptr;
+  freeaddrinfo(found);
+  return ok ? text : "";
+}
+
+// "host:port:address" for CURLOPT_RESOLVE (ipv4_of); "": none within Limits::lookup_s, or the host is an
+// address already. go_on: asked several times a second meanwhile, false ends the wait.
+std::string ipv4_entry(const std::string &url, const std::function<bool()> &go_on) {
   const std::string host = url_host(url);
   in6_addr any{};
   if (host.empty() || inet_pton(AF_INET, host.c_str(), &any) == 1 || inet_pton(AF_INET6, host.c_str(), &any) == 1) return "";
@@ -338,14 +399,9 @@ std::string ipv4_entry(const std::string &url) {
   if (colon != std::string::npos && colon + 1 < authority.size() && authority.find('@', colon) == std::string::npos &&
       authority.find_first_not_of("0123456789", colon + 1) == std::string::npos)
     port = authority.substr(colon + 1);
-  addrinfo hints{}, *found = nullptr;
-  hints.ai_family = AF_INET;
-  hints.ai_socktype = SOCK_STREAM;
-  if (getaddrinfo(host.c_str(), nullptr, &hints, &found) != 0 || found == nullptr) return "";
-  char text[INET_ADDRSTRLEN] = {};
-  const bool ok = inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in *>(found->ai_addr)->sin_addr, text, sizeof text) != nullptr;
-  freeaddrinfo(found);
-  return ok ? host + ":" + port + ":" + text : "";
+  // A lookup cannot be interrupted: in a thread of its own, left behind when it takes too long.
+  const std::string address = within<std::string>(limits().lookup_s, [host] { return ipv4_of(host); }, go_on);
+  return address.empty() ? "" : host + ":" + port + ":" + address;
 }
 
 void fetch_curl(const FetchRequest &req) {
@@ -368,7 +424,10 @@ void fetch_curl(const FetchRequest &req) {
   c.easy_setopt(h, kOptMaxRedirs, static_cast<long>(winhttp::kMaxRedirects));  // libcurl before 8.3: no limit
   c.easy_setopt(h, kOptFailOnError, 1L);
   c.easy_setopt(h, kOptNoSignal, 1L);
-  c.easy_setopt(h, kOptConnectTimeout, 30L);
+  c.easy_setopt(h, kOptConnectTimeoutMs, static_cast<long>(limits().connect_s * 1000));
+  // Else libcurl, its time over, still waits for its own lookup's thread: as long as the system asks (30 s
+  // on macOS). libcurl before 7.87 does not know the option and waits.
+  c.easy_setopt(h, kOptQuickExit, 1L);
   c.easy_setopt(h, kOptLowSpeedLimit, 1L);  // no byte for 60 s: give up (resumable)
   c.easy_setopt(h, kOptLowSpeedTime, 60L);
   c.easy_setopt(h, kOptUserAgent, "depz-engines/1");
@@ -392,7 +451,8 @@ void fetch_curl(const FetchRequest &req) {
   void *given = nullptr;
   if (!t.stopped && t.received == 0 && connected <= 0 &&
       (rc == kCurlCouldntResolveHost || rc == kCurlCouldntConnect || rc == kCurlOperationTimedOut)) {
-    if (const std::string entry = ipv4_entry(req.url); !entry.empty()) {
+    const auto go_on = [&] { return !(t.stopped = req.progress && !req.progress(req.offset, 0)); };
+    if (const std::string entry = ipv4_entry(req.url, go_on); !entry.empty()) {
       given = c.slist_append(nullptr, entry.c_str());
       c.easy_setopt(h, kOptResolve, given);
       error[0] = 0;
@@ -586,8 +646,9 @@ HINTERNET session(bool named) {
       protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;  // a Windows without TLS 1.3
       WinHttpSetOption(s, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols);
     }
-    // name, connect, send: 30 s (the libcurl client's connect timeout); no byte for 60 s: give up
-    WinHttpSetTimeouts(s, 30000, 30000, 30000, 60000);
+    // name, connect: as the libcurl client's connect timeout; no byte for 60 s: give up
+    const int connect_ms = static_cast<int>(limits().connect_s * 1000);
+    WinHttpSetTimeouts(s, connect_ms, connect_ms, 30000, 60000);
   });
   return sessions[named ? 1 : 0];
 }

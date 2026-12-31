@@ -290,16 +290,32 @@ std::pair<uint64_t, std::string> fetch_slug(const ModelFile &f, const std::strin
     delays = resolver().retry_delays_ms;
   }
   Arrived to(dest);
+  using Clock = std::chrono::steady_clock;
+  // Told before anything has answered, too: a program then shows that it downloads, not nothing.
+  const auto tell = [&] {
+    if (progress && !progress(static_cast<int64_t>(to.done), f.size_bytes ? static_cast<int64_t>(*f.size_bytes) : -1))
+      throw EngineError(DEPZ_E_ABORTED, "the download was stopped", {{"slug", f.slug}});
+  };
+  auto reached = Clock::now();  // when bytes last came, or the first try began
+  tell();
   for (const int delay : delays) {
+    const uint64_t had = to.done;
     try {
       fetch_slug_once(f, to, progress, index, log);
       return to.finish();
     } catch (const EngineError &e) {
       const std::string where = index.empty() ? kResolver : index;
       if (e.code() != DEPZ_E_DOWNLOAD_FAILED || !engines::download_retryable(where, e.details(), e.what())) throw;
+      if (to.done != had) reached = Clock::now();
+      const std::chrono::duration<double> waited = Clock::now() - reached;
+      if (net::nothing_reached(e.what()) && waited.count() >= net::limits().unreachable_s) throw;
       if (log) log(20, std::string(e.what()) + ": trying again in " + std::to_string(delay) + " ms");
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+    const auto end = Clock::now() + std::chrono::milliseconds(delay);
+    for (auto now = Clock::now(); now < end; now = Clock::now()) {
+      std::this_thread::sleep_for(std::min<Clock::duration>(engines::kRetryWaitSlice, end - now));
+      tell();
+    }
   }
   fetch_slug_once(f, to, progress, index, log);
   return to.finish();

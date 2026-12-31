@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -222,7 +223,7 @@ TEST_CASE("a paced replay woken late keeps the recorded gap to the next frame") 
       },
       [&](int64_t ns) {
         std::lock_guard<std::mutex> lock(m);
-        now += ns + extra;
+        now += (extra != 0 ? 33000000 : ns) + extra;  // (macOS asks for the 33 ms by halves)
         extra = 0;
       });
   std::vector<std::pair<int64_t, int64_t>> out;  // (pts_us, the clock when it went out)
@@ -335,6 +336,45 @@ TEST_CASE("sleeps that end late do not slow a paced replay down") {
     CHECK(std::llabs(out[i] - out[i % 6] - static_cast<int64_t>(i / 6) * pass) <= 11000000);
   }
   for (size_t i = 1; i < 60; i++) CHECK(out[i] - out[i - 1] >= 16000000);  // never two at once
+}
+
+TEST_CASE("a paced replay wakes on time for its frames") {
+  // On the real clock: how late the last sleep before each frame ended (the making of the frame comes after it).
+  // macOS woke the pump up to 10 ms late (common/wake_on_time.hpp).
+  ReplayOptions o;
+  o.realtime = true;
+  o.loop = false;
+  o.pace = true;
+  std::vector<int64_t> late;  // us
+  for (int pass = 0; pass < 4; pass++) {
+    Replay r(recording("tiny_stereo.mkv"), o);
+    std::mutex m;
+    std::optional<int64_t> woken;
+    r.set_test_clock(
+        [] {
+          return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+              .count();
+        },
+        [&](int64_t ns) {
+          const auto t = std::chrono::steady_clock::now();
+          Replay::sleep_ns(ns);
+          const auto took = std::chrono::steady_clock::now() - t;
+          std::lock_guard<std::mutex> lock(m);
+          woken = std::chrono::duration_cast<std::chrono::microseconds>(took).count() - ns / 1000;
+        });
+    REQUIRE(r.set_fanout([&](const ReplayFrame &) {
+      std::lock_guard<std::mutex> lock(m);
+      if (woken) late.push_back(*woken);
+      woken.reset();
+    }));
+    r.open();
+    REQUIRE(within(30000, [&] { return r.at_eof(); }));
+    r.close();
+  }
+  REQUIRE(late.size() >= 16);  // 5 of a pass's 6 frames are waited for
+  std::sort(late.begin(), late.end());
+  MESSAGE("late by " << late[late.size() / 2] << " us (median), " << late.back() << " at most");
+  CHECK(late[late.size() / 4] < 3000);  // the best quarter: the machine may be busy
 }
 
 #ifdef _WIN32

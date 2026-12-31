@@ -361,9 +361,10 @@ typedef struct {
   depz_linux_backend linux_backend;
   /* Time a live camera's frames by the camera's own clock (depz_frame_timing's time_source
    * "device_clock"); DEPZ_SWITCH_OFF: every frame by its arrival, with a larger uncertainty.
-   * Default: on on Linux; on Windows, where the clock is read by command beside the stream,
-   * on by default for some camera families only (docs/guide.md). macOS gives none (DEPZ_CAMERA_CLOCK: off / none / 0:
-   * off; empty: the default; anything else: on). */
+   * Default: on on Linux; on Windows and macOS, where the clock is read by command beside the
+   * stream, on for some camera families only: on macOS for the Clarity, about 80 % of whose frames
+   * have the camera's time, the others say "arrival" (docs/guide.md). DEPZ_CAMERA_CLOCK: off / none / 0:
+   * off; empty: the default; anything else: on. */
   depz_switch camera_clock;
 } depz_config_t;
 ```
@@ -1289,9 +1290,10 @@ typedef struct {
    * (Intrinsics: fx, fy, cx, cy). */
   int32_t has_intrinsics;
   double intrinsics_fx, intrinsics_fy, intrinsics_cx, intrinsics_cy;
-  /* Appended (struct_size): a DEPZ Odin's own record of a frame (firmware feature
-   * frame-info, contracts/frame-info) this frame's exposure was taken from (a live
-   * DEPZ Odin with frame records, or its recording); has_frame_record 0: the
+  /* Appended (struct_size): the camera's own record of a frame this frame's exposure was
+   * taken from: a DEPZ Odin's (firmware feature frame-info, contracts/frame-info) or the block
+   * a Varius writes into its MJPG pictures (firmware 6 and later, a Varius V 7,
+   * contracts/frame-block; both eyes exposed alike), live or recorded; has_frame_record 0: the
    * exposure came from the controls (the frame_record_* fields are 0). The frame it
    * was recorded for (the stream's numbering), the camera's frame counter, the
    * exposure and the frame length in sensor lines. Python: RawFrame.frame_record
@@ -1378,8 +1380,10 @@ typedef struct {
   int32_t rows;                  /* rows per eye of the captured frame; 0 when not known */
   /* The camera's `gain` control the frame was taken with (its value, not a factor), when it is
    * certain: written by this program in manual exposure or by the SDK's automatic exposure, and in
-   * force for this frame. has_gain 0: not known (the camera's own automatic runs, the value was
-   * only read back, or the frame lies around a change of it). */
+   * force for this frame; or said by the camera in the picture (a Varius with firmware 6 or later,
+   * a Varius V 7, MJPG; contracts/frame-block), then in the camera's own automatic too. has_gain 0:
+   * not known (the camera's own automatic runs, the value was only read back, or the frame lies
+   * around a change of it). */
   int32_t has_gain;
   double gain;
 } depz_frame_timing_t;
@@ -1657,7 +1661,9 @@ typedef struct {
   /* Appended (struct_size): 1 while this stream's exposures come from the
      camera's own record of each frame (a DEPZ Odin with the firmware feature
      frame-info, on Linux) - read when asked: 0 once the thread that reads them
-     gave up; 0 for every other source (a recording, a program's own).
+     gave up; for a Varius that writes them into its MJPG pictures
+     (contracts/frame-block) 1 when the last picture had one; 0 for every
+     other source (a recording, a program's own).
      Python: CameraSource.frame_records_active. */
   int32_t is_frame_records_active;
 } depz_source_info_t;
@@ -3129,8 +3135,9 @@ DEPZ_API depz_status depz_source_set_initial_controls_json(depz_source *s, const
 
 A live camera's initial controls (Python: CameraSource(initial_controls=...)):
 values_json a JSON object {name: value}, kept by the source and applied at every
-depz_source_open right after its control handle opens, in the order given, as
-the reference's: each value as Python's float() reads it (a number, a bool, a
+depz_source_open right after its control handle opens: the automatic switches
+(auto_exposure, white_balance_auto, focus_auto) first, for the automatic overwrites
+an exposure or a gain sent before its switch, the rest in the order given. Each value as Python's float() reads it (a number, a bool, a
 number's text), written as a whole number (an exposure limit: as given); one that cannot be read or written
 (a storage control among them) is logged as a warning and skipped; one the
 camera refuses is skipped. Without a control handle none is applied. NULL or "{}"

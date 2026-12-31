@@ -28,6 +28,7 @@
 
 #include <depz/depz.h>
 
+#include "cameras/frame_block.hpp"
 #include "common/abi.hpp"
 #include "recording/recorder.hpp"
 #include "sources/command_clock.hpp"
@@ -81,6 +82,8 @@ struct CaptureOptions {
   double fps = 30;
   bool stereo = true;
   bool sends_strip = false;  // its firmware is known to send the calibration in its first pictures (start_pictures.hpp)
+  // The camera's firmware writes a frame block into its JPEG pictures (cameras/frame_block.hpp, family_of); null: no.
+  const cameras::frame_block::Family *frame_block = nullptr;
   // The stream: the system's (platform::open_capture_stream) unless given (tests).
   std::function<std::unique_ptr<platform::CaptureStream>(const platform::StreamRequest &)> open_stream;
   bool camera_clock = true;  // read the camera clock (Linux: the metadata node), when the family has a model
@@ -295,7 +298,8 @@ class CameraCapture {
   }
   // Whether this stream's exposures come from the camera's own record of each frame
   // (a DEPZ Odin with the firmware feature frame-info, on Linux) - while the thread that
-  // reads them runs (Python: CameraSource.frame_records_active). Any thread.
+  // reads them runs (Python: CameraSource.frame_records_active) - or the pictures carry it
+  // (a frame block in the last one). Any thread.
   bool frame_records_active() const;
   // A write to the camera that starts now (CameraSource._on_control_set): the frame
   // timer hears of it for the frame after the last one read (a new exposure is
@@ -340,6 +344,8 @@ class CameraCapture {
   std::unique_ptr<CommandClockSource> command_clock_;  // the pump's, while the stream runs
   bool command_clock_due_ = false;                     // to open at the first frame after the open
   std::shared_ptr<timing::FrameTimer> timer_;  // (shared: a write under way may outlive the stream)
+  cameras::frame_block::PictureBlocks blocks_;  // this stream's; the pump's
+  std::atomic<bool> has_block_{false};          // the last picture carried its frame block
   std::unique_ptr<FrameRecordPoller> poller_;  // this stream's, while the records are read
   int32_t capture_w_ = 0, capture_h_ = 0;
   std::string fourcc_, clock_domain_;

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Windows: one request to a camera at a time. Every read and write of a control and every
+// Windows and macOS: one request to a camera at a time. Every read and write of a control and every
 // request of the camera's clock (the closed part's command_clock) is sent under the lock of
-// the camera's USB port, one per process; Windows' own order is not relied on. A camera that
-// does not answer holds only its own. Python: platform/windows.py request_gate.
+// the camera's USB port, one per process; the system's own order is not relied on. A camera that
+// does not answer holds only its own. Python: platform/base.py request_gate.
 //
 // Internal: never installed.
 #pragma once

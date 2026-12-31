@@ -822,8 +822,8 @@ struct UvcFrameTime {
 };
 
 /* What a camera recorded itself about one frame of its sensor (contracts/frame-info: a DEPZ
- * Odin with the firmware feature frame-info): the exposure and the frame length in sensor
- * lines. Python: CameraFrameRecord (RawFrame.frame_record). */
+ * Odin with the firmware feature frame-info; contracts/frame-block: a Varius writes it into its
+ * pictures): the exposure and the frame length in sensor lines. Python: CameraFrameRecord (RawFrame.frame_record). */
 struct CameraFrameRecord {
   int64_t frame = 0;               /* the stream's frame it belongs to (the driver's sequence) */
   int64_t counter = 0;             /* the camera's frame counter (unwrapped) */
@@ -954,9 +954,9 @@ class Frame {
     t.sync_host_ns = tick(i.device_time_sync_host_ns);
     return t;
   }
-  /* A grabbed (or fanned-out) frame's record by the camera its exposure was taken from (a live
-   * DEPZ Odin with frame records, or its recording); std::nullopt when the exposure came from
-   * the controls. Python: RawFrame.frame_record. */
+  /* A grabbed (or fanned-out) frame's record by the camera its exposure was taken from (a
+   * DEPZ Odin with frame records, a Varius that writes them into its pictures, live or recorded);
+   * std::nullopt when the exposure came from the controls. Python: RawFrame.frame_record. */
   std::optional<CameraFrameRecord> frame_record() const {
     const depz_frame_info_t i = info();
     if (!i.has_frame_record) return std::nullopt;
@@ -1050,8 +1050,8 @@ class Source : public detail::Handle<depz_source, depz_source_release> {
     detail::check(depz_source_info(get(), &v));
     return v;
   }
-  /* Whether a live DEPZ Odin's own frame records give its frames' exposure (Python:
-   * CameraSource.frame_records_active); false for any other source. */
+  /* Whether a live camera's own frame records give its frames' exposure (a DEPZ Odin with frame
+   * records; a Varius that writes them into its pictures. Python: CameraSource.frame_records_active); false for any other source. */
   bool frame_records_active() const { return info().is_frame_records_active != 0; }
   /* A recording's tracks ({title: [[pts_us, packet], ...]}; "{}" before open) and the
    * camera.json it carries. Python: MkvSource.recording_tracks(), embedded_camera_info. */

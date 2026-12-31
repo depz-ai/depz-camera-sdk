@@ -262,7 +262,8 @@ class CameraSource(FrameSource):
     def frame_records_active(self) -> bool:
         """Whether this stream's exposures come from the camera's own record
         of each frame (a DEPZ Odin with the firmware feature frame-info, on
-        Linux) - while the thread that reads them runs."""
+        Linux) - while the thread that reads them runs; a Varius that writes
+        them into its MJPG pictures: when the last picture had one."""
         info = self._live()
         return bool(info.get("frame_records_active", False)) if info is not None else False
 

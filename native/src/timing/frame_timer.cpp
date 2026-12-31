@@ -102,6 +102,11 @@ int64_t FrameTimer::frames_lost() {
   return frames_lost_;
 }
 
+void FrameTimer::note_missing(int64_t n) {
+  std::lock_guard<std::mutex> lock(mu_);
+  frames_lost_ += n;
+}
+
 std::optional<CameraFrameRecord> FrameTimer::last_frame_record() {
   std::lock_guard<std::mutex> lock(mu_);
   return last_frame_record_;
@@ -545,7 +550,8 @@ std::optional<FrameTimer::ReadoutEndTicks> FrameTimer::readout_end_ticks(int64_t
 }
 
 FrameTiming FrameTimer::frame(int64_t sequence, int64_t arrival_ns, const UvcFrameTime *device,
-                              std::optional<int64_t> utc_offset_ns, const ReadoutEnd *readout_end) {
+                              std::optional<int64_t> utc_offset_ns, const ReadoutEnd *readout_end,
+                              const OwnExposure *own) {
   std::lock_guard<std::mutex> lock(mu_);
   const TimingModel *m = model_ ? &*model_ : nullptr;
   if (prev_seq_ && sequence > *prev_seq_ + 1) frames_lost_ += sequence - *prev_seq_ - 1;
@@ -658,6 +664,10 @@ FrameTiming FrameTimer::frame(int64_t sequence, int64_t arrival_ns, const UvcFra
   if (gain && certain) last_setting_ = std::make_pair(e, *gain);
   FrameTiming t =
       frame_timing(m, ref, ref_host, ref_unc, e, e_unc, clock_domain_, utc_offset_ns, platform_, gain);
+  if (own != nullptr) {
+    take_exposure(t, *own);
+    last_frame_record_ = own->record;
+  }
   if (ref != RefEvent::arrival)
     last_end_ = std::make_pair(sequence, t.exposure_end_ns);
   else if (last_end_ && sequence - last_end_->first >= kEventMaxAgeFrames)

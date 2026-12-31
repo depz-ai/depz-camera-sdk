@@ -1367,12 +1367,14 @@
         <member name="T:Depz.Camera.Sdk.FrameTiming">
             <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).
             Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not
-            known (the camera's own automatic runs, or the frame lies around a change of it).</summary>
+            known (the camera's own automatic runs, or the frame lies around a change of it). A Varius
+            with firmware 6 or later (a Varius V: 7) says it in its MJPG pictures once a change has settled, in its own automatic too.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.FrameTiming.#ctor(System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.String,System.String,System.Nullable{System.Int64},System.Int32,System.Nullable{System.Double})">
             <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).
             Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not
-            known (the camera's own automatic runs, or the frame lies around a change of it).</summary>
+            known (the camera's own automatic runs, or the frame lies around a change of it). A Varius
+            with firmware 6 or later (a Varius V: 7) says it in its MJPG pictures once a change has settled, in its own automatic too.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.FrameTiming.RowExposureNs(System.Int32)">
             <summary>The exposure of captured sensor row y: from ExposureStartNs + y * RowTimeNs for ExposureNs.
@@ -1441,8 +1443,8 @@
         </member>
         <member name="T:Depz.Camera.Sdk.CameraFrameRecord">
             <summary>What a camera recorded itself about one frame of its sensor (Python:
-            CameraFrameRecord; contracts/frame-info: a DEPZ Odin with the firmware feature frame-info):
-            the exposure and the frame length in sensor lines.</summary>
+            CameraFrameRecord; contracts/frame-info: a DEPZ Odin with the firmware feature frame-info;
+            contracts/frame-block: a Varius writes it into its pictures): the exposure and the frame length in sensor lines.</summary>
             <param name="Frame">The number of the stream's frame this record belongs to (the driver's
             sequence, from 0 at the stream's start).</param>
             <param name="Counter">The camera's frame counter of the record (unwrapped).</param>
@@ -1451,8 +1453,8 @@
         </member>
         <member name="M:Depz.Camera.Sdk.CameraFrameRecord.#ctor(System.Int64,System.Int64,System.Int64,System.Int64)">
             <summary>What a camera recorded itself about one frame of its sensor (Python:
-            CameraFrameRecord; contracts/frame-info: a DEPZ Odin with the firmware feature frame-info):
-            the exposure and the frame length in sensor lines.</summary>
+            CameraFrameRecord; contracts/frame-info: a DEPZ Odin with the firmware feature frame-info;
+            contracts/frame-block: a Varius writes it into its pictures): the exposure and the frame length in sensor lines.</summary>
             <param name="Frame">The number of the stream's frame this record belongs to (the driver's
             sequence, from 0 at the stream's start).</param>
             <param name="Counter">The camera's frame counter of the record (unwrapped).</param>
@@ -1482,8 +1484,8 @@
             one); null when the system gave none (Python: RawFrame.device_time).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.RawFrame.FrameRecord">
-            <summary>The camera's own record this frame's exposure was taken from (a live DEPZ Odin
-            with frame records, or its recording); null when the exposure came from the controls
+            <summary>The camera's own record this frame's exposure was taken from (a DEPZ Odin
+            with frame records, a Varius that writes them into its pictures, live or recorded); null when the exposure came from the controls
             (Python: RawFrame.frame_record).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.RawFrame.PtsUs">
@@ -3116,8 +3118,8 @@
         </member>
         <member name="P:Depz.Camera.Sdk.Settings.CameraClock">
             <summary>Time a live camera's frames by its own clock (FrameTiming.TimeSource "device_clock"); false:
-            every frame by its arrival, with a larger uncertainty; null: on on Linux; on Windows, where the
-            clock is read by command, on by default for some camera families only (docs/guide.md). macOS gives none (DEPZ_CAMERA_CLOCK).</summary>
+            every frame by its arrival, with a larger uncertainty; null: on on Linux; on Windows and macOS, where the
+            clock is read by command, on by default for some camera families only: on macOS for the Clarity (docs/guide.md) (DEPZ_CAMERA_CLOCK).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.Settings.Log">
             <summary>The SDK's log records (level, logger, message), at or above
@@ -3274,7 +3276,7 @@
         </member>
         <member name="P:Depz.Camera.Sdk.SourceInfo.FrameRecordsActive">
             <summary>The exposures come from the camera's own record of each frame (a DEPZ Odin with the
-            firmware feature, on Linux); false for every other source (Python:
+            firmware feature, on Linux; a Varius that writes it into its pictures); false for every other source (Python:
             CameraSource.frame_records_active). A program's own source cannot set it.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.SourceStats">
@@ -3585,7 +3587,7 @@
         <member name="M:Depz.Camera.Sdk.CameraSource.#ctor(Depz.Camera.Sdk.CameraInfo,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},System.Collections.Generic.IReadOnlyDictionary{System.String,System.Double},System.Nullable{System.TimeSpan})">
             <summary>A camera's source in a mode (null: its default) at an eye size (null: the camera's rule).
             initialControls: {name: value} written at every Open right after the control handle opens,
-            in the order given; one that fails is logged and skipped (Python: initial_controls).</summary>
+            the automatic switches first, the rest in the order given; one that fails is logged and skipped (Python: initial_controls).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.CameraSource.ExposurePoll">
             <summary>How often the capture reads the timing controls back (auto_exposure, exposure,
@@ -3633,7 +3635,7 @@
         <member name="P:Depz.Camera.Sdk.CameraSource.FrameRecordsActive">
             <summary>The exposures come from the camera's own record of each frame (a DEPZ Odin with the
             firmware feature frame-info, on Linux), read when asked: false once the thread that reads them
-            gave up, and before Open (Python: frame_records_active).</summary>
+            gave up, and before Open; a Varius that writes it into its pictures: by the last one (Python: frame_records_active).</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.CameraControls">
             <summary>A live camera's control handle (Python: CameraSource.camera_controls, get / set).</summary>

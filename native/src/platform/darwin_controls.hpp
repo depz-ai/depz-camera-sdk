@@ -74,6 +74,10 @@ std::unique_ptr<CameraControls> uvc_controls_or_degraded(const std::function<std
                                                          const ControlsDegraded &degraded = {});
 
 #if defined(__APPLE__)
+// The serial a USB product string parses to ("" without one), none for another device
+// (DarwinUsb::SerialOf).
+std::optional<std::string> depz_product_serial(const std::string &product);
+
 // The control handle of the camera with this serial (the USB device whose
 // product string parses to it; none: the first DEPZ camera). os_id (the
 // AVFoundation "<index>:none") is not needed: the USB device is found by serial.

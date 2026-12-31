@@ -1017,7 +1017,7 @@ The payload's format, known at open: "MJPG" / "YUYV" (upper case); "" = no paylo
 public bool FrameRecordsActive { get; init; }
 ```
 
-The exposures come from the camera's own record of each frame (a DEPZ Odin with the firmware feature, on Linux); false for every other source (Python: CameraSource.frame_records_active). A program's own source cannot set it.
+The exposures come from the camera's own record of each frame (a DEPZ Odin with the firmware feature, on Linux; a Varius that writes it into its pictures); false for every other source (Python: CameraSource.frame_records_active). A program's own source cannot set it.
 
 ### SourceStats
 
@@ -1517,7 +1517,7 @@ A live camera (Python: CameraSource). Opens nothing until Open or a pipeline sta
 public CameraSource(CameraInfo camera, string? modeSlug = null, (int Width, int Height)? eyeSize = null, IReadOnlyDictionary<string, double>? initialControls = null, TimeSpan? exposurePoll = null)
 ```
 
-A camera's source in a mode (null: its default) at an eye size (null: the camera's rule). initialControls: {name: value} written at every Open right after the control handle opens, in the order given; one that fails is logged and skipped (Python: initial_controls).
+A camera's source in a mode (null: its default) at an eye size (null: the camera's rule). initialControls: {name: value} written at every Open right after the control handle opens, the automatic switches first, the rest in the order given; one that fails is logged and skipped (Python: initial_controls).
 
 #### CameraSource.ExposurePoll *(property)*
 
@@ -1597,7 +1597,7 @@ A live camera (not a recording or a program's own source).
 public bool FrameRecordsActive { get; }
 ```
 
-The exposures come from the camera's own record of each frame (a DEPZ Odin with the firmware feature frame-info, on Linux), read when asked: false once the thread that reads them gave up, and before Open (Python: frame_records_active).
+The exposures come from the camera's own record of each frame (a DEPZ Odin with the firmware feature frame-info, on Linux), read when asked: false once the thread that reads them gave up, and before Open; a Varius that writes it into its pictures: by the last one (Python: frame_records_active).
 
 ### CameraControls
 
@@ -2996,7 +2996,7 @@ A copy of the pixels, rows packed (Width * BytesPerPixel apart).
 public sealed record FrameTiming(long ExposureStartNs, long ExposureEndNs, long MidExposureNs, long ExposureNs, long RowTimeNs, long TimestampUncertaintyNs, long ExposureUncertaintyNs, string ClockDomain, string TimeSource, long? UtcOffsetNs, int Rows, double? Gain)
 ```
 
-When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming). Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not known (the camera's own automatic runs, or the frame lies around a change of it).
+When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming). Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not known (the camera's own automatic runs, or the frame lies around a change of it). A Varius with firmware 6 or later (a Varius V: 7) says it in its MJPG pictures once a change has settled, in its own automatic too.
 
 #### FrameTiming.RowExposureNs
 
@@ -3032,7 +3032,7 @@ Parameters:
 public sealed record CameraFrameRecord(long Frame, long Counter, long ExposureLines, long FrameLengthLines)
 ```
 
-What a camera recorded itself about one frame of its sensor (Python: CameraFrameRecord; contracts/frame-info: a DEPZ Odin with the firmware feature frame-info): the exposure and the frame length in sensor lines.
+What a camera recorded itself about one frame of its sensor (Python: CameraFrameRecord; contracts/frame-info: a DEPZ Odin with the firmware feature frame-info; contracts/frame-block: a Varius writes it into its pictures): the exposure and the frame length in sensor lines.
 
 Parameters:
 
@@ -3063,7 +3063,7 @@ The raw camera-clock record the frame's timing was made from (the frame's UVC pa
 public CameraFrameRecord? FrameRecord { get; }
 ```
 
-The camera's own record this frame's exposure was taken from (a live DEPZ Odin with frame records, or its recording); null when the exposure came from the controls (Python: RawFrame.frame_record).
+The camera's own record this frame's exposure was taken from (a DEPZ Odin with frame records, a Varius that writes them into its pictures, live or recorded); null when the exposure came from the controls (Python: RawFrame.frame_record).
 
 #### RawFrame.PtsUs *(property)*
 
@@ -4859,7 +4859,7 @@ How cameras are reached on Linux (DEPZ_LINUX_BACKEND); other systems ignore it.
 public bool? CameraClock { get; init; }
 ```
 
-Time a live camera's frames by its own clock (FrameTiming.TimeSource "device_clock"); false: every frame by its arrival, with a larger uncertainty; null: on on Linux; on Windows, where the clock is read by command, on by default for some camera families only (docs/guide.md). macOS gives none (DEPZ_CAMERA_CLOCK).
+Time a live camera's frames by its own clock (FrameTiming.TimeSource "device_clock"); false: every frame by its arrival, with a larger uncertainty; null: on on Linux; on Windows and macOS, where the clock is read by command, on by default for some camera families only: on macOS for the Clarity (docs/guide.md) (DEPZ_CAMERA_CLOCK).
 
 #### Settings.Log *(property)*
 

@@ -25,7 +25,7 @@ namespace Depz.Camera.Sdk
         public string Fourcc { get; init; } = "";
 
         /// <summary>The exposures come from the camera's own record of each frame (a DEPZ Odin with the
-        /// firmware feature, on Linux); false for every other source (Python:
+        /// firmware feature, on Linux; a Varius that writes it into its pictures); false for every other source (Python:
         /// CameraSource.frame_records_active). A program's own source cannot set it.</summary>
         public bool FrameRecordsActive { get; init; }
 
@@ -622,7 +622,7 @@ namespace Depz.Camera.Sdk
 
         /// <summary>A camera's source in a mode (null: its default) at an eye size (null: the camera's rule).
         /// initialControls: {name: value} written at every Open right after the control handle opens,
-        /// in the order given; one that fails is logged and skipped (Python: initial_controls).</summary>
+        /// the automatic switches first, the rest in the order given; one that fails is logged and skipped (Python: initial_controls).</summary>
         public CameraSource(CameraInfo camera, string? modeSlug = null, (int Width, int Height)? eyeSize = null,
             IReadOnlyDictionary<string, double>? initialControls = null, TimeSpan? exposurePoll = null)
         {
@@ -714,7 +714,7 @@ namespace Depz.Camera.Sdk
 
         /// <summary>The exposures come from the camera's own record of each frame (a DEPZ Odin with the
         /// firmware feature frame-info, on Linux), read when asked: false once the thread that reads them
-        /// gave up, and before Open (Python: frame_records_active).</summary>
+        /// gave up, and before Open; a Varius that writes it into its pictures: by the last one (Python: frame_records_active).</summary>
         public bool FrameRecordsActive
         {
             get

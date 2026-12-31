@@ -195,15 +195,16 @@ class Settings:
     camera_clock: Optional[bool] = _setting(
         None, "DEPZ_CAMERA_CLOCK", "on or off",
         "time the frames of a live camera by the camera's own clock: on or off (each frame by its "
-        "arrival); None (the variable unset or empty): on where the SDK can read it, Linux and Windows "
-        "(there by command). macOS gives none. The variable off / none / 0: off; anything else: on")
+        "arrival); None (the variable unset or empty): on where the SDK can read it "
+        "and it was tried: Linux; Windows (there by command) but for a Varius V; macOS (by command) for a "
+        "Clarity only. The variable off / none / 0: off; anything else: on")
     """Time a live camera's frames by its own clock (``FrameTiming.time_source``
     ``"device_clock"``). ``False``: every frame by its arrival (``"arrival"``, with
-    a larger ``timestamp_uncertainty_ns``). ``None``: on on Linux; on Windows,
+    a larger ``timestamp_uncertainty_ns``). ``None``: on on Linux; on Windows and macOS,
     where the clock of a Varius, a Minima and a Clarity is read by command beside
     the stream while the camera delivers up to 40 frames a second (whatever the
-    mode's rate), on by default for some camera families only (docs/guide.md). macOS gives a program no camera clock:
-    always by arrival. A source keeps what was in force when it was made."""
+    mode's rate), on by default for some camera families only: on macOS for the Clarity, about 80 % of whose
+    frames have the camera's time, the others say ``"arrival"`` (docs/guide.md). A source keeps what was in force when it was made."""
 
     def __post_init__(self) -> None:
         from .pipeline.types import RecalibrationMode

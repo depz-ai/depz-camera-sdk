@@ -133,13 +133,13 @@ TEST_CASE("unset or empty: no stand-in; a file that is not one: invalid_argument
   setenv("DEPZ_TEST_STAND_IN_CAMERA", "", 1);
 }
 
-TEST_CASE("a calibration alone: the Minima AN8OTLFRM4, grey YUYV frames of the mode's size at its rate") {
+TEST_CASE("a calibration alone: the Minima ANSTANDIN0, grey YUYV frames of the mode's size at its rate") {
   StandIn si(json{{"calibration", calib_stub()}, {"clock_domain", "my_clock"}});
   const std::optional<StandInCamera> cam = stand_in_camera();
   REQUIRE(cam.has_value());
-  CHECK(cam->listed.serial == "AN8OTLFRM4");
+  CHECK(cam->listed.serial == "ANSTANDIN0");
   CHECK(cam->listed.name == "DEPZ Minima");
-  CHECK(cam->listed.label == "DEPZ Minima AN8OTLFRM4-3-2-81-fef2");
+  CHECK(cam->listed.label == "DEPZ Minima ANSTANDIN0-3-2-81-fef2");
   CHECK(cam->listed.pid == std::optional<std::string>("e00b"));
   CHECK(cam->listed.os_id == kStandInOsId);
   CHECK(json::parse(cam->calibration_json) == calib_stub());
@@ -398,7 +398,7 @@ TEST_CASE("a profile (tools/virtual_camera schema 2): the unit's controls as cap
   StandIn si(json{{"calibration", calib_stub()}, {"profile", (own.path / "unit.json").string()}});
   const std::optional<StandInCamera> cam = stand_in_camera();
   REQUIRE(cam.has_value());
-  CHECK(cam->listed.serial == "AN8OTLFRM4");  // the serial decides the model, not the profile
+  CHECK(cam->listed.serial == "ANSTANDIN0");  // the serial decides the model, not the profile
   const std::shared_ptr<CameraControls> c = open_stand_in_controls(*cam, "minima");
 #if defined(_WIN32)
   // Windows' table has its own units (stand_in_camera.cpp): the profile says which controls the unit has

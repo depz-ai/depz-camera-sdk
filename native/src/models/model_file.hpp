@@ -52,8 +52,8 @@ std::string url_of(const std::string &slug, const std::string &index = "", bool 
 // Tests: the resolver's URL ("" = the registry's).
 void set_resolver_url_for_tests(const std::string &url);
 
-// The waits between the tries of one download (the reference's _RETRY_DELAYS_S); tests: shorter ones.
-inline const std::vector<int> kModelRetryDelaysMs = {1000, 3000};
+// The waits between the tries of one download, net::Limits::unreachable_s apart; tests: shorter ones.
+inline const std::vector<int> kModelRetryDelaysMs = {2000, 5000, 10000};
 void set_retry_delays_for_tests(const std::vector<int> &ms);
 
 }  // namespace depz::models

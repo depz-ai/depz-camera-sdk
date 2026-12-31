@@ -608,7 +608,7 @@ TEST_CASE("the test-only stand-in camera: inert unless set, a bad file refused, 
   setenv("DEPZ_TEST_STAND_IN_CAMERA", "", 1);  // empty: unset (Windows: removed)
   std::string serials;
   REQUIRE(listed(ctx, &serials) == DEPZ_OK);
-  CHECK(serials.find("AN8OTLFRM4") == std::string::npos);
+  CHECK(serials.find("ANSTANDIN0") == std::string::npos);
 
   const fs::path bad = dir / "bad.json";
   std::ofstream(bad) << "{\"not\": \"a stand-in\"}";
@@ -625,11 +625,11 @@ TEST_CASE("the test-only stand-in camera: inert unless set, a bad file refused, 
     setenv("DEPZ_TEST_STAND_IN_CAMERA", good.string().c_str(), 1);
     serials.clear();
     REQUIRE(listed(ctx, &serials) == DEPZ_OK);
-    CHECK(serials == "AN8OTLFRM4;");
+    CHECK(serials == "ANSTANDIN0;");
     {  // depz_source_grab of the camera: never opened invalid_state; closed after an open no frame
        // (DEPZ_E_TIMEOUT: the reference's reopen gap, CameraSource.grab -> None)
       depz_camera *cam = nullptr;
-      REQUIRE(depz_find_camera(ctx, "AN8OTLFRM4", &cam) == DEPZ_OK);
+      REQUIRE(depz_find_camera(ctx, "ANSTANDIN0", &cam) == DEPZ_OK);
       depz_source *src = nullptr;
       REQUIRE(depz_source_create_camera(cam, nullptr, 0, 0, &src) == DEPZ_OK);
       depz_camera_release(cam);
@@ -649,7 +649,7 @@ TEST_CASE("the test-only stand-in camera: inert unless set, a bad file refused, 
     for (int round = 0; round < 10; round++) {
       CAPTURE(round);
       depz_camera *cam = nullptr;
-      REQUIRE(depz_find_camera(ctx, "AN8OTLFRM4", &cam) == DEPZ_OK);
+      REQUIRE(depz_find_camera(ctx, "ANSTANDIN0", &cam) == DEPZ_OK);
       depz_source *src = nullptr;
       REQUIRE(depz_source_create_camera(cam, nullptr, 0, 0, &src) == DEPZ_OK);
       depz_camera_release(cam);
@@ -667,7 +667,7 @@ TEST_CASE("the test-only stand-in camera: inert unless set, a bad file refused, 
       si.struct_size = sizeof si;
       REQUIRE(depz_pipeline_source_info(p, &si) == DEPZ_OK);
       CHECK(std::string(si.clock_domain) == "depz_stand_in_clock");
-      CHECK(std::string(si.serial) == "AN8OTLFRM4");
+      CHECK(std::string(si.serial) == "ANSTANDIN0");
       if (round % 2 == 1) std::this_thread::sleep_for(std::chrono::milliseconds(round));  // stop mid-frame too
       REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
       depz_pipeline_release(p);
@@ -698,9 +698,9 @@ TEST_CASE("the test-only stand-in camera: inert unless set, a bad file refused, 
       };
 #if !defined(_WIN32)
       // another program's lock, taken as the reference's depz_camera_metadata_codec._camlock takes it: flock on
-      // <folder>/serial-AN8OTLFRM4.lock (the key rule: contracts/sdk/camera_lock_keys.json)
+      // <folder>/serial-ANSTANDIN0.lock (the key rule: contracts/sdk/camera_lock_keys.json)
       fs::create_directories(locks);
-      const std::string file = (locks / "serial-AN8OTLFRM4.lock").string();
+      const std::string file = (locks / "serial-ANSTANDIN0.lock").string();
       auto lock_file = [&](int how) {
         const int fd = open(file.c_str(), O_RDWR | O_CREAT, 0666);
         REQUIRE(fd >= 0);
@@ -718,10 +718,10 @@ TEST_CASE("the test-only stand-in camera: inert unless set, a bad file refused, 
         scanned(&st, &details);
         CHECK(st.state == DEPZ_CAMERA_BUSY);
         CHECK(st.code == DEPZ_E_CAMERA_BUSY);
-        CHECK(std::string(st.serial) == "AN8OTLFRM4");
+        CHECK(std::string(st.serial) == "ANSTANDIN0");
         CHECK(details.find("being_written") != std::string::npos);
         depz_camera *cam = nullptr;
-        CHECK(depz_find_camera(ctx, "AN8OTLFRM4", &cam) == DEPZ_E_CAMERA_BUSY);
+        CHECK(depz_find_camera(ctx, "ANSTANDIN0", &cam) == DEPZ_E_CAMERA_BUSY);
         CHECK(cam == nullptr);
         close(writer);
       }

@@ -258,7 +258,8 @@ public struct FrameTiming: Sendable, Equatable {
     /// Where the times come from (Python: FrameTiming.time_source).
     public let timeSource: TimeSource
     /// The camera's gain control the frame was taken with (its value, not a factor); nil: not known
-    /// (the camera's own automatic runs, or the frame lies around a change of it).
+    /// (the camera's own automatic runs, or the frame lies around a change of it). A Varius
+    /// with firmware 6 or later (a Varius V: 7) says it in its MJPG pictures once a change has settled, in its own automatic too.
     public let gain: Double?
 
     static func of(_ f: FrameRef) throws(DepzError) -> FrameTiming? {
@@ -468,8 +469,8 @@ public final class RawFrame: @unchecked Sendable {
                             syncHostNs: tick(info.device_time_sync_host_ns))
     }
 
-    /// The camera's own record of this frame its exposure was taken from (a live DEPZ Odin with
-    /// frame records, or its recording); nil when the exposure came from the controls
+    /// The camera's own record of this frame its exposure was taken from (a DEPZ Odin with
+    /// frame records, a Varius that writes them into its pictures, live or recorded); nil when the exposure came from the controls
     /// (Python: RawFrame.frame_record).
     public var frameRecord: CameraFrameRecord? {
         guard info.has_frame_record != 0 else { return nil }

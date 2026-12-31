@@ -203,7 +203,8 @@ namespace Depz.Camera.Sdk
 
     /// <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).
     /// Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not
-    /// known (the camera's own automatic runs, or the frame lies around a change of it).</summary>
+    /// known (the camera's own automatic runs, or the frame lies around a change of it). A Varius
+    /// with firmware 6 or later (a Varius V: 7) says it in its MJPG pictures once a change has settled, in its own automatic too.</summary>
     public sealed record FrameTiming(long ExposureStartNs, long ExposureEndNs, long MidExposureNs, long ExposureNs,
         long RowTimeNs, long TimestampUncertaintyNs, long ExposureUncertaintyNs, string ClockDomain, string TimeSource,
         long? UtcOffsetNs, int Rows, double? Gain)
@@ -251,8 +252,8 @@ namespace Depz.Camera.Sdk
         long? FirstDataStc, long? EofStc, long? SyncStc, long? SyncHostNs);
 
     /// <summary>What a camera recorded itself about one frame of its sensor (Python:
-    /// CameraFrameRecord; contracts/frame-info: a DEPZ Odin with the firmware feature frame-info):
-    /// the exposure and the frame length in sensor lines.</summary>
+    /// CameraFrameRecord; contracts/frame-info: a DEPZ Odin with the firmware feature frame-info;
+    /// contracts/frame-block: a Varius writes it into its pictures): the exposure and the frame length in sensor lines.</summary>
     /// <param name="Frame">The number of the stream's frame this record belongs to (the driver's
     /// sequence, from 0 at the stream's start).</param>
     /// <param name="Counter">The camera's frame counter of the record (unwrapped).</param>
@@ -291,8 +292,8 @@ namespace Depz.Camera.Sdk
         /// one); null when the system gave none (Python: RawFrame.device_time).</summary>
         public UvcFrameTime? DeviceTime { get; }
 
-        /// <summary>The camera's own record this frame's exposure was taken from (a live DEPZ Odin
-        /// with frame records, or its recording); null when the exposure came from the controls
+        /// <summary>The camera's own record this frame's exposure was taken from (a DEPZ Odin
+        /// with frame records, a Varius that writes them into its pictures, live or recorded); null when the exposure came from the controls
         /// (Python: RawFrame.frame_record).</summary>
         public CameraFrameRecord? FrameRecord { get; }
 
