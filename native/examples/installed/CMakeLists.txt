@@ -50,11 +50,15 @@ if(WIN32)
   else()
     set(out "${CMAKE_CURRENT_BINARY_DIR}")
   endif()
+  set(copy_engines "")
+  if(EXISTS "${depz_ENGINE_PLUGIN_DIR}")  # an SDK built without engines has no such folder
+    set(copy_engines COMMAND ${CMAKE_COMMAND} -E copy_directory "${depz_ENGINE_PLUGIN_DIR}" "${out}/depz-engines")
+  endif()
   add_custom_target(depz_examples_runtime ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory "${out}"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       $<TARGET_FILE:depz::depz> $<TARGET_FILE:depz::depz_inference> $<TARGET_FILE:depz::depz_depth> "${out}"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${depz_ENGINE_PLUGIN_DIR}" "${out}/depz-engines"
+    ${copy_engines}
     COMMENT "The SDK's DLLs and depz-engines beside the examples"
     VERBATIM)
   foreach(t list_cameras list_cameras_cpp depth_to_disk depth_to_disk_cpp custom_stage_c custom_stage)

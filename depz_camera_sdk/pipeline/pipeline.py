@@ -455,6 +455,8 @@ class Pipeline:
             canvas_intrinsics=None if k is None else Intrinsics(*(float(v) for v in k)),
             stages=tuple(st.info() for st in self._stages),
             depth_scale_kind=str(i["depth_scale_kind"]),   # the C info's (the depth stage's)
+            eyes_view=str(i["eyes_view"]),
+            nearest_m=i["nearest_m"],
         )
         for st in self._stages:
             fields.update(st._pipeline_info())

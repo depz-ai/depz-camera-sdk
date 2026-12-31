@@ -984,10 +984,12 @@ TEST_CASE("onnx-cpu: the cpu pack installed, described (nothing loaded), probed 
   depz_engines_options_init(&o);
   o.engines_dir = e.c_str();
   o.index_mirror = DEPZ_WHEEL_DIR;
+  // verify counts the runtimes the SDK brings itself too (Linux aarch64: MNN): the pack adds one file to them
+  size_t bundled = 0, checked = 0;
+  CHECK(depz_engines_verify(&o, &bundled) == DEPZ_OK);
   REQUIRE_MESSAGE(depz_engines_install(&o, "cpu", nullptr, nullptr) == DEPZ_OK, last_message());
-  size_t checked = 0;
   CHECK(depz_engines_verify(&o, &checked) == DEPZ_OK);
-  CHECK(checked == 1);
+  CHECK(checked == bundled + 1);
   REQUIRE(depz_engine_add_search_path(e.c_str()) == DEPZ_OK);
 
   // Installed: the version read from the file; no ONNX Runtime mapped.
@@ -2077,7 +2079,8 @@ TEST_CASE("listed usable => created; refused by its probe => listed not usable, 
     if (kind == "onnx") return (base / "onnx_cpu" / "model.onnx").string();
     if (kind == "openvino") return (base / "openvino" / "model.onnx").string();
     if (kind == "mnn") return (base / "mnn" / "model.mnn").string();
-    if (kind == "rknn") return (base / "rknn_npu" / "model.rknn").string();
+    // (model.rknn has a layer on the CPU: the one the engine must refuse, vectors.json "refused")
+    if (kind == "rknn") return (base / "rknn_npu" / "model_npu.rknn").string();
     return {};
   };
   auto describe = [] {

@@ -406,8 +406,7 @@ ReplayInfo Replay::open() {
     active_correction_.reset();
     current_controls_ = last_before(controls_history_, 0);
     current_pipeline_ = last_before(pipeline_history_, 0);
-    pace_t0_wall_ns_.reset();
-    pace_t0_pts_us_.reset();
+    pace_reset();
   }
 
   stream_w_ = vt.width;
@@ -596,9 +595,12 @@ int64_t Replay::paused_between(int64_t a, int64_t b) const {
   return s;
 }
 
-// When the frame of pts_us is due: a ceiling, never a burst (Python: _maybe_pace).
-// Under mu_; the wait itself is not (wait_due), so that the replay's other calls
-// (its calibration, a seek, a pause) are never held up by a paced frame.
+// When the frame of pts_us is due: on one clock that starts with the anchor frame, so that
+// the lateness of single frames never adds up (a sleep of 37 ms takes 47 on Windows and may
+// on macOS: with every late frame as the new anchor a recording played at 0.8 of its speed).
+// Catching up is never a burst: a frame is due half its recorded gap after the one before
+// at the earliest. Under mu_; the wait itself is not (wait_due), so that the replay's other
+// calls (its calibration, a seek, a pause) are never held up by a paced frame.
 std::optional<int64_t> Replay::pace_deadline(int64_t pts_us) {
   if (!opt_.pace) return std::nullopt;
   const int64_t now = clock_now();
@@ -607,14 +609,29 @@ std::optional<int64_t> Replay::pace_deadline(int64_t pts_us) {
     pace_t0_pts_us_ = pts_us;
     return std::nullopt;
   }
-  const int64_t t0_wall = *pace_t0_wall_ns_, t0_pts = *pace_t0_pts_us_;
-  const int64_t target_ns = (pts_us - t0_pts - paused_between(t0_pts, pts_us)) * 1000;
-  if (target_ns - (now - t0_wall) <= 1000000) {
-    pace_t0_wall_ns_ = now;
-    pace_t0_pts_us_ = pts_us;
-    return std::nullopt;
-  }
-  return t0_wall + target_ns;
+  int64_t due_ns = pace_due_ns(pts_us);
+  if (pace_out_wall_ns_) due_ns = std::max(due_ns, *pace_out_wall_ns_ + pace_gap_ns(pts_us) / 2);
+  if (due_ns - now <= 1000000) return std::nullopt;
+  return due_ns;
+}
+
+// The place of pts_us on the pacing clock (set: pace_t0_*), without the recorded pauses.
+int64_t Replay::pace_due_ns(int64_t pts_us) const {
+  const int64_t t0_pts = *pace_t0_pts_us_;
+  return *pace_t0_wall_ns_ + (pts_us - t0_pts - paused_between(t0_pts, pts_us)) * 1000;
+}
+
+// The recorded gap from the frame that went out last; one of 30 a second when there is none.
+int64_t Replay::pace_gap_ns(int64_t pts_us) const {
+  if (!pace_out_pts_us_) return 33000000;
+  return std::max<int64_t>(0, pts_us - *pace_out_pts_us_ - paused_between(*pace_out_pts_us_, pts_us)) * 1000;
+}
+
+void Replay::pace_reset() {
+  pace_t0_wall_ns_.reset();
+  pace_t0_pts_us_.reset();
+  pace_out_wall_ns_.reset();
+  pace_out_pts_us_.reset();
 }
 
 int64_t Replay::clock_now() const { return test_now_ ? test_now_() : now_ns(); }
@@ -623,7 +640,27 @@ void Replay::clock_sleep(int64_t ns) const {
   if (test_sleep_)
     test_sleep_(ns);
   else
-    std::this_thread::sleep_for(std::chrono::nanoseconds(ns));
+    sleep_ns(ns);
+}
+
+// Windows' own sleep ends on its timer tick, up to 15.6 ms late; the high-resolution timer
+// (Windows 10 1803) within about 1 ms. A system without it sleeps as before.
+void Replay::sleep_ns(int64_t ns) {
+#ifdef _WIN32
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+  if (HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                            TIMER_MODIFY_STATE | SYNCHRONIZE)) {
+    LARGE_INTEGER due;
+    due.QuadPart = -std::max<int64_t>(1, ns / 100);  // relative, in 100 ns
+    const bool slept = SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE) &&
+                       WaitForSingleObject(timer, INFINITE) == WAIT_OBJECT_0;
+    CloseHandle(timer);
+    if (slept) return;
+  }
+#endif
+  std::this_thread::sleep_for(std::chrono::nanoseconds(ns));
 }
 
 // Sleeps until the frame is due (in slices of at most 50 ms); false when a seek moved the
@@ -638,23 +675,22 @@ bool Replay::wait_due(const Due &due) {
   return !(stop_ || pace_generation_.load() != due.generation);
 }
 
-// The frame of due has just gone out (into the slot, or returned by grab); under mu_. Out
-// more than 1 ms late, it is the new anchor, as a frame that arrives late is (Python:
-// _pace_emitted): the next frame then comes its recorded gap after it. Late is measured
-// here, not when the wait ends: between the two the frame is read and made (to_frame), the
-// fan-out runs (a Python callback waits for the GIL) and the thread may be descheduled.
-// Anchored when the wait ended, the next frame was due at once - back to back with this
-// one, and a reader that keeps up lost this one to drop-to-latest. Not after a seek (the
-// generation changed) nor a resume (it dropped the anchor).
+// The frame of due has just gone out (into the slot, or returned by grab); under mu_.
+// Lateness is measured here, not when the wait ends: between the two the frame is read and
+// made (to_frame), the fan-out runs (a Python callback waits for the GIL) and the thread may
+// be descheduled. Up to about one frame late, the clock stays and the next frames make it
+// up. Later than that it was a stall (a reader that stopped, a slow disk): the frame is the
+// new anchor, the time is not caught up, and the next frame comes its recorded gap after
+// it. Not after a seek (the generation changed) nor a resume (it dropped the anchor).
 void Replay::paced_out_locked(const Due &due) {
   if (!opt_.pace || pace_generation_.load() != due.generation || !pace_t0_wall_ns_) return;
-  const int64_t t0_wall = *pace_t0_wall_ns_, t0_pts = *pace_t0_pts_us_;
-  const int64_t due_ns = t0_wall + (due.pts_us - t0_pts - paused_between(t0_pts, due.pts_us)) * 1000;
   const int64_t now = clock_now();
-  if (now - due_ns > 1000000) {
+  if (now - pace_due_ns(due.pts_us) > std::clamp<int64_t>(pace_gap_ns(due.pts_us), 20000000, 50000000)) {
     pace_t0_wall_ns_ = now;
     pace_t0_pts_us_ = due.pts_us;
   }
+  pace_out_wall_ns_ = now;
+  pace_out_pts_us_ = due.pts_us;
 }
 
 // The next packet's index and when it is due; none at the end. Under mu_.
@@ -669,6 +705,10 @@ std::optional<Replay::Due> Replay::pick_locked(bool &may_rewind) {
     if (loop_ && may_rewind && !frame_pts_.empty()) {
       // The loop's wrap: a reposition, not a seek - no frame through a pause (R10-17).
       may_rewind = false;
+      const int64_t now = clock_now();
+      int64_t last_ns = now;  // when the pass's last frame was due, unless the replay stalled there
+      if (pace_t0_wall_ns_ && std::llabs(now - pace_due_ns(frame_pts_.back())) <= 20000000)
+        last_ns = pace_due_ns(frame_pts_.back());
       reposition_locked(0);  // the slot keeps the pass's last frame (pump: no moved())
       // A paced loop goes on as one recording (Python: _pace_loop_wrap): the next pass's first
       // frame is due one frame interval (the index's mean) after the last one, not at once -
@@ -676,7 +716,7 @@ std::optional<Replay::Due> Replay::pick_locked(bool &may_rewind) {
       if (opt_.pace && frame_pts_.size() >= 2) {
         const int64_t period_us =
             (frame_pts_.back() - frame_pts_.front()) / static_cast<int64_t>(frame_pts_.size() - 1);
-        pace_t0_wall_ns_ = now_ns() + period_us * 1000;
+        pace_t0_wall_ns_ = last_ns + period_us * 1000;
         pace_t0_pts_us_ = frame_pts_.front();
       }
       continue;
@@ -691,8 +731,7 @@ void Replay::reposition_locked(size_t block) {
   at_eof_ = false;
   next_ = block;
   pace_generation_++;
-  pace_t0_wall_ns_.reset();
-  pace_t0_pts_us_.reset();
+  pace_reset();
   const auto &blocks = reader_->blocks(video_);
   const int64_t pts = block < blocks.size() ? blocks[block].time_ms * 1000 : 0;
   advance_to(std::max<int64_t>(0, pts));
@@ -867,8 +906,7 @@ void Replay::pause() {
 void Replay::resume() {
   {
     std::lock_guard<std::mutex> lock(mu_);
-    pace_t0_wall_ns_.reset();  // no catching up on the time paused
-    pace_t0_pts_us_.reset();
+    pace_reset();  // no catching up on the time paused
   }
   std::lock_guard<std::mutex> lock(slot_mu_);
   paused_ = false;

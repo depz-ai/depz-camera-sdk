@@ -8,13 +8,13 @@ name map lists every one that changed). Edit the `///` comments in the sources, 
 
 ## Contents
 
-- **Pipeline (run, record, replay)**: [`Streams`](#streams), [`DropPolicy`](#droppolicy), [`RecalibrationConfig`](#recalibrationconfig), [`PipelineConfig`](#pipelineconfig), [`ErrorInfo`](#errorinfo), [`FilterDomain`](#filterdomain), [`FilterInfo`](#filterinfo), [`PipelineInfo`](#pipelineinfo), [`PipelineMetrics`](#pipelinemetrics), [`DepthScaleKind`](#depthscalekind), [`Pipeline`](#pipeline), [`RecordingResult`](#recordingresult), [`RecordingStatus`](#recordingstatus), [`RecordingOptions`](#recordingoptions), [`Recording`](#recording), [`Replay`](#replay)
+- **Pipeline (run, record, replay)**: [`Streams`](#streams), [`DropPolicy`](#droppolicy), [`RecalibrationConfig`](#recalibrationconfig), [`PipelineConfig`](#pipelineconfig), [`ErrorInfo`](#errorinfo), [`FilterDomain`](#filterdomain), [`FilterInfo`](#filterinfo), [`PipelineInfo`](#pipelineinfo), [`PipelineMetrics`](#pipelinemetrics), [`DepthScaleKind`](#depthscalekind), [`EyesView`](#eyesview), [`Pipeline`](#pipeline), [`RecordingResult`](#recordingresult), [`RecordingStatus`](#recordingstatus), [`RecordingOptions`](#recordingoptions), [`Recording`](#recording), [`Replay`](#replay)
 - **Sources**: [`SourceInfo`](#sourceinfo), [`FrameSource`](#framesource), [`ReplayMode`](#replaymode), [`MkvSource`](#mkvsource), [`CameraSource`](#camerasource), [`ReplayInfo`](#replayinfo)
 - **Inference (models and the depth stage)**: [`Inference`](#inference), [`downloadModel`](#downloadmodel), [`InferenceInfo`](#inferenceinfo-1), [`buildInference`](#buildinference), [`Stage`](#stage), [`DepthStage`](#depthstage), [`ScalePoint`](#scalepoint), [`DepthScale`](#depthscale), [`DepthOutput`](#depthoutput), [`DefaultFor`](#defaultfor), [`ModelVariantInfo`](#modelvariantinfo), [`ModelInfo`](#modelinfo), [`listModels`](#listmodels), [`InputSizeKind`](#inputsizekind), [`ModelSize`](#modelsize), [`RegionLimits`](#regionlimits), [`ModelSupport`](#modelsupport), [`modelSupport`](#modelsupport-1), [`inputSizeSupport`](#inputsizesupport), [`parseEngineSlug`](#parseengineslug), [`modelFiles`](#modelfiles), [`defaultModel`](#defaultmodel)
 - **Frames**: [`PixelFormat`](#pixelformat), [`ImageKind`](#imagekind), [`ImageView`](#imageview), [`InferenceRoi`](#inferenceroi), [`TimeSource`](#timesource), [`FrameTiming`](#frametiming), [`Eye`](#eye), [`UvcFrameTime`](#uvcframetime), [`CameraFrameRecord`](#cameraframerecord), [`FramePacket`](#framepacket), [`RawFrame`](#rawframe)
 - **Cameras**: [`CameraState`](#camerastate), [`CalibrationSource`](#calibrationsource), [`CameraStatus`](#camerastatus), [`CaptureMode`](#capturemode), [`CameraInfo`](#camerainfo), [`scanCameras`](#scancameras), [`AttachedCamera`](#attachedcamera), [`listCameras`](#listcameras), [`findCamera`](#findcamera), [`cameraCalibration`](#cameracalibration), [`storedCorrection`](#storedcorrection), [`clearCorrection`](#clearcorrection), [`CameraModel`](#cameramodel), [`cameraModel`](#cameramodel-1), [`cameraFamilyMode`](#camerafamilymode), [`cameraFamilyModes`](#camerafamilymodes)
 - **Calibrations**: [`Calibration`](#calibration)
-- **Controls (settings by name)**: [`ControlType`](#controltype), [`ControlValue`](#controlvalue), [`EnumMember`](#enummember), [`Control`](#control), [`ControlScope`](#controlscope), [`exposureLowNoise`](#exposurelownoise), [`exposureLowBlur`](#exposurelowblur), [`ControlSet`](#controlset), [`cameraFamilyControls`](#camerafamilycontrols)
+- **Controls (settings by name)**: [`ControlType`](#controltype), [`ControlValue`](#controlvalue), [`EnumMember`](#enummember), [`Control`](#control), [`ControlScope`](#controlscope), [`exposureLowNoise`](#exposurelownoise), [`exposureLowBlur`](#exposurelowblur), [`exposureLowLight`](#exposurelowlight), [`ControlSet`](#controlset), [`cameraFamilyControls`](#camerafamilycontrols)
 - **Settings and entry points**: [`RecalibrationMode`](#recalibrationmode), [`LinuxBackend`](#linuxbackend), [`Settings`](#settings), [`InferenceSettings`](#inferencesettings), [`configure`](#configure), [`currentSettings`](#currentsettings), [`configureInference`](#configureinference), [`currentInferenceSettings`](#currentinferencesettings), [`version`](#version), [`apiVersion`](#apiversion), [`hostClockNs`](#hostclockns), [`hostClockDomain`](#hostclockdomain), [`cacheDir`](#cachedir)
 - **Errors**: [`DepzError`](#depzerror), [`ErrorCode`](#errorcode)
 - **JSON values**: [`JSONValue`](#jsonvalue)
@@ -594,6 +594,22 @@ public let canvasLayout: CanvasLayout?
 
 Where the rectified eye sits in the canvas; nil until the pipeline has placed its first frame (Python: PipelineInfo.canvas_layout).
 
+#### PipelineInfo.eyesView *(property)*
+
+```swift
+public let eyesView: EyesView
+```
+
+Whether the two eyes see anything in common, from a look once a second at the pictures a stereo model gets; the depth itself does not change with it (Python: PipelineInfo.eyes_view).
+
+#### PipelineInfo.nearestM *(property)*
+
+```swift
+public let nearestM: Double?
+```
+
+Nothing nearer than this has a depth, metres: the model's disparity ceiling at this camera's focal length and baseline; nil: not known (no ceiling, a wide-angle window, not started) (Python: PipelineInfo.nearest_m).
+
 ### PipelineMetrics
 
 ```swift
@@ -729,6 +745,22 @@ What the depth a pipeline delivers is now (Python: PipelineInfo.depth_scale_kind
 - `metric`: Metres: a stereo model, a metric monocular model with the canvas's focal length, or no depth stage.
 - `relative`: The right order, no metres: Depth Anything at its defaults, Metric3D on a canvas without a focal length.
 - `userScaled`: A monocular model whose depth_scale / depth_offset are not their defaults (`DepthStage/fitDepthScale(_:)`, or set).
+
+### EyesView
+
+```swift
+public enum EyesView: Sendable, Equatable, Hashable {
+    case unknown
+    case common
+    case noCommonPoints
+}
+```
+
+Whether the two eyes of a stereo pipeline see anything in common (Python: PipelineInfo.eyes_view).
+
+- `unknown`: No stereo depth stage, too few looks yet, no fresh frame, or a scene that does not let it be judged (a bare wall, a pattern that repeats): depth may well be right there.
+- `common`: They do.
+- `noCommonPoints`: A lens is covered, it is dark, or everything is nearer than `PipelineInfo/nearestM`: the depth shown now is a guess.
 
 ### Pipeline
 
@@ -4331,6 +4363,14 @@ public let exposureLowBlur: KeyValuePairs<String, ControlValue>
 ```
 
 Automatic exposure for motion (SLAM, robots, a camera in the hand): gain first, and no exposure longer than one half period of the mains. It only sets these values: change any of them afterwards. Where the camera runs its own automatic, `setMany` returns the limits' names as not applied (Python: EXPOSURE_LOW_BLUR).
+
+### exposureLowLight
+
+```swift
+public let exposureLowLight: KeyValuePairs<String, ControlValue>
+```
+
+Automatic exposure for dark rooms and a camera that stands still: as `exposureLowNoise`, with the longest exposure the camera has, longer than a frame: in the dark fewer frames per second (Python: EXPOSURE_LOW_LIGHT).
 
 ### ControlSet
 

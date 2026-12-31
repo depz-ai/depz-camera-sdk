@@ -53,7 +53,7 @@ namespace Depz.Camera.Sdk.Tests
     [Collection("Exposure")]
     public class ExposureTests
     {
-        static readonly string[] Limits = { "exposure_lock", "exposure_max_ms", "exposure_min_ms", "exposure_ms", "exposure_priority", "gain_max" };
+        static readonly string[] Limits = { "exposure_lock", "exposure_max_ms", "exposure_min_ms", "exposure_ms", "exposure_priority", "gain_max", "gain_min" };
 
         static CameraInfo StandIn(bool sdkExposure)
         {
@@ -122,6 +122,8 @@ namespace Depz.Camera.Sdk.Tests
             Assert.Equal(9.97, cam.Get("exposure_max_ms").Value, 2);
             Assert.Empty(cam.SetMany(DepzSdk.ExposureLowNoise));
             Assert.True(cam.Get("exposure_max_ms").Value > 10);   // no limit: the longest the frame allows
+            Assert.Empty(cam.SetMany(DepzSdk.ExposureLowLight));
+            Assert.True(cam.Get("exposure_max_ms").Value > 40);   // longer than a frame
             cam.Set("auto_exposure", 1);
             cam.Set("gain", 31);
             var until = DateTime.UtcNow + TimeSpan.FromSeconds(20);

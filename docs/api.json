@@ -517,6 +517,18 @@
               "kind": "positional_or_keyword",
               "annotation": "str",
               "default": "metric"
+            },
+            {
+              "name": "eyes_view",
+              "kind": "positional_or_keyword",
+              "annotation": "str",
+              "default": "unknown"
+            },
+            {
+              "name": "nearest_m",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[float]",
+              "default": null
             }
           ],
           "returns": "None",
@@ -614,6 +626,18 @@
               "type": "str",
               "default": "metric",
               "doc": "What the depth of this run is: ``\"metric\"`` - metres (a stereo model;\na metric monocular model, Metric3D, given the canvas's focal length;\nalso without a depth stage) -, ``\"relative\"`` - right order but no\nmetres (Depth Anything at its defaults; Metric3D on a canvas without a\nfocal length, said once by a warning, ``reason`` ``no_intrinsics``) -\nor ``\"user_scaled\"``: a monocular model's ``depth_scale`` /\n``depth_offset`` were set (``DepthStage.fit_depth_scale``, or by hand)."
+            },
+            {
+              "name": "eyes_view",
+              "type": "str",
+              "default": "unknown",
+              "doc": "Whether the two eyes see anything in common, from a look once a second\nat the pictures a stereo model gets: ``\"common\"``;\n``\"no_common_points\"`` - a lens is covered, it is dark, or everything is\nnearer than :attr:`nearest_m`: the depth shown now is a guess -; or\n``\"unknown\"``: no stereo depth stage, too few looks yet (four), no fresh\nframe, or a scene that does not let it be judged (a bare wall, a pattern\nthat repeats), where depth may well be right. The depth itself does not\nchange with it."
+            },
+            {
+              "name": "nearest_m",
+              "type": "Optional[float]",
+              "default": null,
+              "doc": "Nothing nearer than this has a depth, metres: the model's\n``max_disparity_px`` (moved by the disparity offset) at this camera's\nfocal length and baseline; ``None`` when not known (no such bound, a\nwide-angle window, not started)."
             }
           ],
           "members": []
@@ -695,7 +719,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1142
+            "line": 1156
           },
           "exported_as": [
             "depz_camera_sdk.ErrorInfo",
@@ -1015,7 +1039,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1156
+            "line": 1170
           },
           "exported_as": [
             "depz_camera_sdk.RecordingOptions",
@@ -6038,7 +6062,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.1",
+          "value": "0.9.2",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -6238,7 +6262,7 @@
           "exported_as": [
             "depz_camera_sdk_inference.build_inference"
           ],
-          "doc": "One-shot: ``(inference_slug, variant_slug)`` → fully-initialized\n:class:`InferenceBase`.\n\n1. :func:`~depz_camera_sdk_inference.get_inference` resolves the\n   inference class (an unknown slug: ``not_found``), then\n   :meth:`get_variant` looks up the variant.\n2. The files are fetched as :func:`download_model` does (downloads on\n   first use; a cache hit is read-only ``stat()`` calls).\n3. Classical inferences (``cls.NEURAL = False``) are constructed\n   directly with ``variant.inference_kwargs``. Neural ones get an\n   :class:`InferenceEngine` built around the entry-point file and\n   passed via ``engine=``.\n\n``engine`` — the engine slug (:func:`~depz_camera_sdk_inference.describe_engines`), in\nany case (``openvino-npu`` is ``openvino-NPU``); one that is not listed there\nraises ``DepzError`` ``invalid_argument`` before anything is downloaded. Given,\nthe model runs on EXACTLY that engine, never another: an engine that\nmust not run this model at this size raises ``DepzError`` with the code\n``model_not_offered`` (:func:`~depz_camera_sdk_inference.model_support` — today:\nDepth Anything on TensorRT, Metric3D on ``tensorrt-fp16``, Metric3D\nand C-Fast-FoundationStereo on the Intel NPU, C-FFS on TensorRT at\n1920x1088 and on ``tensorrt-fp16`` from 960 px, some Lite Any Stereo\nsizes on the Intel NPU; on the Rockchip NPU, a model or a size DEPZ did\nnot build for the board, or whose file is outside the tolerance on\nit); an engine this host does not have raises ``unavailable`` as the\nengine is constructed, before the model is loaded — its message names\nwhat is missing (the Rockchip NPU off a supported board: before the\nsize is looked at). The precision the engine computes in is the\ncontract's (:attr:`~depz_camera_sdk_inference.ModelSupport.precision`). Omitted, the\nrule of the data applies: the first engine of the contract's fixed\norder (``contracts/models/engines.json`` ``order``: TensorRT, CUDA, …,\nthe CPU) that the host has, that is not ``explicit_only`` and for which\n:func:`~depz_camera_sdk_inference.model_support` is ok and verified — on an\nNVIDIA GPU with TensorRT ``tensorrt-fp16`` / ``-fp32`` for the models\nverified for it, CUDA for the others; on a Rockchip board the NPU for\nthe models and sizes DEPZ built for it, the CPU for the rest. No engine\ninstalled raises ``unavailable``. All of these are raised before\nanything is downloaded; a failed download raises ``download_failed``.\n\n``progress(stage, done, total)`` — told, on the caller's thread, the\n``\"download\"`` bytes, ``\"prepare\"`` (the engine is created for the\nmodel) and ``\"build\"`` (TensorRT builds a plan: minutes, once); a true\nreturn cancels the call (``aborted``) —\n:mod:`depz_camera_sdk.progress`. Silent without one.\n\n``input_size`` — ``(H, W)`` of the model input when it should differ\nfrom the variant's own, e.g. the canvas of a region of interest\n(``depz_camera_sdk_depth.plan_region``). A classical matcher takes any size. A\nnetwork needs sides that are multiples of\n:data:`INPUT_SIZE_MULTIPLE`; it takes any such size when its family\nships a file for free sizes\nand the engine can pin one (ONNX Runtime, OpenVINO, TensorRT);\notherwise the size must be one of the catalog's — the file of the\nvariant with that size is used. On the Rockchip NPU (``rknn-npu``)\nthe size — ``input_size`` or the variant's own — must be one DEPZ\nbuilt for the board's processor; that file is downloaded. :func:`input_size_support` tells\nwhich case applies. The variant still names the model and what is\nknown about it; the engine is built for ``input_size``.\n\n``engine_options`` — options of the engine that runs the model, as\n``engines.json`` ``options`` lists them for its kind and\n:attr:`EngineInfo.options` names them. ``num_threads`` is the threads\ninside one run (ONNX Runtime, OpenVINO, MNN; default: the CPUs this\nprocess may use - a container's quota, the affinity, the fast cores of\na big.LITTLE CPU - at most ``engines.json`` ``default_threads.max``),\n``max_concurrent_runs`` the runs in flight at once (ONNX Runtime,\nOpenVINO, RKNN); ``mnn`` also takes ``device`` = ``\"cpu\"`` (the only\ndevice today) and ``cpus`` = ``\"big\"`` /\n``\"little\"`` / ``\"all\"`` / a list of core numbers, OpenVINO\n``do_models_cache``, TensorRT ``builder_optimization_level``. An option\nthat engine does not take, or a wrong value, is ``DepzError``\n``invalid_argument`` (before anything is downloaded). What\n``build_inference`` sets itself (``engines.json`` ``make_engine_options``\nof the kind: the input shape, the output, the precision,\nthe board's processor, ``cache_dir``) is not an option here: build the\nengine yourself for those: ``cls(engine=make_engine(slug, path, **options))``."
+          "doc": "One-shot: ``(inference_slug, variant_slug)`` → fully-initialized\n:class:`InferenceBase`.\n\n1. :func:`~depz_camera_sdk_inference.get_inference` resolves the\n   inference class (an unknown slug: ``not_found``), then\n   :meth:`get_variant` looks up the variant.\n2. The files are fetched as :func:`download_model` does (downloads on\n   first use; a cache hit is read-only ``stat()`` calls).\n3. Classical inferences (``cls.NEURAL = False``) are constructed\n   directly with ``variant.inference_kwargs``. Neural ones get an\n   :class:`InferenceEngine` built around the entry-point file and\n   passed via ``engine=``.\n\n``engine`` — the engine slug (:func:`~depz_camera_sdk_inference.describe_engines`), in\nany case (``openvino-npu`` is ``openvino-NPU``); one that is not listed there\nraises ``DepzError`` ``invalid_argument`` before anything is downloaded. Given,\nthe model runs on EXACTLY that engine, never another: an engine that\nmust not run this model at this size raises ``DepzError`` with the code\n``model_not_offered`` (:func:`~depz_camera_sdk_inference.model_support` — today:\nDepth Anything on TensorRT, Metric3D on ``tensorrt-fp16``, Metric3D\nand C-Fast-FoundationStereo on the Intel NPU, C-FFS on TensorRT at\n1920x1088 and on ``tensorrt-fp16`` from 960 px, some Lite Any Stereo\nsizes on the Intel NPU; on the Rockchip NPU, a model or a size DEPZ did\nnot build for the board, or whose file is outside the tolerance on\nit); an engine this host does not have raises ``unavailable`` as the\nengine is constructed, before the model is loaded — its message names\nwhat is missing (the Rockchip NPU off a supported board: before the\nsize is looked at). The precision the engine computes in is the\ncontract's (:attr:`~depz_camera_sdk_inference.ModelSupport.precision`). Omitted, the\nrule of the data applies: the first engine of the contract's fixed\norder (``contracts/models/engines.json`` ``order``: TensorRT, CUDA, …,\nthe CPU) that the host has, that is not ``explicit_only`` and for which\n:func:`~depz_camera_sdk_inference.model_support` is ok and verified — on an\nNVIDIA GPU with TensorRT ``tensorrt-fp16`` / ``-fp32`` for the models\nverified for it, CUDA for the others; on a Rockchip board the NPU for\nthe models and sizes DEPZ built for it, the CPU for the rest. No engine\ninstalled raises ``unavailable``. All of these are raised before\nanything is downloaded; a failed download raises ``download_failed``.\n\n``progress(stage, done, total)`` — told, on the caller's thread, the\n``\"download\"`` bytes, ``\"prepare\"`` (the engine is created for the\nmodel) and ``\"build\"`` (TensorRT builds a plan: minutes, once); a true\nreturn cancels the call (``aborted``) —\n:mod:`depz_camera_sdk.progress`. Silent without one.\n\n``input_size`` — ``(H, W)`` of the model input when it should differ\nfrom the variant's own, e.g. the canvas of a region of interest\n(``depz_camera_sdk_depth.plan_region``). A classical matcher takes any size. A\nnetwork needs sides that are multiples of\n:data:`INPUT_SIZE_MULTIPLE`; it takes any such size when its family\nships a file for free sizes\nand the engine can pin one (ONNX Runtime, OpenVINO, TensorRT);\notherwise the size must be one of the catalog's — the file of the\nvariant with that size is used. On the Rockchip NPU (``rknn-npu``)\nthe size — ``input_size`` or the variant's own — must be one DEPZ\nbuilt for the board's processor; that file is downloaded. :func:`input_size_support` tells\nwhich case applies. The variant still names the model and what is\nknown about it; the engine is built for ``input_size``.\n\n``engine_options`` — options of the engine that runs the model, as\n``engines.json`` ``options`` lists them for its kind and\n:attr:`EngineInfo.options` names them. ``num_threads`` is the threads\ninside one run (ONNX Runtime, OpenVINO, MNN; default: the CPUs this\nprocess may use - a container's quota, the affinity, the fast cores of\na big.LITTLE CPU - at most ``engines.json`` ``default_threads.max``),\n``max_concurrent_runs`` the runs in flight at once (ONNX Runtime,\nOpenVINO, RKNN); ``mnn`` also takes ``device`` = ``\"cpu\"`` (the only\ndevice today) and ``cpus`` = ``\"big\"`` /\n``\"little\"`` / ``\"all\"`` / a list of core numbers, OpenVINO\n``do_models_cache``, TensorRT ``builder_optimization_level``. A classical\nmatcher (``sgbm``, ``stereo_bm``) has no engine and takes ``num_threads``\nalone: the threads of the SDK's OpenCV, one number for the process\n(decoding and rectifying take it too; the last one given counts; the\ndisparity does not change; default: the board's, else one a core). An option\nthat engine does not take, or a wrong value, is ``DepzError``\n``invalid_argument`` (before anything is downloaded). What\n``build_inference`` sets itself (``engines.json`` ``make_engine_options``\nof the kind: the input shape, the output, the precision,\nthe board's processor, ``cache_dir``) is not an option here: build the\nengine yourself for those: ``cls(engine=make_engine(slug, path, **options))``."
         },
         {
           "name": "download_model",
@@ -8719,7 +8743,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.1",
+          "value": "0.9.2",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -15842,7 +15866,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.1",
+          "value": "0.9.2",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ],
@@ -15852,17 +15876,27 @@
           "name": "EXPOSURE_LOW_BLUR",
           "kind": "data",
           "type": "dict",
-          "value": "{'auto_exposure': 3, 'exposure_min_ms': 0, 'exposure_max_ms': 10, 'gain_max': 95, 'exposure_priority': 1}",
+          "value": "{'auto_exposure': 3, 'exposure_min_ms': 0, 'exposure_max_ms': 10, 'gain_min': 0, 'gain_max': 95, 'exposure_priority': 1}",
           "exported_as": [
             "depz_camera_sdk.EXPOSURE_LOW_BLUR"
           ],
           "doc": "Automatic exposure for motion - SLAM, robots, a camera in the hand: gain first, and no exposure\nlonger than one half period of the mains (10 ms at 50 Hz, 8.3 ms at 60 Hz), the shortest that has no\nbands under lamps. Where there are no lamps, or bands do not matter, less blur still is one more\n``set(\"exposure_max_ms\", 5)``. It only sets these values: change any of them afterwards."
         },
         {
+          "name": "EXPOSURE_LOW_LIGHT",
+          "kind": "data",
+          "type": "dict",
+          "value": "{'auto_exposure': 3, 'exposure_min_ms': 0, 'exposure_max_ms': 80, 'gain_min': 0, 'gain_max': 95, 'exposure_priority': 0}",
+          "exported_as": [
+            "depz_camera_sdk.EXPOSURE_LOW_LIGHT"
+          ],
+          "doc": "Automatic exposure for dark rooms and a camera that stands still: as :data:`EXPOSURE_LOW_NOISE`,\nwith the longest exposure the camera has (about 60 ms at 50 Hz mains, 50 ms at 60 Hz). That is longer\nthan a frame: in the dark there are fewer frames per second."
+        },
+        {
           "name": "EXPOSURE_LOW_NOISE",
           "kind": "data",
           "type": "dict",
-          "value": "{'auto_exposure': 3, 'exposure_min_ms': 0, 'exposure_max_ms': 0, 'gain_max': 95, 'exposure_priority': 0}",
+          "value": "{'auto_exposure': 3, 'exposure_min_ms': 0, 'exposure_max_ms': 0, 'gain_min': 0, 'gain_max': 95, 'exposure_priority': 0}",
           "exported_as": [
             "depz_camera_sdk.EXPOSURE_LOW_NOISE"
           ],

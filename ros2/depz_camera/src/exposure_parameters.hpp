@@ -41,7 +41,9 @@ class ExposureParameters
 public:
   // Declares the parameters. Throws std::runtime_error for values that contradict each other.
   // camera: false for a recording and for a pair from ROS, which have nothing to set.
-  ExposureParameters(rclcpp::Node & node, bool camera);
+  // moves: the camera is carried or driven (slam:=true): what nobody gave of the automatic is the
+  // SDK's set for motion, EXPOSURE_LOW_BLUR.
+  ExposureParameters(rclcpp::Node & node, bool camera, bool moves = false);
 
   // A camera has been opened: it gets what was set, and the parameters read what it has. A setting
   // it refuses is a warning, never a failure.
@@ -50,10 +52,11 @@ public:
 private:
   // The settings in the units of the SDK's camera controls, by parameter.
   using Settings = std::map<std::string, double>;
+  using Written = std::vector<std::pair<std::string, double>>;  // controls, as they were written
   using Result = rcl_interfaces::msg::SetParametersResult;
 
   Result set(const std::vector<rclcpp::Parameter> & parameters);
-  void write(depz::Source & camera, const Settings & settings, Settings & before) const;
+  void write(depz::Source & camera, const Settings & settings, Written & before) const;
   void hold(depz::Source & camera);
   void read_back();
 

@@ -32,6 +32,7 @@ namespace depz_ros2
 struct DepthRequest
 {
   std::string model, variant, engine;
+  int threads = 0;  // the engine option num_threads; 0: not given
 
   // Nothing is named: the model and the engine are this computer's.
   bool by_default() const

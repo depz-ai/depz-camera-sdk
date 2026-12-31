@@ -98,6 +98,9 @@ typedef struct {
    * to reset it before its next frame; returns at once. None: DEPZ_E_NOT_FOUND
    * {"filter": slug}. libdepz_depth's depz_pipeline_filter_reset. */
   depz_status (*pipeline_filter_reset)(depz_pipeline *p, const char *slug);
+  /* Appended (struct_size): the threads of libdepz's OpenCV, 1 or more: one number for the process,
+     the last one given counts (a classical matcher's engine option num_threads). */
+  depz_status (*opencv_threads_set)(int32_t threads);
 } depz_internal_image_ops_t;
 
 /* The table, or NULL when abi_version is not DEPZ_INTERNAL_IMAGE_OPS_ABI. */

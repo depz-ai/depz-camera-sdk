@@ -218,6 +218,8 @@ void note_source_counts(depz_pipeline *p, int64_t now) {
 void publish_intrinsics(depz_pipeline *p) {
   std::lock_guard<std::mutex> lock(p->mmu);
   p->has_intrinsics = p->canvas->has_intrinsics();
+  const depz_stage_geometry_t &g = p->canvas->geometry();
+  p->depth_px_m = g.is_stereo != 0 && std::isfinite(g.fx) && std::isfinite(g.baseline_m) ? g.fx * g.baseline_m : 0.0;
   p->intrinsics = p->canvas->intrinsics();
   p->canvas_width = p->canvas->geometry().canvas_width;
   p->canvas_height = p->canvas->geometry().canvas_height;
@@ -1213,6 +1215,10 @@ void run_worker(depz_pipeline *p) {
         }
       }
     }
+    // once a second, while the canvas views are there; a monocular model needs one eye only
+    if (ok && run_stages && p->eyes_watch && p->eyes_watch->wants() && p->built_mono_eye_applies.load() != 1)
+      if (const auto fields = pipeline_fields(p))
+        p->eyes_watch->offer(*f.get(), p->canvas->geometry(), fields->max_disparity_px, f->info.right_shift_px);
     depz_pipeline::InFlight e;
     e.frame = std::move(f);
     e.submit_ns = now_ns();
@@ -1449,6 +1455,7 @@ depz_status stop_locked(depz_pipeline *p, bool may_detach, bool close_source = t
     p->worker.join();
   }
   if (p->recal_session) p->recal_session->stop();  // its thread ends before the source closes
+  if (p->eyes_watch) p->eyes_watch->stop();
   depz::base::stop_recording_at_pipeline_stop(p);
   p->state = depz_pipeline::State::stopped;
   {
@@ -1991,6 +1998,8 @@ DEPZ_API depz_status depz_pipeline_create(depz_source *s, depz_stage *const *sta
     // without the closed part, which then answers unavailable.
     if (const auto *h = depz::closed::base_hooks(); h != nullptr && h->recal_session != nullptr)
       p->recal_session.reset(h->recal_session(p));
+    if (const auto *h = depz::closed::base_hooks(); h != nullptr && h->eyes_watch != nullptr && pipeline_fields(p))
+      p->eyes_watch.reset(h->eyes_watch());
     // The source's calibration the pipeline's own is of (Python: _last_source_cal, the
     // instance base_calibration was cloned from): its first frame is then in sync.
     p->last_source_cal = p->source->active_calibration();
@@ -2450,6 +2459,13 @@ DEPZ_API depz_status depz_pipeline_info(depz_pipeline *p, depz_pipeline_info_t *
         v.input_height = p->canvas_height;
       }
     }
+    // what the depth stage's search reaches at this geometry; a monocular model has no such limit
+    if (v.max_disparity_px > 0.0 && v.mono_eye_applies == 0) {
+      const int32_t shift = v.has_canvas_layout != 0 ? v.canvas_layout_right_shift_px : 0;
+      std::lock_guard<std::mutex> mlock(p->mmu);
+      v.nearest_m = p->depth_px_m / (v.max_disparity_px + shift);
+    }
+    if (p->eyes_watch) v.eyes_view = p->eyes_watch->view();
     // no canvas built yet: the size it will have (outside mmu: the active calibration takes it)
     if (v.input_width <= 0 || v.input_height <= 0) {
       int32_t w = 0, h = 0;

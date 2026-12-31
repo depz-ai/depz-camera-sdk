@@ -262,7 +262,7 @@ public enum ControlScope: Sendable, Equatable, Hashable, CustomStringConvertible
 /// allows, then gain: `pipeline.controls(.camera).setMany(exposureLowNoise)` (Python: EXPOSURE_LOW_NOISE).
 public let exposureLowNoise: KeyValuePairs<String, ControlValue> = [
     "auto_exposure": .number(3), "exposure_min_ms": .number(0), "exposure_max_ms": .number(0),
-    "gain_max": .number(95), "exposure_priority": .number(0),
+    "gain_min": .number(0), "gain_max": .number(95), "exposure_priority": .number(0),
 ]
 
 /// Automatic exposure for motion (SLAM, robots, a camera in the hand): gain first, and no exposure
@@ -271,7 +271,15 @@ public let exposureLowNoise: KeyValuePairs<String, ControlValue> = [
 /// applied (Python: EXPOSURE_LOW_BLUR).
 public let exposureLowBlur: KeyValuePairs<String, ControlValue> = [
     "auto_exposure": .number(3), "exposure_min_ms": .number(0), "exposure_max_ms": .number(10),
-    "gain_max": .number(95), "exposure_priority": .number(1),
+    "gain_min": .number(0), "gain_max": .number(95), "exposure_priority": .number(1),
+]
+
+/// Automatic exposure for dark rooms and a camera that stands still: as `exposureLowNoise`, with the
+/// longest exposure the camera has, longer than a frame: in the dark fewer frames per second
+/// (Python: EXPOSURE_LOW_LIGHT).
+public let exposureLowLight: KeyValuePairs<String, ControlValue> = [
+    "auto_exposure": .number(3), "exposure_min_ms": .number(0), "exposure_max_ms": .number(80),
+    "gain_min": .number(0), "gain_max": .number(95), "exposure_priority": .number(0),
 ]
 
 /// The controls of one scope of a pipeline (Python: ControlSet): read, and set by name.

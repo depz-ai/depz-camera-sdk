@@ -265,6 +265,22 @@ public CanvasLayout? CanvasLayout { get; init; }
 
 Where the rectified eye sits in the canvas (as `Calibration.CanvasLayout` of the active calibration); null until the pipeline has placed its first frame (Python: PipelineInfo.canvas_layout).
 
+#### PipelineInfo.EyesView *(property)*
+
+```csharp
+public string EyesView { get; init; } = "unknown"
+```
+
+Whether the two eyes see anything in common, from a look once a second at the pictures a stereo model gets: "common"; "no_common_points" (a lens is covered, it is dark, or everything is nearer than `NearestM`: the depth shown now is a guess); "unknown" (no stereo depth stage, too few looks yet, no fresh frame, or a scene that does not let it be judged, as a bare wall: depth may well be right there). The depth itself does not change with it. Python: PipelineInfo.eyes_view.
+
+#### PipelineInfo.NearestM *(property)*
+
+```csharp
+public double? NearestM { get; init; }
+```
+
+Nothing nearer than this has a depth, metres: the model's disparity ceiling at this camera's focal length and baseline; null when not known (no ceiling, a wide-angle window, not started). Python: PipelineInfo.nearest_m.
+
 ### FilterInfo
 
 ```csharp
@@ -4932,6 +4948,14 @@ public static IReadOnlyDictionary<string, double> ExposureLowBlur { get; } = Exp
 ```
 
 Automatic exposure for motion (SLAM, robots, a camera in the hand): gain first, and no exposure longer than one half period of the mains. It only sets these values: change any of them afterwards. Where the camera runs its own automatic, SetMany returns the limits' names as not applied (Python: EXPOSURE_LOW_BLUR).
+
+#### DepzSdk.ExposureLowLight *(property)*
+
+```csharp
+public static IReadOnlyDictionary<string, double> ExposureLowLight { get; } = ExposureSet(80, 0)
+```
+
+Automatic exposure for dark rooms and a camera that stands still: as `ExposureLowNoise`, with the longest exposure the camera has, longer than a frame: in the dark fewer frames per second (Python: EXPOSURE_LOW_LIGHT).
 
 #### DepzSdk.GetSystemInfo
 

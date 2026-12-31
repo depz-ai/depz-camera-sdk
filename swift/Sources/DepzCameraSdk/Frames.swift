@@ -435,8 +435,11 @@ public final class FramePacket: @unchecked Sendable, CustomStringConvertible {
 public final class RawFrame: @unchecked Sendable {
     let frame: FrameRef
     private let info: depz_frame_info_t
+    /// The source whose grab gave it (nil: none): compared, never followed.
+    let grabbedFrom: OpaquePointer?
 
-    init(owning raw: OpaquePointer?) throws(DepzError) {
+    init(owning raw: OpaquePointer?, grabbedFrom: OpaquePointer? = nil) throws(DepzError) {
+        self.grabbedFrom = grabbedFrom
         frame = try FrameRef(owning: raw)
         info = try frame.info()
     }

@@ -57,7 +57,8 @@ a new file.
 
 A camera that moves wants short exposures. The set `exposureLowBlur` lets the SDK's automatic
 exposure raise the gain first and keep the exposure under one half period of the mains; `exposureLowNoise` is
-the default, the cleanest picture.
+the default, the cleanest picture. `exposureLowLight` is for dark
+rooms and a camera that stands still: longer exposures, fewer frames per second.
 
 ```swift
 import DepzCameraSdk
@@ -73,7 +74,7 @@ if let frame = try pipeline.get(timeout: .seconds(5)), let t = try frame.timing(
 try pipeline.stop()
 ```
 
-The settings of the automatic (`exposure_min_ms`, `exposure_max_ms`, `gain_max`,
+The settings of the automatic (`exposure_min_ms`, `exposure_max_ms`, `gain_min`, `gain_max`,
 `exposure_priority`, `exposure_lock`) and the exposure in ms (`exposure_ms`, written in manual
 exposure: `auto_exposure` 1) are ordinary camera controls, listed only where the SDK runs the
 exposure: today a Varius, a Minima or a Clarity on Linux. Elsewhere `setMany` returns their names as
@@ -127,6 +128,14 @@ The packs go to the shared engines folder, where the library finds them:
 
 - Linux: `$XDG_DATA_HOME/depz/engines` when that is set, else `~/.local/share/depz/engines`
 - macOS: `~/Library/Application Support/depz/engines`
+
+## SLAM
+
+Where the camera is, the path it took and a map of the place: the optional Swift package `DepzCameraSdkSlam`, with a
+native library of its own. A `SlamSession` runs beside a `Pipeline` on the same source or alone, live or on a recording.
+This package does not need it; without its library a session fails with `ErrorCode.unavailable`, "SLAM is not installed".
+Its sources are in `slam/`, open as these; the library is closed and comes compiled, `depz-slam-native-<version>-macos-arm64` on the
+release.
 
 ## Examples
 

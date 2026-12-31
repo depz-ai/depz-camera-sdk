@@ -46,6 +46,17 @@ struct Reliability
   bool exit_on_failure = true;
 };
 
+// slam:=true (slam.hpp). The map's file is not here: the parameter slam_map_file may change while
+// the node runs.
+struct SlamConfig
+{
+  bool on = false;
+  std::string library;                  // "": the SDK's, found by its name
+  std::string map_frame = "map", odom_frame = "odom";
+  std::string base_frame;               // "": parent_frame, or <prefix>_link without one
+  bool publish_tf = true;               // map -> odom -> base
+};
+
 struct NodeConfig
 {
   bool from_ros = false;  // input:=ros, a pair from ROS; input:=camera, a camera or a recording
@@ -60,6 +71,7 @@ struct NodeConfig
   // calibration:= a file with the camera's calibration (the SDK calibration JSON); "": the camera's
   std::string calibration_file;
   bool loop = true;       // the recording again, at its end
+  double frame_rate = 0.0;  // the camera's frames a second; 0: its default mode
   // false: a camera's frames are timed by their arrival, never by the camera's own clock
   bool camera_clock = true;
   Reliability reliability;
@@ -74,6 +86,7 @@ struct NodeConfig
   bool publish_tf = true;  // false: the robot's URDF owns every frame of the camera
   Mount mount;             // where <prefix>_link hangs on the robot
   DepthRequest depth;
+  SlamConfig slam;
 
   bool replay() const {return !recording.empty();}
 };

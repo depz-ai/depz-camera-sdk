@@ -21,7 +21,7 @@ Each camera family has its own pages next to this one:
 - **Cameras**: [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`camera_calibration`](#camera_calibration), [`stored_correction`](#stored_correction), [`clear_correction`](#clear_correction), [`CameraStatus`](#camerastatus), [`CameraInfo`](#camerainfo), [`CalibrationSource`](#calibrationsource), [`camera_on_usb_port`](#camera_on_usb_port), [`camera_family_controls`](#camera_family_controls), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial), [`camera_family_modes`](#camera_family_modes), [`CaptureMode`](#capturemode), [`ModeGeometry`](#modegeometry), [`add_usb_device`](#add_usb_device), [`remove_usb_device`](#remove_usb_device), [`wait_camera_event`](#wait_camera_event), [`CameraEvent`](#cameraevent), [`CameraEventKind`](#cameraeventkind), [`CameraState`](#camerastate)
 - **Controls**: [`Control`](#control), [`IntControl`](#intcontrol), [`FloatControl`](#floatcontrol), [`BoolControl`](#boolcontrol), [`StrControl`](#strcontrol)
 - **Cache**: [`get_cache_dir`](#get_cache_dir)
-- **Depz_Camera_Sdk**: [`__version__`](#__version__), [`EXPOSURE_LOW_BLUR`](#exposure_low_blur), [`EXPOSURE_LOW_NOISE`](#exposure_low_noise)
+- **Depz_Camera_Sdk**: [`__version__`](#__version__), [`EXPOSURE_LOW_BLUR`](#exposure_low_blur), [`EXPOSURE_LOW_LIGHT`](#exposure_low_light), [`EXPOSURE_LOW_NOISE`](#exposure_low_noise)
 - **System**: [`system_info`](#system_info), [`SystemInfo`](#systeminfo), [`AttachedCamera`](#attachedcamera)
 - **_Settings**: [`Settings`](#settings), [`configure`](#configure), [`current_settings`](#current_settings)
 - **Logging_Setup**: [`configure_logging`](#configure_logging), [`enable_default_logging`](#enable_default_logging)
@@ -337,7 +337,7 @@ offset and mono eye: :class:`~depz_camera_sdk_depth.DepthStage`).
 ### PipelineInfo
 
 ```python
-class PipelineInfo(source: Optional[depz_camera_sdk.SourceInfo], model: str, model_label: str, engine: Optional[str], input_size: tuple[int, int], max_disparity_px: Optional[float], disparity_offset_verified: bool, roi: Optional[depz_camera_sdk.InferenceRoi], streams: frozenset[depz_camera_sdk.Stream], filters: tuple[depz_camera_sdk.FilterInfo, ...], canvas_fit_mode: str, mono_eye_applies: bool, canvas_layout: Optional[depz_camera_sdk.CanvasLayout] = None, canvas_intrinsics: Optional[depz_camera_sdk.Intrinsics] = None, stages: tuple[dict, ...] = (), depth_scale_kind: str = 'metric') -> None
+class PipelineInfo(source: Optional[depz_camera_sdk.SourceInfo], model: str, model_label: str, engine: Optional[str], input_size: tuple[int, int], max_disparity_px: Optional[float], disparity_offset_verified: bool, roi: Optional[depz_camera_sdk.InferenceRoi], streams: frozenset[depz_camera_sdk.Stream], filters: tuple[depz_camera_sdk.FilterInfo, ...], canvas_fit_mode: str, mono_eye_applies: bool, canvas_layout: Optional[depz_camera_sdk.CanvasLayout] = None, canvas_intrinsics: Optional[depz_camera_sdk.Intrinsics] = None, stages: tuple[dict, ...] = (), depth_scale_kind: str = 'metric', eyes_view: str = 'unknown', nearest_m: Optional[float] = None) -> None
 ```
 
 What a :class:`Pipeline` runs, as of the call
@@ -2552,7 +2552,11 @@ a big.LITTLE CPU - at most ``engines.json`` ``default_threads.max``),
 OpenVINO, RKNN); ``mnn`` also takes ``device`` = ``"cpu"`` (the only
 device today) and ``cpus`` = ``"big"`` /
 ``"little"`` / ``"all"`` / a list of core numbers, OpenVINO
-``do_models_cache``, TensorRT ``builder_optimization_level``. An option
+``do_models_cache``, TensorRT ``builder_optimization_level``. A classical
+matcher (``sgbm``, ``stereo_bm``) has no engine and takes ``num_threads``
+alone: the threads of the SDK's OpenCV, one number for the process
+(decoding and rectifying take it too; the last one given counts; the
+disparity does not change; default: the board's, else one a core). An option
 that engine does not take, or a wrong value, is ``DepzError``
 ``invalid_argument`` (before anything is downloaded). What
 ``build_inference`` sets itself (``engines.json`` ``make_engine_options``
@@ -6698,6 +6702,14 @@ Automatic exposure for motion - SLAM, robots, a camera in the hand: gain first, 
 longer than one half period of the mains (10 ms at 50 Hz, 8.3 ms at 60 Hz), the shortest that has no
 bands under lamps. Where there are no lamps, or bands do not matter, less blur still is one more
 ``set("exposure_max_ms", 5)``. It only sets these values: change any of them afterwards.
+
+### EXPOSURE_LOW_LIGHT
+
+`dict` constant.
+
+Automatic exposure for dark rooms and a camera that stands still: as :data:`EXPOSURE_LOW_NOISE`,
+with the longest exposure the camera has (about 60 ms at 50 Hz mains, 50 ms at 60 Hz). That is longer
+than a frame: in the dark there are fewer frames per second.
 
 ### EXPOSURE_LOW_NOISE
 

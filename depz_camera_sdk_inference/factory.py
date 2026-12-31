@@ -277,7 +277,11 @@ def build_inference(
     OpenVINO, RKNN); ``mnn`` also takes ``device`` = ``"cpu"`` (the only
     device today) and ``cpus`` = ``"big"`` /
     ``"little"`` / ``"all"`` / a list of core numbers, OpenVINO
-    ``do_models_cache``, TensorRT ``builder_optimization_level``. An option
+    ``do_models_cache``, TensorRT ``builder_optimization_level``. A classical
+    matcher (``sgbm``, ``stereo_bm``) has no engine and takes ``num_threads``
+    alone: the threads of the SDK's OpenCV, one number for the process
+    (decoding and rectifying take it too; the last one given counts; the
+    disparity does not change; default: the board's, else one a core). An option
     that engine does not take, or a wrong value, is ``DepzError``
     ``invalid_argument`` (before anything is downloaded). What
     ``build_inference`` sets itself (``engines.json`` ``make_engine_options``
@@ -344,7 +348,7 @@ def _build_own(slug: str, variant_slug: str, engine: "Optional[str]",
         if variant.input_size and tuple(variant.input_size) == input_size:
             input_size = None           # the variant's own size
     if engine_options and not cls.NEURAL:
-        # the reference's _check_engine_takes(None, ...): a classical matcher takes no option
+        # a program's own classical matcher takes no option (the catalog's take num_threads)
         wrong = sorted(engine_options)
         raise DepzError(ErrorCode.INVALID_ARGUMENT,
                         f"engine (none: a classical matcher) takes no option {', '.join(wrong)} "

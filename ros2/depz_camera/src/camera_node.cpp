@@ -45,9 +45,11 @@
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
 
+#include "capture_mode.hpp"
 #include "frame_publisher.hpp"
 #include "node_config.hpp"
 #include "ros_input.hpp"
+#include "slam.hpp"
 #include "stream_report.hpp"
 
 namespace depz_ros2
@@ -125,10 +127,13 @@ CameraNode::CameraNode(const rclcpp::NodeOptions & options, std::function<void(i
   sdk_log_(get_logger()),
   config_(read_config(*this)),
   ctx_(make_context(sdk_log_, config_.camera_clock)),
-  exposure_(*this, !config_.from_ros && !config_.replay()),
+  exposure_(*this, !config_.from_ros && !config_.replay(), config_.slam.on),
   supervisor_(get_logger(), config_,
     {[this](const std::string & serial) {return connect(serial);},
-      [this](const depz::Frame & frame) {publisher_->publish(frame);}, std::move(on_exit)}) {
+      [this](const depz::Frame & frame) {
+        publisher_->publish(frame);
+        if (slam_) {slam_->frame_out(frame, publisher_->last_stamp());}
+      }, std::move(on_exit)}) {
   stages_ = depth_model_.start(ctx_, get_logger(), config_.depth);
   // the pipeline starts when the first pair is there: it gives the size of the eyes
   if (config_.from_ros) {
@@ -159,6 +164,9 @@ CameraNode::CameraNode(const rclcpp::NodeOptions & options, std::function<void(i
   diag_timer_ = create_wall_timer(std::chrono::seconds(1), [this] {diagnose();});
   if (config_.blind_range_m > 0.0) {
     blind_timer_ = create_wall_timer(kBlindPeriod, [this] {say_blind();});
+  }
+  if (config_.slam.on) {
+    slam_ = start_slam(*this, config_, [this] {return supervisor_.connection();});
   }
   supervisor_.start();
 }
@@ -198,7 +206,10 @@ depz::Source CameraNode::choose_source(const std::string & serial)
   try {
     const depz::CameraInfo camera = depz::find_camera(ctx_, serial);
     publisher_->set_eye_rotations(camera.eye_rotations_deg());
-    return camera.source();
+    if (config_.frame_rate == 0.0) {return camera.source();}
+    const std::string mode = mode_at_rate(camera.modes(), config_.frame_rate).slug;
+    RCLCPP_INFO(get_logger(), "frame_rate: the camera's mode %s", mode.c_str());
+    return camera.source(mode.c_str());
   } catch (const depz::DepzError & e) {
     if (e.code() != depz::ErrorCode::CAMERA_NOT_FOUND) {throw;}
     throw depz::DepzError(
@@ -329,6 +340,7 @@ void CameraNode::diagnose()
     } catch (const depz::DepzError &) {  // the pipeline has just ended: no status this second
     }
   }
+  if (slam_) {slam_->report(report);}
   diagnostic_msgs::msg::DiagnosticArray array;
   array.header.stamp = now();
   array.status.push_back(

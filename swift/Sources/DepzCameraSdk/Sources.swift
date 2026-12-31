@@ -137,7 +137,7 @@ public class FrameSource {
         if atEOF { return nil }
         if st == ErrorCode.timeout.rawValue { return nil }
         try check(st)
-        return try RawFrame(owning: f)
+        return try RawFrame(owning: f, grabbedFrom: source.raw)
     }
 
     /// Closes it; it may be opened again.

@@ -471,6 +471,26 @@ Negotiated negotiate(Endpoint0 &ep0, const UvcDescriptors &uvc, const std::strin
   return n;
 }
 
+int64_t urb_cost(const Negotiated &n) {
+  return n.urb_bytes + (n.transfer == "iso" ? 16 * static_cast<int64_t>(n.packets) : 0) + 1024;
+}
+
+int queue_urbs(const Negotiated &n, int speed, int64_t room) {
+  int64_t urbs;
+  if (n.alt) {
+    // a service interval: 2^(bInterval - 1) frames of 1 ms at full speed, microframes of 125 us above it
+    const int64_t unit = speed == SPEED_FULL || speed == SPEED_LOW ? 1'000'000 : 125'000;
+    const int64_t each = (unit << (std::clamp(n.alt->interval, 1, 16) - 1)) * n.packets;
+    urbs = (QUEUE_NS + each - 1) / each + 1;
+  } else {
+    // bulk has no fixed time: the most the pictures of QUEUE_NS can be
+    const int64_t period = std::max<int64_t>(1, n.probe.dwFrameInterval) * 100;
+    const int64_t pictures = (QUEUE_NS + period - 1) / period;
+    urbs = (pictures * n.max_frame_size() + n.urb_bytes - 1) / n.urb_bytes + 1;
+  }
+  return static_cast<int>(std::max<int64_t>(n.urbs, std::min(urbs, room / urb_cost(n))));
+}
+
 // ---- payloads into frames ---------------------------------------------------------
 
 PayloadDecoder::PayloadDecoder(uint32_t max_frame_size, bool compressed, size_t meta_capacity,

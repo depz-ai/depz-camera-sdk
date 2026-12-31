@@ -59,6 +59,7 @@ inline constexpr Name kReopen{"depz-reopen"};        // a source reopened with a
 inline constexpr Name kStop{"depz-stop"};            // the end of a pipeline stopped in a callback of its worker
 inline constexpr Name kInference{"depz-infer"};      // a model's runner (built-in engine slots, an own model)
 inline constexpr Name kRecalibration{"depz-recal"};  // the recalibration's measurements
+inline constexpr Name kEyes{"depz-eyes"};            // whether the two eyes see the same (closed: base/eyes_watch)
 inline constexpr Name kCorrectionUpload{"depz-recal-up"};  // the correction store's web upload
 inline constexpr Name kLocalCopies{"depz-copies"};  // this computer's copy of a correction (closed: calibration/local_copies)
 inline constexpr Name kRecorder{"depz-recorder"};    // a recording's writer

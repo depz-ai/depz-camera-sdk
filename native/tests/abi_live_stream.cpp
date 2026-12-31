@@ -69,6 +69,7 @@ struct Unit {
   std::condition_variable cv;
   std::atomic<Sends> sends{Sends::pictures};
   std::atomic<int> opens{0}, closes{0};
+  std::atomic<int> asked{0};                   // how often a stream was asked for a picture
   std::atomic<int> headerless_starts{0};       // so many of its next streams have no headers
   std::atomic<bool> cured_by_an_open{false};   // an open makes it send again
   std::atomic<bool> gone{false};               // every open is refused
@@ -79,6 +80,7 @@ class Stream final : public depz::platform::CaptureStream {
  public:
   Stream(Unit &u, bool no_headers) : u_(u), no_headers_(no_headers) {}
   std::optional<depz::platform::StreamFrame> next(int32_t timeout_ms) override {
+    u_.asked++;
     const Sends sends = u_.sends;
     if (sends == Sends::nothing) {
       std::this_thread::sleep_for(std::chrono::milliseconds(std::min(timeout_ms, 5)));
@@ -199,8 +201,10 @@ struct Rig {
   int stall(Sends how = Sends::nothing) {
     REQUIRE(get(10000) == DEPZ_OK);
     u.sends = how;
-    const int opens = u.opens;
-    while (get(20) == DEPZ_OK) {
+    const int opens = u.opens, asked = u.asked;
+    // asked twice since: the last whole picture has left the camera; a loaded computer may bring it late
+    REQUIRE(within(10, [&] { return u.asked >= asked + 2; }));
+    while (get(100) == DEPZ_OK) {
     }
     return opens;
   }

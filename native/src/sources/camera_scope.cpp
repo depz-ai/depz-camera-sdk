@@ -362,6 +362,13 @@ std::vector<std::pair<std::string, ojson>> writes_of(const std::vector<depz_cont
   for (const bool gate : {true, false})
     for (const depz_control_t &c : now)
       if ((gates.count(c.name) != 0) == gate && written(c.name)) out.emplace_back(c.name, values[c.name]);
+  // a smallest gain above the largest is refused: moving up, the largest goes first
+  const auto at = [&](const char *n) { return std::find_if(out.begin(), out.end(), [&](const auto &w) { return w.first == n; }); };
+  const auto low = at("gain_min"), high = at("gain_max");
+  if (low != out.end() && high != out.end() && low->second.is_number())
+    for (const depz_control_t &c : now)
+      if (std::string_view(c.name) == "gain_max" && c.has_value && low->second.get<double>() > c.value)
+        std::iter_swap(low, high);
   for (const auto &[n, v] : values.items())
     if (!names.count(n)) out.emplace_back(n, v);
   return out;
@@ -371,6 +378,11 @@ void apply_initial_controls(platform::CameraControls &handle, ExposureSettings *
                             const std::function<void(const std::string &)> &warn,
                             const ObservedWrites &with) {
   if (!values.is_object()) return;
+  // both gain limits given: what a program set before must not refuse one of them
+  if (limits != nullptr && limits->has("gain_min") && values.contains("gain_min") && values.contains("gain_max")) {
+    limits->set("gain_min", 0);
+    limits->set("gain_max", 95);
+  }
   for (const auto &[name, given] : values.items()) {
     auto failed = [&] {
       if (warn) warn("initial control " + depz::py::str_repr(name) + "=" + value_repr(given) + " failed (non-fatal)");

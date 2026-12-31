@@ -101,10 +101,12 @@ std::vector<const depz::StageHandle *> DepthModel::start(
     request = resolve_depth(ctx, log, asked, failed);
     if (request.model == "none") {return {};}
     try {
+      depz::EngineOptions options = depz::engine_options();
+      options.num_threads = request.threads;
       inference_.emplace(
         depz::Inference::create(
           ctx, request.model.c_str(), request.variant.c_str(),
-          request.engine.empty() ? nullptr : request.engine.c_str()));
+          request.engine.empty() ? nullptr : request.engine.c_str(), 0, 0, options));
       break;
     } catch (const depz::DepzError & e) {
       // the node's own choice gives way to the next engine; one that was named is the error, and so
@@ -122,8 +124,9 @@ std::vector<const depz::StageHandle *> DepthModel::start(
   }
   const std::optional<depz::RunningEngineInfo> engine = inference_->engine_info();
   RCLCPP_INFO(
-    log, "depth: %s %s on %s", request.model.c_str(), request.variant.c_str(),
-    engine ? engine->slug : "the CPU");
+    log, "depth: %s %s on %s%s", request.model.c_str(), request.variant.c_str(),
+    engine ? engine->slug : "the CPU",
+    request.threads > 0 ? (", num_threads " + std::to_string(request.threads)).c_str() : "");
   stage_ = depz::make_depth_stage(*inference_);
   return {&stage_};
 }

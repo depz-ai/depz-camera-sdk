@@ -27,7 +27,7 @@ def _mode(d: dict) -> CaptureMode:
 
 
 # what the SDK's automatic exposure adds to a camera's controls
-_AUTOMATIC_EXPOSURE = frozenset({"exposure_ms", "exposure_min_ms", "exposure_max_ms", "gain_max",
+_AUTOMATIC_EXPOSURE = frozenset({"exposure_ms", "exposure_min_ms", "exposure_max_ms", "gain_min", "gain_max",
                                  "exposure_priority", "exposure_lock"})
 
 

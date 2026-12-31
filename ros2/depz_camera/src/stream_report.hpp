@@ -62,6 +62,9 @@ struct StreamReport
   // the recalibration's status as values (recalibration, recalibration_state, ...); none without a
   // pipeline
   std::vector<std::pair<std::string, std::string>> recalibration;
+  // slam:=true: its state and numbers as values
+  std::vector<std::pair<std::string, std::string>> slam;
+  std::string slam_trouble;  // it leaves out too many pictures, in words ("": it does not)
   // where the calibration comes from: "camera", "file <path>" ("": a pair from ROS), and what that
   // means for the recalibration
   std::string calibration, calibration_note;
@@ -69,8 +72,9 @@ struct StreamReport
 
 // ERROR: the camera is lost, or has failed, or was silent for more than two seconds, or its picture
 // is blind or its last cloud too old, blind_range_m (WARN for a ROS input that is quiet: it may
-// come back by itself); WARN when a frame could not be published (since the start); the values say
-// why. `name` is the node's place in the graph (its namespace names the camera).
+// come back by itself); WARN when SLAM leaves out too many frames, or when a frame could not be
+// published (since the start); the values say why. `name` is the node's place in the graph (its
+// namespace names the camera).
 diagnostic_msgs::msg::DiagnosticStatus diagnostic_status(
   const std::string & name,
   const StreamReport & report);

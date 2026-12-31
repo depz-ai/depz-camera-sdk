@@ -33,9 +33,9 @@ from .sources import CameraSource, FrameSource, MkvSource
 from .sources.types import FrameTiming, PointTime, RawFrame, SourceInfo, SourceStats
 from .system import AttachedCamera, SystemInfo, system_info
 from .timing import host_clock_ns
-from .timing.exposure_sets import EXPOSURE_LOW_BLUR, EXPOSURE_LOW_NOISE
+from .timing.exposure_sets import EXPOSURE_LOW_BLUR, EXPOSURE_LOW_LIGHT, EXPOSURE_LOW_NOISE
 
-__version__ = "0.9.1"
+__version__ = "0.9.2"
 """The client package's version."""
 
 # The native library this package runs on (``depz_version()``); public names are
@@ -65,7 +65,7 @@ __all__ = [
     "Recalibration", "RecalibrationConfig", "RecalibrationMode", "RecalibrationProfile", "RecalibrationStatus",
     "RecalibrationEvent", "Correction", "ControlSet", "Intrinsics",
     "RawFrame", "FrameTiming", "PointTime", "SourceInfo", "SourceStats", "host_clock_ns",
-    "EXPOSURE_LOW_BLUR", "EXPOSURE_LOW_NOISE",
+    "EXPOSURE_LOW_BLUR", "EXPOSURE_LOW_LIGHT", "EXPOSURE_LOW_NOISE",
 ]
 
 

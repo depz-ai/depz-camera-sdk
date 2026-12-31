@@ -111,7 +111,10 @@ public:
     const bool manual = v.at("auto_exposure") == 1.0;
     if (!v.count(name) || memory_->refuses.count(name)) {return false;}
     if ((name == "exposure" || name == "exposure_ms" || name == "gain") && !manual) {return false;}
-    v[name] = name == "exposure_max_ms" && value == 10.0 ? 9.97 :
+    if (name == "gain_min" && value > v.at("gain_max")) {return false;}
+    if (name == "gain_max" && value < v.at("gain_min")) {return false;}
+    const bool limit = name == "exposure_max_ms" || name == "exposure_min_ms";
+    v[name] = limit && value == 10.0 ? 9.97 : name == "exposure_max_ms" && value == 80.0 ? 59.84 :
       name == "exposure_ms" && value == 5.0 ? 4.99 : value;
     memory_->written.push_back(name);
     return true;
@@ -129,7 +132,7 @@ std::shared_ptr<Memory> new_memory(bool limits)
   if (limits) {
     m->values.insert(
       {{"exposure_ms", 9.97}, {"exposure_min_ms", 0.04}, {"exposure_max_ms", 29.92},
-        {"gain_max", 62}, {"exposure_priority", 0}, {"exposure_lock", 0}});
+        {"gain_min", 0}, {"gain_max", 62}, {"exposure_priority", 0}, {"exposure_lock", 0}});
   }
   return m;
 }
@@ -140,10 +143,12 @@ protected:
   // A node with the exposure parameters alone, and the cameras it is given.
   struct Rig
   {
-    Rig(const std::string & name, const std::vector<rclcpp::Parameter> & given, bool camera = true)
+    Rig(
+      const std::string & name, const std::vector<rclcpp::Parameter> & given, bool camera = true,
+      bool moves = false)
     : node(std::make_shared<rclcpp::Node>(
           name, rclcpp::NodeOptions().parameter_overrides(given))),
-      parameters(std::make_unique<ExposureParameters>(*node, camera)) {}
+      parameters(std::make_unique<ExposureParameters>(*node, camera, moves)) {}
     std::shared_ptr<Memory> plug(std::shared_ptr<Memory> memory)
     {
       source = std::make_shared<depz::Source>(
@@ -218,6 +223,102 @@ TEST_F(Exposure, a_running_node_takes_a_change) {
     camera->written, (std::vector<std::string>{"power_line_frequency", "exposure_ms"}));
   EXPECT_TRUE(rig.set({{"auto_exposure", true}}).successful);
   EXPECT_EQ(rig.number("exposure_ms"), 0);
+}
+
+// The README's table of modes (Exposure): each as it is written there, one after the other on a
+// running node.
+TEST_F(Exposure, the_modes_of_the_viewer) {
+  Rig rig("modes", {});
+  const auto camera = rig.plug(new_memory(true));
+  const auto limits = [&] {
+      return std::vector<double>{camera->at("auto_exposure"), camera->at("exposure_priority"),
+      camera->at("exposure_min_ms"), camera->at("exposure_max_ms")};
+    };
+  const rclcpp::Parameter automatic("auto_exposure", true), quiet("exposure_priority", "low_noise"),
+  sharp("exposure_priority", "low_blur"), no_min("exposure_min_ms", 0.0);
+  ASSERT_TRUE(rig.set({automatic, sharp, no_min, {"exposure_max_ms", 10.0}}).successful);
+  EXPECT_EQ(limits(), (std::vector<double>{3, 1, 0, 9.97}));
+  ASSERT_TRUE(rig.set({automatic, quiet, no_min, {"exposure_max_ms", 80.0}}).successful);
+  EXPECT_EQ(limits(), (std::vector<double>{3, 0, 0, 59.84})) << "low light";
+  // locked exposure, from manual: the limits are there before the automatic goes on
+  ASSERT_TRUE(rig.set({{"auto_exposure", false}, {"exposure_ms", 5.0}}).successful);
+  camera->written.clear();
+  ASSERT_TRUE(
+    rig.set({automatic, {"exposure_min_ms", 10.0}, {"exposure_max_ms", 10.0}}).successful);
+  EXPECT_EQ(limits(), (std::vector<double>{3, 0, 9.97, 9.97}));
+  EXPECT_EQ(camera->written.back(), "auto_exposure");
+  EXPECT_DOUBLE_EQ(rig.number("exposure_min_ms"), rig.number("exposure_max_ms"));
+  ASSERT_TRUE(rig.set({automatic, quiet, no_min, {"exposure_max_ms", 0.0}}).successful);
+  EXPECT_EQ(limits(), (std::vector<double>{3, 0, 0, 0})) << "less noise: no limit";
+}
+
+// gain_min = gain_max. The SDK looks at every single write, so the order matters.
+TEST_F(Exposure, a_locked_gain_moves_in_one_call) {
+  Rig rig("gain", {{"gain_min", 30}, {"gain_max", 30}});
+  const auto camera = rig.plug(new_memory(true));
+  const auto gains = [&] {
+      return std::vector<double>{camera->at("gain_min"), camera->at("gain_max")};
+    };
+  EXPECT_EQ(gains(), (std::vector<double>{30, 30}));
+  for (const int gain : {50, 10, 62, 0}) {
+    const auto moved = rig.set({{"gain_max", gain}, {"gain_min", gain}});
+    ASSERT_TRUE(moved.successful) << gain << ": " << moved.reason;
+    EXPECT_EQ(gains(), (std::vector<double>(2, gain)));
+    EXPECT_EQ(rig.number("gain_min"), gain);
+  }
+  ASSERT_TRUE(rig.set({{"gain_max", 20}, {"gain_min", 20}}).successful);
+  EXPECT_FALSE(rig.set({{"gain_min", 21}}).successful) << "above gain_max";
+  EXPECT_FALSE(rig.set({{"gain_max", 19}}).successful) << "below gain_min";
+  // refused after the gain was written: the lock is put back, up and down
+  camera->refuses = {"exposure_priority"};
+  for (const int gain : {50, 10}) {
+    EXPECT_FALSE(
+      rig.set({{"gain_min", gain}, {"gain_max", gain}, {"exposure_priority", "low_blur"}})
+      .successful);
+    EXPECT_EQ(gains(), (std::vector<double>{20, 20})) << gain;
+  }
+  // away: what contradicts itself is refused here, no camera does
+  rig.source.reset();
+  EXPECT_FALSE(rig.set({{"gain_min", 40}, {"gain_max", 30}}).successful);
+  EXPECT_TRUE(rig.set({{"gain_min", 40}, {"gain_max", 40}}).successful);
+  const auto back = rig.plug(new_memory(true));
+  EXPECT_EQ(back->at("gain_min"), 40);
+  EXPECT_EQ(back->at("gain_max"), 40);
+  EXPECT_THROW(Rig("gains_crossed", {{"gain_min", 40}, {"gain_max", 30}}), std::runtime_error);
+}
+
+// slam:=true: the SDK's set for motion, but for what was given; nothing beside a manual exposure
+TEST_F(Exposure, a_camera_that_moves_gets_short_exposures) {
+  const auto set = [](const char * name) {
+      for (const auto & [control, value] : depz::EXPOSURE_LOW_BLUR) {
+        if (control == name) {return std::stod(value.json());}
+      }
+      throw std::runtime_error(name);
+    };
+  Rig all("moves", {}, true, true);
+  auto camera = new_memory(true);
+  camera->values["auto_exposure"] = 1;  // as another program left it
+  all.plug(camera);
+  for (const char * name :
+    {"auto_exposure", "exposure_min_ms", "gain_min", "gain_max", "exposure_priority"})
+  {
+    EXPECT_EQ(camera->at(name), set(name)) << name;
+  }
+  EXPECT_EQ(set("exposure_max_ms"), 10);
+  EXPECT_DOUBLE_EQ(camera->at("exposure_max_ms"), 9.97);
+  ASSERT_TRUE(all.set({{"exposure_priority", "low_noise"}}).successful) << "still the user's";
+
+  Rig shorter("moves_5", {{"exposure_max_ms", 5.0}}, true, true);
+  camera = shorter.plug(new_memory(true));
+  EXPECT_EQ(camera->at("exposure_max_ms"), 5);
+  EXPECT_EQ(camera->at("exposure_priority"), 1);
+
+  Rig manual("moves_manual", {{"auto_exposure", false}, {"gain", 20}}, true, true);
+  camera = manual.plug(new_memory(true));
+  EXPECT_EQ(camera->written, (std::vector<std::string>{"auto_exposure", "gain"}));
+
+  Rig recording("moves_recording", {}, false, true);
+  EXPECT_EQ(recording.number("exposure_max_ms"), 0);
 }
 
 TEST_F(Exposure, a_refused_value_changes_nothing_and_says_why) {

@@ -215,12 +215,21 @@ Fetcher::Fetcher(FetcherConfig cfg)
   if (cfg_.bundled_dirs.empty()) cfg_.bundled_dirs.push_back(sdk_plugin_dir());
 }
 
-std::string Fetcher::system_library(const ComponentFile &f) const {
+Fetcher::SystemRuntime Fetcher::system_runtime(const Component &c, const ComponentFile &f) const {
+  SystemRuntime r;
   for (const auto &p : f.system_paths) {
     std::error_code ec;
-    if (fs::is_regular_file(u8::path(p), ec)) return p;
+    if (!fs::is_regular_file(u8::path(p), ec)) continue;
+    r = {p, file_version(c, p), false};
+    // Two packs' rows can name the same file, each for its own versions of it (libnvinfer.so.10:
+    // JetPack 6's TensorRT 10.3 is tensorrt12's, JetPack 7's tensorrt13's).
+    const std::string &below = c.below_for(&f);
+    r.accepted = !r.version.empty() && compare_versions(r.version, c.min_for(&f)) >= 0 &&
+                 (below.empty() || compare_versions(r.version, below) < 0);
+    for (const auto &q : f.preload) r.accepted = r.accepted && fs::is_regular_file(u8::path(p).parent_path() / u8::path(q), ec);
+    if (r.accepted) break;
   }
-  return "";
+  return r;
 }
 
 std::string Fetcher::bundled_library(const Component &c, const ComponentFile &f) const {
@@ -267,12 +276,18 @@ std::vector<Fetcher::Planned> Fetcher::plan(const std::vector<std::string> &pack
         throw EngineError(DEPZ_E_UNSUPPORTED_PLATFORM, "the pack has no runtime for this platform",
                           {{"pack", name}, {"component", cn}, {"platform", platform_}});
       if (f->system()) {  // the operating system's (JetPack's TensorRT): nothing to download or pack
-        if (for_this_host && system_library(*f).empty())
+        if (!for_this_host) continue;
+        const SystemRuntime r = system_runtime(*c, *f);
+        if (!r.accepted) {
+          json details = {{"pack", name}, {"component", cn}, {"library", f->library}, {"looked_in", f->system_paths}};
+          if (!r.version.empty()) details["found_version"] = r.version;
           throw EngineError(DEPZ_E_NOT_FOUND,
                             "the " + name + " engine's runtime comes with " +
                                 (f->system_package.empty() ? std::string("the system") : f->system_package) +
+                                (r.version.empty() ? std::string() : "; this system's is version " + r.version) +
                                 ": install it with the system's package manager",
-                            {{"pack", name}, {"component", cn}, {"library", f->library}, {"looked_in", f->system_paths}});
+                            details);
+        }
         continue;
       }
       if (f->bundled()) {  // ships with the SDK: nothing to download, pack or install
@@ -940,15 +955,15 @@ json Fetcher::list() const {
         comps.push_back({{"name", cn}, {"offered", false}});
         continue;
       }
-      if (f->system()) {  // the operating system's: installed when the system has it
-        const std::string lib = system_library(*f);
-        installed = installed && !lib.empty();
+      if (f->system()) {  // the operating system's: installed when the system has it, in a version this pack takes
+        const SystemRuntime r = system_runtime(*c, *f);
+        installed = installed && r.accepted;
         comps.push_back({{"name", cn},
-                         {"version", lib.empty() ? std::string() : file_version(*c, lib)},  // the system's, not the pin
+                         {"version", r.version},  // the system's, not the pin
                          {"source", "system"},
                          {"system_package", f->system_package},
-                         {"installed", !lib.empty()},
-                         {"library", lib},
+                         {"installed", r.accepted},
+                         {"library", r.library},
                          {"download_size", 0},
                          {"disk_size", 0},
                          {"licence", c->licence_id},

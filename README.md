@@ -30,12 +30,12 @@ irm https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-
 
 ```sh
 # Linux x86_64
-curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-Ubuntu-x86_64.sh | sh
+curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-Ubuntu-x86_64.sh -o depz.sh && sh depz.sh
 # Linux ARM64 (aarch64: desktops, Raspberry Pi 4 / 5, Rockchip boards, Arduino VENTUNO Q,
 # NVIDIA Jetson; the board is detected)
-curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-Ubuntu-aarch64.sh | sh
+curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-Ubuntu-aarch64.sh -o depz.sh && sh depz.sh
 # macOS 15 Sequoia or newer, Apple Silicon (a preview; Intel Macs are not supported)
-curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-macOS.sh | sh
+curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-macOS.sh -o depz.sh && sh depz.sh
 ```
 
 Developers, from PyPI (pick the extra of your hardware):
@@ -67,6 +67,9 @@ about 25 times faster than its CPU; the Snapdragon NPU is not used.
 **Web pages:** `npm install @depz/camera-sdk-web` (a live camera: Chrome and Edge on a computer).
 **iPhone, iPad (iOS 17 or newer):** the Swift package `DepzCameraSdk-ios-<version>.zip` on the
 [release](https://github.com/depz-ai/depz-camera-sdk/releases/latest); its folder is added to an Xcode project.
+**SLAM** (where the camera is and a map of the place): `pip install "depz-camera-sdk[slam]"`,
+`dotnet add package Depz.Camera.Sdk.Slam`, `cargo add depz-camera-sdk-slam`; its library for C, C++ and Rust:
+`depz-slam-native-<version>-<platform>` on the release.
 **Java:** Maven Central `io.github.depz-ai:depz-camera-sdk` (0.3.5 until January 2027).
 
 `depz-camera-sdk` installs the SDK's three packages at one version:
@@ -104,12 +107,12 @@ each with its `.sha256`. Certificate SHA-256
 | [Releases](https://github.com/depz-ai/depz-camera-sdk/releases) | Wheels for Linux, Windows (x64, ARM64) and macOS, the end-user installers, the C / C++ archives, the NuGet and Unity packages, the Swift package for iPhone and iPad, the web SDK's npm package, the Android APKs, the release manifest |
 | `depz_camera_sdk/`, `depz_camera_sdk_inference/`, `depz_camera_sdk_depth/` | Read-only mirror of the Python SDK's open source: the extension surface you subclass and read (controls, filters, engine and model interfaces and registries, data types, the package API) |
 | `depz_camera_metadata_codec/` | The open part of the metadata codec (`depz-camera-metadata-codec`): the lens projections (`lensmath/`: Kannala-Brandt, EUCM, mrcal's splined model) and the camera catalog |
-| `csharp/` | The C# binding's sources (`Depz.Camera.Sdk`, Apache-2.0) |
-| `swift/` | The Swift binding's sources (macOS, iPhone and iPad, Apache-2.0) |
+| `csharp/` | The C# binding's sources (`Depz.Camera.Sdk`, Apache-2.0); `csharp/slam/`: `Depz.Camera.Sdk.Slam` |
+| `swift/` | The Swift binding's sources (macOS, iPhone and iPad, Apache-2.0); `swift/slam/`: SLAM, macOS only |
 | `web/` | The TypeScript sources of the SDK for web pages (`@depz/camera-sdk-web`, Apache-2.0). Its core comes compiled in the npm package; the package cannot be built from here |
 | `ros2/` | The ROS 2 driver's sources (package `depz_camera`, Humble and Jazzy, Apache-2.0); its `.deb` files are on the releases |
 | `examples/` | Python examples: `depth_frames.py` (find a camera, run a depth model, read frames with their timing, the recalibration status) |
-| `native/` | The open part of the native SDK (C++20 inside, a C ABI outside); its own `README.md` says what is ported |
+| `native/` | The open part of the native SDK (C++20 inside, a C ABI outside); its own `README.md` says what is ported. `native/slam/`: the header of SLAM; its library is closed and comes compiled |
 | `unity/` | The Unity package `com.depz.camera-sdk` as released, native libraries included (final releases): add `https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v<version>` in Unity's Package Manager. A release candidate's package is the `.tgz` on its release |
 | `docs/` | The SDK guide and the generated API reference |
 

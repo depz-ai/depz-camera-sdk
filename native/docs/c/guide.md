@@ -147,6 +147,13 @@ int main(void) {
 }
 ```
 
+## SLAM
+
+Where the camera is, the path it took and a map of the place: `depz/slam.h`, over a library of its own. `libdepz_slam` is not in
+this archive: take `depz-slam-native-<version>-<platform>` of the same release and unpack it over this one, so that it lies beside
+`libdepz`. A `depz_slam_session` runs on a camera or a recording, beside a pipeline or alone; the header describes it. On Linux
+link it with `-l:libdepz_slam.so.0`; on Windows load `depz_slam.dll` at run time. On x86-64 it needs AVX2, FMA and BMI2.
+
 ## Which model on which device
 
 A depth stage names its model (`depz_inference_create(ctx, family, variant, ...)`); these are the ones to start with

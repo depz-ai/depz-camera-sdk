@@ -35,8 +35,8 @@ pair from ROS, not from a camera: BASE/left/image_raw, BASE/left/camera_info and
 (BASE empty: in/... in the node's namespace); the frames are the sender's. rectified:=true says the
 images of the ros entries are rectified already; approx_sync:=true matches their stamps within 10
 ms. container:=true loads the nodes into one process (a component container, intra-process: no
-copies between the nodes in it); depth_model, depth_variant and depth_engine are the depth
-parameters of every node (depth_model:=none: the pair only). cloud_decimation (1, 2 or 4),
+copies between the nodes in it); depth_model, depth_variant, depth_engine and depth_threads are the
+depth parameters of every node (depth_model:=none: the pair only). cloud_decimation (1, 2 or 4),
 cloud_max_rate_hz (0: every frame), cloud_min_range_m, cloud_max_range_m (0: no bound) and
 cloud_color, cloud_time are the parameters of the nodes' `points` (README, Point cloud);
 blind_range_m (0: off) and blind_texture make `blind/points` a wall that far ahead of a covered
@@ -54,11 +54,14 @@ cannot mend. recalibration (off | memory | store) and recalibration_web_copy are
 camera entries (README, Recalibration); calibration:=FILE gives the only camera of the launch its
 calibration from a file (save_calibration writes one), several cameras take theirs from
 params_file, one block per node (README, A calibration from a file). auto_exposure,
-exposure_priority, exposure_min_ms, exposure_max_ms, gain_max, exposure_ms, gain,
+exposure_priority, exposure_min_ms, exposure_max_ms, gain_min, gain_max, exposure_ms, gain,
 white_balance_lock and power_line_frequency are the exposure parameters of the camera entries
 (README, Exposure); one not given stays as the camera has it, and all of them change while a node
-runs. params_file is a ROS parameters file for every node (README, QoS: the QoS of the plain
-publishers is set there).
+runs. slam:=true gives the only camera of the launch its path and the map of the place (README,
+Path and map; depz_path_and_map.launch.py is made for it), with slam_map_file, slam_base_frame,
+slam_publish_tf and slam_library. frame_rate is the camera's frames a second, where it has them (0:
+its default; README, Frame rate). params_file is a ROS parameters file for every node (README, QoS:
+the QoS of the plain publishers is set there).
 """
 
 from pathlib import Path
@@ -71,6 +74,7 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration as Arg
 from launch_ros.actions import ComposableNodeContainer, Node
 from launch_ros.descriptions import ComposableNode
+from launch_ros.parameter_descriptions import ParameterValue
 
 ARGS = {
     'cameras': (
@@ -86,6 +90,7 @@ ARGS = {
     ),
     'depth_variant': ('', "the model's variant (empty: the SDK's)"),
     'depth_engine': ('', 'inference engine, e.g. tensorrt-fp16, onnx-cpu (empty: the SDK picks)'),
+    'depth_threads': ('0', "the depth model's CPU threads (0: the engine's own number)"),
     'parent_frame': ('', "the robot's frame the camera hangs on (empty: <name>_link is a root)"),
     'mount_xyz': ('0,0,0', "the camera's link in parent_frame, metres: x,y,z"),
     'mount_rpy': ('0,0,0', "the camera's link in parent_frame, radians: roll,pitch,yaw"),
@@ -123,11 +128,25 @@ ARGS = {
     ),
     'exposure_min_ms': ('', "the automatic's shortest exposure, ms (0: the camera's)"),
     'exposure_max_ms': ('', "the automatic's longest exposure, ms (0: what fits the frame)"),
+    'gain_min': ('', "the automatic's smallest gain (0: none; as gain_max: locked)"),
     'gain_max': ('', "the automatic's largest gain"),
     'exposure_ms': ('', 'with auto_exposure:=false: the exposure, ms'),
     'gain': ('', 'with auto_exposure:=false: the gain'),
     'white_balance_lock': ('', 'true: the automatic white balance is off'),
     'power_line_frequency': ('', "the lamps' mains: 50 | 60 | 0 (off)"),
+    'slam': ('false', 'one camera: its path and the map of the place (README, Path and map)'),
+    'slam_map_file': ('', "slam: the map's file, gone on in when it is there (empty: a new map)"),
+    'slam_base_frame': (
+        '',
+        "slam: the robot's frame the path is of (empty: parent_frame, or <name>_link)",
+    ),
+    'slam_publish_tf': ('true', 'slam: map -> odom -> base on /tf (false: another node does)'),
+    'slam_library': ('', "slam: the SDK's SLAM library, a file (empty: the installed one)"),
+    'frame_rate': (
+        '0',
+        "camera entries: frames a second, one of the camera's rates, e.g. 60 (0: its default)",
+    ),
+    'loop': ('true', 'recordings: again at their end (false: once, then the node ends)'),
     'camera_clock': (
         'true',
         "camera entries: time the frames by the camera's own clock (false: by their arrival)",
@@ -154,6 +173,7 @@ EXPOSURE = (
     'exposure_priority',
     'exposure_min_ms',
     'exposure_max_ms',
+    'gain_min',
     'gain_max',
     'exposure_ms',
     'gain',
@@ -221,6 +241,7 @@ def cameras(context):
         n: context.perform_substitution(Arg(n))
         for n in ('depth_model', 'depth_variant', 'depth_engine')
     }
+    shared['depth_threads'] = int(context.perform_substitution(Arg('depth_threads')))
     from_ros = {
         n: context.perform_substitution(Arg(n)) == 'true' for n in ('rectified', 'approx_sync')
     }
@@ -269,6 +290,21 @@ def cameras(context):
                     f'{name}:= is for a camera or a recording: with ros: the calibration and the '
                     'frames are those of the node that sends the pictures'
                 )
+    slam = {}
+    if context.perform_substitution(Arg('slam')) == 'true':
+        if len(cameras) != 1:
+            raise RuntimeError(
+                'slam:=true is for one camera, map and odom are one pair of frames: with several, '
+                'name the one (and its frames) in params_file (README, Path and map)'
+            )
+        slam = {
+            'slam': True,
+            'slam_publish_tf': context.perform_substitution(Arg('slam_publish_tf')) == 'true',
+            **{
+                n: ParameterValue(Arg(n), value_type=str)
+                for n in ('slam_map_file', 'slam_base_frame', 'slam_library')
+            },
+        }
     live = {
         **mount,
         # one not given is not set; launch_ros reads the type of a substitution as YAML
@@ -278,10 +314,19 @@ def cameras(context):
         'recalibration_web_copy': (
             context.perform_substitution(Arg('recalibration_web_copy')) == 'true'
         ),
+        'frame_rate': float(context.perform_substitution(Arg('frame_rate'))),
+        'loop': context.perform_substitution(Arg('loop')) == 'true',
         'camera_clock': context.perform_substitution(Arg('camera_clock')) == 'true',
     }
     params = [
-        {**p, **shared, **cloud, **reliability, **(from_ros if p.get('input') == 'ros' else live)}
+        {
+            **p,
+            **shared,
+            **cloud,
+            **reliability,
+            **slam,
+            **(from_ros if p.get('input') == 'ros' else live),
+        }
         for _, p, _ in cameras
     ]
     remaps = [maps for _, _, maps in cameras]

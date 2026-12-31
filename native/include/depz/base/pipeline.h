@@ -245,6 +245,18 @@ enum {
                                         their defaults (depz_depth_stage_fit_scale, or set) */
 };
 
+/* Whether a stereo pipeline's two eyes see anything in common. UNKNOWN: no stereo depth
+ * stage, too few looks yet (four, a second apart), no fresh frame, or a scene that does not let it
+ * be judged - a bare wall, a pattern that repeats along the row: depth may well be right there.
+ * NO_COMMON_POINTS: a lens is covered, it is dark, or everything is nearer than nearest_m; the depth
+ * shown now is a guess. Python: PipelineInfo.eyes_view, the word in lower case. */
+typedef int32_t depz_eyes_view;
+enum {
+  DEPZ_EYES_VIEW_UNKNOWN = 0,
+  DEPZ_EYES_VIEW_COMMON = 1,
+  DEPZ_EYES_VIEW_NO_COMMON_POINTS = 2
+};
+
 typedef struct {
   uint32_t struct_size;
   int32_t is_running;
@@ -308,6 +320,16 @@ typedef struct {
   int32_t canvas_layout_canvas_width, canvas_layout_canvas_height;
   int32_t canvas_layout_is_view;
   int32_t canvas_layout_is_border_replicate;
+  /* Appended (struct_size): whether the two eyes see anything in common (DEPZ_EYES_VIEW_*),
+   * from a look once a second at the pictures a stereo depth model gets: what to tell the
+   * user when a lens is covered, it is dark or things are nearer than nearest_m. The depth
+   * itself does not change with it. Python: PipelineInfo.eyes_view. */
+  depz_eyes_view eyes_view;
+  /* Appended (struct_size): nothing nearer than this has a depth, metres: the model's
+   * disparity ceiling (max_disparity_px, moved by the disparity offset) at this camera's
+   * focal length and baseline; 0: not known (no ceiling, a wide-angle window, not started).
+   * Python: PipelineInfo.nearest_m (None: 0). */
+  double nearest_m;
 } depz_pipeline_info_t;
 DEPZ_API depz_status depz_pipeline_info(depz_pipeline *p, depz_pipeline_info_t *out);
 

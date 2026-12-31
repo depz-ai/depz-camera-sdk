@@ -604,6 +604,7 @@ struct depz_pipeline : depz::detail::Object {
   // recalibration (closed: common/closed.hpp); none without the closed part
   bool recal_given = false;  // config.recalibration was given (else the context's settings)
   std::unique_ptr<depz::closed::RecalSession> recal_session;
+  std::unique_ptr<depz::closed::EyesWatch> eyes_watch;  // with a depth stage only
   std::mutex calmu;
   // Under calmu: the pipeline's own calibration (Python: _calibration_override): the
   // base's copy with every change since (recalibration's corrections, the user's
@@ -655,6 +656,7 @@ struct depz_pipeline : depz::detail::Object {
   std::unique_ptr<depz::base::Canvas> canvas;
   bool has_intrinsics = false;  // under mmu: the canvas's, for depz_pipeline_info
   depz::base::Intrinsics intrinsics{};
+  double depth_px_m = 0.0;  // under mmu: the canvas's focal length times the baseline (0: not known)
   int32_t canvas_width = 0, canvas_height = 0;  // under mmu: the canvas built last (0: none yet)
   // under mmu: the calibration the canvas was built last from, and its copy with the canvas
   // placed (depz_pipeline_calibration gives that copy while the first is the one in force)

@@ -1715,6 +1715,28 @@ of the camera (`None` for a one-eyed one). Verified for Lite Any Stereo only
 (`inference.DISPARITY_OFFSET_VERIFIED`); C-Fast-FoundationStereo loses
 accuracy with an offset and rarely needs one.
 
+### When the two eyes find no common points
+
+A covered lens, a dark room or something nearer than the camera can
+measure: a stereo network still draws a full depth picture, and all of it
+is a guess. The pipeline looks at the pair once a second beside the depth
+and says so:
+
+```python
+info = pipe.info()
+if info.eyes_view == "no_common_points":
+    print("no real depth now; this camera measures from", info.nearest_m, "m")
+```
+
+`eyes_view` is `"common"`, `"no_common_points"` or `"unknown"`: the first
+four seconds, a one-eyed camera, a pipeline without a stereo depth stage, a
+bare lit wall, a pattern that repeats along the rows. It is a word about the
+last four seconds, changes no depth value and stops nothing. With things just
+within the nearest distance it can say `"no_common_points"` wrongly for 2 to 3
+seconds after the start. `nearest_m` is
+the nearest distance the running model can measure with this camera at its
+present settings (`None` where the model has no ceiling).
+
 ### Filters
 
 Seven standard filters run in the depth stage, each addressed by its
@@ -1808,14 +1830,15 @@ time scale. When a frame was exposed, on a host clock, is its `timing`
 On Linux, with a Varius, a Minima or a Clarity, the SDK runs the automatic exposure itself
 (`auto_exposure` 3): it measures the frames the program decodes and writes the
 exposure and the gain, so both are known for every frame (`pkt.timing.exposure_ns`,
-`pkt.timing.gain`). Two ready sets, for `set_many`:
+`pkt.timing.gain`). Three ready sets, for `set_many`:
 
 ```python
-from depz_camera_sdk import EXPOSURE_LOW_BLUR, EXPOSURE_LOW_NOISE
+from depz_camera_sdk import EXPOSURE_LOW_BLUR, EXPOSURE_LOW_LIGHT, EXPOSURE_LOW_NOISE
 
 camera = pipe.controls("camera")
 camera.set_many(EXPOSURE_LOW_BLUR)     # motion, robots, SLAM: short exposures, more gain
 camera.set_many(EXPOSURE_LOW_NOISE)    # a camera that stands still: long exposures, less gain (default)
+camera.set_many(EXPOSURE_LOW_LIGHT)    # the same in dark rooms: up to about 60 ms, fewer frames per second
 
 camera.set("exposure_max_ms", 5)       # returns the step in force: 4.99
 camera.set("exposure_lock", 1)         # keep the exposure and the gain as they are now
@@ -1833,6 +1856,10 @@ A set only writes these controls; change any of them afterwards:
 - `gain_max`: the largest value of the `gain` control it may take. `gain` itself goes on to 130, but
   the light does not: a Varius and a Minima have their most at 62 (63 is half of it), a
   Clarity at 48. Keep to that with a manual gain too.
+- `gain_min`: the smallest value of `gain` it may take, 0 for none. The same value as `gain_max` locks the
+  gain: only the exposure follows the light. Its steps are up to a stop apart, so the picture is right to within
+  half a step; at the longest exposure it gets dark, at the shortest bright, and the gain stays. A `gain_min` above
+  `gain_max` is refused; `set_many({"gain_min": 20, "gain_max": 20})` writes both in the order that works.
 - `exposure_priority`: 0 a longer exposure first, 1 more gain first.
 - `exposure_lock`: 1 holds both.
 

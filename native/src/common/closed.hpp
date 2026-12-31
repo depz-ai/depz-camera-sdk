@@ -77,6 +77,23 @@ struct RecalSession {
   virtual bool owns_geometry() const = 0;
 };
 
+// Whether a stereo pipeline's two eyes see anything in common (closed: its measure and
+// thread). When it wants one (once a second), the worker offers it the frame a stereo depth
+// stage runs on, while the canvas views are there: it copies them, grey, and looks on a
+// thread of its own. It has nothing but that copy: depth, calibration and
+// recalibration do not know of it.
+struct EyesWatch {
+  virtual ~EyesWatch() = default;
+  virtual bool wants() const noexcept = 0;  // the worker's thread, as offer
+  // The pictures are the canvas views (BGR), valid during the call only; reach: the model's disparity
+  // ceiling, canvas pixels (0: none, half the width); shift: the disparity offset.
+  virtual void offer(const depz_frame &f, const depz_stage_geometry_t &g, double reach_px, int32_t shift_px) noexcept = 0;
+  // The eyes as of the last looks: DEPZ_EYES_VIEW_*; unknown when they are old. Any thread.
+  virtual depz_eyes_view view() const noexcept = 0;
+  virtual int64_t looks() const noexcept = 0;  // how many pairs it has looked at. Any thread; the tests' clock
+  virtual void stop() noexcept = 0;  // its thread ends; the pipeline's worker has ended
+};
+
 // What the closed part read a camera's base calibration as (its calibration
 // storage's record): kept with the camera's calibration, opaque to the open part but
 // for what CameraInfo shows of it (depz_camera_info; Python: CameraInfo.firmware,
@@ -108,6 +125,7 @@ struct BaseHooks {
   // No C function.
   std::shared_ptr<const CameraRecord> (*camera_record_of_json)(const std::string &json);
   RecalSession *(*recal_session)(depz_pipeline *);  // throws nothing; nullptr: none
+  EyesWatch *(*eyes_watch)();  // throws nothing; nullptr: none. No C function
   depz_status (*recal_status)(depz_pipeline *, depz_recal_status_t *);
   depz_status (*recal_unverified_reason)(depz_pipeline *, uint32_t, char *, size_t);
   depz_status (*recal_configure)(depz_pipeline *, const depz_recal_config_t *);

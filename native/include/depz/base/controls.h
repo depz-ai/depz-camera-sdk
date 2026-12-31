@@ -90,7 +90,7 @@ DEPZ_API depz_status depz_camera_family_control_enum_member(const char *camera_f
  *
  * The SDK's automatic exposure (contracts/auto-exposure/FORMAT.md). Where the SDK
  * runs a camera's automatic itself, `auto_exposure` 3 is that automatic (1: manual,
- * as ever) and six more rows are in the camera's controls; a camera without these
+ * as ever) and seven more rows are in the camera's controls; a camera without these
  * rows runs its own automatic, and writing one of the names is DEPZ_E_UNAVAILABLE:
  *   exposure_ms       the exposure in ms (`exposure` has a scale of the camera's own):
  *                     readable always, written in manual exposure only
@@ -99,15 +99,21 @@ DEPZ_API depz_status depz_camera_family_control_enum_member(const char *camera_f
  *                     enums of the exposures this mode has; a write takes any number
  *                     from 0 to 80 (a fraction too, not truncated) and
  *                     depz_control_get gives the step in force, never 0
+ *   gain_min          the smallest value of `gain` it uses; 0: none. The same value in
+ *                     gain_min and gain_max, above 0, locks the gain: only the exposure
+ *                     follows the light, to within half a step of it; at its ends the
+ *                     picture gets dark or bright. Above gain_max it is
+ *                     DEPZ_E_INVALID_ARGUMENT, as gain_max below it, and nothing changes;
+ *                     both in one depz_controls_set_many_json go in the order that works
  *   gain_max          the largest value of `gain` it uses (the row's max: the last useful)
  *   exposure_priority 0 low_noise: exposure first, then gain; 1 low_blur: gain first
  *   exposure_lock     1: exposure and gain stay as they are
  * While the automatic runs a write of `exposure`, `exposure_ms` or `gain` is
  * DEPZ_E_UNAVAILABLE. The
- * exposure and gain of each frame: depz_frame_timing. Two ready sets: EXPOSURE_LOW_NOISE
- * and EXPOSURE_LOW_BLUR of depz.hpp (their values with depz_controls_set_many_json:
- * auto_exposure 3, exposure_min_ms 0, exposure_max_ms 0 / 10, gain_max 95,
- * exposure_priority 0 / 1). */
+ * exposure and gain of each frame: depz_frame_timing. Three ready sets:
+ * EXPOSURE_LOW_NOISE, EXPOSURE_LOW_BLUR and EXPOSURE_LOW_LIGHT of depz.hpp (their
+ * values with depz_controls_set_many_json: auto_exposure 3, exposure_min_ms 0,
+ * exposure_max_ms 0 / 10 / 80, gain_min 0, gain_max 95, exposure_priority 0 / 1 / 0). */
 DEPZ_API depz_status depz_controls_count(depz_pipeline *p, depz_scope sc, const char *filter_slug,
                                          size_t *n);
 DEPZ_API depz_status depz_controls_at(depz_pipeline *p, depz_scope sc, const char *filter_slug,

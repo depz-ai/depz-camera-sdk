@@ -329,6 +329,9 @@ namespace Depz.Camera.Sdk
         /// <summary>The source whose Grab gave it; null: a fan-out's.</summary>
         internal FrameSource? GrabbedFrom { get; init; }
 
+        /// <summary>The native frame (the optional SLAM package feeds it).</summary>
+        internal depz_frame_handle NativeHandle => _f.Handle;
+
         /// <summary>The picture with a reference of its own.</summary>
         internal ImageView? OwnPicture()
         {

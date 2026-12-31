@@ -10,7 +10,7 @@ the doc-comments in the header, not this file.
 
 - **Errors**: [`ErrorCode`](#errorcode), [`code_name`](#code_name), [`DepzError`](#depzerror)
 - **The records: the C structs under the reference's names**: [`CaptureMode`](#capturemode), [`SourceInfo`](#sourceinfo), [`FrameTiming`](#frametiming), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`PipelineMetrics`](#pipelinemetrics), [`Control`](#control), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`EngineInfo`](#engineinfo), [`ModelVariantInfo`](#modelvariantinfo), [`PipelineConfig`](#pipelineconfig), [`ReplayOptions`](#replayoptions), [`AttachedCamera`](#attachedcamera), [`SourceStats`](#sourcestats), [`RecalibrationSample`](#recalibrationsample), [`InferenceRoi`](#inferenceroi), [`pipeline_config`](#pipeline_config), [`replay_options`](#replay_options), [`recalibration_config`](#recalibration_config), [`Settings`](#settings), [`settings`](#settings-1), [`config_from_env`](#config_from_env)
-- **Base: depz/depz.h**: [`version`](#version), [`host_clock_ns`](#host_clock_ns), [`Context`](#context), [`Calibration`](#calibration), [`CameraInfo`](#camerainfo), [`CameraStatus`](#camerastatus), [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`camera_calibration`](#camera_calibration), [`stored_correction`](#stored_correction), [`clear_correction`](#clear_correction), [`camera_on_usb_port`](#camera_on_usb_port), [`list_cameras`](#list_cameras), [`camera_family_controls`](#camera_family_controls), [`camera_family_control_enum_values`](#camera_family_control_enum_values), [`camera_family_modes`](#camera_family_modes), [`camera_family_mode`](#camera_family_mode), [`UvcFrameTime`](#uvcframetime), [`CameraFrameRecord`](#cameraframerecord), [`PointTime`](#pointtime), [`PointTimes`](#pointtimes), [`Frame`](#frame), [`decode_bgr`](#decode_bgr), [`GrayImage`](#grayimage), [`board_info`](#board_info), [`Source`](#source), [`StageHandle`](#stagehandle), [`Recording`](#recording), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial), [`camera_model_of_pid`](#camera_model_of_pid), [`camera_model_of_sku`](#camera_model_of_sku), [`ControlValue`](#controlvalue), [`EXPOSURE_LOW_NOISE`](#exposure_low_noise), [`EXPOSURE_LOW_BLUR`](#exposure_low_blur), [`ControlSet`](#controlset), [`Recalibration`](#recalibration), [`Pipeline`](#pipeline)
+- **Base: depz/depz.h**: [`version`](#version), [`host_clock_ns`](#host_clock_ns), [`Context`](#context), [`Calibration`](#calibration), [`CameraInfo`](#camerainfo), [`CameraStatus`](#camerastatus), [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`camera_calibration`](#camera_calibration), [`stored_correction`](#stored_correction), [`clear_correction`](#clear_correction), [`camera_on_usb_port`](#camera_on_usb_port), [`list_cameras`](#list_cameras), [`camera_family_controls`](#camera_family_controls), [`camera_family_control_enum_values`](#camera_family_control_enum_values), [`camera_family_modes`](#camera_family_modes), [`camera_family_mode`](#camera_family_mode), [`UvcFrameTime`](#uvcframetime), [`CameraFrameRecord`](#cameraframerecord), [`PointTime`](#pointtime), [`PointTimes`](#pointtimes), [`Frame`](#frame), [`decode_bgr`](#decode_bgr), [`GrayImage`](#grayimage), [`board_info`](#board_info), [`Source`](#source), [`StageHandle`](#stagehandle), [`Recording`](#recording), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial), [`camera_model_of_pid`](#camera_model_of_pid), [`camera_model_of_sku`](#camera_model_of_sku), [`ControlValue`](#controlvalue), [`EXPOSURE_LOW_NOISE`](#exposure_low_noise), [`EXPOSURE_LOW_BLUR`](#exposure_low_blur), [`EXPOSURE_LOW_LIGHT`](#exposure_low_light), [`ControlSet`](#controlset), [`Recalibration`](#recalibration), [`Pipeline`](#pipeline)
 - **Inference: depz/inference.h**: [`RunningEngineInfo`](#runningengineinfo), [`EngineOptions`](#engineoptions), [`InferenceSettings`](#inferencesettings), [`engine_options`](#engine_options), [`inference_settings`](#inference_settings), [`configure_inference`](#configure_inference), [`Inference`](#inference), [`EngineOutputs`](#engineoutputs), [`EngineSession`](#enginesession), [`ModelInfo`](#modelinfo), [`list_models`](#list_models), [`is_model_cached`](#is_model_cached), [`download_model`](#download_model), [`describe_engines`](#describe_engines), [`add_engine_search_path`](#add_engine_search_path), [`probe_engine`](#probe_engine), [`EngineCacheStatus`](#enginecachestatus), [`engine_cache_status`](#engine_cache_status), [`clear_engine_caches`](#clear_engine_caches), [`ModelSupport`](#modelsupport), [`model_support`](#model_support), [`InputSizes`](#inputsizes), [`model_input_sizes`](#model_input_sizes), [`model_files`](#model_files), [`ModelDefault`](#modeldefault), [`model_default`](#model_default), [`EngineSlug`](#engineslug), [`parse_engine_slug`](#parse_engine_slug)
 - **Depth: depz/depth.h**: [`ScalePoint`](#scalepoint), [`DepthScale`](#depthscale), [`DepthStage`](#depthstage), [`make_depth_stage`](#make_depth_stage), [`RegionQuery`](#regionquery), [`RegionPlan`](#regionplan), [`region_query`](#region_query), [`plan_region`](#plan_region), [`FilterContext`](#filtercontext), [`Filter`](#filter), [`filter_slugs`](#filter_slugs)
 - **Extensions**: [`FrameSource`](#framesource), [`make_source`](#make_source), [`mkv_source`](#mkv_source), [`StageGeometry`](#stagegeometry), [`Stage`](#stage), [`make_stage`](#make_stage), [`EngineModel`](#enginemodel), [`Engine`](#engine), [`register_engine`](#register_engine), [`unregister_engine`](#unregister_engine), [`Model`](#model), [`make_inference`](#make_inference)
@@ -1463,21 +1463,32 @@ The value as JSON.
 ### EXPOSURE_LOW_NOISE
 
 ```cpp
-inline const std::vector<std::pair<std::string, ControlValue>> EXPOSURE_LOW_NOISE = { {"auto_exposure", 3}, {"exposure_min_ms", 0}, {"exposure_max_ms", 0}, {"gain_max", 95}, {"exposure_priority", 0}};
+inline const std::vector<std::pair<std::string, ControlValue>> EXPOSURE_LOW_NOISE = { {"auto_exposure", 3}, {"exposure_min_ms", 0}, {"exposure_max_ms", 0}, {"gain_min", 0}, {"gain_max", 95}, {"exposure_priority", 0}};
 ```
 
-The two ready sets of the SDK's automatic exposure, for a camera's controls:
+The three ready sets of the SDK's automatic exposure, for a camera's controls:
 pipeline.controls(DEPZ_SCOPE_CAMERA).set_many(EXPOSURE_LOW_BLUR). They only set these values:
 change any of them afterwards. The limits exist where the SDK runs the automatic (their rows are
 in the camera's controls then); elsewhere set_many returns their names as not applied.
 EXPOSURE_LOW_NOISE, the defaults: exposure first, as long as the frame allows, then gain.
 EXPOSURE_LOW_BLUR, for motion (SLAM, robots, a camera in the hand): gain first, and no exposure
-longer than one half period of the mains. Python: the constants of the same names.
+longer than one half period of the mains.
+EXPOSURE_LOW_LIGHT, for dark rooms and a camera that stands still: as EXPOSURE_LOW_NOISE, with the
+longest exposure the camera has, longer than a frame: in the dark fewer frames per second.
+Python: the constants of the same names.
 
 ### EXPOSURE_LOW_BLUR
 
 ```cpp
-inline const std::vector<std::pair<std::string, ControlValue>> EXPOSURE_LOW_BLUR = { {"auto_exposure", 3}, {"exposure_min_ms", 0}, {"exposure_max_ms", 10}, {"gain_max", 95}, {"exposure_priority", 1}};
+inline const std::vector<std::pair<std::string, ControlValue>> EXPOSURE_LOW_BLUR = { {"auto_exposure", 3}, {"exposure_min_ms", 0}, {"exposure_max_ms", 10}, {"gain_min", 0}, {"gain_max", 95}, {"exposure_priority", 1}};
+```
+
+See [`EXPOSURE_LOW_NOISE`](#exposure_low_noise).
+
+### EXPOSURE_LOW_LIGHT
+
+```cpp
+inline const std::vector<std::pair<std::string, ControlValue>> EXPOSURE_LOW_LIGHT = { {"auto_exposure", 3}, {"exposure_min_ms", 0}, {"exposure_max_ms", 80}, {"gain_min", 0}, {"gain_max", 95}, {"exposure_priority", 0}};
 ```
 
 See [`EXPOSURE_LOW_NOISE`](#exposure_low_noise).

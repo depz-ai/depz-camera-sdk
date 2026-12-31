@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include <opencv2/calib3d.hpp>
+#include <opencv2/core/utility.hpp>
 #include <opencv2/imgproc.hpp>
 
 #include "base/canvas.hpp"
@@ -235,6 +236,14 @@ depz_status pipeline_filter_reset(depz_pipeline *p, const char *slug) {
   });
 }
 
+depz_status opencv_threads_set(int32_t threads) {
+  return guarded([&]() -> depz_status {
+    if (threads < 1) return depz::detail::fail(DEPZ_E_INVALID_ARGUMENT, "threads: 1 or more");
+    cv::setNumThreads(threads);
+    return DEPZ_OK;
+  });
+}
+
 const depz_internal_image_ops_t kOps = {
     sizeof(depz_internal_image_ops_t),
     resize_linear_u8c3,
@@ -255,6 +264,7 @@ const depz_internal_image_ops_t kOps = {
     pipeline_disparity_to_depth,
     pipeline_check_canvas,
     pipeline_filter_reset,
+    opencv_threads_set,
 };
 
 }  // namespace

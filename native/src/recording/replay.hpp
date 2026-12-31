@@ -126,11 +126,13 @@ class Replay {
   void set_test_frame_made(std::function<void(int64_t)> fn) { test_frame_made_ = std::move(fn); }
   // Unit-test seam (tests/unit_replay_pump.cpp): the pacing's clock - now (ns) and a sleep
   // of ns - on a test's timeline (a sleep that oversleeps). Set before open(); unset, the
-  // steady clock and std::this_thread::sleep_for.
+  // steady clock and sleep_ns.
   void set_test_clock(std::function<int64_t()> now, std::function<void(int64_t)> sleep) {
     test_now_ = std::move(now);
     test_sleep_ = std::move(sleep);
   }
+
+  static void sleep_ns(int64_t ns);  // the pacing's sleep
 
   // Python: pause(), resume().
   void pause();
@@ -198,12 +200,15 @@ class Replay {
   void moved(bool bypass);                   // not under mu_: drop the slot, wake the pump (+ the bypass)
   void seek_frame_locked(size_t idx);        // under mu_
   bool wait_due(const Due &due);
-  void paced_out_locked(const Due &due);  // under mu_: the frame went out; late, it re-anchors
+  void paced_out_locked(const Due &due);  // under mu_: the frame went out; after a stall it re-anchors
   int64_t clock_now() const;
   void clock_sleep(int64_t ns) const;
   ReplayFrame to_frame(size_t index);
   void advance_to(int64_t pts_us);
   std::optional<int64_t> pace_deadline(int64_t pts_us);
+  int64_t pace_due_ns(int64_t pts_us) const;
+  int64_t pace_gap_ns(int64_t pts_us) const;
+  void pace_reset();
   int64_t paused_between(int64_t a, int64_t b) const;
   void pump();
   void pump_frames();
@@ -254,7 +259,8 @@ class Replay {
   std::atomic<bool> bypass_{false};          // one frame through a pause (a seek, a step)
   std::atomic<bool> loop_{false};
   // pacing
-  std::optional<int64_t> pace_t0_wall_ns_, pace_t0_pts_us_;
+  std::optional<int64_t> pace_t0_wall_ns_, pace_t0_pts_us_;    // the pacing clock's start
+  std::optional<int64_t> pace_out_wall_ns_, pace_out_pts_us_;  // the frame that went out last
   std::atomic<uint64_t> pace_generation_{0};
   // the pump (realtime)
   std::thread pump_;

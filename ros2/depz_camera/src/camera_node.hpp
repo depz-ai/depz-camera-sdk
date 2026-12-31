@@ -32,6 +32,7 @@
 #include "frame_publisher.hpp"
 #include "messages.hpp"
 #include "node_config.hpp"
+#include "slam.hpp"
 #include "stream_report.hpp"
 #include "supervisor.hpp"
 
@@ -77,8 +78,10 @@ private:
   rclcpp::TimerBase::SharedPtr diag_timer_;
   // blind_range_m: blind/points ten times a second
   rclcpp::TimerBase::SharedPtr blind_timer_;
-  // last: its thread is stopped (in the destructor) before the parts it uses
+  // its thread is stopped (in the destructor) before the parts it uses
   Supervisor supervisor_;
+  // slam:=true, else none. Last: it asks the supervisor for the connection
+  std::unique_ptr<Slam> slam_;
 };
 
 }  // namespace depz_ros2

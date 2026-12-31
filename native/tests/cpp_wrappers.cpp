@@ -678,7 +678,7 @@ TEST_CASE("calibration: eye_rectification is the C call (contracts/calibration/a
 TEST_CASE("pipeline: each frame carries the calibration it was rectified with, a snapshot") {
   const char *dir = std::getenv("DEPZ_CONTRACTS_DIR");
   const std::string clip = dir == nullptr ? std::string() : std::string(dir) + "/recording/live/live_calibration.mkv";
-  if (!DEPZ_TEST_WITH_PRIVATE || clip.empty() || !std::ifstream(clip).good()) {
+  if (!with_private() || clip.empty() || !std::ifstream(clip).good()) {
     MESSAGE("skipped: the closed part and contracts/recording/live/live_calibration.mkv (DEPZ_CONTRACTS_DIR)");
     return;
   }

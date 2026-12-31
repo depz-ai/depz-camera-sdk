@@ -1510,6 +1510,9 @@
         <member name="P:Depz.Camera.Sdk.RawFrame.GrabbedFrom">
             <summary>The source whose Grab gave it; null: a fan-out's.</summary>
         </member>
+        <member name="P:Depz.Camera.Sdk.RawFrame.NativeHandle">
+            <summary>The native frame (the optional SLAM package feeds it).</summary>
+        </member>
         <member name="M:Depz.Camera.Sdk.RawFrame.OwnPicture">
             <summary>The picture with a reference of its own.</summary>
         </member>
@@ -2337,6 +2340,19 @@
             of the active calibration); null until the pipeline has placed its first frame (Python:
             PipelineInfo.canvas_layout).</summary>
         </member>
+        <member name="P:Depz.Camera.Sdk.PipelineInfo.EyesView">
+            <summary>Whether the two eyes see anything in common, from a look once a second at the
+            pictures a stereo model gets: "common"; "no_common_points" (a lens is covered, it is dark, or
+            everything is nearer than <see cref="P:Depz.Camera.Sdk.PipelineInfo.NearestM"/>: the depth shown now is a guess); "unknown" (no
+            stereo depth stage, too few looks yet, no fresh frame, or a scene that does not let it be judged,
+            as a bare wall: depth may well be right there). The depth itself does not change with it.
+            Python: PipelineInfo.eyes_view.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.PipelineInfo.NearestM">
+            <summary>Nothing nearer than this has a depth, metres: the model's disparity ceiling at this
+            camera's focal length and baseline; null when not known (no ceiling, a wide-angle window, not
+            started). Python: PipelineInfo.nearest_m.</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.FilterInfo">
             <summary>One filter of a pipeline's depth stage's chain (Python: FilterInfo).</summary>
             <param name="Slug">Its id: "reliability", "speckle", ...; its controls are the scope Filter
@@ -3150,6 +3166,11 @@
             exposure longer than one half period of the mains. It only sets these values: change any of
             them afterwards. Where the camera runs its own automatic, SetMany returns the limits' names
             as not applied (Python: EXPOSURE_LOW_BLUR).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.DepzSdk.ExposureLowLight">
+            <summary>Automatic exposure for dark rooms and a camera that stands still: as
+            <see cref="P:Depz.Camera.Sdk.DepzSdk.ExposureLowNoise"/>, with the longest exposure the camera has, longer than a frame:
+            in the dark fewer frames per second (Python: EXPOSURE_LOW_LIGHT).</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.DepzSdk.GetSystemInfo(System.Boolean)">
             <summary>Facts about this computer, read at the time of the call (Python: system_info).

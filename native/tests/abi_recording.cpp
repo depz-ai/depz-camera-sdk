@@ -817,21 +817,33 @@ TEST_CASE("a recording keeps the calibration changes made while it runs: user an
   cfg.recalibration = &rc;
   depz_pipeline *p = nullptr;
   REQUIRE(depz_pipeline_create(s, nullptr, 0, &cfg, &p) == DEPZ_OK);
+  REQUIRE(depz_replay_pause(p) == DEPZ_OK);  // the recording has every frame: the first is number 0
   REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
   const fs::path out = temp("mid-stream-calibration.mkv");
   REQUIRE(depz_recording_start(p, out.string().c_str(), nullptr) == DEPZ_OK);
-  // A frame taken out; then time for the worker to take the next one (recorded: the
-  // recording runs) and wait with it on the full queue: the change comes after that frame.
-  auto next = [p] {
+  REQUIRE(depz_replay_resume(p) == DEPZ_OK);
+  // A frame taken out; then until frame `taken` is recorded: the worker has it, with the
+  // recording's calibration packet of its time adopted, and waits with it on the full queue. A
+  // command given now is run there, after that frame. (The replay's position is no such sign: a
+  // command is also run between the frame's grab and its packet.) Frame 2 brings a packet whose
+  // rectify_alpha 0 replaces a value set before it: the change below has to come after it.
+  auto next = [p](int64_t taken) {
     depz_frame *g = nullptr;
-    REQUIRE(depz_pipeline_get(p, 3000, &g) == DEPZ_OK);
+    REQUIRE(depz_pipeline_get(p, 20000, &g) == DEPZ_OK);
     depz_frame_release(g);
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    depz_recording_status_t st{};
+    st.struct_size = sizeof st;
+    for (int i = 0; i < 10000; i++) {
+      REQUIRE(depz_recording_status(p, &st) == DEPZ_OK);
+      if (st.frames_written > taken) break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    REQUIRE(st.frames_written == taken + 1);
   };
-  next();
+  next(2);
   REQUIRE(depz_control_set_number(p, DEPZ_SCOPE_CALIBRATION, nullptr, "rectify_alpha", 0.5) == DEPZ_OK);
   const json user_cal = json::parse(pipeline_cal_json(p));
-  next();
+  next(3);
   // A recording has no stored correction to reset (Python: Recalibration.reset_correction):
   // refused, nothing applied; a known distance is the recalibration change made here.
   CHECK(depz_recal_reset(p, 5000) == DEPZ_E_UNAVAILABLE);
@@ -843,7 +855,7 @@ TEST_CASE("a recording keeps the calibration changes made while it runs: user an
   REQUIRE(rst.correction_yaw != 0.0);
   depz_frame *f = nullptr;
   const json recal_cal = json::parse(pipeline_cal_json(p));
-  while (depz_pipeline_get(p, 3000, &f) == DEPZ_OK) depz_frame_release(f);
+  while (depz_pipeline_get(p, 20000, &f) == DEPZ_OK) depz_frame_release(f);  // to the end
   depz_recording_result_t r{};
   r.struct_size = sizeof r;
   REQUIRE(depz_recording_stop(p, &r) == DEPZ_OK);
@@ -1631,18 +1643,17 @@ struct GatedRun {
     REQUIRE(depz_pipeline_create(s, &stage, 1, &cfg, &p) == DEPZ_OK);
     depz_stage_release(stage);
   }
-  // The source frame indexes handed out until none comes within wait_ms.
-  std::vector<int64_t> drain(int32_t wait_ms) {
-    std::vector<int64_t> got;
-    while (true) {
-      depz_frame *f = nullptr;
-      if (depz_pipeline_get(p, wait_ms, &f) != DEPZ_OK) return got;
-      depz_frame_info_t fi{};
-      fi.struct_size = sizeof fi;
-      REQUIRE(depz_frame_info(f, &fi) == DEPZ_OK);
-      depz_frame_release(f);
-      got.push_back(fi.source_frame_index);
-    }
+  // The next frame's index in the source; -1: the recording's end.
+  int64_t next() {
+    depz_frame *f = nullptr;
+    const depz_status st = depz_pipeline_get(p, 20000, &f);
+    if (st == DEPZ_E_END_OF_STREAM) return -1;
+    REQUIRE(st == DEPZ_OK);
+    depz_frame_info_t fi{};
+    fi.struct_size = sizeof fi;
+    REQUIRE(depz_frame_info(f, &fi) == DEPZ_OK);
+    depz_frame_release(f);
+    return fi.source_frame_index;
   }
   ~GatedRun() {
     Gate::release();
@@ -1668,9 +1679,10 @@ TEST_CASE("a pipeline's commands: not taken in time withdrawn, still executing, 
     GatedRun run(c.ctx);
     Gate::close(true);
     REQUIRE(depz_pipeline_start(run.p, nullptr, nullptr) == DEPZ_OK);
-    REQUIRE(Gate::held_within(5000));  // the worker is in the stage's process
+    REQUIRE(Gate::held_within(60000));  // the worker is in the stage's process
     const auto t0 = std::chrono::steady_clock::now();
-    CHECK(depz_replay_seek_frame(run.p, 0) == DEPZ_E_TIMEOUT);
+    // (not to 0: with frame 0 in hand, a seek to it would look like none)
+    CHECK(depz_replay_seek_frame(run.p, 3) == DEPZ_E_TIMEOUT);
     const double waited = seconds_since(t0);
     CHECK(waited >= 9.9);
     CHECK(waited < 12.0);
@@ -1680,14 +1692,16 @@ TEST_CASE("a pipeline's commands: not taken in time withdrawn, still executing, 
     CHECK(std::string(e.message) == "pipeline worker did not pick up SeekCommand within 10.0s; the command was withdrawn");
     CHECK(nlohmann::json::parse(details()) == nlohmann::json::parse(R"({"command": "SeekCommand", "timeout_s": 10.0})"));
     Gate::release();
-    const std::vector<int64_t> got = run.drain(1500);
-    CHECK(got == std::vector<int64_t>{0, 1, 2, 3, 4, 5});  // the seek to 0 never came
+    // to the recording's end, however long a frame takes; 20 more: a seek that comes after all shows
+    std::string got;
+    int n = 0;
+    for (int64_t i = 0; n < 26 && (i = run.next()) >= 0; n++) got += std::to_string(i) + " ";
+    CHECK(got == "0 1 2 3 4 5 ");  // the seek to 3 never came
   }
   SUBCASE("taken, then longer than another 10 s: still executing, and its outcome stays") {
     GatedRun run(c.ctx);
     REQUIRE(depz_pipeline_start(run.p, nullptr, nullptr) == DEPZ_OK);
     REQUIRE(depz_replay_pause(run.p) == DEPZ_OK);
-    run.drain(300);
     Gate::close(false);  // the seek's own run (the stages' reset) is held
     const auto t0 = std::chrono::steady_clock::now();
     CHECK(depz_replay_seek_frame(run.p, 2) == DEPZ_E_TIMEOUT);
@@ -1700,15 +1714,13 @@ TEST_CASE("a pipeline's commands: not taken in time withdrawn, still executing, 
     CHECK(std::string(e.message) == "SeekCommand is still executing after 10.0s");
     CHECK(nlohmann::json::parse(details()) == nlohmann::json::parse(R"({"command": "SeekCommand", "timeout_s": 10.0})"));
     Gate::release();
-    const std::vector<int64_t> got = run.drain(1500);
-    REQUIRE(!got.empty());
-    CHECK(got.front() == 2);  // not withdrawn: the seek was applied
+    CHECK(run.next() == 2);  // not withdrawn: the seek was applied
   }
   SUBCASE("the worker ends before it takes the command: invalid_state, withdrawn") {
     GatedRun run(c.ctx);
     Gate::close(true);
     REQUIRE(depz_pipeline_start(run.p, nullptr, nullptr) == DEPZ_OK);
-    REQUIRE(Gate::held_within(5000));
+    REQUIRE(Gate::held_within(60000));
     depz_status seek = DEPZ_OK;
     std::string message, seek_details;
     std::thread seeker([&] {
@@ -4534,7 +4546,7 @@ size_t exposure_rows(const std::string &family) {
   const json doc = json::parse(in);
   const json platforms = doc["platforms"];
   if (!DEPZ_TEST_WITH_PRIVATE || std::find(platforms.begin(), platforms.end(), "linux") == platforms.end()) return 0;
-  return doc["families"].contains(family) && doc["families"][family]["proven"].get<bool>() ? 6 : 0;
+  return doc["families"].contains(family) && doc["families"][family]["proven"].get<bool>() ? 7 : 0;
 #else
   (void)family;
   return 0;

@@ -134,6 +134,27 @@ namespace Depz.Camera.Sdk
         /// PipelineInfo.canvas_layout).</summary>
         public CanvasLayout? CanvasLayout { get; init; }
 
+        /// <summary>Whether the two eyes see anything in common, from a look once a second at the
+        /// pictures a stereo model gets: "common"; "no_common_points" (a lens is covered, it is dark, or
+        /// everything is nearer than <see cref="NearestM"/>: the depth shown now is a guess); "unknown" (no
+        /// stereo depth stage, too few looks yet, no fresh frame, or a scene that does not let it be judged,
+        /// as a bare wall: depth may well be right there). The depth itself does not change with it.
+        /// Python: PipelineInfo.eyes_view.</summary>
+        public string EyesView { get; init; } = "unknown";
+
+        /// <summary>Nothing nearer than this has a depth, metres: the model's disparity ceiling at this
+        /// camera's focal length and baseline; null when not known (no ceiling, a wide-angle window, not
+        /// started). Python: PipelineInfo.nearest_m.</summary>
+        public double? NearestM { get; init; }
+
+        internal static string EyesViewOf(int v) => v switch
+        {
+            NativeMethods.DEPZ_EYES_VIEW_UNKNOWN => "unknown",
+            NativeMethods.DEPZ_EYES_VIEW_COMMON => "common",
+            NativeMethods.DEPZ_EYES_VIEW_NO_COMMON_POINTS => "no_common_points",
+            _ => throw new DepzException(ErrorCode.Internal, $"unknown eyes_view {v}"),
+        };
+
         internal static string DepthScaleKindOf(int v) => v switch
         {
             NativeMethods.DEPZ_DEPTH_SCALE_METRIC => "metric",
@@ -365,6 +386,8 @@ namespace Depz.Camera.Sdk
                         MaxDisparityPx = i.max_disparity_px > 0 ? i.max_disparity_px : null,
                         DisparityOffsetVerified = i.disparity_offset_verified != 0,
                         Filters = FiltersOf(i.filter_count),
+                        EyesView = PipelineInfo.EyesViewOf(i.eyes_view),
+                        NearestM = i.nearest_m > 0 ? i.nearest_m : null,
                         CanvasLayout = i.has_canvas_layout != 0
                             ? new CanvasLayout(i.canvas_layout_scale, i.canvas_layout_valid_w, i.canvas_layout_valid_h,
                                 i.canvas_layout_pad_x, i.canvas_layout_pad_y, i.canvas_layout_eye_w, i.canvas_layout_eye_h,

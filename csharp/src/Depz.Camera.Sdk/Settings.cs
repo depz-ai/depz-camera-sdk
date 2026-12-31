@@ -174,11 +174,16 @@ namespace Depz.Camera.Sdk
         /// as not applied (Python: EXPOSURE_LOW_BLUR).</summary>
         public static IReadOnlyDictionary<string, double> ExposureLowBlur { get; } = ExposureSet(10, 1);
 
+        /// <summary>Automatic exposure for dark rooms and a camera that stands still: as
+        /// <see cref="ExposureLowNoise"/>, with the longest exposure the camera has, longer than a frame:
+        /// in the dark fewer frames per second (Python: EXPOSURE_LOW_LIGHT).</summary>
+        public static IReadOnlyDictionary<string, double> ExposureLowLight { get; } = ExposureSet(80, 0);
+
         private static IReadOnlyDictionary<string, double> ExposureSet(double maxMs, double priority) =>
             new System.Collections.ObjectModel.ReadOnlyDictionary<string, double>(new Dictionary<string, double>
             {
-                ["auto_exposure"] = 3, ["exposure_min_ms"] = 0, ["exposure_max_ms"] = maxMs, ["gain_max"] = 95,
-                ["exposure_priority"] = priority,
+                ["auto_exposure"] = 3, ["exposure_min_ms"] = 0, ["exposure_max_ms"] = maxMs, ["gain_min"] = 0,
+                ["gain_max"] = 95, ["exposure_priority"] = priority,
             });
 
         /// <summary>Facts about this computer, read at the time of the call (Python: system_info).

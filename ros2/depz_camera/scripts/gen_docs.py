@@ -95,6 +95,7 @@ PAGES: dict[str, tuple[str, str, tuple[str, ...]]] = {
             'Depth on the GPU',
             'Point cloud',
             'On a robot',
+            'Path and map',
             'With Nav2 Collision Monitor',
             'RViz',
             'Input from ROS',

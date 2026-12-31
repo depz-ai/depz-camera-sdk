@@ -166,6 +166,7 @@ const std::vector<Family> &families() {
        "vectors",
        "N2",
        {{"auto-exposure/vectors.json", {"meter", "brightness", "steps", "gains", "loop"}},
+        {"auto-exposure/gain_min_vectors.json", {"loop"}},
         {"auto-exposure/auto_exposure.json", {}}},
        {}},
       // the usbfs backend (Linux usbfs, Android usb_fd): the descriptors, probe/commit, payload

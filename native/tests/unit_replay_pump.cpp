@@ -10,6 +10,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -293,6 +294,62 @@ TEST_CASE("a paced replay whose frame is made late keeps the recorded gap to the
   CHECK(std::llabs(gaps[1] - 34000000) < 1000000);  // the next one its recorded 34 ms after it, not at once
   for (int64_t g : gaps) CHECK(g >= 32000000);
 }
+
+TEST_CASE("sleeps that end late do not slow a paced replay down") {
+  // Every sleep 10 ms too long, as on macOS and (up to 15.6 ms) Windows: each frame goes out at
+  // most that late, the lateness never adds up, over the loop's wrap neither. On a fake clock.
+  ReplayOptions o;
+  o.realtime = true;
+  o.loop = true;
+  o.pace = true;
+  Replay r(recording("tiny_stereo.mkv"), o);
+  std::mutex m;
+  int64_t now = 1000000000000;
+  r.set_test_clock(
+      [&] {
+        std::lock_guard<std::mutex> lock(m);
+        return now;
+      },
+      [&](int64_t ns) {
+        std::lock_guard<std::mutex> lock(m);
+        now += ns + 10000000;
+      });
+  std::vector<int64_t> out;  // the clock when each frame went out
+  REQUIRE(r.set_fanout([&](const ReplayFrame &) {
+    std::lock_guard<std::mutex> lock(m);
+    out.push_back(now);
+  }));
+  r.open();
+  REQUIRE(within(30000, [&] {
+    std::lock_guard<std::mutex> lock(m);
+    return out.size() >= 60;
+  }));
+  const std::vector<int64_t> pts = r.frame_pts();
+  r.close();
+  std::lock_guard<std::mutex> lock(m);
+  REQUIRE(pts.size() == 6);
+  // One pass: 33 + 34 + 33 + 33.333 (one frame across the recorded pause) + 67 ms, then the mean interval.
+  const int64_t pass = 200333000 + (pts.back() - pts.front()) / 5 * 1000;
+  for (size_t i = 6; i < 60; i++) {
+    CAPTURE(i);
+    CHECK(std::llabs(out[i] - out[i % 6] - static_cast<int64_t>(i / 6) * pass) <= 11000000);
+  }
+  for (size_t i = 1; i < 60; i++) CHECK(out[i] - out[i - 1] >= 16000000);  // never two at once
+}
+
+#ifdef _WIN32
+TEST_CASE("the pacing's sleep on Windows does not wait for the timer tick") {
+  std::vector<int64_t> took;
+  for (int i = 0; i < 41; i++) {
+    const auto t = std::chrono::steady_clock::now();
+    Replay::sleep_ns(5000000);
+    took.push_back(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t).count());
+  }
+  std::sort(took.begin(), took.end());
+  CHECK(took[20] >= 4900);
+  CHECK(took[20] < 8000);  // std::this_thread::sleep_for: about 15000
+}
+#endif
 
 TEST_CASE("a seek at the moment a replay ends is not lost") {
   // the reference: test_replay_fixture.py test_a_seek_while_the_end_is_noticed_is_not_lost

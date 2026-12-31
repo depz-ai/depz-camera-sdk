@@ -41,7 +41,10 @@ inline constexpr uint8_t REQ_CLEAR_FEATURE = 0x01, REQ_GET_DESCRIPTOR = 0x06;
 inline constexpr uint8_t VS_PROBE_CONTROL = 0x01, VS_COMMIT_CONTROL = 0x02;
 inline constexpr uint8_t DT_STRING = 3;
 
-inline constexpr int UVC_URBS = 5;            // in flight per stream (uvcvideo's UVC_URBS), of 32 packets
+inline constexpr int UVC_URBS = 5;            // in flight per stream at least (uvcvideo's UVC_URBS), of 32 packets
+// The bus time a stream's URBs cover: a reader that stops for no longer than this loses nothing. uvcvideo
+// can do with 20 ms, it reads in the interrupt; a program's thread may wait longer for its turn.
+inline constexpr int64_t QUEUE_NS = 150'000'000;
 // an iso URB's buffer: allocated by the kernel at every submit, in one piece (the reference's URB_MAX_BYTES)
 inline constexpr int URB_MAX_BYTES = 32 * 1024;
 inline constexpr int UVC_MAX_PACKETS = 32;    // iso packets per URB
@@ -146,7 +149,7 @@ struct Negotiated {
   int packet_size = 0;
   int packets = 0;
   int urb_bytes = 0;
-  int urbs = UVC_URBS;  // in flight
+  int urbs = UVC_URBS;  // in flight at least: with fewer the stream is short of memory
   uint32_t max_frame_size() const { return probe.dwMaxVideoFrameSize; }
 };
 
@@ -164,6 +167,13 @@ AltSetting choose_alt(const UvcDescriptors &uvc, uint32_t bandwidth, int speed);
 // mode_not_offered, usb_bandwidth, or the device's failure (usb_error).
 Negotiated negotiate(Endpoint0 &ep0, const UvcDescriptors &uvc, const std::string &fourcc, int width, int height,
                      double fps, int speed, const std::string &device);
+
+// How many URBs to put in flight: QUEUE_NS of bus time and the one being filled, of those that `room` bytes
+// of the kernel's memory hold, but never fewer than n.urbs. Each stays as small as it is, so the depth costs
+// no delay.
+int queue_urbs(const Negotiated &n, int speed, int64_t room);
+// What the kernel counts for one URB of the mode (its buffer, its packets' descriptors, itself).
+int64_t urb_cost(const Negotiated &n);
 
 // ---- payloads into frames ---------------------------------------------------------
 

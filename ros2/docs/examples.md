@@ -53,6 +53,12 @@ A SLAM program that models the rolling shutter takes the time of each keypoint `
 `left/time_offset`: `stamp + time_offset[v, u]` ([The time of a pixel](guide.md#the-time-of-a-pixel)). One that reads a cloud with the
 time of each point: `depth_model:=default cloud_time:=true`.
 
+The SDK's own SLAM needs no other program ([Path and map](guide.md#path-and-map)):
+
+```bash
+ros2 launch depz_camera depz_path_and_map.launch.py cameras:=front=SERIAL
+```
+
 ### Several cameras
 
 A name before the serial is the camera's namespace and the prefix of its frames: `front` gives `/front/left/image_rect`,

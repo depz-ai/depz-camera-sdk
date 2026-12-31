@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# The C# binding's tests on Windows (x64): the native SDK built here with MSVC (Ninja, the closed
+# The C# binding's tests on Windows (x64, ARM64): the native SDK built here with MSVC (Ninja, the closed
 # part when present) or taken from DEPZ_NATIVE_DIR, the C layout probe (cl), the examples, then
 # the xunit tests. The .NET 8 SDK is installed into a user folder when missing (no admin).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File packages\depz-camera-sdk-csharp\tools\run_tests.ps1
@@ -18,9 +18,11 @@ function Run([string]$exe) {
   if ($LASTEXITCODE -ne 0) { throw "$exe exited with $LASTEXITCODE" }
 }
 
-# MSVC's environment (vcvars64) into this session
+# MSVC's environment for this machine (vcvars64, vcvarsarm64) into this session
+$arm = $env:PROCESSOR_ARCHITECTURE -eq 'ARM64'
+$vcvars = if ($arm) { 'vcvarsarm64.bat' } else { 'vcvars64.bat' }
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
-cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+cmd /c "`"$vs\VC\Auxiliary\Build\$vcvars`" >nul && set" | ForEach-Object {
   if ($_ -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2]) }
 }
 
@@ -28,7 +30,7 @@ $dotnetDir = if ($env:DEPZ_DOTNET_DIR) { $env:DEPZ_DOTNET_DIR } else { Join-Path
 $haveSdk = (Test-Path "$dotnetDir\dotnet.exe") -and ((& "$dotnetDir\dotnet.exe" --list-sdks) -match '^8\.')
 if (-not $haveSdk) {
   Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile "$out\dotnet-install.ps1" -UseBasicParsing
-  & "$out\dotnet-install.ps1" -Channel 8.0 -InstallDir $dotnetDir -NoPath
+  & "$out\dotnet-install.ps1" -Channel 8.0 -Architecture $(if ($arm) { 'arm64' } else { 'x64' }) -InstallDir $dotnetDir -NoPath
 }
 $env:DOTNET_ROOT = $dotnetDir; $env:PATH = "$dotnetDir;$env:PATH"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_NOLOGO = '1'

@@ -58,7 +58,7 @@ int main(int argc, char **argv) {
     int frames = 0;
     while (true) {
       try {
-        depz::Frame f = pipeline.next(2000);
+        depz::Frame f = pipeline.next(10000);  // ms; the first frame waits for the maps, on a slow computer for seconds
         frames++;
       } catch (const depz::DepzError &e) {
         if (e.code() == depz::ErrorCode::END_OF_STREAM) break;  // the end of the recording (the pipeline still runs)

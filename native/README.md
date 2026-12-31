@@ -9,6 +9,7 @@ shared library per module, and a header-only C++ wrapper.
 | `libdepz` | `depz/depz.h` | errors, context, cameras, calibration, frames, sources, the pipeline and its stages, controls, recalibration; an own source, an own stage |
 | `libdepz_inference` | `depz/inference.h` | models, engines, inference; an own engine, an own model |
 | `libdepz_depth` | `depz/depth.h` | the depth stage, its region, depth from disparity |
+| `libdepz_slam` | `depz/slam.h` | SLAM: the camera's path and a map of the place. Closed, not built from this tree, an archive of its own: [`slam/`](slam/README.md) |
 | (header only) | `depz/depz.hpp` | C++17 RAII handles, `depz::DepzError` with `depz::ErrorCode`, base classes of the extensions |
 
 The rules of the interface (ownership, threads, errors, versions,

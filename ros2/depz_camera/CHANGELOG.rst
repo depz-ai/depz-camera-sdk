@@ -2,6 +2,32 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.2 (2026-12-31)
+------------------
+* Released with SDK 0.9.2.
+* ``slam:=true`` (off by default): the camera's path as odometry, a
+  path and ``map -> odom -> base`` on ``/tf``, the map's points, and the map saved
+  and loaded by services; ``depz_path_and_map.launch.py`` starts it. It needs
+  the SDK's SLAM library, which is not a part of the package (README, Path and
+  map). Without it nothing changes.
+* ``slam/clear_map``: an empty map and a new walk from where the camera is; the
+  saved file is not touched.
+* With ``slam:=true`` the node takes the short exposures for a camera that moves
+  by itself, for each exposure parameter that was not given.
+* ``frame_rate``: the camera's frames a second, 60 and 90 where it has them. A
+  rate it does not have stops the node and names those it has.
+* ``slam_skipped_share`` in ``/diagnostics``: how many of 100 frames SLAM left
+  out in the last 5 s. From 20 on, until it is below 15, the status is a warning; the
+  log says that the computer cannot keep up, and when it does again.
+* The launch files take ``loop:=false`` for a recording; it was only a parameter
+  of the node, and a launch file ignored it without a word.
+* ``gain_min``: the smallest gain of the automatic exposure. The same value as
+  ``gain_max`` locks the gain.
+* README: the viewer's exposure modes as parameters.
+* ``depth_threads``: how many CPU threads the depth model runs on. Not given, it
+  is the engine's own number as before; with ``slam:=true`` on a Raspberry Pi 5
+  it is 1, so that SLAM takes every picture.
+
 0.9.1 (2026-12-30)
 ------------------
 * Released with SDK 0.9.1.

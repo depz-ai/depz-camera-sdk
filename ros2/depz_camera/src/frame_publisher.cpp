@@ -195,6 +195,7 @@ void FramePublisher::publish(const depz::Frame & frame)
   Header header;
   header.stamp = when.stamp;
   header.frame_id = when.left_frame;
+  last_stamp_ = when.stamp;
   if (wanted(metadata_)) {publish_metadata(frame, header);}
   if (!input_) {publish_time_offsets(frame, when);}
   if (blind_points_) {see(frame, info, when);}

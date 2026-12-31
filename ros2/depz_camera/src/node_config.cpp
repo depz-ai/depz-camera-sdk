@@ -17,7 +17,11 @@
 #include <algorithm>
 #include <array>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
+
+#include <depz/depz.hpp>
 
 namespace depz_ros2
 {
@@ -100,6 +104,19 @@ std::string prefix_of(const std::string & ns)
   return p.empty() ? "depz" : p;
 }
 
+// The threads of the depth model beside SLAM on this computer; 0: the engine's own number.
+int depth_threads_beside_slam()
+{
+  static const std::pair<std::string, int> kBoards[] = {
+#include "depth_threads.inc"
+  };
+  const std::string board = depz::board_info().board;
+  for (const auto & [id, threads] : kBoards) {
+    if (id == board) {return threads;}
+  }
+  return 0;
+}
+
 // The three numbers of a mount_xyz or mount_rpy.
 std::array<double, 3> triple(const char * name, const std::vector<double> & v)
 {
@@ -130,6 +147,7 @@ NodeConfig read_config(rclcpp::Node & node)
   c.recording = p.fixed<std::string>("recording", "");
   c.loop = p.fixed<bool>("loop", true);
   c.camera_clock = p.fixed<bool>("camera_clock", true);
+  c.frame_rate = p.fixed<double>("frame_rate", 0.0);
   // off, memory (the default: nothing stored), store
   c.recalibration = p.fixed<std::string>("recalibration", "memory");
   // store: the correction's copy on the website too
@@ -162,6 +180,16 @@ NodeConfig read_config(rclcpp::Node & node)
   c.depth.model = p.fixed<std::string>("depth_model", "default");
   c.depth.variant = p.fixed<std::string>("depth_variant", "");     // "": the SDK's
   c.depth.engine = p.fixed<std::string>("depth_engine", "");       // "": the SDK picks
+  // 0: not given
+  const int64_t depth_threads = p.fixed<int64_t>("depth_threads", 0);
+  c.slam.on = p.fixed<bool>("slam", false);
+  c.slam.library = p.fixed<std::string>("slam_library", "");
+  c.slam.map_frame = p.fixed<std::string>("slam_map_frame", "map");
+  c.slam.odom_frame = p.fixed<std::string>("slam_odom_frame", "odom");
+  c.slam.base_frame = p.fixed<std::string>("slam_base_frame", "");
+  c.slam.publish_tf = p.fixed<bool>("slam_publish_tf", true);
+  // the one that may change: slam/save_map and slam/load_map take the file it names then
+  node.declare_parameter<std::string>("slam_map_file", "");
 
   if (prefix.empty()) {prefix = prefix_of(node.get_namespace());}
   c.frames = {prefix + "_link", prefix + "_left_optical_frame", prefix + "_right_optical_frame"};
@@ -169,6 +197,12 @@ NodeConfig read_config(rclcpp::Node & node)
     throw std::runtime_error("input is camera or ros, not '" + input + "'");
   }
   c.from_ros = input == "ros";
+  if (depth_threads < 0 || depth_threads > 1024) {
+    throw std::runtime_error(
+            "depth_threads is 0 (not given) or 1 to 1024, not " + std::to_string(depth_threads));
+  }
+  c.depth.threads = static_cast<int>(depth_threads);
+  if (c.depth.threads == 0 && c.slam.on) {c.depth.threads = depth_threads_beside_slam();}
   if (!(r.reconnect_period_s > 0.0 && r.stall_timeout_s > 0.0 && r.reconnect_timeout_s >= 0.0)) {
     throw std::runtime_error(
             "reconnect_period_s and stall_timeout_s are above 0; "
@@ -204,6 +238,13 @@ NodeConfig read_config(rclcpp::Node & node)
   if (c.from_ros && (!c.serial.empty() || !c.recording.empty())) {
     throw std::runtime_error("serial and recording name a camera: they go with input:=camera");
   }
+  if (!(c.frame_rate >= 0.0)) {
+    throw std::runtime_error("frame_rate is 0 (the camera's default) or above 0");
+  }
+  if (c.frame_rate > 0.0 && (c.from_ros || c.replay())) {
+    throw std::runtime_error(
+            "frame_rate is a camera's: a recording and a pair from ROS have their own");
+  }
   if (c.recalibration != "off" && c.recalibration != "memory" && c.recalibration != "store") {
     throw std::runtime_error(
             "recalibration is off, memory or store, not '" + c.recalibration + "'");
@@ -217,6 +258,19 @@ NodeConfig read_config(rclcpp::Node & node)
     throw std::runtime_error(
             "calibration (a file) goes with recalibration:=memory or off: store would write into "
             "the camera a correction of a calibration it does not have");
+  }
+  if (c.slam.on && c.from_ros) {
+    throw std::runtime_error("slam goes with input:=camera: it takes the camera's own frames");
+  }
+  if (c.slam.on && c.slam.publish_tf && !c.publish_tf && c.slam.base_frame.empty()) {
+    throw std::runtime_error(
+            "slam with publish_tf:=false: the URDF owns the camera's frames, so name the robot's "
+            "base with slam_base_frame (or slam_publish_tf:=false)");
+  }
+  if (c.slam.on && (c.slam.map_frame.empty() || c.slam.odom_frame.empty() ||
+    c.slam.map_frame == c.slam.odom_frame))
+  {
+    throw std::runtime_error("slam_map_frame and slam_odom_frame are two different frames");
   }
   if (!c.from_ros && (c.ros.rectified || c.ros.approx_sync || c.ros.reliable)) {
     throw std::runtime_error("rectified, approx_sync and input_reliable go with input:=ros");

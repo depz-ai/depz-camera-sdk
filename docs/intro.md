@@ -89,7 +89,7 @@ environment ([more platforms & details](guide.md#installation)):
 
 ```sh
 # macOS 15 Sequoia or newer, Apple Silicon (preview)
-curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-macOS.sh | sh -s -- --add-to-path
+curl -fsSL https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/Install-CameraViewer-macOS.sh -o depz.sh && sh depz.sh --add-to-path
 ```
 
 ## Quickstart

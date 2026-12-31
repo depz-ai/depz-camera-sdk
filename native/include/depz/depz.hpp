@@ -1331,19 +1331,25 @@ class ControlValue {
   std::string json_;
 };
 
-/* The two ready sets of the SDK's automatic exposure, for a camera's controls:
+/* The three ready sets of the SDK's automatic exposure, for a camera's controls:
  * pipeline.controls(DEPZ_SCOPE_CAMERA).set_many(EXPOSURE_LOW_BLUR). They only set these values:
  * change any of them afterwards. The limits exist where the SDK runs the automatic (their rows are
  * in the camera's controls then); elsewhere set_many returns their names as not applied.
  * EXPOSURE_LOW_NOISE, the defaults: exposure first, as long as the frame allows, then gain.
  * EXPOSURE_LOW_BLUR, for motion (SLAM, robots, a camera in the hand): gain first, and no exposure
- * longer than one half period of the mains. Python: the constants of the same names. */
+ * longer than one half period of the mains.
+ * EXPOSURE_LOW_LIGHT, for dark rooms and a camera that stands still: as EXPOSURE_LOW_NOISE, with the
+ * longest exposure the camera has, longer than a frame: in the dark fewer frames per second.
+ * Python: the constants of the same names. */
 inline const std::vector<std::pair<std::string, ControlValue>> EXPOSURE_LOW_NOISE = {
     {"auto_exposure", 3}, {"exposure_min_ms", 0}, {"exposure_max_ms", 0},
-    {"gain_max", 95}, {"exposure_priority", 0}};
+    {"gain_min", 0}, {"gain_max", 95}, {"exposure_priority", 0}};
 inline const std::vector<std::pair<std::string, ControlValue>> EXPOSURE_LOW_BLUR = {
     {"auto_exposure", 3}, {"exposure_min_ms", 0}, {"exposure_max_ms", 10},
-    {"gain_max", 95}, {"exposure_priority", 1}};
+    {"gain_min", 0}, {"gain_max", 95}, {"exposure_priority", 1}};
+inline const std::vector<std::pair<std::string, ControlValue>> EXPOSURE_LOW_LIGHT = {
+    {"auto_exposure", 3}, {"exposure_min_ms", 0}, {"exposure_max_ms", 80},
+    {"gain_min", 0}, {"gain_max", 95}, {"exposure_priority", 0}};
 
 /* The controls of one owner (a scope; a filter's slug or a stage's name with it). Python:
  * ControlSet. A view: valid while its Pipeline is. */

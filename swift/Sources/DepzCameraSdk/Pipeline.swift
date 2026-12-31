@@ -233,6 +233,13 @@ public struct PipelineInfo: Sendable, Equatable {
     /// Where the rectified eye sits in the canvas; nil until the pipeline has placed its first
     /// frame (Python: PipelineInfo.canvas_layout).
     public let canvasLayout: CanvasLayout?
+    /// Whether the two eyes see anything in common, from a look once a second at the pictures a
+    /// stereo model gets; the depth itself does not change with it (Python: PipelineInfo.eyes_view).
+    public let eyesView: EyesView
+    /// Nothing nearer than this has a depth, metres: the model's disparity ceiling at this camera's
+    /// focal length and baseline; nil: not known (no ceiling, a wide-angle window, not started)
+    /// (Python: PipelineInfo.nearest_m).
+    public let nearestM: Double?
 }
 
 /// The live performance counters of a pipeline, a snapshot (Python: PipelineMetrics): rates
@@ -285,6 +292,26 @@ public enum DepthScaleKind: Sendable, Equatable, Hashable {
         case Int(DEPZ_DEPTH_SCALE_RELATIVE): self = .relative
         case Int(DEPZ_DEPTH_SCALE_USER_SCALED): self = .userScaled
         default: self = .metric
+        }
+    }
+}
+
+/// Whether the two eyes of a stereo pipeline see anything in common (Python: PipelineInfo.eyes_view).
+public enum EyesView: Sendable, Equatable, Hashable {
+    /// No stereo depth stage, too few looks yet, no fresh frame, or a scene that does not let it be
+    /// judged (a bare wall, a pattern that repeats): depth may well be right there.
+    case unknown
+    /// They do.
+    case common
+    /// A lens is covered, it is dark, or everything is nearer than ``PipelineInfo/nearestM``: the
+    /// depth shown now is a guess.
+    case noCommonPoints
+
+    init(native v: depz_eyes_view) {
+        switch Int(v) {
+        case Int(DEPZ_EYES_VIEW_COMMON): self = .common
+        case Int(DEPZ_EYES_VIEW_NO_COMMON_POINTS): self = .noCommonPoints
+        default: self = .unknown
         }
     }
 }
@@ -435,7 +462,9 @@ public final class Pipeline {
                                 eye: Eye(rawValue: Int32(i.canvas_layout_eye)),
                                 canvasWidth: i.canvas_layout_canvas_width, canvasHeight: i.canvas_layout_canvas_height,
                                 isView: i.canvas_layout_is_view != 0,
-                                isBorderReplicate: i.canvas_layout_is_border_replicate != 0))
+                                isBorderReplicate: i.canvas_layout_is_border_replicate != 0),
+                            eyesView: EyesView(native: i.eyes_view),
+                            nearestM: i.nearest_m > 0 ? i.nearest_m : nil)
     }
 
     /// The chain's filters 0..<count (depz_pipeline_filter_at), as of the call.

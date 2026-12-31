@@ -7,7 +7,7 @@
 #                                                                     macOS: lib/libdepz.1.dylib, ...)
 #   <that folder>/depz-engines/   the engine plugins (where libdepz_inference looks)
 #   bin/depz                      the command line (`depz engines ...`)
-#   include/depz/                 depz.h (its parts in base/), inference.h, depth.h, depz.hpp
+#   include/depz/                 depz.h (its parts in base/), inference.h, depth.h, depz.hpp; slam.h (slam/README.md: its library comes apart)
 #   lib/cmake/depz/               find_package(depz): depz::depz, depz::depz_inference, depz::depz_depth
 #   lib/pkgconfig/                depz.pc, depz-inference.pc, depz-depth.pc
 #   share/doc/depz/               LICENSE, NOTICE, THIRD_PARTY_NOTICES-models.txt, third_party/ (the licences of what is linked in), docs
@@ -39,6 +39,7 @@ install(TARGETS depz_headers depz depz_inference depz_depth EXPORT depzTargets
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
   INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY include/depz DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES slam/include/depz/slam.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/depz)
 install(EXPORT depzTargets NAMESPACE depz:: DESTINATION ${DEPZ_INSTALL_CMAKEDIR} FILE depzTargets.cmake)
 configure_package_config_file(cmake/depzConfig.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/depzConfig.cmake"
   INSTALL_DESTINATION ${DEPZ_INSTALL_CMAKEDIR}

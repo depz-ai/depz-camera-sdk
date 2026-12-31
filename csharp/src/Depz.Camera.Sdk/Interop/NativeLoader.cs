@@ -25,9 +25,10 @@ namespace Depz.Camera.Sdk.Interop
 #pragma warning restore CA2255
         internal static void Init() => NativeLibrary.SetDllImportResolver(typeof(NativeLoader).Assembly, Resolve);
 
-        private static IntPtr Resolve(string name, Assembly asm, DllImportSearchPath? path)
+        /// <summary>The resolver of this assembly, and of the optional SLAM one (depz_slam).</summary>
+        internal static IntPtr Resolve(string name, Assembly asm, DllImportSearchPath? path)
         {
-            if (name != "depz" && name != "depz_inference" && name != "depz_depth") return IntPtr.Zero;
+            if (name != "depz" && name != "depz_inference" && name != "depz_depth" && name != "depz_slam") return IntPtr.Zero;
             lock (Lock)
             {
                 if (name != "depz") Load("depz", asm, path);
@@ -80,8 +81,9 @@ namespace Depz.Camera.Sdk.Interop
         private static IEnumerable<string> FileNames(string name)
         {
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return new[] { name + ".dll" };
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) return new[] { "lib" + name + ".1.dylib", "lib" + name + ".dylib" };
-            return new[] { "lib" + name + ".so.1", "lib" + name + ".so" };
+            var abi = name == "depz_slam" ? "0" : "1";   // the SONAME's number: SLAM may still change
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) return new[] { "lib" + name + "." + abi + ".dylib", "lib" + name + ".dylib" };
+            return new[] { "lib" + name + ".so." + abi, "lib" + name + ".so" };
         }
 
         private static IEnumerable<string> Directories()

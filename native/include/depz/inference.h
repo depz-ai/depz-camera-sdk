@@ -475,6 +475,9 @@ DEPZ_INFERENCE_API depz_status depz_inference_create(depz_context *ctx, const ch
  * details naming it (details: engine and options, or engine and option); a
  * name is never ignored. Append-only: a caller built against an older
  * header passes its smaller struct_size and gets the defaults for the rest.
+ * A classical matcher (no engine) takes num_threads alone (engines.json
+ * "classical_options"): the threads of the SDK's OpenCV, one number for the
+ * process, decoding included; the disparity is the same at every number.
  * Python: build_inference(..., engine_options={"num_threads": 4,
  * "max_concurrent_runs": 2}). */
 enum {

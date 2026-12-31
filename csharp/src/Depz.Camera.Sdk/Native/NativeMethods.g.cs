@@ -134,6 +134,9 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_DEPTH_SCALE_METRIC = 0;
     internal const int DEPZ_DEPTH_SCALE_RELATIVE = 1;
     internal const int DEPZ_DEPTH_SCALE_USER_SCALED = 2;
+    internal const int DEPZ_EYES_VIEW_UNKNOWN = 0;
+    internal const int DEPZ_EYES_VIEW_COMMON = 1;
+    internal const int DEPZ_EYES_VIEW_NO_COMMON_POINTS = 2;
     internal const int DEPZ_SCOPE_PIPELINE = 1;
     internal const int DEPZ_SCOPE_INFERENCE = 2;
     internal const int DEPZ_SCOPE_CALIBRATION = 3;
@@ -1312,6 +1315,8 @@ internal unsafe struct depz_pipeline_info_t
     public int canvas_layout_canvas_height;
     public int canvas_layout_is_view;
     public int canvas_layout_is_border_replicate;
+    public int eyes_view;
+    public double nearest_m;
 }
 
 [StructLayout(LayoutKind.Sequential)]

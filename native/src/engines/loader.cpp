@@ -911,11 +911,14 @@ EngineState Loader::describe_locked(const std::string &slug, const Pack *&pack, 
     s.details["engine_platform_unoffered"] = true;
   };
   // The engine's hardware is not in this computer (engines.json engine_needs_device), and no pack of
-  // it is installed: that is the reason, not the pack.
+  // it is installed: that is the reason, not the pack, nor the runtime the system lacks ("looked_in":
+  // JetPack's TensorRT on a board that is no Jetson).
   auto say_no_device = [&](EngineState &s) {
-    if (s.installed || !s.details.contains("install") || !lacks_device_locked(slug)) return;
+    const bool absent = s.details.contains("install") || (s.details.contains("looked_in") && !s.details.contains("other_pack"));
+    if (s.installed || !absent || !lacks_device_locked(slug)) return;
     s.reason = m_.needs_device.at(engine_base_slug(slug)).reason;
     s.details.erase("install");
+    s.details.erase("looked_in");
     s.details["device_missing"] = true;
   };
   EngineState first;

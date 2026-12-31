@@ -61,7 +61,8 @@ in the SDK's repository maps each C# name to its Python name, or says why it has
 
 A camera that moves wants short exposures. The set `DepzSdk.ExposureLowBlur` lets the SDK's automatic
 exposure raise the gain first and keep the exposure under one half period of the mains; `DepzSdk.ExposureLowNoise` is
-the default, the cleanest picture.
+the default, the cleanest picture. `DepzSdk.ExposureLowLight` is for dark
+rooms and a camera that stands still: longer exposures, fewer frames per second.
 
 ```csharp
 using var source = new CameraSource(DepzSdk.FindCamera());
@@ -76,7 +77,7 @@ if (packet?.Timing is { } timing)
     Console.WriteLine($"{timing.ExposureNs / 1e6} ms, gain {timing.Gain?.ToString() ?? "not known"}");
 ```
 
-The settings of the automatic (`exposure_min_ms`, `exposure_max_ms`, `gain_max`,
+The settings of the automatic (`exposure_min_ms`, `exposure_max_ms`, `gain_min`, `gain_max`,
 `exposure_priority`, `exposure_lock`) and the exposure in ms (`exposure_ms`, written in manual
 exposure: `auto_exposure` 1) are ordinary camera controls, listed only where the SDK runs the
 exposure: today a Varius, a Minima or a Clarity on Linux. Elsewhere `SetMany` returns their names as
@@ -133,6 +134,12 @@ The packs go to the shared engines folder, where the library finds them:
 
 The native SDK archive's `depz engines install <pack>` installs the same packs into the same
 folder.
+
+## SLAM
+
+Where the camera is, the path it took and a map of the place: the optional package `Depz.Camera.Sdk.Slam`
+(`dotnet add package Depz.Camera.Sdk.Slam`), of the same version as this one. A `SlamSession` runs beside a `Pipeline`
+on the same source or alone, live or on a recording; its README has the examples. This package does not need it.
 
 ## Logs
 

@@ -20,6 +20,7 @@ struct BoardData {
   std::string id;
   std::vector<std::string> files, model, compatible;
   std::string recalibration_profile;  // "" when the entry names none (normal)
+  int opencv_threads = 0;             // the threads of the SDK's OpenCV; 0: OpenCV's own, one a core
 };
 
 // Every entry, in the contract's order.

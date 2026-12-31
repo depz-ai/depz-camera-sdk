@@ -1137,6 +1137,20 @@ class PipelineInfo:
     focal length, said once by a warning, ``reason`` ``no_intrinsics``) -
     or ``"user_scaled"``: a monocular model's ``depth_scale`` /
     ``depth_offset`` were set (``DepthStage.fit_depth_scale``, or by hand)."""
+    eyes_view: str = "unknown"
+    """Whether the two eyes see anything in common, from a look once a second
+    at the pictures a stereo model gets: ``"common"``;
+    ``"no_common_points"`` - a lens is covered, it is dark, or everything is
+    nearer than :attr:`nearest_m`: the depth shown now is a guess -; or
+    ``"unknown"``: no stereo depth stage, too few looks yet (four), no fresh
+    frame, or a scene that does not let it be judged (a bare wall, a pattern
+    that repeats), where depth may well be right. The depth itself does not
+    change with it."""
+    nearest_m: Optional[float] = None
+    """Nothing nearer than this has a depth, metres: the model's
+    ``max_disparity_px`` (moved by the disparity offset) at this camera's
+    focal length and baseline; ``None`` when not known (no such bound, a
+    wide-angle window, not started)."""
 
 
 @dataclass(frozen=True)

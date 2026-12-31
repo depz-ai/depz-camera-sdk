@@ -77,6 +77,9 @@ public:
   // not known. The capture thread's, before the connection's first frame.
   void set_eye_rotations(std::optional<std::array<int32_t, 2>> deg) {eye_rotations_deg_ = deg;}
 
+  // The stamp of the frame published last. The capture thread's.
+  const rclcpp::Time & last_stamp() const {return last_stamp_;}
+
   bool raw_wanted() const;    // somebody listens to a raw eye
   bool cloud_wanted() const;  // somebody listens to the points
 
@@ -138,6 +141,7 @@ private:
   // blind_range_m: a wall in place of a blind picture or a lost camera, else empty (none: off)
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr blind_points_;
   std::optional<std::array<int32_t, 2>> eye_rotations_deg_;
+  rclcpp::Time last_stamp_;
   // the frame of the offsets sent last: it holds their memory, so another address is another map
   depz::Frame timed_frame_;
   std::chrono::duration<double> cloud_period_;  // 1 / cloud_max_rate_hz; 0: every frame

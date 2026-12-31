@@ -105,8 +105,12 @@ class Fetcher {
   std::vector<Planned> plan(const std::vector<std::string> &packs, bool for_this_host) const;
   // A bundled runtime's library in bundled_dirs, or "" when no folder holds all its files.
   std::string bundled_library(const Component &c, const ComponentFile &f) const;
-  // A system runtime's library: the first of its system_paths that is a file, or "".
-  std::string system_library(const ComponentFile &f) const;
+  // The system's runtime for a system row: the first of its system_paths that is a file.
+  struct SystemRuntime {
+    std::string library, version;  // "" : none there
+    bool accepted = false;         // whole and of the row's versions, as the loader takes it
+  };
+  SystemRuntime system_runtime(const Component &c, const ComponentFile &f) const;
   // Downloads one file into downloads_dir (resuming), checks it; returns its path.
   std::string download(const ComponentFile &f, const std::string &downloads_dir);
   // Extracts a checked archive into <root>/_runtimes/<dir> through <root>/_tmp: the row's

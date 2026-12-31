@@ -325,7 +325,7 @@ Result run_camera_family_controls(const std::filesystem::path &contracts) {
 #if !defined(DEPZ_PARITY_CLOSED)
       // the settings of the SDK's automatic exposure: the closed part's
       static const std::set<std::string> kExposure{"exposure_ms", "exposure_min_ms", "exposure_max_ms",
-                                                   "gain_max", "exposure_priority", "exposure_lock"};
+                                                   "gain_min", "gain_max", "exposure_priority", "exposure_lock"};
       if (kExposure.count(row.at("name").get<std::string>()) != 0) continue;
 #endif
       rows.push_back(row);

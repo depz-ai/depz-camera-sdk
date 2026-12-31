@@ -1,0 +1,39 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SLAM for the C# binding, an optional package of its own: the managed layer over libdepz_slam and,
+       from $(DepzSlamRuntimesDir) = runtimes/<rid>/native/ (slam/pack_nupkg.py), the library with its
+       runtime libraries. Depz.Camera.Sdk does not know of it. -->
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.1;net8.0</TargetFrameworks>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsTrimmable Condition="'$(TargetFramework)' == 'net8.0'">true</IsTrimmable>
+    <IsAotCompatible Condition="'$(TargetFramework)' == 'net8.0'">true</IsAotCompatible>
+
+    <PackageId>Depz.Camera.Sdk.Slam</PackageId>
+    <Version Condition="'$(Version)' == ''">0.0.0-dev</Version>
+    <Authors>DEPZ</Authors>
+    <Company>DEPZ</Company>
+    <Product>DEPZ Camera SDK</Product>
+    <Description>SLAM for DEPZ stereo cameras: where the camera is, the path it took and a map of the place, live or from a recording. An optional part of Depz.Camera.Sdk.</Description>
+    <PackageTags>depz;stereo;slam;camera;computer-vision</PackageTags>
+    <PackageLicenseFile Condition="'$(DepzSlamLicenseDir)' != ''">licenses/EULA</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://depz.ai/developers/depth-cameras/sdk?utm_source=nuget&amp;utm_medium=package&amp;utm_campaign=camera-sdk</PackageProjectUrl>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Depz.Camera.Sdk/Depz.Camera.Sdk.csproj" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="$(DepzSlamLicenseDir)/**/*" Condition="'$(DepzSlamLicenseDir)' != ''" Pack="true" PackagePath="licenses" />
+    <None Include="$(DepzSlamRuntimesDir)/**/*" Condition="'$(DepzSlamRuntimesDir)' != ''" Pack="true" PackagePath="runtimes" />
+  </ItemGroup>
+  <!-- it uses internals of Depz.Camera.Sdk: exactly the same version, not "that or newer" -->
+  <Target Name="_DepzExactSdkVersion" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)" ProjectVersion="[%(ProjectVersion)]" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -1,0 +1,17 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Depz.Camera.Sdk.Slam/Depz.Camera.Sdk.Slam.csproj" />
+    <!-- the libraries and the engine plugins alone: DepzNativeDir may be a whole build folder -->
+    <None Include="$(DepzNativeDir)/*.dll;$(DepzNativeDir)/*.so;$(DepzNativeDir)/*.so.*;$(DepzNativeDir)/*.dylib" Condition="'$(DepzNativeDir)' != ''" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
+    <None Include="$(DepzNativeDir)/depz-engines/**/*" Condition="'$(DepzNativeDir)' != ''" CopyToOutputDirectory="PreserveNewest" LinkBase="depz-engines" />
+  </ItemGroup>
+</Project>

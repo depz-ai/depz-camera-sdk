@@ -34,6 +34,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -79,6 +80,7 @@ class Kernel {
     pending_.clear();
     done_.clear();
     submits_ = refused_ = pictures_ = sent_ = 0;
+    lack_ = {};
     at_ = 0;
     gone_ = false;
     retry_ = nullptr;
@@ -91,6 +93,27 @@ class Kernel {
     clocked_ = false;
     packet_ = 0;
     hold_ = 0;
+    gap_ = quiet_ = lost_ = 0;
+    each_ = 0;
+    stalls_.clear();
+    many_ = false;
+  }
+  void many() {  // each descriptor is a camera of its own from now on
+    std::lock_guard<std::mutex> g(mu_);
+    many_ = true;
+  }
+  // A camera that does not wait: its packets go out every 125 us of the stand-in's own time, with `gap` empty
+  // ones behind each picture, and one that finds no URB is lost. The time of one URB passes with every wait of
+  // the reader for the next, and stalls[k] on top when picture k is due (the reader was not given its turn).
+  void live(int gap, std::map<int, std::chrono::milliseconds> stalls) {
+    std::lock_guard<std::mutex> g(mu_);
+    gap_ = gap;
+    stalls_ = std::move(stalls);
+  }
+  size_t least() const { return each_ == 0 ? 5 : static_cast<size_t>((160 + each_ - 1) / each_); }  // uvcvideo's 20 ms
+  int lost() {  // packets no URB was there for
+    std::lock_guard<std::mutex> g(mu_);
+    return lost_;
   }
   void clocked() {  // the pictures of a camera with a clock from now on
     std::lock_guard<std::mutex> g(mu_);
@@ -149,6 +172,11 @@ class Kernel {
     std::lock_guard<std::mutex> g(mu_);
     return refused_;
   }
+  // The longest time one URB was refused in a row, from its first refusal to its last.
+  Clock::duration longest_lack() {
+    std::lock_guard<std::mutex> g(mu_);
+    return lack_;
+  }
   // Nothing in flight, the interfaces given back, alternate setting 0 (where the camera is still there).
   void check_all_given_back() {
     std::lock_guard<std::mutex> g(mu_);
@@ -186,6 +214,11 @@ class Kernel {
     polls_++;
     cv_.wait_for(g, std::chrono::milliseconds(timeout_ms), [&] {
       if (done_.empty() && !pending_.empty() && sent_ < pictures_) fill();
+      if (const auto stall = stalls_.find(sent_); stall != stalls_.end()) {
+        const int64_t urbs = stall->second / 125us / each_;
+        stalls_.erase(stall);
+        for (int64_t k = 0; k < urbs && sent_ < pictures_; k++) fill();
+      }
       return !done_.empty() || gone_;
     });
     p->revents = static_cast<short>((done_.empty() ? 0 : POLLOUT | POLLWRNORM) | (gone_ ? POLLERR | POLLHUP : 0));
@@ -208,6 +241,7 @@ class Kernel {
       case USBDEVFS_DISCONNECT_CLAIM:
         if (gone_) return -ENODEV;
         if (claim_ != 0) return -claim_;
+        if (many_) return 0;
         // (another descriptor's: busy, as the kernel says)
         return claimed_.emplace(static_cast<usbdevfs_disconnect_claim *>(arg)->interface, fd).first->second == fd ? 0
                                                                                                                : -EBUSY;
@@ -218,7 +252,7 @@ class Kernel {
         return gone_ ? -ENODEV : 0;
       case USBDEVFS_SETINTERFACE:
         if (gone_) return -ENODEV;
-        if (!pending_.empty()) fault("the alternate setting changed with URBs in flight");
+        if (!pending_.empty() && !many_) fault("the alternate setting changed with URBs in flight");
         if (alternate_ != 0 && static_cast<usbdevfs_setinterface *>(arg)->altsetting != 0) return -alternate_;
         alt_ = static_cast<int>(static_cast<usbdevfs_setinterface *>(arg)->altsetting);
         return 0;
@@ -269,16 +303,34 @@ class Kernel {
     int bytes = 0;
     for (int i = 0; i < u->number_of_packets; i++) bytes += static_cast<int>(u->iso_frame_desc[i].length);
     if (u->type != USBDEVFS_URB_TYPE_ISO || bytes != u->buffer_length || bytes == 0) fault("a URB of the wrong size");
+    each_ = u->number_of_packets;
     if (retry_ != nullptr && u->usercontext != retry_) fault("a refused URB was overtaken by another one");
     if (const int err = answer(before)) {
       refused_++;
-      retry_ = u->usercontext;
+      const auto now = Clock::now();
+      if (retry_ == nullptr) lack_since_ = now;
+      lack_ = std::max(lack_, now - lack_since_);
+      // with least() in flight the stream may do without this one; with fewer it has to come again, first
+      retry_ = pending_.size() + done_.size() < least() ? u->usercontext : nullptr;
       return -err;
     }
     retry_ = nullptr;
     pending_.push_back(u);
     cv_.notify_all();
     return 0;
+  }
+
+  // One packet nobody took (of a picture as fill() cuts it: step_ bytes).
+  void skip() {
+    if (quiet_ > 0) {
+      quiet_--;
+    } else if (sent_ < pictures_) {
+      at_ += std::max<size_t>(1, step_ == 0 ? 1000 : step_);
+      if (at_ < picture(sent_).size()) return;
+      at_ = 0;
+      sent_++;
+      quiet_ = gap_;
+    }
   }
 
   void finish(usbdevfs_urb *u, int status) {
@@ -291,8 +343,13 @@ class Kernel {
     done_.push_back(u);
   }
 
-  // The camera's next packets into the URB that was submitted first.
+  // The camera's next packets into the URB that was submitted first; without one they are lost.
   void fill() {
+    if (pending_.empty()) {
+      lost_ += each_;
+      for (int i = 0; i < each_; i++) skip();
+      return;
+    }
     usbdevfs_urb *u = pending_.front();
     pending_.pop_front();
     auto *to = static_cast<char *>(u->buffer);
@@ -300,7 +357,9 @@ class Kernel {
       auto &d = u->iso_frame_desc[i];
       d.actual_length = 0;
       d.status = 0;
-      if (sent_ < pictures_) {
+      if (quiet_ > 0) {
+        quiet_--;
+      } else if (sent_ < pictures_) {
         const std::string p = clocked_ ? clocked_picture(sent_) : picture(sent_);
         const bool blank = clocked_ && packet_ < kBlanking;
         const size_t header = clocked_ ? 12 : 2;
@@ -318,7 +377,8 @@ class Kernel {
         d.actual_length = static_cast<unsigned>(n + header);
         packet_ = last ? 0 : packet_ + 1;
         at_ = last ? 0 : at_ + n;
-        if (last) sent_++;
+        if (last) sent_++, quiet_ = gap_;
+        step_ = n;
       }
       to += d.length;
     }
@@ -337,9 +397,15 @@ class Kernel {
   int claim_ = 0, alternate_ = 0;  // the errno refused with, 0: taken
   uint32_t payload_ = 1000;
   void *retry_ = nullptr;  // the URB refused last
+  Clock::time_point lack_since_{};
+  Clock::duration lack_{};
   std::map<unsigned, int> claimed_;  // the interface, the descriptor that has it
   bool clocked_ = false, holds_ = false;
+  bool many_ = false;
   int packet_ = 0, hold_ = 0;
+  int gap_ = 0, quiet_ = 0, lost_ = 0, each_ = 0;  // live(): empty packets per picture, left; lost; packets of a URB
+  size_t step_ = 0;                                // bytes of a picture in one packet
+  std::map<int, std::chrono::milliseconds> stalls_;
   std::vector<std::string> faults_;
   Bytes probe_;
 };
@@ -389,9 +455,12 @@ struct Node {
   }
 };
 
+// How long a test waits for what has to come: it ends a hang, it is no measure of the stream.
+constexpr auto PATIENCE = 60s;
+
 // The next n pictures are first, first + 1, ...: whole, in order, none twice.
 void take(CaptureStream &s, int first, int n) {
-  const auto until = Clock::now() + 10s;
+  const auto until = Clock::now() + PATIENCE;
   for (int i = first; i < first + n;) {
     REQUIRE(Clock::now() < until);
     const auto f = s.next(200);
@@ -424,6 +493,30 @@ bool within(Clock::duration limit, const std::function<bool()> &what) {
     std::this_thread::sleep_for(1ms);
   }
   return true;
+}
+
+// A lack of memory "for a moment": the stream gives up after two seconds of it, and the stand-in
+// counts refusals, not time. On an overloaded computer a few refusals can last that long; then it was
+// no moment, and the attempt says nothing: another one. A stream that gives up sooner fails.
+void with_a_short_lack(const std::function<void()> &attempt) {
+  for (int i = 0; i < 20; i++) {
+    try {
+      attempt();
+      return;
+    } catch (const DepzError &e) {
+      if (errno_of(e) != ENOMEM || kernel().longest_lack() < 1s) throw;
+      MESSAGE("the computer was too slow for a lack of memory of a moment: again");
+    }
+  }
+  FAIL("the computer is too slow for this test");
+}
+
+// All n URBs in flight, with no picture left to take (a stream that ended throws here).
+bool all_in_flight(CaptureStream &s, size_t n) {
+  return within(PATIENCE, [&] {
+    REQUIRE_FALSE(s.next(1));
+    return kernel().in_flight() == n;
+  });
 }
 
 // How many URBs a stream has in flight (the mode's).
@@ -509,38 +602,185 @@ TEST_CASE("a stream in a fast mode: the camera is asked for the mode's own frame
 
 TEST_CASE("no memory for the first URBs, or for some of them: the start waits, all are in flight in the end") {
   const int n = static_cast<int>(urbs_of_a_stream());
-  for (const int taken : {0, 1, 3, n - 1}) {
+  for (const int taken : {0, 1, 3, 4}) {
     for (const int refused : {1, 5, 12}) {
       CAPTURE(taken);
       CAPTURE(refused);
-      Node node;
-      kernel().refuse(refuse_from(taken, refused, ENOMEM));
-      kernel().send(12);  // they come as soon as a URB is there for them
-      auto s = node.open();
-      take(*s, 0, 12);
-      REQUIRE(within(5s, [&] { return kernel().in_flight() == static_cast<size_t>(n); }));
-      CHECK(kernel().refused() == refused);
-      kernel().send(20);
-      take(*s, 12, 20);
-      s->close();
-      kernel().check_all_given_back();
+      with_a_short_lack([&] {
+        Node node;
+        kernel().refuse(refuse_from(taken, refused, ENOMEM));
+        kernel().send(12);  // they come as soon as a URB is there for them
+        auto s = node.open();
+        take(*s, 0, 12);
+        REQUIRE(all_in_flight(*s, static_cast<size_t>(n)));
+        CHECK(kernel().refused() == refused);
+        kernel().send(20);
+        take(*s, 12, 20);
+        s->close();
+        kernel().check_all_given_back();
+      });
     }
   }
 }
 
 TEST_CASE("no memory for a moment while the stream runs: it goes on, no picture mixed up") {
+  with_a_short_lack([] {
+    Node node;
+    auto s = node.open();
+    const size_t n = kernel().in_flight();
+    kernel().send(10);
+    take(*s, 0, 10);
+    const int from = kernel().submits();
+    kernel().refuse(refuse_from(from, 8, ENOMEM));
+    kernel().send(20);
+    take(*s, 10, 20);
+    REQUIRE(all_in_flight(*s, n - 8));  // the queue is deep enough without those: they are not asked for again
+    CHECK(kernel().refused() == 8);
+    s->close();
+    kernel().check_all_given_back();
+  });
+}
+
+// The camera here sends in real time. A sanitizer build is several times slower and does not keep up on a busy
+// machine: it runs these cases for the memory, the counts are the plain build's.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+constexpr bool kRealTime = false;
+#else
+constexpr bool kRealTime = true;
+#endif
+
+// The pictures that came whole, of `n` the camera sends from the first on.
+int whole_of(CaptureStream &s, int n) {
+  // Taken first and compared after: the comparison is slow in a sanitizer build, and a picture not
+  // taken in time gives way to the next one.
+  std::vector<std::decay_t<decltype(s.next(500)->payload)>> taken;
+  while (const auto f = s.next(500)) taken.push_back(f->payload);
+  int whole = 0, i = 0;
+  for (const auto &payload : taken) {
+    int k = i;  // (a lost packet inside a picture shows only in its bytes: the layer above looks at them)
+    while (k < n && payload != picture(k)) k++;
+    if (k < n) whole++, i = k + 1;
+  }
+  return whole;
+}
+
+TEST_CASE("a reader that is not given its turn for 150 ms loses no picture") {
+  // 41 packets of a picture and 90 empty ones: 61 pictures a second
   Node node;
   auto s = node.open();
-  const size_t n = kernel().in_flight();
-  kernel().send(10);
-  take(*s, 0, 10);
-  const int from = kernel().submits();
-  kernel().refuse(refuse_from(from, 8, ENOMEM));
-  kernel().send(20);
-  take(*s, 10, 20);
-  REQUIRE(within(5s, [&] { return kernel().refused() == 8 && kernel().in_flight() == n; }));
+  kernel().live(90, {{20, 60ms}, {50, 100ms}, {80, 150ms}});
+  kernel().send(120);
+  const int whole = whole_of(*s, 120);
+  CHECK(whole > 0);
+  if (kRealTime) {
+    CHECK(whole == 120);
+    CHECK(kernel().lost() == 0);
+  }
   s->close();
   kernel().check_all_given_back();
+}
+
+TEST_CASE("the kernel gives no more than uvcvideo's 20 ms: the stream runs with them, a stall costs pictures, no error") {
+  Node node;
+  node.open();  // (what the mode's URBs are)
+  const size_t least = kernel().least();
+  kernel().reset();
+  kernel().refuse(refuse_from(static_cast<int>(least), 1, ENOMEM));
+  auto s = node.open();
+  CHECK(kernel().refused() == 1);  // one refusal says enough
+  REQUIRE(kernel().in_flight() == least);
+  kernel().live(90, {{20, 60ms}});
+  kernel().send(60);
+  const int whole = whole_of(*s, 60);
+  CHECK(kernel().lost() > 0);
+  CHECK(whole < 60);
+  if (kRealTime) CHECK(whole >= 50);
+  s->close();
+  kernel().check_all_given_back();
+}
+
+TEST_CASE("another refusal of the deeper part (the bus's schedule) does not fail the start") {
+  for (const int err : {EFBIG, ENOSPC, EINVAL}) {
+    CAPTURE(err);
+    Node node;
+    kernel().refuse(refuse_from(9, 1, err));
+    auto s = node.open();
+    REQUIRE(kernel().in_flight() == 9);
+    kernel().send(20);
+    take(*s, 0, 20);
+    s->close();
+    kernel().check_all_given_back();
+  }
+}
+
+TEST_CASE("the depth is a time, within the kernel's memory, and each URB stays small") {
+  namespace uvc = depz::platform::uvc;
+  constexpr int64_t kAll = int64_t{1} << 40;
+  const auto mode = [](int packet, int packets, int interval) {
+    uvc::Negotiated n;
+    n.transfer = "iso";
+    n.alt.emplace();
+    n.alt->interval = interval;
+    n.packet_size = packet;
+    n.packets = packets;
+    n.urb_bytes = packet * packets;
+    n.urbs = (uvc::UVC_URBS * 32 + packets - 1) / packets;
+    return n;
+  };
+  const auto ms = [](const uvc::Negotiated &n, int urbs, double unit_ms) { return (urbs - 1) * n.packets * unit_ms; };
+  for (const auto &[packet, packets] : {std::pair{3060, 10}, {1024, 32}, {512, 32}, {128, 7}}) {
+    CAPTURE(packet);
+    const auto n = mode(packet, packets, 1);
+    const int urbs = uvc::queue_urbs(n, uvc::SPEED_HIGH, kAll);
+    CHECK(ms(n, urbs, 0.125) >= 150);
+    CHECK(ms(n, urbs - 1, 0.125) < 150);
+    // four cameras at the widest setting fit into the 16 MB of all programs
+    CHECK(4 * urbs * uvc::urb_cost(n) <= int64_t{16} << 20);
+  }
+  const auto slow = mode(1023, 32, 1);
+  CHECK(ms(slow, uvc::queue_urbs(slow, uvc::SPEED_FULL, kAll), 1.0) >= 150);  // 1 ms frames
+  CHECK(uvc::queue_urbs(slow, uvc::SPEED_FULL, kAll) <= 7);
+  const auto fourth = mode(1024, 32, 3);  // a packet every 4 microframes
+  CHECK(uvc::queue_urbs(fourth, uvc::SPEED_HIGH, kAll) == 11);
+  const auto wide = mode(3060, 10, 1);
+  CHECK(uvc::queue_urbs(wide, uvc::SPEED_HIGH, 0) == wide.urbs);  // no room: as many as uvcvideo has
+  CHECK(uvc::queue_urbs(wide, uvc::SPEED_HIGH, -1) == wide.urbs);
+  CHECK(uvc::queue_urbs(wide, uvc::SPEED_HIGH, 50 * uvc::urb_cost(wide)) == 50);
+  uvc::Negotiated bulk;
+  bulk.transfer = "bulk";
+  bulk.urb_bytes = 16384;
+  bulk.probe.dwMaxVideoFrameSize = 460800;
+  bulk.probe.dwFrameInterval = 333333;
+  CHECK(uvc::queue_urbs(bulk, uvc::SPEED_HIGH, kAll) == 142);  // five pictures and one
+}
+
+TEST_CASE("many cameras of one program: each starts, and together they stay within the kernel's memory") {
+  Node node;
+  size_t before = 0;
+  std::vector<std::unique_ptr<CaptureStream>> streams;
+  std::vector<size_t> urbs;
+  std::vector<std::string> paths;
+  kernel().many();
+  for (int i = 0; i < 40; i++) {
+    StreamRequest r;
+    r.os_id = paths.emplace_back(node.path + "-" + std::to_string(i));
+    r.width = 1280;
+    r.height = 360;
+    r.fps = 30;
+    std::ofstream(r.os_id, std::ios::binary) << std::ifstream(node.path, std::ios::binary).rdbuf();
+    streams.push_back(depz::platform::usbfs::open_stream(r));
+    urbs.push_back(kernel().in_flight() - before);
+    before = kernel().in_flight();
+  }
+  CHECK(urbs.front() > kernel().least());
+  CHECK(urbs.back() == kernel().least());
+  CHECK(std::is_sorted(urbs.rbegin(), urbs.rend()));
+  CHECK(before * (32 * 1024 + 2048) < size_t{64} << 20);
+  streams.clear();
+  for (const std::string &p : paths) ::unlink(p.c_str());
+  kernel().check_all_given_back();
+  auto again = node.open();  // the memory was given back
+  CHECK(kernel().in_flight() == urbs.front());
 }
 
 TEST_CASE("no memory for good: the stream ends after two seconds and says what to do") {
@@ -734,7 +974,7 @@ TEST_CASE("frames, times and timing through a whole usbfs source: the header rec
     std::this_thread::sleep_until(start + std::chrono::microseconds(k * kPeriodUs));
     kernel().send(1);
   }
-  CHECK(within(5s, [&] { return count() == kFrames; }));
+  CHECK(within(PATIENCE, [&] { return count() == kFrames; }));
   CHECK(cap.has_camera_clock());
   cap.close();
   REQUIRE(got.size() == kFrames);

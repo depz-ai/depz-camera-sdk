@@ -89,7 +89,7 @@ The SDK uses a DEPZ Varius V from firmware 7 on; an older one is refused (`legac
 | `white_balance_auto` | bool | no |
 | `power_line_frequency` | enum | no |
 
-On Linux the SDK runs the automatic exposure of this family itself, with controls of its own: `exposure_ms`, `exposure_min_ms`, `exposure_max_ms`, `gain_max`, `exposure_priority`, `exposure_lock`.
+On Linux the SDK runs the automatic exposure of this family itself, with controls of its own: `exposure_ms`, `exposure_min_ms`, `exposure_max_ms`, `gain_min`, `gain_max`, `exposure_priority`, `exposure_lock`.
 
 ## Calibration
 

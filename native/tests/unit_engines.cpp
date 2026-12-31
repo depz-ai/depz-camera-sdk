@@ -677,6 +677,19 @@ TEST_CASE("fetcher: per-GPU-generation files - the host's kept; an unknown one k
   CHECK(gpu_generations_to_keep(row_keys, std::nullopt) == row_keys);
 }
 
+TEST_CASE("the GPU's arch of a Jetson Orin comes from its processor, the driver is not started") {
+  int asked = 0;
+  const auto driver = [&asked] { return asked++, std::string("sm_86"); };
+  using depz::engines::gpu_arch_of;
+  CHECK(gpu_arch_of(std::string("nvidia,p3737-0000+p3701-0000\0nvidia,p3701-0000\0nvidia,tegra234\0", 63), driver) == "sm_87");
+  CHECK(asked == 0);
+  // another Jetson, another board, a PC without a device tree: the driver says
+  CHECK(gpu_arch_of(std::string("nvidia,p3971-0000\0nvidia,tegra264\0", 34), driver) == "sm_86");
+  CHECK(gpu_arch_of("nvidia,tegra2345", driver) == "sm_86");
+  CHECK(gpu_arch_of("", driver) == "sm_86");
+  CHECK(asked == 3);
+}
+
 TEST_CASE("a device number after an engine's slug is the engine's: openvino-GPU.1 is the openvino pack's") {
   CHECK(engine_base_slug("openvino-GPU.1") == "openvino-GPU");
   CHECK(engine_base_slug("openvino-GPU") == "openvino-GPU");
@@ -964,6 +977,16 @@ TEST_CASE("a system runtime: only its system paths, its own minimum, its preload
     CHECK_FALSE(s.installed);
     CHECK(s.reason == "the rknn engine's runtime comes with the board image (librknnrt), not found here");
     CHECK(s.details.at("looked_in") == json::array({lib.string()}));
+    if (host_platform().rfind("linux-", 0) == 0) {  // no such processor here either: that is the reason
+      Manifest needs = m;
+      needs.needs_device = Manifest::builtin().needs_device;
+      TempDir board;
+      LoaderConfig nothing = loader_config(needs, {plugins("rknn")});
+      nothing.host_root = board.str();
+      const EngineState none = Loader(nothing).describe("rknn-npu");
+      CHECK(none.reason.rfind("rknn-npu needs a Rockchip processor", 0) == 0);
+      CHECK_FALSE(none.details.contains("looked_in"));
+    }
     Fetcher f(fetcher(m, dir.str(), ""));
     const EngineError e = expect_error([&] { f.install(kRknnPack); });
     CHECK(e.code() == DEPZ_E_NOT_FOUND);
@@ -978,6 +1001,7 @@ TEST_CASE("a system runtime: only its system paths, its own minimum, its preload
   {
     Loader l(loader_config(m, {plugins("rknn")}));
     CHECK(l.find_component(*c).dir.empty());  // libextra.so missing
+    CHECK(Fetcher(fetcher(m, dir.str(), "")).list().at("packs").at(0).at("installed") == false);
   }
   fs::copy_file(rknnrt_lib("2.4.0"), sys.path / "libextra.so");
   {
@@ -1023,6 +1047,17 @@ TEST_CASE("a system row's own runtime_below: the system's runtime of another lin
     CHECK_FALSE(s.installed);
     CHECK(s.reason.find("2.5.0 is not a version this SDK accepts (from 2.4.0, below 2.5.0)") != std::string::npos);
     CHECK(s.details.at("accepted") == json({{"min", "2.4.0"}, {"below", "2.5.0"}}));
+    // The list of the packs says the same (JetPack 6: tensorrt13 was "installed", by the file's name alone).
+    TempDir dir;
+    Fetcher f(fetcher(m, dir.str(), ""));
+    const json pack = f.list().at("packs").at(0);
+    CHECK(pack.at("installed") == false);
+    CHECK(pack.at("components").at(0).at("installed") == false);
+    CHECK(pack.at("components").at(0).at("version") == "2.5.0");
+    CHECK(pack.at("components").at(0).at("library") == lib.string());
+    const EngineError e = expect_error([&] { f.install(kRknnPack); });
+    CHECK(e.code() == DEPZ_E_NOT_FOUND);
+    CHECK(std::string(e.what()).find("; this system's is version 2.5.0: install it") != std::string::npos);
   }
   fs::remove(lib);
   fs::copy_file(rknnrt_lib("2.4.0"), lib);  // the row's own line: taken
@@ -1030,6 +1065,8 @@ TEST_CASE("a system row's own runtime_below: the system's runtime of another lin
     Loader l(loader_config(m, {plugins("rknn")}));
     CHECK(l.find_component(*c).version == "2.4.0");
     CHECK(l.describe("rknn-npu").installed);
+    TempDir dir;
+    CHECK(Fetcher(fetcher(m, dir.str(), "")).list().at("packs").at(0).at("installed") == true);
   }
 }
 

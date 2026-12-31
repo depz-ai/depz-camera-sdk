@@ -100,6 +100,7 @@ in manual exposure; it is put right when the node, or any program with this SDK,
 | `exposure_priority` | `low_noise` | what the automatic prefers: `low_noise`, a longer exposure before more gain; `low_blur`, more gain before a longer exposure |
 | `exposure_min_ms` | `0` | the automatic's shortest exposure, 0 to 80 ms; 0: the camera's shortest |
 | `exposure_max_ms` | `0` | the automatic's longest exposure, 0 to 80 ms; 0: as long as the frame allows |
+| `gain_min` | `0` | the automatic's smallest gain, 0 to 95; 0: none. The same value as `gain_max` locks the gain. Above `gain_max` it is refused |
 | `gain_max` | `95` | the automatic's largest gain, 0 to 95; it reads the camera's last useful one when that is lower |
 | `exposure_lock` | `false` | `true`: the automatic holds the exposure and gain it has at that moment, after an unplug too. Lock it once the picture is good, not at the start |
 | `exposure_ms` | `0` | with `auto_exposure` `false`: the exposure, up to 80 ms; 0: as it is |
@@ -115,6 +116,35 @@ ros2 param set /depz/camera auto_exposure false      # first; then exposure_ms a
 ros2 param set /depz/camera exposure_ms 5.0
 ```
 
+**The viewer's modes** are these parameters. All of the automatic ones have `auto_exposure` `true`:
+
+| Mode | `exposure_priority` | `exposure_min_ms` | `exposure_max_ms` | `gain_min` | `gain_max` | |
+|---|---|---|---|---|---|---|
+| Less noise | `low_noise` | 0 | 0 | 0 | 95 | longer exposures, for a camera that stands still |
+| Less blur | `low_blur` | 0 | 10 | 0 | 95 | short exposures and more gain, for motion |
+| Low light | `low_noise` | 0 | 80 | 0 | 95 | for a dark room and a camera that stands still: up to 60 ms, so fewer frames a second |
+| Locked exposure | as it is | your ms | the same ms | 0 | 95 | the exposure stays, the gain follows the light |
+| Locked gain | as it is | 0 | 0 | your gain, 1 or more | the same gain | the gain stays, the exposure follows the light |
+
+A lock cannot follow every light: where the free one of the two is at its end, the picture gets dark or bright. With a locked gain the
+picture is also a little off the wanted brightness, as the camera has only a few exposures. The exposure and the gain of now are in
+[`metadata`](#topics-relative-to-the-namespace). Custom is `auto_exposure` `false` with your `exposure_ms` and `gain`.
+
+To change the mode of a running node, load a file with its values, `auto_exposure` first:
+
+<!-- doc-check: skip — a parameters file of the user's and ROS's own parameter tool on a running node -->
+```bash
+cat > low_light.yaml << 'END'
+/depz/camera:
+  ros__parameters: {auto_exposure: true, exposure_priority: low_noise, exposure_min_ms: 0.0, exposure_max_ms: 80.0, gain_min: 0, gain_max: 95}
+END
+ros2 param load /depz/camera low_light.yaml
+```
+
+`ros2 param load` and `ros2 param set` set one parameter after the other, and `gain_min` above `gain_max` is refused at each step. To move
+a locked gain to another value with them, set `gain_min` to 0, then `gain_max`, then `gain_min`. A program that sets both in one
+`set_parameters_atomically` call needs no order.
+
 The camera has a few steps, not every exposure: about 0.6, 1.2, 2.5, 5, 10, 20 and 30 ms with the mains at 50 Hz, and
 0.5, 1, 2.1, 4.2, 8.3, 16.6 and 25 ms at 60 Hz. `exposure_min_ms` is rounded up to one of them, the other times down.
 
@@ -123,13 +153,14 @@ The camera has a few steps, not every exposure: about 0.6, 1.2, 2.5, 5, 10, 20 a
   reads 0 and `gain` -1: what it chose is in [`metadata`](#topics-relative-to-the-namespace).
 - **A refused value** changes nothing, and `ros2 param set` says why: out of range, refused by the camera, or `exposure_ms` and `gain`
   while the automatic runs.
-- **Not on every camera.** `exposure_priority`, `exposure_min_ms`, `exposure_max_ms`, `gain_max`, `exposure_lock` and
+- **Not on every camera.** `exposure_priority`, `exposure_min_ms`, `exposure_max_ms`, `gain_min`, `gain_max`, `exposure_lock` and
   `exposure_ms` come with the automatic exposure of the SDK, which runs on a Varius, a Minima and a Clarity on Linux. On an Odin
   the camera's own automatic runs: the node says so once in the log, goes on without them, and refuses to set them. The rest works
   on every camera.
 - **A recording** and `input:=ros` have no camera to set: the parameters are not used there.
 
-**Which settings for SLAM.** `low_blur` with `exposure_max_ms` 10 (`depz_slam.launch.py` sets both). If the picture still smears
+**Which settings for SLAM.** `low_blur` with `exposure_max_ms` 10. `depz_slam.launch.py` sets both, and a node with `slam:=true` takes
+them by itself: the values of Less blur for each exposure parameter you did not give, none of them with `auto_exposure:=false`. If the picture still smears
 when the robot turns, take 5; it gets noisier, or dark in a dim room. Leave the automatic on where the light changes. Fixed values
 (`auto_exposure:=false`) are for a place whose light does not change.
 
@@ -145,6 +176,34 @@ SDK's automatic runs; a camera's own automatic does in a dim room
 Set `power_line_frequency` to the country's mains. Exposures of 10, 20 or 30 ms have no bands at 50 Hz, and 8.3, 16.7 or 25 ms at
 60 Hz: `exposure_max_ms` 10 becomes the right one of these. Any shorter exposure can have bands, also when the automatic takes it in bright
 light. `exposure_min_ms` 10 prevents that, and may make a bright picture too bright.
+
+### Frame rate
+
+`frame_rate` is how many frames a second the camera is asked for; 0, the default, is the camera's default mode (30). It is read
+when the node starts, for a camera alone (a recording and `input:=ros` have their own rate).
+
+```bash
+ros2 launch depz_camera depz_cameras.launch.py frame_rate:=60
+ros2 launch depz_camera depz_path_and_map.launch.py frame_rate:=90
+```
+
+| Camera | Rates with both eyes | Its picture |
+|---|---|---|
+| Varius, Minima | 30, 25, 20, 15, 10, 7.5, 5; with a firmware that has the fast modes 60 and 90 too | 640 x 360, at 60: 1280 x 720 |
+| Varius V | as a Varius, without 90 | the same |
+| Clarity | 30, 25, 20, 15, 10, 7.5, 5 | 1280 x 720 |
+
+A rate the camera does not have stops the node (exit 1); the message names those it has.
+
+- **Depth slower than the camera.** The depth takes the newest picture each time it is free, and the pictures between are left out: the node
+  then publishes the images and the depth together at the depth's rate, no older than before. In `/diagnostics` `camera_hz` is
+  the camera's rate, `published_hz` and `depth_hz` the depth's, and `camera_drops` counts what was left out. That is not a fault. For every
+  picture take `depth_model:=none`. SLAM reads the camera's pictures itself and does not wait for the depth; what the computer is too
+  slow for is in `slam_skipped_share`, with a warning when it is too much ([Path and map](#path-and-map)).
+- **Fewer frames than asked for in the dark.** An exposure longer than a frame makes the frame longer. With Low light
+  (`exposure_max_ms` 80) a dark room gives about 16 frames a second whatever `frame_rate` says, and more light brings the rate back. At 60 a frame
+  has room for about 16 ms and at 90 for 11 ms. With the mains at 50 Hz the longest exposure that fits is 10 ms at both, a third of the 30 ms at
+  30 frames a second: a darker picture, or more gain (measured on a Minima).
 
 ### The time of a pixel
 
@@ -218,13 +277,16 @@ several with no `serial` named, says why and exits with 1; the others go on.
 | `frame_prefix` | namespace | `<prefix>_link`, `<prefix>_left_optical_frame`, `<prefix>_right_optical_frame` |
 | `depth_model` | `default` | the model the SDK recommends for this computer's GPU or NPU, else `sgbm` ([Depth on the GPU](#depth-on-the-gpu)); a model's name; `none`: no depth |
 | `depth_variant`, `depth_engine` | `""` | the model's variant and the engine (empty: the SDK's choice) |
+| `depth_threads` | `0` | how many CPU threads the depth model runs on (the engine option `num_threads`; an engine that runs on a GPU or an NPU may refuse it). 0: the engine's own number, and with `slam:=true` on a Raspberry Pi 5 it is 1. For `sgbm` and `stereo_bm` it is one number for every node of the process, picture decoding included |
 | `input` | `camera` | `camera`: `serial` or `recording`; `ros`: a stereo pair from ROS ([Input from ROS](#input-from-ros)) |
 | `recalibration`, `recalibration_web_copy` | `memory`, `true` | `off`, `memory`, `store`; with `store`, a copy on the website ([Recalibration](#recalibration)) |
 | `calibration` | `""` | a file with the camera's calibration in place of the one it stores ([A calibration from a file](#a-calibration-from-a-file)) |
 | `camera_clock` | `true` | the frames of a camera are timed by its own clock; `false`: by their arrival at the computer, less exact (`time_source` and `timestamp_uncertainty_ms` of [`metadata`](#topics-relative-to-the-namespace) say so) |
+| `frame_rate` | `0` | the camera's frames a second; 0: its default mode ([Frame rate](#frame-rate)) |
 | `parent_frame`, `mount_xyz`, `mount_rpy`, `publish_tf` | `""`, `[0,0,0]`, `[0,0,0]`, `true` | where the camera hangs on a robot ([On a robot](#on-a-robot)) |
+| `slam` | `false` | the camera's path and the map of the place, with parameters of its own ([Path and map](#path-and-map)) |
 
-The exposure parameters are in [Exposure](#exposure); they change while the node runs, the others are fixed. The reliability parameters (`reconnect_period_s`, `reconnect_timeout_s`,
+The exposure parameters are in [Exposure](#exposure); they and `slam_map_file` change while the node runs, the others are fixed. The reliability parameters (`reconnect_period_s`, `reconnect_timeout_s`,
 `stall_timeout_s`, `exit_on_failure`) are in [Reliability](#reliability).
 
 ## Topics (relative to the namespace)
@@ -403,7 +465,7 @@ The camera's three frames (`<prefix>` is the namespace; `frame_prefix` changes i
 | `<prefix>_left_optical_frame` | the left eye: x right, y down, z forward. The left images, `depth/image_rect` and `points` are in it. From the link: no translation, rotation rpy (-pi/2, 0, -pi/2), the quaternion (-0.5, 0.5, -0.5, 0.5) |
 | `<prefix>_right_optical_frame` | the right eye, one baseline B along x of the left optical frame (B in metres: `-P[0,3] / P[0,0]` of `right/camera_info`) |
 
-The node does not know the robot and publishes no `base_link` or `odom` (REP 105). There are three ways to say where the camera is.
+The node does not know the robot and publishes no `base_link` or `odom` (REP 105; with `slam:=true` it does: [Path and map](#path-and-map)). There are three ways to say where the camera is.
 
 **The node places it.** `parent_frame` is a frame of the robot's URDF; `mount_xyz` (m) and `mount_rpy` (rad: roll, pitch, yaw about the
 parent's fixed axes, as the `rpy` of a URDF `<origin>`) are the pose of `<prefix>_link` in it. `/tf_static` then also holds
@@ -462,6 +524,96 @@ publish all three frames, or two parents of one frame would fight. The URDF to w
 `parent_frame` needs `publish_tf:=true` and a camera (for `input:=ros` the pair's sender owns the frames); the node says so and exits 1 otherwise.
 Measured with `parent_frame:=base_link`, `mount_xyz` (0.10, -0.05, 0.20), `mount_rpy` (0.1, -0.2, 0.3): a tf2 lookup `base_link -> <prefix>_left_optical_frame`
 and `-> <prefix>_right_optical_frame` equals the mount times the fixed chain (computed apart, in numpy) to 3e-16, also through the launch file and in a container.
+
+## Path and map
+
+With `slam:=true` the node says where the camera is and builds a map of the place, by the SDK's SLAM on the same camera, beside
+the images and the depth and without slowing them. It is off by default: a node without it has none of the
+topics, services and frames below.
+
+```bash
+ros2 launch depz_camera depz_path_and_map.launch.py
+ros2 launch depz_camera depz_path_and_map.launch.py parent_frame:=base_link mount_xyz:=0.1,0,0.2 slam_map_file:=$HOME/home.map
+```
+
+**The library.** SLAM is a library of its own (`libdepz_slam.so.0`), not a part of this package. The node looks for it beside the
+SDK's libraries and on the loader's path; `slam_library` names the file elsewhere. The Python package `depz-camera-sdk-slam` of the driver's own version
+has it, and so has the archive `depz-slam-native-<version>-linux-x86_64.tar.gz` (`-linux-aarch64`) on the SDK's release. Without the library a node with `slam:=true` says so and exits; on x86_64 it needs a processor with AVX2, FMA and BMI2.
+
+<!-- doc-check: skip — the library comes from PyPI into a folder of the user's -->
+```bash
+python3 -m venv ~/depz-slam && ~/depz-slam/bin/pip install --no-deps depz-camera-sdk-slam==<version>
+ros2 launch depz_camera depz_path_and_map.launch.py slam_library:=$(find ~/depz-slam -name 'libdepz_slam.so.0')
+```
+
+| Topic or service | Type | |
+|---|---|---|
+| `slam/odom` | `nav_msgs/Odometry` | the place of the base in `odom`, and its speed in its own axes, once a frame; it never jumps, and drifts |
+| `slam/pose` | `PoseStamped` | the place of the base in `map`; it jumps when a place is recognised and the drift is taken out |
+| `slam/path` | `nav_msgs/Path` | the way so far in `map`, corrected, a pose every 2 cm; latched, once a second at most |
+| `slam/points` | `PointCloud2` | the map's points in `map`, x y z float32; latched, once a second at most |
+| `slam/save_map`, `slam/load_map` | `std_srvs/Trigger` | the map into the file of `slam_map_file`, or a new walk in the map of that file |
+| `slam/clear_map` | `std_srvs/Trigger` | an empty map and a new walk in it from where the camera is; the file is not touched |
+
+| Parameter | Default | |
+|---|---|---|
+| `slam` | `false` | |
+| `slam_map_file` | `""` | the map's file (`ros2 param set` changes it). If it is there when the node starts, the walk goes on in it. Only `slam/save_map` writes it |
+| `slam_map_frame`, `slam_odom_frame` | `map`, `odom` | |
+| `slam_base_frame` | `""` | the robot's frame the path is of; empty: `parent_frame`, or `<prefix>_link` without one. A frame the node does not place itself is asked of `/tf` |
+| `slam_publish_tf` | `true` | `false`: no `map -> odom -> base` on `/tf` |
+| `slam_library` | `""` | the library's file; empty: the installed one |
+
+**The frames** are those of REP 105, `map -> odom -> base`, x forward, y left, z up (REP 103). `map` and `odom` begin where the
+base is at the first frame, with its axes: the camera has no sense of gravity, so `z` is up only as far as the base (or a camera without `parent_frame`) is level then.
+In a loaded map they are the base's at the start of the walk that made the map, so the camera has to be mounted as it was.
+
+- **On a robot whose URDF places the camera** give `slam_base_frame:=base_link`: without it the node would hang `<prefix>_link` on `odom`, a second parent.
+- **On a robot with an odometry of its own** the frame `odom -> base_link` is already somebody's: `slam_publish_tf:=false`, and give `slam/odom` to the filter that joins them.
+- **Several cameras**: one of them. Two would publish the same `map -> odom`.
+
+**The covariance is not known.** The library does not estimate how sure it is, so the diagonal of both covariances of `slam/odom` is -1, the sign
+`sensor_msgs/Imu` has for it. A filter such as `robot_localization` needs positive variances: put your own there first; none is measured for you here.
+
+**The speed** in `slam/odom` is the step between two frames divided by their time, not smoothed: on rendered walks at 0.9 m/s it was off by 5 to 13 cm/s
+(median), without a lean to any side. Smooth it before a controller uses it.
+
+**Lost.** When too few points of the picture agree (dark, a plain wall, a jolt), the node publishes no pose and no transform until they do again: the last ones grow old.
+`/diagnostics` has the state in `slam` (`WAITING`, `LOOKING`, `TRACKING`, `LOST`, `NO_DEPTH`, `FAILED`), and `slam_agreed_points`, `slam_map_points`, `slam_frames_skipped`, `slam_skipped_share`, `slam_frame_ms`, `slam_nearest_m`, `slam_error`.
+
+**Too slow.** SLAM leaves out the pictures the computer has no time for, and the path gets worse. `slam_frames_skipped` is their number in this walk,
+`slam_skipped_share` how many of 100 were left out in the last 5 s (empty in the first 2 s). At 20 and more the status in `/diagnostics` is `WARN`, until it is below 15, and the log says
+so, at most every 30 s, and once when it is over:
+
+```text
+[WARN] slam: the computer cannot keep up: 35 of 100 frames left out in the last 5 s; lower frame_rate or depth load
+[INFO] slam: the computer keeps up again
+```
+
+Ask for fewer frames ([Frame rate](#frame-rate)), take a lighter depth model or `depth_model:=none`, or close other programs.
+
+**No depth** (`NO_DEPTH`): for some seconds the two eyes have found no common points: a lens is covered, it is too dark, the wall is bare, or things are nearer than
+`slam_nearest_m` (metres, of this camera; 0 before the first frame). As when lost, no pose and no transform are published. It ends by itself, and the walk goes on from the same pose.
+
+**A loaded map** counts once the camera recognises a place of it. Until then the state is `LOOKING`: `slam/odom` and `odom -> base` go on,
+`slam/pose`, `slam/path` and `map -> odom` are not there, and `slam/save_map` refuses, so it does not write a new small map over the old one. The same after a camera that was
+unplugged is back: the node keeps the map, `odom` goes on from the last place, and `map` is there again once the camera sees a place it knows.
+
+```bash
+ros2 service call /depz/slam/save_map std_srvs/srv/Trigger
+ros2 param set /depz/camera slam_map_file $HOME/first_floor.map
+ros2 service call /depz/slam/load_map std_srvs/srv/Trigger
+ros2 service call /depz/slam/clear_map std_srvs/srv/Trigger
+```
+
+**A cleared map** begins where the base is, so `map` moves there; `odom` goes on, and `slam/path` and `slam/points` are emptied at once. The file of `slam_map_file`
+stays as it was until you call `slam/save_map`, which then writes the new map over it. A node that starts again goes on in the file.
+
+The exposure decides more than anything else: with `slam:=true` a camera gets the short automatic one of Less blur by itself, and what you give of the
+exposure parameters stays yours ([Exposure](#exposure)). More frames a second: `frame_rate` ([Frame rate](#frame-rate)); whether they make the path better is not measured. A recording loops unless `loop:=false`,
+and the jump at its end is a jolt to SLAM (`depz_path_and_map.launch.py cameras:=clip.mkv loop:=false`). For a pair from ROS (`input:=ros`) there is no SLAM. **Not tested:** SLAM on a robot that drives, and with a camera attached to this node: the tests run it on recordings.
+On rendered walks of 10 s with a known truth the node's path was 2 cm off while every frame was taken in time, and up to 8 cm where a busy
+computer skipped half of them (`slam_frames_skipped`). The stamps of a recording are the time of its playing: a pose and its picture agree to 0.1 or 0.2 s there. A camera has one clock for both (by the code; not tried with one).
 
 ## With Nav2 Collision Monitor
 

@@ -18,6 +18,7 @@
 #include "platform/camera_controls.hpp"
 #include "platform/dshow_controls.hpp"
 #include "platform/uvc_controls.hpp"
+#include "sources/observed_writes.hpp"
 
 using depz::platform::DshowControls;
 using depz::platform::DshowPropertySet;
@@ -199,6 +200,33 @@ TEST_CASE("unknown names, a missing interface, a failing call, close") {
   t.h->close();
   CHECK_FALSE(t.h->get("auto_exposure").has_value());
   CHECK_FALSE(t.h->set("auto_exposure", 3));
+}
+
+// The firmware's fault (Varius, Minima, Clarity): switched from manual to automatic the picture keeps
+// the manual exposure in steady light, until the mains filter is written, with the value it has.
+TEST_CASE("Windows: the camera's automatic is woken by the mains filter written after it") {
+  using depz::platform::KsVideoProcAmp;
+  for (const char *after : {"power_line_frequency", static_cast<const char *>(nullptr)}) {
+    auto vpa = std::make_shared<Property>(), cc = std::make_shared<Property>();
+    cc->values[kCcExposure] = {-10, MANUAL};
+    int32_t held = 1;
+    int brightness = 3;  // of the manual exposure; the automatic's is 100
+    DshowControls h(std::make_unique<StandIn>(vpa), std::make_unique<StandIn>(cc),
+                    std::make_unique<depz::platform::KsPropertySet>([&](KsVideoProcAmp &d) {
+                      if (d.type == 1) {
+                        d.value = held;
+                      } else {
+                        held = d.value;
+                        if (cc->values.at(kCcExposure).second == AUTO) brightness = 100;
+                      }
+                    }));
+    depz::sources::ObservedWrites with;
+    with.after_automatic = after;
+    CHECK(depz::sources::set_observed(h, with, "auto_exposure", 3.0, 3));
+    CHECK(h.get("auto_exposure") == 3);
+    CHECK(brightness == (after != nullptr ? 100 : 3));
+    CHECK(held == 1);
+  }
 }
 
 TEST_CASE("the mains filter is the driver's own property: KSPROPERTY_VIDEOPROCAMP_S as it is in memory") {

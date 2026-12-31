@@ -17,7 +17,7 @@ declarations and doc-comments. Edit the doc-comments in the headers, not this fi
 - **Calibration**: [`depz_calibration`](#depz_calibration), [`depz_camera_calibration`](#depz_camera_calibration), [`depz_camera_stored_correction`](#depz_camera_stored_correction), [`depz_camera_corrected_calibration`](#depz_camera_corrected_calibration), [`depz_camera_clear_correction`](#depz_camera_clear_correction), [`depz_calibration_info_t`](#depz_calibration_info_t), [`depz_calibration_info`](#depz_calibration_info), [`depz_calibration_to_json`](#depz_calibration_to_json), [`depz_calibration_release`](#depz_calibration_release), [`depz_calibration_from_json`](#depz_calibration_from_json), [`depz_calibration_rescaled`](#depz_calibration_rescaled)
 - **Frames: pulled, reference counted**: [`depz_frame`](#depz_frame), [`depz_pixel_format`](#depz_pixel_format), [`depz_image_kind`](#depz_image_kind), [`depz_image_t`](#depz_image_t), [`depz_eye`](#depz_eye), [`depz_frame_info_t`](#depz_frame_info_t), [`depz_frame_info`](#depz_frame_info), [`depz_frame_calibration`](#depz_frame_calibration), [`depz_clock_domain`](#depz_clock_domain), [`depz_time_source`](#depz_time_source), [`depz_frame_timing_t`](#depz_frame_timing_t), [`depz_frame_timing`](#depz_frame_timing), [`depz_picture`](#depz_picture), [`depz_frame_point_time`](#depz_frame_point_time), [`depz_frame_point_time_offsets`](#depz_frame_point_time_offsets), [`depz_frame_image`](#depz_frame_image), [`depz_frame_payload`](#depz_frame_payload), [`depz_frame_retain`](#depz_frame_retain), [`depz_frame_release`](#depz_frame_release)
 - **Sources**: [`depz_source`](#depz_source), [`depz_source_create_camera`](#depz_source_create_camera), [`depz_source_set_base_calibration`](#depz_source_set_base_calibration), [`depz_replay_mode`](#depz_replay_mode), [`depz_replay_options_t`](#depz_replay_options_t), [`depz_replay_options_init`](#depz_replay_options_init), [`depz_source_create_recording`](#depz_source_create_recording), [`depz_source_open`](#depz_source_open), [`depz_source_grab`](#depz_source_grab), [`depz_source_close`](#depz_source_close), [`depz_source_release`](#depz_source_release), [`depz_source_info_t`](#depz_source_info_t), [`depz_source_info`](#depz_source_info), [`depz_source_anchors_t`](#depz_source_anchors_t), [`depz_source_stats_t`](#depz_source_stats_t), [`depz_source_stats`](#depz_source_stats), [`depz_source_pump_stats`](#depz_source_pump_stats), [`depz_source_anchors`](#depz_source_anchors), [`depz_source_fanout_fn`](#depz_source_fanout_fn), [`depz_source_add_fanout`](#depz_source_add_fanout), [`depz_source_remove_fanout`](#depz_source_remove_fanout), [`depz_source_decode_bgr`](#depz_source_decode_bgr), [`depz_source_decode_gray`](#depz_source_decode_gray)
-- **Pipeline**: [`DEPZ_STREAM_*`](#depz_stream_), [`depz_drop_policy`](#depz_drop_policy), [`depz_roi_t`](#depz_roi_t), [`DEPZ_PROFILE_*`](#depz_profile_), [`depz_recal_config_t`](#depz_recal_config_t), [`depz_recal_config_init`](#depz_recal_config_init), [`depz_pipeline_config_t`](#depz_pipeline_config_t), [`depz_pipeline_config_init`](#depz_pipeline_config_init), [`depz_pipeline`](#depz_pipeline), [`depz_stage`](#depz_stage), [`depz_pipeline_create`](#depz_pipeline_create), [`depz_pipeline_start`](#depz_pipeline_start), [`depz_pipeline_get`](#depz_pipeline_get), [`depz_pipeline_request_photo`](#depz_pipeline_request_photo), [`depz_pipeline_wait_photo`](#depz_pipeline_wait_photo), [`depz_pipeline_stop`](#depz_pipeline_stop), [`depz_pipeline_release`](#depz_pipeline_release), [`depz_pipeline_reset_camera_source`](#depz_pipeline_reset_camera_source), [`depz_pipeline_last_error`](#depz_pipeline_last_error), [`depz_depth_scale_kind`](#depz_depth_scale_kind), [`depz_pipeline_info_t`](#depz_pipeline_info_t), [`depz_pipeline_info`](#depz_pipeline_info), [`depz_pipeline_filter_t`](#depz_pipeline_filter_t), [`depz_pipeline_filter_at`](#depz_pipeline_filter_at), [`depz_pipeline_source_info`](#depz_pipeline_source_info), [`depz_pipeline_metrics_t`](#depz_pipeline_metrics_t), [`depz_pipeline_metrics`](#depz_pipeline_metrics), [`depz_pipeline_set_streams`](#depz_pipeline_set_streams), [`depz_pipeline_calibration`](#depz_pipeline_calibration), [`depz_pipeline_set_calibration`](#depz_pipeline_set_calibration), [`depz_pipeline_apply_correction`](#depz_pipeline_apply_correction)
+- **Pipeline**: [`DEPZ_STREAM_*`](#depz_stream_), [`depz_drop_policy`](#depz_drop_policy), [`depz_roi_t`](#depz_roi_t), [`DEPZ_PROFILE_*`](#depz_profile_), [`depz_recal_config_t`](#depz_recal_config_t), [`depz_recal_config_init`](#depz_recal_config_init), [`depz_pipeline_config_t`](#depz_pipeline_config_t), [`depz_pipeline_config_init`](#depz_pipeline_config_init), [`depz_pipeline`](#depz_pipeline), [`depz_stage`](#depz_stage), [`depz_pipeline_create`](#depz_pipeline_create), [`depz_pipeline_start`](#depz_pipeline_start), [`depz_pipeline_get`](#depz_pipeline_get), [`depz_pipeline_request_photo`](#depz_pipeline_request_photo), [`depz_pipeline_wait_photo`](#depz_pipeline_wait_photo), [`depz_pipeline_stop`](#depz_pipeline_stop), [`depz_pipeline_release`](#depz_pipeline_release), [`depz_pipeline_reset_camera_source`](#depz_pipeline_reset_camera_source), [`depz_pipeline_last_error`](#depz_pipeline_last_error), [`depz_depth_scale_kind`](#depz_depth_scale_kind), [`depz_eyes_view`](#depz_eyes_view), [`depz_pipeline_info_t`](#depz_pipeline_info_t), [`depz_pipeline_info`](#depz_pipeline_info), [`depz_pipeline_filter_t`](#depz_pipeline_filter_t), [`depz_pipeline_filter_at`](#depz_pipeline_filter_at), [`depz_pipeline_source_info`](#depz_pipeline_source_info), [`depz_pipeline_metrics_t`](#depz_pipeline_metrics_t), [`depz_pipeline_metrics`](#depz_pipeline_metrics), [`depz_pipeline_set_streams`](#depz_pipeline_set_streams), [`depz_pipeline_calibration`](#depz_pipeline_calibration), [`depz_pipeline_set_calibration`](#depz_pipeline_set_calibration), [`depz_pipeline_apply_correction`](#depz_pipeline_apply_correction)
 - **Recordings**: [`depz_recording_options_t`](#depz_recording_options_t), [`depz_recording_options_init`](#depz_recording_options_init), [`depz_recording_result_t`](#depz_recording_result_t), [`depz_recording_status_t`](#depz_recording_status_t), [`depz_recording_start`](#depz_recording_start), [`depz_recording_stop`](#depz_recording_stop), [`depz_recording_pause`](#depz_recording_pause), [`depz_recording_resume`](#depz_recording_resume), [`depz_recording_status`](#depz_recording_status), [`depz_recording_capture_still`](#depz_recording_capture_still), [`depz_source_recording_tracks_json`](#depz_source_recording_tracks_json), [`depz_source_embedded_camera_json`](#depz_source_embedded_camera_json)
 - **Replay**: [`depz_replay_info_t`](#depz_replay_info_t), [`depz_source_replay_info`](#depz_source_replay_info), [`depz_source_recorded_camera_controls_json`](#depz_source_recorded_camera_controls_json), [`depz_source_recorded_pipeline_json`](#depz_source_recorded_pipeline_json), [`depz_source_base_calibration`](#depz_source_base_calibration), [`depz_source_active_calibration`](#depz_source_active_calibration), [`depz_source_replay_pause`](#depz_source_replay_pause), [`depz_source_replay_resume`](#depz_source_replay_resume), [`depz_source_replay_seek_us`](#depz_source_replay_seek_us), [`depz_source_replay_seek_frame`](#depz_source_replay_seek_frame), [`depz_source_replay_step`](#depz_source_replay_step), [`depz_source_replay_set_loop`](#depz_source_replay_set_loop), [`depz_replay_pause`](#depz_replay_pause), [`depz_replay_resume`](#depz_replay_resume), [`depz_replay_seek_us`](#depz_replay_seek_us), [`depz_replay_seek_frame`](#depz_replay_seek_frame), [`depz_replay_step`](#depz_replay_step), [`depz_replay_status_t`](#depz_replay_status_t), [`depz_replay_status`](#depz_replay_status)
 - **Controls**: [`depz_scope`](#depz_scope), [`depz_control_type`](#depz_control_type), [`depz_control_t`](#depz_control_t), [`depz_enum_member_t`](#depz_enum_member_t), [`depz_camera_family_controls_count`](#depz_camera_family_controls_count), [`depz_camera_family_control_at`](#depz_camera_family_control_at), [`depz_camera_family_control_enum_member`](#depz_camera_family_control_enum_member), [`depz_controls_count`](#depz_controls_count), [`depz_controls_at`](#depz_controls_at), [`depz_control_get`](#depz_control_get), [`depz_control_enum_member`](#depz_control_enum_member), [`depz_control_set_number`](#depz_control_set_number), [`depz_control_set_text`](#depz_control_set_text), [`depz_controls_set_many_json`](#depz_controls_set_many_json), [`depz_controls_reset`](#depz_controls_reset), [`depz_source_controls_count`](#depz_source_controls_count), [`depz_source_controls_at`](#depz_source_controls_at), [`depz_source_control_get`](#depz_source_control_get), [`depz_source_control_enum_member`](#depz_source_control_enum_member), [`depz_source_control_set_number`](#depz_source_control_set_number), [`depz_source_set_initial_controls_json`](#depz_source_set_initial_controls_json), [`depz_source_set_exposure_poll_ns`](#depz_source_set_exposure_poll_ns)
@@ -2206,6 +2206,23 @@ enum {
 What the depth a pipeline delivers is now. Python: PipelineInfo.depth_scale_kind,
 "metric" / "relative" / "user_scaled".
 
+### depz_eyes_view
+
+```c
+typedef int32_t depz_eyes_view;
+enum {
+  DEPZ_EYES_VIEW_UNKNOWN = 0,
+  DEPZ_EYES_VIEW_COMMON = 1,
+  DEPZ_EYES_VIEW_NO_COMMON_POINTS = 2
+};
+```
+
+Whether a stereo pipeline's two eyes see anything in common. UNKNOWN: no stereo depth
+stage, too few looks yet (four, a second apart), no fresh frame, or a scene that does not let it
+be judged - a bare wall, a pattern that repeats along the row: depth may well be right there.
+NO_COMMON_POINTS: a lens is covered, it is dark, or everything is nearer than nearest_m; the depth
+shown now is a guess. Python: PipelineInfo.eyes_view, the word in lower case.
+
 ### depz_pipeline_info_t
 
 ```c
@@ -2272,6 +2289,16 @@ typedef struct {
   int32_t canvas_layout_canvas_width, canvas_layout_canvas_height;
   int32_t canvas_layout_is_view;
   int32_t canvas_layout_is_border_replicate;
+  /* Appended (struct_size): whether the two eyes see anything in common (DEPZ_EYES_VIEW_*),
+   * from a look once a second at the pictures a stereo depth model gets: what to tell the
+   * user when a lens is covered, it is dark or things are nearer than nearest_m. The depth
+   * itself does not change with it. Python: PipelineInfo.eyes_view. */
+  depz_eyes_view eyes_view;
+  /* Appended (struct_size): nothing nearer than this has a depth, metres: the model's
+   * disparity ceiling (max_disparity_px, moved by the disparity offset) at this camera's
+   * focal length and baseline; 0: not known (no ceiling, a wide-angle window, not started).
+   * Python: PipelineInfo.nearest_m (None: 0). */
+  double nearest_m;
 } depz_pipeline_info_t;
 ```
 
@@ -2920,7 +2947,7 @@ handle (a replay).
 
 The SDK's automatic exposure (contracts/auto-exposure/FORMAT.md). Where the SDK
 runs a camera's automatic itself, `auto_exposure` 3 is that automatic (1: manual,
-as ever) and six more rows are in the camera's controls; a camera without these
+as ever) and seven more rows are in the camera's controls; a camera without these
 rows runs its own automatic, and writing one of the names is DEPZ_E_UNAVAILABLE:
 
 ```text
@@ -2931,6 +2958,12 @@ rows runs its own automatic, and writing one of the names is DEPZ_E_UNAVAILABLE:
                     enums of the exposures this mode has; a write takes any number
                     from 0 to 80 (a fraction too, not truncated) and
                     depz_control_get gives the step in force, never 0
+  gain_min          the smallest value of `gain` it uses; 0: none. The same value in
+                    gain_min and gain_max, above 0, locks the gain: only the exposure
+                    follows the light, to within half a step of it; at its ends the
+                    picture gets dark or bright. Above gain_max it is
+                    DEPZ_E_INVALID_ARGUMENT, as gain_max below it, and nothing changes;
+                    both in one depz_controls_set_many_json go in the order that works
   gain_max          the largest value of `gain` it uses (the row's max: the last useful)
   exposure_priority 0 low_noise: exposure first, then gain; 1 low_blur: gain first
   exposure_lock     1: exposure and gain stay as they are
@@ -2938,10 +2971,10 @@ rows runs its own automatic, and writing one of the names is DEPZ_E_UNAVAILABLE:
 
 While the automatic runs a write of `exposure`, `exposure_ms` or `gain` is
 DEPZ_E_UNAVAILABLE. The
-exposure and gain of each frame: depz_frame_timing. Two ready sets: EXPOSURE_LOW_NOISE
-and EXPOSURE_LOW_BLUR of depz.hpp (their values with depz_controls_set_many_json:
-auto_exposure 3, exposure_min_ms 0, exposure_max_ms 0 / 10, gain_max 95,
-exposure_priority 0 / 1).
+exposure and gain of each frame: depz_frame_timing. Three ready sets:
+EXPOSURE_LOW_NOISE, EXPOSURE_LOW_BLUR and EXPOSURE_LOW_LIGHT of depz.hpp (their
+values with depz_controls_set_many_json: auto_exposure 3, exposure_min_ms 0,
+exposure_max_ms 0 / 10 / 80, gain_min 0, gain_max 95, exposure_priority 0 / 1 / 0).
 
 ### depz_controls_at
 
@@ -5030,6 +5063,9 @@ value: DEPZ_E_INVALID_ARGUMENT before anything is loaded, the message and
 details naming it (details: engine and options, or engine and option); a
 name is never ignored. Append-only: a caller built against an older
 header passes its smaller struct_size and gets the defaults for the rest.
+A classical matcher (no engine) takes num_threads alone (engines.json
+"classical_options"): the threads of the SDK's OpenCV, one number for the
+process, decoding included; the disparity is the same at every number.
 Python: build_inference(..., engine_options={"num_threads": 4,
 "max_concurrent_runs": 2}).
 

@@ -98,9 +98,10 @@ if(EXISTS "${DEPZ_CONTRACTS_DIR}/sdk/conformance/MANIFEST.json")
   add_test(NAME abi.conformance.cpp COMMAND conformance_cpp)
   # PROCESSORS here and below: their golden cases run neural models on ONNX Runtime's threads (it
   # takes the machine's cores): ctest -j<n> starts so many fewer tests beside them
-  set_tests_properties(abi.conformance PROPERTIES LABELS abi TIMEOUT 300 PROCESSORS 4
+  # (100 s; under the sanitizers 260 s on an otherwise free server, more beside other work)
+  set_tests_properties(abi.conformance PROPERTIES LABELS abi TIMEOUT 900 PROCESSORS 4
     ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR};DEPZ_VECTOR_SEEN=${PROJECT_BINARY_DIR}/seen-c.txt")
-  set_tests_properties(abi.conformance.cpp PROPERTIES LABELS abi TIMEOUT 300 PROCESSORS 4
+  set_tests_properties(abi.conformance.cpp PROPERTIES LABELS abi TIMEOUT 900 PROCESSORS 4
     ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR};DEPZ_VECTOR_SEEN=${PROJECT_BINARY_DIR}/seen-cpp.txt")
 endif()
 
@@ -334,6 +335,15 @@ if(DEPZ_WITH_PRIVATE)
   target_include_directories(unit_geometry PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/parity)  # finite_compare.hpp
   add_test(NAME unit.geometry COMMAND unit_geometry ${DEPZ_CONTRACTS_DIR})
   set_tests_properties(unit.geometry PROPERTIES LABELS unit TIMEOUT 60)
+  # whether the two eyes see anything in common: the rule on painted pairs, and a running pipeline's answer
+  add_executable(unit_common_sight ${DEPZ_PRIVATE_DIR}/tests/unit_common_sight.cpp)
+  target_link_libraries(unit_common_sight PRIVATE depz_private_common_sight depz_doctest depz_warnings)
+  add_test(NAME unit.common-sight COMMAND unit_common_sight)
+  set_tests_properties(unit.common-sight PROPERTIES LABELS unit TIMEOUT 600)  # a minute or two under the sanitizers
+  add_executable(abi_eyes_view ${DEPZ_PRIVATE_DIR}/tests/abi_eyes_view.cpp)
+  target_link_libraries(abi_eyes_view PRIVATE depz depz_inference depz_depth depz::internal depz_doctest depz_warnings)
+  add_test(NAME abi.eyes-view COMMAND abi_eyes_view)
+  set_tests_properties(abi.eyes-view PROPERTIES LABELS abi TIMEOUT 900)  # it counts looks, not seconds
   # where the SDK's automatic exposure is offered, and that the camera's own stays elsewhere
   add_executable(unit_auto_exposure_offered ${DEPZ_PRIVATE_DIR}/tests/unit_auto_exposure_offered.cpp)
   target_link_libraries(unit_auto_exposure_offered PRIVATE depz_private_auto_exposure depz_doctest depz_warnings)
@@ -397,6 +407,16 @@ add_executable(unit_windows_enum unit_windows_enum.cpp)
 target_link_libraries(unit_windows_enum PRIVATE depz_capture depz_doctest depz_warnings)
 add_test(NAME unit.windows_enum COMMAND unit_windows_enum)
 set_tests_properties(unit.windows_enum PROPERTIES LABELS unit TIMEOUT 120)
+
+# An environment variable set while other threads read the environment (common/environment.hpp).
+if(NOT WIN32)
+  find_package(Threads REQUIRED)
+  add_executable(unit_environment unit_environment.cpp)
+  target_include_directories(unit_environment PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+  target_link_libraries(unit_environment PRIVATE depz_doctest depz_warnings Threads::Threads)
+  add_test(NAME unit.environment COMMAND unit_environment)
+  set_tests_properties(unit.environment PROPERTIES LABELS unit TIMEOUT 120)
+endif()
 
 # UTF-8 paths and environment (common/u8path.hpp) and the file code on a folder named
 # outside every ANSI code page: on every platform (the point is Windows).
@@ -583,6 +603,16 @@ target_link_libraries(parity PRIVATE depz_depth depz_capture depz_classical depz
   depz_miniz depz_warnings)
 target_include_directories(parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/parity)
 target_compile_options(parity PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>)
+# A sanitizer build is unoptimised, and most of recalibration's time there went into reading its 19 MB of vectors a
+# character at a time (the JSON parser, not the SDK). The harness's own code gets -O1; the SDK's stays as it is,
+# and both keep every check of the sanitizers. GCC 15 with -O1 and the sanitizers takes parts of its own <regex> for
+# uninitialised (std::function in regex_automaton.h): that warning is off for these two, in this build only.
+if("${CMAKE_CXX_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}" MATCHES "-fsanitize=" AND NOT MSVC)
+  target_compile_options(parity PRIVATE -O1 $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>)
+  if(DEPZ_WITH_PRIVATE AND TARGET depz_private_parity)
+    target_compile_options(depz_private_parity PRIVATE -O1 $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>)
+  endif()
+endif()
 if(DEPZ_WITH_PRIVATE AND TARGET depz_private_parity)
   target_link_libraries(parity PRIVATE depz_private_parity)
   target_compile_definitions(parity PRIVATE DEPZ_PARITY_CLOSED=1)
@@ -660,6 +690,15 @@ if("${CMAKE_CXX_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}" MATCHES "-fsanitize=")
   set_tests_properties(parity.model-support parity.recalibration PROPERTIES TIMEOUT 300)
   set_tests_properties(parity.calibration-api PROPERTIES TIMEOUT 210)
   set_tests_properties(parity.rectification PROPERTIES TIMEOUT 150)
+  # Computing, not waits, decides how long these run (ASan + UBSan, alone): unit.pipeline_in_flight 86 s on
+  # x86-64 and 142 s on ARM, parity.view 54 s, unit.decode-strips 16 s and unit.usb-stream 20 s; on a runner
+  # at several times its cores the first three were over the plain limits (2026-12-30).
+  set_tests_properties(unit.pipeline_in_flight PROPERTIES TIMEOUT 600)
+  set_tests_properties(parity.view PROPERTIES TIMEOUT 400)
+  set_tests_properties(unit.decode-strips PROPERTIES TIMEOUT 180)
+  if(TEST unit.usb-stream)
+    set_tests_properties(unit.usb-stream PROPERTIES TIMEOUT 300)
+  endif()
 endif()
 # The GPU engine families build their TensorRT engines and CUDA sessions on the host's one GPU:
 # engines-tensorrt takes 38-90 s alone on an RTX 3090 and 53-59 s on an RTX 4000 Ada (2026-12-06),

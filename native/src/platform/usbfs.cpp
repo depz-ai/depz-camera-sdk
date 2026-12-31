@@ -30,6 +30,7 @@
 #include <fstream>
 #include <sstream>
 #include <thread>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -52,6 +53,25 @@ constexpr int DEMUX_WAIT_MS = 100;
 // when none was taken for NO_MEMORY (the reference's RESUBMIT_S, NO_MEMORY_S)
 constexpr int RESUBMIT_MS = 20;
 constexpr std::chrono::seconds NO_MEMORY{2};
+
+// The kernel's memory for the URBs of ALL programs (usbcore's usbfs_memory_mb), 16 MB where the system does not
+// tell another number or sets no limit.
+int64_t usbfs_memory() {
+  int64_t mb = 0;
+  std::ifstream("/sys/module/usbcore/parameters/usbfs_memory_mb") >> mb;
+  return std::min<int64_t>(mb > 0 ? mb : 16, 64) << 20;
+}
+// This program's streams share it: each takes a quarter at most and leaves the last eighth for streams that find
+// the rest taken (they start with the mode's least). Another program's share is not known here: the kernel then
+// refuses, and the stream goes on with what it has.
+struct QueueMemory {
+  std::mutex mu;
+  int64_t used = 0;
+};
+QueueMemory &queue_memory() {
+  static auto *m = new QueueMemory();
+  return *m;
+}
 // the bytes of header records a frame keeps: the V4L2 reader's metadata buffer size
 constexpr size_t META_CAPACITY = 64 * 1024;
 
@@ -668,7 +688,8 @@ class UsbStream final : public CaptureStream {
         set_alt(mode_->alt->alt);
         alt_set_ = true;
       }
-      for (int k = 0; k < mode_->urbs; k++) {
+      const int urbs = plan_queue();
+      for (int k = 0; k < urbs; k++) {
         urbs_.push_back(new_urb());
         Urb *urb = urbs_.back().get();
         if (!held_.empty()) {  // the kernel had no memory for the one before: the reaper tries again
@@ -678,6 +699,10 @@ class UsbStream final : public CaptureStream {
         try {
           camera_->transport().submit(*urb);
         } catch (const UsbOsError &e) {
+          if (inflight_.size() >= least() && e.err != ENODEV && e.err != ESHUTDOWN) {
+            urbs_.pop_back();  // no room for a deeper queue (memory, the bus's schedule): this one will do
+            break;
+          }
           if (e.err != ENOMEM) throw uvc::usb_error(e.err, "submit a URB", camera_->device());
           held_.push_back(urb);
           continue;
@@ -756,6 +781,24 @@ class UsbStream final : public CaptureStream {
     }
   }
 
+  size_t least() const { return static_cast<size_t>(mode_->urbs); }
+
+  // How many URBs this stream puts in flight; their memory is counted until give_back().
+  int plan_queue() {
+    QueueMemory &m = queue_memory();
+    const int64_t all = usbfs_memory();
+    std::lock_guard<std::mutex> g(m.mu);
+    const int n = uvc::queue_urbs(*mode_, speed_, std::min(all / 4, all - all / 8 - m.used));
+    counted_ = n * uvc::urb_cost(*mode_);
+    m.used += counted_;
+    return n;
+  }
+  void give_back() {
+    QueueMemory &m = queue_memory();
+    std::lock_guard<std::mutex> g(m.mu);
+    m.used -= std::exchange(counted_, 0);
+  }
+
   std::unique_ptr<Urb> new_urb() const {
     auto u = std::make_unique<Urb>();
     u->iso = mode_->transfer == "iso";
@@ -808,6 +851,10 @@ class UsbStream final : public CaptureStream {
           try {
             t.submit(*held.front());  // the same URB again (its kernel struct and buffer rebuilt)
           } catch (const UsbOsError &e) {
+            if (e.err == ENOMEM && inflight_.size() >= least()) {
+              held.pop_front();  // the queue is deep enough without it: one URB fewer from now on
+              continue;
+            }
             // no unbroken piece of memory for a moment (a phone)
             const auto now = std::chrono::steady_clock::now();
             if (!refused_at) refused_at = now;
@@ -891,6 +938,7 @@ class UsbStream final : public CaptureStream {
     }
     urbs_.clear();
     inflight_.clear();
+    give_back();
   }
 
   std::shared_ptr<UsbCamera> camera_;
@@ -900,6 +948,7 @@ class UsbStream final : public CaptureStream {
   std::optional<uvc::Negotiated> mode_;
   std::unique_ptr<uvc::PayloadDecoder> decoder_;
   bool alt_set_ = false;
+  int64_t counted_ = 0;  // of queue_memory()
   std::vector<std::unique_ptr<Urb>> urbs_;
   std::set<Urb *> inflight_;
   std::deque<Urb *> held_;  // to submit when the reaper starts: the kernel had no memory for them

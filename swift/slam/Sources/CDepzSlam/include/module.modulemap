@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+// The C ABI of slam.h as it is (depz/slam.h: a link in the repository) and the loader of its library.
+module CDepzSlam {
+    header "depz/slam.h"
+    header "slam_library.h"
+    exclude header "slam_functions.g.h"
+    export *
+}

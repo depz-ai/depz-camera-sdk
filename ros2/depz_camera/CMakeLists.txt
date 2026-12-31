@@ -25,6 +25,8 @@ find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(message_filters REQUIRED)
 find_package(image_transport REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(depz REQUIRED CONFIG)
@@ -37,24 +39,45 @@ if(DEPZ_CAMERA_WERROR)
   list(APPEND _depz_warn -Werror)
 endif()
 
+# SLAM (README, Path and map): the driver takes the declarations of the SDK's depz/slam.h and finds the library itself when a
+# node runs with slam:=true. An SDK without the header makes the same driver without it.
+set(DEPZ_SLAM_INCLUDE_DIR "" CACHE PATH "the folder with depz/slam.h (empty: the SDK's)")
+get_target_property(_depz_include depz::depz INTERFACE_INCLUDE_DIRECTORIES)
+find_path(DEPZ_SLAM_HEADER depz/slam.h PATHS ${DEPZ_SLAM_INCLUDE_DIR} ${_depz_include} NO_DEFAULT_PATH)
+if(DEPZ_SLAM_INCLUDE_DIR AND NOT EXISTS "${DEPZ_SLAM_INCLUDE_DIR}/depz/slam.h")
+  message(FATAL_ERROR "DEPZ_SLAM_INCLUDE_DIR: no depz/slam.h in ${DEPZ_SLAM_INCLUDE_DIR}")
+endif()
+if(DEPZ_SLAM_HEADER)
+  set(DEPZ_SLAM_SOURCES src/slam.cpp src/slam_library.cpp)
+else()
+  set(DEPZ_SLAM_SOURCES src/slam_none.cpp)
+  message(STATUS "no depz/slam.h in the SDK: the driver is built without slam:=true")
+endif()
+
 # The node is a component (a container loads it, intra-process: no copies) and a program of its own.
 add_library(depz_camera_component SHARED
   src/calibration_file.cpp
   src/camera_node.cpp
+  src/capture_mode.cpp
   src/depth_model.cpp
   src/exposure_parameters.cpp
   src/frame_publisher.cpp
   src/messages.cpp
   src/node_config.cpp
   src/ros_input.cpp
+  src/slam_pace.cpp
   src/stream_report.cpp
   src/supervisor.cpp
+  ${DEPZ_SLAM_SOURCES}
 )
 target_compile_options(depz_camera_component PRIVATE ${_depz_warn})
-target_link_libraries(depz_camera_component depz::depz depz::depz_inference depz::depz_depth)
+target_link_libraries(depz_camera_component depz::depz depz::depz_inference depz::depz_depth ${CMAKE_DL_LIBS})
+if(DEPZ_SLAM_HEADER)
+  target_include_directories(depz_camera_component PRIVATE ${DEPZ_SLAM_HEADER})
+endif()
 ament_target_dependencies(depz_camera_component
   rclcpp rclcpp_components sensor_msgs geometry_msgs tf2 tf2_ros message_filters diagnostic_msgs
-  image_transport)
+  image_transport nav_msgs std_srvs)
 rclcpp_components_register_nodes(depz_camera_component "depz_ros2::CameraNode")
 
 add_executable(camera_node src/main.cpp)
@@ -206,6 +229,14 @@ if(BUILD_TESTING)
   target_link_libraries(exposure depz_camera_component)
   ament_target_dependencies(exposure rclcpp sensor_msgs diagnostic_msgs)
 
+  # frame_rate: the mode a rate is, and a rate the camera has not stops the node
+  ament_add_gtest(frame_rate test/test_frame_rate.cpp TIMEOUT 120
+    ENV DEPZ_TEST_RECORDING=${DEPZ_TEST_RECORDING})
+  target_include_directories(frame_rate PRIVATE src)
+  target_compile_options(frame_rate PRIVATE ${_depz_warn})
+  target_link_libraries(frame_rate depz_camera_component)
+  ament_target_dependencies(frame_rate rclcpp diagnostic_msgs)
+
   # time_offset beside each picture and the cloud's field time, by each recording's eye layout
   ament_add_gtest(time_offset test/test_time_offset.cpp TIMEOUT 240
     ENV DEPZ_TEST_RECORDING=${DEPZ_TEST_RECORDING})
@@ -235,6 +266,22 @@ if(BUILD_TESTING)
   target_compile_options(reconnect PRIVATE ${_depz_warn})
   target_link_libraries(reconnect depz_camera_component)
   ament_target_dependencies(reconnect rclcpp diagnostic_msgs)
+
+  # slam:=true: off it adds nothing, without the library the node says so, and on a stand-in library whose camera drives a known
+  # way: the frames of REP 105 and the axes of REP 103, the covariance, the path, the points, the map's services
+  ament_add_gtest(slam test/test_slam.cpp TIMEOUT 240 ENV DEPZ_TEST_RECORDING=${DEPZ_TEST_RECORDING})
+  target_include_directories(slam PRIVATE src)
+  target_compile_options(slam PRIVATE ${_depz_warn})
+  target_link_libraries(slam depz_camera_component)
+  ament_target_dependencies(slam rclcpp geometry_msgs nav_msgs sensor_msgs std_srvs tf2 tf2_msgs diagnostic_msgs)
+  if(DEPZ_SLAM_HEADER)
+    add_library(slam_stand_in SHARED test/slam_stand_in.cpp)
+    target_include_directories(slam_stand_in PRIVATE ${DEPZ_SLAM_HEADER})
+    target_compile_options(slam_stand_in PRIVATE ${_depz_warn})
+    target_link_libraries(slam_stand_in depz::depz)
+    add_dependencies(slam slam_stand_in)
+    target_compile_definitions(slam PRIVATE DEPZ_SLAM_STAND_IN="$<TARGET_FILE:slam_stand_in>")
+  endif()
 
   # two nodes in two namespaces on the recording: each its own frames, /tf_static without cross-talk
   ament_add_gtest(two_nodes test/test_two_nodes.cpp TIMEOUT 120 ENV DEPZ_TEST_RECORDING=${DEPZ_TEST_RECORDING})

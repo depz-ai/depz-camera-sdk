@@ -42,6 +42,7 @@ constexpr Row kRows[] = {
   {"white_balance_lock", "white_balance_auto", false},
   {"exposure_min_ms", "exposure_min_ms", true},
   {"exposure_max_ms", "exposure_max_ms", true},
+  {"gain_min", "gain_min", true},
   {"gain_max", "gain_max", true},
   {"exposure_priority", "exposure_priority", true},
   {"auto_exposure", "auto_exposure", false},
@@ -55,6 +56,38 @@ const Row * row_of(const std::string & parameter)
   const auto at = std::find_if(
     std::begin(kRows), std::end(kRows), [&](const Row & r) {return parameter == r.parameter;});
   return at == std::end(kRows) ? nullptr : &*at;
+}
+
+std::optional<double> read(const depz::Source & camera, const char * control)
+{
+  const depz::Control c = camera.camera_control(control);
+  return c.has_value ? std::optional<double>(c.value) : std::nullopt;
+}
+
+// The rows of these settings in the order to write them: that of kRows, but the gain's upper limit
+// before a lower one above it. The SDK refuses gain_min above gain_max at every single write.
+std::vector<const Row *> in_order(
+  const depz::Source & camera, const std::map<std::string, double> & settings)
+{
+  std::vector<const Row *> rows;
+  for (const Row & row : kRows) {
+    if (settings.count(row.parameter)) {rows.push_back(&row);}
+  }
+  const auto least = std::find(rows.begin(), rows.end(), row_of("gain_min"));
+  if (least != rows.end() && settings.count("gain_max") &&
+    settings.at("gain_min") > read(camera, "gain_max").value_or(settings.at("gain_min")))
+  {
+    std::iter_swap(least, least + 1);
+  }
+  return rows;
+}
+
+void check_gains(const std::map<std::string, double> & settings)
+{
+  const auto least = settings.find("gain_min"), most = settings.find("gain_max");
+  if (least != settings.end() && most != settings.end() && least->second > most->second) {
+    throw std::runtime_error("gain_min is above gain_max");
+  }
 }
 
 // exposure_ms and gain, which only a manual exposure has.
@@ -85,7 +118,7 @@ std::optional<double> to_control(const rclcpp::Parameter & p)
     }
     return hz == 0 ? 0.0 : hz == 50 ? 1.0 : 2.0;
   }
-  if (name == "gain" || name == "gain_max") {
+  if (name == "gain" || name == "gain_min" || name == "gain_max") {
     const double value = static_cast<double>(p.as_int());
     return value < 0 ? std::nullopt : std::optional<double>(value);
   }
@@ -113,16 +146,11 @@ rclcpp::ParameterValue from_control(const std::string & name, const std::optiona
     const double v = value.value_or(1.0);
     return ParameterValue(static_cast<int64_t>(v == 0.0 ? 0 : v == 1.0 ? 50 : 60));
   }
-  if (name == "gain" || name == "gain_max") {
-    return ParameterValue(static_cast<int64_t>(value.value_or(name == "gain" ? -1.0 : 95.0)));
+  if (name == "gain" || name == "gain_min" || name == "gain_max") {
+    const double none = name == "gain" ? -1.0 : name == "gain_min" ? 0.0 : 95.0;
+    return ParameterValue(static_cast<int64_t>(value.value_or(none)));
   }
   return ParameterValue(value.value_or(0.0));  // a time, ms
-}
-
-std::optional<double> read(const depz::Source & camera, const char * control)
-{
-  const depz::Control c = camera.camera_control(control);
-  return c.has_value ? std::optional<double>(c.value) : std::nullopt;
 }
 
 bool runs_automatic(const depz::Source & camera)
@@ -159,7 +187,7 @@ struct Parameters
 
 }  // namespace
 
-ExposureParameters::ExposureParameters(rclcpp::Node & node, bool camera)
+ExposureParameters::ExposureParameters(rclcpp::Node & node, bool camera, bool moves)
 : node_(node), camera_(camera)
 {
   const Parameters p{node};
@@ -172,6 +200,9 @@ ExposureParameters::ExposureParameters(rclcpp::Node & node, bool camera)
   p.settable(
     "exposure_max_ms", "the automatic's longest exposure, ms; 0: as long as the frame allows; "
     "above the frame time the stream slows down", 0, 80);
+  p.settable(
+    "gain_min", "the automatic's smallest gain; 0: none; the same as gain_max: the gain is locked",
+    0, 95);
   p.settable("gain_max", "the automatic's largest gain", 0, 95);
   p.settable("exposure_lock", "the automatic holds the exposure and gain it has now");
   p.settable(
@@ -191,10 +222,19 @@ ExposureParameters::ExposureParameters(rclcpp::Node & node, bool camera)
       manual_given = manual_given || is_manual(row.parameter);
     }
   }
+  check_gains(asked_);
   const auto automatic = asked_.find("auto_exposure");
   automatic_ = automatic == asked_.end() || automatic->second != kManual;
   if (manual_given && automatic_) {
     throw std::runtime_error("exposure_ms and gain go with auto_exposure:=false");
+  }
+  if (camera_ && moves && automatic_) {
+    for (const auto & [control, value] : depz::EXPOSURE_LOW_BLUR) {
+      for (const Row & row : kRows) {
+        // (emplace: a value that was given stays)
+        if (control == row.control) {asked_.emplace(row.parameter, std::stod(value.json()));}
+      }
+    }
   }
   if (!camera_) {
     if (!asked_.empty()) {
@@ -268,15 +308,15 @@ ExposureParameters::Result ExposureParameters::set(
     } else if (changes.count("power_line_frequency") && asked.count("exposure_ms")) {
       changes["exposure_ms"] = asked["exposure_ms"];  // the camera's steps are others now
     }
+    if (!camera) {check_gains(asked);}  // (else the camera's own limits count)
     if (camera) {
-      Settings before;
+      Written before;
       try {
         write(*camera, changes, before);
       } catch (const depz::DepzError &) {
         try {  // backwards: the exposure and gain before the switch that locks them
-          for (const Row * row = std::end(kRows); row != std::begin(kRows); ) {
-            const auto at = before.find((--row)->parameter);
-            if (at != before.end()) {camera->set_camera_control(row->control, at->second);}
+          for (auto was = before.rbegin(); was != before.rend(); ++was) {
+            camera->set_camera_control(was->first.c_str(), was->second);
           }
         } catch (const depz::DepzError & e) {
           RCLCPP_WARN(node_.get_logger(), "exposure: not put back: %s", e.what());
@@ -298,16 +338,14 @@ ExposureParameters::Result ExposureParameters::set(
   return result;
 }
 
-// Writes settings in the order of kRows; before: what was there, for those written.
+// Writes settings, each in its turn; before: what was there, for those written.
 void ExposureParameters::write(
-  depz::Source & camera, const Settings & settings, Settings & before) const
+  depz::Source & camera, const Settings & settings, Written & before) const
 {
-  for (const Row & row : kRows) {
-    const auto at = settings.find(row.parameter);
-    if (at == settings.end()) {continue;}
-    const std::optional<double> was = read(camera, row.control);
-    camera.set_camera_control(row.control, at->second);
-    if (was) {before[row.parameter] = *was;}
+  for (const Row * row : in_order(camera, settings)) {
+    const std::optional<double> was = read(camera, row->control);
+    camera.set_camera_control(row->control, settings.at(row->parameter));
+    if (was) {before.emplace_back(row->control, *was);}
   }
 }
 
@@ -349,13 +387,11 @@ void ExposureParameters::attach(const std::shared_ptr<depz::Source> & source)
         source->set_camera_control("gain", held_->second);
         settings["auto_exposure"] = kAutomatic;
       }
-      for (const Row & row : kRows) {
-        const auto at = settings.find(row.parameter);
-        if (at == settings.end()) {continue;}
+      for (const Row * row : in_order(*source, settings)) {
         try {
-          source->set_camera_control(row.control, at->second);
+          source->set_camera_control(row->control, settings.at(row->parameter));
         } catch (const depz::DepzError & e) {
-          RCLCPP_WARN(node_.get_logger(), "exposure: %s not set: %s", row.parameter, e.what());
+          RCLCPP_WARN(node_.get_logger(), "exposure: %s not set: %s", row->parameter, e.what());
         }
       }
       const bool for_automatic = std::any_of(

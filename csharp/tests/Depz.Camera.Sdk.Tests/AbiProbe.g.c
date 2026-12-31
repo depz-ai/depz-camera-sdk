@@ -300,6 +300,8 @@ int main(void) {
   printf(",\"canvas_layout_canvas_height\":%zu", offsetof(depz_pipeline_info_t, canvas_layout_canvas_height));
   printf(",\"canvas_layout_is_view\":%zu", offsetof(depz_pipeline_info_t, canvas_layout_is_view));
   printf(",\"canvas_layout_is_border_replicate\":%zu", offsetof(depz_pipeline_info_t, canvas_layout_is_border_replicate));
+  printf(",\"eyes_view\":%zu", offsetof(depz_pipeline_info_t, eyes_view));
+  printf(",\"nearest_m\":%zu", offsetof(depz_pipeline_info_t, nearest_m));
   printf("}}");
   printf(",\"depz_pipeline_filter_t\":{\"size\":%zu,\"fields\":{", sizeof(depz_pipeline_filter_t));
   printf("\"struct_size\":%zu", offsetof(depz_pipeline_filter_t, struct_size));
