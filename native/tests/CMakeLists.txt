@@ -151,9 +151,10 @@ if(DEPZ_WITH_PRIVATE)
   target_link_libraries(abi_recalibration_hooks PRIVATE depz_headers depz::internal depz_capture depz_timing
                         depz_classical depz_controls depz_private_base depz_private_recalibration
                         depz_private_calibration depz_doctest depz_json depz_warnings)
-  add_test(NAME abi.recalibration-hooks COMMAND abi_recalibration_hooks)
-  # DEPZ_CONTRACTS_DIR: the reference's reset vectors (contracts/recalibration/reset_vectors.json) and the contract's
-  # recording (a correction on a paused replay)
+  # Without the cases over contract vectors: parity.recalibration-reset and parity.recalibration-stored-correction
+  # (below) run those of this program, by the same names and counted (30 s, alone: once is enough)
+  add_test(NAME abi.recalibration-hooks COMMAND abi_recalibration_hooks "-tce=*_vectors.json)*")
+  # DEPZ_CONTRACTS_DIR: the contract's recording (a correction on a paused replay)
   set_tests_properties(abi.recalibration-hooks PROPERTIES LABELS abi TIMEOUT 900 RUN_SERIAL TRUE
     ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
 

@@ -104,22 +104,12 @@ def _recorded_correction(d) -> "Optional[Correction]":
     return Correction(*(float(t) for t in terms))
 
 
-_EVENT_KEYS = ("kind", "before_px", "after_px", "correction")
-"""The ``event`` of a ``calibration`` packet of cause ``recalibration``
-(``RecalibrationEvent``)."""
 _TIMING_FIELDS = ("exposure_start_ns", "exposure_end_ns", "exposure_ns", "row_time_ns",
                  "timestamp_uncertainty_ns", "exposure_uncertainty_ns", "utc_offset_ns",
                  "time_source", "rows", "gain")
 """The ``FrameTiming`` fields of a ``frame_timing`` packet (its ``clock_domain`` is the
-``TIMING_CLOCK_DOMAIN`` tag)."""
-_TIMING_OPTIONAL = {"rows": 0, "gain": None}
-"""The fields of :data:`_TIMING_FIELDS` a packet may lack, with the value read then: ``rows``
-is written since 2026-12-04 (a file of before reads ``0``, not known), ``gain`` since 0.7.0 (``None``)."""
-_DEVICE_FIELDS = ("sequence", "buffer_ns", "headers", "complete", "pts", "first_data_stc",
-                 "eof_stc", "sync_stc", "sync_host_ns")
-"""``device`` of a ``frame_timing`` packet (``UvcFrameTime``)."""
-_RECORD_FIELDS = ("frame", "counter", "exposure_lines", "frame_length_lines")
-"""``frame_record`` of a ``frame_timing`` packet (``CameraFrameRecord``)."""
+``TIMING_CLOCK_DOMAIN`` tag). A packet may lack ``rows`` (written since 2026-12-04: a file of
+before reads ``0``, not known) and ``gain`` (since 0.7.0: ``None``)."""
 _STATS_FIELDS = ("frames_captured", "frames_lost", "packets_without_time", "writer_dropped",
                 "metadata_dropped")
 """A ``stats`` packet."""
@@ -139,7 +129,6 @@ _TRACK_KEYS = {
 """The subtitle tracks by ``title`` (FORMAT.md section 4), each with its packet's keys."""
 assert tuple(_TRACK_KEYS) == tuple(t.value for t in RecordingTrack)
 _TRACKS = tuple(_TRACK_KEYS)
-_CALIBRATION_CAUSES = ("start", "recalibration", "user")
 
 
 def _finite(value):

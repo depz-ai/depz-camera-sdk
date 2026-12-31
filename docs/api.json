@@ -364,7 +364,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 953
+            "line": 946
           },
           "exported_as": [
             "depz_camera_sdk.PipelineConfig",
@@ -535,7 +535,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1081
+            "line": 1074
           },
           "exported_as": [
             "depz_camera_sdk.PipelineInfo",
@@ -667,7 +667,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1068
+            "line": 1061
           },
           "exported_as": [
             "depz_camera_sdk.FilterInfo",
@@ -719,7 +719,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1156
+            "line": 1149
           },
           "exported_as": [
             "depz_camera_sdk.ErrorInfo",
@@ -1039,7 +1039,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1170
+            "line": 1163
           },
           "exported_as": [
             "depz_camera_sdk.RecordingOptions",
@@ -5831,7 +5831,7 @@
           "module": "depz_camera_sdk.sources.recording_schema",
           "source": {
             "file": "depz_camera_sdk/sources/recording_schema.py",
-            "line": 249
+            "line": 238
           },
           "exported_as": [
             "depz_camera_sdk.sources.recording_schema.RecordedCamera"
@@ -5946,7 +5946,7 @@
           "module": "depz_camera_sdk.sources.recording_schema",
           "source": {
             "file": "depz_camera_sdk/sources/recording_schema.py",
-            "line": 292
+            "line": 281
           },
           "exported_as": [
             "depz_camera_sdk.sources.recording_schema.RecordingInfo"
@@ -6020,7 +6020,7 @@
           "module": "depz_camera_sdk.sources.recording_schema",
           "source": {
             "file": "depz_camera_sdk/sources/recording_schema.py",
-            "line": 369
+            "line": 358
           },
           "exported_as": [
             "depz_camera_sdk.sources.recording_schema.read_recording_info"
@@ -6046,7 +6046,7 @@
           "module": "depz_camera_sdk.sources.recording_schema",
           "source": {
             "file": "depz_camera_sdk/sources/recording_schema.py",
-            "line": 157
+            "line": 146
           },
           "exported_as": [
             "depz_camera_sdk.sources.recording_schema.recording_json"
@@ -6062,7 +6062,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.2",
+          "value": "0.9.4",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -6192,7 +6192,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/_settings.py",
-            "line": 194
+            "line": 191
           },
           "exported_as": [
             "depz_camera_sdk_inference.configure_inference"
@@ -6207,7 +6207,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/_settings.py",
-            "line": 183
+            "line": 180
           },
           "exported_as": [
             "depz_camera_sdk_inference.current_inference_settings"
@@ -8743,7 +8743,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.2",
+          "value": "0.9.4",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -15850,7 +15850,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cache_dir.py",
-            "line": 79
+            "line": 74
           },
           "exported_as": [
             "depz_camera_sdk.get_cache_dir"
@@ -15866,7 +15866,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.2",
+          "value": "0.9.4",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ],
@@ -15922,7 +15922,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/system.py",
-            "line": 182
+            "line": 152
           },
           "exported_as": [
             "depz_camera_sdk.system_info"
@@ -16436,7 +16436,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/errors.py",
-            "line": 142
+            "line": 123
           },
           "exported_as": [
             "depz_camera_sdk.DepzError"

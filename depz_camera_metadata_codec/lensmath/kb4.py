@@ -31,8 +31,6 @@ import numpy as np
 
 __all__: list = []          # internal: imported by module (depz_camera_metadata_codec.lensmath.kb4 / eucm / splined)
 
-KB4_PARAMS = ("fx", "fy", "cx", "cy", "k1", "k2", "k3", "k4")
-
 
 def params_of(K, D) -> np.ndarray:
     """The eight parameters of a camera matrix ``K`` (3 x 3) and the

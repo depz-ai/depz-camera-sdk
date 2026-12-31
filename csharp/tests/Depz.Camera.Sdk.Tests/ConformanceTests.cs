@@ -740,7 +740,7 @@ namespace Depz.Camera.Sdk.Tests
             return cfg;
         }
 
-        // ---- golden.run: contracts/golden through the binding (GoldenTests' comparison) -------
+        // ---- golden.run: contracts/golden through the binding (GoldenCompare) -------
 
         List<string> Golden(string name)
         {
@@ -754,8 +754,6 @@ namespace Depz.Camera.Sdk.Tests
             var engine = inf.GetValueOrDefault("engine") as string;
             var pl = (Dictionary<string, object?>)c["pipeline"]!;
             var source = (Dictionary<string, object?>)c["source"]!;
-            if (source.ContainsKey("camera"))
-                throw new Unmet("golden: a clip the reference derives at run time (scripts/make_golden.py kb4_fit: another camera record on the sample clip's packets)");
             var clip = source.ContainsKey("sha256") ? Repo.Path_(((string)source["clip"]!).Split('/')) : Repo.SampleMkv;
             var wanted = ((Dictionary<string, object?>)c["frames"]!).ToDictionary(kv => long.Parse(kv.Key, CultureInfo.InvariantCulture),
                 kv => Convert.ToInt64(((Dictionary<string, object?>)kv.Value!)["pts_us"], CultureInfo.InvariantCulture));
@@ -817,7 +815,7 @@ namespace Depz.Camera.Sdk.Tests
             {
                 var stage = kv.Key.Split('_')[1];
                 if (!got.TryGetValue(kv.Key, out var cand)) { problems.Add($"{kv.Key}: not produced"); continue; }
-                var verdict = GoldenTests.Compare(stage, kv.Value, Crop(cand, kv.Value, c), (Dictionary<string, object?>)tol[stage]!);
+                var verdict = GoldenCompare.Compare(stage, kv.Value, Crop(cand, kv.Value, c), (Dictionary<string, object?>)tol[stage]!);
                 _out.WriteLine($"golden {name} {kv.Key}: {verdict ?? "ok"}");
                 if (verdict != null) problems.Add($"{kv.Key}: {verdict}");
             }

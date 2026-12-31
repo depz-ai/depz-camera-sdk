@@ -168,7 +168,7 @@ compiler's, the error codes and the error cases (`sdk/error_cases.json`), the ca
 the calibration API (`calibration/api_vectors.json`, `sdk_json_vectors.json`), what of the
 calibration storage the C ABI reaches (serials, product ids, the SDK JSON files), model support,
 regions, input sizes and engine slugs (`model-support/`), and the golden cases
-(`golden/`: six classical, four neural on `onnx-cpu`). They also check replay, replay control,
+(`golden/`), most of them through the conformance suite (`sdk/conformance/`). They also check replay, replay control,
 recording and controls.
 
 To work on the package directly: `swift build -Xlinker -L<native build> -Xlinker -rpath -Xlinker

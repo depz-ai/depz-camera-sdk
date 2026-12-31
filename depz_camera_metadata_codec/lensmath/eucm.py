@@ -43,8 +43,6 @@ import numpy as np
 
 __all__: list = []          # internal: imported by module (depz_camera_metadata_codec.lensmath.kb4 / eucm / splined)
 
-EUCM_PARAMS = ("fx", "fy", "cx", "cy", "alpha", "beta")
-
 
 def check_params(params) -> np.ndarray:
     """``params`` as a float64 array of six, checked: fx, fy > 0, alpha in

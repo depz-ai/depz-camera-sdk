@@ -36,10 +36,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 URDF = Path(__file__).resolve().parent.parent / 'urdf'
 MACRO, EXAMPLE = URDF / 'depz_camera.urdf.xacro', URDF / 'example_robot.urdf.xacro'
+LAUNCH = URDF.parent / 'launch' / 'depz_description.launch.py'
 MODELS = {
     key: (float(baseline), float(width))
     for key, baseline, width in re.findall(
@@ -213,6 +215,55 @@ class Description(unittest.TestCase):
         self.assertIn('unknown model bogus', run.stderr)
         self.assertTrue(all(model in run.stderr for model in MODELS), run.stderr)
         self.assertEqual(run.stdout, '')
+
+    def test_every_launch_argument_reaches_the_description(self):
+        try:
+            from launch import LaunchContext
+            from launch.launch_description_sources import PythonLaunchDescriptionSource
+            from launch_ros.utilities import evaluate_parameters, normalize_parameters
+        except ImportError:
+            self.skipTest('no launch_ros')
+
+        def urdf_of(**arguments):
+            """Return the robot_description the launch file gives robot_state_publisher."""
+            context = LaunchContext()
+            context.launch_configurations.update(arguments)
+            started = []
+            # the launch file takes the stand-ins: no node starts, no installed package is needed
+            with (
+                mock.patch('launch_ros.actions.Node', lambda **given: started.append(given)),
+                mock.patch(
+                    'ament_index_python.packages.get_package_share_directory',
+                    lambda _: str(URDF.parent),
+                ),
+            ):
+                description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(
+                    context
+                )
+                declared.update(a.name for a in description.get_launch_arguments())
+                for entity in description.entities:
+                    entity.visit(context)
+            ((parameters,),) = (
+                evaluate_parameters(context, normalize_parameters(node['parameters']))
+                for node in started
+            )
+            return parameters['robot_description']
+
+        with tempfile.TemporaryDirectory() as folder:
+            other = Path(folder) / 'other.urdf.xacro'
+            other.write_text('<robot name="other"><link name="other_link"/></robot>')
+            changed = {
+                'name': 'front',
+                'model': 'varius_long',
+                'optical_frames': 'true',
+                'urdf': str(other),
+            }
+            declared = set()
+            default = urdf_of()
+            self.assertEqual(declared, set(changed))
+            for name, value in changed.items():
+                with self.subTest(argument=name):
+                    self.assertNotEqual(urdf_of(**{name: value}), default)
 
     @unittest.skipUnless(
         CATALOG,

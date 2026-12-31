@@ -938,13 +938,6 @@ OUTPUT_DROP_POLICIES = ("drop_oldest", "block")
 ``pipeline`` control of that name)."""
 
 
-def default_output_drop_policy(source: object) -> str:
-    """The output drop policy of a pipeline whose config names none
-    (:attr:`PipelineConfig.output_drop_policy` ``None``): ``"block"`` when
-    the source is a replay that delivers every frame (its ``replay_mode`` is
-    ``"every_frame"``), else ``"drop_oldest"``."""
-    return "block" if getattr(source, "replay_mode", None) == "every_frame" else "drop_oldest"
-
 EYES = ("left", "right")
 """The eyes of a stereo camera (:class:`CanvasRequest`, the depth stage's
 ``mono_eye``)."""

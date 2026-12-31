@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import os
 import threading
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field, replace
 from typing import Mapping, Optional
 from depz_camera_sdk.errors import DepzError, ErrorCode
 
@@ -163,12 +163,9 @@ class InferenceSettings:
 # What the environment held at import: the only read of it.
 _ENVIRON_AT_IMPORT: dict[str, str] = {k: v for k, v in os.environ.items() if k in VARIABLES}
 
-# The operating system's own variables the engines' messages and the files-level search name
-# places by (not settings): where Windows' DLL search looks (PATH, SystemRoot; as at import: the
-# package's own additions are wheel folders), where the dynamic loader looks (LD_LIBRARY_PATH,
-# which the loader itself reads once, when the process starts) and where installers put
-# programs. cuda_libs.unlisted_install_dirs and the files-level search behind describe_engines.
-OS_VARIABLES = ("PATH", "ProgramW6432", "ProgramFiles", "LD_LIBRARY_PATH", "SystemRoot")
+# The operating system's own variable the CUDA probe reads (not a setting): where Windows' DLL
+# search looks, as at import (the package's own additions are wheel folders).
+OS_VARIABLES = ("PATH",)
 _OS_AT_IMPORT: dict[str, str] = {k: os.environ.get(k, "") for k in OS_VARIABLES}
 
 
@@ -201,9 +198,3 @@ def configure_inference(settings: InferenceSettings) -> None:
             f"configure_inference expects an InferenceSettings, got {type(settings).__name__}")
     with _lock:
         _current = replace(settings)
-
-
-def setting_fields():
-    """The fields of :class:`InferenceSettings` with their variable, kind,
-    meaning and whether the C API has them (for ``contracts/settings.json``)."""
-    return fields(InferenceSettings)

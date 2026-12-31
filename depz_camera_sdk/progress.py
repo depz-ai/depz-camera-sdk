@@ -72,13 +72,6 @@ def report(stage: str, done: int, total: int, *, may_cancel: bool = True) -> Non
                         {"stage": stage})
 
 
-def download_callback() -> "Optional[Callable[[int, int], None]]":
-    """The ``(done, total)`` callback of a download for the current progress function, or None."""
-    if _current.get() is None:
-        return None
-    return lambda done, total: report("download", done, total if total else -1)
-
-
 @contextlib.contextmanager
 def stage(name: str) -> Iterator[None]:
     """Report ``name`` as ``(0, 1)`` on entry (may cancel) and ``(1, 1)`` on exit, also on

@@ -14,7 +14,7 @@ from __future__ import annotations
 import os
 import sys
 import warnings
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Optional
 from ._records import GpuInfo, HostInfo  # noqa: F401  (the records: _records.py)
 
@@ -176,12 +176,6 @@ def _phone_clusters(groups: "tuple[tuple[int, ...], ...]") -> "tuple[tuple[int, 
     return (tuple(sorted(c for g in groups[:-1] for c in g)), groups[-1])
 
 
-# ── the CPUs this process may use (contracts/models/engines.json "default_threads") ──
-
-CGROUP_ROOT = "/sys/fs/cgroup"
-PROC_SELF_CGROUP = "/proc/self/cgroup"
-
-
 def _affinity() -> "set[int]":
     """The cores this process may run on (Linux: its affinity; elsewhere every
     logical CPU, numbered from 0)."""
@@ -189,115 +183,3 @@ def _affinity() -> "set[int]":
         return set(os.sched_getaffinity(0))
     except (AttributeError, OSError):
         return set(range(os.cpu_count() or 1))
-
-
-def _quota(path: Path, v2: bool) -> Optional[float]:
-    """The CPUs one cgroup directory's quota allows (None: no quota there)."""
-    try:
-        if v2:
-            quota, period = (path / "cpu.max").read_text().split()[:2]
-            if quota == "max":
-                return None
-            q, p = float(quota), float(period)
-        else:
-            q = float((path / "cpu.cfs_quota_us").read_text().split()[0])
-            p = float((path / "cpu.cfs_period_us").read_text().split()[0])
-    except (OSError, ValueError, IndexError):
-        return None
-    return q / p if q > 0 and p > 0 else None
-
-
-def cgroup_cpu_quota(root: str = CGROUP_ROOT, proc_cgroup: str = PROC_SELF_CGROUP) -> Optional[float]:
-    """The CPUs this process's cgroup lets it use (a container's limit: 20.4 for
-    ``cpu.max`` = ``2040000 100000``): the smallest quota of its cgroup and the
-    cgroups above it, cgroup v2 (``cpu.max``) or v1 (``cpu.cfs_quota_us`` /
-    ``cpu.cfs_period_us``); None when there is none (or not on Linux)."""
-    try:
-        lines = Path(proc_cgroup).read_text().splitlines()
-    except OSError:
-        return None
-    found: "list[float]" = []
-    for line in lines:
-        parts = line.split(":", 2)
-        if len(parts) != 3:
-            continue
-        hid, controllers, rel = parts
-        v2 = hid == "0" and controllers == ""
-        if v2:
-            bases = [Path(root)]
-        elif "cpu" in controllers.split(","):
-            bases = [Path(root) / controllers, Path(root) / "cpu", Path(root) / "cpu,cpuacct"]
-        else:
-            continue
-        for base in bases:
-            if not base.is_dir():
-                continue
-            # the process's own cgroup, then each one above it up to the mount's root (a cgroup
-            # path is POSIX whatever the OS that reads it: a WindowsPath("/") is "\\", not stripped)
-            here = PurePosixPath(rel.strip() or "/")
-            while True:
-                q = _quota(base / str(here).lstrip("/"), v2)
-                if q is not None:
-                    found.append(q)
-                if here == here.parent:
-                    break
-                here = here.parent
-            break
-    return min(found) if found else None
-
-
-def _windows_affinity_count() -> Optional[int]:
-    """The CPUs of this process's affinity mask (Windows); None when unknown."""
-    import ctypes
-    try:
-        from ctypes import wintypes
-        k32 = ctypes.WinDLL("kernel32")
-        proc, system = ctypes.c_size_t(), ctypes.c_size_t()
-        k32.GetCurrentProcess.restype = wintypes.HANDLE
-        # The pseudo-handle is (HANDLE)-1: without argtypes ctypes passes it as a C int and refuses
-        # it ("int too long to convert") on every 64-bit Windows.
-        k32.GetProcessAffinityMask.argtypes = [
-            wintypes.HANDLE, ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t)]
-        k32.GetProcessAffinityMask.restype = wintypes.BOOL
-        if not k32.GetProcessAffinityMask(k32.GetCurrentProcess(), ctypes.byref(proc), ctypes.byref(system)):
-            return None
-        return bin(proc.value).count("1") or None
-    except (OSError, AttributeError, ImportError, ctypes.ArgumentError):
-        return None
-
-
-def _usable_cpus(*, root: str = CGROUP_ROOT, proc_cgroup: str = PROC_SELF_CGROUP) -> int:
-    """How many CPUs this process can use, at least 1 - never the host's core count
-    (a container's 20 CPUs on a 96-core host are 20): Linux, the cgroup's CPU quota
-    (:func:`cgroup_cpu_quota`, whole CPUs) and the affinity together; Windows, the
-    affinity mask; macOS, the logical CPUs."""
-    if sys.platform == "win32":
-        return max(1, _windows_affinity_count() or os.cpu_count() or 1)
-    n = len(_affinity())
-    if sys.platform in ("linux", "android"):
-        q = cgroup_cpu_quota(root, proc_cgroup)
-        if q is not None:
-            n = min(n, int(q))
-    return max(1, n)
-
-
-def _default_threads(cpus=None, *, fastest: bool = True, root: str = CGROUP_ROOT,
-                    proc_cgroup: str = PROC_SELF_CGROUP, sysfs: str = _CPU_SYSFS) -> int:
-    """The default of an engine's ``num_threads`` (the threads inside one run;
-    ``contracts/models/engines.json`` ``default_threads``): of ``cpus`` (default:
-    the cores this process may run on) the fastest cluster's on a CPU of unequal
-    cores (big.LITTLE: the little cores only hold a run back), no more than
-    :func:`_usable_cpus` (a container's quota), at most ``default_threads.max``
-    (a very large host: more threads than that only wait on each other).
-    ``fastest=False``: every core of ``cpus`` counts (``mnn`` with
-    ``cpus="all"`` or a list: the cores were chosen).
-    Native: ``engines/cpu_clusters.hpp`` ``default_threads``."""
-    from . import model_base as _mb
-    cap = int(_mb._db.ENGINES["default_threads"]["max"])
-    mine = _affinity() & set(cpus) if cpus is not None else _affinity()
-    if fastest:
-        groups = _cpu_clusters(mine, sysfs)
-        n = len(groups[0]) if groups else 1
-    else:
-        n = len(mine)
-    return max(1, min(n, _usable_cpus(root=root, proc_cgroup=proc_cgroup), cap))

@@ -46,7 +46,7 @@ if sys.platform == "win32":
 from . import _native  # noqa: E402,F401  (loads libdepz_depth)
 
 # The package's version (scripts/set_version.py writes it with the pyprojects').
-__version__ = "0.9.2"
+__version__ = "0.9.4"
 
 from . import filters as filters  # noqa: E402  (the public subpackage, as an attribute)
 from ._bases import (  # noqa: E402

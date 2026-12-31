@@ -337,5 +337,9 @@ if(BUILD_TESTING)
   ament_add_test(docs_generator
     COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test/test_gen_docs.py
     GENERATE_RESULT_FOR_RETURN_CODE_ZERO)
+  # every argument of every launch file reaches the nodes (ros2 launch says nothing of one that does not); nothing is started
+  ament_add_test(launch_arguments
+    COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test/test_launch_arguments.py
+    SKIP_RETURN_CODE 77 GENERATE_RESULT_FOR_RETURN_CODE_ZERO)
 endif()
 ament_package()

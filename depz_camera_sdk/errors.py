@@ -100,25 +100,6 @@ class ErrorCode(str, enum.Enum):
 # code -> what it means, in the order (and numbering) of contracts/errors.json.
 CODES: dict[str, str] = {c.value: c.meaning for c in ErrorCode}
 
-# The documented values of details["reason"] of a code (contracts/errors.json "reasons"): what a
-# program may branch on beside the code itself. A reason is no new code: the number stays the code's.
-_DETAILS_REASONS: "dict[ErrorCode, dict[str, str]]" = {
-    ErrorCode.INVALID_ARGUMENT: {
-        # DepthStage.fit_depth_scale / reset_depth_scale (depz_camera_sdk_depth.scale_fit)
-        "stereo_model": "the depth scale was asked of a stereo model: its depth is metres from the calibration",
-        "too_few_points": "a depth-scale fit got fewer points than it needs (a relative model: 2 at different "
-                          "depths; a metric model: 1); details: needed, given",
-        "invalid_point": "a depth-scale point is not (x, y, distance_m) with finite numbers and a distance > 0; "
-                         "details: point (its index) when one is named",
-        "point_outside": "a depth-scale point lies outside the last result's depth map; details: point, width, "
-                         "height",
-        "no_depth_at_point": "the last result's depth map has no depth at a depth-scale point; details: point",
-        "fit_out_of_range": "the fitted depth_scale / depth_offset fall outside the controls' ranges (the "
-                            "distances contradict the model's depth); details: depth_scale, depth_offset",
-    },
-}
-
-
 # The tests' check that the SDK never builds details that are not strict JSON: None (off, the
 # default: a DepzError does nothing more) or a list that the repository's conftest.py puts here
 # for each test, which takes the first such DepzError (code, details' repr). Never raises.

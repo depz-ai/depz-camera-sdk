@@ -11,7 +11,6 @@ from __future__ import annotations
 from typing import Optional
 
 from . import _model_base as _db
-from .model_file import ModelFile
 
 __all__: list = []          # internal
 
@@ -22,14 +21,6 @@ _SOURCES = {s["slug"]: dict(s, family=f["family"])
 def source(slug: str) -> dict:
     """The catalog entry of a source file (``KeyError`` when unknown)."""
     return _SOURCES[slug]
-
-
-def source_file(slug: str, filename: Optional[str] = None) -> ModelFile:
-    """The :class:`ModelFile` of a catalog source, by registry slug."""
-    s = _SOURCES[slug]
-    return ModelFile(slug=slug, filename=filename or s["file"],
-                     sha256=s.get("sha256"), size_bytes=s.get("size_bytes"),
-                     archive_member=s.get("archive_member"))
 
 
 def family_default(family: str) -> "tuple[Optional[str], Optional[str]]":

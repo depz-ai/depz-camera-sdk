@@ -2,6 +2,13 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.4 (2026-12-31)
+------------------
+* Released with SDK 0.9.4.
+* README: ``slam:=true`` was tried with a camera at rest (a Minima, 40 s, never
+  more than 3 mm off its place). Not tested: a robot that drives.
+* A test that every argument of the launch files reaches the nodes.
+
 0.9.2 (2026-12-31)
 ------------------
 * Released with SDK 0.9.2.

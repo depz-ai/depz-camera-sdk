@@ -44,7 +44,7 @@ terminal now has ROS switched on.
 Download the file of your distribution from the SDK's release, `ros-jazzy-depz-camera_<version>-1noble_amd64.deb`
 (Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); on ARM64 the `_arm64.deb` beside it,
 `ros-jazzy-depz-camera_<version>-1noble_arm64.deb` or `ros-humble-depz-camera_<version>-1jammy_arm64.deb`;
-this package is version **0.9.2**. Install it with `apt`, which also takes the few ROS packages it needs:
+this package is version **0.9.4**. Install it with `apt`, which also takes the few ROS packages it needs:
 
 <!-- doc-check: skip — apt installs the file the user downloaded -->
 ```bash
@@ -776,9 +776,10 @@ stays as it was until you call `slam/save_map`, which then writes the new map ov
 
 The exposure decides more than anything else: with `slam:=true` a camera gets the short automatic one of Less blur by itself, and what you give of the
 exposure parameters stays yours ([Exposure](#exposure)). More frames a second: `frame_rate` ([Frame rate](#frame-rate)); whether they make the path better is not measured. A recording loops unless `loop:=false`,
-and the jump at its end is a jolt to SLAM (`depz_path_and_map.launch.py cameras:=clip.mkv loop:=false`). For a pair from ROS (`input:=ros`) there is no SLAM. **Not tested:** SLAM on a robot that drives, and with a camera attached to this node: the tests run it on recordings.
+and the jump at its end is a jolt to SLAM (`depz_path_and_map.launch.py cameras:=clip.mkv loop:=false`). For a pair from ROS (`input:=ros`) there is no SLAM. **Not tested:** SLAM on a robot that drives.
+The tests run it on recordings. With a camera it was tried once: a Minima that stood still in poor light (`exposure_max_ms` 80) was tracked for 40 s, never more than 3 mm off its place, and its map was saved, cleared and loaded again.
 On rendered walks of 10 s with a known truth the node's path was 2 cm off while every frame was taken in time, and up to 8 cm where a busy
-computer skipped half of them (`slam_frames_skipped`). The stamps of a recording are the time of its playing: a pose and its picture agree to 0.1 or 0.2 s there. A camera has one clock for both (by the code; not tried with one).
+computer skipped half of them (`slam_frames_skipped`). The stamps of a recording are the time of its playing: a pose and its picture agree to 0.1 or 0.2 s there. A camera has one clock for both (by the code; not measured).
 
 ## QoS
 

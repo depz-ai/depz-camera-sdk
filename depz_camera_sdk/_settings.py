@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 import os
 import threading
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Mapping, Optional
 from urllib.parse import urlsplit
 from .errors import DepzError, ErrorCode, _choice
@@ -337,9 +337,3 @@ def platform_environ() -> Mapping[str, str]:
     """The platform folders' variables as they were at import (for the
     default cache and log folders)."""
     return {k: v for k, v in _ENVIRON_AT_IMPORT.items() if k in PLATFORM_VARIABLES}
-
-
-def setting_fields():
-    """The fields of :class:`Settings` with their variable, kind and
-    meaning (for ``contracts/settings.json``)."""
-    return fields(Settings)
