@@ -65,9 +65,9 @@ export class NetworkLink {
 const GIVES_WAY: readonly ErrorCode[] = [ErrorCode.Unavailable, ErrorCode.EngineBuildFailed, ErrorCode.EngineDeviceLost, ErrorCode.EngineOutOfMemory];
 
 /** The engines a network may be made on. `took`: the one it ran on before (its graphics card was lost, or its long run was
- * ended for a change that was then refused): a pipeline keeps its engine. */
-export const enginesFor = (choice: EngineChoice, preset: Preset, took: EngineName | null): readonly EngineName[] =>
-  took !== null ? [took] : choice === "auto" ? enginesOf(preset) : [choice];
+ * ended for a change that was then refused): a pipeline keeps its engine. `slow`: asked for "auto" only. */
+export const enginesFor = async (choice: EngineChoice, preset: Preset, took: EngineName | null, slow: () => Promise<boolean>): Promise<readonly EngineName[]> =>
+  took !== null ? [took] : choice === "auto" ? enginesOf(preset, await slow()) : [choice];
 
 /** The network on the first of these engines that runs here. When none does, the last one's refusal, with what was
  * skipped before it and why: `details.skipped_engines`. */

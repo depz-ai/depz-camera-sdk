@@ -13,8 +13,12 @@
 #     DEPZ_NATIVE_DEPS_DIR (~/.cache/depz-native-deps/opencv-4.14.0-<hash>; about a minute
 #     at -j6), under `flock <prefix>.lock`; every build folder and worktree reuses it.
 #     DEPZ_OPENCV_ARCHIVE names a local copy of the same archive (the hash is checked).
+#     One line of it is changed (opencv_lasting_codecs.cmake).
 #   - DEPZ_OPENCV_DIR: an OpenCV already built with this file's options (the folder of
 #     its OpenCVConfig.cmake): find_package only, nothing is built.
+#
+# DEPZ_OPENCV_EXTRA_MODULES (a list, normally empty): modules a build needs beyond these; they are part of the
+# prefix's key, so a build without them keeps its own prefix.
 #
 # Result: the target depz_opencv (an interface library: opencv_core, opencv_imgproc,
 # opencv_imgcodecs, opencv_flann, opencv_features2d, opencv_calib3d with their static
@@ -63,6 +67,11 @@ else()
   set(DEPZ_OPENCV_JPEG_SIMD_ON OFF)
 endif()
 
+set(_depz_opencv_extra "")
+foreach(_module IN LISTS DEPZ_OPENCV_EXTRA_MODULES)
+  string(APPEND _depz_opencv_extra ",${_module}")
+endforeach()
+
 # The OpenCV build: only what the SDK calls; no system library, no download of its own
 # (no IPP binaries), no Python / Java / apps / tests.
 set(_depz_opencv_options
@@ -70,7 +79,7 @@ set(_depz_opencv_options
   -DCMAKE_BUILD_TYPE=Release
   -DBUILD_SHARED_LIBS=OFF
   -DCMAKE_POSITION_INDEPENDENT_CODE=ON
-  -DBUILD_LIST=core,imgproc,imgcodecs,flann,features2d,calib3d
+  -DBUILD_LIST=core,imgproc,imgcodecs,flann,features2d,calib3d${_depz_opencv_extra}
   -DBUILD_JPEG=ON -DWITH_JPEG=ON -DBUILD_ZLIB=ON
   -DWITH_PNG=OFF -DWITH_SPNG=OFF -DWITH_TIFF=OFF -DWITH_WEBP=OFF -DWITH_OPENJPEG=OFF -DWITH_JASPER=OFF
   -DWITH_OPENEXR=OFF -DWITH_AVIF=OFF -DWITH_JPEGXL=OFF -DWITH_GDAL=OFF -DWITH_GDCM=OFF
@@ -145,7 +154,9 @@ else()
     set(_depz_opencv_paths_key ";neutral-paths-3")
     set(_depz_opencv_compiler_sed "; s|/[^ ]*/emscripten/||g")
   endif()
-  string(SHA256 _depz_opencv_key "${DEPZ_OPENCV_SHA256};${CMAKE_C_COMPILER};${CMAKE_CXX_COMPILER};${_depz_opencv_options}${_depz_opencv_tc_key}${_depz_opencv_paths_key}")
+  set(_depz_opencv_patch "${CMAKE_CURRENT_LIST_DIR}/opencv_lasting_codecs.cmake")
+  file(SHA256 "${_depz_opencv_patch}" _depz_opencv_patch_hash)
+  string(SHA256 _depz_opencv_key "${DEPZ_OPENCV_SHA256};${CMAKE_C_COMPILER};${CMAKE_CXX_COMPILER};${_depz_opencv_options}${_depz_opencv_tc_key}${_depz_opencv_paths_key};${_depz_opencv_patch_hash}")
   string(SUBSTRING "${_depz_opencv_key}" 0 16 _depz_opencv_hash)
   set(_depz_opencv_install "${DEPZ_NATIVE_DEPS_DIR}/opencv-${DEPZ_OPENCV_VERSION}-${_depz_opencv_hash}")
   set(_depz_opencv_stamp "${_depz_opencv_install}/depz-opencv.stamp")
@@ -164,6 +175,7 @@ else()
       URL "${_depz_opencv_src_archive}"
       URL_HASH SHA256=${DEPZ_OPENCV_SHA256}
       DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+      PATCH_COMMAND ${CMAKE_COMMAND} -P ${_depz_opencv_patch}
       SOURCE_SUBDIR do-not-add)  # built on its own below, not as a part of this project
     FetchContent_MakeAvailable(depz_opencv_src)
     file(MAKE_DIRECTORY "${DEPZ_NATIVE_DEPS_DIR}")
@@ -235,9 +247,12 @@ endif()
 # This prefix, not the one an earlier configure cached (the options or the pin changed).
 set(OpenCV_DIR "${_depz_opencv_config_dir}" CACHE PATH "The minimal OpenCV's config (cmake/OpenCV.cmake)" FORCE)
 find_package(OpenCV ${DEPZ_OPENCV_VERSION} EXACT REQUIRED CONFIG
-  COMPONENTS core imgproc imgcodecs flann features2d calib3d
+  COMPONENTS core imgproc imgcodecs flann features2d calib3d ${DEPZ_OPENCV_EXTRA_MODULES}
   PATHS "${_depz_opencv_config_dir}" NO_DEFAULT_PATH)
 
 add_library(depz_opencv INTERFACE)
 target_link_libraries(depz_opencv INTERFACE opencv_core opencv_imgproc opencv_imgcodecs opencv_flann
                       opencv_features2d opencv_calib3d)
+foreach(_module IN LISTS DEPZ_OPENCV_EXTRA_MODULES)
+  target_link_libraries(depz_opencv INTERFACE opencv_${_module})
+endforeach()

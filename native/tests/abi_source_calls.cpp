@@ -3,9 +3,7 @@
 // The source's pump through the C ABI, generic over the kinds (sources.h: depz_source_stats,
 // _pump_stats, _anchors, _add_fanout / _remove_fanout): a live camera (the source's stand_in
 // seam), a recording replayed realtime and every frame, a program's own source. Each case
-// mirrors the reference's FrameSource / PumpedSource / CameraSource / MkvSource behaviour
-// (packages/depz-camera-sdk-pure-python/depz_camera_sdk/sources/{base,camera_source,
-// mkv_source}.py).
+// mirrors the reference's FrameSource / PumpedSource / CameraSource / MkvSource behaviour.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 

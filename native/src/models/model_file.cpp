@@ -158,7 +158,7 @@ std::string resolve_link(const std::string &slug) {
     d["slug"] = slug;
     const std::string why = e.what();
     // no connection: said as it is (the reference's _resolve_url), the slug in the details
-    if (e.code() == DEPZ_E_DOWNLOAD_FAILED && why.rfind(net::kNoConnection, 0) == 0)
+    if (e.code() == DEPZ_E_DOWNLOAD_FAILED && net::nothing_reached(why))
       throw EngineError(DEPZ_E_DOWNLOAD_FAILED, why, d);
     throw EngineError(e.code() == DEPZ_E_UNAVAILABLE ? DEPZ_E_UNAVAILABLE : DEPZ_E_DOWNLOAD_FAILED,
                       "failed to resolve slug '" + slug + "': " + why, d);
@@ -174,23 +174,52 @@ std::string resolve_link(const std::string &slug) {
   return link;
 }
 
-// Streams url into dest; (size, sha256) of what was written.
-std::pair<uint64_t, std::string> http_download(const std::string &url, const std::string &dest,
-                                               const DownloadProgress &progress, std::optional<uint64_t> expected) {
-  std::FILE *f = u8::fopen(dest, "wb");
-  if (f == nullptr) throw EngineError(DEPZ_E_IO_ERROR, "the file cannot be written", {{"path", dest}});
+// What has arrived of a download, kept from one try to the next.
+struct Arrived {
+  std::FILE *file = nullptr;
+  std::string path;
   engines::Sha256 sha;
   uint64_t done = 0;
+
+  Arrived(const std::string &dest) : path(dest) { restart(); }
+  ~Arrived() {
+    if (file) std::fclose(file);
+  }
+  Arrived(const Arrived &) = delete;
+  Arrived &operator=(const Arrived &) = delete;
+
+  void restart() {
+    if (file) std::fclose(file);
+    file = u8::fopen(path, "wb");
+    if (file == nullptr) fail();
+    sha = engines::Sha256();
+    done = 0;
+  }
+  // (size, sha256) of what was written.
+  std::pair<uint64_t, std::string> finish() {
+    const int closed = std::fclose(file);
+    file = nullptr;
+    if (closed != 0) fail();
+    return {done, sha.hex()};
+  }
+  [[noreturn]] void fail() const { throw EngineError(DEPZ_E_IO_ERROR, "the file cannot be written", {{"path", path}}); }
+};
+
+// Streams url into `to`, from what an earlier try left there (the whole file's sha256 decides at the end).
+void http_download(const std::string &url, Arrived &to, const DownloadProgress &progress,
+                   std::optional<uint64_t> expected) {
+  if (to.done > 0 && expected && to.done == *expected) return;  // cut after the last byte
   bool bad = false;
   net::FetchRequest req;
   req.url = url;
+  req.offset = to.done;
   req.sink = [&](const void *data, size_t n) {
-    if (std::fwrite(data, 1, n, f) != n) {
+    if (std::fwrite(data, 1, n, to.file) != n) {
       bad = true;
       return false;
     }
-    sha.update(data, n);
-    done += n;
+    to.sha.update(data, n);
+    to.done += n;
     return true;
   };
   if (progress)
@@ -200,20 +229,21 @@ std::pair<uint64_t, std::string> http_download(const std::string &url, const std
     };
   try {
     net::fetch(req);
-  } catch (...) {
-    std::fclose(f);
-    if (bad) throw EngineError(DEPZ_E_IO_ERROR, "the file cannot be written", {{"path", dest}});
-    throw;
+  } catch (const EngineError &e) {
+    if (bad) to.fail();
+    // it sends the whole file only (or does not have the rest): from the start, now
+    const auto &d = e.details();
+    const long status = d.contains("http_status") && d["http_status"].is_number() ? d["http_status"].get<long>() : 0;
+    if (req.offset == 0 || !(std::string(e.what()) == "the server does not resume downloads" || status == 416)) throw;
+    to.restart();
+    http_download(url, to, progress, expected);
   }
-  if (std::fclose(f) != 0 || bad) throw EngineError(DEPZ_E_IO_ERROR, "the file cannot be written", {{"path", dest}});
-  return {done, sha.hex()};
 }
 
 // _fetch_once: the slug resolved, the payload streamed into dest; a link kept from before that
 // answers 403 / 404 (an expired signed link, a moved file) is resolved once again.
-std::pair<uint64_t, std::string> fetch_slug_once(const ModelFile &f, const std::string &dest,
-                                                 const DownloadProgress &progress, const std::string &index,
-                                                 const LogSink &log) {
+void fetch_slug_once(const ModelFile &f, Arrived &to, const DownloadProgress &progress, const std::string &index,
+                     const LogSink &log) {
   bool was_kept = false;
   if (index.empty()) {
     std::lock_guard<std::mutex> lock(resolver().mutex);
@@ -221,10 +251,11 @@ std::pair<uint64_t, std::string> fetch_slug_once(const ModelFile &f, const std::
   }
   std::string url = url_of(f.slug, index);
   // Without the query: a signed link's signature does not belong in a log.
-  if (log) log(20, "downloading " + url.substr(0, url.find('?')) + " (slug=" + f.slug + ") -> " + dest);
+  if (log) log(20, "downloading " + url.substr(0, url.find('?')) + " (slug=" + f.slug + ") -> " + to.path +
+                   (to.done > 0 ? ", from byte " + std::to_string(to.done) : std::string()));
   try {
     try {
-      return http_download(url, dest, progress, f.size_bytes);
+      return http_download(url, to, progress, f.size_bytes);
     } catch (const EngineError &e) {
       const auto &d = e.details();
       const long status = d.contains("http_status") && d["http_status"].is_number() ? d["http_status"].get<long>() : 0;
@@ -233,7 +264,7 @@ std::pair<uint64_t, std::string> fetch_slug_once(const ModelFile &f, const std::
         log(20, "cached link for slug " + f.slug + " answered HTTP " + std::to_string(status) +
                     " - resolving it again");
       url = url_of(f.slug, index, true);
-      return http_download(url, dest, progress, f.size_bytes);
+      return http_download(url, to, progress, f.size_bytes);
     }
   } catch (const EngineError &e) {
     if (e.code() != DEPZ_E_DOWNLOAD_FAILED && e.code() != DEPZ_E_NOT_FOUND) throw;
@@ -242,14 +273,14 @@ std::pair<uint64_t, std::string> fetch_slug_once(const ModelFile &f, const std::
     if (!d.contains("status")) d["status"] = d.contains("http_status") ? d["http_status"] : nlohmann::json(nullptr);
     const std::string why = e.what();
     // no connection: said as it is (the reference's _fetch), the request names the model
-    if (e.code() == DEPZ_E_DOWNLOAD_FAILED && why.rfind(net::kNoConnection, 0) == 0)
+    if (e.code() == DEPZ_E_DOWNLOAD_FAILED && net::nothing_reached(why))
       throw EngineError(DEPZ_E_DOWNLOAD_FAILED, why, d);
     throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "download of slug '" + f.slug + "' failed: " + why, d);
   }
 }
 
 // _fetch: tried again after each wait when it broke on the way (no answer, a cut, a 5xx, 408 or
-// 429; another 4xx is the answer): a name lookup that fails once must not cost a board its engine.
+// 429; another 4xx is the answer), from the bytes that have arrived: a name lookup that fails once must not cost a board its engine.
 std::pair<uint64_t, std::string> fetch_slug(const ModelFile &f, const std::string &dest,
                                             const DownloadProgress &progress, const std::string &index,
                                             const LogSink &log) {
@@ -258,9 +289,11 @@ std::pair<uint64_t, std::string> fetch_slug(const ModelFile &f, const std::strin
     std::lock_guard<std::mutex> lock(resolver().mutex);
     delays = resolver().retry_delays_ms;
   }
+  Arrived to(dest);
   for (const int delay : delays) {
     try {
-      return fetch_slug_once(f, dest, progress, index, log);
+      fetch_slug_once(f, to, progress, index, log);
+      return to.finish();
     } catch (const EngineError &e) {
       const std::string where = index.empty() ? kResolver : index;
       if (e.code() != DEPZ_E_DOWNLOAD_FAILED || !engines::download_retryable(where, e.details(), e.what())) throw;
@@ -268,7 +301,8 @@ std::pair<uint64_t, std::string> fetch_slug(const ModelFile &f, const std::strin
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(delay));
   }
-  return fetch_slug_once(f, dest, progress, index, log);
+  fetch_slug_once(f, to, progress, index, log);
+  return to.finish();
 }
 
 void write_meta(const std::string &target, uint64_t size, const std::string &sha256, const std::string &slug) {

@@ -14,7 +14,7 @@ using Xunit.Abstractions;
 namespace Depz.Camera.Sdk.Tests
 {
     /// <summary>Parity with the reference: the golden vectors of the processing chain
-    /// (contracts/golden, scripts/make_golden.py), compared by the README's tolerance metric
+    /// (contracts/golden, scripts/golden_metric.py), compared by the README's tolerance metric
     /// (golden_compare), through the C# binding end to end. The classical cases run here;
     /// the neural ones need a downloaded model and an engine pack (not on the test hosts).</summary>
     public class GoldenTests

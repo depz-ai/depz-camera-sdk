@@ -4,7 +4,7 @@
 import createDepzWeb from "../wasm/out/depz_web.mjs";
 import { modelOf, type ModelRecord } from "./catalog.ts";
 import { Core, type RecordingFrame } from "./core.ts";
-import type { EngineName } from "./engine.ts";
+import { type EngineName, slowWebgpu } from "./engine.ts";
 import { DepzError, ErrorCode, recordOfError } from "./errors.ts";
 import { readStrip, StartReader } from "./firstFrames.ts";
 import { loadModel } from "./models.ts";
@@ -86,7 +86,7 @@ async function networkOf(s: Setup): Promise<{ engine: EngineName; net: NetworkLi
   const m = presetOf(s)!, key = networkKey(s)!;
   if (network?.key !== key) {
     const bytes = await loadModel(m, s.modelIndex, (progress) => scope.postMessage({ progress }));
-    const made = await firstOf(enginesFor(s.engine, m.preset, took?.key === key ? took.engine : null), bytes, s.webgpuRuntimeUrl);
+    const made = await firstOf(await enginesFor(s.engine, m.preset, took?.key === key ? took.engine : null, slowWebgpu), bytes, s.webgpuRuntimeUrl);
     network?.net.end(DROPPED);
     network = { key, ...made };
     took = { key, engine: made.engine };

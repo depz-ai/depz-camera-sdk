@@ -466,8 +466,6 @@ const std::vector<Family> &families() {
         {"sdk/live_results.json", {}},
         // the client Python SDK's signatures (the binding's test)
         {"sdk/public_signatures.json", {}},
-        // the modules the client lacks by design (depz_pybind_plugin's survey runs): no vectors
-        {"sdk/client_survey_absent_modules.json", {}},
         // the log records (c_api.md section 7, "Logs"): the replay scenario is the ctest abi.recording
         {"sdk/log_events.json", {}},
         // the recalibration's vocabulary (states, grades, reasons): no vectors yet (N4)

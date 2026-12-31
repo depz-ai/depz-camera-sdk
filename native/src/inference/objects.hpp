@@ -70,6 +70,7 @@ struct Job {
   std::condition_variable cv;
   bool started = false, finished = false, cancelled = false;
   bool aborted = false;  // the pipeline stopped (abort): its runner ends a started run when it can
+  int64_t began_ns = 0, ended_ns = 0;  // take and finish, on the steady clock (0: not yet)
   depz_status code = DEPZ_OK;  // the run's failure (finished only)
   std::string message, details = "{}";
   std::vector<float> map;  // the canvas's height rows of width floats (finished, DEPZ_OK only)
@@ -77,6 +78,10 @@ struct Job {
   // model's complete_with_scale); NaN: not told. As map: written before finished, read after.
   double scale = std::numeric_limits<double>::quiet_NaN(), offset = std::numeric_limits<double>::quiet_NaN();
 
+  static int64_t steady_ns() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+  }
   bool done() {
     std::lock_guard<std::mutex> lock(mu);
     return finished;
@@ -96,6 +101,7 @@ struct Job {
       return false;
     }
     started = true;
+    began_ns = steady_ns();
     return true;
   }
   void finish(depz_status c, std::string m, std::string d = "{}") {
@@ -103,6 +109,7 @@ struct Job {
     code = c;
     message = std::move(m);
     details = std::move(d);
+    ended_ns = steady_ns();
     finished = true;
     cv.notify_all();
   }

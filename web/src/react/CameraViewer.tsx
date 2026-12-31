@@ -7,6 +7,7 @@ import {
   openCamera, openRecording, type Pipeline, type PipelineOptions, type RecalibrationMode, type RecalibrationStatus, RecordingPipeline, stereoModes, onFirefoxLinux,
   webglProblem, webgpuProblem,
 } from "../index.ts";
+import { slowWebgpu } from "../engine.ts";
 import { androidAppLink } from "./androidApp.ts";
 import { depthRange, drawDepth, drawPicture } from "./draw.ts";
 import { Rate } from "./rate.ts";
@@ -99,6 +100,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
   const [engine, setEngine] = useState<EngineChoice>(first);
   const [runsOn, setRunsOn] = useState<EngineName | null>(null); // what the depth model really runs on
   const [no, setNo] = useState<Partial<Record<EngineName, string | null>>>({}); // why an engine does not run in this browser
+  const [slow, setSlow] = useState<boolean>(); // enginesOf's slowWebgpu
   const [consent, setConsent] = useState(false);
   const [asking, setAsking] = useState(false);
   const [size, setSize] = useState("1280x360");
@@ -118,6 +120,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
   useEffect(() => {
     gone.current = false;
     void webgpuProblem().then((webgpu) => setNo({ webgpu, webgl: webglProblem() }));
+    void slowWebgpu().then(setSlow);
     return () => { gone.current = true; current.current?.close(); };
   }, []);
 
@@ -288,7 +291,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
             {method === "none" && pipeline?.calibration?.isStereo && (
               <div className="depzv-panel depzv-wide depzv-offer">
                 <button type="button" className="depzv-main" disabled={busy !== null} onClick={() => void change("fast", engine)}>Show depth</button>
-                <span>The first time, the depth model is loaded: up to {firstLoadMb("fast", engine === "auto" ? enginesOf("fast").find((e) => !no[e])! : engine)} MB. It is then kept in this browser.</span>
+                <span>The first time, the depth model is loaded: up to {firstLoadMb("fast", engine === "auto" ? enginesOf("fast", slow).find((e) => !no[e])! : engine)} MB. It is then kept in this browser.</span>
               </div>
             )}
             <div className="depzv-wide" hidden={!hasDepth}>

@@ -30,7 +30,11 @@
 #endif
 
 #if !defined(_WIN32)
+#include <arpa/inet.h>
 #include <dlfcn.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #else
 // after windows.h (common/u8path.hpp)
@@ -61,6 +65,8 @@ void curl_slist_free_all(void *);
 using depz::engines::EngineError;
 
 namespace depz::net {
+
+static std::string url_host(const std::string &url);  // below
 
 namespace {
 
@@ -137,11 +143,13 @@ constexpr int kOptUrl = 10002, kOptWriteFunction = 20011, kOptWriteData = 10001,
               kOptRedirProtocols = 182, kOptErrorBuffer = 10010, kOptConnectTimeout = 78,
               kOptLowSpeedLimit = 19, kOptLowSpeedTime = 20, kOptNoSignal = 99, kOptCustomRequest = 10036,
               kOptPostFields = 10015, kOptPostFieldSizeLarge = 30120, kOptHttpHeader = 10023,
-              kOptTimeoutMs = 155, kOptConnectTimeoutMs = 156, kOptCaPath = 10097, kOptCaInfo = 10065;
+              kOptTimeoutMs = 155, kOptConnectTimeoutMs = 156, kOptCaPath = 10097, kOptCaInfo = 10065,
+              kOptResolve = 10203;
 constexpr CURLcode kCurlOperationTimedOut = 28;  // CURLE_OPERATION_TIMEDOUT
 // no connection made: CURLE_COULDNT_RESOLVE_PROXY, _COULDNT_RESOLVE_HOST, _COULDNT_CONNECT
 constexpr CURLcode kCurlCouldntResolveProxy = 5, kCurlCouldntResolveHost = 6, kCurlCouldntConnect = 7;
 constexpr int kInfoResponseCode = 0x200000 + 2;
+constexpr int kInfoNameLookupTime = 0x300000 + 4, kInfoConnectTime = 0x300000 + 5;  // seconds, 0: not reached
 constexpr long kProtoHttp = 1, kProtoHttps = 2;
 constexpr long kGlobalDefault = 3;
 constexpr int kCurlErrorSize = 256;
@@ -317,6 +325,29 @@ int on_progress(void *user, int64_t dltotal, int64_t dlnow, int64_t, int64_t) {
   return 0;
 }
 
+// "host:port:address" for CURLOPT_RESOLVE, the address by the system's IPv4 lookup; "": none, or the
+// host is an address already.
+std::string ipv4_entry(const std::string &url) {
+  const std::string host = url_host(url);
+  in6_addr any{};
+  if (host.empty() || inet_pton(AF_INET, host.c_str(), &any) == 1 || inet_pton(AF_INET6, host.c_str(), &any) == 1) return "";
+  std::string port = url.rfind("https://", 0) == 0 ? "443" : "80";
+  const size_t from = url.find("://") + 3;
+  const std::string authority = url.substr(from, url.find_first_of("/?#", from) - from);
+  const size_t colon = authority.rfind(':');
+  if (colon != std::string::npos && colon + 1 < authority.size() && authority.find('@', colon) == std::string::npos &&
+      authority.find_first_not_of("0123456789", colon + 1) == std::string::npos)
+    port = authority.substr(colon + 1);
+  addrinfo hints{}, *found = nullptr;
+  hints.ai_family = AF_INET;
+  hints.ai_socktype = SOCK_STREAM;
+  if (getaddrinfo(host.c_str(), nullptr, &hints, &found) != 0 || found == nullptr) return "";
+  char text[INET_ADDRSTRLEN] = {};
+  const bool ok = inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in *>(found->ai_addr)->sin_addr, text, sizeof text) != nullptr;
+  freeaddrinfo(found);
+  return ok ? host + ":" + port + ":" + text : "";
+}
+
 void fetch_curl(const FetchRequest &req) {
   Curl &c = curl();
   if (!c.why_not.empty()) {
@@ -348,10 +379,32 @@ void fetch_curl(const FetchRequest &req) {
   c.easy_setopt(h, kOptXferInfoFunction, &on_progress);
   c.easy_setopt(h, kOptXferInfoData, &t);
   if (req.offset > 0) c.easy_setopt(h, kOptResumeFromLarge, static_cast<int64_t>(req.offset));
-  const CURLcode rc = c.easy_perform(h);
+  CURLcode rc = c.easy_perform(h);
+  double looked_up = 0, connected = 0;  // when: 0, never
+  const auto reached = [&] {
+    c.easy_getinfo(h, kInfoNameLookupTime, &looked_up);
+    c.easy_getinfo(h, kInfoConnectTime, &connected);
+  };
+  reached();
+  // No address, or none that answers: once more at once with the IPv4 address, asked for here and given to
+  // libcurl. libcurl asks for both kinds (7.81 also when told IPv4 only), and a name server that leaves the
+  // question for IPv6 open costs 5 to 15 s a lookup, or the whole answer (a Jetson behind a home router).
+  void *given = nullptr;
+  if (!t.stopped && t.received == 0 && connected <= 0 &&
+      (rc == kCurlCouldntResolveHost || rc == kCurlCouldntConnect || rc == kCurlOperationTimedOut)) {
+    if (const std::string entry = ipv4_entry(req.url); !entry.empty()) {
+      given = c.slist_append(nullptr, entry.c_str());
+      c.easy_setopt(h, kOptResolve, given);
+      error[0] = 0;
+      rc = c.easy_perform(h);
+      reached();
+      if (looked_up <= 0) looked_up = 1e-6;  // the address was known
+    }
+  }
   long status = 0;
   c.easy_getinfo(h, kInfoResponseCode, &status);
   c.easy_cleanup(h);
+  if (given) c.slist_free_all(given);
   if (t.stopped || rc == kCurlAbortedByCallback)
     throw EngineError(DEPZ_E_ABORTED, "the download was stopped", {{"url", req.url}});
   // a server that ignored the Range (its bytes would start again at 0): libcurl stops the
@@ -360,10 +413,14 @@ void fetch_curl(const FetchRequest &req) {
     throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "the server does not resume downloads",
                       {{"url", req.url}, {"http_status", status}});
   if (rc != 0) {
-    const bool no_connection = status == 0 && (rc == kCurlCouldntResolveProxy || rc == kCurlCouldntResolveHost ||
-                                               rc == kCurlCouldntConnect ||
-                                               (rc == kCurlOperationTimedOut && t.received == 0));
-    throw EngineError(DEPZ_E_DOWNLOAD_FAILED, no_connection ? no_connection_text(req.url) : "the download failed",
+    const bool timed_out = rc == kCurlOperationTimedOut && t.received == 0;
+    std::string why = "the download failed";
+    if (status == 0) {
+      if (rc == kCurlCouldntResolveHost || (timed_out && looked_up <= 0)) why = no_address_text(req.url);
+      else if (timed_out && connected > 0) why = no_answer_text(req.url);
+      else if (rc == kCurlCouldntResolveProxy || rc == kCurlCouldntConnect || timed_out) why = no_connection_text(req.url);
+    }
+    throw EngineError(DEPZ_E_DOWNLOAD_FAILED, why,
                       {{"url", req.url}, {"http_status", status}, {"error", error[0] ? error : c.easy_strerror(rc)}});
   }
 }
@@ -458,9 +515,13 @@ std::string narrow(const wchar_t *w, size_t n) {
 [[noreturn]] void failed(const FetchRequest &req, const std::string &url, DWORD err, long status = 0) {
   nlohmann::json d = {{"url", req.url}, {"http_status", status}, {"error", winhttp::error_text(err)}};
   if (url != req.url) d["redirected_to"] = url;
-  const bool no_connection =
-      status == 0 && (err == ERROR_WINHTTP_NAME_NOT_RESOLVED || err == ERROR_WINHTTP_CANNOT_CONNECT);
-  throw EngineError(DEPZ_E_DOWNLOAD_FAILED, no_connection ? no_connection_text(url) : "the download failed", d);
+  std::string why = "the download failed";
+  if (status == 0) {
+    if (err == ERROR_WINHTTP_NAME_NOT_RESOLVED) why = no_address_text(url);
+    else if (err == ERROR_WINHTTP_CANNOT_CONNECT) why = no_connection_text(url);
+    else if (err == ERROR_WINHTTP_TIMEOUT) why = no_answer_text(url);
+  }
+  throw EngineError(DEPZ_E_DOWNLOAD_FAILED, why, d);
 }
 
 std::string header(HINTERNET r, DWORD which) {
@@ -790,6 +851,27 @@ std::string no_connection_text(const std::string &url) {
 #endif
   if (const size_t at = proxy.rfind('@'); at != std::string::npos) proxy.erase(0, at + 1);  // no user, password
   return kNoConnection + host + (proxy.empty() ? std::string() : " (proxy " + proxy + ")");
+}
+
+std::string no_address_text(const std::string &url) {
+  const std::string connection = no_connection_text(url);
+  if (connection.find(" (proxy ") != std::string::npos) return connection;  // the proxy looks the name up, or is not found
+  return kNoAddress + url_host(url) + " was not found (no internet connection, or the name server does not answer)";
+}
+
+namespace {
+const char kNoAnswer[] = " did not answer in time";
+}
+
+std::string no_answer_text(const std::string &url) { return url_host(url) + kNoAnswer; }
+
+bool no_answer(const std::string &why) {
+  const std::string end = kNoAnswer;
+  return why.size() > end.size() && why.compare(why.size() - end.size(), end.size(), end) == 0;
+}
+
+bool nothing_reached(const std::string &why) {
+  return why.rfind(kNoConnection, 0) == 0 || why.rfind(kNoAddress, 0) == 0 || no_answer(why);
 }
 
 bool is_loopback(const std::string &url) {

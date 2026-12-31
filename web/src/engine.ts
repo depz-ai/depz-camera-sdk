@@ -23,8 +23,8 @@ const ONE_BY_ONE = { extra: { optimization: { disable_specified_optimizers: "Con
 // makes something else of its shader): the depth was 21 to 52 pixels of disparity off, and nothing said so. With the
 // channels first it is not needed; that is slower, up to two and a half times. So the quick layout is only for the graphics cards the
 // depth was compared on (tests/engines.mjs), and every other one, one without a name too, gets the other.
-// Not on the list though exact in both ways: Intel "xe-lpg" (Arrow Lake, Chrome 158, Linux, the 12 pairs of tests/engines.mjs, Fast
-// 36 ms against 87, Balanced 107 against 141), for its driver on Windows is another one and was not compared.
+// Not on the list though exact in both ways: Intel "xe-lpg" (Arrow Lake, Chrome 158, Linux, the 12 pairs of tests/engines.mjs; Fast
+// takes 46 to 50 ms in the slower way, about 36 in the quick one), for its driver on Windows is another one and was not compared.
 /** `vendor` and `architecture` as the browser names them (GPUAdapterInfo); null: every architecture of the vendor. */
 const QUICK_LAYOUT_COMPARED: Readonly<Record<string, readonly string[] | null>> = { nvidia: null, apple: null };
 /** Of the browser's GPUAdapterInfo. Our own shape: the package's .d.ts must not need @webgpu/types. */
@@ -57,6 +57,12 @@ export async function webgpuProblem(): Promise<string | null> {
   if (adapter === null) return "WebGPU found no graphics card";
   if (adapter.info?.isFallbackAdapter) return "WebGPU offers a software adapter only";
   return null;
+}
+
+/** Whether WebGPU would run in its slower way here: the card is not one of the compared ones, or there is none to ask. */
+export async function slowWebgpu(): Promise<boolean> {
+  const adapter = await globalThis.navigator?.gpu?.requestAdapter().catch(() => null); // as the runtime asks for its own
+  return !quickLayout(adapter?.info);
 }
 
 async function runtime(engine: OrtEngine, url: string | null): Promise<Ort> {

@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -248,6 +249,20 @@ void FramePublisher::publish(const depz::Frame & frame)
     }
     if (wanted(points_)) {publish_cloud(frame, info, header, when);}
   }
+  // No cloud is made (nobody listens, no depth stage, or the stream is on a second late): the frame
+  // is the newest there is. Else publish_cloud says it.
+  if (!wanted(points_) ||
+    (frame.has_image(DEPZ_IMAGE_DEPTH) && !frame.has_image(DEPZ_IMAGE_POINT_CLOUD)))
+  {
+    newest_ns_ = rclcpp::Time(when.stamp).nanoseconds();
+  }
+}
+
+double FramePublisher::age_s(const rclcpp::Time & now) const
+{
+  const int64_t newest = newest_ns_;
+  return newest == 0 ? std::numeric_limits<double>::infinity() :
+         static_cast<double>(now.nanoseconds() - newest) / 1e9;
 }
 
 // The frame's exposure, gain and row times, as the camera took it: a DiagnosticArray is the
@@ -385,6 +400,7 @@ void FramePublisher::publish_cloud(
   points_->publish(
     std::make_unique<sensor_msgs::msg::PointCloud2>(
       point_cloud(xyz, color ? &*color : nullptr, offsets, config_.cloud, h)));
+  newest_ns_ = rclcpp::Time(when.stamp).nanoseconds();
 }
 
 // Every frame: how much the picture shows (a covered lens shows nothing: the depth stage has
@@ -404,7 +420,7 @@ void FramePublisher::see(
 }
 
 // blind/points, ten times a second: an empty cloud while the camera sees, a wall of a few hundred
-// points blind_range_m ahead of the lens while it is blind, lost, or not streaming yet. Its
+// points blind_range_m ahead of the lens while it is blind, late, lost, or not streaming yet. Its
 // pinhole: the last picture's; a nominal one (90 degrees across, 640 x 360) before the first and
 // for a lens with no pinhole (a wide-angle one).
 void FramePublisher::publish_blind(const rclcpp::Time & stamp, bool wall)

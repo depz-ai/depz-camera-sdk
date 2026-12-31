@@ -241,7 +241,7 @@ The exposure parameters are in [Exposure](#exposure); they change while the node
 | `depth/image_rect` | `Image` 32FC1 | metres, NaN for no depth (REP 118), aligned to `left/image_rect` |
 | `depth/camera_info` | `CameraInfo` | that of the left rectified image; none for a wide-angle lens |
 | `points` | `PointCloud2` | the cloud of that depth, organized, x y z rgb float32, NaN for no depth ([Point cloud](#point-cloud)) |
-| `blind/points` | `PointCloud2` | only with `blind_range_m` above 0, ten times a second: empty while the camera sees; a wall of a few hundred points `blind_range_m` ahead of the lens while the picture is blind, the camera lost, or before its first frame ([A covered lens and a silent camera](#a-covered-lens-and-a-silent-camera)) |
+| `blind/points` | `PointCloud2` | only with `blind_range_m` above 0, ten times a second: empty while the camera sees; a wall of a few hundred points `blind_range_m` ahead of the lens while the picture is blind, the last cloud older than `stall_timeout_s`, the camera lost, or before its first frame ([A covered lens and a silent camera](#a-covered-lens-and-a-silent-camera)) |
 
 `depth/image_rect` and `left|right/image_rect_color` are `image_transport` publishers: the topics above are unchanged, and with
 the transport packages installed ([Point cloud](#point-cloud)) `depth/image_rect/compressedDepth` and `left/image_rect_color/compressed`
@@ -350,7 +350,7 @@ decided in the copy that makes the message. It is built only while somebody subs
 | `cloud_min_range_m`, `cloud_max_range_m` | `0` | a point nearer or farther (by z) is NaN; 0: no bound |
 | `cloud_color` | `true` | `false`: `x y z` only, 12 bytes a point |
 | `cloud_time` | `false` | `true`: a last field `time`, float32, when each point was exposed, seconds from the stamp ([The time of a pixel](#the-time-of-a-pixel)); 4 bytes more a point |
-| `blind_range_m` | `0` | 0: off. Above 0 the topic `blind/points`, where a covered lens and a lost camera are a wall of points this far ahead of the lens ([With Nav2 Collision Monitor](#with-nav2-collision-monitor)) |
+| `blind_range_m` | `0` | 0: off. Above 0 the topic `blind/points`, where a covered lens, a cloud older than `stall_timeout_s` and a lost camera are a wall of points this far ahead of the lens ([With Nav2 Collision Monitor](#with-nav2-collision-monitor)) |
 | `blind_texture` | `4.0` | grey levels: a picture with less texture than this is blind (with `blind_range_m`) |
 
 Where the robot's program runs decides who builds the cloud, and what crosses the wire:
@@ -518,7 +518,8 @@ A covered lens gives a black or flat picture. The classical matcher makes no dep
 empty cloud is "nothing in the way" to the monitor; a depth network invents a depth wherever it likes. So the node says
 it itself, on a topic of its own: with `blind_range_m` above 0 the node publishes `blind/points` ten times a second, an
 empty cloud while the camera sees and a wall of a few hundred points `blind_range_m` ahead of the lens while the picture is
-blind (`texture` below `blind_texture`, 4.0, measured on every frame), the camera is lost, or before its first frame;
+blind (`texture` below `blind_texture`, 4.0, measured on every frame), the last cloud is older than `stall_timeout_s`,
+the camera is lost, or before its first frame;
 `/diagnostics` says `ERROR blind: the picture has no texture …`. `points` stays what the depth says: a map built of it
 keeps no wall that is not there. Give the monitor `blind/points` as a second source: the commented block in the file,
 `observation_sources: ["depz_points", "depz_blind"]` (only with `blind_range_m`: a source that never comes stops the robot
@@ -534,13 +535,38 @@ ros2 topic echo /diagnostics --field status     # the value `texture`
 ```
 
 `blind_range_m` is 0 by default: then there is no `blind/points`, nothing is computed and every topic is byte for byte what it was.
+**On Humble the robot is then let go `source_timeout` after the last cloud of a silent camera**, before a box too.
 
 The monitor of ROS 2 Humble (nav2_collision_monitor 1.1.20) *ignores* a cloud older than `source_timeout`: a robot
 stopped before a box drove on 0.5 s after the camera went silent. So the node, which is alive, sends the same wall
-after `stall_timeout_s` without a frame, ten times a second, until the camera is back. `source_timeout` in the file is
-`stall_timeout_s` + 0.5 s: a stop before a box is held, and a clear road is driven blind for `stall_timeout_s` (0.3 m at
-0.3 m/s with 1.0 s). The monitor of Jazzy (1.3) stops the robot by itself when a cloud is older than `source_timeout`;
+once its last cloud is older than `stall_timeout_s`, ten times a second, until a younger one is out. `source_timeout` in
+the file is `stall_timeout_s` + 0.5 s: a stop before a box is held, and a clear road is driven blind for `stall_timeout_s`
+(0.3 m at 0.3 m/s with 1.0 s). The monitor of Jazzy (1.3) stops the robot by itself when a cloud is older than `source_timeout`;
 the file and the node's wall are the same there. What the node cannot do is in Limitations.
+
+### How late the depth may be
+
+Both times count from the cloud's stamp, the moment of the exposure, so the time the depth takes is in them. Whatever it
+takes, the wall is there `stall_timeout_s` + 0.1 s after the stamp of the last cloud, 0.4 s before the monitor drops that
+cloud. That holds while the node, the monitor and the computer run, and the computer's clock is not set. A computer that
+stands still, or whose clock is set forward, by more than those 0.4 s at that moment, or a `source_timeout` nearer to
+`stall_timeout_s` than 0.5 s, leaves a gap in which the monitor of Humble lets the robot go; after a clock was set it is at
+most the 0.1 s until the next `blind/points`. Let the clock be corrected slowly while the robot drives (chrony without
+`makestep` after the start).
+
+A cloud is oldest just before the next one comes: its delay plus the time between two clouds. Keep that sum below
+`stall_timeout_s`, with a margin, or the wall comes between the clouds and the robot stops and goes; with a delay above
+`stall_timeout_s` it does not drive at all. Read the two on your computer, with the monitor running:
+
+<!-- doc-check: skip — ROS tools on the node's topics -->
+```bash
+ros2 topic delay /depz/points     # the delay: average, max
+ros2 topic hz /depz/points        # the time between two clouds: max
+```
+
+With `stall_timeout_s:=1.0` a neural model on the CPU, about 1 frame a second, is too slow: use the classical matcher or a
+GPU ([Depth on the GPU](#depth-on-the-gpu)), or raise `stall_timeout_s` and `source_timeout` together, and make the stop
+polygon longer by the way the robot drives in that time. `cloud_max_rate_hz` makes the time between two clouds longer too.
 
 ### Measured
 
@@ -685,7 +711,7 @@ camera that is not attached when the node starts is waited for the same way (`no
 |---|---|---|
 | `reconnect_period_s` | `1.0` | how often a lost camera is looked for; one that is there but does not open or stream is tried again after twice the time each time, up to 10 s |
 | `reconnect_timeout_s` | `0` | seconds a camera may stay away before the node fails; 0: for ever |
-| `stall_timeout_s` | `3.0` | a camera that sends no frame this long is lost, as if unplugged |
+| `stall_timeout_s` | `3.0` | a camera that sends no frame this long is lost, as if unplugged; with `blind_range_m` also the age of the last cloud from which `blind/points` is a wall ([How late the depth may be](#how-late-the-depth-may-be)) |
 | `exit_on_failure` | `true` | `FAILED` ends a program run alone (`ros2 run`) with exit code 1; a recording's end with 0 |
 
 These are what no camera coming back mends, so they fail at once: no permission on the device, a camera with no usable
@@ -717,6 +743,7 @@ published.
 | `seconds_since_last_frame`, `last_error` | the silence now; the last problem, in words (kept after it is mended) |
 | `publish_errors`, `last_publish_error` | frames that could not be published since the start, and why the last one was not |
 | `texture` | only with `blind_range_m`: the texture of the last picture a cloud was made of, in grey levels; the status is `ERROR` `blind: ...` below `blind_texture` |
+| `cloud_age_s` | only with `blind_range_m`: how old the last cloud is now, from its stamp; the status is `ERROR` `late: ...` above `stall_timeout_s` |
 | `calibration`, `calibration_note` | where the calibration comes from: `camera`, or `file <path>` with the note that the recalibration starts from zero each run (none for an input from ROS) |
 | `recalibration`, `recalibration_stored`, `recalibration_state` | the SDK's recalibration mode in force (`off`, `continuous`; `unavailable` for a camera it cannot recalibrate); where corrections are stored (`no`, `camera`, `camera and website`); the state (`starting`, `aligned`, `adjusting`, `misaligned`, `not_enough_data`, `no_texture`, ...) |
 | `recalibration_row_misalignment_px`, `recalibration_corrections` | how far apart the rows of the two eyes are (once measured), the corrections applied since the start; `recalibration_reason`, `recalibration_error` when there is one |

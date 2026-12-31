@@ -44,6 +44,29 @@ using depz::engines::EngineError;
 using depz::testing::HttpTestServer;
 using depz::testing::Route;
 
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <dlfcn.h>
+#include <netdb.h>
+
+#include <atomic>
+
+// A name server that leaves the question for the IPv6 address open, as a Jetson's was: the program's
+// own getaddrinfo, which libcurl finds before libc's (the target's ENABLE_EXPORTS). Names under
+// .depz-test only: "v4." answers IPv4 alone, "none." nothing.
+static std::atomic<int> g_both{0}, g_v4{0};
+extern "C" __attribute__((visibility("default"))) int getaddrinfo(const char *node, const char *service,
+                                                                 const struct addrinfo *hints, struct addrinfo **res) {
+  static const auto real = reinterpret_cast<int (*)(const char *, const char *, const struct addrinfo *, struct addrinfo **)>(
+      dlsym(RTLD_NEXT, "getaddrinfo"));
+  const std::string name = node ? node : "";
+  if (name.size() < 10 || name.compare(name.size() - 10, 10, ".depz-test") != 0) return real(node, service, hints, res);
+  const bool v4 = hints != nullptr && hints->ai_family == AF_INET;
+  (v4 ? g_v4 : g_both)++;
+  return v4 && name.rfind("v4.", 0) == 0 ? real("127.0.0.1", service, hints, res) : EAI_AGAIN;
+}
+#define DEPZ_TEST_NAMES 1
+#endif
+
 namespace {
 
 // This host can fetch http:// (Windows: WinHTTP, always; else the system's libcurl).
@@ -227,6 +250,40 @@ TEST_CASE("http: no server (a refused connection) is download_failed with the re
   CHECK(e.details().at("http_status") == 0);
   CHECK(e.details().contains("error"));
   CHECK(e.details().at("error").get<std::string>().size() > 0);
+}
+
+#if DEPZ_TEST_NAMES
+TEST_CASE("http: a name server that answers for IPv4 only: the download goes on with it; no answer at all is said as that") {
+  REQUIRE_HTTP();
+  EnvVar any_site("DEPZ_TEST_LOOPBACK_ONLY", nullptr);  // the names are this program's own
+  EnvVar p1("HTTP_PROXY", nullptr), p2("http_proxy", nullptr), p3("ALL_PROXY", nullptr), p4("all_proxy", nullptr);
+  HttpTestServer s;
+  s.set("/f.bin", Route{"the file"});
+  const std::string at = s.url("/f.bin").substr(std::string("http://127.0.0.1").size());
+  g_both = g_v4 = 0;
+  {
+    Got g;
+    depz::net::fetch(request("http://v4.depz-test" + at, g));
+    CHECK(g.bytes == "the file");
+    CHECK(g_v4 >= 1);
+  }
+  Got g;
+  const EngineError e = expect_error([&] { depz::net::fetch(request("http://none.depz-test" + at, g)); });
+  CHECK(std::string(e.what()) ==
+        "the address of none.depz-test was not found (no internet connection, or the name server does not answer)");
+  CHECK(depz::net::nothing_reached(e.what()));
+  CHECK_FALSE(depz::net::no_answer(e.what()));
+  CHECK(e.details().at("http_status") == 0);
+}
+#endif
+
+TEST_CASE("http: the words for a server that was reached and says nothing") {
+  const std::string why = depz::net::no_answer_text("https://depz.ai/x");
+  CHECK(why == "depz.ai did not answer in time");
+  CHECK(depz::net::no_answer(why));
+  CHECK(depz::net::nothing_reached(why));
+  CHECK(depz::net::nothing_reached("no connection to depz.ai"));
+  CHECK_FALSE(depz::net::nothing_reached("the download failed"));
 }
 
 TEST_CASE("http: no connection through a proxy names the proxy, without its user and password (F-mac-08)") {
@@ -420,6 +477,20 @@ TEST_CASE("models over http: resolved, the sha256 checked, a wrong file refused,
   const std::string target_r = (t.path / "r.onnx").string();
   depz::models::resolve(again, target_r, nullptr, index);
   CHECK(read_file(target_r) == body);
+  // ... and goes on from the bytes that had arrived
+  {
+    const auto seen = s.requests();
+    CHECK(seen.back().second == "bytes=40000-");
+    // a server without Range: from the start, at once
+    Route whole = good;
+    whole.ignore_range = true;
+    s.set("/files/model-w", whole);
+    depz::models::ModelFile from_start = f;
+    from_start.slug = "model-w";
+    const std::string target_w = (t.path / "w.onnx").string();
+    depz::models::resolve(from_start, target_w, nullptr, index);
+    CHECK(read_file(target_w) == body);
+  }
   depz::models::set_retry_delays_for_tests({});
   // the cut answer without another try: download_failed, nothing left in place
   const EngineError cut = expect_error([&] { depz::models::resolve(f, target, nullptr, index); });

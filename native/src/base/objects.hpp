@@ -591,6 +591,9 @@ struct depz_pipeline : depz::detail::Object {
   std::shared_ptr<std::atomic<int>> still;  // capture_still: 0 armed, 1 taken
   // Tests only (the parity's fixed clocks): each recording's options changed by it.
   std::function<void(depz::recording::RecorderOptions &)> recorder_options;
+  // Tests only: the clock of the worker's take time (base/take_time.hpp) and of the stand-in
+  // stage's run_times; empty: the steady clock. Set before start.
+  std::function<int64_t()> take_clock;
   // Tests only (the closed parity's recording-live, which reaches no internal function of
   // the library): a correction applied as the recalibration thread applies one
   // (closed_base::recal_apply_recorded), set by the closed base with the session.

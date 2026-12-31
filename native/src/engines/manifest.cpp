@@ -209,6 +209,12 @@ Manifest Manifest::parse(const std::string &json) {
     if (j.contains("engine_platform_unoffered"))
       for (const auto &[engine, row] : j.at("engine_platform_unoffered").items())
         m.platform_unoffered[engine] = {strings(row, "platforms"), row.at("reason").get<std::string>()};
+    if (j.contains("engine_needs_device"))
+      for (const auto &[engine, row] : j.at("engine_needs_device").items()) {
+        const nlohmann::json pci = row.value("pci", nlohmann::json::object());
+        m.needs_device[engine] = {row.value("device_tree", ""), row.value("nvidia_driver", false), pci.value("vendor", ""),
+                                  pci.value("class", ""), row.at("reason").get<std::string>()};
+      }
     if (j.contains("engine_classes"))
       for (const auto &c : j.at("engine_classes")) m.class_ids[c.at("name").get<std::string>()] = c.at("id").get<int32_t>();
     if (j.contains("engine_class"))

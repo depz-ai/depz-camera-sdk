@@ -41,6 +41,7 @@
 #include "base/awake_clock.hpp"
 #include "base/canvas.hpp"
 #include "base/in_flight.hpp"
+#include "base/take_time.hpp"
 #include "common/stage_geometry.hpp"
 #include "base/objects.hpp"
 #include "geometry/calibration.hpp"
@@ -569,6 +570,34 @@ struct Worker {
   int64_t awake_ns() { return awake.read(now_ns()); }
   // An engine that stopped answering (Out::stalled): the worker's end.
   StoredError stall;
+  // When the next picture is taken while the engine is busy (docs/architecture/fresh-depth-frame.md).
+  depz::base::TakeTime take;
+  int64_t take_now() const { return p->take_clock ? p->take_clock() : now_ns(); }
+
+  // How many ms the worker leaves the source alone; 0: it takes a picture now - a run is free, the
+  // engine's times are not known, or the next frame does not go to an engine.
+  int64_t hold_ms() {
+    const uint32_t wanted = p->streams.load();
+    size_t stage = 0;  // the first asynchronous one the frame goes to
+    while (stage < p->stages.size() &&
+           (p->stages[stage].get()->async == nullptr || (p->stages[stage].get()->vt.streams & wanted) == 0))
+      stage++;
+    if (stage == p->stages.size()) return 0;
+    {
+      std::lock_guard<std::mutex> lock(p->qmu);
+      if (p->config.photo_mode == DEPZ_SWITCH_ON) return 0;  // previews go on; a photo is of when it was asked for
+    }
+    const int64_t now = take_now();
+    int64_t began = now;  // of the run that ends first (one not begun yet begins now)
+    int32_t busy = 0;
+    for (auto &e : p->in_flight) {
+      if (e.stage != stage || !e.pending || e.pending->done()) continue;
+      busy++;
+      if (const int64_t b = e.pending->run_times().began_ns; b != 0) began = std::min(began, b);
+    }
+    if (busy < p->stages[stage].get()->async->parallel_runs()) return 0;
+    return std::max<int64_t>(0, take.wait_ns(now, began) / 1'000'000);
+  }
 
   // Python: Pipeline._measure_run.
   void measure_run(double seconds) {
@@ -777,6 +806,8 @@ struct Worker {
           depz_stage &st = *p->stages[e.stage].get();
           measure_run(static_cast<double>(awake_ns() - e.pending_ns) / 1e9);
           const depz_status s = depz::detail::call_extension("stage.process", [&] { return e.pending->finish(e.frame.get()); });
+          if (const auto run = e.pending->run_times(); s == DEPZ_OK && run.began_ns != 0 && run.ended_ns != 0)
+            take.run_took(run.ended_ns - run.began_ns);
           e.pending.reset();
           if (gave_up(s)) return Out::stalled;
           if (s != DEPZ_OK) stage_failed(st, s);
@@ -917,6 +948,9 @@ void run_worker(depz_pipeline *p) {
     given_up = reopen_given_up;  // (cleared with the get's state by the next frame)
     return true;
   };
+  // A picture is taken late (hold_ms) where a newer one replaces it meanwhile, and not when the
+  // program said how many frames it wants in flight. A replay of every frame has nothing newer.
+  const bool take_late = p->config.pipeline_depth == 0 && (live || src->has_pump());
   int64_t t0 = 0;
   bool same_wait = false;  // the last turn was a short wait with frames in flight: the frame's wait goes on
   while (!p->stopping.load()) {
@@ -926,6 +960,25 @@ void run_worker(depz_pipeline *p) {
     // frame's end (pipeline.py: t0 = time.monotonic_ns() before self._source.grab)
     if (!same_wait) t0 = now_ns();
     same_wait = !p->in_flight.empty();
+    if (const int64_t hold = take_late && same_wait ? w.hold_ms() : 0; hold > 0) {
+      // Not yet. The oldest frame's end wakes this wait and the frame goes out; in slices, for commands
+      // and stop. No look every ms: a thread that only polls is put on a slow core (RK3588), and the
+      // frame's finish then runs there.
+      if (auto &front = p->in_flight.front(); front.pending) {
+        const int64_t slice_ms = std::min<int64_t>(hold, kGrabSliceMs), began = w.take_now();
+        const bool ended = front.pending->wait(slice_ms);
+        w.take.woke_late(ended ? 0 : w.take_now() - began - slice_ms * 1'000'000);
+      }
+      Worker::Out held = w.drain_completed();
+      if (held == Worker::Out::ok) held = w.check_stall();
+      if (held == Worker::Out::stalled) {
+        end = stalled_end(p, w);
+        break;
+      }
+      if (held == Worker::Out::stopped) break;
+      continue;
+    }
+    w.take.look(w.take_now());
     const uint64_t resets = p->source_resets.load();
     // A reset under way: no grab (it would hold the source's lock the reset's close
     // waits for); nothing grabbed, as the reference's grab() during the reopen gap. The
@@ -1164,6 +1217,8 @@ void run_worker(depz_pipeline *p) {
     e.frame = std::move(f);
     e.submit_ns = now_ns();
     if (ok && run_stages) ok = w.run_stages(e, 0);
+    if (ok && e.pending) w.take.handed_over(w.take_now());
+    else w.take.forget_look();
     controls_lock.unlock();
     if (!ok && w.stall.code != DEPZ_OK) {  // an engine that gave up on its own run
       depz::base::Canvas::clear_views(*e.frame.get());

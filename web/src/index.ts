@@ -57,8 +57,9 @@ export interface PipelineOptions extends CalibrationWeb {
   /** How depth is made. Default "none": the straightened pair. */
   method?: DepthMethod;
   /** What runs a preset's network. One that is named runs it or the call fails: no other is taken. "webgl" runs "fast"
-   * only. Default "auto": the first of `enginesOf(method)` that runs here when the network is made; `pipeline.engine` says
-   * which, and the pipeline keeps it. */
+   * only. Default "auto": the first that runs here when the network is made: WebGPU, WebGL ("fast" only), the processor, and
+   * WebGL before WebGPU on a graphics card that gets WebGPU's slower way only. `pipeline.engine` says which, and the pipeline
+   * keeps it. */
   engine?: EngineChoice;
   /** The person has accepted the licence of a model with `asksConsent`. */
   acceptLicence?: boolean;

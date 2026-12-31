@@ -388,7 +388,7 @@
               "name": "pipeline_depth",
               "type": "Optional[int]",
               "default": null,
-              "doc": "Frames in flight; ``None``: one more than the stages compute at once\n(their ``info()[\"parallel_runs\"]``)."
+              "doc": "Frames in flight; ``None``: one more than the stages compute at once\n(their ``info()[\"parallel_runs\"]``), and a live picture is taken just\nbefore the engine is free. Leave it out for the freshest depth: with a\nnumber the pipeline fills all places at once, so a picture waits longer\nin front of the engine, and there are no more pictures a second."
             },
             {
               "name": "output_drop_policy",
@@ -523,7 +523,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1078
+            "line": 1081
           },
           "exported_as": [
             "depz_camera_sdk.PipelineInfo",
@@ -643,7 +643,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1065
+            "line": 1068
           },
           "exported_as": [
             "depz_camera_sdk.FilterInfo",
@@ -695,7 +695,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1139
+            "line": 1142
           },
           "exported_as": [
             "depz_camera_sdk.ErrorInfo",
@@ -1015,7 +1015,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/types.py",
-            "line": 1153
+            "line": 1156
           },
           "exported_as": [
             "depz_camera_sdk.RecordingOptions",
@@ -6038,7 +6038,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.0",
+          "value": "0.9.1",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8719,7 +8719,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.0",
+          "value": "0.9.1",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -15842,7 +15842,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.0",
+          "value": "0.9.1",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ],

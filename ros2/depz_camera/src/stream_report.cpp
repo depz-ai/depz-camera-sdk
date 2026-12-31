@@ -56,6 +56,10 @@ diagnostic_msgs::msg::DiagnosticStatus diagnostic_status(
     status.level = Status::ERROR,
     status.message = "blind: the picture has no texture (" + number("%.1f", report.texture) +
       " grey levels): the lens covered, or the dark";
+  } else if (report.late) {
+    status.level = Status::ERROR,
+    status.message = "late: the last cloud is " + number("%.1f", report.cloud_age_s) +
+      " s old, more than stall_timeout_s: blind/points is a wall";
   } else if (report.publish_errors > 0) {
     status.level = Status::WARN,
     status.message = number("%.1f", report.camera_hz) + " Hz; " +
@@ -84,6 +88,7 @@ diagnostic_msgs::msg::DiagnosticStatus diagnostic_status(
   add("publish_errors", std::to_string(report.publish_errors));
   if (!report.publish_error.empty()) {add("last_publish_error", report.publish_error);}
   if (report.texture >= 0) {add("texture", number("%.1f", report.texture));}
+  if (report.cloud_age_s >= 0) {add("cloud_age_s", number("%.2f", report.cloud_age_s));}
   if (!report.calibration.empty()) {add("calibration", report.calibration);}
   if (!report.calibration_note.empty()) {add("calibration_note", report.calibration_note);}
   for (const auto & [key, value] : report.recalibration) {

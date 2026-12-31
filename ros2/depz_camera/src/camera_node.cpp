@@ -298,6 +298,10 @@ void CameraNode::diagnose()
   if (input_ && report.state == State::STARTING) {report.waiting_for = input_->waiting_for();}
   report.texture = publisher_->texture();
   report.blind = publisher_->blind();
+  if (config_.blind_range_m > 0.0) {
+    report.cloud_age_s = publisher_->age_s(now());
+    report.late = report.cloud_age_s > config_.reliability.stall_timeout_s;
+  }
   if (calibration_file_) {
     report.calibration = "file " + calibration_file_->path;
     report.calibration_note = config_.recalibration == "off" ?
@@ -372,9 +376,17 @@ void CameraNode::check_calibration_serial(const std::string & serial)
 // blind/points, ten times a second, always: a camera that is lost sends no frames, so no cloud, and
 // a monitor that ignores what is old would let the robot drive blind. The node, which is there,
 // says it with a wall, as for a covered lens, and before the first frame; empty while it sees.
+//
+// A monitor drops a cloud by the age of its stamp, so the wall goes by the same age: the depth's
+// own time counts, which the supervisor's silence (since the last frame came out) does not. The
+// wall is there stall_timeout_s and one kBlindPeriod after the last cloud's stamp at the latest,
+// and the monitor's source_timeout has to be longer than that (config/collision_monitor.yaml).
 void CameraNode::say_blind()
 {
-  publisher_->publish_blind(now(), supervisor_.state() != State::STREAMING || publisher_->blind());
+  const rclcpp::Time at = now();
+  publisher_->publish_blind(
+    at, supervisor_.state() != State::STREAMING || publisher_->blind() ||
+    publisher_->age_s(at) > config_.reliability.stall_timeout_s);
 }
 
 }  // namespace depz_ros2

@@ -34,10 +34,12 @@ collision_monitor:
     transform_tolerance: 0.1
     # Jazzy and later: a cloud older than this stops the robot by itself. Humble: it is IGNORED, not a reason to stop (the robot then drives as if the
     # road were clear): a camera that goes silent stops nothing by itself (README, With Nav2 Collision
-    # Monitor). What stops the robot is the node: a camera silent for stall_timeout_s (1.0 s here:
-    # depz_cameras.launch.py stall_timeout_s:=1.0) is LOST, and with blind_range_m its blind/points is a wall
-    # in front of the lens. So the last real cloud must count until then, and a little longer:
-    # stall_timeout_s + 0.5 s. A cloud held that long holds a stop before a box, and not a clear road.
+    # Monitor). What stops the robot is the node: with blind_range_m its blind/points is a wall in front of the
+    # lens as soon as the last cloud is older than stall_timeout_s (1.0 s here: depz_cameras.launch.py
+    # stall_timeout_s:=1.0), by the cloud's stamp as here, so the depth's own time is counted. So the last real
+    # cloud must count until then, and a little longer: stall_timeout_s + 0.5 s (0.1 s until the next
+    # blind/points, 0.4 s for a busy computer). A cloud held that long holds a stop before a box, and not a clear
+    # road. Keep the 0.5 s when you change one of the two (README, How late the depth may be).
     source_timeout: 1.5
     # Moves the points by the robot's own motion between the cloud's stamp and now (the camera sees the
     # road 0.1 s ago; at 0.5 m/s the robot is 5 cm further).

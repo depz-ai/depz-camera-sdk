@@ -166,6 +166,8 @@ A depth stage names its model (`depz_inference_create(ctx, family, variant, ...)
 - Every call that can fail returns `depz_status`; `depz_last_error` says why (on this thread).
 - Handles are reference counted and released with `*_release` (NULL is fine).
 - Frames come from `depz_pipeline_get` and are yours until `depz_frame_release`.
+- Stop a running pipeline (`depz_pipeline_stop`) before `main` returns or `exit` is called, not in an `atexit`
+  handler: on Windows such a handler can wait for ever.
 - The `DEPZ_*` environment variables apply only through `depz_config_from_env`: a NULL config
   ignores the environment.
 

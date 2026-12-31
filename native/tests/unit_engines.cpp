@@ -2129,6 +2129,76 @@ TEST_CASE("a missing component: 'engine pack not installed' with the command, ne
   CHECK(std::string(e.what()) == "engine pack not installed: depz engines install cpu");
 }
 
+TEST_CASE("an engine whose hardware is not in this computer: that is the reason, no install hint") {
+  if (host_platform().rfind("linux-", 0) != 0) return;
+  TempDir w, empty;
+  const Wheel wheel = make_wheel(w.path, "1.2.3");
+  // the shipped rows, on packs of the test's own that this platform has
+  const auto &rows = Manifest::builtin().needs_device;
+  CHECK(rows.size() == 7);
+  json j = json::parse(manifest_json({{"p", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
+  json engines = json::array({"onnx-cpu"});
+  for (const auto &kv : rows) engines.push_back(kv.first);
+  j["packs"]["p"]["engines"] = engines;
+  j["components"]["ort-test"]["serves"] = engines;
+  Manifest m = Manifest::parse(j.dump());
+  m.needs_device = rows;
+  const std::string pack = "engine pack not installed: depz engines install p";
+  auto describe = [&](const fs::path &root, const std::string &slug) {
+    LoaderConfig c = loader_config(m, {plugins("good")});
+    c.host_root = root.string();
+    c.getenv = [](const char *) -> const char * { return nullptr; };
+    Loader l(c);
+    l.add_search_path(empty.str());
+    return l.describe(slug);
+  };
+  auto put = [](const fs::path &p, const std::string &text) {
+    fs::create_directories(p.parent_path());
+    std::ofstream(p, std::ios::binary) << text;
+  };
+  auto pci = [&](const fs::path &root, const char *vendor, const char *cls) {
+    put(root / "sys/bus/pci/devices/0000:00:02.0/vendor", std::string(vendor) + "\n");
+    put(root / "sys/bus/pci/devices/0000:00:02.0/class", std::string(cls) + "\n");
+  };
+  {
+    TempDir none;  // a computer with nothing
+    CHECK(describe(none.path, "onnx-cpu").reason == pack);
+    for (const auto &[slug, row] : rows) {
+      CAPTURE(slug);
+      const EngineState s = describe(none.path, slug);
+      CHECK_FALSE(s.installed);
+      CHECK(s.reason == row.reason);
+      CHECK_FALSE(s.details.contains("install"));
+    }
+  }
+  {
+    TempDir jetson, rock;
+    put(jetson.path / "proc/device-tree/compatible", std::string("nvidia,p3768-0000\0nvidia,tegra234\0", 35));
+    put(rock.path / "proc/device-tree/compatible", std::string("xunlong,orangepi-5\0rockchip,rk3588s\0", 37));
+    CHECK(describe(jetson.path, "rknn-npu").reason.rfind("rknn-npu needs a Rockchip processor", 0) == 0);
+    CHECK(describe(rock.path, "rknn-npu").reason == pack);
+    CHECK(describe(rock.path, "rknn-npu").details.at("install") == "depz engines install p");
+  }
+  {
+    TempDir intel, amd, wsl;
+    pci(intel.path, "0x8086", "0x030000");
+    pci(amd.path, "0x1002", "0x030000");
+    put(wsl.path / "dev/dxg", "");
+    CHECK(describe(intel.path, "openvino-GPU").reason == pack);
+    CHECK(describe(intel.path, "openvino-NPU").reason.rfind("openvino-NPU needs an Intel NPU", 0) == 0);
+    CHECK(describe(intel.path, "onnx-migraphx").reason.rfind("onnx-migraphx needs an AMD GPU", 0) == 0);
+    CHECK(describe(amd.path, "onnx-migraphx").reason == pack);
+    CHECK(describe(amd.path, "openvino-GPU").reason.rfind("openvino-GPU needs an Intel GPU", 0) == 0);
+    CHECK(describe(wsl.path, "openvino-GPU").reason == pack);
+  }
+  {
+    TempDir nvidia;
+    write_ld_cache(nvidia.path, {{"libcuda.so.1", "/usr/lib/libcuda.so.1", arch_flags()}});
+    put(nvidia.path / "usr/lib/libcuda.so.1", "");
+    CHECK(describe(nvidia.path, "onnx-cuda").reason == pack);
+  }
+}
+
 // The loader never caches "not installed" (Loader::probe: an install later in this process is
 // seen); the C bindings' install calls (C# DepzInference.InstallEngines) rely on it.
 TEST_CASE("a pack installed after a probe said 'not installed' serves in the same process") {

@@ -16,6 +16,12 @@ namespace depz::base {
 // once, on the worker, in frame order.
 struct StagePending {
   virtual ~StagePending() = default;
+  // When the engine began and ended the work (the steady clock's nanoseconds); 0: not yet, or the
+  // stage cannot tell (a program's own: the pipeline then never holds a picture back for it).
+  struct RunTimes {
+    int64_t began_ns = 0, ended_ns = 0;
+  };
+  virtual RunTimes run_times() { return {}; }
   // The work is complete (no wait).
   virtual bool done() = 0;
   // Waits up to timeout_ms; true when complete.

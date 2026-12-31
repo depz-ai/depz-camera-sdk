@@ -35,6 +35,9 @@ int main(int argc, char **argv) {
 }
 ```
 
+Stop the pipeline before `main` returns, as here. A pipeline kept in a global or static object, or stopped in an
+`atexit` handler, ends while the program is already exiting: on Windows that can wait for ever.
+
 A neural model instead: `depz::Inference::create(ctx, "lite-any-stereo", "v2-s-640x384")`.
 It is downloaded on first use and needs its engine's pack (`depz engines install cpu`; the
 engines: [C SDK guide](../c/guide.md#engines)). Which model on which device: the

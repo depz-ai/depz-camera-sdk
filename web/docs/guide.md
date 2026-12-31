@@ -74,13 +74,16 @@ The `.mkv` files of the DEPZ viewer and of every DEPZ SDK play. A recording carr
 | `"webgpu"` | the graphics card, through WebGPU | all |
 | `"webgl"` | the graphics card, through WebGL 2, for browsers without WebGPU: Firefox on Linux, Chrome on Linux in X11 sessions | `"fast"` only |
 | `"wasm"` | the processor | all |
-| `"auto"` (default) | the first of these that runs in this browser, in this order; on Android WebGL is tried before WebGPU | all |
+| `"auto"` (default) | the first of these that runs in this browser, in this order; for `"fast"` WebGL comes before WebGPU on a graphics card that gets WebGPU's slower way (below) | all |
 
 An engine that is named runs, or the call fails: the SDK never takes another one in its place. `webgpuProblem()` and `webglProblem()` say
 so before; WebGL that the browser computes on the processor is refused too. With `"auto"`, `pipeline.engine` says what was taken; when
 none runs, the error's `details.skipped_engines` says why each one before the last did not. The choice is made when the network is
 made: a pipeline keeps its engine until you ask for another model or engine. WebGPU runs in its quicker way only on graphics cards the
-depth was compared on (NVIDIA, Apple), and in a slower one, up to two and a half times as long, on every other card. The processor is much slower: tell the person.
+depth was compared on (NVIDIA, Apple), and in a slower one, up to two and a half times as long, on every other card and on one the browser does not name. There `"auto"` takes
+WebGL for `"fast"`: it was at least twice as fast on both such cards we measured (Intel Arrow Lake on Linux, Qualcomm Adreno 730 on
+Android), with the processor's depth. On AMD graphics we have measured neither way; if yours does better on one, name it. The
+processor is much slower: tell the person.
 
 ```ts
 import { type CameraInfo, openCamera, webglProblem, webgpuProblem } from "@depz/camera-sdk-web";

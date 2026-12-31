@@ -50,6 +50,10 @@ struct StreamReport
   // whether it was blind (a covered lens)
   double texture = -1;
   bool blind = false;
+  // blind_range_m is on: the age of the last cloud by its stamp (-1: off), and whether it is more
+  // than stall_timeout_s
+  double cloud_age_s = -1;
+  bool late = false;
   Totals totals;
   int64_t reconnects = 0;
   // frames lost on the way out (a message that could not be built or sent), and the last reason
@@ -64,9 +68,9 @@ struct StreamReport
 };
 
 // ERROR: the camera is lost, or has failed, or was silent for more than two seconds, or its picture
-// is blind, blind_range_m (WARN for a ROS input that is quiet: it may come back by itself); WARN
-// when a frame could not be published (since the start); the values say why. `name` is the node's
-// place in the graph (its namespace names the camera).
+// is blind or its last cloud too old, blind_range_m (WARN for a ROS input that is quiet: it may
+// come back by itself); WARN when a frame could not be published (since the start); the values say
+// why. `name` is the node's place in the graph (its namespace names the camera).
 diagnostic_msgs::msg::DiagnosticStatus diagnostic_status(
   const std::string & name,
   const StreamReport & report);

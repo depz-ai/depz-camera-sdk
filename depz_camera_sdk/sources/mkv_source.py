@@ -94,6 +94,7 @@ class MkvSource(PumpedSource, FrameSource):
         self._loop = bool(loop)
         self._pace = bool(pace_playback)
         self._native: "Optional[_native.Source]" = None
+        self._grabbed: "Optional[tuple[RawFrame, _native.Frame]]" = None     # the last grab's (_depz_grabbed)
         self._open = False
         self._info: Optional[SourceInfo] = None
         self._clock_domain = "unknown"
@@ -156,11 +157,20 @@ class MkvSource(PumpedSource, FrameSource):
         frame, _ = self._native.grab(_timeout_ms(timeout))
         if frame is None:
             return None
-        return _raw_frame(frame)
+        raw = _raw_frame(frame)
+        self._grabbed = (raw, frame)
+        return raw
+
+    def _depz_grabbed(self, raw: RawFrame) -> "Optional[_native.Frame]":
+        """The native frame behind ``raw`` when it is the very one the last :meth:`grab` gave, else ``None``
+        (``SlamSession.feed`` of depz_camera_sdk_slam)."""
+        last = self._grabbed
+        return last[1] if last is not None and last[0] is raw else None
 
     def close(self) -> None:
         if self._native is not None and self._open:
             self._open = False
+            self._grabbed = None
             self._native.close()
 
     # ---- what the reference's FrameSource says about itself ----

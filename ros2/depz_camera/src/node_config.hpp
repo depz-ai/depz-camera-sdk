@@ -65,8 +65,9 @@ struct NodeConfig
   Reliability reliability;
   CloudOptions cloud;
   double cloud_max_rate_hz = 0.0;  // points at most this often; 0: no limit
-  // 0: off. Else a picture with less texture than blind_texture (a covered lens) and a lost camera
-  // are `points` of a wall this far ahead of the lens, m (README, With Nav2 Collision Monitor)
+  // 0: off. Else a picture with less texture than blind_texture (a covered lens), a last cloud
+  // older than stall_timeout_s and a lost camera are a wall in blind/points this far ahead of the
+  // lens, m (README, With Nav2 Collision Monitor)
   double blind_range_m = 0.0;
   double blind_texture = 4.0;  // grey levels, picture_texture() of messages.hpp
   Frames frames;

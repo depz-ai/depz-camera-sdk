@@ -910,6 +910,14 @@ EngineState Loader::describe_locked(const std::string &slug, const Pack *&pack, 
     s.details["platform"] = platform_;
     s.details["engine_platform_unoffered"] = true;
   };
+  // The engine's hardware is not in this computer (engines.json engine_needs_device), and no pack of
+  // it is installed: that is the reason, not the pack.
+  auto say_no_device = [&](EngineState &s) {
+    if (s.installed || !s.details.contains("install") || !lacks_device_locked(slug)) return;
+    s.reason = m_.needs_device.at(engine_base_slug(slug)).reason;
+    s.details.erase("install");
+    s.details["device_missing"] = true;
+  };
   EngineState first;
   const Pack *first_pack = nullptr;
   for (const Pack *candidate : order) {
@@ -920,6 +928,7 @@ EngineState Loader::describe_locked(const std::string &slug, const Pack *&pack, 
     if (s.installed || order.size() == 1) {
       pack = candidate, comp = c, loc = l;
       if (deps) *deps = std::move(d);
+      say_no_device(s);
       say_unoffered(s);
       return s;
     }
@@ -930,8 +939,39 @@ EngineState Loader::describe_locked(const std::string &slug, const Pack *&pack, 
   first.details["packs"] = names;
   pack = first_pack;
   comp = nullptr;
+  say_no_device(first);
   say_unoffered(first);
   return first;
+}
+
+bool Loader::lacks_device_locked(const std::string &slug) const {
+  const auto it = m_.needs_device.find(engine_base_slug(slug));
+  if (it == m_.needs_device.end()) return false;
+  const Manifest::NeedsDevice &need = it->second;
+  const bool linux_here = platform_.rfind("linux", 0) == 0;
+  if (need.nvidia_driver) {
+    if (!linux_here && platform_.rfind("windows", 0) != 0) return false;
+    const std::string driver = cfg_.nvidia_driver.empty() ? nvidia_driver_library() : cfg_.nvidia_driver;
+    const char *ldp = linux_here && !cfg_.privileged() ? cfg_.getenv("LD_LIBRARY_PATH") : nullptr;
+    return library_file(driver, cfg_.host_root, ldp ? ldp : "").empty();
+  }
+  if (!linux_here) return false;
+  auto read = [](const fs::path &p) {
+    std::ifstream in(p, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  const fs::path root = u8::path(cfg_.host_root.empty() ? std::string("/") : cfg_.host_root);
+  if (!need.device_tree.empty()) {  // texts, each ended by a zero byte
+    const std::string all = std::string(1, '\0') + read(root / "proc/device-tree/compatible");
+    return all.find(std::string(1, '\0') + need.device_tree) == std::string::npos;
+  }
+  std::error_code ec;
+  if (fs::exists(root / "dev/dxg", ec)) return false;  // WSL: the graphics card is Windows' and no PCI device here
+  const fs::path devices = root / "sys/bus/pci/devices";
+  for (fs::directory_iterator d(devices, ec), end; !ec && d != end; d.increment(ec))
+    if (read(d->path() / "vendor").rfind(need.pci_vendor, 0) == 0 && read(d->path() / "class").rfind(need.pci_class, 0) == 0)
+      return false;
+  return true;
 }
 
 EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pack, const Component *&comp,

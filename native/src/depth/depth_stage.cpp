@@ -586,6 +586,10 @@ struct DepthPending final : depz::base::StagePending {
   void cancel() override { job->abort(); }
   bool waited_at_stop() const override { return !st->inf->own_runner; }
   bool done() override { return job->done(); }
+  RunTimes run_times() override {
+    std::lock_guard<std::mutex> lock(job->mu);
+    return {job->began_ns, job->ended_ns};
+  }
   bool wait(int64_t timeout_ms) override { return job->wait(timeout_ms); }
   depz_status finish(depz_frame *f) override {
     if (!job->done()) return depz::detail::fail(DEPZ_E_INTERNAL, "a depth frame finished before its run");

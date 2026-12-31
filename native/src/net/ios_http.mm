@@ -250,7 +250,10 @@ void fetch(const FetchRequest &req) {
     }
     if (x.error != nil) {
       const bool none = status == 0 && no_server(x.error);
-      failed(none ? no_connection_text(req.url) : "the download failed", text(x.error.localizedDescription));
+      const bool no_name = none && [x.error.domain isEqualToString:NSURLErrorDomain] &&
+                           (x.error.code == NSURLErrorCannotFindHost || x.error.code == NSURLErrorDNSLookupFailed);
+      failed(no_name ? no_address_text(req.url) : none ? no_connection_text(req.url) : "the download failed",
+             text(x.error.localizedDescription));
     }
     if (total > 0 && done != total) failed("the download failed", "the connection closed early");
   }

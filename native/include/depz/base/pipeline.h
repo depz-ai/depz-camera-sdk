@@ -61,7 +61,10 @@ typedef struct {
   uint32_t streams;              /* DEPZ_STREAM_* bits; 0 (default): DEPZ_STREAM_DEPTH for a
                                     pipeline with stages, DEPZ_STREAM_RECTIFIED without */
   int32_t max_output_queue;      /* default 4 */
-  int32_t pipeline_depth;        /* frames in flight; 0: the SDK's rule */
+  int32_t pipeline_depth;        /* frames in flight; 0 (default): the SDK's rule, which
+                                    also takes a live picture just before the engine is
+                                    free. A number fills all places at once: older
+                                    pictures, no more of them a second */
   depz_drop_policy output_drop_policy;  /* default DEPZ_DROP_SOURCE_DEFAULT */
   depz_switch photo_mode;        /* default off */
   const depz_recal_config_t *recalibration;  /* NULL: the defaults */

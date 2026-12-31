@@ -40,7 +40,8 @@ parameters of every node (depth_model:=none: the pair only). cloud_decimation (1
 cloud_max_rate_hz (0: every frame), cloud_min_range_m, cloud_max_range_m (0: no bound) and
 cloud_color, cloud_time are the parameters of the nodes' `points` (README, Point cloud);
 blind_range_m (0: off) and blind_texture make `blind/points` a wall that far ahead of a covered
-lens and of a lost camera, for the robot's Collision Monitor (README, With Nav2 Collision Monitor);
+lens, of a lost camera and while the last cloud is older than stall_timeout_s, for the robot's
+Collision Monitor (README, With Nav2 Collision Monitor);
 depz_cloud.launch.py builds the cloud from the depth on another computer. parent_frame, mount_xyz
 (m, "x,y,z") and mount_rpy (rad, "roll,pitch,yaw") hang every camera of the launch on a frame of
 the robot (README, On a robot); publish_tf:=false leaves all the camera's frames to the robot's
@@ -100,7 +101,7 @@ ARGS = {
     'cloud_time': ('false', "points: a field time, each point's exposure in s from the stamp"),
     'blind_range_m': (
         '0',
-        'blind/points: a covered lens or a lost camera is a wall this far ahead (0: off)',
+        'blind/points: a covered lens, a late or a lost camera is a wall this far ahead (0: off)',
     ),
     'blind_texture': ('4.0', 'grey levels of texture below which the picture is blind'),
     'recalibration': (

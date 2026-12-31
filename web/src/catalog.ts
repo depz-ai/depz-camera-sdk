@@ -38,10 +38,12 @@ export function modelOf(preset: Preset): ModelRecord {
 }
 
 /** What a preset's network can run on, in the order the engine "auto" tries them: the graphics card before the processor.
- * On Android WebGL comes first: there it was nearly three times as fast as WebGPU with a right answer (Galaxy S22). */
-export function enginesOf(preset: Preset, android: boolean = onAndroid(globalThis.navigator?.userAgent ?? "")): readonly EngineName[] {
+ * `slowWebgpu`: the graphics card gets WebGPU's slower way only; WebGL then comes first where it runs the model, for it was
+ * twice as fast or more on both such cards that were measured (Intel Arrow Lake, Adreno 730). "auto" asks the browser for
+ * the card; left out, it is guessed: only on Android. */
+export function enginesOf(preset: Preset, slowWebgpu: boolean = onAndroid(globalThis.navigator?.userAgent ?? "")): readonly EngineName[] {
   if (preset !== "fast") return ["webgpu", "wasm"];
-  return android ? ["webgl", "webgpu", "wasm"] : ["webgpu", "webgl", "wasm"];
+  return slowWebgpu ? ["webgl", "webgpu", "wasm"] : ["webgpu", "webgl", "wasm"];
 }
 
 /** Whether a camera of this model and firmware number is known to send its calibration in its first pictures. */

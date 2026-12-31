@@ -21,7 +21,8 @@
 //   a box 0.8 m ahead                0.3 of the speed (inside the slowdown polygon only)
 //   two thin legs 0.1 m wide         zero
 //   a covered lens                   zero
-//   a camera that goes silent        what the monitor of THIS ROS distribution does (see the test)
+//   a camera that goes silent        zero, and never let go in between, however late the depth is
+//   a depth older than the monitor takes                                 zero
 //
 // The scene is a synthetic stereo pair (random dots, fronto-parallel planes, the disparity f * B /
 // z of each plane) given to a node on input:=ros: the node's own depth (the classical matcher), its
@@ -39,7 +40,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -72,6 +75,13 @@ constexpr int kWidth = 640, kHeight = 360;
 constexpr double kFocalPx = 400.0, kBaselineM = 0.06;  // a Minima's order of size
 constexpr double kBlindRangeM = 0.4;  // inside the stop polygon: x = 0.25 + 0.4 < 0.8 (the yaml)
 constexpr double kDriveMps = 0.3;                      // what the "planner" asks for
+constexpr double kStallS = 1.0;  // stall_timeout_s, as the yaml asks for it (source_timeout - 0.5)
+// The yaml leaves 0.4 s between the node's wall and source_timeout. Two things of the computer use
+// it up, and what the robot does then says nothing of the node: it stands still (this process holds
+// the camera node, the monitor and the robot in one executor: a long turn), or its clock is set
+// forward (every stamp is older at once; a machine under WSL was seen to do so by 0.8 s every
+// 32 s). Together this much: the try is repeated.
+constexpr double kDisturbedS = 0.3;
 const char kLeftFrame[] = "depz_left_optical_frame", kRightFrame[] = "depz_right_optical_frame";
 
 // A fronto-parallel rectangle of the left image at a distance z (m) from the lens.
@@ -178,6 +188,29 @@ Scene covered_black() {return {{}, true, 0, 0};}
 Scene covered_black_noisy() {return {{}, true, 6, 3};}  // a lens cap in a lit room, sensor noise
 Scene covered_by_hand() {return {{}, true, 110, 2};}    // a hand's blur: smooth, not dark
 
+// The computer's clock, which the stamps are of, in seconds.
+double wall_clock_s()
+{
+  return std::chrono::duration<double>(
+    std::chrono::system_clock::now().time_since_epoch()).count();
+}
+// The computer's clock against the one that is never set.
+double clock_offset_s()
+{
+  return wall_clock_s() -
+         std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
+}
+double seconds(const builtin_interfaces::msg::Time & t) {return t.sec + 1e-9 * t.nanosec;}
+
+// A cloud heard: when (both clocks), its stamp and its valid points (finite z; for blind/points
+// all of them: none is "it sees").
+struct Heard
+{
+  Clock::time_point at;
+  double at_s, stamp_s;
+  int64_t points;
+};
+
 // What a test reads from the monitor's output: every command with the time it came.
 struct Command
 {
@@ -214,7 +247,9 @@ public:
     odom.transform.rotation.w = 1.0;
     tf_->sendTransform(std::vector<geometry_msgs::msg::TransformStamped>{mount, odom});
     send_timer_ = sender_->create_wall_timer(
-      std::chrono::milliseconds(66), [this] {send();});
+      std::chrono::milliseconds(66), [this] {expose();});
+    deliver_timer_ = sender_->create_wall_timer(
+      std::chrono::milliseconds(5), [this] {deliver();});
 
     drive_ = sender_->create_publisher<Twist>("cmd_vel_raw", 10);
     drive_timer_ = sender_->create_wall_timer(
@@ -230,18 +265,17 @@ public:
       });
     cloud_ = sender_->create_subscription<PointCloud2>(
       "/depz/points", rclcpp::QoS(10).reliable(), [this](PointCloud2::ConstSharedPtr c) {
-        const Clock::time_point at = Clock::now();
+        const Heard heard{Clock::now(), wall_clock_s(), seconds(c->header.stamp), valid_points(*c)};
         const double share = wall_share(*c);
         std::lock_guard<std::mutex> lock(mutex_);
-        clouds_.push_back({at, valid_points(*c)});
+        clouds_.push_back(heard);
         wall_in_points_ = std::max(wall_in_points_, share);
       });
 
     rclcpp::NodeOptions camera = depz_test::node_options(
       "/depz", {rclcpp::Parameter("input", "ros"), rclcpp::Parameter("rectified", true),
-        rclcpp::Parameter("blind_range_m", kBlindRangeM), rclcpp::Parameter(
-          "stall_timeout_s",
-          1.0)},
+        rclcpp::Parameter("blind_range_m", kBlindRangeM),
+        rclcpp::Parameter("stall_timeout_s", kStallS)},
       {"-r", "in/left/image_raw:=/feed/left/image_raw", "-r",
         "in/right/image_raw:=/feed/right/image_raw", "-r",
         "in/left/camera_info:=/feed/left/camera_info", "-r",
@@ -266,9 +300,10 @@ public:
     rclcpp::NodeOptions monitor_options;
     blind_ = sender_->create_subscription<PointCloud2>(
       "/depz/blind/points", rclcpp::QoS(10).reliable(), [this](PointCloud2::ConstSharedPtr c) {
-        const Clock::time_point at = Clock::now();
+        const Heard heard{Clock::now(), wall_clock_s(), seconds(c->header.stamp),
+          static_cast<int64_t>(c->width) * c->height};
         std::lock_guard<std::mutex> lock(mutex_);
-        blinds_.push_back({at, static_cast<int64_t>(c->width) * c->height});
+        blinds_.push_back(heard);
       });
 
     // the file, and its second source as its comment gives it: the node's blind/points
@@ -295,24 +330,44 @@ public:
 
   void set_scene(const Scene & scene)
   {
-    const auto pair = pair_of(scene);
+    const auto pair = std::make_shared<const std::pair<Image, Image>>(pair_of(scene));
     std::lock_guard<std::mutex> lock(mutex_);
-    left_ = pair.first, right_ = pair.second;
+    scene_ = pair;
   }
+  // The camera takes no more pictures; those on their way still come.
   void silence(bool on) {silent_ = on;}
+  // How long a picture is on its way before the node gets it: for the monitor, which knows a cloud
+  // by its stamp, the same as a depth that takes so long. The pictures on their way are lost.
+  void set_delay(double delay_s)
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    delay_s_ = delay_s;
+    on_the_way_.clear();
+  }
 
   // Spins until done() or the seconds pass; whether done() came true.
   bool spin_until(double seconds, const std::function<bool()> & done)
   {
     const Clock::time_point until = Clock::now() + std::chrono::duration_cast<Clock::duration>(
       std::chrono::duration<double>(seconds));
+    Clock::time_point turn = Clock::now();
+    double clock_s = clock_offset_s();
     while (!done()) {
       if (Clock::now() > until) {return false;}
       executor_.spin_some();
       std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      const Clock::time_point now = Clock::now();
+      const double set_s = clock_offset_s();
+      disturbed_s_ = std::max(
+        disturbed_s_,
+        std::chrono::duration<double>(now - turn).count() + std::abs(set_s - clock_s));
+      turn = now, clock_s = set_s;
     }
     return true;
   }
+  // The longest turn of the executor since the last call, with what the computer's clock was set by
+  // in it.
+  double disturbed_s() {return std::exchange(disturbed_s_, 0.0);}
 
   // The commands that came since `since`.
   std::vector<Command> commands_since(Clock::time_point since) const
@@ -325,6 +380,14 @@ public:
     return out;
   }
 
+  // What the robot does now: the last command it got (the monitor does not repeat a zero for longer
+  // than its stop_pub_timeout).
+  double last_command() const
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return commands_.empty() ? std::numeric_limits<double>::quiet_NaN() : commands_.back().x;
+  }
+
   // The valid points (finite z) of the clouds that came since `since`: the last one's count, -1 for
   // none.
   int64_t valid_since(Clock::time_point since) const
@@ -332,7 +395,7 @@ public:
     std::lock_guard<std::mutex> lock(mutex_);
     int64_t last = -1;
     for (const auto & c : clouds_) {
-      if (c.first >= since) {last = c.second;}
+      if (c.at >= since) {last = c.points;}
     }
     return last;
   }
@@ -372,7 +435,7 @@ public:
     std::lock_guard<std::mutex> lock(mutex_);
     size_t n = 0, walls = 0;
     for (const auto & b : blinds_) {
-      if (b.first >= since) {n++, walls += b.second > 0;}
+      if (b.at >= since) {n++, walls += b.points > 0;}
     }
     return {n, walls};
   }
@@ -381,8 +444,24 @@ public:
   {
     std::lock_guard<std::mutex> lock(mutex_);
     size_t n = 0;
-    for (const auto & c : clouds_) {n += c.first >= since;}
+    for (const auto & c : clouds_) {n += c.at >= since;}
     return n;
+  }
+
+  // The clouds of `points` and of blind/points heard so far.
+  std::vector<Heard> clouds() const
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return clouds_;
+  }
+  std::vector<Heard> blinds_since(Clock::time_point since) const
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<Heard> out;
+    std::copy_if(
+      blinds_.begin(), blinds_.end(), std::back_inserter(out),
+      [since](const Heard & b) {return b.at >= since;});
+    return out;
   }
 
 private:
@@ -410,37 +489,63 @@ private:
     return n;
   }
 
-  void send()
+  // A picture is taken: its stamp is now.
+  void expose()
   {
     if (silent_) {return;}
-    Image left, right;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      left = left_, right = right_;
-    }
-    const builtin_interfaces::msg::Time stamp = sender_->now();
-    left.header.stamp = right.header.stamp = stamp;
-    CameraInfo li = rectified_info(false), ri = rectified_info(true);
-    li.header.stamp = ri.header.stamp = stamp;
-    infos_[0]->publish(li), infos_[1]->publish(ri);
-    images_[0]->publish(left), images_[1]->publish(right);
+    std::lock_guard<std::mutex> lock(mutex_);
+    on_the_way_.push_back({scene_, sender_->now()});
   }
+
+  // The pictures that have been on their way for delay_s_ reach the node.
+  void deliver()
+  {
+    for (;; ) {
+      OnTheWay next;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (on_the_way_.empty() ||
+          (sender_->now() - on_the_way_.front().stamp).seconds() < delay_s_)
+        {
+          return;
+        }
+        next = on_the_way_.front();
+        on_the_way_.pop_front();
+      }
+      Image left = next.scene->first, right = next.scene->second;
+      const builtin_interfaces::msg::Time stamp = next.stamp;
+      left.header.stamp = right.header.stamp = stamp;
+      CameraInfo li = rectified_info(false), ri = rectified_info(true);
+      li.header.stamp = ri.header.stamp = stamp;
+      infos_[0]->publish(li), infos_[1]->publish(ri);
+      images_[0]->publish(left), images_[1]->publish(right);
+    }
+  }
+
+  struct OnTheWay
+  {
+    std::shared_ptr<const std::pair<Image, Image>> scene;
+    rclcpp::Time stamp;
+  };
 
   mutable std::mutex mutex_;
   std::atomic<bool> silent_{false};
-  Image left_, right_;
+  std::shared_ptr<const std::pair<Image, Image>> scene_;  // the pair the camera sees
+  std::deque<OnTheWay> on_the_way_;
+  double delay_s_ = 0.0;
+  double disturbed_s_ = 0.0;
   std::shared_ptr<rclcpp::Node> sender_;
   rclcpp::Publisher<Image>::SharedPtr images_[2];
   rclcpp::Publisher<CameraInfo>::SharedPtr infos_[2];
   rclcpp::Publisher<Twist>::SharedPtr drive_;
   rclcpp::Subscription<Twist>::SharedPtr out_;
   rclcpp::Subscription<PointCloud2>::SharedPtr cloud_, blind_;
-  rclcpp::TimerBase::SharedPtr send_timer_, drive_timer_;
+  rclcpp::TimerBase::SharedPtr send_timer_, deliver_timer_, drive_timer_;
   std::unique_ptr<tf2_ros::StaticTransformBroadcaster> tf_;
   std::vector<Command> commands_;
-  std::vector<std::pair<Clock::time_point, int64_t>> clouds_;
+  std::vector<Heard> clouds_;
   double wall_in_points_ = 0.0;
-  std::vector<std::pair<Clock::time_point, int64_t>> blinds_;  // blind/points: when, its points
+  std::vector<Heard> blinds_;
   std::shared_ptr<depz_ros2::CameraNode> camera_;
   std::shared_ptr<nav2_collision_monitor::CollisionMonitor> monitor_;
   rclcpp::executors::SingleThreadedExecutor executor_;
@@ -478,6 +583,52 @@ protected:
       "[ answer   ] %-34s after %5.2f s, last command x = %.3f m/s\n", what, took,
       last.empty() ? std::numeric_limits<double>::quiet_NaN() : last.back().x);
     EXPECT_GE(took, 0.0) << what;
+  }
+
+  // What the node said on blind/points since `from`, against the clouds: a wall only when the
+  // newest cloud it had sent was older than stall_timeout_s, nothing only when one was younger.
+  // Their stamps are compared, so a busy computer changes nothing.
+  static void expect_blind_by_age(Clock::time_point from)
+  {
+    constexpr double kInFlightS = 0.05;  // a cloud heard this short before may not be counted yet
+    const std::vector<Heard> clouds = rig_->clouds();
+    int late = 0, early = 0;
+    for (const Heard & b : rig_->blinds_since(from)) {
+      bool young = false, surely_young = false;
+      for (const Heard & c : clouds) {
+        const bool fresh = b.stamp_s - c.stamp_s <= kStallS;
+        young = young || (fresh && c.stamp_s <= b.stamp_s);
+        surely_young = surely_young || (fresh && c.at_s <= b.stamp_s - kInFlightS);
+      }
+      late += b.points == 0 && !young;
+      early += b.points > 0 && surely_young;
+    }
+    EXPECT_EQ(late, 0) << "blind/points was empty with the last cloud older than stall_timeout_s";
+    EXPECT_EQ(early, 0) << "blind/points was a wall with a cloud younger than stall_timeout_s";
+  }
+
+  // The times of a silence, in seconds after the last cloud's stamp.
+  static void print_silence(
+    double delay_s, double silent_s, Clock::time_point from, double disturbed_s)
+  {
+    const Heard last = rig_->clouds().back();
+    double wall_s = std::numeric_limits<double>::quiet_NaN();
+    for (const Heard & b : rig_->blinds_since(from)) {
+      if (b.at_s >= last.at_s && b.points > 0) {
+        wall_s = b.at_s;
+        break;
+      }
+    }
+    size_t go = 0;
+    const auto commands = rig_->commands_since(from);
+    for (const Command & c : commands) {
+      go += c.x != 0.0;
+    }
+    std::printf(
+      "[ answer   ] delay %.1f s: after the last cloud's stamp the camera silent at %.2f s, the "
+      "cloud heard at %.2f s, the wall at %.2f s; %zu of %zu commands let the robot go; the "
+      "computer disturbed it by %.2f s\n", delay_s, silent_s - last.stamp_s,
+      last.at_s - last.stamp_s, wall_s - last.stamp_s, go, commands.size(), disturbed_s);
   }
 
   static std::unique_ptr<Rig> rig_;
@@ -574,32 +725,52 @@ TEST_F(CollisionMonitorTest, a_silent_camera_stops_the_robot_and_its_return_lets
   expect_commands("camera back: full speed", kFull, 6.0);
 }
 
-// A robot stopped before a box, and the camera goes silent: it stays stopped (the last cloud counts
-// until the node says blind), it does not drive on into the box when the cloud is older than the
-// monitor's source_timeout.
+// A robot stopped before a box, and the camera goes silent: it stays stopped. The last cloud counts
+// until it is source_timeout (1.5 s) old, by its stamp; the node's wall must be there by then,
+// however late the depth is: a cloud that comes 0.7 s after its picture has 0.8 s left, not 1.5 s.
+// Later than the monitor takes at all (2 s), the wall stands while the camera still streams.
 TEST_F(CollisionMonitorTest, a_stop_before_a_box_is_held_when_the_camera_goes_silent)
 {
-  show(box_at(0.4), "a box 0.4 m ahead");
-  expect_commands("box 0.4 m: zero", kZero);
-  rig_->silence(true);
-  std::printf("[ scene    ] the camera goes silent\n");
-  const Clock::time_point silent_from = Clock::now();
-  rig_->spin_until(6.0, [] {return false;});
-  // the monitor stops repeating a zero after stop_pub_timeout (2 s): no command at all is a stop
-  // too
-  const auto commands = rig_->commands_since(silent_from);
-  std::printf(
-    "[ answer   ] camera silent in front of a box: %zu commands in 6 s, ",
-    commands.size());
-  std::printf(
-    "the largest %.3f m/s\n", std::max_element(
-      commands.begin(), commands.end(), [](const Command & a,
-      const Command & b) {return a.x < b.x;})
-    ->x);
-  for (const Command & c : commands) {
-    EXPECT_EQ(c.x, 0.0) << "the robot drove on into the box";
+  for (const double delay_s : {0.0, 0.7, 2.0}) {
+    SCOPED_TRACE("the depth comes " + std::to_string(delay_s) + " s after its picture");
+    double disturbed = 0.0;
+    int tries = 0;
+    do {
+      rig_->set_delay(0.0);
+      show(wall_only(), "the road clear, the depth at once");
+      expect_commands("the road clear: full speed", kFull);
+      rig_->set_delay(delay_s);
+      show(box_at(0.4), "a box 0.4 m ahead");
+      // until what was seen before is past
+      rig_->disturbed_s();
+      rig_->spin_until(delay_s + 1.0, [] {return false;});
+      const double before_the_box = rig_->last_command();
+      const Clock::time_point from = Clock::now();
+      rig_->spin_until(1.0, [] {return false;});  // the camera streams
+      rig_->silence(true);
+      const double silent_s = wall_clock_s();
+      rig_->spin_until(4.0 + delay_s, [] {return false;});
+      rig_->silence(false);
+      disturbed = rig_->disturbed_s();
+      print_silence(delay_s, silent_s, from, disturbed);
+      // the monitor stops repeating a zero after stop_pub_timeout (2 s): no command at all is a
+      // stop too
+      if (disturbed <= kDisturbedS) {
+        EXPECT_EQ(before_the_box, 0.0) << "the robot was not stopped before the box";
+        const auto commands = rig_->commands_since(from);
+        EXPECT_EQ(
+          std::count_if(
+            commands.begin(), commands.end(), [](const Command & c) {return c.x != 0.0;}), 0)
+          << "the robot drove on into the box";
+        expect_blind_by_age(from);
+      }
+    } while (disturbed > kDisturbedS && ++tries < 5);
+    EXPECT_LE(disturbed, kDisturbedS)
+      << "the computer stood still or its clock was set in every try: no answer";
   }
-  rig_->silence(false);
+  rig_->set_delay(0.0);
+  show(wall_only(), "the road clear, the depth at once");
+  expect_commands("the road clear: full speed", kFull);
 }
 
 }  // namespace

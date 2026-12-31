@@ -175,6 +175,15 @@ struct Manifest {
     std::string reason;
   };
   std::map<std::string, Unoffered> platform_unoffered;
+  // engines.json engine_needs_device: an engine -> the sign its hardware gives on this computer (one of
+  // the three), and the reason while neither the sign nor the engine's pack is there.
+  struct NeedsDevice {
+    std::string device_tree;            // a /proc/device-tree/compatible text begins with it
+    bool nvidia_driver = false;         // the NVIDIA driver's library
+    std::string pci_vendor, pci_class;  // "0x1002", "0x03": /sys/bus/pci/devices
+    std::string reason;
+  };
+  std::map<std::string, NeedsDevice> needs_device;
 
   const Pack *pack(const std::string &name) const;
   const Component *component(const std::string &name) const;

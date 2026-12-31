@@ -971,7 +971,10 @@ class PipelineConfig:
 
     pipeline_depth: Optional[int] = None
     """Frames in flight; ``None``: one more than the stages compute at once
-    (their ``info()["parallel_runs"]``)."""
+    (their ``info()["parallel_runs"]``), and a live picture is taken just
+    before the engine is free. Leave it out for the freshest depth: with a
+    number the pipeline fills all places at once, so a picture waits longer
+    in front of the engine, and there are no more pictures a second."""
 
     output_drop_policy: Optional[str] = None
     """A full output queue: ``"drop_oldest"`` drops the oldest packet (a

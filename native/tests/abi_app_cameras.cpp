@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // App-provided cameras through the C ABI over a stand-in USB device, as the reference's
-// tests/test_app_devices.py runs add_usb_device over tools/usbfs/fake.py's FakeUsb:
+// tests/test_app_devices.py ran add_usb_device over a fake transport:
 //
-// * contracts/usbfs/vectors.json app_scan (tools/usbfs/make_usbfs_vectors.py): an added camera
+// * contracts/usbfs/vectors.json app_scan: an added camera
 //   scanned and found through its descriptor (the calibration read from its flash, read only;
 //   find by the serial in lower case; find with no serial picks it), a device whose descriptors
 //   answer ENODEV (camera_not_found, its descriptor closed, no event), the device gone (the next

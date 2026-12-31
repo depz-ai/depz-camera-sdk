@@ -7,6 +7,10 @@
 #include <cstdlib>
 #include <ctime>
 
+#if defined(_WIN32)
+#include <opencv2/core/utility.hpp>
+#endif
+
 #include "base/objects.hpp"
 #include "base/settings.hpp"
 #include "cameras/boards.hpp"
@@ -51,6 +55,13 @@ DEPZ_API depz_status depz_context_create(const depz_config_t *cfg, depz_context 
   return guarded([&]() -> depz_status {
     if (out == nullptr) return depz::detail::null_argument("out");
     *out = nullptr;
+#if defined(_WIN32)
+    // The Windows C runtime holds a lock while a program's exit handlers run, and a static object made for the
+    // first time needs it (its atexit). A program that stopped its pipeline in such a handler waited for ever, now
+    // and then: the recalibration's thread was at OpenCV's first look at its threads. So that is done here. It cures
+    // this one object, not every one a thread may first need during the exit.
+    (void)cv::getNumThreads();
+#endif
     if (cfg != nullptr && cfg->struct_size < offsetof(depz_config_t, api_version) + sizeof(uint32_t))
       return fail(DEPZ_E_UNSUPPORTED_VERSION, "cfg->struct_size is too small (depz_config_init)");
     depz_config_t c = depz::detail::read_in(cfg, depz_config_init);

@@ -253,6 +253,8 @@ class Loader {
   // carrying the most components); deps: the pack's other components, in its order.
   EngineState describe_locked(const std::string &slug, const Pack *&pack, const Component *&comp,
                               ComponentLocation &loc, std::vector<Dependency> *deps);
+  // engines.json engine_needs_device: the engine names a sign of its hardware, and this computer lacks it.
+  bool lacks_device_locked(const std::string &slug) const;
   EngineState describe_pack_locked(const std::string &slug, const Pack *pack, const Component *&comp,
                                    ComponentLocation &loc, std::vector<Dependency> &deps);
   std::vector<OrtCandidate> installed_orts_locked() const;

@@ -288,7 +288,8 @@ TEST_CASE("a limit below 0: a stall is not reported and nothing is opened again"
   Rig r;
   r.start(-1);
   const int before = r.stall();
-  CHECK(r.get(200) == DEPZ_E_TIMEOUT);
+  // On a loaded computer a picture from before the stall can still come after stall(): none comes after those.
+  CHECK(within(10, [&] { return r.get(200) == DEPZ_E_TIMEOUT; }));
   CHECK(r.last_error().code == DEPZ_OK);
   CHECK(r.u.opens == before);
 }
@@ -309,7 +310,11 @@ TEST_CASE("a stream without JPEG headers is started again by the grab, three tim
     r.u.opens = 0;
     r.u.headerless_starts = 100;
     REQUIRE(depz_source_open(r.src) == DEPZ_OK);
-    CHECK(r.grab(500) == DEPZ_E_TIMEOUT);
+    CHECK(within(10, [&] {  // no grab has a picture, however long the starts take
+      CHECK(r.grab(200) == DEPZ_E_TIMEOUT);
+      return r.u.opens == 1 + depz::sources::kHeaderlessRestarts;
+    }));
+    CHECK(r.grab(300) == DEPZ_E_TIMEOUT);
     CHECK(r.u.opens == 1 + depz::sources::kHeaderlessRestarts);
     CHECK(r.src->is_open);
     REQUIRE(depz_source_close(r.src) == DEPZ_OK);

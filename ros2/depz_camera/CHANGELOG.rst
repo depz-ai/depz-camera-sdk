@@ -2,6 +2,16 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.1 (2026-12-30)
+------------------
+* Released with SDK 0.9.1.
+* ``blind/points`` (``blind_range_m``) is a wall once the last cloud is older
+  than ``stall_timeout_s`` by its stamp, not that long after it came out: with a
+  slow depth the Collision Monitor of Humble dropped the cloud before the wall
+  was there and let a stopped robot go. A depth later than ``stall_timeout_s``
+  now stops the robot while the camera streams. ``/diagnostics`` has
+  ``cloud_age_s`` and says ``late`` (README, How late the depth may be).
+
 0.9.0 (2026-12-30)
 ------------------
 * Released with SDK 0.9.0.

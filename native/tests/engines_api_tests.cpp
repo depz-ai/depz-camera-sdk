@@ -311,7 +311,10 @@ TEST_CASE("no pack: the openvino engines are listed, not installed, the reason n
     CHECK(info.installed == 0);
     CHECK(info.available == 0);
 #if DEPZ_TEST_WITH_PRIVATE
-    CHECK(std::string(info.unavailable_reason) == "engine pack not installed: depz engines install openvino");
+    // on a computer without the engine's hardware that is the reason (unit_engines states both computers)
+    const std::string why = info.unavailable_reason;
+    if (why.rfind(std::string(slug) + " needs an Intel ", 0) != 0 || std::string(slug) == "openvino-CPU")
+      CHECK(why == "engine pack not installed: depz engines install openvino");
 #else
     CHECK(std::string(info.unavailable_reason) == "the openvino engine plugin is not part of this SDK build");
 #endif
@@ -336,7 +339,9 @@ TEST_CASE("onnx-cuda with no pack: listed before onnx-cpu, not installed, the re
 #elif !DEPZ_TEST_WITH_PRIVATE
     CHECK(std::string(info.unavailable_reason) == "the onnx engine plugin is not part of this SDK build");
 #elif defined(__linux__) && defined(__x86_64__)
-    CHECK(std::string(info.unavailable_reason) == "engine pack not installed: depz engines install cuda12-bundled");
+    const std::string why = info.unavailable_reason;
+    if (why.rfind("onnx-cuda needs an NVIDIA GPU with its driver", 0) != 0)
+      CHECK(why == "engine pack not installed: depz engines install cuda12-bundled");
 #endif
   }
   for (size_t i = 0; i < std::size(vendor); i++) CHECK(mapped(vendor[i]) == before[i]);

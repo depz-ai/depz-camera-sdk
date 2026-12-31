@@ -56,7 +56,8 @@ The page must be served over https or from localhost. No special headers are nee
 forbids cameras by its own header must allow them: `Permissions-Policy: camera=(self)`.
 
 `engine` is what the depth model runs on. Without it (`"auto"`) the SDK takes the first that runs here: WebGPU, for Fast then
-WebGL (on Android WebGL first), then the processor; `pipeline.engine` says which one it is, and the pipeline keeps it. By name: `"webgpu"` or `"webgl"`, the
+WebGL, then the processor; for Fast WebGL comes first on every graphics card but NVIDIA's and Apple's, where WebGPU gets a slower way only.
+`pipeline.engine` says which one it is, and the pipeline keeps it. By name: `"webgpu"` or `"webgl"`, the
 graphics card, or `"wasm"`, the processor. A named one runs, or `openCamera` fails with a code: no other is taken. `webgpuProblem()`
 and `webglProblem()` say beforehand. `"webgl"` runs the model Fast only.
 

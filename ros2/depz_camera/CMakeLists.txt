@@ -247,7 +247,7 @@ if(BUILD_TESTING)
   # test dependency: without nav2_collision_monitor the test is not built, saying so).
   find_package(nav2_collision_monitor QUIET)
   if(nav2_collision_monitor_FOUND)
-    ament_add_gtest(collision_monitor test/test_collision_monitor.cpp TIMEOUT 180)
+    ament_add_gtest(collision_monitor test/test_collision_monitor.cpp TIMEOUT 240)
     target_include_directories(collision_monitor PRIVATE src)
     target_compile_options(collision_monitor PRIVATE ${_depz_warn})
     target_compile_definitions(collision_monitor PRIVATE

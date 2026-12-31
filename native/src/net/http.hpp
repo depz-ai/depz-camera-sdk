@@ -45,6 +45,19 @@ struct FetchRequest {
 inline constexpr const char *kNoConnection = "no connection to ";
 std::string no_connection_text(const std::string &url);
 
+// Two failures that a network which works has too, so that they are not called "no connection":
+// the host's address was not found (libcurl 6, or 28 during the lookup; WinHTTP 12007), and a
+// server that was reached and said nothing in time (libcurl 28 after the connection; WinHTTP 12002).
+// With a proxy the address asked for is the proxy's: no_connection_text then, which names it.
+inline constexpr const char *kNoAddress = "the address of ";
+std::string no_address_text(const std::string &url);
+std::string no_answer_text(const std::string &url);
+
+// why (an EngineError's message) is one of the three: the download reached no answer, so a program
+// says it as it is and, but for no_answer_text, what to do without a connection.
+bool nothing_reached(const std::string &why);
+bool no_answer(const std::string &why);
+
 // The URL names this machine: 127.0.0.1, localhost or ::1.
 bool is_loopback(const std::string &url);
 

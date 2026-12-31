@@ -418,7 +418,8 @@ set_tests_properties(unit.http PROPERTIES LABELS unit TIMEOUT 120)
 # cut short, a refused connection, a redirect to http:// refused, an unreachable proxy
 # (HTTPS_PROXY), abort; the model download over http (resolver, sha256, a cut transfer).
 add_executable(unit_http_local unit_http_local.cpp)
-target_link_libraries(unit_http_local PRIVATE depz_engines_core depz depz_doctest depz_json depz_warnings)
+target_link_libraries(unit_http_local PRIVATE depz_engines_core depz depz_doctest depz_json depz_warnings ${CMAKE_DL_LIBS})
+set_target_properties(unit_http_local PROPERTIES ENABLE_EXPORTS ON)  # its getaddrinfo, for the system's libcurl
 if(WIN32)
   target_link_libraries(unit_http_local PRIVATE ws2_32)
 endif()
@@ -438,7 +439,8 @@ add_test(NAME unit.stage_geometry COMMAND unit_stage_geometry)
 set_tests_properties(unit.stage_geometry PROPERTIES LABELS unit TIMEOUT 60)
 
 # The pipeline's frames in flight (N5): a stand-in asynchronous stage (base/async_stage.hpp).
-add_executable(unit_pipeline_in_flight unit_pipeline_in_flight.cpp)
+add_executable(unit_pipeline_in_flight unit_pipeline_in_flight.cpp
+  unit_pipeline_take_time.cpp)  # when a picture is taken while the engine is busy: a stand-in camera, engine and clock
 target_link_libraries(unit_pipeline_in_flight PRIVATE depz_depth depz_internal depz_doctest depz_warnings)
 target_include_directories(unit_pipeline_in_flight PRIVATE ${PROJECT_SOURCE_DIR}/src)
 # It reaches into libdepz's objects (depz_stage::async, the pipeline's counters), whose type
@@ -486,6 +488,23 @@ if(NOT WIN32 AND DEPZ_WITH_PRIVATE AND EXISTS "${_depz_exit_clip}")
     set_tests_properties(abi.exit-unreleased-stage.${_engine} PROPERTIES LABELS "abi;network" TIMEOUT 300 PROCESSORS 4
       SKIP_RETURN_CODE 77)
   endforeach()
+endif()
+# A pipeline still running when the program ends: stopped in the program's exit handler, or not at all.
+if(EXISTS "${_depz_exit_clip}")
+  add_executable(abi_exit_running_pipeline abi_exit_running_pipeline.c)
+  target_link_libraries(abi_exit_running_pipeline PRIVATE depz depz_warnings)
+  add_test(NAME abi.exit-running-pipeline.handler COMMAND abi_exit_running_pipeline "${_depz_exit_clip}" handler)
+  add_test(NAME abi.exit-running-pipeline.returns
+    COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:abi_exit_running_pipeline>" "-DRECORDING=${_depz_exit_clip}"
+            -DTIMES=40 -P "${CMAKE_CURRENT_SOURCE_DIR}/check_exit_repeats.cmake")
+  set_tests_properties(abi.exit-running-pipeline.handler abi.exit-running-pipeline.returns PROPERTIES LABELS "abi" TIMEOUT 120)
+endif()
+# Windows: an exit handler waits for a thread at OpenCV's parallel work (depz_context_create, _WIN32).
+if(WIN32)
+  add_executable(abi_exit_handler_lock abi_exit_handler_lock.c)
+  target_link_libraries(abi_exit_handler_lock PRIVATE depz depz_internal depz_warnings)
+  add_test(NAME abi.exit-handler-lock COMMAND abi_exit_handler_lock)
+  set_tests_properties(abi.exit-handler-lock PROPERTIES LABELS "abi" TIMEOUT 60)
 endif()
 # An exception of the SDK thrown in one image is caught by its type in another
 # (src/common/visibility.hpp): a library built like the modules (hidden visibility, the

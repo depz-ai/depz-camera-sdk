@@ -83,8 +83,12 @@ public:
   // blind_range_m (node_config.hpp): the last picture was blind, and its texture (-1: none yet)
   bool blind() const {return blind_;}
   double texture() const {return texture_;}
-  // blind_range_m: blind/points now, a wall (the picture is blind, the camera lost or not
-  // streaming yet) or empty.
+  // How old the picture is that a listener of `points` acts on: the seconds from the stamp of the
+  // newest cloud sent to `now` (while no cloud is made, of the newest frame); infinite before the
+  // first. The stamp is the exposure's, so the depth's own time is in it.
+  double age_s(const rclcpp::Time & now) const;
+  // blind_range_m: blind/points now, a wall (the picture is blind, the last cloud too old, the
+  // camera lost or not streaming yet) or empty.
   void publish_blind(const rclcpp::Time & stamp, bool wall);
 
 private:
@@ -146,6 +150,7 @@ private:
   bool said_no_pinhole_ = false, said_no_raw_model_ = false;
   std::atomic<bool> blind_{false};
   std::atomic<double> texture_{-1.0};
+  std::atomic<int64_t> newest_ns_{0};  // the stamp age_s() counts from; 0: nothing sent yet
   // what a blind cloud needs of the last cloud made: its pinhole, size and frame
   struct Seen
   {
