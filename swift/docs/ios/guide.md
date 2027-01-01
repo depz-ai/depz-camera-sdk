@@ -20,7 +20,7 @@ func watchCameras() async {
 `scanCameras()` and `findCamera()` may wait for the network, up to 2 seconds. Never call them on the main thread.
 `CameraStatus.state` and `.code` say why a camera cannot be used.
 
-A camera with an old firmware is refused (`legacyCamera`). Update it once with the DEPZ viewer on a computer or in the Android app; an iPad or iPhone cannot do it.
+A camera with an old firmware is refused (`legacyCamera`). Update it once in a DEPZ Camera program (Viewer or SLAM) on a computer or in the Android app; an iPad or iPhone cannot do it.
 
 ## Threads
 
@@ -50,7 +50,8 @@ Without an engine's name the SDK takes the first that fits the device. `engine:`
 | `onnx-cpu` | the processor |
 
 A few small operations run on the processor with both Core ML engines. `isModelCached(_:_:)` says before a start whether the model is on the
-device already; `downloadModel(_:_:)` loads it ahead.
+device already; `prepareModel(_:_:)` downloads it and makes its engine ahead, on the app's first screen, and tells how far it is:
+[the first start](../first-start.md#in-an-app-on-a-mac-an-iphone-or-an-ipad).
 
 ## A recording
 

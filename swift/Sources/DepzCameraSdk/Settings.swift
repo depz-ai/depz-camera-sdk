@@ -104,13 +104,17 @@ public struct Settings: Sendable, Equatable {
     /// clock is read by command, for a Clarity only: about 80 % of its frames have the camera's time, the others say
     /// "arrival" (DEPZ_CAMERA_CLOCK).
     public var cameraClock: Bool?
+    /// How the SDK's own progress line is shown (DEPZ_PROGRESS).
+    public var progress: ProgressMode
 
     /// Settings; every argument has the SDK's default.
     public init(cacheDir: String? = nil, dataDir: String? = nil, calibrationWeb: Bool = true,
                 calibrationWebURL: String = "https://depz.ai", calibrationWebTimeout: Double = 2.0,
                 calibrationCache: Bool = true, correctionLocalCopy: Bool = true, correctionStore: Bool = true,
                 recalibration: RecalibrationMode? = nil, recalibrationHeldTerms: UInt32 = 0,
-                linuxBackend: LinuxBackend = .v4l2, cameraClock: Bool? = nil) {
+                linuxBackend: LinuxBackend = .v4l2, cameraClock: Bool? = nil,
+                progress: ProgressMode = .auto) {
+        self.progress = progress
         self.cameraClock = cameraClock
         self.linuxBackend = linuxBackend
         self.cacheDir = cacheDir
@@ -143,6 +147,7 @@ public struct Settings: Sendable, Equatable {
         s.recalibrationHeldTerms = cfg.recalibration_held_terms
         s.linuxBackend = LinuxBackend.of(native: cfg.linux_backend)
         if Int(cfg.camera_clock) != Int(DEPZ_SWITCH_DEFAULT) { s.cameraClock = Int(cfg.camera_clock) == Int(DEPZ_SWITCH_ON) }
+        s.progress = ProgressMode.of(native: cfg.progress)
         return s
     }
 }
@@ -195,6 +200,10 @@ final class Context: @unchecked Sendable {
     deinit { depz_context_release(raw) }
 }
 
+struct WeakContext {
+    weak var context: Context?
+}
+
 struct State {
     var settings: Settings
     var inference: InferenceSettings
@@ -202,6 +211,8 @@ struct State {
     /// settings throws it until they are configured.
     var settingsError: DepzError?
     var made: Context?
+    /// Every context something still holds: a source and its pipeline keep theirs after a configure.
+    var contexts: [WeakContext] = []
 
     /// The environment's settings; where a variable cannot be read, the defaults and the error.
     static func ofEnvironment() -> State {
@@ -232,6 +243,8 @@ struct State {
         if let c = made { return c }
         let c = try makeContext(settings, inference)
         made = c
+        contexts.removeAll { $0.context == nil }
+        contexts.append(WeakContext(context: c))
         return c
     }
 }
@@ -271,6 +284,9 @@ func context() throws(DepzError) -> Context {
     return try result.get()
 }
 
+/// Every native context in use: the one of the settings in force, and those of what was made before them.
+func liveContexts() -> [Context] { state.withLock { $0.contexts.compactMap(\.context) } }
+
 private func makeContext(_ s: Settings, _ inference: InferenceSettings) throws(DepzError) -> Context {
     let strings = CStrings()
     var cfg = depz_config_t()
@@ -287,6 +303,7 @@ private func makeContext(_ s: Settings, _ inference: InferenceSettings) throws(D
     cfg.recalibration_held_terms = s.recalibrationHeldTerms
     cfg.linux_backend = s.linuxBackend.native
     if let on = s.cameraClock { cfg.camera_clock = nativeSwitch(on) }
+    cfg.progress = s.progress.native
     var raw: OpaquePointer?
     try withExtendedLifetime(strings) { () throws(DepzError) in try check(depz_context_create(&cfg, &raw)) }
     guard let raw else { throw DepzError(.internal, "depz_context_create: NULL with DEPZ_OK") }
@@ -296,6 +313,7 @@ private func makeContext(_ s: Settings, _ inference: InferenceSettings) throws(D
     icfg.tensorrt_opt_level = inference.tensorrtOptLevel
     if let m = inference.modelIndex { icfg.model_index = try strings.add(m, "model_index") }
     try withExtendedLifetime(strings) { () throws(DepzError) in try check(depz_inference_configure(ctx.raw, &icfg)) }
+    try listen(ctx)
     return ctx
 }
 

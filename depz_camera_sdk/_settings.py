@@ -43,6 +43,8 @@ def _setting(default, env: Optional[str], kind: str, meaning: str, *, c: bool = 
 
 
 LINUX_BACKENDS = ("v4l2", "usbfs")
+# The words of Settings.progress, in the order of depz_progress_mode.
+PROGRESS_MODES = ("auto", "off", "plain", "json")
 """The values of :attr:`Settings.linux_backend`."""
 
 
@@ -195,9 +197,8 @@ class Settings:
     camera_clock: Optional[bool] = _setting(
         None, "DEPZ_CAMERA_CLOCK", "on or off",
         "time the frames of a live camera by the camera's own clock: on or off (each frame by its "
-        "arrival); None (the variable unset or empty): on where the SDK can read it "
-        "and it was tried: Linux; Windows (there by command) but for a Varius V; macOS (by command) for a "
-        "Clarity only. The variable off / none / 0: off; anything else: on")
+        "arrival); None (the variable unset or empty): on for Linux; for Windows "
+        "(there by command) but for a Varius V; for macOS (by command) for a Clarity only. The variable off / none / 0: off; anything else: on")
     """Time a live camera's frames by its own clock (``FrameTiming.time_source``
     ``"device_clock"``). ``False``: every frame by its arrival (``"arrival"``, with
     a larger ``timestamp_uncertainty_ns``). ``None``: on on Linux; on Windows and macOS,
@@ -205,6 +206,17 @@ class Settings:
     the stream while the camera delivers up to 40 frames a second (whatever the
     mode's rate), on by default for some camera families only: on macOS for the Clarity, about 80 % of whose
     frames have the camera's time, the others say ``"arrival"`` (docs/guide.md). A source keeps what was in force when it was made."""
+
+    progress: str = _setting(
+        "auto", "DEPZ_PROGRESS", "auto, off, plain or json",
+        "how the SDK's own progress line is shown: auto (one line of a terminal, nothing where there is "
+        "none), plain (lines of their own, one every 10 s), json (one document a line); off / none / 0: "
+        "nothing; anything else is an error")
+    """How a call that takes time and is given no progress function shows itself on standard error:
+    ``"auto"`` (one line of a terminal for a step of more than a second; nothing where there is no
+    terminal), ``"off"``, ``"plain"`` (lines of their own, one every 10 s), ``"json"`` (one document a
+    line, schema ``depz.start/1``; terminal or not). A function (:func:`set_progress`, or a
+    call's ``progress=``) takes its place."""
 
     def __post_init__(self) -> None:
         from .pipeline.types import RecalibrationMode
@@ -228,6 +240,9 @@ class Settings:
                                 + (" (the address is calibration_web_url)" if name == "calibration_web" else ""))
         if self.camera_clock is not None and not isinstance(self.camera_clock, bool):
             raise DepzError(ErrorCode.INVALID_ARGUMENT, "Settings.camera_clock must be a bool or None")
+        if self.progress not in PROGRESS_MODES:
+            raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                            f"Settings.progress must be one of {', '.join(PROGRESS_MODES)}, got {self.progress!r}")
         object.__setattr__(self, "calibration_web_url", _web_address(self.calibration_web_url))
         object.__setattr__(self, "calibration_web_timeout_s", _seconds(self.calibration_web_timeout_s))
         for name in ("cache_dir", "data_dir"):
@@ -239,7 +254,7 @@ class Settings:
         """The settings ``environ`` (default: this process's environment
         now) gives; a variable that is not set leaves its field's default.
         ``DepzError`` ``invalid_argument``: a mode ``DEPZ_RECALIBRATION``
-        does not name, an address or a time the fields refuse, and
+        or ``DEPZ_PROGRESS`` does not name, an address or a time the fields refuse, and
         ``DEPZ_CALIBRATION_API`` (removed in 0.8) set to anything."""
         from .pipeline.types import RecalibrationMode
         env = os.environ if environ is None else environ
@@ -281,6 +296,14 @@ class Settings:
         clock = env.get("DEPZ_CAMERA_CLOCK", "")
         if clock.strip():
             values["camera_clock"] = not _switched_off(clock)
+        shown = env.get("DEPZ_PROGRESS", "").strip().lower()
+        if shown:
+            shown = "off" if _switched_off(shown) else shown
+            if shown not in PROGRESS_MODES:
+                raise DepzError(ErrorCode.INVALID_ARGUMENT,
+                                f"DEPZ_PROGRESS must name a way to show it ({', '.join(PROGRESS_MODES)}), "
+                                f"got {shown!r}", {"variable": "DEPZ_PROGRESS", "value": shown})
+            values["progress"] = shown
         return cls(**values)
 
     def recalibration_config(self, *, live: bool,

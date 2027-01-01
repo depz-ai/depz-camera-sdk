@@ -12,6 +12,7 @@
 #endif
 
 #include "base/objects.hpp"
+#include "base/progress_print.hpp"
 #include "base/settings.hpp"
 #include "cameras/boards.hpp"
 #include "common/abi.hpp"
@@ -88,6 +89,8 @@ DEPZ_API depz_status depz_context_create(const depz_config_t *cfg, depz_context 
       return fail(DEPZ_E_INVALID_ARGUMENT, "linux_backend is not a depz_linux_backend");
     if (c.camera_clock < DEPZ_SWITCH_DEFAULT || c.camera_clock > DEPZ_SWITCH_OFF)
       return fail(DEPZ_E_INVALID_ARGUMENT, "camera_clock is not a depz_switch");
+    if (c.progress < DEPZ_PROGRESS_MODE_AUTO || c.progress > DEPZ_PROGRESS_MODE_JSON)
+      return fail(DEPZ_E_INVALID_ARGUMENT, "progress is not a depz_progress_mode");
     (void)depz::closed::base_hooks();  // filled now: the closed part adds its camera link (platform/camera_link.hpp)
     auto *ctx = new depz_context();
     ctx->config = c;  // the context copies the strings
@@ -108,6 +111,15 @@ DEPZ_API depz_status depz_context_create(const depz_config_t *cfg, depz_context 
 DEPZ_API void depz_context_release(depz_context *ctx) {
   depz::detail::guarded_void([&] {
     depz::detail::release(ctx);
+  });
+}
+
+DEPZ_API depz_status depz_context_set_progress(depz_context *ctx, depz_progress_event_fn fn, void *user) {
+  return guarded([&]() -> depz_status {
+    if (ctx == nullptr) return depz::detail::null_argument("ctx");
+    if (fn == &depz_progress_print && !depz::progress::shows(static_cast<const depz_context *>(user))) fn = nullptr;
+    ctx->listen({fn, fn != nullptr ? user : nullptr});
+    return DEPZ_OK;
   });
 }
 

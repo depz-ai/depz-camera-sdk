@@ -64,6 +64,7 @@ add_library(depz_engines_core STATIC
   src/engines/loader.cpp
   src/engines/manifest.cpp
   src/engines/sha256.cpp
+  src/common/start_times.cpp
   src/models/model_file.cpp
   src/models/policy.cpp
   $<TARGET_OBJECTS:depz_miniz>)

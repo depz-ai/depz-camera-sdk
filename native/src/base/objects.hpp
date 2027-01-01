@@ -524,6 +524,11 @@ struct depz_pipeline : depz::detail::Object {
   // reference's _snapshot_pending). Under qmu, as config.photo_mode.
   bool photo_pending = false;
   int64_t frames = 0;        // the worker's counter
+  // DEPZ_PROGRESS_STEP_PICTURE, told by the gets until the first frame: `first_picture` is false from then
+  // on, and a get looks at nothing else. One get at a time tells; picture_* are its.
+  std::atomic<bool> first_picture{true}, picture_telling{false};
+  bool picture_begun = false, picture_over = false;
+  double picture_began = 0, picture_told = 0;
   // Commands the worker runs between two frames (Python's _submit: a replay's seek and
   // step, ...). Under qmu; the caller waits for done, at most its timeout (the reference's
   // _CMD_TIMEOUT_FAST_S / _SLOW_S: kCommandTimeoutFastS / SlowS), then withdraws it.

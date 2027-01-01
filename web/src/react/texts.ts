@@ -4,6 +4,7 @@ import type { RecalibrationStatus } from "../core.ts";
 import type { EngineName } from "../engine.ts";
 import { type DepzError, errorCodeName } from "../errors.ts";
 import { IPHONE_TEXT } from "../platform.ts";
+import type { ProgressEvent } from "../progress.ts";
 
 /** No camera listed on an Android phone. */
 export const ANDROID_TEXT =
@@ -14,7 +15,7 @@ const BY_REASON: Record<string, string> = {
   android_browser: ANDROID_TEXT,
   insecure_page: "The browser gives cameras only to a page opened over https.",
   firefox_linux: "Firefox on Linux does not give this page the pictures of both eyes. Open the page in Chrome or Chromium.",
-  firefox_linux_update: "Firefox on Linux does not give this page the pictures of both eyes. Open the page in Chrome or Chromium, or update the camera's firmware in the DEPZ viewer application.",
+  firefox_linux_update: "Firefox on Linux does not give this page the pictures of both eyes. Open the page in Chrome or Chromium, or update the camera's firmware in a DEPZ Camera program (Viewer or SLAM) on a computer.",
   first_frames_damaged: "The camera's calibration arrived damaged. Unplug the camera, plug it in again, then connect.",
   first_frames_missing: "The camera's calibration did not arrive. The camera sends it only when it starts: if another tab, page or program shows this camera, close it there, then connect again. Otherwise unplug the camera and plug it in again.",
   not_on_webgl: "Through WebGL only the model Fast runs. Choose Fast, or Auto under \"Runs on\".",
@@ -27,7 +28,7 @@ const BY_CODE: Record<string, string> = {
   mode_not_offered: "This browser does not offer this resolution. Choose another one.",
   capture_stopped: "The camera was unplugged or stopped.",
   no_frames: "The camera sends no pictures. Plug it in again.",
-  legacy_camera: "This camera needs a firmware update first. The DEPZ viewer application does it.",
+  legacy_camera: "This camera needs a firmware update first. Do it in a DEPZ Camera program (Viewer or SLAM) on a computer.",
   no_calibration: "No calibration was found for this camera.",
   recording_unsupported: "This file is not a recording of the DEPZ viewer.",
   recording_needs_migration: "This recording is of an old version. Open it in the DEPZ viewer application first.",
@@ -40,6 +41,20 @@ const BY_CODE: Record<string, string> = {
 
 export function textOf(e: DepzError): string {
   return BY_REASON[String(e.details.reason)] ?? BY_CODE[errorCodeName(e.code)] ?? "Something went wrong. Reload the page and try again.";
+}
+
+const MB = (n: number): string => (n < 9.95e6 ? (n / 1e6).toFixed(1) : String(Math.round(n / 1e6)));
+
+/** What a start does now, in words; null: nothing worth a word. A share is told of bytes only. */
+export function progressText(e: ProgressEvent): string | null {
+  if (e.state === "end" || e.state === "stopped") return null;
+  const seconds = Math.floor(e.elapsedS), long = seconds >= 3 ? `: ${seconds} s` : "";
+  if (e.step === "camera") return `Opening the camera${long}`;
+  if (e.step === "prepare") return `Preparing the depth model${long}`;
+  if (e.step === "picture") return seconds >= 1 ? `Waiting for the first picture: ${seconds} s` : null;
+  if (e.detail !== "") return "Loading the depth model: checking the file";
+  const share = !e.done ? "" : e.total ? `: ${Math.floor((e.done / e.total) * 100)} % (${MB(e.done)} of ${MB(e.total)} MB)` : `: ${MB(e.done)} MB`;
+  return `Loading the depth model${share}${(e.quietS ?? 0) >= 5 ? `, no answer from the network for ${Math.floor(e.quietS!)} s` : ""}`;
 }
 
 /** What a person reads for an engine. */

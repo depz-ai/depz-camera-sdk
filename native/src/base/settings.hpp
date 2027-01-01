@@ -232,6 +232,16 @@ depz_status from_env(depz_config_t &c, GetEnv getenv) {
   if (const char *v = getenv("DEPZ_CAMERA_CLOCK"); v != nullptr && !strip(v).empty()) {
     out.camera_clock = switched_off(v) ? DEPZ_SWITCH_OFF : DEPZ_SWITCH_ON;
   }
+  if (const char *v = getenv("DEPZ_PROGRESS")) {
+    const std::string mode = lower(strip(v));
+    if (mode.empty() || mode == "auto") out.progress = DEPZ_PROGRESS_MODE_AUTO;
+    else if (switched_off(mode)) out.progress = DEPZ_PROGRESS_MODE_OFF;
+    else if (mode == "plain") out.progress = DEPZ_PROGRESS_MODE_PLAIN;
+    else if (mode == "json") out.progress = DEPZ_PROGRESS_MODE_JSON;
+    else
+      return detail::fail(DEPZ_E_INVALID_ARGUMENT, "DEPZ_PROGRESS must name a way to show it (auto, off, plain, json)",
+                          "{\"variable\": \"DEPZ_PROGRESS\", \"value\": " + detail::json_string(mode) + "}");
+  }
   c = out;
   return DEPZ_OK;
 }

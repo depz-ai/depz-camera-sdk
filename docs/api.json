@@ -51,12 +51,12 @@
                 {
                   "name": "progress",
                   "kind": "positional_or_keyword",
-                  "annotation": "Optional[Callable[[str, int, int], Optional[bool]]]",
+                  "annotation": "Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]]",
                   "default": null
                 }
               ],
               "returns": "None",
-              "doc": "Open source, warm the stages up, spawn worker.\n\n``progress(stage, done, total)`` is told the ``\"warmup\"`` of the\nstages (their engines) (``(0, 1)`` / ``(1, 1)``: a first compile on some engines\ntakes a minute) on the caller's thread; a true return at its start\ncancels the start (``DepzError`` ``aborted``) —\n:mod:`depz_camera_sdk.progress`.\n\nIf any step fails the pipeline is torn down exactly as\n:meth:`stop` would (source closed, warmup joined, stages shut\ndown) before the error propagates — a failed start holds no\nresources, and the instance is spent like a stopped one.\n\nA pipeline is started once: stop(), a failed start and a crashed\nworker abort and shut down its stages, which cannot run again. A\nsecond start() raises ``DepzError`` (``invalid_state``); build a new pipeline."
+              "doc": "Open source, warm the stages up, spawn worker.\n\n``progress(event)`` is told, on the caller's thread, the steps ``\"camera\"``\n(the source is opened) and ``\"prepare\"`` (the ``\"warmup\"`` of the stages' engines: a\nfirst compile on some engines takes a minute); a true return cancels the start (``DepzError`` ``aborted``) —\n:mod:`depz_camera_sdk.progress`. Without one: the function of\n:func:`~depz_camera_sdk.set_progress`, else a line in a terminal.\n\nIf any step fails the pipeline is torn down exactly as\n:meth:`stop` would (source closed, warmup joined, stages shut\ndown) before the error propagates — a failed start holds no\nresources, and the instance is spent like a stopped one.\n\nA pipeline is started once: stop(), a failed start and a crashed\nworker abort and shut down its stages, which cannot run again. A\nsecond start() raises ``DepzError`` (``invalid_state``); build a new pipeline."
             },
             {
               "name": "stop",
@@ -1661,7 +1661,7 @@
             {
               "name": "progress",
               "kind": "positional_or_keyword",
-              "annotation": "Optional[Callable[[str, int, int], Optional[bool]]]",
+              "annotation": "Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]]",
               "default": null
             }
           ],
@@ -1714,7 +1714,7 @@
             {
               "name": "progress",
               "kind": "keyword_only",
-              "annotation": "Optional[Callable[[str, int, int], Optional[bool]]]",
+              "annotation": "Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]]",
               "default": null
             }
           ],
@@ -1728,7 +1728,7 @@
             "depz_camera_sdk.build_pipeline",
             "depz_camera_sdk.pipeline.build_pipeline"
           ],
-          "doc": "THE factory: a :class:`Pipeline` on ``source`` running the stages\n``description`` lists (``contracts/sdk/pipeline_description.schema.json``)\nwith ``config``. A description the schema refuses raises ``DepzError``\n``invalid_argument`` (details ``path``: where); a kind no installed\nmodule provides, ``unavailable``. The description's ``canvas`` is\n:attr:`PipelineConfig.canvas_size` (a config naming another size:\n``invalid_argument``, path ``/canvas``). Building a stage may download and\nload its model (the depth stage: ``build_inference``), reported to\n``progress`` (``progress(stage, done, total)``,\n:mod:`depz_camera_sdk.progress`; a cancel raises ``aborted``). Does no\nother I/O: :meth:`Pipeline.start` opens the source."
+          "doc": "THE factory: a :class:`Pipeline` on ``source`` running the stages\n``description`` lists (``contracts/sdk/pipeline_description.schema.json``)\nwith ``config``. A description the schema refuses raises ``DepzError``\n``invalid_argument`` (details ``path``: where); a kind no installed\nmodule provides, ``unavailable``. The description's ``canvas`` is\n:attr:`PipelineConfig.canvas_size` (a config naming another size:\n``invalid_argument``, path ``/canvas``). Building a stage may download and\nload its model (the depth stage: ``build_inference``), reported to\n``progress`` (``progress(event)``,\n:mod:`depz_camera_sdk.progress`; a cancel raises ``aborted``). Does no\nother I/O: :meth:`Pipeline.start` opens the source."
         },
         {
           "name": "register_stage_kind",
@@ -6062,7 +6062,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.7",
+          "value": "0.9.8",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -6243,7 +6243,7 @@
             {
               "name": "progress",
               "kind": "keyword_only",
-              "annotation": "Optional[Callable[[str, int, int], Optional[bool]]]",
+              "annotation": "Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]]",
               "default": null
             },
             {
@@ -6257,12 +6257,12 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 202
+            "line": 168
           },
           "exported_as": [
             "depz_camera_sdk_inference.build_inference"
           ],
-          "doc": "One-shot: ``(inference_slug, variant_slug)`` → fully-initialized\n:class:`InferenceBase`.\n\n1. :func:`~depz_camera_sdk_inference.get_inference` resolves the\n   inference class (an unknown slug: ``not_found``), then\n   :meth:`get_variant` looks up the variant.\n2. The files are fetched as :func:`download_model` does (downloads on\n   first use; a cache hit is read-only ``stat()`` calls).\n3. Classical inferences (``cls.NEURAL = False``) are constructed\n   directly with ``variant.inference_kwargs``. Neural ones get an\n   :class:`InferenceEngine` built around the entry-point file and\n   passed via ``engine=``.\n\n``engine`` — the engine slug (:func:`~depz_camera_sdk_inference.describe_engines`), in\nany case (``openvino-npu`` is ``openvino-NPU``); one that is not listed there\nraises ``DepzError`` ``invalid_argument`` before anything is downloaded. Given,\nthe model runs on EXACTLY that engine, never another: an engine that\nmust not run this model at this size raises ``DepzError`` with the code\n``model_not_offered`` (:func:`~depz_camera_sdk_inference.model_support` — today:\nDepth Anything on TensorRT, Metric3D on ``tensorrt-fp16``, Metric3D\nand C-Fast-FoundationStereo on the Intel NPU, C-FFS on TensorRT at\n1920x1088 and on ``tensorrt-fp16`` from 960 px, some Lite Any Stereo\nsizes on the Intel NPU; on the Rockchip NPU, a model or a size DEPZ did\nnot build for the board, or whose file is outside the tolerance on\nit); an engine this host does not have raises ``unavailable`` as the\nengine is constructed, before the model is loaded — its message names\nwhat is missing (the Rockchip NPU off a supported board: before the\nsize is looked at). The precision the engine computes in is the\ncontract's (:attr:`~depz_camera_sdk_inference.ModelSupport.precision`). Omitted, the\nrule of the data applies: the first engine of the contract's fixed\norder (``contracts/models/engines.json`` ``order``: TensorRT, CUDA, …,\nthe CPU) that the host has, that is not ``explicit_only`` and for which\n:func:`~depz_camera_sdk_inference.model_support` is ok and verified — on an\nNVIDIA GPU with TensorRT ``tensorrt-fp16`` / ``-fp32`` for the models\nverified for it, CUDA for the others; on a Rockchip board the NPU for\nthe models and sizes DEPZ built for it, the CPU for the rest. No engine\ninstalled raises ``unavailable``. All of these are raised before\nanything is downloaded; a failed download raises ``download_failed``.\n\n``progress(stage, done, total)`` — told, on the caller's thread, the\n``\"download\"`` bytes, ``\"prepare\"`` (the engine is created for the\nmodel) and ``\"build\"`` (TensorRT builds a plan: minutes, once); a true\nreturn cancels the call (``aborted``) —\n:mod:`depz_camera_sdk.progress`. Silent without one.\n\n``input_size`` — ``(H, W)`` of the model input when it should differ\nfrom the variant's own, e.g. the canvas of a region of interest\n(``depz_camera_sdk_depth.plan_region``). A classical matcher takes any size. A\nnetwork needs sides that are multiples of\n:data:`INPUT_SIZE_MULTIPLE`; it takes any such size when its family\nships a file for free sizes\nand the engine can pin one (ONNX Runtime, OpenVINO, TensorRT);\notherwise the size must be one of the catalog's — the file of the\nvariant with that size is used. On the Rockchip NPU (``rknn-npu``)\nthe size — ``input_size`` or the variant's own — must be one DEPZ\nbuilt for the board's processor; that file is downloaded. :func:`input_size_support` tells\nwhich case applies. The variant still names the model and what is\nknown about it; the engine is built for ``input_size``.\n\n``engine_options`` — options of the engine that runs the model, as\n``engines.json`` ``options`` lists them for its kind and\n:attr:`EngineInfo.options` names them. ``num_threads`` is the threads\ninside one run (ONNX Runtime, OpenVINO, MNN; default: the CPUs this\nprocess may use - a container's quota, the affinity, the fast cores of\na big.LITTLE CPU - at most ``engines.json`` ``default_threads.max``),\n``max_concurrent_runs`` the runs in flight at once (ONNX Runtime,\nOpenVINO, RKNN); ``mnn`` also takes ``device`` = ``\"cpu\"`` (the only\ndevice today) and ``cpus`` = ``\"big\"`` /\n``\"little\"`` / ``\"all\"`` / a list of core numbers, OpenVINO\n``do_models_cache``, TensorRT ``builder_optimization_level``. A classical\nmatcher (``sgbm``, ``stereo_bm``) has no engine and takes ``num_threads``\nalone: the threads of the SDK's OpenCV, one number for the process\n(decoding and rectifying take it too; the last one given counts; the\ndisparity does not change; default: the board's, else one a core). An option\nthat engine does not take, or a wrong value, is ``DepzError``\n``invalid_argument`` (before anything is downloaded). What\n``build_inference`` sets itself (``engines.json`` ``make_engine_options``\nof the kind: the input shape, the output, the precision,\nthe board's processor, ``cache_dir``) is not an option here: build the\nengine yourself for those: ``cls(engine=make_engine(slug, path, **options))``."
+          "doc": "One-shot: ``(inference_slug, variant_slug)`` → fully-initialized\n:class:`InferenceBase`.\n\n1. :func:`~depz_camera_sdk_inference.get_inference` resolves the\n   inference class (an unknown slug: ``not_found``), then\n   :meth:`get_variant` looks up the variant.\n2. The files are fetched as :func:`download_model` does (downloads on\n   first use; a cache hit is read-only ``stat()`` calls).\n3. Classical inferences (``cls.NEURAL = False``) are constructed\n   directly with ``variant.inference_kwargs``. Neural ones get an\n   :class:`InferenceEngine` built around the entry-point file and\n   passed via ``engine=``.\n\n``engine`` — the engine slug (:func:`~depz_camera_sdk_inference.describe_engines`), in\nany case (``openvino-npu`` is ``openvino-NPU``); one that is not listed there\nraises ``DepzError`` ``invalid_argument`` before anything is downloaded. Given,\nthe model runs on EXACTLY that engine, never another: an engine that\nmust not run this model at this size raises ``DepzError`` with the code\n``model_not_offered`` (:func:`~depz_camera_sdk_inference.model_support` — today:\nDepth Anything on TensorRT, Metric3D on ``tensorrt-fp16``, Metric3D\nand C-Fast-FoundationStereo on the Intel NPU, C-FFS on TensorRT at\n1920x1088 and on ``tensorrt-fp16`` from 960 px, some Lite Any Stereo\nsizes on the Intel NPU; on the Rockchip NPU, a model or a size DEPZ did\nnot build for the board, or whose file is outside the tolerance on\nit); an engine this host does not have raises ``unavailable`` as the\nengine is constructed, before the model is loaded — its message names\nwhat is missing (the Rockchip NPU off a supported board: before the\nsize is looked at). The precision the engine computes in is the\ncontract's (:attr:`~depz_camera_sdk_inference.ModelSupport.precision`). Omitted, the\nrule of the data applies: the first engine of the contract's fixed\norder (``contracts/models/engines.json`` ``order``: TensorRT, CUDA, …,\nthe CPU) that the host has, that is not ``explicit_only`` and for which\n:func:`~depz_camera_sdk_inference.model_support` is ok and verified — on an\nNVIDIA GPU with TensorRT ``tensorrt-fp16`` / ``-fp32`` for the models\nverified for it, CUDA for the others; on a Rockchip board the NPU for\nthe models and sizes DEPZ built for it, the CPU for the rest. No engine\ninstalled raises ``unavailable``. All of these are raised before\nanything is downloaded; a failed download raises ``download_failed``.\n\n``progress(event)`` — told, on the caller's thread, the steps\n``\"download\"`` (its bytes) and ``\"prepare\"`` (the engine is created for the\nmodel; ``\"building\"``: TensorRT builds a plan, minutes, once); a true\nreturn cancels the call (``aborted``) —\n:mod:`depz_camera_sdk.progress`. Without one: the function of\n:func:`~depz_camera_sdk.set_progress`, else a line in a terminal.\n\n``input_size`` — ``(H, W)`` of the model input when it should differ\nfrom the variant's own, e.g. the canvas of a region of interest\n(``depz_camera_sdk_depth.plan_region``). A classical matcher takes any size. A\nnetwork needs sides that are multiples of\n:data:`INPUT_SIZE_MULTIPLE`; it takes any such size when its family\nships a file for free sizes\nand the engine can pin one (ONNX Runtime, OpenVINO, TensorRT);\notherwise the size must be one of the catalog's — the file of the\nvariant with that size is used. On the Rockchip NPU (``rknn-npu``)\nthe size — ``input_size`` or the variant's own — must be one DEPZ\nbuilt for the board's processor; that file is downloaded. :func:`input_size_support` tells\nwhich case applies. The variant still names the model and what is\nknown about it; the engine is built for ``input_size``.\n\n``engine_options`` — options of the engine that runs the model, as\n``engines.json`` ``options`` lists them for its kind and\n:attr:`EngineInfo.options` names them. ``num_threads`` is the threads\ninside one run (ONNX Runtime, OpenVINO, MNN; default: the CPUs this\nprocess may use - a container's quota, the affinity, the fast cores of\na big.LITTLE CPU - at most ``engines.json`` ``default_threads.max``),\n``max_concurrent_runs`` the runs in flight at once (ONNX Runtime,\nOpenVINO, RKNN); ``mnn`` also takes ``device`` = ``\"cpu\"`` (the only\ndevice today) and ``cpus`` = ``\"big\"`` /\n``\"little\"`` / ``\"all\"`` / a list of core numbers, OpenVINO\n``do_models_cache``, TensorRT ``builder_optimization_level``. A classical\nmatcher (``sgbm``, ``stereo_bm``) has no engine and takes ``num_threads``\nalone: the threads of the SDK's OpenCV, one number for the process\n(decoding and rectifying take it too; the last one given counts; the\ndisparity does not change; default: the board's, else one a core). An option\nthat engine does not take, or a wrong value, is ``DepzError``\n``invalid_argument`` (before anything is downloaded). What\n``build_inference`` sets itself (``engines.json`` ``make_engine_options``\nof the kind: the input shape, the output, the precision,\nthe board's processor, ``cache_dir``) is not an option here: build the\nengine yourself for those: ``cls(engine=make_engine(slug, path, **options))``."
         },
         {
           "name": "download_model",
@@ -6293,7 +6293,7 @@
             {
               "name": "progress",
               "kind": "keyword_only",
-              "annotation": "Optional[Callable[[str, int, int], Optional[bool]]]",
+              "annotation": "Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]]",
               "default": null
             }
           ],
@@ -6301,12 +6301,12 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 149
+            "line": 115
           },
           "exported_as": [
             "depz_camera_sdk_inference.download_model"
           ],
-          "doc": "Download (and check) the files :func:`build_inference` would run for\nthe same arguments, without loading anything; the paths, the entry\npoint first (empty for a classical matcher, which has none). Files\nalready in the cache are not fetched again (a cache hit is a few\n``stat()`` calls).\n\nThe engine and the size are checked first, as in\n:func:`build_inference`: a model the engine may not run raises\n``DepzError`` (``model_not_offered``) before any byte is fetched; with\nno ``engine`` the engine :func:`build_inference` would take decides the\nfile (on a Rockchip board the NPU's own file). A failed download raises\n``download_failed``. ``progress(stage, done, total)`` is told the\n``\"download\"`` bytes on the caller's thread; a true return cancels\n(``aborted``) — :mod:`depz_camera_sdk.progress`."
+          "doc": "Download (and check) the files :func:`build_inference` would run for\nthe same arguments, without loading anything; the paths, the entry\npoint first (empty for a classical matcher, which has none). Files\nalready in the cache are not fetched again (a cache hit is a few\n``stat()`` calls).\n\nThe engine and the size are checked first, as in\n:func:`build_inference`: a model the engine may not run raises\n``DepzError`` (``model_not_offered``) before any byte is fetched; with\nno ``engine`` the engine :func:`build_inference` would take decides the\nfile (on a Rockchip board the NPU's own file). A failed download raises\n``download_failed``. ``progress(event)`` is told the\nstep ``\"download\"`` on the caller's thread; a true return cancels\n(``aborted``) — :mod:`depz_camera_sdk.progress`."
         },
         {
           "name": "input_size_support",
@@ -6328,12 +6328,12 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 104
+            "line": 70
           },
           "exported_as": [
             "depz_camera_sdk_inference.input_size_support"
           ],
-          "doc": "Which model input sizes ``input_size=`` of :func:`build_inference`\naccepts for an inference, as ``(kind, sizes)``, on ``engine`` - for\nNone the engine :func:`build_inference` would take for the family\n(its recommended variant, else its first) on this host:\n\n* ``(\"any\", sizes)`` — any ``(H, W)`` whose sides are multiples of\n  :data:`INPUT_SIZE_MULTIPLE`: a classical matcher, or a network\n  that ships a file for free sizes and an engine that can use it\n  (``engine`` given and one of ONNX Runtime, OpenVINO,\n  MNN, TensorRT);\n* ``(\"listed\", sizes)`` — only the listed sizes: the catalog's\n  variants; on an engine that runs only files built ahead for the\n  device (the Rockchip NPU, ``rknn-npu``) the sizes DEPZ built for\n  this board's processor (``contracts/models/artifacts.json``) —\n  empty when the model is not offered there.\n\n``sizes`` is the catalog's own ``(H, W)`` list, or the prebuilt list\n(without the sizes whose files were measured on a board of this\nprocessor outside the tolerance). Pure — no downloads."
+          "doc": "Which model input sizes ``input_size=`` of :func:`build_inference`\naccepts for an inference, as ``(kind, sizes)``, on ``engine`` - for\nNone the engine :func:`build_inference` would take for the family\n(its recommended variant, else its first) on this host:\n\n* ``(\"any\", sizes)`` — any ``(H, W)`` whose sides are multiples of\n  :data:`INPUT_SIZE_MULTIPLE`: a classical matcher, or a network\n  that ships a file for free sizes and an engine that can use it\n  (``engine`` given and one of ONNX Runtime, OpenVINO,\n  MNN, TensorRT);\n* ``(\"listed\", sizes)`` — only the listed sizes: the catalog's\n  variants; on an engine that runs only files built ahead for the\n  device (the Rockchip NPU, ``rknn-npu``) the sizes DEPZ built for\n  this board's processor (``contracts/models/artifacts.json``) —\n  empty when the model is not offered there.\n\n``sizes`` is the catalog's own ``(H, W)`` list, or the prebuilt list\n(without the sizes whose files are not accurate enough on this\nprocessor). Pure — no downloads."
         },
         {
           "name": "is_model_cached",
@@ -6366,12 +6366,90 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/factory.py",
-            "line": 179
+            "line": 145
           },
           "exported_as": [
             "depz_camera_sdk_inference.is_model_cached"
           ],
           "doc": "Whether :func:`build_inference` with the same arguments starts from\nthe cache, without the network: the file the engine would run is there\n(on the Rockchip NPU the file DEPZ built for this board and size, at\na size that is not the variant's own the family's free-size file or\nthe catalog file of that size, else the variant's files). With no\n``engine`` every engine :func:`build_inference` would try is asked in\nits order: an engine whose file cannot be had gives way to the next, so\none with its file here is enough (with the network the first engine's\nfile is still downloaded then).\nRead-only: ``stat()`` calls, no download, no hashing. A model that\ncannot run on the engine (or at the size) is ``False``."
+        },
+        {
+          "name": "prepare_model",
+          "kind": "function",
+          "parameters": [
+            {
+              "name": "inference_slug",
+              "kind": "positional_or_keyword",
+              "annotation": "str"
+            },
+            {
+              "name": "inference_variant_slug",
+              "kind": "positional_or_keyword",
+              "annotation": "str"
+            },
+            {
+              "name": "engine",
+              "kind": "keyword_only",
+              "annotation": "Optional[str]",
+              "default": null
+            },
+            {
+              "name": "input_size",
+              "kind": "keyword_only",
+              "annotation": "Optional[tuple[int, int]]",
+              "default": null
+            },
+            {
+              "name": "progress",
+              "kind": "keyword_only",
+              "annotation": "Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]]",
+              "default": null
+            },
+            {
+              "name": "engine_options",
+              "kind": "keyword_only",
+              "annotation": "Optional[dict]",
+              "default": null
+            }
+          ],
+          "returns": "None",
+          "module": "depz_camera_sdk_inference",
+          "source": {
+            "file": "depz_camera_sdk_inference/factory.py",
+            "line": 272
+          },
+          "exported_as": [
+            "depz_camera_sdk_inference.prepare_model"
+          ],
+          "doc": "Do now what the first start of a model would wait for: its files are downloaded and the\nengine is made for it once, so that what the engine keeps (a TensorRT plan, which takes\nminutes; OpenVINO's and ONNX Runtime's caches) is there. Then all is let go again: the next\n:func:`build_inference` with the same arguments takes seconds and needs no network.\n\nThe arguments, the errors and ``progress`` are :func:`build_inference`'s: give the engine, the\nsize and the options the program will use. Prepared already, it takes as long as a cached\nstart. An engine pack that is missing is not installed (:func:`install_engines`, which asks for\nthe licences)."
+        },
+        {
+          "name": "check",
+          "kind": "function",
+          "parameters": [
+            {
+              "name": "expect_engine",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[str]",
+              "default": null
+            },
+            {
+              "name": "camera_scan",
+              "kind": "positional_or_keyword",
+              "annotation": "bool",
+              "default": true
+            }
+          ],
+          "returns": "dict",
+          "module": "depz_camera_sdk_inference",
+          "source": {
+            "file": "depz_camera_sdk_inference/_check.py",
+            "line": 17
+          },
+          "exported_as": [
+            "depz_camera_sdk_inference.check"
+          ],
+          "doc": "Look at this computer and say what works, what does not and the one command that repairs it.\nWhat the command ``depz-camera check --json`` prints, as a dict (schema ``depz.check/1``), an engine\npack named as the ``pip install`` that brings it::\n\n    report = check()\n    for c in report[\"checks\"]:\n        if c[\"status\"] in (\"warn\", \"fail\"):\n            print(c[\"message\"], \"->\", c.get(\"fix\", \"\"))\n\n``report[\"ok\"]`` is False when a check failed: the SDK cannot do its work here until that is\nrepaired. ``checks``: each with ``id``, ``status`` (``\"ok\"``, ``\"info\"``, ``\"warn\"``, ``\"fail\"``),\n``message``, and where there is one ``fix`` and ``code``; beside them ``versions``, ``host``,\n``device``, ``engines``, ``cameras`` and ``model_cache``. The home folder is written ``~``.\n\n``expect_engine``: the engine this installation is for (``\"tensorrt\"``, ``\"cuda\"``, ``\"rknn\"``,\n``\"cpu\"``, ...; an unknown one is ``DepzError`` ``invalid_argument``): not there is a failure; None: the\nboard's own, else any. ``camera_scan=False`` lists the attached cameras without asking what they are.\n\nWrites nothing, uses no network, opens no camera's stream. Blocks a few seconds; other\nthreads run meanwhile."
         },
         {
           "name": "list_models",
@@ -7594,7 +7672,7 @@
               "name": "untested",
               "type": "bool",
               "default": false,
-              "doc": "The runtime is newer than the release line this SDK was tested with\n(``engines.json`` ``python_runtimes``: ``1.26`` for ONNX Runtime from\nthe ``cpu`` extra): the engine runs, but its results were not checked\nwith that version."
+              "doc": "The runtime is newer than the release line this SDK is made for\n(``engines.json`` ``python_runtimes``: ``1.26`` for ONNX Runtime from\nthe ``cpu`` extra): the engine runs, but its results were not checked\nwith that version."
             },
             {
               "name": "hidden",
@@ -7653,7 +7731,7 @@
             "depz_camera_sdk_inference.model_support",
             "depz_camera_sdk_inference.engines.model_support"
           ],
-          "doc": "Whether ``engine`` may run ``family`` / ``variant`` (at\n``input_size`` ``(H, W)``, else the variant's own size), from\n``contracts/models/compat.json`` and the size data. Not ok: a\n``never`` entry (C-Fast-FoundationStereo on the Rockchip NPU and the\nIntel NPU, Depth Anything on TensorRT, Metric3D on the Intel NPU), a\nTensorRT precision below the lowest verified one (Metric3D on\n``tensorrt-fp16``), a size below the engine's ``min_input`` (the Intel\nNPU on small Lite Any Stereo inputs) or at one of its ``refused_from``\nsizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960\npx), or — on the Rockchip NPU — a size DEPZ did not build for this\nboard, or whose file was measured on such a board outside the\ntolerance (``contracts/models/artifacts.json``). ``window`` ``(projection, h_fov_deg)``, the\nview window of a wide-angle camera, never makes it not ok: on a window wider than the family is\naccurate on (``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a sphere window above\n120 degrees across) :attr:`ModelSupport.warning` says so. OpenVINO device suffixes\n(``NPU.0``) are ignored; the slug is taken in any case (``openvino-npu``\nis ``openvino-NPU``), and one that is not an engine of the SDK is not\nok (``unknown_engine``). Says nothing about whether this host has the\nengine (:func:`~depz_camera_sdk_inference.describe_engines`). Pure — no download.\nOn TensorRT, :attr:`ModelSupport.precision` is the one verified on this\nhost's GPU arch, and a lower precision verified on other archs only\n(``tensorrt-fp16`` of C-Fast-FoundationStereo or LightStereo off an\nsm_120 GPU) is ok but not verified.\n\n``build_inference(..., engine=engine)`` raises\n``DepzError`` (``model_not_offered``) with :attr:`ModelSupport.reason` exactly\nwhen this is not ok. A ``family`` that is not a ``str`` is ``DepzError``\n``invalid_argument`` (details: ``family``, its repr)."
+          "doc": "Whether ``engine`` may run ``family`` / ``variant`` (at\n``input_size`` ``(H, W)``, else the variant's own size), from\n``contracts/models/compat.json`` and the size data. Not ok: a\n``never`` entry (C-Fast-FoundationStereo on the Rockchip NPU and the\nIntel NPU, Depth Anything on TensorRT, Metric3D on the Intel NPU), a\nTensorRT precision below the lowest offered one (Metric3D on\n``tensorrt-fp16``), a size below the engine's ``min_input`` (the Intel\nNPU on small Lite Any Stereo inputs) or at one of its ``refused_from``\nsizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960\npx), or — on the Rockchip NPU — a size DEPZ did not build for this\nboard, or whose file is not accurate enough there\n(``contracts/models/artifacts.json``). ``window`` ``(projection, h_fov_deg)``, the\nview window of a wide-angle camera, never makes it not ok: on a window wider than the family is\naccurate on (``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a sphere window above\n120 degrees across) :attr:`ModelSupport.warning` says so. OpenVINO device suffixes\n(``NPU.0``) are ignored; the slug is taken in any case (``openvino-npu``\nis ``openvino-NPU``), and one that is not an engine of the SDK is not\nok (``unknown_engine``). Says nothing about whether this host has the\nengine (:func:`~depz_camera_sdk_inference.describe_engines`). Pure — no download.\nOn TensorRT, :attr:`ModelSupport.precision` is the one offered for this\nhost's GPU arch, and a lower precision offered for other archs only\n(``tensorrt-fp16`` of C-Fast-FoundationStereo or LightStereo off an\nsm_120 GPU) is ok with ``verified`` False.\n\n``build_inference(..., engine=engine)`` raises\n``DepzError`` (``model_not_offered``) with :attr:`ModelSupport.reason` exactly\nwhen this is not ok. A ``family`` that is not a ``str`` is ``DepzError``\n``invalid_argument`` (details: ``family``, its repr)."
         },
         {
           "name": "ModelSupport",
@@ -7777,7 +7855,7 @@
             {
               "name": "code",
               "type": "Optional[str]",
-              "doc": "None when ok, else why not: ``unknown_engine`` (the slug is not an\nengine of the SDK, in any case), ``no_prebuilt_file`` (MNN: DEPZ built\nno file of the model for it), ``not_offered`` (a ``never`` entry of\n``compat.json``), ``precision_not_verified`` (TensorRT below the\nverified precision), ``below_min_input`` (a side below the entry's\n``min_input``), ``input_too_large`` (a side at or above one of its\n``refused_from`` sizes), ``size_not_built`` / ``no_files_for_device``\n(the Rockchip NPU: no file DEPZ built for this size / for this board),\n``out_of_tolerance`` (the Rockchip NPU: the file of this size was\nmeasured on a board outside the tolerance)."
+              "doc": "None when ok, else why not: ``unknown_engine`` (the slug is not an\nengine of the SDK, in any case), ``no_prebuilt_file`` (MNN: DEPZ built\nno file of the model for it), ``not_offered`` (a ``never`` entry of\n``compat.json``), ``precision_not_verified`` (TensorRT below the\nverified precision), ``below_min_input`` (a side below the entry's\n``min_input``), ``input_too_large`` (a side at or above one of its\n``refused_from`` sizes), ``size_not_built`` / ``no_files_for_device``\n(the Rockchip NPU: no file DEPZ built for this size / for this board),\n``out_of_tolerance`` (the Rockchip NPU: the file of this size is\nnot accurate enough there)."
             },
             {
               "name": "reason",
@@ -8197,7 +8275,7 @@
             {
               "name": "progress",
               "kind": "positional_or_keyword",
-              "annotation": "Optional[Callable[[str, int, int], Optional[bool]]]",
+              "annotation": "Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]]",
               "default": null
             },
             {
@@ -8217,7 +8295,7 @@
             "depz_camera_sdk_inference.install_engines",
             "depz_camera_sdk_inference.engines.install_engines"
           ],
-          "doc": "Installs engine packs (the runtimes the neural engines need: ``\"cpu\"``, ``\"openvino\"``,\n``\"cuda12-bundled\"``, ``\"rknn\"``, ...; ``contracts/models/engines.json`` ``packs``) once per\nmachine into the engines folder, as ``depz engines install`` does: downloads each pinned file\n(an interrupted download is resumed), checks its sha256 and size, and extracts it, under the\nfolder's lock. Blocks; an installed pack is not downloaded again.\n\n``progress(stage, done, total)``: the ``\"download\"`` stage, bytes of the current file; a true\nreturn cancels (``aborted``; the partial download stays, the next call resumes it).\n``options``: :class:`EngineInstallOptions`.\n\nErrors (:class:`~depz_camera_sdk.DepzError`): ``invalid_argument`` (no pack, a name with a\ncomma, a licence not accepted: details ``component``, ``licence``, ``url``), ``not_found`` (no\npack of that name: details ``pack``, ``packs``; a system runtime missing), ``unsupported_platform``\n(the pack has no files for this host: details ``pack``, ``component``, ``platform``),\n``download_failed`` (a file that is not the pinned one: details ``url``, ``size``,\n``expected_size``, ``sha256``, ``expected_sha256``; the network: details ``url``,\n``http_status``, ``error`` - an http(s) download that breaks on the way, with no answer, a cut,\na 5xx, 408 or 429, is tried again from the bytes it kept after 2, 4, 8, 16 and 30 s, 6 tries in\nall, the last failure adding ``tries``, ``have``, ``size``, ``resume``), ``io_error`` (the folder), ``aborted``. Another\ninstall that holds the folder's lock (of this SDK or a native one) is waited for.\n\nAfter it, the engines are probed again in this process: a pack whose runtime this SDK loads\nfrom the folder (``rknn``) serves right away; the others' Python packages come from the pip\nextras (a new package needs a new process)."
+          "doc": "Installs engine packs (the runtimes the neural engines need: ``\"cpu\"``, ``\"openvino\"``,\n``\"cuda12-bundled\"``, ``\"rknn\"``, ...; ``contracts/models/engines.json`` ``packs``) once per\nmachine into the engines folder, as ``depz engines install`` does: downloads each pinned file\n(an interrupted download is resumed), checks its sha256 and size, and extracts it, under the\nfolder's lock. Blocks; an installed pack is not downloaded again.\n\n``progress(event)``: the step ``\"engines\"``, which of how many files, its bytes; a true\nreturn cancels (``aborted``; the partial download stays, the next call resumes it).\n``options``: :class:`EngineInstallOptions`.\n\nErrors (:class:`~depz_camera_sdk.DepzError`): ``invalid_argument`` (no pack, a name with a\ncomma, a licence not accepted: details ``component``, ``licence``, ``url``), ``not_found`` (no\npack of that name: details ``pack``, ``packs``; a system runtime missing), ``unsupported_platform``\n(the pack has no files for this host: details ``pack``, ``component``, ``platform``),\n``download_failed`` (a file that is not the pinned one: details ``url``, ``size``,\n``expected_size``, ``sha256``, ``expected_sha256``; the network: details ``url``,\n``http_status``, ``error`` - an http(s) download that breaks on the way, with no answer, a cut,\na 5xx, 408 or 429, is tried again from the bytes it kept after 2, 4, 8, 16 and 30 s, 6 tries in\nall, the last failure adding ``tries``, ``have``, ``size``, ``resume``), ``io_error`` (the folder), ``aborted``. Another\ninstall that holds the folder's lock (of this SDK or a native one) is waited for.\n\nAfter it, the engines are probed again in this process: a pack whose runtime this SDK loads\nfrom the folder (``rknn``) serves right away; the others' Python packages come from the pip\nextras (a new package needs a new process)."
         },
         {
           "name": "install_engines_from",
@@ -8231,7 +8309,7 @@
             {
               "name": "progress",
               "kind": "positional_or_keyword",
-              "annotation": "Optional[Callable[[str, int, int], Optional[bool]]]",
+              "annotation": "Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]]",
               "default": null
             },
             {
@@ -8322,7 +8400,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/packs.py",
-            "line": 127
+            "line": 128
           },
           "exported_as": [
             "depz_camera_sdk_inference.list_engine_packs",
@@ -8345,7 +8423,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/packs.py",
-            "line": 136
+            "line": 137
           },
           "exported_as": [
             "depz_camera_sdk_inference.verify_engine_packs",
@@ -8368,7 +8446,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/engines/packs.py",
-            "line": 144
+            "line": 145
           },
           "exported_as": [
             "depz_camera_sdk_inference.prune_engine_packs",
@@ -8732,7 +8810,7 @@
           "exported_as": [
             "depz_camera_sdk_inference.engines.tensorrt_precision"
           ],
-          "doc": "The precision ``inference_slug`` is verified for on TensorRT on\nthis host's GPU (``\"fp16\"`` / ``\"fp32\"``), or None: not verified, stay\non CUDA. A precision ``compat.json`` verified on other GPU archs only\n(``verified_on``: C-Fast-FoundationStereo and LightStereo in FP16 on\nan RTX 5070 Ti, sm_120) gives way to the entry's\n``precision_elsewhere`` (FP32) on any other GPU or none. Families\nmissing from the table (a user's own model) are None."
+          "doc": "The precision ``inference_slug`` runs in on TensorRT on\nthis host's GPU (``\"fp16\"`` / ``\"fp32\"``), or None: none, stay\non CUDA. A precision ``compat.json`` offers on other GPU archs only\n(``verified_on``: C-Fast-FoundationStereo and LightStereo in FP16 on\nan RTX 5070 Ti, sm_120) gives way to the entry's\n``precision_elsewhere`` (FP32) on any other GPU or none. Families\nmissing from the table (a user's own model) are None."
         }
       ]
     },
@@ -8743,7 +8821,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.7",
+          "value": "0.9.8",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -14504,7 +14582,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/_modes.py",
-            "line": 70
+            "line": 68
           },
           "exported_as": [
             "depz_camera_sdk.CaptureMode"
@@ -14619,7 +14697,7 @@
           "exported_as": [
             "depz_camera_sdk.ModeGeometry"
           ],
-          "doc": "Which part of the sensor's picture one eye of a capture mode shows,\nand at what scale. The sensor's picture is the eye image the camera's\ncalibration is for (:attr:`CameraSpec.sensor_eye`). With pixel centres\nat whole coordinates (``contracts/calibration-storage/FORMAT.md`` 2.4),\nthe eye's pixel ``(x, y)`` shows the sensor's point::\n\n    X = crop_x + (x + 0.5) * scale_x - 0.5\n    Y = crop_y + (y + 0.5) * scale_y - 0.5\n\nA mode the camera offers has ``scale_x == scale_y`` and no crop: the\ncalibration maps onto it with ``f' = f / s``, ``c' = (c + 0.5) / s - 0.5``.\nThe crops and uneven squeezes the firmware also advertises were\nmeasured on the cameras (image registration against the native mode,\n2026-12-03, to about ±2 sensor pixels); they are kept as data for a\nlater firmware change, not for use.",
+          "doc": "Which part of the sensor's picture one eye of a capture mode shows,\nand at what scale. The sensor's picture is the eye image the camera's\ncalibration is for (:attr:`CameraSpec.sensor_eye`). With pixel centres\nat whole coordinates (``contracts/calibration-storage/FORMAT.md`` 2.4),\nthe eye's pixel ``(x, y)`` shows the sensor's point::\n\n    X = crop_x + (x + 0.5) * scale_x - 0.5\n    Y = crop_y + (y + 0.5) * scale_y - 0.5\n\nA mode the camera offers has ``scale_x == scale_y`` and no crop: the\ncalibration maps onto it with ``f' = f / s``, ``c' = (c + 0.5) / s - 0.5``.\nThe crops and uneven squeezes the firmware also advertises are kept as\ndata (to about ±2 sensor pixels), not for use.",
           "dataclass_fields": [
             {
               "name": "scale_x",
@@ -15866,7 +15944,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.7",
+          "value": "0.9.8",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ],
@@ -16086,6 +16164,216 @@
       ]
     },
     {
+      "title": "Progress",
+      "symbols": [
+        {
+          "name": "ProgressEvent",
+          "kind": "class",
+          "bases": [],
+          "parameters": [
+            {
+              "name": "step",
+              "kind": "positional_or_keyword",
+              "annotation": "str"
+            },
+            {
+              "name": "state",
+              "kind": "positional_or_keyword",
+              "annotation": "str"
+            },
+            {
+              "name": "detail",
+              "kind": "positional_or_keyword",
+              "annotation": "str",
+              "default": ""
+            },
+            {
+              "name": "name",
+              "kind": "positional_or_keyword",
+              "annotation": "str",
+              "default": ""
+            },
+            {
+              "name": "item",
+              "kind": "positional_or_keyword",
+              "annotation": "int",
+              "default": 1
+            },
+            {
+              "name": "items",
+              "kind": "positional_or_keyword",
+              "annotation": "int",
+              "default": 1
+            },
+            {
+              "name": "done",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[int]",
+              "default": null
+            },
+            {
+              "name": "total",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[int]",
+              "default": null
+            },
+            {
+              "name": "bytes_per_s",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[float]",
+              "default": null
+            },
+            {
+              "name": "seconds_left",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[float]",
+              "default": null
+            },
+            {
+              "name": "quiet_s",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[float]",
+              "default": null
+            },
+            {
+              "name": "elapsed_s",
+              "kind": "positional_or_keyword",
+              "annotation": "float",
+              "default": 0.0
+            },
+            {
+              "name": "earlier_s",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[float]",
+              "default": null
+            },
+            {
+              "name": "earlier_other_model",
+              "kind": "positional_or_keyword",
+              "annotation": "bool",
+              "default": false
+            }
+          ],
+          "returns": "None",
+          "module": "depz_camera_sdk",
+          "source": {
+            "file": "depz_camera_sdk/progress.py",
+            "line": 55
+          },
+          "exported_as": [
+            "depz_camera_sdk.ProgressEvent"
+          ],
+          "doc": "One event of what takes time. A number that is not known is ``None``; none is a guess:\n``seconds_left`` is what is left of the bytes at the speed of the last seconds.",
+          "dataclass_fields": [
+            {
+              "name": "step",
+              "type": "str",
+              "doc": "``\"camera\"``, ``\"download\"``, ``\"prepare\"``, ``\"picture\"``, ``\"engines\"``. Here, in ``state`` and in\n``detail``: a word this version does not have yet is ``\"unknown(7)\"``, with the library's number."
+            },
+            {
+              "name": "state",
+              "type": "str",
+              "doc": "``\"begin\"``, ``\"going\"``, ``\"end\"``; ``\"stopped\"``: it did not do what it is for (the call says\nwhy, or goes on with another engine)."
+            },
+            {
+              "name": "detail",
+              "type": "str",
+              "default": "",
+              "doc": "``\"\"``, ``\"waiting_for_other\"``, ``\"checking\"``, ``\"unpacking\"``, ``\"building\"``, ``\"warmup\"``."
+            },
+            {
+              "name": "name",
+              "type": "str",
+              "default": "",
+              "doc": "The file, the engine, the component or the camera's serial."
+            },
+            {
+              "name": "item",
+              "type": "int",
+              "default": 1,
+              "doc": "Which of ``items`` files, from 1."
+            },
+            {
+              "name": "items",
+              "type": "int",
+              "default": 1,
+              "doc": "How many files."
+            },
+            {
+              "name": "done",
+              "type": "Optional[int]",
+              "default": null,
+              "doc": "Bytes of this file so far."
+            },
+            {
+              "name": "total",
+              "type": "Optional[int]",
+              "default": null,
+              "doc": "Bytes of this file."
+            },
+            {
+              "name": "bytes_per_s",
+              "type": "Optional[float]",
+              "default": null,
+              "doc": "Over the last 5 seconds."
+            },
+            {
+              "name": "seconds_left",
+              "type": "Optional[float]",
+              "default": null,
+              "doc": "Only while bytes arrive."
+            },
+            {
+              "name": "quiet_s",
+              "type": "Optional[float]",
+              "default": null,
+              "doc": "How long no byte has come, while some are awaited."
+            },
+            {
+              "name": "elapsed_s",
+              "type": "float",
+              "default": 0.0,
+              "doc": "Since the step began."
+            },
+            {
+              "name": "earlier_s",
+              "type": "Optional[float]",
+              "default": null,
+              "doc": "How long the same preparation took on this machine before."
+            },
+            {
+              "name": "earlier_other_model",
+              "type": "bool",
+              "default": false,
+              "doc": "``earlier_s`` is another model's on this engine."
+            }
+          ],
+          "members": []
+        },
+        {
+          "name": "set_progress",
+          "kind": "function",
+          "parameters": [
+            {
+              "name": "progress",
+              "kind": "positional_or_keyword",
+              "annotation": "Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]]"
+            }
+          ],
+          "returns": "None",
+          "module": "depz_camera_sdk",
+          "source": {
+            "file": "depz_camera_sdk/progress.py",
+            "line": 112
+          },
+          "exported_as": [
+            "depz_camera_sdk.set_progress"
+          ],
+          "doc": "Tell ``progress(event)`` (a :class:`~depz_camera_sdk.ProgressEvent`) of every call that takes\ntime and is given no function of its own - a model's download, its preparation, a pipeline's\nstart, an engine pack's installation - and of the wait for a pipeline's first picture::\n\n    set_progress(lambda e: print(e.step, e.state, e.done, e.total))\n\nIt is called on the thread of the call, inside it, at least once a second; a true return cancels\nthe call (``DepzError`` ``aborted``), an exception too, see :mod:`depz_camera_sdk.progress`. For the whole program,\nwhatever :func:`configure` changes later; a call under way is told from its next event. ``None``: the SDK's own line in a terminal again, as at the\nstart of the program; for silence set ``Settings(progress=\"off\")`` or ``DEPZ_PROGRESS=off``."
+        }
+      ]
+    },
+    {
       "title": "_Settings",
       "symbols": [
         {
@@ -16164,13 +16452,19 @@
               "kind": "positional_or_keyword",
               "annotation": "Optional[bool]",
               "default": null
+            },
+            {
+              "name": "progress",
+              "kind": "positional_or_keyword",
+              "annotation": "str",
+              "default": "auto"
             }
           ],
           "returns": "None",
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/_settings.py",
-            "line": 89
+            "line": 91
           },
           "exported_as": [
             "depz_camera_sdk.Settings"
@@ -16248,6 +16542,12 @@
               "type": "Optional[bool]",
               "default": null,
               "doc": "Time a live camera's frames by its own clock (``FrameTiming.time_source``\n``\"device_clock\"``). ``False``: every frame by its arrival (``\"arrival\"``, with\na larger ``timestamp_uncertainty_ns``). ``None``: on on Linux; on Windows and macOS,\nwhere the clock of a Varius, a Minima and a Clarity is read by command beside\nthe stream while the camera delivers up to 40 frames a second (whatever the\nmode's rate), on by default for some camera families only: on macOS for the Clarity, about 80 % of whose\nframes have the camera's time, the others say ``\"arrival\"`` (docs/guide.md). A source keeps what was in force when it was made."
+            },
+            {
+              "name": "progress",
+              "type": "str",
+              "default": "auto",
+              "doc": "How a call that takes time and is given no progress function shows itself on standard error:\n``\"auto\"`` (one line of a terminal for a step of more than a second; nothing where there is no\nterminal), ``\"off\"``, ``\"plain\"`` (lines of their own, one every 10 s), ``\"json\"`` (one document a\nline, schema ``depz.start/1``; terminal or not). A function (:func:`set_progress`, or a\ncall's ``progress=``) takes its place."
             }
           ],
           "members": [
@@ -16267,7 +16567,7 @@
                 }
               ],
               "returns": "depz_camera_sdk.Settings",
-              "doc": "The settings ``environ`` (default: this process's environment\nnow) gives; a variable that is not set leaves its field's default.\n``DepzError`` ``invalid_argument``: a mode ``DEPZ_RECALIBRATION``\ndoes not name, an address or a time the fields refuse, and\n``DEPZ_CALIBRATION_API`` (removed in 0.8) set to anything."
+              "doc": "The settings ``environ`` (default: this process's environment\nnow) gives; a variable that is not set leaves its field's default.\n``DepzError`` ``invalid_argument``: a mode ``DEPZ_RECALIBRATION``\nor ``DEPZ_PROGRESS`` does not name, an address or a time the fields refuse, and\n``DEPZ_CALIBRATION_API`` (removed in 0.8) set to anything."
             },
             {
               "name": "recalibration_config",
@@ -16308,7 +16608,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/_settings.py",
-            "line": 320
+            "line": 343
           },
           "exported_as": [
             "depz_camera_sdk.configure"
@@ -16323,7 +16623,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/_settings.py",
-            "line": 310
+            "line": 333
           },
           "exported_as": [
             "depz_camera_sdk.current_settings"

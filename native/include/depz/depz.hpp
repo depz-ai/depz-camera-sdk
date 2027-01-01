@@ -421,6 +421,11 @@ class Context : public detail::Handle<depz_context, depz_context_release> {
     detail::check(depz_context_create(cfg, &c));
     return Context(c);
   }
+  /* Who is told what this context's blocking calls do (depz_context_set_progress), e.g.
+   * ctx.set_progress(depz_progress_print, ctx.get()); nullptr: nobody. */
+  void set_progress(depz_progress_event_fn fn, void *user = nullptr) {
+    detail::check(depz_context_set_progress(get(), fn, user));
+  }
 };
 
 /* A calibration: a value; every change makes a new one (Python: Calibration). */
@@ -1506,7 +1511,7 @@ class Pipeline : public detail::Handle<depz_pipeline, depz_pipeline_release> {
     detail::check(depz_pipeline_create(source.get(), raw.data(), raw.size(), cfg, &p));
     return Pipeline(p);
   }
-  void start(depz_progress_fn progress = nullptr, void *user = nullptr) {
+  void start(depz_progress_event_fn progress = nullptr, void *user = nullptr) {
     detail::check(depz_pipeline_start(get(), progress, user));
   }
   /* The next frame; nothing within timeout_ms: DepzError(ErrorCode::TIMEOUT); the end of a
@@ -1663,7 +1668,7 @@ class Inference : public detail::Handle<depz_inference, depz_inference_release> 
  public:
   using Handle::Handle;
   static Inference create(const Context &ctx, const char *slug, const char *variant, const char *engine = nullptr,
-                          int32_t in_w = 0, int32_t in_h = 0, depz_progress_fn progress = nullptr,
+                          int32_t in_w = 0, int32_t in_h = 0, depz_progress_event_fn progress = nullptr,
                           void *user = nullptr) {
     depz_inference *inf = nullptr;
     detail::check(depz_inference_create(ctx.get(), slug, variant, engine, in_w, in_h, progress, user, &inf));
@@ -1673,7 +1678,7 @@ class Inference : public detail::Handle<depz_inference, depz_inference_release> 
    * INVALID_ARGUMENT naming it, before anything is loaded). */
   static Inference create(const Context &ctx, const char *slug, const char *variant, const char *engine,
                           int32_t in_w, int32_t in_h, const EngineOptions &options,
-                          depz_progress_fn progress = nullptr, void *user = nullptr) {
+                          depz_progress_event_fn progress = nullptr, void *user = nullptr) {
     depz_inference *inf = nullptr;
     detail::check(depz_inference_create_with_options(ctx.get(), slug, variant, engine, in_w, in_h, &options,
                                                      progress, user, &inf));
@@ -1862,13 +1867,13 @@ inline bool is_model_cached(const Context &ctx, const char *slug, const char *va
   return cached != 0;
 }
 
-/* Offline preparation: downloads (and checks) those files; blocks. progress: the "download"
- * bytes, a nonzero return cancels (ErrorCode::ABORTED). Returns the files' absolute paths
+/* Offline preparation: downloads (and checks) those files; blocks. progress (nullptr:
+ * the context's): DEPZ_PROGRESS_STEP_DOWNLOAD, a nonzero return cancels (ErrorCode::ABORTED). Returns the files' absolute paths
  * under the cache root, the entry point first (none for a classical matcher;
  * depz_model_files). Python: download_model(). */
 inline std::vector<std::string> download_model(const Context &ctx, const char *slug, const char *variant,
                                                const char *engine = nullptr, int32_t in_w = 0, int32_t in_h = 0,
-                                               depz_progress_fn progress = nullptr, void *user = nullptr) {
+                                               depz_progress_event_fn progress = nullptr, void *user = nullptr) {
   detail::check(depz_model_download(ctx.get(), slug, variant, engine, in_w, in_h, progress, user));
   return detail::string_array(detail::text([&](char *buf, size_t cap, size_t *needed) {
     return depz_model_files(ctx.get(), slug, variant, engine, in_w, in_h, buf, cap, needed);
@@ -2002,6 +2007,67 @@ inline EngineSlug parse_engine_slug(const char *slug) {
   }
   if (!kind || !device_or_ep) throw DepzError(ErrorCode::INTERNAL, "not an engine slug's parts: " + json);
   return out;
+}
+
+/* What to prepare (depz_prepare_options_t) and what was (depz_prepared_t). */
+using PrepareOptions = depz_prepare_options_t;
+using PreparedModel = depz_prepared_t;
+inline PrepareOptions prepare_options() {
+  PrepareOptions o;
+  depz_prepare_options_init(&o);
+  return o;
+}
+/* Does now what the first start with a model would do: a missing engine pack, the model's download,
+ * its preparation on the engine; blocks, up to minutes (depz_prepare_model). options nullptr: what is
+ * recommended on this computer. A nonzero return of progress cancels (ErrorCode::ABORTED). */
+inline PreparedModel prepare_model(const Context &ctx, const PrepareOptions *options = nullptr,
+                                   depz_progress_event_fn progress = nullptr, void *user = nullptr) {
+  auto v = detail::record<PreparedModel>();
+  detail::check(depz_prepare_model(ctx.get(), options, progress, user, &v));
+  return v;
+}
+
+/* One line of the self-check: status is DEPZ_CHECK_OK, _INFO, _WARN or _FAIL. */
+struct CheckItem {
+  depz_check_status status = DEPZ_CHECK_OK;
+  std::string id, code, message, fix;
+};
+/* The self-check's report. */
+class CheckReport : public detail::Handle<depz_check_report, depz_check_report_release> {
+ public:
+  using Handle::Handle;
+  std::vector<CheckItem> items() const {
+    size_t n = 0;
+    detail::check(depz_check_report_count(get(), &n));
+    std::vector<CheckItem> v;
+    for (size_t i = 0; i < n; i++) {
+      auto one = detail::record<depz_check_item_t>();
+      detail::check(depz_check_report_at(get(), i, &one));
+      v.push_back({one.status, one.id, one.code, one.message, one.fix});
+    }
+    return v;
+  }
+  /* No item failed. */
+  bool ok() const {
+    for (const CheckItem &i : items())
+      if (i.status == DEPZ_CHECK_FAIL) return false;
+    return true;
+  }
+  /* The whole report as JSON (depz.check/1). */
+  std::string json() const {
+    return detail::text([&](char *buf, size_t cap, size_t *needed) { return depz_check_report_json(get(), buf, cap, needed); });
+  }
+};
+/* Looks at this computer: what is installed for the SDK, what is missing and what repairs it; changes
+ * nothing (depz_check). expect_engine "": any. camera_scan false: the cameras are listed only. */
+inline CheckReport check_computer(const Context &ctx, const std::string &expect_engine = "", bool camera_scan = true) {
+  depz_check_options_t o;
+  depz_check_options_init(&o);
+  if (!expect_engine.empty()) o.expect_engine = expect_engine.c_str();
+  o.camera_scan = camera_scan ? DEPZ_SWITCH_ON : DEPZ_SWITCH_OFF;
+  depz_check_report *r = nullptr;
+  detail::check(depz_check(ctx.get(), &o, &r));
+  return CheckReport(r);
 }
 
 /* ---- depth: depz/depth.h -------------------------------------------------- */

@@ -57,15 +57,20 @@ extension Inference {
 
 /// Fetches the files a model runs into the cache (Python: download_model), so that
 /// buildInference needs no network; the files' paths, the entry point first ([] for a classical
-/// matcher). A failed download: `download_failed`, nothing cached.
+/// matcher). A failed download: `download_failed`, nothing cached. progress: the step
+/// ``ProgressStep/download``, which of how many files, its bytes, the speed, the time left; nothing when all is
+/// there. A cancel keeps what came, and the next call goes on from it. nil: the function of ``setProgress(_:)``.
 @discardableResult
-public func downloadModel(_ slug: String, _ variant: String, engine: String? = nil) throws(DepzError) -> [String] {
+public func downloadModel(_ slug: String, _ variant: String, engine: String? = nil,
+                          inputSize: (width: Int32, height: Int32)? = nil,
+                          progress: ProgressFunction? = nil) throws(DepzError) -> [String] {
+    let (w, h) = (inputSize?.width ?? 0, inputSize?.height ?? 0)
     let ctx = try context()
     let t: String = try withCString(slug, "slug") { (s) throws(DepzError) in
         try withCString(variant, "variant") { (v) throws(DepzError) in
             try withOptionalCString(engine, "engine") { (e) throws(DepzError) in
-                try check(depz_model_download(ctx.raw, s, v, e, 0, 0, nil, nil))
-                return try text { depz_model_files(ctx.raw, s, v, e, 0, 0, $0, $1, $2) }
+                try withProgress(progress) { depz_model_download(ctx.raw, s, v, e, w, h, $0, $1) }
+                return try text { depz_model_files(ctx.raw, s, v, e, w, h, $0, $1, $2) }
             }
         }
     }
@@ -97,15 +102,20 @@ public struct InferenceInfo: Sendable, Equatable {
 
 /// A model of the catalog (contracts/models.json: slug "sgbm", "lightstereo", ...; its variant)
 /// on an engine (nil: the SDK's choice) at an input size (nil: the variant's own; a classical
-/// matcher takes any). Downloads it on first use (Python: build_inference).
+/// matcher takes any). Downloads it on first use (Python: build_inference). progress: the step
+/// ``ProgressStep/download`` for the files that are not there, then ``ProgressStep/prepare`` while the engine is made;
+/// return false to cancel (`aborted`, nothing created). nil: the function of ``setProgress(_:)``.
 public func buildInference(_ slug: String, _ variant: String, engine: String? = nil,
-                           inputSize: (width: Int32, height: Int32)? = nil) throws(DepzError) -> Inference {
+                           inputSize: (width: Int32, height: Int32)? = nil,
+                           progress: ProgressFunction? = nil) throws(DepzError) -> Inference {
     let ctx = try context()
     var raw: OpaquePointer?
     try withCString(slug, "slug") { (s) throws(DepzError) in
         try withCString(variant, "variant") { (v) throws(DepzError) in
             try withOptionalCString(engine, "engine") { (e) throws(DepzError) in
-                try check(depz_inference_create(ctx.raw, s, v, e, inputSize?.width ?? 0, inputSize?.height ?? 0, nil, nil, &raw))
+                try withProgress(progress) {
+                    depz_inference_create(ctx.raw, s, v, e, inputSize?.width ?? 0, inputSize?.height ?? 0, $0, $1, &raw)
+                }
             }
         }
     }

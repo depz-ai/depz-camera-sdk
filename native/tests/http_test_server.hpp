@@ -53,6 +53,8 @@ struct Route {
   bool ignore_range = false;   // answers a Range with 200 and the whole body
   int64_t cut_after = -1;      // >= 0: sends the headers of the whole answer, then this many bytes, then closes
   int cut_times = 1;           // how many requests are cut (then it serves normally)
+  int64_t hold_after = -1;     // >= 0: waits hold_ms after this many bytes
+  int hold_ms = 2000;
   std::string location;        // a 302 to this URL
   bool answer = false;         // the status and the body as they are (Content-Type: answer_type)
   std::string answer_type = "application/json";
@@ -277,7 +279,11 @@ class HttpTestServer {
     out += "Accept-Ranges: bytes\r\nConnection: close\r\n\r\n";
     send_all(c, out.data(), out.size());
     const size_t n = r.cut_after >= 0 ? std::min(part.size(), static_cast<size_t>(r.cut_after)) : part.size();
-    send_all(c, part.data(), n);
+    const size_t first = r.hold_after >= 0 ? std::min(n, static_cast<size_t>(r.hold_after)) : n;
+    send_all(c, part.data(), first);
+    for (int waited = 0; first < n && waited < r.hold_ms && !stop_; waited += 10)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    send_all(c, part.data() + first, n - first);
   }
 
   socket_t listener_ = kNoSocket;

@@ -366,7 +366,7 @@ def build_pipeline(source: "FrameSource", description: dict,
     :attr:`PipelineConfig.canvas_size` (a config naming another size:
     ``invalid_argument``, path ``/canvas``). Building a stage may download and
     load its model (the depth stage: ``build_inference``), reported to
-    ``progress`` (``progress(stage, done, total)``,
+    ``progress`` (``progress(event)``,
     :mod:`depz_camera_sdk.progress`; a cancel raises ``aborted``). Does no
     other I/O: :meth:`Pipeline.start` opens the source."""
     from .pipeline import Pipeline

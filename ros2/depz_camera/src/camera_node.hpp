@@ -55,6 +55,7 @@ private:
   std::shared_ptr<Connection> connect(const std::string & serial);
   void follow_streams();
   void diagnose();
+  void publish_status(const StreamReport & report);
   void say_blind();
   void use_calibration_file(depz::Pipeline & pipeline);
   void check_calibration_serial(const std::string & serial);

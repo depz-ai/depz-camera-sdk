@@ -2115,11 +2115,11 @@ TEST_CASE("start: a cancelled progress is aborted before the source opens") {
   depz_source *src = cs.make(c.ctx);
   depz_pipeline *p = nullptr;
   REQUIRE(depz_pipeline_create(src, nullptr, 0, nullptr, &p) == DEPZ_OK);
-  auto cancel = [](void *, const char *, int64_t, int64_t) -> int32_t { return 1; };
+  auto cancel = [](void *, const depz_progress_event_t *) -> int32_t { return 1; };
   CHECK(depz_pipeline_start(p, cancel, nullptr) == DEPZ_E_ABORTED);
   CHECK(last_error().code == DEPZ_E_ABORTED);
-  // Pipeline._open_and_spawn: ("warmup", 0, 1) comes before the open; a cancel there
-  // leaves the source as it was (never opened, so nothing to close)
+  // the camera step begins before the open; a cancel there leaves the source as it was (never opened, so
+  // nothing to close)
   CHECK(cs.opened == 0);
   CHECK(cs.closed == 0);
   depz_pipeline_release(p);
@@ -4756,9 +4756,13 @@ std::string last_message() {
 struct ProgressLog {
   std::vector<std::string> calls;
   int cancel_at = -1;  // the index of the call that cancels
-  static int32_t fn(void *u, const char *stage, int64_t done, int64_t total) {
+  static int32_t fn(void *u, const depz_progress_event_t *e) {
+    static const char *const steps[] = {"camera", "download", "prepare", "picture", "engines"};
+    static const char *const states[] = {" begin", " going", " end", " stopped"};
     auto *l = static_cast<ProgressLog *>(u);
-    l->calls.push_back(std::string(stage) + " " + std::to_string(done) + "/" + std::to_string(total));
+    if (e->state == DEPZ_PROGRESS_GOING) return 0;  // told by the clock: not the same number each run
+    l->calls.push_back(std::string(steps[e->step]) + states[e->state] +
+                       (e->state == DEPZ_PROGRESS_BEGIN && e->detail == DEPZ_PROGRESS_DETAIL_WARMUP ? " warmup" : ""));
     return static_cast<int>(l->calls.size()) - 1 == l->cancel_at ? 1 : 0;
   }
 };
@@ -4779,7 +4783,7 @@ TEST_CASE("canvas: a stage reads the canvas inside process only; it is never put
   REQUIRE(depz_pipeline_create(src, &sa, 1, &cfg, &p) == DEPZ_OK);
   ProgressLog log;
   REQUIRE(depz_pipeline_start(p, ProgressLog::fn, &log) == DEPZ_OK);
-  CHECK(log.calls == std::vector<std::string>{"warmup 0/1", "warmup 1/1"});
+  CHECK(log.calls == std::vector<std::string>{"camera begin", "camera end", "prepare begin warmup", "prepare end"});
   CHECK(a.warmups == 1);
   CHECK(a.prepared == 1);
   CHECK(a.geometry.is_rectified == 0);
@@ -4884,7 +4888,7 @@ TEST_CASE("warmup: once in start; its failure fails start; a cancelled start war
     CHECK(a.warmups == 1);
     CHECK(cs.opened == 1);
     CHECK(cs.closed == 1);
-    CHECK(log.calls == std::vector<std::string>{"warmup 0/1"});  // (1, 1) only after a warmup that ended well
+    CHECK(log.calls == std::vector<std::string>{"camera begin", "camera end", "prepare begin warmup", "prepare stopped"});
     CHECK(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_E_INVALID_STATE);  // spent
     depz_pipeline_release(p);
     depz_stage_release(sa);
@@ -4909,6 +4913,155 @@ TEST_CASE("warmup: once in start; its failure fails start; a cancelled start war
     depz_source_release(src);
   }
 }
+
+TEST_CASE("the first picture: told to the context's function once; a cancel ends the get, not the pipeline") {
+  const auto run = [](ProgressLog &log, int gets) {
+    Context c;
+    CountingSource cs;
+    REQUIRE(depz_context_set_progress(c.ctx, ProgressLog::fn, &log) == DEPZ_OK);
+    depz_source *src = cs.make(c.ctx);
+    depz_pipeline *p = nullptr;
+    depz_pipeline_config_t cfg;
+    depz_pipeline_config_init(&cfg);
+    cfg.output_drop_policy = DEPZ_DROP_BLOCK;
+    REQUIRE(depz_pipeline_create(src, nullptr, 0, &cfg, &p) == DEPZ_OK);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);  // told to the context's too
+    std::vector<depz_status> got;
+    for (int i = 0; i < gets; i++) {
+      depz_frame *f = nullptr;
+      got.push_back(depz_pipeline_get(p, 5000, &f));
+      if (f != nullptr) depz_frame_release(f);
+    }
+    CHECK(depz_pipeline_stop(p) == DEPZ_OK);
+    depz_pipeline_release(p);
+    depz_source_release(src);
+    return got;
+  };
+  ProgressLog log;
+  CHECK(run(log, 3) == std::vector<depz_status>(3, DEPZ_OK));
+  CHECK(log.calls == std::vector<std::string>{"camera begin", "camera end", "picture begin", "picture end"});
+  ProgressLog stop;
+  stop.cancel_at = 2;
+  CHECK(run(stop, 2) == std::vector<depz_status>{DEPZ_E_ABORTED, DEPZ_OK});
+  CHECK(stop.calls == std::vector<std::string>{"camera begin", "camera end", "picture begin"});
+}
+
+TEST_CASE("the first picture: of two gets at once one tells, and the step ends once whoever takes the frame") {
+  for (int round = 0; round < 40; round++) {
+    CAPTURE(round);
+    Context c;
+    CountingSource cs;
+    ProgressLog log;
+    REQUIRE(depz_context_set_progress(c.ctx, ProgressLog::fn, &log) == DEPZ_OK);
+    depz_source *src = cs.make(c.ctx);
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(src, nullptr, 0, nullptr, &p) == DEPZ_OK);
+    REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+    const auto get = [&](int32_t timeout_ms) {
+      depz_frame *f = nullptr;
+      const depz_status s = depz_pipeline_get(p, timeout_ms, &f);
+      if (f != nullptr) depz_frame_release(f);
+      return s;
+    };
+    std::thread other([&] { get(round % 3); });
+    get(round % 2);
+    other.join();
+    CHECK(get(5000) == DEPZ_OK);
+    std::string told;
+    for (const std::string &call : log.calls) told += call + ", ";
+    CAPTURE(told);
+    CHECK(log.calls == std::vector<std::string>{"camera begin", "camera end", "picture begin", "picture end"});
+    CHECK(depz_pipeline_stop(p) == DEPZ_OK);
+    depz_pipeline_release(p);
+    depz_source_release(src);
+  }
+}
+
+TEST_CASE("the first picture: the get that told is gone when another takes the frame; the step still ends") {
+  Context c;
+  CountingSource cs;
+  cs.n = 0;
+  ProgressLog log;
+  REQUIRE(depz_context_set_progress(c.ctx, ProgressLog::fn, &log) == DEPZ_OK);
+  depz_source *src = cs.make(c.ctx);
+  depz_pipeline *p = nullptr;
+  REQUIRE(depz_pipeline_create(src, nullptr, 0, nullptr, &p) == DEPZ_OK);
+  REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
+  depz_status first = DEPZ_OK, second = DEPZ_E_INTERNAL;
+  depz_frame *f = nullptr;
+  std::thread tells([&] {
+    depz_frame *none = nullptr;
+    first = depz_pipeline_get(p, 400, &none);
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  std::thread takes([&] { second = depz_pipeline_get(p, 10000, &f); });
+  tells.join();
+  cs.n = 1;
+  takes.join();
+  CHECK(first == DEPZ_E_TIMEOUT);
+  CHECK(second == DEPZ_OK);
+  CHECK(log.calls == std::vector<std::string>{"camera begin", "camera end", "picture begin", "picture end"});
+  if (f != nullptr) depz_frame_release(f);
+  CHECK(depz_pipeline_stop(p) == DEPZ_OK);
+  depz_pipeline_release(p);
+  depz_source_release(src);
+}
+
+#if !defined(_WIN32)
+// What the library writes to standard error while `work` runs.
+static std::string stderr_of(const std::function<void()> &work) {
+  std::FILE *file = std::tmpfile();
+  REQUIRE(file != nullptr);
+  std::fflush(stderr);
+  const int kept = ::dup(2);
+  ::dup2(::fileno(file), 2);
+  work();
+  std::fflush(stderr);
+  ::dup2(kept, 2);
+  ::close(kept);
+  std::string text(static_cast<size_t>(std::max(0L, (std::fseek(file, 0, SEEK_END), std::ftell(file)))), 0);
+  std::rewind(file);
+  text.resize(std::fread(text.data(), 1, text.size(), file));
+  std::fclose(file);
+  return text;
+}
+
+TEST_CASE("the first picture: no line of depz_progress_print for a start that was given a function") {
+  // 0: no function; 1: one that shows them itself; 2: one that hands them on, to be able to cancel
+  for (const int own : {0, 1, 2}) {
+    CAPTURE(own);
+    depz_config_t config;
+    depz_config_init(&config);
+    config.progress = DEPZ_PROGRESS_MODE_JSON;  // terminal or not
+    depz_context *ctx = nullptr;
+    REQUIRE(depz_context_create(&config, &ctx) == DEPZ_OK);
+    REQUIRE(depz_context_set_progress(ctx, &depz_progress_print, ctx) == DEPZ_OK);
+    CountingSource cs;
+    depz_source *src = cs.make(ctx);
+    depz_pipeline *p = nullptr;
+    REQUIRE(depz_pipeline_create(src, nullptr, 0, nullptr, &p) == DEPZ_OK);
+    ProgressLog log;
+    depz_status got = DEPZ_E_TIMEOUT;
+    const std::string text = stderr_of([&] {
+      const auto hands_on = [](void *user, const depz_progress_event_t *e) { return depz_progress_print(user, e); };
+      const depz_status started = own == 0   ? depz_pipeline_start(p, nullptr, nullptr)
+                                  : own == 1 ? depz_pipeline_start(p, ProgressLog::fn, &log)
+                                             : depz_pipeline_start(p, hands_on, ctx);
+      if (started != DEPZ_OK) return;
+      depz_frame *f = nullptr;
+      got = depz_pipeline_get(p, 5000, &f);
+      if (f != nullptr) depz_frame_release(f);
+    });
+    CHECK(got == DEPZ_OK);
+    CHECK((text.find("\"picture\"") != std::string::npos) == (own != 1));
+    CHECK((text.find("\"camera\"") != std::string::npos) == (own != 1));
+    CHECK(depz_pipeline_stop(p) == DEPZ_OK);
+    depz_pipeline_release(p);
+    depz_source_release(src);
+    depz_context_release(ctx);
+  }
+}
+#endif
 
 // A source's close and open are not starved by a grab loop (the lock is not fair: a thread
 // that grabs again at once could keep a close waiting as long as the scheduler liked; seen:

@@ -3,7 +3,6 @@
 
 import CDepzSlam
 @_spi(DepzModule) import DepzCameraSdk
-import Synchronization
 
 #if canImport(Darwin)
 import Darwin
@@ -206,8 +205,8 @@ private func loadedLibrary() throws(DepzError) -> UnsafePointer<depz_slam_librar
 }
 
 /// The sessions of this process that are not released (their addresses), and how one is stopped.
-private let running = Mutex<Set<UInt>>([])
-private let stopFunction = Mutex<(@Sendable (UInt) -> Void)?>(nil)
+private let running = Locked<Set<UInt>>([])
+private let stopFunction = Locked<(@Sendable (UInt) -> Void)?>(nil)
 
 /// The library's threads must not run on while the process takes it down. Registered after the library is
 /// loaded, so it runs before the library's own end.

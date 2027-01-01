@@ -355,6 +355,7 @@ set(DEPZ_BASE_SOURCES
     src/base/image_ops.cpp
     src/base/pipeline.cpp
     src/base/pipeline_recording.cpp
+    src/base/progress_print.cpp
     src/base/recalibration.cpp
     src/base/sources.cpp
     src/base/stages.cpp
@@ -385,7 +386,12 @@ depz_add_module(depz_inference
     src/inference/inference.cpp
     src/inference/models.cpp
     src/inference/settings.cpp
-    src/models/catalog.cpp)
+    src/models/catalog.cpp
+    src/setup/check.cpp
+    src/setup/check_cameras.cpp
+    src/setup/prepare.cpp
+    src/cameras/camera_models.cpp   # the name rule (check_cameras.cpp); libdepz does not export it
+    src/cameras/name_rule.cpp)
 
 depz_add_module(depz_depth
   BUILDING DEPZ_BUILDING_DEPTH
@@ -410,6 +416,18 @@ add_executable(depz_cli tools/depz/main.cpp)
 # depz.pdb in the same folder (a race at -j, and the symbols of one of them lost).
 set_target_properties(depz_cli PROPERTIES OUTPUT_NAME depz PDB_NAME depz_cli)
 target_link_libraries(depz_cli PRIVATE depz_inference depz_json depz_warnings)
+# `depz-camera prepare | check`, for people: in every package (the wheel, npm, NuGet, the archive)
+add_executable(depz_camera_cli tools/depz-camera/main.cpp)
+set_target_properties(depz_camera_cli PROPERTIES OUTPUT_NAME depz-camera PDB_NAME depz_camera_cli)
+target_link_libraries(depz_camera_cli PRIVATE depz_inference depz depz_json depz_warnings)
+target_compile_definitions(depz_camera_cli PRIVATE DEPZ_VERSION_STRING="${DEPZ_VERSION}")
+# Windows: the program carries its own C++ runtime. In a wheel the libraries' MSVCP140.dll has a name of
+# its own (delvewheel), and a computer without the Visual C++ package has none for a program.
+set_property(TARGET depz_camera_cli PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+if(APPLE)
+  target_link_options(depz_camera_cli PRIVATE
+    "LINKER:-sectcreate,__TEXT,__info_plist,${CMAKE_CURRENT_SOURCE_DIR}/tools/depz-camera/Info.plist")
+endif()
 endif()
 
 # ---- examples and tests ---------------------------------------------------------

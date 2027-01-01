@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Cameras (open, owner 2026-12-03): the attached devices (platform/), the DEPZ name rule (cameras/name_rule.hpp), the camera's
+// Cameras (open): the attached devices (platform/), the DEPZ name rule (cameras/name_rule.hpp), the camera's
 // family spec (cameras/camera_specs.hpp). Reading a camera's calibration is
 // closed (its storage: native-private, through the camera_calibration hook) and
 // is part of resolving it, as in the reference (camera_info.resolve_camera): a

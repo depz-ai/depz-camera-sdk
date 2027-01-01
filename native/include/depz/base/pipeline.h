@@ -129,8 +129,11 @@ DEPZ_API depz_status depz_pipeline_create(depz_source *s, depz_stage *const *sta
 
 /* Opens the source and prepares the stages (the depth stage warms its engine
  * up). Blocks. Once per pipeline: a second start, also after stop, is
- * DEPZ_E_INVALID_STATE. */
-DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_fn progress, void *user);
+ * DEPZ_E_INVALID_STATE. progress (NULL: the context's): DEPZ_PROGRESS_STEP_CAMERA while a camera or a
+ * program's own source opens (none for a recording), then DEPZ_PROGRESS_STEP_PREPARE with
+ * DEPZ_PROGRESS_DETAIL_WARMUP until the stages' first run is over (none without such a stage). A cancel
+ * before the open leaves the source as it was; one during it takes effect when the open returns. */
+DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_event_fn progress, void *user);
 
 /* The next frame, waiting up to timeout_ms (-1: no limit). Nothing within the
  * time: DEPZ_E_TIMEOUT. A finite source at its end with every frame taken:

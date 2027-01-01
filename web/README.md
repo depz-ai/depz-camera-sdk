@@ -41,16 +41,15 @@ The viewer opens with the two eyes; "Show depth" loads the rest.
 
 ## Where it works
 
-| Browser | Camera | Depth on |
-|---|---|---|
-| Chrome, Edge: Windows, macOS, Linux | yes | graphics card (WebGPU; the model Fast also through WebGL) or processor |
-| Firefox: Linux | a DEPZ Varius from firmware 8 on (a Varius V: 7), a Minima from 5 on or a Clarity from 4 on, in a mode made for it (960x720). Others: `mode_not_offered`, `reason` "firefox_linux". Recordings play | graphics card (WebGL, the model Fast) or processor |
-| Chrome: Android | no: the one phone tried (Galaxy S22, Android 13) shows a web page no DEPZ camera, `listCameras` gives an empty list. Recordings play (tried on the same phone). The React viewer has a button that opens the DEPZ Viewer app | tried with Fast |
-| any browser on an iPhone | no: `unsupported_platform` | - |
+| To open | Browser |
+|---|---|
+| a DEPZ camera | Chrome, Edge and other browsers made from Chromium, on Linux |
+| a DEPZ Varius from firmware 8 on (a Varius V: 7), a Minima from 5 on or a Clarity from 4 on, 768 x 432 per eye | Firefox on Linux too. For other cameras it says `mode_not_offered`: use Chrome or Chromium |
+| a recording | Chrome and Firefox on Linux, Chrome and Edge on Windows, Chrome on Android |
 
-Tried in December 2026 with versions 159 of the browsers: two cameras in Chromium on Linux, a Varius with the bytes of firmware 6 in Firefox
-on Linux; recordings in Chrome and Firefox on Linux and in Edge and Chrome on Windows, and in Chrome on Android. Not tried yet: a camera on Windows,
-macOS, an iPad, and the model Accurate.
+Depth runs on the graphics card or the processor; in Firefox on the graphics card through WebGL (the model Fast), and on Android with the
+model Fast. No browser on a phone opens a camera: on Android `listCameras()` is empty, and the React viewer has a button that opens
+the DEPZ Camera Viewer app; on an iPhone the package does not run at all (`unsupported_platform`).
 
 The page must be served over https or from localhost. No special headers are needed. A page that
 forbids cameras by its own header must allow them: `Permissions-Policy: camera=(self)`.

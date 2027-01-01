@@ -2,8 +2,6 @@
 //
 // macOS: UVC class requests through IOUSBHost: see darwin_usb.hpp. Python:
 // darwin._UvcTransport (_find_depz_service, control, close). Compiled with ARC.
-//
-// HARDWARE-TESTED 2026-12-04 on a Mac with the DEPZ Clarity CN7U6JFABC (porting.md).
 #import <Foundation/Foundation.h>
 #import <IOKit/IOKitLib.h>
 #import <IOUSBHost/IOUSBHost.h>

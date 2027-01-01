@@ -26,6 +26,7 @@
 #include <thread>
 #include <vector>
 
+#include "heard.hpp"
 #include "base/async_stage.hpp"
 #include "base/awake_clock.hpp"
 #include "base/objects.hpp"
@@ -1457,7 +1458,7 @@ TEST_CASE("frames in flight: a stop from a callback of start ends that start wit
       if (w == where) stopped = depz_pipeline_stop(p);
     }
   };
-  for (const char *where : {"progress 0", "progress 1", "warmup", "prepare", "open"}) {
+  for (const char *where : {"camera begin", "camera end", "prepare begin warmup", "prepare end", "warmup", "prepare", "open"}) {
     CAPTURE(where);
     Own own;
     own.where = where;
@@ -1497,8 +1498,8 @@ TEST_CASE("frames in flight: a stop from a callback of start ends that start wit
     depz_stage *st = nullptr;
     REQUIRE(depz_stage_create(&vt, &st) == DEPZ_OK);
     REQUIRE(depz_pipeline_create(src, &st, 1, nullptr, &own.p) == DEPZ_OK);
-    const depz_progress_fn progress = [](void *u, const char *, int64_t done, int64_t) -> int32_t {
-      static_cast<Own *>(u)->at("progress " + std::to_string(done));
+    const depz_progress_event_fn progress = [](void *u, const depz_progress_event_t *e) -> int32_t {
+      static_cast<Own *>(u)->at(depz::testing::Heard::word(*e));
       return 0;
     };
     CHECK(depz_pipeline_start(own.p, progress, &own) == DEPZ_E_ABORTED);

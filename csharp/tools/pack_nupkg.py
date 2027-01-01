@@ -74,7 +74,7 @@ def absentable_platforms(registry: Path = REGISTRY) -> "set[str]":
             and v.get("kind") != "app" and v.get("enabled") and (v.get("nonblocking") or v.get("optional"))}
 LIBS = ("depz", "depz_inference", "depz_depth")
 DOCS = PurePosixPath("share/doc/depz")
-LICENCE_FILES = ("EULA", "LICENSE", "NOTICE")
+LICENCE_FILES = ("EULA", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES-models.txt")
 # one fixed time for every staged file (a reproducible package; the archives carry 1970, which
 # the zip format cannot hold)
 STAGED_MTIME = 315_619_200   # 1980-01-02 00:00 UTC
@@ -131,6 +131,11 @@ def check_macos_minimum(native: Path) -> None:
             if minos != MACOS_MIN:
                 raise SystemExit(f"{p.name}: built for macOS {minos[0]}.{minos[1]}, the package's minimum is "
                                  f"{MACOS_MIN[0]}.{MACOS_MIN[1]} (MACOSX_DEPLOYMENT_TARGET=15.0)")
+
+
+def command_name(rid: str) -> str:
+    """The SDK's command (depz-camera prepare, check) in runtimes/<rid>/native/."""
+    return "depz-camera.exe" if rid.startswith("win") else "depz-camera"
 
 
 def lib_names(rid: str) -> list[str]:
@@ -201,6 +206,11 @@ def stage(archive: Path, rid: str, runtimes: Path) -> "tuple[list[str], dict[str
             for f in sorted(libdir.glob("*.dll")):
                 if f.name not in want:
                     shutil.copy2(f, dst / f.name)
+        command = command_name(rid)
+        program = next(iter(sorted(root.glob(f"*/bin/{command}"))), None)
+        if program is None:
+            raise SystemExit(f"{archive.name}: no bin/{command}")
+        shutil.copy2(program, dst / command)   # tools/depz-camera.* start it
         engines = libdir / "depz-engines"
         if engines.is_dir():
             shutil.copytree(engines, dst / "depz-engines", symlinks=False, dirs_exist_ok=True)
@@ -250,9 +260,10 @@ def check(nupkg: Path, rids: list[str], docs: dict[str, bytes],
         names = set(z.namelist())
         # buildTransitive/: a build for one runtime keeps the plugins in depz-engines/
         need = {"lib/netstandard2.1/Depz.Camera.Sdk.dll", "lib/net8.0/Depz.Camera.Sdk.dll", "README.md",
-                "buildTransitive/Depz.Camera.Sdk.targets"}
+                "buildTransitive/Depz.Camera.Sdk.targets", "tools/depz-camera.sh", "tools/depz-camera.cmd"}
         for rid in rids:
             need |= {f"runtimes/{rid}/native/{n}" for n in lib_names(rid)}
+            need.add(f"runtimes/{rid}/native/{command_name(rid)}")
             need |= {f"runtimes/{rid}/native/{n}" for n in (staged or {}).get(rid, [])}
         need |= {f"licenses/{k}" for k in docs}
         missing = sorted(need - names)

@@ -13,7 +13,7 @@ Each camera family has its own pages next to this one:
 
 - **Pipeline**: [`Pipeline`](#pipeline), [`PipelineConfig`](#pipelineconfig), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`ErrorInfo`](#errorinfo), [`Stream`](#stream), [`Replay`](#replay), [`Recording`](#recording), [`RecordingOptions`](#recordingoptions), [`Stage`](#stage), [`StageFrame`](#stageframe), [`StageGeometry`](#stagegeometry), [`StagePending`](#stagepending), [`CanvasRequest`](#canvasrequest), [`StageBuildContext`](#stagebuildcontext), [`build_pipeline`](#build_pipeline), [`register_stage_kind`](#register_stage_kind), [`FramePacket`](#framepacket), [`PipelineMetrics`](#pipelinemetrics), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`Recalibration`](#recalibration), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationMode`](#recalibrationmode), [`RecalibrationProfile`](#recalibrationprofile), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`Correction`](#correction), [`ControlSet`](#controlset), [`Intrinsics`](#intrinsics), [`RecalibrationState`](#recalibrationstate), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationDistance`](#recalibrationdistance), [`RecalibrationReason`](#recalibrationreason), [`RecalibrationUnavailable`](#recalibrationunavailable), [`RecalibrationSample`](#recalibrationsample)
 - **Sources**: [`CameraSource`](#camerasource), [`MkvSource`](#mkvsource), [`FrameSource`](#framesource), [`RawFrame`](#rawframe), [`FrameTiming`](#frametiming), [`PointTime`](#pointtime), [`SourceInfo`](#sourceinfo), [`SourceStats`](#sourcestats), [`RECORDING_SCHEMA`](#recording_schema), [`RecordingTrack`](#recordingtrack), [`RecordingAttachment`](#recordingattachment), [`RecordedCamera`](#recordedcamera), [`RecordingInfo`](#recordinginfo), [`read_recording_info`](#read_recording_info), [`recording_json`](#recording_json)
-- **Inference**: [`__version__`](#__version__), [`InferenceSettings`](#inferencesettings), [`configure_inference`](#configure_inference), [`current_inference_settings`](#current_inference_settings), [`build_inference`](#build_inference), [`download_model`](#download_model), [`input_size_support`](#input_size_support), [`is_model_cached`](#is_model_cached), [`list_models`](#list_models), [`ModelInfo`](#modelinfo), [`ModelVariantInfo`](#modelvariantinfo), [`InferenceBase`](#inferencebase), [`get_inference`](#get_inference), [`register_inference`](#register_inference), [`InferenceVariant`](#inferencevariant), [`ModelFile`](#modelfile), [`host_info`](#host_info), [`HostInfo`](#hostinfo), [`GpuInfo`](#gpuinfo)
+- **Inference**: [`__version__`](#__version__), [`InferenceSettings`](#inferencesettings), [`configure_inference`](#configure_inference), [`current_inference_settings`](#current_inference_settings), [`build_inference`](#build_inference), [`download_model`](#download_model), [`input_size_support`](#input_size_support), [`is_model_cached`](#is_model_cached), [`prepare_model`](#prepare_model), [`check`](#check), [`list_models`](#list_models), [`ModelInfo`](#modelinfo), [`ModelVariantInfo`](#modelvariantinfo), [`InferenceBase`](#inferencebase), [`get_inference`](#get_inference), [`register_inference`](#register_inference), [`InferenceVariant`](#inferencevariant), [`ModelFile`](#modelfile), [`host_info`](#host_info), [`HostInfo`](#hostinfo), [`GpuInfo`](#gpuinfo)
 - **Engines**: [`describe_engines`](#describe_engines), [`list_engines`](#list_engines), [`EngineInfo`](#engineinfo), [`model_support`](#model_support), [`ModelSupport`](#modelsupport), [`RegionLimits`](#regionlimits), [`RunningEngineInfo`](#runningengineinfo), [`default_model`](#default_model), [`engine_cache_status`](#engine_cache_status), [`EngineCacheStatus`](#enginecachestatus), [`clear_engine_caches`](#clear_engine_caches), [`install_engines`](#install_engines), [`install_engines_from`](#install_engines_from), [`EngineInstallOptions`](#engineinstalloptions), [`list_engine_packs`](#list_engine_packs), [`verify_engine_packs`](#verify_engine_packs), [`prune_engine_packs`](#prune_engine_packs), [`EventFuture`](#eventfuture), [`InferenceEngine`](#inferenceengine), [`InferenceFuture`](#inferencefuture), [`make_engine`](#make_engine), [`parse_engine_slug`](#parse_engine_slug), [`tensorrt_precision`](#tensorrt_precision)
 - **Depth**: [`__version__`](#__version__), [`DepthStage`](#depthstage), [`DepthInferenceBase`](#depthinferencebase), [`NeuralInferenceBase`](#neuralinferencebase), [`NeuralStereoInferenceBase`](#neuralstereoinferencebase), [`NeuralMonoInferenceBase`](#neuralmonoinferencebase), [`ClassicStereoInferenceBase`](#classicstereoinferencebase), [`StereoPairOutput`](#stereopairoutput), [`IMAGENET_BLOB_MEAN`](#imagenet_blob_mean), [`IMAGENET_BLOB_SCALE`](#imagenet_blob_scale), [`plan_region`](#plan_region), [`RegionPlan`](#regionplan), [`RegionStatus`](#regionstatus), [`input_size_for_eye`](#input_size_for_eye), [`region_limits`](#region_limits), [`SgbmInference`](#sgbminference), [`StereoBMInference`](#stereobminference)
 - **Calibration**: [`Calibration`](#calibration), [`CanvasLayout`](#canvaslayout), [`EyeRectification`](#eyerectification), [`LensModel`](#lensmodel), [`InferenceRoi`](#inferenceroi), [`ViewGeometry`](#viewgeometry)
@@ -23,6 +23,7 @@ Each camera family has its own pages next to this one:
 - **Cache**: [`get_cache_dir`](#get_cache_dir)
 - **Depz_Camera_Sdk**: [`__version__`](#__version__), [`EXPOSURE_LOW_BLUR`](#exposure_low_blur), [`EXPOSURE_LOW_LIGHT`](#exposure_low_light), [`EXPOSURE_LOW_NOISE`](#exposure_low_noise)
 - **System**: [`system_info`](#system_info), [`SystemInfo`](#systeminfo), [`AttachedCamera`](#attachedcamera)
+- **Progress**: [`ProgressEvent`](#progressevent), [`set_progress`](#set_progress)
 - **_Settings**: [`Settings`](#settings), [`configure`](#configure), [`current_settings`](#current_settings)
 - **Logging_Setup**: [`configure_logging`](#configure_logging), [`enable_default_logging`](#enable_default_logging)
 - **Errors**: [`DepzError`](#depzerror), [`ErrorCode`](#errorcode)
@@ -66,16 +67,16 @@ Runtime changes: :meth:`controls` (per scope), :meth:`set_stream_enabled`,
 #### Pipeline.start
 
 ```python
-start(self, progress: Optional[Callable[[str, int, int], Optional[bool]]] = None) -> None
+start(self, progress: Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]] = None) -> None
 ```
 
 Open source, warm the stages up, spawn worker.
 
-``progress(stage, done, total)`` is told the ``"warmup"`` of the
-stages (their engines) (``(0, 1)`` / ``(1, 1)``: a first compile on some engines
-takes a minute) on the caller's thread; a true return at its start
-cancels the start (``DepzError`` ``aborted``) —
-:mod:`depz_camera_sdk.progress`.
+``progress(event)`` is told, on the caller's thread, the steps ``"camera"``
+(the source is opened) and ``"prepare"`` (the ``"warmup"`` of the stages' engines: a
+first compile on some engines takes a minute); a true return cancels the start (``DepzError`` ``aborted``) —
+:mod:`depz_camera_sdk.progress`. Without one: the function of
+:func:`~depz_camera_sdk.set_progress`, else a line in a terminal.
 
 If any step fails the pipeline is torn down exactly as
 :meth:`stop` would (source closed, warmup joined, stages shut
@@ -723,7 +724,7 @@ The eye the canvas's intrinsics, depth and cloud are in.
 ### StageBuildContext
 
 ```python
-class StageBuildContext(source: depz_camera_sdk.FrameSource, progress: Optional[Callable[[str, int, int], Optional[bool]]] = None) -> None
+class StageBuildContext(source: depz_camera_sdk.FrameSource, progress: Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]] = None) -> None
 ```
 
 What a stage's builder (:func:`register_stage_kind`) gets besides its
@@ -732,7 +733,7 @@ part of the description.
 ### build_pipeline
 
 ```python
-build_pipeline(source: depz_camera_sdk.FrameSource, description: dict, config: Optional[depz_camera_sdk.PipelineConfig] = None, *, progress: Optional[Callable[[str, int, int], Optional[bool]]] = None) -> depz_camera_sdk.Pipeline
+build_pipeline(source: depz_camera_sdk.FrameSource, description: dict, config: Optional[depz_camera_sdk.PipelineConfig] = None, *, progress: Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]] = None) -> depz_camera_sdk.Pipeline
 ```
 
 THE factory: a :class:`Pipeline` on ``source`` running the stages
@@ -743,7 +744,7 @@ module provides, ``unavailable``. The description's ``canvas`` is
 :attr:`PipelineConfig.canvas_size` (a config naming another size:
 ``invalid_argument``, path ``/canvas``). Building a stage may download and
 load its model (the depth stage: ``build_inference``), reported to
-``progress`` (``progress(stage, done, total)``,
+``progress`` (``progress(event)``,
 :mod:`depz_camera_sdk.progress`; a cancel raises ``aborted``). Does no
 other I/O: :meth:`Pipeline.start` opens the source.
 
@@ -2481,7 +2482,7 @@ was imported in.
 ### build_inference
 
 ```python
-build_inference(inference_slug: str, inference_variant_slug: str, *, engine: Optional[str] = None, input_size: Optional[tuple[int, int]] = None, progress: Optional[Callable[[str, int, int], Optional[bool]]] = None, engine_options: Optional[dict] = None) -> depz_camera_sdk_inference.InferenceBase
+build_inference(inference_slug: str, inference_variant_slug: str, *, engine: Optional[str] = None, input_size: Optional[tuple[int, int]] = None, progress: Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]] = None, engine_options: Optional[dict] = None) -> depz_camera_sdk_inference.InferenceBase
 ```
 
 One-shot: ``(inference_slug, variant_slug)`` → fully-initialized
@@ -2523,11 +2524,12 @@ the models and sizes DEPZ built for it, the CPU for the rest. No engine
 installed raises ``unavailable``. All of these are raised before
 anything is downloaded; a failed download raises ``download_failed``.
 
-``progress(stage, done, total)`` — told, on the caller's thread, the
-``"download"`` bytes, ``"prepare"`` (the engine is created for the
-model) and ``"build"`` (TensorRT builds a plan: minutes, once); a true
+``progress(event)`` — told, on the caller's thread, the steps
+``"download"`` (its bytes) and ``"prepare"`` (the engine is created for the
+model; ``"building"``: TensorRT builds a plan, minutes, once); a true
 return cancels the call (``aborted``) —
-:mod:`depz_camera_sdk.progress`. Silent without one.
+:mod:`depz_camera_sdk.progress`. Without one: the function of
+:func:`~depz_camera_sdk.set_progress`, else a line in a terminal.
 
 ``input_size`` — ``(H, W)`` of the model input when it should differ
 from the variant's own, e.g. the canvas of a region of interest
@@ -2568,7 +2570,7 @@ engine yourself for those: ``cls(engine=make_engine(slug, path, **options))``.
 ### download_model
 
 ```python
-download_model(inference_slug: str, inference_variant_slug: str, *, engine: Optional[str] = None, input_size: Optional[tuple[int, int]] = None, progress: Optional[Callable[[str, int, int], Optional[bool]]] = None) -> list[pathlib.Path]
+download_model(inference_slug: str, inference_variant_slug: str, *, engine: Optional[str] = None, input_size: Optional[tuple[int, int]] = None, progress: Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]] = None) -> list[pathlib.Path]
 ```
 
 Download (and check) the files :func:`build_inference` would run for
@@ -2582,8 +2584,8 @@ The engine and the size are checked first, as in
 ``DepzError`` (``model_not_offered``) before any byte is fetched; with
 no ``engine`` the engine :func:`build_inference` would take decides the
 file (on a Rockchip board the NPU's own file). A failed download raises
-``download_failed``. ``progress(stage, done, total)`` is told the
-``"download"`` bytes on the caller's thread; a true return cancels
+``download_failed``. ``progress(event)`` is told the
+step ``"download"`` on the caller's thread; a true return cancels
 (``aborted``) — :mod:`depz_camera_sdk.progress`.
 
 ### input_size_support
@@ -2609,8 +2611,8 @@ None the engine :func:`build_inference` would take for the family
   empty when the model is not offered there.
 
 ``sizes`` is the catalog's own ``(H, W)`` list, or the prebuilt list
-(without the sizes whose files were measured on a board of this
-processor outside the tolerance). Pure — no downloads.
+(without the sizes whose files are not accurate enough on this
+processor). Pure — no downloads.
 
 ### is_model_cached
 
@@ -2629,6 +2631,49 @@ one with its file here is enough (with the network the first engine's
 file is still downloaded then).
 Read-only: ``stat()`` calls, no download, no hashing. A model that
 cannot run on the engine (or at the size) is ``False``.
+
+### prepare_model
+
+```python
+prepare_model(inference_slug: str, inference_variant_slug: str, *, engine: Optional[str] = None, input_size: Optional[tuple[int, int]] = None, progress: Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]] = None, engine_options: Optional[dict] = None) -> None
+```
+
+Do now what the first start of a model would wait for: its files are downloaded and the
+engine is made for it once, so that what the engine keeps (a TensorRT plan, which takes
+minutes; OpenVINO's and ONNX Runtime's caches) is there. Then all is let go again: the next
+:func:`build_inference` with the same arguments takes seconds and needs no network.
+
+The arguments, the errors and ``progress`` are :func:`build_inference`'s: give the engine, the
+size and the options the program will use. Prepared already, it takes as long as a cached
+start. An engine pack that is missing is not installed (:func:`install_engines`, which asks for
+the licences).
+
+### check
+
+```python
+check(expect_engine: Optional[str] = None, camera_scan: bool = True) -> dict
+```
+
+Look at this computer and say what works, what does not and the one command that repairs it.
+What the command ``depz-camera check --json`` prints, as a dict (schema ``depz.check/1``), an engine
+pack named as the ``pip install`` that brings it::
+
+    report = check()
+    for c in report["checks"]:
+        if c["status"] in ("warn", "fail"):
+            print(c["message"], "->", c.get("fix", ""))
+
+``report["ok"]`` is False when a check failed: the SDK cannot do its work here until that is
+repaired. ``checks``: each with ``id``, ``status`` (``"ok"``, ``"info"``, ``"warn"``, ``"fail"``),
+``message``, and where there is one ``fix`` and ``code``; beside them ``versions``, ``host``,
+``device``, ``engines``, ``cameras`` and ``model_cache``. The home folder is written ``~``.
+
+``expect_engine``: the engine this installation is for (``"tensorrt"``, ``"cuda"``, ``"rknn"``,
+``"cpu"``, ...; an unknown one is ``DepzError`` ``invalid_argument``): not there is a failure; None: the
+board's own, else any. ``camera_scan=False`` lists the attached cameras without asking what they are.
+
+Writes nothing, uses no network, opens no camera's stream. Blocks a few seconds; other
+threads run meanwhile.
 
 ### list_models
 
@@ -3078,13 +3123,13 @@ Whether ``engine`` may run ``family`` / ``variant`` (at
 ``contracts/models/compat.json`` and the size data. Not ok: a
 ``never`` entry (C-Fast-FoundationStereo on the Rockchip NPU and the
 Intel NPU, Depth Anything on TensorRT, Metric3D on the Intel NPU), a
-TensorRT precision below the lowest verified one (Metric3D on
+TensorRT precision below the lowest offered one (Metric3D on
 ``tensorrt-fp16``), a size below the engine's ``min_input`` (the Intel
 NPU on small Lite Any Stereo inputs) or at one of its ``refused_from``
 sizes (C-FFS on TensorRT at 1920x1088, on ``tensorrt-fp16`` from 960
 px), or — on the Rockchip NPU — a size DEPZ did not build for this
-board, or whose file was measured on such a board outside the
-tolerance (``contracts/models/artifacts.json``). ``window`` ``(projection, h_fov_deg)``, the
+board, or whose file is not accurate enough there
+(``contracts/models/artifacts.json``). ``window`` ``(projection, h_fov_deg)``, the
 view window of a wide-angle camera, never makes it not ok: on a window wider than the family is
 accurate on (``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a sphere window above
 120 degrees across) :attr:`ModelSupport.warning` says so. OpenVINO device suffixes
@@ -3092,10 +3137,10 @@ accurate on (``compat.json`` ``window_limits``: C-Fast-FoundationStereo on a sph
 is ``openvino-NPU``), and one that is not an engine of the SDK is not
 ok (``unknown_engine``). Says nothing about whether this host has the
 engine (:func:`~depz_camera_sdk_inference.describe_engines`). Pure — no download.
-On TensorRT, :attr:`ModelSupport.precision` is the one verified on this
-host's GPU arch, and a lower precision verified on other archs only
+On TensorRT, :attr:`ModelSupport.precision` is the one offered for this
+host's GPU arch, and a lower precision offered for other archs only
 (``tensorrt-fp16`` of C-Fast-FoundationStereo or LightStereo off an
-sm_120 GPU) is ok but not verified.
+sm_120 GPU) is ok with ``verified`` False.
 
 ``build_inference(..., engine=engine)`` raises
 ``DepzError`` (``model_not_offered``) with :attr:`ModelSupport.reason` exactly
@@ -3213,7 +3258,7 @@ retried) does not stop the rest. Call it with no engine running.
 ### install_engines
 
 ```python
-install_engines(packs: Sequence[str], progress: Optional[Callable[[str, int, int], Optional[bool]]] = None, options: Optional[depz_camera_sdk_inference.EngineInstallOptions] = None) -> None
+install_engines(packs: Sequence[str], progress: Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]] = None, options: Optional[depz_camera_sdk_inference.EngineInstallOptions] = None) -> None
 ```
 
 Installs engine packs (the runtimes the neural engines need: ``"cpu"``, ``"openvino"``,
@@ -3222,7 +3267,7 @@ machine into the engines folder, as ``depz engines install`` does: downloads eac
 (an interrupted download is resumed), checks its sha256 and size, and extracts it, under the
 folder's lock. Blocks; an installed pack is not downloaded again.
 
-``progress(stage, done, total)``: the ``"download"`` stage, bytes of the current file; a true
+``progress(event)``: the step ``"engines"``, which of how many files, its bytes; a true
 return cancels (``aborted``; the partial download stays, the next call resumes it).
 ``options``: :class:`EngineInstallOptions`.
 
@@ -3244,7 +3289,7 @@ extras (a new package needs a new process).
 ### install_engines_from
 
 ```python
-install_engines_from(archive: str, progress: Optional[Callable[[str, int, int], Optional[bool]]] = None, options: Optional[depz_camera_sdk_inference.EngineInstallOptions] = None) -> None
+install_engines_from(archive: str, progress: Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]] = None, options: Optional[depz_camera_sdk_inference.EngineInstallOptions] = None) -> None
 ```
 
 Installs the packs of an archive written by ``depz engines pack`` (a machine without a
@@ -3548,9 +3593,9 @@ depz_camera_sdk.DepzError: engine slug must look like '<kind>' or '<kind>-<devic
 tensorrt_precision(inference_slug: str, variant_slug: Optional[str] = None) -> Optional[str]
 ```
 
-The precision ``inference_slug`` is verified for on TensorRT on
-this host's GPU (``"fp16"`` / ``"fp32"``), or None: not verified, stay
-on CUDA. A precision ``compat.json`` verified on other GPU archs only
+The precision ``inference_slug`` runs in on TensorRT on
+this host's GPU (``"fp16"`` / ``"fp32"``), or None: none, stay
+on CUDA. A precision ``compat.json`` offers on other GPU archs only
 (``verified_on``: C-Fast-FoundationStereo and LightStereo in FP16 on
 an RTX 5070 Ti, sm_120) gives way to the entry's
 ``precision_elsewhere`` (FP32) on any other GPU or none. Families
@@ -6485,10 +6530,8 @@ the eye's pixel ``(x, y)`` shows the sensor's point::
 
 A mode the camera offers has ``scale_x == scale_y`` and no crop: the
 calibration maps onto it with ``f' = f / s``, ``c' = (c + 0.5) / s - 0.5``.
-The crops and uneven squeezes the firmware also advertises were
-measured on the cameras (image registration against the native mode,
-2026-12-03, to about ±2 sensor pixels); they are kept as data for a
-later firmware change, not for use.
+The crops and uneven squeezes the firmware also advertises are kept as
+data (to about ±2 sensor pixels), not for use.
 
 #### ModeGeometry.kind
 
@@ -6748,12 +6791,40 @@ class AttachedCamera(name: str, serial: str, device: str, accessible: Optional[b
 A DEPZ camera the system lists (:func:`system_info` with ``list_cameras=True``), found
 without opening it: whether the SDK can use it is :func:`scan_cameras`'s answer.
 
+## Progress
+
+### ProgressEvent
+
+```python
+class ProgressEvent(step: str, state: str, detail: str = '', name: str = '', item: int = 1, items: int = 1, done: Optional[int] = None, total: Optional[int] = None, bytes_per_s: Optional[float] = None, seconds_left: Optional[float] = None, quiet_s: Optional[float] = None, elapsed_s: float = 0.0, earlier_s: Optional[float] = None, earlier_other_model: bool = False) -> None
+```
+
+One event of what takes time. A number that is not known is ``None``; none is a guess:
+``seconds_left`` is what is left of the bytes at the speed of the last seconds.
+
+### set_progress
+
+```python
+set_progress(progress: Optional[Callable[[depz_camera_sdk.ProgressEvent], Optional[bool]]]) -> None
+```
+
+Tell ``progress(event)`` (a :class:`~depz_camera_sdk.ProgressEvent`) of every call that takes
+time and is given no function of its own - a model's download, its preparation, a pipeline's
+start, an engine pack's installation - and of the wait for a pipeline's first picture::
+
+    set_progress(lambda e: print(e.step, e.state, e.done, e.total))
+
+It is called on the thread of the call, inside it, at least once a second; a true return cancels
+the call (``DepzError`` ``aborted``), an exception too, see :mod:`depz_camera_sdk.progress`. For the whole program,
+whatever :func:`configure` changes later; a call under way is told from its next event. ``None``: the SDK's own line in a terminal again, as at the
+start of the program; for silence set ``Settings(progress="off")`` or ``DEPZ_PROGRESS=off``.
+
 ## _Settings
 
 ### Settings
 
 ```python
-class Settings(cache_dir: Optional[str] = None, data_dir: Optional[str] = None, calibration_web: bool = True, calibration_web_url: str = 'https://depz.ai', calibration_web_timeout_s: float = 2.0, calibration_cache: bool = True, correction_local_copy: bool = True, correction_store: bool = True, recalibration: Optional[depz_camera_sdk.RecalibrationMode] = None, recalibration_held_terms: frozenset = frozenset(), linux_backend: str = 'v4l2', camera_clock: Optional[bool] = None) -> None
+class Settings(cache_dir: Optional[str] = None, data_dir: Optional[str] = None, calibration_web: bool = True, calibration_web_url: str = 'https://depz.ai', calibration_web_timeout_s: float = 2.0, calibration_cache: bool = True, correction_local_copy: bool = True, correction_store: bool = True, recalibration: Optional[depz_camera_sdk.RecalibrationMode] = None, recalibration_held_terms: frozenset = frozenset(), linux_backend: str = 'v4l2', camera_clock: Optional[bool] = None, progress: str = 'auto') -> None
 ```
 
 Everything the SDK would otherwise take from its environment.
@@ -6772,7 +6843,7 @@ from_env(cls, environ: Optional[Mapping[str, str]] = None) -> depz_camera_sdk.Se
 The settings ``environ`` (default: this process's environment
 now) gives; a variable that is not set leaves its field's default.
 ``DepzError`` ``invalid_argument``: a mode ``DEPZ_RECALIBRATION``
-does not name, an address or a time the fields refuse, and
+or ``DEPZ_PROGRESS`` does not name, an address or a time the fields refuse, and
 ``DEPZ_CALIBRATION_API`` (removed in 0.8) set to anything.
 
 #### Settings.recalibration_config

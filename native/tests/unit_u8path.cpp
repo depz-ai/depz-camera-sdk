@@ -19,6 +19,7 @@
 
 #include <depz/depz.h>
 
+#include "fetch_model.hpp"
 #include "common/abi.hpp"
 #include "common/cache_root.hpp"
 #include "common/u8path.hpp"
@@ -172,7 +173,7 @@ TEST_CASE("a model file fetched from a file:// mirror in the folder into a cache
   const depz::models::ModelFile f{"m_raw", "model.onnx", sha_of(bytes), bytes.size(), std::nullopt, std::nullopt};
   const std::string target = u8::str(t.path / "cache" / u8::path(kName) / "model.onnx");
   CHECK_FALSE(depz::models::is_cached(f, target));
-  depz::models::resolve(f, target, {}, index);
+  depz::testing::fetch_model(f, target, nullptr, index);
   CHECK(read_file(target) == bytes);
   CHECK(fs::exists(u8::path(target + ".meta.json")));
   CHECK(depz::models::is_cached(f, target));

@@ -42,7 +42,8 @@ struct StreamReport
 {
   State state = State::STARTING;
   bool from_ros = false;                     // input:=ros: a quiet topic is a warning, not an error
-  // the last error; the serial (or the frame); what a ROS input has not got yet
+  // the last error; the serial (or the frame); what a start waits for: the topics a ROS input has
+  // not got yet, the depth model that is being prepared ("": nothing to say)
   std::string error, hardware_id, waiting_for;
   double camera_hz = 0, published_hz = 0, depth_hz = 0;
   double silent_s = 0;                       // since the last frame
@@ -64,6 +65,8 @@ struct StreamReport
   std::vector<std::pair<std::string, std::string>> recalibration;
   // slam:=true: its state and numbers as values
   std::vector<std::pair<std::string, std::string>> slam;
+  // the depth model is being downloaded or prepared: how far it is, as values (preparing.hpp)
+  std::vector<std::pair<std::string, std::string>> preparing;
   std::string slam_trouble;  // it leaves out too many pictures, in words ("": it does not)
   // where the calibration comes from: "camera", "file <path>" ("": a pair from ROS), and what that
   // means for the recalibration

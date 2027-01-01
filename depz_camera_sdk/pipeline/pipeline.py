@@ -15,7 +15,7 @@ from typing import Iterable, Optional
 
 from .. import _native
 from .. import progress as _progress
-from .._context import RECAL_MODE, progress_fn, term_bits
+from .._context import RECAL_MODE, context, tell, term_bits
 from .._native_errors import _BY_NUMBER
 from .._settings import current_settings
 from ..calibration import Calibration, ViewGeometry
@@ -205,11 +205,11 @@ class Pipeline:
     def start(self, progress: Optional[_progress.Progress] = None) -> None:
         """Open source, warm the stages up, spawn worker.
 
-        ``progress(stage, done, total)`` is told the ``"warmup"`` of the
-        stages (their engines) (``(0, 1)`` / ``(1, 1)``: a first compile on some engines
-        takes a minute) on the caller's thread; a true return at its start
-        cancels the start (``DepzError`` ``aborted``) —
-        :mod:`depz_camera_sdk.progress`.
+        ``progress(event)`` is told, on the caller's thread, the steps ``"camera"``
+        (the source is opened) and ``"prepare"`` (the ``"warmup"`` of the stages' engines: a
+        first compile on some engines takes a minute); a true return cancels the start (``DepzError`` ``aborted``) —
+        :mod:`depz_camera_sdk.progress`. Without one: the function of
+        :func:`~depz_camera_sdk.set_progress`, else a line in a terminal.
 
         If any step fails the pipeline is torn down exactly as
         :meth:`stop` would (source closed, warmup joined, stages shut
@@ -229,8 +229,10 @@ class Pipeline:
         self._started = True
         try:
             with _progress.reporting(progress):
-                handle.start(progress_fn())
+                handle.start(tell, context(), own_display=_progress.own() is not None)
         except BaseException as e:
+            if handle.info()["is_running"]:
+                handle.stop()           # Ctrl+C at the very end: the library had started it
             self._stopped = True
             _extensions.after_stop(self)
             kept = _extensions.raised(e.code.number, e.message) if isinstance(e, DepzError) else None

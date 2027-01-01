@@ -65,6 +65,21 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_E_ENGINE_DEVICE_LOST = 42;
     internal const int DEPZ_E_ENGINE_STALLED = 43;
     internal const int DEPZ_E_ENGINE_OUT_OF_MEMORY = 44;
+    internal const int DEPZ_PROGRESS_STEP_CAMERA = 0;
+    internal const int DEPZ_PROGRESS_STEP_DOWNLOAD = 1;
+    internal const int DEPZ_PROGRESS_STEP_PREPARE = 2;
+    internal const int DEPZ_PROGRESS_STEP_PICTURE = 3;
+    internal const int DEPZ_PROGRESS_STEP_ENGINES = 4;
+    internal const int DEPZ_PROGRESS_BEGIN = 0;
+    internal const int DEPZ_PROGRESS_GOING = 1;
+    internal const int DEPZ_PROGRESS_END = 2;
+    internal const int DEPZ_PROGRESS_STOPPED = 3;
+    internal const int DEPZ_PROGRESS_DETAIL_NONE = 0;
+    internal const int DEPZ_PROGRESS_DETAIL_WAITING_FOR_OTHER = 1;
+    internal const int DEPZ_PROGRESS_DETAIL_CHECKING = 2;
+    internal const int DEPZ_PROGRESS_DETAIL_UNPACKING = 3;
+    internal const int DEPZ_PROGRESS_DETAIL_BUILDING = 4;
+    internal const int DEPZ_PROGRESS_DETAIL_WARMUP = 5;
     internal const int DEPZ_LOG_DEBUG = 10;
     internal const int DEPZ_LOG_INFO = 20;
     internal const int DEPZ_LOG_WARNING = 30;
@@ -82,6 +97,10 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_TERM_ROLL = 2;
     internal const int DEPZ_TERM_YAW = 4;
     internal const int DEPZ_TERM_TY = 8;
+    internal const int DEPZ_PROGRESS_MODE_AUTO = 0;
+    internal const int DEPZ_PROGRESS_MODE_OFF = 1;
+    internal const int DEPZ_PROGRESS_MODE_PLAIN = 2;
+    internal const int DEPZ_PROGRESS_MODE_JSON = 3;
     internal const int DEPZ_CAMERA_USABLE = 0;
     internal const int DEPZ_CAMERA_NEEDS_UPDATE = 1;
     internal const int DEPZ_CAMERA_UNUSABLE = 2;
@@ -202,6 +221,10 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_TENSOR_U8 = 3;
     internal const int DEPZ_TENSOR_I32 = 4;
     internal const int DEPZ_TENSOR_I64 = 5;
+    internal const int DEPZ_CHECK_OK = 0;
+    internal const int DEPZ_CHECK_INFO = 1;
+    internal const int DEPZ_CHECK_WARN = 2;
+    internal const int DEPZ_CHECK_FAIL = 3;
 
     // depth.h
     internal const int DEPZ_REGION_SUPPORTED = 0;
@@ -308,6 +331,18 @@ internal static unsafe partial class NativeMethods
         p->struct_size = (uint)sizeof(depz_engines_options_t);
     }
 
+    internal static void depz_prepare_options_init(depz_prepare_options_t* p)
+    {
+        *p = default;
+        p->struct_size = (uint)sizeof(depz_prepare_options_t);
+    }
+
+    internal static void depz_check_options_init(depz_check_options_t* p)
+    {
+        *p = default;
+        p->struct_size = (uint)sizeof(depz_check_options_t);
+    }
+
     internal static void depz_region_query_init(depz_region_query_t* p)
     {
         *p = default;
@@ -316,7 +351,7 @@ internal static unsafe partial class NativeMethods
 
     // ---- callbacks ----
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate int depz_progress_fn(void* user, byte* stage, long done, long total);
+    internal delegate int depz_progress_event_fn(void* user, depz_progress_event_t* @event);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void depz_log_fn(void* user, int level, byte* logger, byte* msg);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -452,11 +487,15 @@ internal static unsafe partial class NativeMethods
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_last_error_message(byte* buf, nuint cap, nuint* needed);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_progress_print(void* user, depz_progress_event_t* @event);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_config_from_env(depz_config_t* inout);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_context_create(depz_config_t* cfg, out depz_context_handle @out);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern void depz_context_release(IntPtr ctx);
+    [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_context_set_progress(depz_context_handle ctx, IntPtr fn, void* user);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_context_cache_dir(depz_context_handle ctx, byte* buf, nuint cap, nuint* needed);
     [DllImport(LibDepz, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -913,6 +952,18 @@ internal static unsafe partial class NativeMethods
     internal static extern void depz_engine_outputs_release(IntPtr o);
     [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int depz_inference_create_custom(depz_context_handle ctx, depz_model_vtable_t* vt, out depz_inference_handle @out);
+    [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_prepare_model(depz_context_handle ctx, depz_prepare_options_t* options, IntPtr progress, void* user, depz_prepared_t* @out);
+    [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_check(depz_context_handle ctx, depz_check_options_t* options, out depz_check_report_handle @out);
+    [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_check_report_count(depz_check_report_handle r, nuint* n);
+    [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_check_report_at(depz_check_report_handle r, nuint i, depz_check_item_t* @out);
+    [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int depz_check_report_json(depz_check_report_handle r, byte* buf, nuint cap, nuint* needed);
+    [DllImport(LibInference, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern void depz_check_report_release(IntPtr r);
 
     // ---- libdepz_depth ----
     [DllImport(LibDepth, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -966,6 +1017,26 @@ internal unsafe struct depz_error_t
 }
 
 [StructLayout(LayoutKind.Sequential)]
+internal unsafe struct depz_progress_event_t
+{
+    public uint struct_size;
+    public int step;
+    public int state;
+    public int detail;
+    public byte* name;
+    public int item;
+    public int items;
+    public long done;
+    public long total;
+    public double bytes_per_s;
+    public double seconds_left;
+    public double quiet_s;
+    public double elapsed_s;
+    public double earlier_s;
+    public int earlier_other_model;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 internal unsafe struct depz_config_t
 {
     public uint struct_size;
@@ -985,6 +1056,7 @@ internal unsafe struct depz_config_t
     public void* log_user;
     public int linux_backend;
     public int camera_clock;
+    public int progress;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1964,6 +2036,53 @@ internal unsafe struct depz_model_vtable_t
 }
 
 [StructLayout(LayoutKind.Sequential)]
+internal unsafe struct depz_prepare_options_t
+{
+    public uint struct_size;
+    public byte* model;
+    public byte* variant;
+    public byte* engine;
+    public int in_w;
+    public int in_h;
+    public byte* accept_licenses;
+    public byte* engines_dir;
+    public byte* index_mirror;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct depz_prepared_t
+{
+    public uint struct_size;
+    public fixed byte model[48];
+    public fixed byte variant[48];
+    public fixed byte engine[48];
+    public int in_w;
+    public int in_h;
+    public fixed byte installed_pack[48];
+    public fixed byte licence[64];
+    public fixed byte licence_url[256];
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct depz_check_options_t
+{
+    public uint struct_size;
+    public byte* expect_engine;
+    public int camera_scan;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct depz_check_item_t
+{
+    public uint struct_size;
+    public int status;
+    public byte* id;
+    public byte* code;
+    public byte* message;
+    public byte* fix;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 internal unsafe struct depz_scale_point_t
 {
     public uint struct_size;
@@ -2171,6 +2290,16 @@ internal sealed class depz_engine_outputs_handle : SafeHandle
     internal depz_engine_outputs_handle(IntPtr existing, bool owns) : base(IntPtr.Zero, owns) { SetHandle(existing); }
     public override bool IsInvalid => handle == IntPtr.Zero;
     protected override bool ReleaseHandle() { NativeMethods.depz_engine_outputs_release(handle); return true; }
+}
+
+/// <summary>An owned reference of a <c>depz_check_report</c>; released by <c>depz_check_report_release</c>.</summary>
+internal sealed class depz_check_report_handle : SafeHandle
+{
+    public depz_check_report_handle() : base(IntPtr.Zero, true) { }
+    /// <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+    internal depz_check_report_handle(IntPtr existing, bool owns) : base(IntPtr.Zero, owns) { SetHandle(existing); }
+    public override bool IsInvalid => handle == IntPtr.Zero;
+    protected override bool ReleaseHandle() { NativeMethods.depz_check_report_release(handle); return true; }
 }
 
 /// <summary>An owned reference of a <c>depz_filter</c>; released by <c>depz_filter_release</c>.</summary>

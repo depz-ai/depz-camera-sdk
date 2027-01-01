@@ -2,6 +2,15 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.8 (2027-01-01)
+------------------
+* While the node downloads and prepares its depth model it says so: a line in the
+  log every 10 seconds (the file, the megabytes, the time left; the seconds the
+  preparation took the last time) and a ``/diagnostics`` status ``STARTING`` with
+  the same as values (``preparing``, ``preparing_done_mb``, ...).
+* ``fetch_model --prepare`` installs a missing engine pack and prepares the model
+  on its engine too, so that the node's first start takes seconds.
+
 0.9.7 (2027-01-01)
 ------------------
 * Ctrl+C while the node downloads its depth model ends the node. It went on until
@@ -28,8 +37,6 @@ Changelog for package depz_camera
 0.9.4 (2026-12-31)
 ------------------
 * Released with SDK 0.9.4.
-* README: ``slam:=true`` was tried with a camera at rest (a Minima, 40 s, never
-  more than 3 mm off its place). Not tested: a robot that drives.
 * A test that every argument of the launch files reaches the nodes.
 
 0.9.2 (2026-12-31)

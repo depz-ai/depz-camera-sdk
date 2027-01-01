@@ -25,7 +25,7 @@ if sys.platform == "win32":
 from . import _engine_paths, _native  # noqa: E402
 
 # The package's version (scripts/set_version.py writes it with the pyprojects').
-__version__ = "0.9.7"
+__version__ = "0.9.8"
 
 
 def _runtime_paths() -> list[str]:
@@ -56,7 +56,8 @@ def _probe_engine(slug: str) -> dict:
 
 from ._settings import InferenceSettings, configure_inference, current_inference_settings  # noqa: E402
 from .base import InferenceBase  # noqa: E402
-from .factory import build_inference, download_model, input_size_support, is_model_cached  # noqa: E402
+from ._check import check  # noqa: E402
+from .factory import build_inference, download_model, input_size_support, is_model_cached, prepare_model  # noqa: E402
 from ._catalog import list_models  # noqa: E402
 from .engines.model_policy import default_model  # noqa: E402
 from ._records import ModelInfo, ModelVariantInfo  # noqa: E402
@@ -86,7 +87,7 @@ from .engines import (  # noqa: E402
 __all__ = [
     "__version__",
     "InferenceSettings", "configure_inference", "current_inference_settings",
-    "build_inference", "download_model", "input_size_support", "is_model_cached",
+    "build_inference", "download_model", "input_size_support", "is_model_cached", "prepare_model", "check",
     "list_models", "ModelInfo", "ModelVariantInfo",
     "InferenceBase",
     "get_inference", "register_inference", "InferenceVariant", "ModelFile",

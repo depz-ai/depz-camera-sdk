@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The catalog's camera models and the serial rule (open, owner 2026-12-03):
+// The catalog's camera models and the serial rule (open):
 // one record per camera variant - id, sku, former skus, serial prefix, family,
 // firmware image, USB product id, eye rotation, mono, lens class, nominal
 // baseline - generated into camera_models.inc by scripts/export_contracts.py

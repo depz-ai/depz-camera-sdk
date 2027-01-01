@@ -5,10 +5,12 @@
 
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <memory>
 
 #include "engines/errors.hpp"
+#include "engines/not_written.hpp"
 #include "engines/sha256.hpp"
 #include "common/u8path.hpp"
 
@@ -57,6 +59,48 @@ struct Zip {
   }
 };
 
+// A member on its way into a file, its hash made meanwhile. on_bytes may throw: kept (miniz is C) and thrown
+// again once miniz has returned.
+struct MemberFile {
+  FILE *f = nullptr;
+  const OnBytes &on_bytes;
+  bool hashed = false;
+  Sha256 sha{};
+  uint64_t n = 0;
+  bool bad = false;
+  int error_number = 0;  // why
+  std::exception_ptr stopped{};
+
+  static size_t write(void *user, mz_uint64, const void *buf, size_t len) {
+    auto *o = static_cast<MemberFile *>(user);
+    if (std::fwrite(buf, 1, len, o->f) != len) {
+      o->bad = true;
+      o->error_number = errno;
+      return 0;
+    }
+    if (o->hashed) o->sha.update(buf, len);
+    o->n += len;
+    if (o->on_bytes) try {
+        o->on_bytes(len);
+      } catch (...) {
+        o->stopped = std::current_exception();
+        return 0;
+      }
+    return len;
+  }
+  // The member `i` into the open file, which is closed: whether miniz took it whole.
+  bool take(mz_zip_archive &z, mz_uint i) {
+    const bool ok = mz_zip_reader_extract_to_callback(&z, i, write, this, 0);
+    if (std::fclose(f) != 0 && !bad) {
+      bad = true;
+      error_number = errno;
+    }
+    f = nullptr;
+    if (stopped) std::rethrow_exception(stopped);
+    return ok;
+  }
+};
+
 }  // namespace
 
 std::vector<std::string> zip_members(const std::string &zip_path) {
@@ -72,7 +116,7 @@ std::vector<std::string> zip_members(const std::string &zip_path) {
 }
 
 std::string zip_extract_member(const std::string &zip_path, const std::string &member, const std::string &dest,
-                               uint64_t *size) {
+                               uint64_t *size, const OnBytes &on_bytes) {
   Zip zip(zip_path);
   const mz_uint n = mz_zip_reader_get_num_files(&zip.z);
   int found = mz_zip_reader_locate_file(&zip.z, member.c_str(), nullptr, 0);
@@ -87,27 +131,10 @@ std::string zip_extract_member(const std::string &zip_path, const std::string &m
   if (found < 0)
     throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "the archive has no member " + member,
                       {{"member", member}, {"available", files}});
-  struct Out {
-    FILE *f = nullptr;
-    Sha256 sha;
-    uint64_t n = 0;
-    bool bad = false;
-  } out;
-  out.f = u8::fopen_from_start(dest);
-  if (out.f == nullptr) throw EngineError(DEPZ_E_IO_ERROR, "the file cannot be written", {{"path", dest}});
-  auto write = [](void *user, mz_uint64, const void *buf, size_t len) -> size_t {
-    auto *o = static_cast<Out *>(user);
-    if (std::fwrite(buf, 1, len, o->f) != len) {
-      o->bad = true;
-      return 0;
-    }
-    o->sha.update(buf, len);
-    o->n += len;
-    return len;
-  };
-  const bool ok = mz_zip_reader_extract_to_callback(&zip.z, static_cast<mz_uint>(found), write, &out, 0);
-  const bool closed = std::fclose(out.f) == 0;
-  if (out.bad || !closed) throw EngineError(DEPZ_E_IO_ERROR, "the file cannot be written", {{"path", dest}});
+  MemberFile out{u8::fopen_from_start(dest), on_bytes, true};
+  if (out.f == nullptr) throw not_written("the file cannot be written", dest, errno);
+  const bool ok = out.take(zip.z, static_cast<mz_uint>(found));
+  if (out.bad) throw not_written("the file cannot be written", dest, out.error_number);
   if (!ok)
     throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "the archive member cannot be extracted",
                       {{"member", member}, {"error", mz_zip_get_error_string(mz_zip_get_last_error(&zip.z))}});
@@ -116,7 +143,7 @@ std::string zip_extract_member(const std::string &zip_path, const std::string &m
 }
 
 std::vector<std::string> zip_extract(const std::string &zip_path, const std::vector<std::string> &globs,
-                                     const std::string &strip, const std::string &dir) {
+                                     const std::string &strip, const std::string &dir, const OnBytes &on_bytes) {
   Zip zip(zip_path);
   std::vector<std::string> written;
   const mz_uint n = mz_zip_reader_get_num_files(&zip.z);
@@ -134,7 +161,11 @@ std::vector<std::string> zip_extract(const std::string &zip_path, const std::vec
       throw EngineError(DEPZ_E_IO_ERROR, "an archive member would leave the folder", {{"member", member}});
     const fs::path out = u8::path(dir) / u8::path(rel);
     fs::create_directories(out.parent_path());
-    if (!mz_zip_reader_extract_to_file(&zip.z, i, u8::str(out).c_str(), 0))
+    MemberFile to{u8::fopen(u8::str(out), "wb"), on_bytes};
+    if (to.f == nullptr) throw not_written("an archive member cannot be extracted", u8::str(out), errno, {{"member", member}});
+    const bool whole = to.take(zip.z, i);
+    if (to.bad) throw not_written("an archive member cannot be extracted", u8::str(out), to.error_number, {{"member", member}});
+    if (!whole)
       throw EngineError(DEPZ_E_IO_ERROR, "an archive member cannot be extracted",
                         {{"member", member}, {"error", mz_zip_get_error_string(mz_zip_get_last_error(&zip.z))}});
     fs::permissions(out, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
@@ -171,12 +202,13 @@ using FilePtr = std::unique_ptr<FILE, FileCloser>;
 
 }  // namespace
 
-void tar_write(const std::string &tar_path, const std::string &root, const std::vector<std::string> &rel_paths) {
+void tar_write(const std::string &tar_path, const std::string &root, const std::vector<std::string> &rel_paths,
+               const OnBytes &on_bytes) {
   FilePtr out(u8::fopen(tar_path, "wb"));
-  if (!out) throw EngineError(DEPZ_E_IO_ERROR, "the archive cannot be written", {{"path", tar_path}});
+  if (!out) throw not_written("the archive cannot be written", tar_path, errno);
   const auto put = [&out, &tar_path](const char *data, size_t n) {
     if (std::fwrite(data, 1, n, out.get()) != n)
-      throw EngineError(DEPZ_E_IO_ERROR, "the archive cannot be written", {{"path", tar_path}});
+      throw not_written("the archive cannot be written", tar_path, errno);
   };
   static thread_local char buf[1 << 16];
   for (const auto &rel : rel_paths) {
@@ -217,6 +249,7 @@ void tar_write(const std::string &tar_path, const std::string &root, const std::
       if (n == 0) throw EngineError(DEPZ_E_IO_ERROR, "a file changed while it was packed", {{"path", u8::str(src)}});
       put(buf, n);
       left -= n;
+      if (on_bytes) on_bytes(n);
     }
     const size_t pad = static_cast<size_t>((512 - size % 512) % 512);
     static const char zeros[512] = {};
@@ -225,10 +258,10 @@ void tar_write(const std::string &tar_path, const std::string &root, const std::
   static const char end[1024] = {};
   put(end, sizeof end);
   if (std::fclose(out.release()) != 0)
-    throw EngineError(DEPZ_E_IO_ERROR, "the archive cannot be written", {{"path", tar_path}});
+    throw not_written("the archive cannot be written", tar_path, errno);
 }
 
-std::vector<std::string> tar_extract(const std::string &tar_path, const std::string &dir) {
+std::vector<std::string> tar_extract(const std::string &tar_path, const std::string &dir, const OnBytes &on_bytes) {
   FilePtr in(u8::fopen(tar_path, "rb"));
   if (!in) throw EngineError(DEPZ_E_NOT_FOUND, "the archive is not there", {{"path", tar_path}});
   std::vector<std::string> files;
@@ -255,15 +288,16 @@ std::vector<std::string> tar_extract(const std::string &tar_path, const std::str
       throw EngineError(DEPZ_E_IO_ERROR, "the archive holds something other than files", {{"member", name}});
     fs::create_directories(out.parent_path());
     FilePtr f(u8::fopen(u8::str(out), "wb"));
-    if (!f) throw EngineError(DEPZ_E_IO_ERROR, "a file cannot be written", {{"path", u8::str(out)}});
+    if (!f) throw not_written("a file cannot be written", u8::str(out), errno);
     uint64_t left = size;
     while (left > 0) {
       const size_t n = std::fread(buf, 1, static_cast<size_t>(std::min<uint64_t>(sizeof buf, left)), in.get());
       if (n == 0) throw EngineError(DEPZ_E_IO_ERROR, "the archive is cut short", {{"path", tar_path}});
-      if (std::fwrite(buf, 1, n, f.get()) != n) throw EngineError(DEPZ_E_IO_ERROR, "a file cannot be written");
+      if (std::fwrite(buf, 1, n, f.get()) != n) throw not_written("a file cannot be written", u8::str(out), errno);
       left -= n;
+      if (on_bytes) on_bytes(n);
     }
-    f.reset();
+    if (std::fclose(f.release()) != 0) throw not_written("a file cannot be written", u8::str(out), errno);
     const auto mode = parse_octal(h + 100, 8);
     fs::permissions(out, (mode & 0100) ? (fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
                                           fs::perms::others_read | fs::perms::others_exec)

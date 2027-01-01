@@ -59,10 +59,16 @@ endforeach()
 # ---- the command line and the engine plugins ---------------------------------------
 if(APPLE)
   set_target_properties(depz_cli PROPERTIES INSTALL_RPATH "@loader_path/../${CMAKE_INSTALL_LIBDIR}")
+  set_target_properties(depz_camera_cli PROPERTIES INSTALL_RPATH
+    "@loader_path/../${CMAKE_INSTALL_LIBDIR};@loader_path;@loader_path/../depz_camera_sdk")
 elseif(UNIX)
   set_target_properties(depz_cli PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+  # depz-camera is the same file in every package: beside bin/ here, beside the libraries in npm and
+  # NuGet, beside libdepz_inference with libdepz in the base package's folder in the Python wheel
+  set_target_properties(depz_camera_cli PROPERTIES INSTALL_RPATH
+    "$ORIGIN/../${CMAKE_INSTALL_LIBDIR};$ORIGIN;$ORIGIN/../depz_camera_sdk")
 endif()
-install(TARGETS depz_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS depz_cli depz_camera_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 # every plugin target, with the separate builds of a kind (engines.json plugin_build: tensorrt11,
 # JetPack 7.2.2's TensorRT 11): make_dist leaves out those no pack of the platform loads
 foreach(kind onnx tensorrt tensorrt11 openvino rknn litert mnn)
@@ -72,6 +78,9 @@ foreach(kind onnx tensorrt tensorrt11 openvino rknn litert mnn)
       RUNTIME DESTINATION ${DEPZ_INSTALL_PLUGINDIR})
   endif()
 endforeach()
+if(TARGET depz_engine_build)  # the program that builds a TensorRT plan, beside the plugins
+  install(TARGETS depz_engine_build RUNTIME DESTINATION ${DEPZ_INSTALL_PLUGINDIR})
+endif()
 
 # ---- licences and notices ----------------------------------------------------------
 install(FILES LICENSE NOTICE DESTINATION ${DEPZ_INSTALL_DOCDIR})

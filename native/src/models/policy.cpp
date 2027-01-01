@@ -107,8 +107,7 @@ Refusal rknn_refusal(const ModelBase &base, const std::string &family, const std
   const std::string p = platform.value_or("None");
   if (m && !m->within_tolerance)
     return std::make_pair(std::string("out_of_tolerance"),
-                          size_text(*size) + " is not offered on the Rockchip NPU (" + p + "): measured on a board (" +
-                              m->board + ", " + m->date + ") its result is " + m->mean_px +
+                          size_text(*size) + " is not offered on the Rockchip NPU (" + p + "): its result is " + m->mean_px +
                               " px on average from full precision, " + m->gt1px_pct +
                               " % of pixels off by more than 1 px - outside the tolerance. Use another size.");
   if (sizes.empty())
@@ -136,8 +135,7 @@ Refusal litert_refusal(const ModelBase &base, const std::string &family, const s
   const std::optional<BoardMeasure> m = base.board_accuracy(family, any, *size, "litert");
   if (m && !m->within_tolerance)
     return std::make_pair(std::string("out_of_tolerance"),
-                          size_text(*size) + " is not offered on " + engine + ": measured on a board (" + m->board +
-                              ", " + m->date + ") its result is " + m->mean_px +
+                          size_text(*size) + " is not offered on " + engine + ": its result is " + m->mean_px +
                               " px on average from full precision, " + m->gt1px_pct +
                               " % of pixels off by more than 1 px - outside the tolerance. Use another size.");
   return std::make_pair(std::string("size_not_built"), size_text(*size) + " is not built for " + engine + ".");
@@ -180,11 +178,11 @@ Refusal tensorrt_refusal(const ModelBase &base, const std::string &family, const
   const std::optional<std::string> verified = table_precision(table, family, variant);
   if (!verified) {
     auto why = refusal(base, family, engine, variant);
-    return std::make_pair(std::string("not_offered"), why ? *why : std::string("Not verified on TensorRT."));
+    return std::make_pair(std::string("not_offered"), why ? *why : std::string("Not offered on TensorRT."));
   }
   const std::string asked = lower(tail_of(engine));
   if (below(asked, verified))
-    return std::make_pair(std::string("precision_not_verified"), "Verified on TensorRT in " + upper(*verified) +
+    return std::make_pair(std::string("precision_not_verified"), "On TensorRT in " + upper(*verified) +
                                                                      " only: " + upper(asked) +
                                                                      " computes this model less accurately.");
   return std::nullopt;

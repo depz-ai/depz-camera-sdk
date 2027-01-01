@@ -66,7 +66,7 @@ namespace Depz.Camera.Sdk
         /// <summary>The resolved camera of a usable entry; null otherwise.</summary>
         public CameraInfo? Camera { get; }
 
-        internal static unsafe IReadOnlyList<CameraStatus> ListOf(depz_camera_list_handle list)
+        internal static unsafe IReadOnlyList<CameraStatus> ListOf(depz_camera_list_handle list, depz_context_handle ctx)
         {
             nuint n;
             Status.Check(NativeMethods.depz_camera_list_count(list, &n));
@@ -79,7 +79,7 @@ namespace Depz.Camera.Sdk
                 CameraInfo? cam = null;
                 if (st.code == NativeMethods.DEPZ_OK &&
                     NativeMethods.depz_camera_list_camera(list, i, out var h) == NativeMethods.DEPZ_OK)
-                    cam = new CameraInfo(h);
+                    cam = new CameraInfo(h, ctx);
                 result.Add(new CameraStatus(Utf8.Read(st.serial, 64), Utf8.Read(st.name, 384), (CameraState)st.state,
                     st.code == NativeMethods.DEPZ_OK ? (ErrorCode?)null : (ErrorCode)st.code, cam));
             }
@@ -170,12 +170,15 @@ namespace Depz.Camera.Sdk
     public sealed class CameraInfo : IDisposable
     {
         internal readonly depz_camera_handle Handle;
+        /// <summary>The context it was found in, which its source runs in.</summary>
+        internal readonly depz_context_handle Ctx;
         private readonly depz_camera_info_t _info;
         private IReadOnlyList<CaptureMode>? _modes;
 
-        internal unsafe CameraInfo(depz_camera_handle h)
+        internal unsafe CameraInfo(depz_camera_handle h, depz_context_handle ctx)
         {
             Handle = h;
+            Ctx = ctx;
             depz_camera_info_t info;
             info.struct_size = (uint)sizeof(depz_camera_info_t);
             Status.Check(NativeMethods.depz_camera_info(h, &info));

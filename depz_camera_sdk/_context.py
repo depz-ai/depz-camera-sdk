@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import atexit
 import logging
+import sys
 import threading
-from typing import Callable, Optional
+from typing import Optional
 
 from . import _native
 from . import progress as _progress
-from ._settings import CORRECTION_TERMS, Settings, current_settings
-from .errors import DepzError
+from ._settings import CORRECTION_TERMS, PROGRESS_MODES, Settings, current_settings
 
 _lock = threading.Lock()
 _made: "tuple[Settings, _native.Context] | None" = None
@@ -47,20 +47,30 @@ LINUX_BACKEND = {"v4l2": 0, "usbfs": 1}
 SWITCH = {None: 0, True: 1, False: 2}
 
 
-def progress_fn() -> "Optional[Callable[[str, int, int], bool]]":
-    """The progress function the library is given for the current call (None: nobody
-    listens): it reports to the call's ``progress`` (:mod:`depz_camera_sdk.progress`) and
-    asks the library to cancel when that function returns a true value."""
-    if _progress._current.get() is None:
-        return None
+def tell(*fields) -> "Optional[bool]":
+    """The progress function every call of the library is given: the event's fields go to who
+    listens at this moment (:mod:`depz_camera_sdk.progress`: the call's function, else the
+    program's) -> whether to cancel; None: nobody listens, the library's own line shows it. What
+    the function raises ends the call."""
+    listener = _progress.listener()
+    return None if listener is None else _progress.ask(listener, _progress.event_of(*fields))
 
-    def tell(stage: str, done: int, total: int) -> bool:
-        try:
-            _progress.report(stage, done, total)
-        except DepzError:            # aborted: the library stops and raises it
-            return True
+
+# The wait for a pipeline's first picture, which belongs to no call's function.
+_native._set_progress_handler(tell)
+
+
+def _on_terminal() -> bool:
+    """Whether what the library writes to standard error is what ``sys.stderr`` is, and a
+    terminal: not in a notebook, an IDE's console or a test, which put their own object there."""
+    try:
+        return sys.stderr.fileno() == 2 and sys.stderr.isatty()
+    except (AttributeError, OSError, ValueError):
         return False
-    return tell
+
+
+def _progress_mode(settings: Settings) -> str:
+    return "off" if settings.progress == "auto" and not _on_terminal() else settings.progress
 
 
 def term_bits(terms) -> int:
@@ -86,7 +96,8 @@ def context() -> "_native.Context":
                 recalibration=RECAL_MODE[mode],
                 held_terms=term_bits(settings.recalibration_held_terms),
                 linux_backend=LINUX_BACKEND[settings.linux_backend],
-                camera_clock=SWITCH[settings.camera_clock], log_level=_LOG_ALL)
+                camera_clock=SWITCH[settings.camera_clock],
+                progress=PROGRESS_MODES.index(_progress_mode(settings)), log_level=_LOG_ALL)
             _made = (settings, ctx)
         return _made[1]
 

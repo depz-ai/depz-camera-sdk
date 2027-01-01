@@ -1,13 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Building an inference from its slugs: :func:`build_inference` (``depz_model_download`` then
 ``depz_inference_create_with_options``), :func:`download_model`, :func:`is_model_cached`,
-:func:`input_size_support` (``depz_model_input_sizes``) and the :func:`stderr_progress` console
-display."""
+:func:`prepare_model`, :func:`input_size_support` (``depz_model_input_sizes``)."""
 from __future__ import annotations
 
 import json
-import sys
-import time
 from pathlib import Path
 from typing import Optional
 
@@ -18,44 +15,13 @@ from depz_camera_sdk.errors import DepzError, ErrorCode
 from . import _calls, _native
 from .base import InferenceBase, _NativeInference
 
-__all__ = ["build_inference", "download_model", "input_size_support", "is_model_cached", "stderr_progress"]
+__all__ = ["build_inference", "download_model", "input_size_support", "is_model_cached", "prepare_model"]
 
 # engine_options -> depz_engine_options_t: the fields (cpus DEPZ_CPUS_*, num_threads,
 # max_concurrent_runs) where C holds the value, every other option as an item.
 _CPUS = {"big": 1, "little": 2, "all": 3}
 _CPUS_LIST = 4
 _INT32_MAX = 2**31 - 1
-
-
-def stderr_progress() -> "_progress.Progress":
-    """A ``progress`` function (:mod:`depz_camera_sdk.progress`) that draws a one-line display
-    on stderr: for scripts and CLIs; the library itself never prints. A download shows its
-    bytes (throttled to ~10 Hz, the line ends when it completes); the other stages print their
-    name when they start. Make a fresh one per call::
-
-        build_inference(slug, variant, progress=stderr_progress())
-    """
-    state = {"last": 0.0}
-
-    def _cb(stage: str, done: int, total: int) -> None:
-        if stage != "download":
-            if done == 0:
-                print(f"  {stage}…", file=sys.stderr, flush=True)
-            return
-        now = time.monotonic()
-        if total > 0 and done < total and (now - state["last"]) < 0.1:
-            return
-        state["last"] = now
-        if total > 0:
-            pct = 100.0 * done / total
-            mb_d, mb_t = done / (1 << 20), total / (1 << 20)
-            line = f"  {pct:5.1f}%  {mb_d:7.1f} / {mb_t:7.1f} MB"
-        else:
-            line = f"  {done / (1 << 20):7.1f} MB"
-        end = "\n" if (total > 0 and done >= total) else ""
-        print(f"\r{line}", end=end, file=sys.stderr, flush=True)
-
-    return _cb
 
 
 def _catalog_model(slug: str):
@@ -121,8 +87,8 @@ def input_size_support(inference_slug: str,
       empty when the model is not offered there.
 
     ``sizes`` is the catalog's own ``(H, W)`` list, or the prebuilt list
-    (without the sizes whose files were measured on a board of this
-    processor outside the tolerance). Pure — no downloads."""
+    (without the sizes whose files are not accurate enough on this
+    processor). Pure — no downloads."""
     if _catalog_model(inference_slug) is None:
         return _own_size_support(inference_slug, engine)
     kind, sizes = _native.model_input_sizes(_calls.context(), inference_slug, engine)
@@ -165,13 +131,13 @@ def download_model(
     ``DepzError`` (``model_not_offered``) before any byte is fetched; with
     no ``engine`` the engine :func:`build_inference` would take decides the
     file (on a Rockchip board the NPU's own file). A failed download raises
-    ``download_failed``. ``progress(stage, done, total)`` is told the
-    ``"download"`` bytes on the caller's thread; a true return cancels
+    ``download_failed``. ``progress(event)`` is told the
+    step ``"download"`` on the caller's thread; a true return cancels
     (``aborted``) — :mod:`depz_camera_sdk.progress`."""
     in_w, in_h = _calls.size_args(input_size)
     with _progress.reporting(progress):
         _native.model_download(_calls.context(), inference_slug, inference_variant_slug, engine,
-                               in_w, in_h, _context.progress_fn())
+                               in_w, in_h, _context.tell)
     return [Path(p) for p in json.loads(_native.model_files(
         _calls.context(), inference_slug, inference_variant_slug, engine, in_w, in_h))]
 
@@ -247,11 +213,12 @@ def build_inference(
     installed raises ``unavailable``. All of these are raised before
     anything is downloaded; a failed download raises ``download_failed``.
 
-    ``progress(stage, done, total)`` — told, on the caller's thread, the
-    ``"download"`` bytes, ``"prepare"`` (the engine is created for the
-    model) and ``"build"`` (TensorRT builds a plan: minutes, once); a true
+    ``progress(event)`` — told, on the caller's thread, the steps
+    ``"download"`` (its bytes) and ``"prepare"`` (the engine is created for the
+    model; ``"building"``: TensorRT builds a plan, minutes, once); a true
     return cancels the call (``aborted``) —
-    :mod:`depz_camera_sdk.progress`. Silent without one.
+    :mod:`depz_camera_sdk.progress`. Without one: the function of
+    :func:`~depz_camera_sdk.set_progress`, else a line in a terminal.
 
     ``input_size`` — ``(H, W)`` of the model input when it should differ
     from the variant's own, e.g. the canvas of a region of interest
@@ -295,11 +262,33 @@ def build_inference(
     in_w, in_h = _calls.size_args(input_size)
     with _progress.reporting(progress):
         ctx = _calls.context()
-        fn = _context.progress_fn()
+        fn = _context.tell
         # create checks the options, then fetches the files (the download's bytes to progress)
         native = _native.Inference.create(ctx, inference_slug, inference_variant_slug, engine,
                                           in_w, in_h, progress=fn, **options)
     return _instance_of(inference_slug, native, model)
+
+
+def prepare_model(
+    inference_slug: str,
+    inference_variant_slug: str,
+    *,
+    engine: "Optional[str]" = None,
+    input_size: "Optional[tuple[int, int]]" = None,
+    progress: "Optional[_progress.Progress]" = None,
+    engine_options: "Optional[dict]" = None,
+) -> None:
+    """Do now what the first start of a model would wait for: its files are downloaded and the
+    engine is made for it once, so that what the engine keeps (a TensorRT plan, which takes
+    minutes; OpenVINO's and ONNX Runtime's caches) is there. Then all is let go again: the next
+    :func:`build_inference` with the same arguments takes seconds and needs no network.
+
+    The arguments, the errors and ``progress`` are :func:`build_inference`'s: give the engine, the
+    size and the options the program will use. Prepared already, it takes as long as a cached
+    start. An engine pack that is missing is not installed (:func:`install_engines`, which asks for
+    the licences)."""
+    build_inference(inference_slug, inference_variant_slug, engine=engine, input_size=input_size,
+                    progress=progress, engine_options=engine_options).shutdown()
 
 
 def _instance_of(slug: str, native, model) -> InferenceBase:

@@ -64,6 +64,7 @@ add_library(depz_camera_component SHARED
   src/frame_publisher.cpp
   src/messages.cpp
   src/node_config.cpp
+  src/preparing.cpp
   src/ros_input.cpp
   src/slam_pace.cpp
   src/stream_report.cpp
@@ -311,6 +312,14 @@ if(BUILD_TESTING)
   target_compile_options(messages PRIVATE ${_depz_warn})
   target_link_libraries(messages depz_camera_component)
   ament_target_dependencies(messages sensor_msgs)
+
+  # What the log and /diagnostics say while a depth model is downloaded and prepared
+  add_executable(test_preparing test/test_preparing.cpp)
+  target_include_directories(test_preparing PRIVATE src)
+  target_compile_options(test_preparing PRIVATE ${_depz_warn})
+  target_link_libraries(test_preparing depz_camera_component)
+  ament_target_dependencies(test_preparing rclcpp diagnostic_msgs)
+  ament_add_test(preparing COMMAND $<TARGET_FILE:test_preparing> GENERATE_RESULT_FOR_RETURN_CODE_ZERO)
 
   # The site pages (../docs/) are what scripts/gen_docs.py makes of ../README.md now, and the script holds what it promises:
   # plain Python, no ROS, a second each.

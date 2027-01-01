@@ -35,6 +35,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "heard.hpp"
 #include "engines/archive.hpp"
 #include "engines/cuda_search.hpp"
 #include "engines/elf_version.hpp"
@@ -2980,15 +2981,17 @@ TEST_CASE("fetcher: an interrupted download resumes from what is there, and only
   const Wheel wheel = make_wheel(w.path, "1.2.3");
   const Manifest m = Manifest::parse(manifest_json({{"cpu", "ort-test", "1.2.3", 0, {"onnx-cpu"}, &wheel}}));
   FetcherConfig c = fetcher(m, dir.str(), w.str());
-  c.progress = [](const char *, uint64_t done, uint64_t) { return done < 100000; };  // stop after ~100 KB
+  depz::testing::Heard heard;  // stop at the first bytes
+  heard.cancel = [](const depz_progress_event_t &e) { return e.done > 0; };
+  c.listener = {&depz::testing::Heard::fn, &heard};
   Fetcher first(c);
   CHECK(expect_error([&] { first.install({"cpu"}); }).code() == DEPZ_E_ABORTED);
   const fs::path part = dir.path / "_downloads" / (wheel.sha + ".part");
   REQUIRE(fs::exists(part));
-  const uint64_t have = fs::file_size(part);
-  CHECK(have == first.stats().bytes_downloaded);
-  CHECK(have > 0);
-  CHECK(have < wheel.size);
+  CHECK(fs::file_size(part) == first.stats().bytes_downloaded);
+  CHECK(fs::file_size(part) > 0);
+  const uint64_t have = wheel.size / 2;  // (a file:// this small is all there at the first news)
+  fs::resize_file(part, have);
   CHECK_FALSE(fs::exists(dir.path / "_runtimes"));  // no half component
   Fetcher second(fetcher(m, dir.str(), w.str()));
   second.install({"cpu"});
@@ -3150,11 +3153,12 @@ TEST_CASE("fetcher over http: a cancel during the wait before the next try stops
   cfg.retry_delays_ms = {30000};  // a long wait: only a cancel ends it early
   const auto t0 = std::chrono::steady_clock::now();
   int asked_in_wait = 0;
-  cfg.progress = [&](const char *, uint64_t, uint64_t) {
+  depz::testing::Heard heard;
+  heard.cancel = [&](const depz_progress_event_t &) {
     // the first try is over (one request, 503) when the server has seen it: from then on, stop
-    if (server.requests().empty()) return true;
-    return ++asked_in_wait < 3;
+    return !server.requests().empty() && ++asked_in_wait >= 3;
   };
+  cfg.listener = {&depz::testing::Heard::fn, &heard};
   Fetcher f(cfg);
   const EngineError e = expect_error([&] { f.install({"cpu"}); });
   const auto took = std::chrono::steady_clock::now() - t0;

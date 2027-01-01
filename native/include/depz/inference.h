@@ -224,26 +224,28 @@ DEPZ_INFERENCE_API depz_status depz_engines_list(const depz_engines_options_t *o
 /* Downloads (resuming an interrupted download), checks sha256 and size,
  * extracts the manifest's files and renames them into place, under the
  * directory's lock (another install holding it, of any DEPZ SDK, is waited
- * for; the wait cannot be cancelled: progress is not called meanwhile);
- * writes this install's ref file. packs: comma-separated.
+ * for: DEPZ_PROGRESS_DETAIL_WAITING_FOR_OTHER);
+ * writes this install's ref file. progress (NULL: nobody is told; there is no context here):
+ * DEPZ_PROGRESS_STEP_ENGINES, an item per file, its bytes, then checking and unpacking; nothing when all is
+ * there. A cancel keeps the bytes that came for the next install and nothing half unpacked. packs: comma-separated.
  * A component this host cannot run (glibc, macOS, arch) is refused with the
  * reason (DEPZ_E_UNSUPPORTED_PLATFORM) before anything is downloaded. A
  * bundled component (it ships with the SDK) needs nothing: DEPZ_OK, nothing
  * written; its file missing from the SDK is DEPZ_E_NOT_FOUND. depz_engines_pack
  * adds nothing for it; depz_engines_verify hashes it. */
 DEPZ_INFERENCE_API depz_status depz_engines_install(const depz_engines_options_t *o, const char *packs,
-                                                    depz_progress_fn progress, void *user);
+                                                    depz_progress_event_fn progress, void *user);
 /* Installs the packs an archive of depz_engines_pack names; no network. Every
  * file of the archive must be one this SDK's manifest pins for those packs on
  * this host (size and sha256); anything else, or a component the manifest
  * does not list, is refused before anything is installed. */
 DEPZ_INFERENCE_API depz_status depz_engines_install_from(const depz_engines_options_t *o, const char *archive,
-                                                         depz_progress_fn progress, void *user);
+                                                         depz_progress_event_fn progress, void *user);
 /* Downloads and checks the packs' pinned files for o->platform (any
  * platform) and writes them, as downloaded, into an archive (tar) at
  * archive_path, for depz_engines_install_from on a host without network. */
 DEPZ_INFERENCE_API depz_status depz_engines_pack(const depz_engines_options_t *o, const char *packs,
-                                                 const char *archive_path, depz_progress_fn progress, void *user);
+                                                 const char *archive_path, depz_progress_event_fn progress, void *user);
 /* Re-hashes every installed file. A difference: DEPZ_E_IO_ERROR, details
  * {"mismatched": [...]}. *checked: the files hashed. */
 DEPZ_INFERENCE_API depz_status depz_engines_verify(const depz_engines_options_t *o, size_t *checked);
@@ -303,10 +305,10 @@ typedef struct {
 /* in_w, in_h: the model input; 0, 0: the variant's own size. variant NULL: none (the
  * rules of the family; a size then comes only from in_w, in_h). On the Rockchip NPU
  * (rknn-npu) and on mnn the answer depends on this board's processor
- * (/proc/device-tree/compatible): the files DEPZ built for it, the precision measured
- * on it. On TensorRT it depends on GPU 0's compute capability (compat.json verified_on):
- * precision is the one verified on its arch, and a lower one measured on other archs
- * only is ok but not verified. */
+ * (/proc/device-tree/compatible): the files DEPZ built for it, the precision chosen
+ * for it. On TensorRT it depends on GPU 0's compute capability (compat.json verified_on):
+ * precision is the one offered for its arch, and a lower one offered for other archs
+ * only is ok with verified 0. */
 DEPZ_INFERENCE_API depz_status depz_model_support(depz_context *ctx, const char *slug, const char *variant,
                                                   const char *engine, int32_t in_w, int32_t in_h,
                                                   depz_model_support_t *out);
@@ -392,11 +394,13 @@ DEPZ_INFERENCE_API depz_status depz_model_is_cached(depz_context *ctx, const cha
  * (https://depz.ai/api/public/get-model-file-link?slug=...), or, with the
  * context's depz_inference_config_t.model_index, <model_index>/<slug> (a mirror:
  * https://, file://; its files are checked against the same sha256 and size). A failed download:
- * DEPZ_E_DOWNLOAD_FAILED, nothing cached; progress: the "download" bytes, a
- * nonzero return cancels (DEPZ_E_ABORTED). */
+ * DEPZ_E_DOWNLOAD_FAILED, nothing cached. progress (NULL: the context's): DEPZ_PROGRESS_STEP_DOWNLOAD, an
+ * item per file that is not cached; nonzero cancels (DEPZ_E_ABORTED). What came of a file whose sha256
+ * is known stays beside its place, never as the model, and the next call goes on from it; after 7 days
+ * without one it is deleted. */
 DEPZ_INFERENCE_API depz_status depz_model_download(depz_context *ctx, const char *slug, const char *variant,
                                                    const char *engine, int32_t in_w, int32_t in_h,
-                                                   depz_progress_fn progress, void *user);
+                                                   depz_progress_event_fn progress, void *user);
 
 /* The files depz_model_download fetches (and depz_inference_create runs) for the same
  * arguments: a JSON array of absolute paths under the context's cache root, the entry
@@ -455,15 +459,20 @@ typedef struct depz_inference depz_inference;
  * that are not cached are fetched exactly as depz_model_download fetches them (to
  * <cache_dir>/models/, from model_index or the model registry, size and sha256 checked,
  * one process per file): a failed download (offline included) DEPZ_E_DOWNLOAD_FAILED,
- * nothing cached; progress: the "download" bytes, non-zero cancels (DEPZ_E_ABORTED);
- * then "prepare" (0, 1) before the engine is created for a network - nonzero cancels:
- * DEPZ_E_ABORTED, nothing created - and (1, 1) after it, also when that failed (its
- * return ignored); a classical matcher reports no "prepare".
+ * nothing cached. progress (NULL: the context's): DEPZ_PROGRESS_STEP_DOWNLOAD as there; then
+ * DEPZ_PROGRESS_STEP_PREPARE while the engine is created for a network (none for a classical matcher), with
+ * DEPZ_PROGRESS_DETAIL_BUILDING while TensorRT makes the plan. With a function the engine is created on a
+ * thread of the library and this one reports; the plan is built in a process of its own (depz_engine_build,
+ * in depz-engines/ beside the plugins). A cancel returns DEPZ_E_ABORTED at once with nothing created, and ends
+ * that process: nothing half written is ever taken for a plan. A program that ends during a build ends at once
+ * too. One exception, logged as a warning when it happens: where that process cannot be started (the file is
+ * missing, no cache folder, little free disk) the plan is built inside the program, which nothing can
+ * interrupt: a cancel then returns at the build's end. Without a function: built on the calling thread.
  * A cached file costs only stat() calls. To run without network access, fetch first
  * with depz_model_download, or set model_index to a mirror (a local folder or server). */
 DEPZ_INFERENCE_API depz_status depz_inference_create(depz_context *ctx, const char *slug, const char *variant,
                                                      const char *engine, int32_t in_w, int32_t in_h,
-                                                     depz_progress_fn progress, void *user,
+                                                     depz_progress_event_fn progress, void *user,
                                                      depz_inference **out);
 
 /* Options of the engine that runs a model: contracts/models/engines.json
@@ -528,7 +537,7 @@ DEPZ_INFERENCE_API depz_status depz_inference_create_with_options(depz_context *
                                                                   const char *variant, const char *engine,
                                                                   int32_t in_w, int32_t in_h,
                                                                   const depz_engine_options_t *options,
-                                                                  depz_progress_fn progress, void *user,
+                                                                  depz_progress_event_fn progress, void *user,
                                                                   depz_inference **out);
 DEPZ_INFERENCE_API void depz_inference_release(depz_inference *inf);
 
@@ -961,6 +970,104 @@ typedef struct {
 
 DEPZ_INFERENCE_API depz_status depz_inference_create_custom(depz_context *ctx, const depz_model_vtable_t *vt,
                                                             depz_inference **out);
+
+/* ==== Preparing ahead and the self-check ====================================
+ * What the command `depz-camera prepare` and `depz-camera check` call. */
+
+/* What to prepare. Zero-filled (struct_size set): what is recommended on this computer. */
+typedef struct {
+  uint32_t struct_size;
+  const char *model;             /* a model of the catalog; NULL: the recommended one of the engine on this
+                                    computer (depz_model_default), else the catalog's for two eyes */
+  const char *variant;           /* NULL: the model's recommended variant, else its only one */
+  const char *engine;            /* NULL: the first that runs the model here, as depz_inference_create */
+  int32_t in_w, in_h;            /* the model input; 0, 0: the variant's own size */
+  const char *accept_licenses;   /* the licences of engine packs the person accepted, comma-separated:
+                                    "nvidia,rockchip"; NULL: none. The library never accepts one itself */
+  const char *engines_dir;       /* where a missing pack is installed; NULL: the shared engines directory */
+  const char *index_mirror;      /* as depz_engines_options_t's */
+} depz_prepare_options_t;
+static inline void depz_prepare_options_init(depz_prepare_options_t *o) {
+  memset(o, 0, sizeof *o);
+  o->struct_size = (uint32_t)sizeof *o;
+}
+
+/* What was prepared. */
+typedef struct {
+  uint32_t struct_size;
+  char model[48];
+  char variant[48];
+  char engine[48];               /* "" for a classical matcher: it needs none */
+  int32_t in_w, in_h;            /* 0, 0: any size (a classical matcher) */
+  char installed_pack[48];       /* the engine pack this call installed; "" when none was missing */
+  char licence[64];              /* the model's licence and where its text is, as depz_model_info_t: the */
+  char licence_url[256];         /* download itself is the model alone */
+} depz_prepared_t;
+
+/* Does now what the first start with a model would do, so that the start itself needs no network and
+ * no waiting: installs the engine's pack when it is missing (depz_engines_install), downloads the
+ * model (depz_model_download), creates it on the engine once (depz_inference_create: a TensorRT plan
+ * is built and kept) and frees it. Blocks, up to minutes. All there already: a second or two, no network.
+ * An unknown model or one the engine does not run is refused before anything is downloaded. A pack
+ * whose licence is not in accept_licenses is refused as by depz_engines_install: DEPZ_E_INVALID_ARGUMENT,
+ * details {"component", "licence", "url"}. progress (NULL: the context's function): the steps
+ * DEPZ_PROGRESS_STEP_ENGINES, _DOWNLOAD and _PREPARE, those that are needed; nonzero cancels
+ * (DEPZ_E_ABORTED; what came of a download stays for the next call). options NULL: the defaults. */
+DEPZ_INFERENCE_API depz_status depz_prepare_model(depz_context *ctx, const depz_prepare_options_t *options,
+                                                  depz_progress_event_fn progress, void *user, depz_prepared_t *out);
+
+/* What one look of the self-check found. */
+typedef int32_t depz_check_status;
+enum {
+  DEPZ_CHECK_OK = 0,
+  DEPZ_CHECK_INFO = 1,           /* a fact, neither good nor bad */
+  DEPZ_CHECK_WARN = 2,           /* something does not work or may not; the rest does */
+  DEPZ_CHECK_FAIL = 3            /* the SDK cannot do its work here until this is repaired */
+};
+typedef struct {
+  uint32_t struct_size;
+  const char *expect_engine;     /* the engine this installation is for ("rknn", "tensorrt", "cuda", "cpu",
+                                    "openvino", "mnn", "dml", "coreml", "migraphx") or an engine's slug; NULL: the
+                                    board's own, else any. Not there: a failure */
+  depz_switch camera_scan;       /* ask what each attached camera is (its identity); DEPZ_SWITCH_OFF: list
+                                    them only; default on */
+} depz_check_options_t;
+static inline void depz_check_options_init(depz_check_options_t *o) {
+  memset(o, 0, sizeof *o);
+  o->struct_size = (uint32_t)sizeof *o;
+}
+
+/* One line of the report. The texts are UTF-8, never NULL ("" when there is none) and live as long as
+ * the report. */
+typedef struct {
+  uint32_t struct_size;
+  depz_check_status status;
+  const char *id;                /* what was looked at: "host", "engines", "engine_expected", "gpu_engine",
+                                    "npu_runtime", "npu_driver", "stand_in_camera", "cameras",
+                                    "camera_identity", "camera_not_listed", "camera_access", "camera_rule",
+                                    "camera_scan", "model_cache", "disk" */
+  const char *code;              /* which case of it, for programs: "no_permission"; "" when there is one only */
+  const char *message;           /* a sentence for people */
+  const char *fix;               /* the one command that repairs it, or what to do; "" when nothing is wrong */
+} depz_check_item_t;
+
+typedef struct depz_check_report depz_check_report;
+
+/* Looks at this computer: what is installed for the SDK, what is missing, and what repairs it. Writes
+ * nothing, uses no network, opens no camera's stream; of a camera it reads the identity only and changes
+ * nothing in it. Blocks a few seconds at most. What is wrong is in the report, not in the status:
+ * DEPZ_OK whenever the look itself succeeded. options NULL: the defaults. */
+DEPZ_INFERENCE_API depz_status depz_check(depz_context *ctx, const depz_check_options_t *options,
+                                          depz_check_report **out);
+DEPZ_INFERENCE_API depz_status depz_check_report_count(const depz_check_report *r, size_t *n);
+DEPZ_INFERENCE_API depz_status depz_check_report_at(const depz_check_report *r, size_t i, depz_check_item_t *out);
+/* The whole report as JSON: {"schema": "depz.check/1", "ok" (no item failed), "versions", "host",
+ * "device", "engines", "cameras", "model_cache", "checks": [{"id", "status": "ok" | "info" | "warn" |
+ * "fail", "message", "fix", "code"}]} (fix and code left out when there is none). Buffer rule as
+ * depz_last_error_details. */
+DEPZ_INFERENCE_API depz_status depz_check_report_json(const depz_check_report *r, char *buf, size_t cap,
+                                                      size_t *needed);
+DEPZ_INFERENCE_API void depz_check_report_release(depz_check_report *r);
 
 #ifdef __cplusplus
 }

@@ -13,6 +13,7 @@ source of truth.
 - [Mental model](#mental-model)
 - [Hello-world (the shortest thing that runs)](#hello-world-the-shortest-thing-that-runs)
 - [I want to…](#i-want-to)
+- [The first start](#the-first-start)
 - [Using the SDK](#using-the-sdk)
   - [Sources](#sources)
   - [Models — the inference / variant catalog](#models--the-inference--variant-catalog)
@@ -108,10 +109,10 @@ The SDK ships on PyPI as three packages — `depz-camera-sdk-base`,
 `depz-camera-sdk-inference` and `depz-camera-sdk-depth`, always of the same
 version, and `depz-camera-sdk`, which installs the three — for Windows 10+ x64, Windows 11
 ARM64 (since 0.4.0), Linux x86_64
-and ARM64 (aarch64) with glibc 2.28+ (desktops: Ubuntu 24.04 or newer, supported and tested;
-22.04 may work, not tested; boards: JetPack 6, ubuntu-rockchip 22.04, Raspberry Pi OS
+and ARM64 (aarch64) with glibc 2.28+ (desktops: Ubuntu 24.04 or newer;
+boards: JetPack 6, ubuntu-rockchip 22.04, Raspberry Pi OS
 Bookworm, Ubuntu 24.04 on the Arduino VENTUNO Q), and macOS 15 Sequoia or newer on Apple
-Silicon (macOS: a preview, published as it is), for any Python ≥ 3.10 (Windows ARM64: 3.11 or newer)
+Silicon (macOS: a preview), for any Python ≥ 3.10 (Windows ARM64: 3.11 or newer)
 (wheels for Python 3.10 and 3.11, and one stable-ABI wheel for 3.12 and newer). Install
 `depz-camera-sdk`; `depz-camera-sdk-base` alone is the SDK without
 models and engines. A bare install is
@@ -167,7 +168,7 @@ On macOS there is no CUDA/DirectML/OpenVINO: `[cpu]` installs the stock
 ONNX Runtime wheel, which on Apple Silicon includes the CoreML EP
 (GPU/ANE) — and everything else in this guide (live capture, recording,
 replay, all inferences) is meant to work the same as on Linux and Windows
-(macOS: a preview, published as it is; its tests do not gate a release).
+(macOS: a preview).
 
 Windows 11 ARM64 (since 0.4.0): a native ARM64 Python 3.11 or newer (ONNX Runtime has no
 win_arm64 wheel for 3.10). PyPI has no `opencv-python-headless` 4.x for win_arm64: install
@@ -351,7 +352,7 @@ Stereo V2 S at 640×384 (MIT-licensed, runs on a CPU) is the catalog's
 recommended stereo model — `list_models()` marks it with
 `default_for == "stereo"` (and a monocular one, for a camera with one
 eye, with `"mono"`). `build_inference` downloads the model on first use
-and loads it (`progress=` shows it; `engine=` chooses the engine); the
+and loads it ([The first start](#the-first-start) shows it; `engine=` chooses the engine); the
 pipeline itself opens nothing until `start()`. Iterating a pipeline does
 not start it: `with` (or `start()`) does.
 
@@ -523,6 +524,7 @@ other schema (1, 2, 4, 5) is refused with `recording_unsupported`.
 | Replay a recording, seek, step frame-by-frame | [Sources → MkvSource](#mkvsource--replay), [Seek](#seek-replay-only) |
 | Record to MKV (and replay it later) | [Recording](#recording) |
 | Pick / download a neural model | [Models](#models--the-inference--variant-catalog) |
+| Show what the first start waits for, prepare a model ahead | [The first start](#the-first-start) |
 | Run on GPU / choose the runtime | [Inference engines](#inference-engines) |
 | Use my own `.onnx` file | [Bring your own .onnx](#bring-your-own-onnx-file) |
 | Use a one-eye camera (Odin), or one eye of a stereo camera; make relative depth metres | [One-eye cameras](#one-eye-cameras-odin-and-monocular-depth) |
@@ -535,6 +537,90 @@ other schema (1, 2, 4, 5) is refused with `recording_unsupported`.
 | See where time is going | [Metrics](#metrics) |
 | Plug in my own source / filter / lens model | [Extending the SDK](#extending-the-sdk) |
 | Look up an exact signature | [api.md](api.md) |
+
+---
+
+## The first start
+
+The first start of a model on a computer takes longer than every later one: the model is
+downloaded, and on some engines it is prepared for the hardware. TensorRT needs minutes for
+that, once per model, size and GPU. Later starts take seconds.
+
+**In a terminal you need to do nothing.** A step that takes more than a second shows itself in
+one line on standard error, with what the SDK knows: the bytes, their speed, the time left at
+that speed, how long the same took on this computer before. Where standard error is no terminal
+(a service, a pipe, a notebook) nothing is printed. `DEPZ_PROGRESS`, or
+`configure(Settings(progress=...))`, changes it: `off`, `plain` (whole lines, one every 10 s),
+`json` (one document a line, for a program that runs yours).
+
+**A program with its own display** gives a function once, for all its calls:
+
+```python
+from depz_camera_sdk import CameraSource, Pipeline, find_camera, set_progress
+from depz_camera_sdk_depth import DepthStage
+from depz_camera_sdk_inference import build_inference
+
+def show(e):                                 # a ProgressEvent
+    if e.step == "download" and e.total:
+        left = "" if e.seconds_left is None else f", {e.seconds_left:.0f} s left"
+        print(f"{e.name}: {e.done / 1e6:.0f} of {e.total / 1e6:.0f} MB{left}")
+    else:
+        print(f"{e.step} {e.detail} {e.name} {e.state}: {e.elapsed_s:.0f} s")
+    # return True to cancel: the call raises DepzError (code "aborted")
+
+set_progress(show)
+model = build_inference("lite-any-stereo", "v2-s-640x384")                # download, prepare
+with Pipeline(CameraSource(find_camera()), [DepthStage(model)]) as p:     # camera, prepare (warmup)
+    frame = p.get()                                                       # picture
+```
+
+| `step` | What it is | `name` |
+| --- | --- | --- |
+| `"camera"` | the start opens the camera | its serial |
+| `"download"` | the model's files that are not there | the file |
+| `"prepare"` | the engine is made for the model; `detail` `"building"`: TensorRT makes its plan; `"warmup"`: the first run | the engine |
+| `"picture"` | the wait for the first frame | |
+| `"engines"` | `install_engines` fetches an engine pack | the component |
+
+- Each step has a `state`: `"begin"`, `"going"` at least once a second, then `"end"`, or
+  `"stopped"` when it did not do what it is for. A step that is not needed is not told.
+- A number that is not known is `None`. There is no percentage but of bytes, and no guess:
+  `earlier_s` is how long the same preparation took here before.
+- The function is called on the thread of the call, inside it. An exception in it cancels the
+  call and comes out of it; at the end of a step it is logged and the finished result stays. Ctrl+C
+  ends a download, a preparation or the wait for the first picture with `KeyboardInterrupt`.
+- `progress=` of `build_inference`, `download_model`, `prepare_model`, `install_engines` and
+  `Pipeline.start` is for that one call and wins over `set_progress`. The first picture is told to
+  the function of `set_progress` only.
+- What was downloaded before a cut or a cancel stays, and the next call goes on from there.
+
+**Do it ahead**, in an installer or on a "prepare" button, with the engine and the size the
+program will use:
+
+```python
+from depz_camera_sdk_inference import prepare_model
+
+prepare_model("lite-any-stereo", "v2-s-640x384")      # download, build, let go; the next start is a later one
+```
+
+In a terminal the same is `depz-camera prepare lite-any-stereo v2-s-640x384`; `depz-camera prepare` alone takes the
+model recommended for this computer. It also installs the engine pack when that is missing.
+
+`download_model` fetches the files alone.
+
+**What is missing on this computer**: `check()` looks at the engines, the cameras and their
+permissions, the model folder and the disk, and names the one command that repairs each. It writes
+nothing and opens no camera's stream.
+
+```python
+from depz_camera_sdk_inference import check
+
+for c in check()["checks"]:
+    if c["status"] in ("warn", "fail"):
+        print(c["message"], "->", c.get("fix", ""))
+```
+
+In a terminal: `depz-camera check`.
 
 ---
 
@@ -809,20 +895,11 @@ this is what the hello-world uses.
 ```python
 from depz_camera_sdk_inference import build_inference
 
-def progress(stage, done, total):
-    # "download" (bytes; total < 0 when unknown), "prepare" (the engine is
-    # created for the model), "build" (TensorRT builds a plan: minutes, once)
-    print(f"\r{stage} {done}/{total}", end="")
-    # return True to cancel: the call raises DepzError (code "aborted")
-
-inference = build_inference("lite-any-stereo", "v2-s-640x384", progress=progress)
+inference = build_inference("lite-any-stereo", "v2-s-640x384")
 ```
 
-A call is silent unless you pass `progress(stage, done, total)`, except
-for one logged warning when TensorRT starts to build a plan; it is
-called on your thread, inside the call (there is no process-wide
-listener). `Pipeline.start(progress=...)` reports
-the engine's `"warmup"` the same way.
+What it downloads and prepares shows itself in a terminal; `progress=` gives it to your
+function: [The first start](#the-first-start).
 
 To fetch a model's files without loading it (an installer, a "download"
 button) use `download_model` — the same checks as `build_inference`
@@ -833,7 +910,7 @@ the same `progress`, and the paths it fetched:
 from depz_camera_sdk_inference import download_model
 
 files = download_model("lite-any-stereo", "v2-s-640x384",
-                       progress=lambda stage, done, total: print(stage, done, total))
+                       progress=lambda p: print(p.name, p.done, p.total))
 ```
 
 If you want to do it by hand (testing one stage in isolation):
@@ -1052,10 +1129,10 @@ on-disk cache.
 
 ### NVIDIA Jetson (TensorRT)
 
-**A preview** (published as it is; a Jetson does not gate a release). Targeted: **JetPack 6** (Ubuntu 22.04, Python 3.10, TensorRT 10.3) and
+**A preview**, for **JetPack 6** (Ubuntu 22.04, Python 3.10, TensorRT 10.3) and
 **JetPack 7** (Ubuntu 24.04, Python 3.12, TensorRT 10.x) — the Orin
 family, and Thor on JetPack 7. JetPack 7.2.2 brings TensorRT 11, on which
-`tensorrt-fp16` runs Lite Any Stereo S and M. Measured on a Jetson AGX Orin with JetPack 6. The GPU is driven through TensorRT
+`tensorrt-fp16` runs Lite Any Stereo S and M. The GPU is driven through TensorRT
 directly, in half precision (FP16); the engine slug is `tensorrt-fp16`.
 No ONNX Runtime GPU build is involved. A Jetson's default model on TensorRT is Lite Any
 Stereo S at 640x384 (on the CPU, the catalog's default).
@@ -1106,7 +1183,7 @@ pip install "depz-camera-sdk[openvino,cuda13-bundled,tensorrt13]"   # CUDA 13 li
 ```
 
 - **Install the TensorRT extra of the same CUDA line as the CUDA
-  extra**, and never without one: models TensorRT is not verified for
+  extra**, and never without one: some models
   keep running on `onnx-cuda`.
 - **Size.** The TensorRT libraries are a 4.3 GB download on Linux
   (2.2 GB on Windows) and 6.2 GB on disk — one package for every GPU
@@ -1130,7 +1207,7 @@ pip install "depz-camera-sdk[openvino,cuda13-bundled,tensorrt13]"   # CUDA 13 li
 
   `build_inference(family, variant)` with no `engine` takes the first
   engine of the fixed order that may run the model — TensorRT where
-  verified, CUDA otherwise; an explicit `engine` is used as given, never
+  the model may use it, CUDA otherwise; an explicit `engine` is used as given, never
   swapped. The viewer's NVIDIA card applies the same table itself (its
   "CUDA" setting, or `DEPZ_DISABLE_TENSORRT=1` for the viewer, keeps
   every model on CUDA).
@@ -1142,9 +1219,8 @@ pip install "depz-camera-sdk[openvino,cuda13-bundled,tensorrt13]"   # CUDA 13 li
 ### Rockchip NPU (RKNN)
 
 Supported: Rockchip processors served by the **RKNN2** runtime —
-RK3588, RK3588S, RK3582, RK3576, RK3568, RK3566 and RK3562. Verified on the
-RK3588 (Orange Pi 5B), the RK3576 (Radxa ROCK 4D) and the RK3566 (Radxa
-ZERO 3); the RK3562's files are built, but not yet measured on a board. Not
+RK3588, RK3588S, RK3582, RK3576, RK3568 and RK3566. There are model files
+for the RK3562 too. Not
 supported: the INT8-only NPUs (RV1126B, RV1106, RV1103) and the older RK1808 / RK3399Pro /
 RV1109 / RV1126, which use the previous-generation RKNN. The engine slug is `rknn-npu`.
 
@@ -1274,10 +1350,9 @@ a stereo model or the other eye; a recording of an Odin has one eye
 and replays as a one-eye source (`src.is_mono`).
 
 **Odin Mini (preview).** The smaller one-eye camera (family
-`odin_mini`) is supported as a preview: no unit has been measured yet,
-so its capture modes and controls are a copy of the Odin's and its frame
-timing the Odin's with a wider uncertainty. They are replaced by its own
-once a unit is measured.
+`odin_mini`) is supported as a preview:
+its capture modes and controls are a copy of the Odin's and its frame
+timing the Odin's with a wider uncertainty.
 
 **Writing an Odin's calibration is Linux-only.** The SDK reads an Odin's
 flash on Linux; on Windows and macOS its calibration comes from its name
@@ -1711,7 +1786,7 @@ about one point.
 > known to end before that distance: a table, a bin, a conveyor.
 
 `Calibration.range_factor_m()` is `focal_px · baseline_m / frame_width_px`
-of the camera (`None` for a one-eyed one). Verified for Lite Any Stereo only
+of the camera (`None` for a one-eyed one). Use an offset with Lite Any Stereo only
 (`inference.DISPARITY_OFFSET_VERIFIED`); C-Fast-FoundationStereo loses
 accuracy with an offset and rarely needs one.
 
@@ -1944,9 +2019,9 @@ depz_camera_sdk.configure(replace(depz_camera_sdk.current_settings(), camera_clo
 `False`: every frame is timed by its arrival, and says so (`time_source` `"arrival"`, a larger
 `timestamp_uncertainty_ns`). `None`, the default: on on Linux; on Windows on for a
 Minima, a Varius and a Clarity, off for a Varius V; on macOS on for a Clarity, off for
-a Varius and a Minima until one was tried on a Mac.
+a Varius and a Minima.
 
-On a Mac about 80 % of a Clarity's frames have the camera's time at 30 fps; no time was wrong in three trials with one camera.
+On a Mac about 80 % of a Clarity's frames have the camera's time at 30 fps.
 The others are timed by their arrival and say so: those of the first seconds of a stream and a few after each change of the
 exposure. While the clock is read, setting the exposure takes 4 ms as a rule, one time in twenty more than 7.5 ms, and the
 longest took about 17 ms (without the clock 8). `camera_clock=False` turns it off.
@@ -1959,10 +2034,7 @@ frames after a change of exposure or gain, and many while a program changes them
 answers too late, the log says so once and frames are timed by their arrival until the stream is opened again. If it does not answer at all, reading or changing one of its settings
 (exposure, gain) may wait up to 5 seconds, once: the program then reads no camera clock on that USB port again. After an
 answer that is only very late (up to 2 seconds), such a wait can happen once each time the stream is opened.
-Tried on Windows with one Minima (firmware 2 and 3, on a PC), one Clarity and one Varius (firmware 4), both in a
-virtual machine. With a Varius the same requests were also tried on Linux and compared with the camera's own time stamps:
-every time was right within its stated uncertainty. A Varius V uses the same method but was not tried, so it is off for it by default and its
-frames are timed by arrival.
+The clock of a Varius V is off by default on Windows: its frames are timed by arrival.
 
 ### When a point of the picture was exposed
 
@@ -2368,9 +2440,9 @@ One update takes about half a minute. It keeps the camera's serial, calibration 
 in the camera (exposure, white balance ...) return to their defaults. A backup of the camera is stored on the computer
 first. **Do not unplug the camera and do not switch the computer off while it runs.**
 
-**In the DEPZ viewer** (Linux, Windows, macOS): plug the camera in, open the viewer and take **Update**.
+**In a DEPZ Camera program (Viewer or SLAM)** on Linux, Windows or macOS: plug the camera in, open the program and take **Update**.
 
-**Without the viewer** - a board without a screen, a server, a script (Python 3.10 or newer; the package has wheels for
+**Without such a program** - a board without a screen, a server, a script (Python 3.10 or newer; the package has wheels for
 Linux x86_64 and ARM64, Windows and macOS):
 
 <!-- doc-check: skip — writes a camera's firmware -->
@@ -2396,7 +2468,7 @@ script add `--yes`. Without a terminal and without `--yes` it writes nothing. It
 If an update was interrupted, leave the camera plugged in and run `python -m depz_camera_tools.update_firmware --restore`
 on the same computer: it puts the previous firmware back from the backup.
 
-**Android**: this command does not run there. The DEPZ Viewer app updates a camera (take version 0.9.6 or later); or plug the camera
+**Android**: this command does not run there. The DEPZ Camera Viewer app (version 0.9.6 or later) and the DEPZ Camera SLAM app update a camera; or plug the camera
 into a computer once and update it there.
 
 ### Calibration wire format

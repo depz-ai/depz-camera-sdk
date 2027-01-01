@@ -18,14 +18,18 @@ import { DepzError, ErrorCode, errorCodeName, errorOfRecord } from "./errors.ts"
 import { type FirstPictures, readStarts, type Start } from "./firstFrames.ts";
 import { checkCameraAccess, checkPlatform, onAndroid, onFirefox, onFirefoxLinux } from "./platform.ts";
 import { type Correction, Recalibration } from "./recalibration.ts";
+import { type ProgressListener, setProgress, Teller, type Work } from "./progress.ts";
+import { cancelled, stoppable, throwIfStopped } from "./stop.ts";
 import type { TiledMode } from "./tiles.ts";
 import type { DepthMethod, EngineChoice, FloatMap, Op, Picture, Reply, Requests, Result, Setup } from "./protocol.ts";
 
-export { checkCameraAccess, checkPlatform, DepzError, enginesOf, ErrorCode, errorCodeName, modelOf, MODELS, onAndroid, Recalibration, stereoModes, onFirefoxLinux, webglProblem, webgpuProblem };
+export { checkCameraAccess, checkPlatform, DepzError, enginesOf, ErrorCode, errorCodeName, modelOf, MODELS, onAndroid, Recalibration, setProgress, stereoModes, onFirefoxLinux, webglProblem, webgpuProblem };
 export type {
   CalibrationInfo, CalibrationSource, CalibrationWeb, CameraAnswer, CanvasInfo, DepthMethod, EngineChoice, EngineName, FloatMap, ModelRecord, ModeRecord, Picture,
   Preset, RecalibrationMode, RecalibrationProfile, RecalibrationStatus, RecordingInfo, ViewRequest,
 };
+
+export type { ProgressDetail, ProgressEvent, ProgressListener, ProgressState, ProgressStep } from "./progress.ts";
 
 /** A camera as the browser names it. */
 export interface CameraInfo {
@@ -76,8 +80,12 @@ export interface PipelineOptions extends CalibrationWeb {
   modelIndex?: string | null;
   /** Another address of the WebGPU runtime (runtime/ort.webgpu.wasm.gz, or unpacked). Default: the package's own. */
   webgpuRuntimeUrl?: string | null;
-  /** A model's download, 0 to 1. */
-  onProgress?: (share: number) => void;
+  /** What takes time, as events: the camera opens, the model's file is loaded (bytes), the engine is made ready, the first
+   * picture is awaited. Default: the function of `setProgress`. */
+  onProgress?: ProgressListener;
+  /** Cancels the call it is given to, which then fails with `aborted`; a pipeline that is open already goes on as it was. What
+   * is loaded of a model is kept for the next time. */
+  signal?: AbortSignal;
 }
 export interface CameraOptions extends PipelineOptions {
   /** Both eyes side by side. Default 1280 x 360; in Firefox on Linux the one size of `stereoModes`. */
@@ -127,7 +135,7 @@ function cameraError(e: unknown, label: string): DepzError {
 }
 
 class WorkerLink {
-  onProgress: ((share: number) => void) | null = null;
+  onWork: ((w: Work) => void) | null = null;
   private readonly worker: Worker;
   private readonly waiting = new Map<number, { ok: (r: never) => void; fail: (e: DepzError) => void }>();
   private next = 1;
@@ -136,7 +144,7 @@ class WorkerLink {
   constructor() {
     this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     this.worker.onmessage = ({ data }: MessageEvent<Reply>) => {
-      if ("progress" in data) { this.onProgress?.(data.progress); return; }
+      if ("work" in data) { this.onWork?.(data.work); return; }
       const w = this.waiting.get(data.id);
       this.waiting.delete(data.id);
       if ("error" in data) w?.fail(errorOfRecord(data.error));
@@ -145,10 +153,10 @@ class WorkerLink {
     this.worker.onerror = (e) => this.end(new DepzError(ErrorCode.Internal, `the SDK's worker failed: ${e.message || "it did not load"}`));
   }
 
-  ask<K extends Op>(op: K, args: Requests[K][0], transfer: Transferable[] = []): Promise<Requests[K][1]> {
-    return new Promise((ok, fail) => {
+  ask<K extends Op>(op: K, args: Requests[K][0], transfer: Transferable[] = [], signal?: AbortSignal): Promise<Requests[K][1]> {
+    const id = this.next++, cancel = (): void => this.worker.postMessage({ cancel: id });
+    const answer = new Promise<Requests[K][1]>((ok, fail) => {
       if (this.over !== null) { fail(this.over); return; } // an ended worker would never answer
-      const id = this.next++;
       this.waiting.set(id, { ok: ok as (r: never) => void, fail });
       try {
         this.worker.postMessage({ id, op, args }, transfer);
@@ -157,6 +165,9 @@ class WorkerLink {
         fail(new DepzError(ErrorCode.InvalidArgument, `not a value that can be given to the SDK's worker: ${e instanceof Error ? e.message : String(e)}`));
       }
     });
+    if (signal === undefined) return answer;
+    if (signal.aborted) cancel(); else signal.addEventListener("abort", cancel, { once: true });
+    return answer.finally(() => signal.removeEventListener("abort", cancel));
   }
 
   end(why: DepzError): void {
@@ -191,12 +202,26 @@ export abstract class Pipeline {
   private _engine: EngineName | null = null;
   private since: number | null = null;
   private changing: Promise<unknown> = Promise.resolve();
+  private teller: Teller;
+  private first: "to come" | "awaited" | "there" = "to come"; // the first frame
 
   /** @internal */
-  constructor(link: WorkerLink, options: PipelineOptions) {
+  constructor(link: WorkerLink, { signal: _, ...options }: PipelineOptions, teller = new Teller(options.onProgress)) {
     this.link = link;
     this.options = options;
-    link.onProgress = (s) => this.options.onProgress?.(s);
+    this.teller = teller;
+    link.onWork = (w) => {
+      if (w[0] === "begin") this.teller.finish("stopped"); // the wait for the first frame, when its network is made again
+      const made = w[0] === "end" && this.teller.step === "prepare";
+      this.teller.do(w);
+      if (made) this.awaitFirst();
+    };
+  }
+
+  /** @internal The first frame is waited for from now on; nothing once it was there. */
+  protected awaitFirst(begins = false): void {
+    if (begins && this.first === "to come") this.first = "awaited";
+    if (this.first === "awaited" && this.teller.step === null) this.teller.begin("picture", "");
   }
 
   /** null: no source gave one; the pictures are shown as the camera sends them. */
@@ -219,12 +244,24 @@ export abstract class Pipeline {
   /** Another method, engine, view ... from the next frame on. The picture being worked on is not waited for
    * when its network is another one and takes long: that picture is left out. What cannot run is refused and
    * everything stays as it was. Changes asked for at once are made one after the other. */
-  configure(change: Partial<PipelineOptions>): Promise<void> {
+  configure({ signal, ...change }: Partial<PipelineOptions>): Promise<void> {
     const made = this.changing.then(async () => {
-      const o = { ...this.options, ...change };
-      this._engine = await this.link.ask("setup", setupOf(o));
-      this.options = o;
-      if (this.since !== null) this.since = performance.now(); // the next picture has waited until now
+      const o = { ...this.options, ...change }, setup = setupOf(o);
+      throwIfStopped(signal);
+      this.teller.finish("stopped"); // the wait for the first frame
+      const teller = this.teller = new Teller(o.onProgress), hush = (): void => teller.silence();
+      signal?.addEventListener("abort", hush, { once: true });
+      try {
+        this._engine = await this.link.ask("setup", setup, [], signal);
+        this.options = o;
+        if (this.since !== null) this.since = performance.now(); // the next picture has waited until now
+      } finally {
+        signal?.removeEventListener("abort", hush);
+        if (!this.closed) {
+          this.teller = new Teller(this.options.onProgress);
+          this.awaitFirst();
+        }
+      }
     });
     this.changing = made.catch(() => undefined);
     return made;
@@ -280,18 +317,25 @@ export abstract class Pipeline {
   /** @internal */
   protected give(r: Result): void {
     if (r.skipped || this.closed) return;
+    if (this.first !== "there") {
+      this.first = "there";
+      this.teller.finish("end");
+    }
     try { this.onFrame?.(r); } catch (e) { reportError(e); }
   }
 
   /** @internal */
   protected ended(e: unknown): void {
     if (this.closed) return;
+    this.teller.finish("stopped");
+    if (this.first === "awaited") this.first = "to come"; // played again, it is waited for again
     this.onEnd?.(e === null ? null : e instanceof DepzError ? e : new DepzError(ErrorCode.Internal, String(e)));
   }
 
   /** Stops, lets the camera go and frees the memory. */
   close(): void {
     this.closed = true;
+    this.teller.silence();
     this._recalibration?.end();
     this.second?.end(CLOSED);
     this.link.end(CLOSED);
@@ -313,13 +357,31 @@ function setupOf(o: PipelineOptions): Setup {
 async function begin(o: PipelineOptions): Promise<WorkerLink> {
   checkPlatform();
   setupOf(o); // a refusal before anything opens
+  throwIfStopped(o.signal);
   const link = new WorkerLink();
   try {
-    await link.ask("init", null);
+    await stoppable(o.signal, link.ask("init", null));
     return link;
   } catch (e) {
     link.end(CLOSED);
     throw e;
+  }
+}
+
+/** Loads a model and makes its network once, before any camera is there: an app's first screen. The next `openCamera` finds the
+ * file in this browser, and the browser what it made for the graphics card. An engine that is named runs it or the call fails. */
+export async function prepareModel(method: Preset, options: Pick<PipelineOptions, "engine" | "acceptLicence" | "modelIndex" | "webgpuRuntimeUrl" | "onProgress" | "signal"> = {}): Promise<void> {
+  if (!MODELS.some((m) => m.preset === method)) throw new DepzError(ErrorCode.InvalidArgument, `not a model: ${String(method)}`, { method });
+  const setup = setupOf({ ...options, method });
+  throwIfStopped(options.signal);
+  checkPlatform();
+  const link = new WorkerLink(), teller = new Teller(options.onProgress);
+  link.onWork = (w) => teller.do(w);
+  try {
+    await stoppable(options.signal, link.ask("setup", setup));
+  } finally {
+    teller.silence();
+    link.end(CLOSED);
   }
 }
 
@@ -364,6 +426,7 @@ export class RecordingPipeline extends Pipeline {
   }
 
   private go(): void {
+    this.awaitFirst(true);
     this.running ??= this.run().catch((e: unknown) => {
       this.running = null; // the next play() or seek() tries again
       this.ended(e);
@@ -476,8 +539,8 @@ export class CameraPipeline extends Pipeline {
   private readonly tiled: TiledMode | null;
 
   /** @internal */
-  constructor(link: WorkerLink, options: CameraOptions, camera: CameraInfo, stream: MediaStream, video: HTMLVideoElement, tiled: TiledMode | null) {
-    super(link, options);
+  constructor(link: WorkerLink, options: CameraOptions, camera: CameraInfo, stream: MediaStream, video: HTMLVideoElement, tiled: TiledMode | null, teller: Teller) {
+    super(link, options, teller);
     this.camera = camera;
     this.stream = stream;
     this.video = video;
@@ -513,6 +576,7 @@ export class CameraPipeline extends Pipeline {
 
   /** @internal broken: fails when the camera is unplugged. The first of the two failures is the only one told. */
   begin(broken: Promise<never>): void {
+    this.awaitFirst(true);
     Promise.race([this.run(), broken]).catch((e: unknown) => this.ended(e));
   }
 
@@ -526,17 +590,23 @@ export class CameraPipeline extends Pipeline {
 /** Opens a recording of the DEPZ viewer or SDK (.mkv): a file the person chose, or its bytes. Then play(). */
 export async function openRecording(file: File | Uint8Array, options: RecordingOptions = {}): Promise<RecordingPipeline> {
   const link = await begin(options);
-  try {
-    const p = new RecordingPipeline(link, options, await link.ask("recording", { file }));
+  const open = async (): Promise<RecordingPipeline> => {
+    const p = opened = new RecordingPipeline(link, options, await link.ask("recording", { file }));
     // its calibration is read with a frame: the first
     await link.ask("step", { seek: 0 });
     await p.use(null).catch((e: unknown) => { if (!(e instanceof DepzError && e.code === ErrorCode.NoCalibration)) throw e; });
     await p.configure({});
     if (options.recalibration !== undefined && p.calibration?.isStereo) await p.startRecalibration(options.recalibration);
+    throwIfStopped(options.signal);
     p.seek(0);
     p.pause();
     return p;
+  };
+  let opened: RecordingPipeline | null = null;
+  try {
+    return await stoppable(options.signal, open());
   } catch (e) {
+    (opened as RecordingPipeline | null)?.close();
     link.end(CLOSED);
     throw e;
   }
@@ -615,14 +685,21 @@ class CameraStream implements Start {
 /** Opens a camera and shows it: frames come at once. */
 export async function openCamera(camera: CameraInfo, options: CameraOptions = {}): Promise<CameraPipeline> {
   checkCameraAccess();
-  const link = await begin(options), time = new ShownTime();
+  const link = await begin(options), time = new ShownTime(), teller = new Teller(options.onProgress), { signal } = options;
   let last: CameraStream | null = null, opened: CameraPipeline | null = null;
-  try {
+  const show = async (): Promise<CameraPipeline> => {
     const ask = (e: CameraEvidence): Promise<CameraAnswer> => link.ask("camera", e), { label } = camera;
     const tiled = onFirefoxLinux() ? await firefoxMode(link, camera, options) : null;
     const known = await ask({ label }), sends = sendsCalibration(known.model, known.firmware), missing = await isCalibrationMissing(ask, { label });
+    throwIfStopped(signal);
+    teller.begin("camera", known.serial ?? "");
     const open = async (): Promise<CameraStream> => {
-      const s = last = new CameraStream(link, label, await openStream(camera, options, tiled), time);
+      const media = await openStream(camera, options, tiled);
+      if (over) { // cancelled while the browser opened it
+        for (const t of media.getTracks()) t.stop();
+        throw cancelled();
+      }
+      const s = last = new CameraStream(link, label, media, time);
       await link.ask("opened", { label, width: tiled?.pairWidth ?? options.width ?? 1280, height: tiled?.pairHeight ?? options.height ?? 360, tiled, sends });
       if (!sends || !missing || tiled !== null) await s.begun(); // one that sends it has its own time limit
       for (let i = 0; tiled !== null; i++) { // the size alone does not say it: the picture itself does
@@ -636,7 +713,7 @@ export async function openCamera(camera: CameraInfo, options: CameraOptions = {}
     const { media, video, broken } = first?.start ?? await open(), s = media.getVideoTracks()[0].getSettings() as MediaTrackSettings & Partial<Record<"pan" | "tilt" | "zoom" | "focusDistance", number>>;
     const controls = s.pan !== undefined && s.tilt !== undefined && s.zoom !== undefined && s.focusDistance !== undefined
       ? { pan: s.pan, tilt: s.tilt, zoom: s.zoom, focus: s.focusDistance } : null;
-    const p = opened = new CameraPipeline(link, options, camera, media, video, tiled);
+    const p = opened = new CameraPipeline(link, options, camera, media, video, tiled, teller);
     const prepare = async (): Promise<void> => {
       const found = await findCalibration(ask, { label, controls }, options, first, sends);
       p.identity = found.answer;
@@ -645,14 +722,22 @@ export async function openCamera(camera: CameraInfo, options: CameraOptions = {}
         throw new DepzError(ErrorCode.LegacyCamera, "the camera's firmware is to be updated first", { serial: found.answer.serial, firmware: found.answer.firmware });
       if (isHeldBack(found.answer.model, s)) throw modeNotOffered({ camera: label, width: s.width, height: s.height, fps: s.frameRate });
       if (found.answer.calibration !== null) await p.use(found.answer.calibration);
+      teller.finish("end");
       await p.configure({});
       if (p.calibration?.isStereo) await p.startRecalibration(options.recalibration ?? "continuous");
     };
     await Promise.race([prepare(), broken]); // a model may load for minutes: an unplugged camera is told at once
+    if (over) throw cancelled();
     p.begin(broken);
     return p;
+  };
+  let over = false;
+  try {
+    return await stoppable(signal, show());
   } catch (e) {
-    opened?.close();
+    over = true;
+    if (signal?.aborted) teller.silence(); else teller.finish("stopped");
+    (opened as CameraPipeline | null)?.close();
     (last as CameraStream | null)?.close();
     link.end(CLOSED);
     throw e;

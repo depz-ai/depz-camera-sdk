@@ -36,12 +36,6 @@ VARIANT = "v2-s-640x384"
 ENGINE = "onnx-cpu"
 
 
-def progress(stage: str, done: int, total: int) -> None:
-    """A download's bytes and the other stages, one line each on stderr (depz_camera_sdk.progress).
-    "build": TensorRT prepares a model it has not run on this GPU yet, which takes minutes."""
-    print(f"{stage}: {done}/{total}" if total > 0 else f"{stage}: {done}", file=sys.stderr)
-
-
 def centre_depth(depth) -> float:
     """The median of the valid depths (finite, above 0) in the middle third of the image; NaN
     when there is none (a classical matcher leaves unmatched pixels at 0)."""
@@ -107,9 +101,10 @@ def main(argv: "list[str] | None" = None) -> int:
                       f"available: {', '.join(available) or 'none'} (--engine NAME, or --engine '' "
                       "to let the SDK choose)", file=sys.stderr)
                 return 1
+        # In a terminal the download and the preparation show themselves (set_progress: your own way).
         if not is_model_cached(model, variant, engine=engine):
-            download_model(model, variant, engine=engine, progress=progress)
-        inference = build_inference(model, variant, engine=engine, progress=progress)
+            download_model(model, variant, engine=engine)
+        inference = build_inference(model, variant, engine=engine)
         running = inference.engine_info()                  # None: a classical matcher
         if engine is None and running is not None:
             print(f"engine {running.slug} (the SDK's choice)")

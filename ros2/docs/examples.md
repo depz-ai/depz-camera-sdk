@@ -130,7 +130,6 @@ from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 
-
 def generate_launch_description():
     camera = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(get_package_share_directory("depz_camera"), "launch", "depz_cameras.launch.py")),

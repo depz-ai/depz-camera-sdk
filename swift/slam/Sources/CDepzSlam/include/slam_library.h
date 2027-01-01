@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* libdepz_slam, loaded at run time, so that a program with this package starts without it. */
+/* libdepz_slam, loaded at run time, so that a program with this package starts without it.
+ * On iPhone and iPad it is linked: an app holds it as a framework. */
 #pragma once
 
 #include <depz/slam.h>

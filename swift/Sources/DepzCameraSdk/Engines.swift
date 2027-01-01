@@ -239,23 +239,41 @@ public struct EngineOptions: Sendable, Equatable {
     }
 }
 
-/// buildInference with engine options (Python: build_inference(..., engine_options=)).
+/// buildInference with engine options (Python: build_inference(..., engine_options=)). progress: as
+/// ``buildInference(_:_:engine:inputSize:progress:)``.
 public func buildInference(_ slug: String, _ variant: String, engine: String? = nil,
                            inputSize: (width: Int32, height: Int32)? = nil,
-                           options: EngineOptions) throws(DepzError) -> Inference {
+                           options: EngineOptions, progress: ProgressFunction? = nil) throws(DepzError) -> Inference {
     let ctx = try context()
     var raw: OpaquePointer?
     try withCString(slug, "slug") { (s) throws(DepzError) in
         try withCString(variant, "variant") { (v) throws(DepzError) in
             try withOptionalCString(engine, "engine") { (e) throws(DepzError) in
                 try options.withNative { (o) throws(DepzError) in
-                    try check(depz_inference_create_with_options(ctx.raw, s, v, e, inputSize?.width ?? 0,
-                                                                 inputSize?.height ?? 0, o, nil, nil, &raw))
+                    try withProgress(progress) {
+                        depz_inference_create_with_options(ctx.raw, s, v, e, inputSize?.width ?? 0,
+                                                           inputSize?.height ?? 0, o, $0, $1, &raw)
+                    }
                 }
             }
         }
     }
     return try Inference(owning: raw)
+}
+
+/// Makes a later start with the same arguments fast: downloads the model and makes its engine once, so that a
+/// TensorRT plan is built and kept, then releases it. For an app's first screen or an installer. Blocks: never on
+/// the main thread of an app. An engine whose pack is missing is an error that names the install
+/// (``installEngines(_:progress:options:)``); nothing is installed here. progress: as
+/// ``buildInference(_:_:engine:inputSize:progress:)``.
+public func prepareModel(_ slug: String, _ variant: String, engine: String? = nil,
+                         inputSize: (width: Int32, height: Int32)? = nil, options: EngineOptions? = nil,
+                         progress: ProgressFunction? = nil) throws(DepzError) {
+    if let options {
+        _ = try buildInference(slug, variant, engine: engine, inputSize: inputSize, options: options, progress: progress)
+    } else {
+        _ = try buildInference(slug, variant, engine: engine, inputSize: inputSize, progress: progress)
+    }
 }
 
 /// Whether buildInference with these arguments starts from the cache, without the network, for
@@ -391,40 +409,6 @@ public func listEnginePacks(options: EngineInstallOptions = EngineInstallOptions
     return try JSONValue.parse(t)
 }
 
-/// The progress of an install or a pack: the stage ("download"), the bytes done of the current
-/// file and its total (the pinned size). Return false to cancel (`aborted`); an error it throws
-/// cancels too and is what the call throws.
-public typealias EngineProgress = (_ stage: String, _ done: Int64, _ total: Int64) throws(DepzError) -> Bool
-
-/// The callback's state across the C call: the closure, and the error it threw.
-private final class ProgressBox {
-    let body: EngineProgress
-    var thrown: DepzError?
-    init(_ body: @escaping EngineProgress) { self.body = body }
-}
-
-/// Runs call with the C progress callback and its user pointer (nil, nil without progress); the
-/// callback's own error, if it threw one, is thrown instead of the library's `aborted`.
-private func withProgress(_ progress: EngineProgress?,
-                          _ call: (depz_progress_fn?, UnsafeMutableRawPointer?) -> depz_status) throws(DepzError) {
-    guard let progress else { return try check(call(nil, nil)) }
-    let box = ProgressBox(progress)
-    let user = Unmanaged.passUnretained(box).toOpaque()
-    let fn: depz_progress_fn = { user, stage, done, total in
-        let box = Unmanaged<ProgressBox>.fromOpaque(user!).takeUnretainedValue()
-        if box.thrown != nil { return 1 }
-        do throws(DepzError) {
-            return try box.body(staticString(stage), done, total) ? 0 : 1
-        } catch {
-            box.thrown = error
-            return 1
-        }
-    }
-    let st = withExtendedLifetime(box) { call(fn, user) }
-    if let e = box.thrown { throw e }
-    try check(st)
-}
-
 /// The packs as the C ABI's comma-separated list; an empty list, an empty name or one holding a
 /// comma: `invalid_argument`, before anything is asked of the library.
 private func packList(_ packs: [String]) throws(DepzError) -> String {
@@ -445,13 +429,13 @@ private func packList(_ packs: [String]) throws(DepzError) -> String {
 /// `unsupported_platform`, `download_failed`, `io_error`, `aborted` (progress returned false; the
 /// partial download stays and the next call resumes it). Another install into the same folder
 /// (another process) holds its lock: this call waits for it.
-public func installEngines(_ packs: [String], progress: EngineProgress? = nil,
+public func installEngines(_ packs: [String], progress: ProgressFunction? = nil,
                            options: EngineInstallOptions = EngineInstallOptions()) throws(DepzError) {
     try options.hostOnly("installEngines")
     let list = try packList(packs)
     try options.withNative { (o) throws(DepzError) in
         try withCString(list, "packs") { (p) throws(DepzError) in
-            try withProgress(progress) { depz_engines_install(o, p, $0, $1) }
+            try withProgress(progress, hasContext: false) { depz_engines_install(o, p, $0, $1) }
         }
     }
 }
@@ -459,25 +443,25 @@ public func installEngines(_ packs: [String], progress: EngineProgress? = nil,
 /// Installs the packs of an archive written by ``packEngines(_:to:progress:options:)`` (or `depz
 /// engines pack`) for a machine without network: every file must be one this SDK pins for those
 /// packs on this host; anything else is refused before anything is installed. Blocks.
-public func installEngines(fromArchive archive: String, progress: EngineProgress? = nil,
+public func installEngines(fromArchive archive: String, progress: ProgressFunction? = nil,
                            options: EngineInstallOptions = EngineInstallOptions()) throws(DepzError) {
     try options.hostOnly("installEngines(fromArchive:)")
     try options.withNative { (o) throws(DepzError) in
         try withCString(archive, "archive") { (a) throws(DepzError) in
-            try withProgress(progress) { depz_engines_install_from(o, a, $0, $1) }
+            try withProgress(progress, hasContext: false) { depz_engines_install_from(o, a, $0, $1) }
         }
     }
 }
 
 /// Downloads the packs' pinned files for options.platform and writes them into an archive for a
 /// host without network.
-public func packEngines(_ packs: [String], to archivePath: String, progress: EngineProgress? = nil,
+public func packEngines(_ packs: [String], to archivePath: String, progress: ProgressFunction? = nil,
                        options: EngineInstallOptions = EngineInstallOptions()) throws(DepzError) {
     let list = try packList(packs)
     try options.withNative { (o) throws(DepzError) in
         try withCString(list, "packs") { (p) throws(DepzError) in
             try withCString(archivePath, "archivePath") { (a) throws(DepzError) in
-                try withProgress(progress) { depz_engines_pack(o, p, a, $0, $1) }
+                try withProgress(progress, hasContext: false) { depz_engines_pack(o, p, a, $0, $1) }
             }
         }
     }

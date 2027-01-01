@@ -20,13 +20,15 @@ name map lists every one that changed). Edit the `///` comments in the sources, 
 - **JSON values**: [`JSONValue`](#jsonvalue)
 - **Attached**: [`CameraLink`](#cameralink), [`requestCameraAccess`](#requestcameraaccess), [`cameraChanges`](#camerachanges)
 - **Canvas**: [`CanvasMap`](#canvasmap), [`EyeRectification`](#eyerectification)
-- **Engines**: [`EngineClass`](#engineclass), [`EngineInfo`](#engineinfo), [`describeEngines`](#describeengines), [`probeEngine`](#probeengine), [`addEngineSearchPath`](#addenginesearchpath), [`RunningEngineInfo`](#runningengineinfo), [`EngineCpus`](#enginecpus), [`EngineOptions`](#engineoptions), [`buildInference`](#buildinference-1), [`isModelCached`](#ismodelcached), [`EngineCacheStatus`](#enginecachestatus), [`engineCacheStatus`](#enginecachestatus-1), [`clearEngineCaches`](#clearenginecaches), [`EngineInstallOptions`](#engineinstalloptions), [`listEnginePacks`](#listenginepacks), [`EngineProgress`](#engineprogress), [`installEngines`](#installengines), [`packEngines`](#packengines), [`verifyEngines`](#verifyengines), [`pruneEngines`](#pruneengines)
+- **Check**: [`CheckStatus`](#checkstatus), [`CheckItem`](#checkitem), [`CheckReport`](#checkreport), [`check`](#check-1)
+- **Engines**: [`EngineClass`](#engineclass), [`EngineInfo`](#engineinfo), [`describeEngines`](#describeengines), [`probeEngine`](#probeengine), [`addEngineSearchPath`](#addenginesearchpath), [`RunningEngineInfo`](#runningengineinfo), [`EngineCpus`](#enginecpus), [`EngineOptions`](#engineoptions), [`buildInference`](#buildinference-1), [`prepareModel`](#preparemodel), [`isModelCached`](#ismodelcached), [`EngineCacheStatus`](#enginecachestatus), [`engineCacheStatus`](#enginecachestatus-1), [`clearEngineCaches`](#clearenginecaches), [`EngineInstallOptions`](#engineinstalloptions), [`listEnginePacks`](#listenginepacks), [`installEngines`](#installengines), [`packEngines`](#packengines), [`verifyEngines`](#verifyengines), [`pruneEngines`](#pruneengines)
 - **Filter**: [`filterSlugs`](#filterslugs), [`FilterContext`](#filtercontext), [`Filter`](#filter-1)
 - **LensModel**: [`LensModel`](#lensmodel-1)
 - **OwnEngine**: [`TensorType`](#tensortype), [`Tensor`](#tensor), [`EngineSession`](#enginesession), [`BoundSlot`](#boundslot), [`InferenceEngine`](#inferenceengine), [`InferenceEngineSession`](#inferenceenginesession), [`registerEngine`](#registerengine), [`unregisterEngine`](#unregisterengine)
 - **OwnModel**: [`Intrinsics`](#intrinsics), [`DepthInferenceBase`](#depthinferencebase)
 - **OwnSource**: [`SourceImage`](#sourceimage), [`OwnSource`](#ownsource-1), [`CustomFrameSource`](#customframesource), [`decodeBgr`](#decodebgr)
 - **PointTime**: [`Picture`](#picture), [`PointTime`](#pointtime-1), [`PointTimes`](#pointtimes)
+- **Progress**: [`ProgressStep`](#progressstep), [`ProgressState`](#progressstate), [`ProgressDetail`](#progressdetail), [`ProgressMode`](#progressmode), [`ProgressEvent`](#progressevent), [`ProgressFunction`](#progressfunction), [`setProgress`](#setprogress)
 - **Recalibration**: [`RecalibrationProfile`](#recalibrationprofile), [`CorrectionTerms`](#correctionterms), [`Correction`](#correction), [`RecalibrationState`](#recalibrationstate), [`RecalibrationGrade`](#recalibrationgrade), [`RecalibrationDistance`](#recalibrationdistance), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEventKind`](#recalibrationeventkind), [`RecalibrationEvent`](#recalibrationevent), [`RecalibrationSample`](#recalibrationsample), [`Recalibration`](#recalibration-1), [`BoardInfo`](#boardinfo), [`boardInfo`](#boardinfo-1)
 - **RecalibrationCodes**: [`RecalibrationReason`](#recalibrationreason), [`RecalibrationUnavailable`](#recalibrationunavailable)
 - **Region**: [`RegionStatus`](#regionstatus), [`RegionPlan`](#regionplan), [`FrameRect`](#framerect), [`planRegion`](#planregion)
@@ -789,10 +791,10 @@ A pipeline on a source with its stages, run in this order on every frame. The pi
 #### Pipeline.start
 
 ```swift
-public func start() throws(DepzError)
+public func start(progress: ProgressFunction? = nil) throws(DepzError)
 ```
 
-Opens the source and prepares the stages (the depth stage warms its engine up). Blocks. Once per pipeline.
+Opens the source and prepares the stages (the depth stage warms its engine up). Blocks. Once per pipeline. progress: the step `ProgressStep/camera` while a camera opens (none for a recording), then `ProgressStep/prepare` while the model runs once; return false to cancel (`aborted`). nil: the function of `setProgress(_:)`, which alone is told of the wait for the first picture, in `get(timeout:)`.
 
 #### Pipeline.get
 
@@ -1891,10 +1893,10 @@ Runs the model once on a canvas pair: BGR8 pictures, rows packed, of width x hei
 ### downloadModel
 
 ```swift
-public func downloadModel(_ slug: String, _ variant: String, engine: String? = nil) throws(DepzError) -> [String]
+public func downloadModel(_ slug: String, _ variant: String, engine: String? = nil, inputSize: (width: Int32, height: Int32)? = nil, progress: ProgressFunction? = nil) throws(DepzError) -> [String]
 ```
 
-Fetches the files a model runs into the cache (Python: download_model), so that buildInference needs no network; the files' paths, the entry point first ([] for a classical matcher). A failed download: `download_failed`, nothing cached.
+Fetches the files a model runs into the cache (Python: download_model), so that buildInference needs no network; the files' paths, the entry point first ([] for a classical matcher). A failed download: `download_failed`, nothing cached. progress: the step `ProgressStep/download`, which of how many files, its bytes, the speed, the time left; nothing when all is there. A cancel keeps what came, and the next call goes on from it. nil: the function of `setProgress(_:)`.
 
 ### InferenceInfo
 
@@ -1979,10 +1981,10 @@ A disparity offset was measured to work with the model (the catalog's; false for
 ### buildInference
 
 ```swift
-public func buildInference(_ slug: String, _ variant: String, engine: String? = nil, inputSize: (width: Int32, height: Int32)? = nil) throws(DepzError) -> Inference
+public func buildInference(_ slug: String, _ variant: String, engine: String? = nil, inputSize: (width: Int32, height: Int32)? = nil, progress: ProgressFunction? = nil) throws(DepzError) -> Inference
 ```
 
-A model of the catalog (contracts/models.json: slug "sgbm", "lightstereo", ...; its variant) on an engine (nil: the SDK's choice) at an input size (nil: the variant's own; a classical matcher takes any). Downloads it on first use (Python: build_inference).
+A model of the catalog (contracts/models.json: slug "sgbm", "lightstereo", ...; its variant) on an engine (nil: the SDK's choice) at an input size (nil: the variant's own; a classical matcher takes any). Downloads it on first use (Python: build_inference). progress: the step `ProgressStep/download` for the files that are not there, then `ProgressStep/prepare` while the engine is made; return false to cancel (`aborted`, nothing created). nil: the function of `setProgress(_:)`.
 
 ### Stage
 
@@ -4575,10 +4577,18 @@ public var cameraClock: Bool?
 
 Time a live camera's frames by its own clock (`FrameTiming/timeSource` "device_clock"); false: every frame by its arrival, with a larger uncertainty; nil: on on Linux; on macOS, where the clock is read by command, for a Clarity only: about 80 % of its frames have the camera's time, the others say "arrival" (DEPZ_CAMERA_CLOCK).
 
+#### Settings.progress *(property)*
+
+```swift
+public var progress: ProgressMode
+```
+
+How the SDK's own progress line is shown (DEPZ_PROGRESS).
+
 #### Settings.init *(initializer)*
 
 ```swift
-public init(cacheDir: String? = nil, dataDir: String? = nil, calibrationWeb: Bool = true, calibrationWebURL: String = "https://depz.ai", calibrationWebTimeout: Double = 2.0, calibrationCache: Bool = true, correctionLocalCopy: Bool = true, correctionStore: Bool = true, recalibration: RecalibrationMode? = nil, recalibrationHeldTerms: UInt32 = 0, linuxBackend: LinuxBackend = .v4l2, cameraClock: Bool? = nil)
+public init(cacheDir: String? = nil, dataDir: String? = nil, calibrationWeb: Bool = true, calibrationWebURL: String = "https://depz.ai", calibrationWebTimeout: Double = 2.0, calibrationCache: Bool = true, correctionLocalCopy: Bool = true, correctionStore: Bool = true, recalibration: RecalibrationMode? = nil, recalibrationHeldTerms: UInt32 = 0, linuxBackend: LinuxBackend = .v4l2, cameraClock: Bool? = nil, progress: ProgressMode = .auto)
 ```
 
 Settings; every argument has the SDK's default.
@@ -4848,7 +4858,7 @@ A stable error code (contracts/errors.json). Its frozen value is the C status; `
 - `firmwareImage`: the firmware image could not be built or fails a structural check (the camera was not written)
 - `flashAborted`: a firmware flash, update or restore stopped; the exception's camera_state says what the camera runs now (unchanged, isp: recovery mode, flashed, partial, unknown)
 - `unavailable`: the system does not offer what was asked (no controls, no serial, no engine)
-- `unsupportedPlatform`: writing a camera's firmware or calibration is not available on this operating system yet (Windows: until that path is verified on hardware); nothing was written
+- `unsupportedPlatform`: writing a camera's firmware or calibration is not available on this operating system; nothing was written
 - `invalidArgument`: an argument has the wrong type or value, or names a choice that is not one of the allowed ones
 - `notFound`: a file, camera, model, stage, control or other named thing does not exist
 - `ioError`: the operating system refused an operation or a file could not be read or written
@@ -5118,6 +5128,114 @@ public let height: Int32
 ```
 
 The raw eye's height, px.
+
+## Check
+
+### CheckStatus
+
+```swift
+public enum CheckStatus: String, Sendable, CaseIterable {
+    case ok
+    case info
+    case warn
+    case fail
+}
+```
+
+How one line of the self-check came out.
+
+- `ok`: It is in order.
+- `info`: A fact, neither good nor bad.
+- `warn`: Something does not work or may not; the rest does.
+- `fail`: The SDK cannot do its work here until this is repaired.
+
+### CheckItem
+
+```swift
+public struct CheckItem: Sendable, Equatable
+```
+
+One line of the self-check.
+
+#### CheckItem.id *(property)*
+
+```swift
+public let id: String
+```
+
+What was looked at: "engines", "cameras", "camera_access", "model_cache", "disk", ...
+
+#### CheckItem.status *(property)*
+
+```swift
+public let status: CheckStatus
+```
+
+How it came out.
+
+#### CheckItem.code *(property)*
+
+```swift
+public let code: String
+```
+
+Which case of it, for programs; "" when there is one only.
+
+#### CheckItem.message *(property)*
+
+```swift
+public let message: String
+```
+
+A sentence for people.
+
+#### CheckItem.fix *(property)*
+
+```swift
+public let fix: String
+```
+
+The one command that repairs it, or what to do; "" when nothing is wrong.
+
+### CheckReport
+
+```swift
+public struct CheckReport: Sendable, Equatable
+```
+
+What `check(expectEngine:cameraScan:)` found.
+
+#### CheckReport.checks *(property)*
+
+```swift
+public let checks: [CheckItem]
+```
+
+Each thing it looked at.
+
+#### CheckReport.json *(property)*
+
+```swift
+public let json: String
+```
+
+The whole report, as `depz-camera check --json` prints it (schema depz.check/1): also the versions, the computer, the engines, the cameras and the model folder.
+
+#### CheckReport.ok *(property)*
+
+```swift
+public var ok: Bool { get }
+```
+
+No check failed.
+
+### check
+
+```swift
+public func check(expectEngine: String? = nil, cameraScan: Bool = true) throws(DepzError) -> CheckReport
+```
+
+Looks at this computer (Python: check): what is installed for the SDK, what is missing and the one command that repairs it. Writes nothing, uses no network, opens no camera's stream. Blocks a few seconds at most. expectEngine: the engine this installation is for ("cpu", "coreml", "cuda", "tensorrt", ...): not there is a failure; nil: the board's own, else any. cameraScan false: the cameras are listed only.
 
 ## Engines
 
@@ -5416,10 +5534,18 @@ No option: every one the engine's default.
 ### buildInference
 
 ```swift
-public func buildInference(_ slug: String, _ variant: String, engine: String? = nil, inputSize: (width: Int32, height: Int32)? = nil, options: EngineOptions) throws(DepzError) -> Inference
+public func buildInference(_ slug: String, _ variant: String, engine: String? = nil, inputSize: (width: Int32, height: Int32)? = nil, options: EngineOptions, progress: ProgressFunction? = nil) throws(DepzError) -> Inference
 ```
 
-buildInference with engine options (Python: build_inference(..., engine_options=)).
+buildInference with engine options (Python: build_inference(..., engine_options=)). progress: as `buildInference(_:_:engine:inputSize:progress:)`.
+
+### prepareModel
+
+```swift
+public func prepareModel(_ slug: String, _ variant: String, engine: String? = nil, inputSize: (width: Int32, height: Int32)? = nil, options: EngineOptions? = nil, progress: ProgressFunction? = nil) throws(DepzError)
+```
+
+Makes a later start with the same arguments fast: downloads the model and makes its engine once, so that a TensorRT plan is built and kept, then releases it. For an app's first screen or an installer. Blocks: never on the main thread of an app. An engine whose pack is missing is an error that names the install (`installEngines(_:progress:options:)`); nothing is installed here. progress: as `buildInference(_:_:engine:inputSize:progress:)`.
 
 ### isModelCached
 
@@ -5533,19 +5659,11 @@ public func listEnginePacks(options: EngineInstallOptions = EngineInstallOptions
 
 Every engine pack of the manifest for the platform (the `depz engines list` JSON: {"engines_dir", "platform", "packs": [{"name", "engines", "offered", "installed", "download_size", "disk_size", "components"}]}).
 
-### EngineProgress
-
-```swift
-public typealias EngineProgress = (_ stage: String, _ done: Int64, _ total: Int64) throws(DepzError) -> Bool
-```
-
-The progress of an install or a pack: the stage ("download"), the bytes done of the current file and its total (the pinned size). Return false to cancel (`aborted`); an error it throws cancels too and is what the call throws.
-
 ### installEngines
 
 ```swift
-public func installEngines(_ packs: [String], progress: EngineProgress? = nil, options: EngineInstallOptions = EngineInstallOptions()) throws(DepzError)
-public func installEngines(fromArchive archive: String, progress: EngineProgress? = nil, options: EngineInstallOptions = EngineInstallOptions()) throws(DepzError)
+public func installEngines(_ packs: [String], progress: ProgressFunction? = nil, options: EngineInstallOptions = EngineInstallOptions()) throws(DepzError)
+public func installEngines(fromArchive archive: String, progress: ProgressFunction? = nil, options: EngineInstallOptions = EngineInstallOptions()) throws(DepzError)
 ```
 
 Installs engine packs (the runtimes the neural engines need: "cpu", "openvino", "cuda12-bundled", ...; contracts/models/engines.json) once per machine, as `depz engines install` does: downloads each pinned file (resuming an interrupted download), checks its sha256 and size, and unpacks it into the engines folder under its lock. Blocks; a pack already installed is not downloaded again; a model on the pack's engine can be built right after, in the same process. Errors: `invalid_argument` (no pack, a name with a comma, a platform, a licence not accepted: details "licence"), `not_found` (no pack of that name: details "packs"), `unsupported_platform`, `download_failed`, `io_error`, `aborted` (progress returned false; the partial download stays and the next call resumes it). Another install into the same folder (another process) holds its lock: this call waits for it.
@@ -5555,7 +5673,7 @@ Installs the packs of an archive written by `packEngines(_:to:progress:options:)
 ### packEngines
 
 ```swift
-public func packEngines(_ packs: [String], to archivePath: String, progress: EngineProgress? = nil, options: EngineInstallOptions = EngineInstallOptions()) throws(DepzError)
+public func packEngines(_ packs: [String], to archivePath: String, progress: ProgressFunction? = nil, options: EngineInstallOptions = EngineInstallOptions()) throws(DepzError)
 ```
 
 Downloads the packs' pinned files for options.platform and writes them into an archive for a host without network.
@@ -6465,6 +6583,278 @@ public func valid(_ i: Int) -> Bool
 ```
 
 Point i has a time.
+
+## Progress
+
+### ProgressStep
+
+```swift
+public enum ProgressStep: Sendable, Hashable, CaseIterable {
+    case camera
+    case download
+    case prepare
+    case picture
+    case engines
+    case unknown(Int32)
+}
+```
+
+What a call is at.
+
+- `camera`: `Pipeline.start` opens the source; name: the camera's serial.
+- `download`: A model's files; name: the file.
+- `prepare`: The model on its engine; name: the engine's slug.
+- `picture`: Waiting for a pipeline's first picture.
+- `engines`: An engine pack's files; name: the component.
+- `unknown`: A number this SDK has no word for: a later library's.
+
+#### ProgressStep.allCases *(static property)*
+
+```swift
+public static let allCases: [Self]
+```
+
+Those with a word, in the order of their numbers.
+
+#### ProgressStep.rawValue *(property)*
+
+```swift
+public var rawValue: String { get }
+```
+
+Its word in contracts/sdk/progress.json; "unknown" for a number without one.
+
+### ProgressState
+
+```swift
+public enum ProgressState: Sendable, Hashable, CaseIterable {
+    case begin
+    case going
+    case end
+    case stopped
+    case unknown(Int32)
+}
+```
+
+Where a step is.
+
+- `begin`: It begins.
+- `going`: It goes on: told at least once a second.
+- `end`: It did what it is for.
+- `stopped`: It did not: the call says why, or goes on with another engine.
+- `unknown`: A number this SDK has no word for: a later library's.
+
+#### ProgressState.allCases *(static property)*
+
+```swift
+public static let allCases: [Self]
+```
+
+Those with a word, in the order of their numbers.
+
+#### ProgressState.rawValue *(property)*
+
+```swift
+public var rawValue: String { get }
+```
+
+Its word in contracts/sdk/progress.json; "unknown" for a number without one.
+
+### ProgressDetail
+
+```swift
+public enum ProgressDetail: Sendable, Hashable, CaseIterable {
+    case none
+    case waitingForOther
+    case checking
+    case unpacking
+    case building
+    case warmup
+    case unknown(Int32)
+}
+```
+
+What a step is doing when that is not its plain work.
+
+- `none`: Its plain work.
+- `waitingForOther`: Another program downloads or installs the same.
+- `checking`: The size and the hash of what is there.
+- `unpacking`: An archive is unpacked.
+- `building`: TensorRT makes the model's plan: minutes, once per model, size and GPU.
+- `warmup`: The engine's first run.
+- `unknown`: A number this SDK has no word for: a later library's.
+
+#### ProgressDetail.allCases *(static property)*
+
+```swift
+public static let allCases: [Self]
+```
+
+Those with a word, in the order of their numbers.
+
+#### ProgressDetail.rawValue *(property)*
+
+```swift
+public var rawValue: String { get }
+```
+
+Its word in contracts/sdk/progress.json; "unknown" for a number without one.
+
+### ProgressMode
+
+```swift
+public enum ProgressMode: String, Sendable, Equatable, Hashable, CaseIterable {
+    case auto = "auto" /// Nothing.
+    case off = "off" /// Lines of their own, one every 10 seconds.
+    case plain = "plain" /// One JSON document a line.
+    case json = "json"
+}
+```
+
+How the SDK's own progress line is shown (`Settings/progress`, DEPZ_PROGRESS).
+
+- `auto`: One line of a terminal; nothing where there is none.
+- `off`: Nothing.
+- `plain`: Lines of their own, one every 10 seconds.
+- `json`: One JSON document a line.
+
+### ProgressEvent
+
+```swift
+public struct ProgressEvent: Sendable, Equatable
+```
+
+One event of what takes time. A number that is not known is nil; none is a guess: `secondsLeft` is what is left of the bytes at the speed of the last seconds.
+
+#### ProgressEvent.step *(property)*
+
+```swift
+public let step: ProgressStep
+```
+
+What the call is at.
+
+#### ProgressEvent.state *(property)*
+
+```swift
+public let state: ProgressState
+```
+
+Where that is.
+
+#### ProgressEvent.detail *(property)*
+
+```swift
+public let detail: ProgressDetail
+```
+
+What it is doing.
+
+#### ProgressEvent.name *(property)*
+
+```swift
+public let name: String
+```
+
+The file, the engine, the component or the camera's serial; "" when there is none.
+
+#### ProgressEvent.item *(property)*
+
+```swift
+public let item: Int
+```
+
+Which of `items` files, from 1.
+
+#### ProgressEvent.items *(property)*
+
+```swift
+public let items: Int
+```
+
+How many files.
+
+#### ProgressEvent.done *(property)*
+
+```swift
+public let done: Int64?
+```
+
+Bytes of this file so far.
+
+#### ProgressEvent.total *(property)*
+
+```swift
+public let total: Int64?
+```
+
+Bytes of this file.
+
+#### ProgressEvent.bytesPerSecond *(property)*
+
+```swift
+public let bytesPerSecond: Double?
+```
+
+Over the last 5 seconds.
+
+#### ProgressEvent.secondsLeft *(property)*
+
+```swift
+public let secondsLeft: Double?
+```
+
+Only while bytes arrive.
+
+#### ProgressEvent.quiet *(property)*
+
+```swift
+public let quiet: Double?
+```
+
+How long no byte has come, while some are awaited, in seconds.
+
+#### ProgressEvent.elapsed *(property)*
+
+```swift
+public let elapsed: Double
+```
+
+Seconds since the step began.
+
+#### ProgressEvent.earlier *(property)*
+
+```swift
+public let earlier: Double?
+```
+
+How many seconds the same preparation took on this machine before.
+
+#### ProgressEvent.earlierOtherModel *(property)*
+
+```swift
+public let earlierOtherModel: Bool
+```
+
+`earlier` is another model's on this engine.
+
+### ProgressFunction
+
+```swift
+public typealias ProgressFunction = (_ event: ProgressEvent) throws(DepzError) -> Bool
+```
+
+The progress of a blocking call, on its thread, at least once a second. Return false to cancel (`aborted`); an error it throws cancels too and is what the call throws. At a step's last event (`ProgressState/end`, `ProgressState/stopped`) there is nothing to cancel: an error thrown there is only logged (the system's log; on Linux, standard error), and the call keeps its result.
+
+### setProgress
+
+```swift
+public func setProgress(_ function: (@Sendable (_ event: ProgressEvent) throws(DepzError) -> Bool)?) throws(DepzError)
+```
+
+The program's progress function: told what `downloadModel(_:_:engine:inputSize:progress:)`, `buildInference(_:_:engine:inputSize:progress:)`, `prepareModel(_:_:engine:inputSize:options:progress:)`, `installEngines(_:progress:options:)` and `Pipeline/start(progress:)` do when the call has no function of its own, and of a pipeline's wait for its first picture (`ProgressStep/picture`, in `Pipeline/get(timeout:)` and `Pipeline/waitPhoto(timeout:)`). It runs on the thread of the call: an app hands the event to its main actor. Return false to cancel: the call throws `aborted` (a pipeline whose first picture was awaited runs on); an error it throws is what the call throws, but at a step's last event it is only logged (`ProgressFunction`). Kept across a later `configure(_:)`, in force for everything made before too; a call that runs meanwhile tells the new one from its next event on (one that began with the SDK's own line keeps the line).
+
+nil, as at the start: the platform's default. On macOS and Linux that is the SDK's own line, shown only where standard error is a terminal and a step takes longer than a second; on an iPhone and iPad nothing is ever printed. nil is not silence: that is `Settings/progress` = `ProgressMode/off`, or DEPZ_PROGRESS=off.
 
 ## Recalibration
 

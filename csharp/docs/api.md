@@ -8,7 +8,7 @@ comments in the sources, not this file.
 
 ## Contents
 
-- **Pipeline (run, record, replay)**: [`Streams`](#streams), [`DropPolicy`](#droppolicy), [`ProgressCallback`](#progresscallback), [`PipelineConfig`](#pipelineconfig), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`PipelineMetrics`](#pipelinemetrics), [`ErrorInfo`](#errorinfo), [`Pipeline`](#pipeline), [`RecordingOptions`](#recordingoptions), [`RecordingResult`](#recordingresult), [`RecordingStatus`](#recordingstatus), [`Recording`](#recording), [`Replay`](#replay)
+- **Pipeline (run, record, replay)**: [`Streams`](#streams), [`DropPolicy`](#droppolicy), [`PipelineConfig`](#pipelineconfig), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`PipelineMetrics`](#pipelinemetrics), [`ErrorInfo`](#errorinfo), [`Pipeline`](#pipeline), [`RecordingOptions`](#recordingoptions), [`RecordingResult`](#recordingresult), [`RecordingStatus`](#recordingstatus), [`Recording`](#recording), [`Replay`](#replay)
 - **Stages**: [`StageGeometry`](#stagegeometry), [`CanvasRequest`](#canvasrequest), [`StageFrame`](#stageframe), [`Stage`](#stage), [`DepthStage`](#depthstage)
 - **Sources**: [`SourceInfo`](#sourceinfo), [`SourceStats`](#sourcestats), [`FrameSource`](#framesource), [`GrayImage`](#grayimage), [`ReplayMode`](#replaymode), [`MkvSource`](#mkvsource), [`CameraSource`](#camerasource), [`CameraControls`](#cameracontrols), [`SourceImage`](#sourceimage), [`CustomFrameSource`](#customframesource)
 - **Inference (models)**: [`InferenceSettings`](#inferencesettings), [`ModelInfo`](#modelinfo), [`ModelVariantInfo`](#modelvariantinfo), [`EngineInfo`](#engineinfo), [`RegionLimits`](#regionlimits), [`ModelSupport`](#modelsupport), [`InferenceInfo`](#inferenceinfo), [`RunningEngineInfo`](#runningengineinfo), [`EngineCacheStatus`](#enginecachestatus), [`EnginePack`](#enginepack), [`EnginePackComponent`](#enginepackcomponent), [`EnginePacks`](#enginepacks), [`EngineCpus`](#enginecpus), [`EngineOptions`](#engineoptions), [`EngineInstallOptions`](#engineinstalloptions), [`RegionStatus`](#regionstatus), [`RegionPlan`](#regionplan), [`DepzInference`](#depzinference), [`Inference`](#inference)
@@ -21,8 +21,10 @@ comments in the sources, not this file.
 - **Logging**: [`LogLevel`](#loglevel)
 - **Errors**: [`DepzException`](#depzexception), [`ErrorCode`](#errorcode), [`ErrorCodeExtensions`](#errorcodeextensions)
 - **Canvas**: [`CanvasLayout`](#canvaslayout), [`CanvasMap`](#canvasmap), [`EyeRectification`](#eyerectification), [`FramePacket`](#framepacket-1), [`Calibration`](#calibration-1)
+- **Check**: [`CheckStatus`](#checkstatus), [`CheckItem`](#checkitem), [`CheckReport`](#checkreport), [`DepzInference`](#depzinference-1)
 - **Filters**: [`FilterContext`](#filtercontext), [`Filter`](#filter)
 - **PointTime**: [`Picture`](#picture), [`PointTime`](#pointtime-1), [`PointTimes`](#pointtimes), [`FramePacket`](#framepacket-2)
+- **Progress**: [`ProgressStep`](#progressstep), [`ProgressState`](#progressstate), [`ProgressDetail`](#progressdetail), [`ProgressEvent`](#progressevent), [`ProgressCallback`](#progresscallback), [`ProgressMode`](#progressmode), [`DepzProgress`](#depzprogress)
 - **View**: [`ViewRequest`](#viewrequest), [`ViewWindow`](#viewwindow), [`ViewGeometry`](#viewgeometry), [`FramePacket`](#framepacket-3), [`Calibration`](#calibration-2)
 
 ## Pipeline (run, record, replay)
@@ -64,14 +66,6 @@ What a full output queue does.
 
 - `DropOldest`: Drops its oldest frame.
 - `Block`: The pipeline waits for the consumer.
-
-### ProgressCallback
-
-```csharp
-public delegate bool ProgressCallback(string stage, long done, long total)
-```
-
-Progress of a blocking call: return false to cancel it (ErrorCode.Aborted).
 
 ### PipelineConfig
 
@@ -389,7 +383,7 @@ Online recalibration.
 public unsafe void Start(ProgressCallback? progress = null)
 ```
 
-Opens the source and prepares the stages (the depth stage warms its engine up). Blocks. Once per pipeline.
+Opens the source and prepares the stages (the depth stage warms its engine up). Blocks. Once per pipeline. progress: the step Camera while a camera opens (none for a recording), then Prepare while the model runs once; return false to cancel (ErrorCode.Aborted). null: `DepzSdk.SetProgress`'s function, which alone is told of the wait for the first picture, in `Get`.
 
 #### Pipeline.Stop
 
@@ -2187,7 +2181,7 @@ Whether a build with the same arguments starts from the cache, without the netwo
 public static unsafe IReadOnlyList<string> DownloadModel(string slug, string variant, string? engine = null, (int Width, int Height)? inputSize = null, ProgressCallback? progress = null)
 ```
 
-Downloads (and checks) a model's files for an engine and size. Blocks. For offline preparation - an installer, a cache filled ahead of time (Python: download_model); not needed before `BuildInference`, which fetches what it lacks on first use.
+Downloads (and checks) a model's files for an engine and size. Blocks. For offline preparation - an installer, a cache filled ahead of time (Python: download_model); not needed before `BuildInference`, which fetches what it lacks on first use. progress: the step Download, which of how many files, its bytes, the speed, the time left; nothing when all is there. A cancel keeps what came, and the next call goes on from it. null: `DepzSdk.SetProgress`'s function.
 
 #### DepzInference.BuildInference
 
@@ -2195,7 +2189,15 @@ Downloads (and checks) a model's files for an engine and size. Blocks. For offli
 public static unsafe Inference BuildInference(string slug, string variant, string? engine = null, (int Width, int Height)? inputSize = null, ProgressCallback? progress = null, EngineOptions? options = null)
 ```
 
-Loads a model on an engine (Python: build_inference). engine null: the first engine of the host the rule allows; options null: the engine's defaults. The model's files are downloaded on first use (progress: the "download" stage) when the cache lacks them.
+Loads a model on an engine (Python: build_inference). engine null: the first engine of the host the rule allows; options null: the engine's defaults. The model's files are downloaded on first use when the cache lacks them. progress: the steps Download and Prepare (ProgressDetail.Building: TensorRT makes the model's plan, minutes, once per model, size and GPU); return false to cancel (ErrorCode.Aborted, nothing created). null: `DepzSdk.SetProgress`'s function.
+
+#### DepzInference.PrepareModel
+
+```csharp
+public static void PrepareModel(string slug, string variant, string? engine = null, (int Width, int Height)? inputSize = null, EngineOptions? options = null, ProgressCallback? progress = null)
+```
+
+Makes a later start with the same arguments fast: downloads the model and makes its engine once, so that a TensorRT plan is built and kept, then releases it. For an installer or a program's first screen. Blocks. An engine whose pack is missing is an error that names the install (`InstallEngines`); nothing is installed here. Arguments and progress as `BuildInference`.
 
 #### DepzInference.InstallEngines
 
@@ -2203,7 +2205,7 @@ Loads a model on an engine (Python: build_inference). engine null: the first eng
 public static unsafe void InstallEngines(IReadOnlyList<string> packs, ProgressCallback? progress = null, EngineInstallOptions? options = null)
 ```
 
-Installs engine packs (the runtimes the neural engines need: "cpu", "dml", "openvino", "cuda12-bundled", ...; contracts/models/engines.json) once per machine, as `depz engines install` does: downloads (resuming an interrupted download), checks each file's sha256 and size, and extracts it into the engines folder under its lock. Blocks; an installed pack is not downloaded again. progress: the "download" stage, bytes done of total; return false to cancel (ErrorCode.Aborted; the partial download stays and the next call resumes it). Errors (DepzException): InvalidArgument (no pack, a name with a comma, a licence not accepted: details "licence"), NotFound (no pack of that name: details "packs"), UnsupportedPlatform (the pack has no files for this host), DownloadFailed (the network, a file that is not the pinned one), IoError (the folder). Another process installing into the folder holds its lock: this call waits for it (the wait cannot be cancelled). A model on the pack's engine can be built right after, in the same process.
+Installs engine packs (the runtimes the neural engines need: "cpu", "dml", "openvino", "cuda12-bundled", ...; contracts/models/engines.json) once per machine, as `depz engines install` does: downloads (resuming an interrupted download), checks each file's sha256 and size, and extracts it into the engines folder under its lock. Blocks; an installed pack is not downloaded again. progress: the step Engines, the bytes of each file; return false to cancel (ErrorCode.Aborted; the partial download stays and the next call resumes it). Errors (DepzException): InvalidArgument (no pack, a name with a comma, a licence not accepted: details "licence"), NotFound (no pack of that name: details "packs"), UnsupportedPlatform (the pack has no files for this host), DownloadFailed (the network, a file that is not the pinned one), IoError (the folder). Another process installing into the folder holds its lock: this call waits for it (ProgressDetail.WaitingForOther). A model on the pack's engine can be built right after, in the same process.
 
 #### DepzInference.InstallEnginesFrom
 
@@ -4861,6 +4863,14 @@ public bool? CameraClock { get; init; }
 
 Time a live camera's frames by its own clock (FrameTiming.TimeSource "device_clock"); false: every frame by its arrival, with a larger uncertainty; null: on on Linux; on Windows and macOS, where the clock is read by command, on by default for some camera families only: on macOS for the Clarity (docs/guide.md) (DEPZ_CAMERA_CLOCK).
 
+#### Settings.Progress *(property)*
+
+```csharp
+public ProgressMode Progress { get; init; } = ProgressMode.Auto
+```
+
+How the SDK's own progress line is shown (DEPZ_PROGRESS).
+
 #### Settings.Log *(property)*
 
 ```csharp
@@ -5061,6 +5071,14 @@ public static unsafe IReadOnlyList<Control> CameraFamilyControls(string cameraFa
 
 The controls of a camera family on this host (names, ranges, defaults, automatic switches; `Control.HasValue` false): what a camera of that family has, without one attached; empty for an unknown family. Python: camera_family_controls.
 
+#### DepzSdk.SetProgress
+
+```csharp
+public static void SetProgress(ProgressCallback? progress)
+```
+
+The program's progress function: told what DownloadModel, BuildInference, PrepareModel, InstallEngines and Pipeline.Start do when the call has no function of its own, and of a pipeline's wait for its first picture (ProgressStep.Picture, in Pipeline.Get, Frames and WaitPhoto). It runs on the thread of the call (a window: `DepzProgress.On`). Return false to cancel: the call throws DepzException(Aborted) (a pipeline whose first picture was awaited runs on); what it throws, the call throws, but not at a step's last event (`ProgressCallback`). Kept across a later `Configure`, in force for everything made before too; a call that runs meanwhile tells the new one from its next event on (one that began with the SDK's own line keeps the line). null, as at the start: the SDK's own line, shown only where standard error is a terminal and a step takes longer than a second (never in Unity). null is not silence: that is Settings.Progress = ProgressMode.Off, or DEPZ_PROGRESS=off.
+
 ## Logging
 
 ### LogLevel
@@ -5210,7 +5228,7 @@ A stable error code (contracts/errors.json): its frozen value is the C status; `
 - `FirmwareImage`: the firmware image could not be built or fails a structural check (the camera was not written)
 - `FlashAborted`: a firmware flash, update or restore stopped; the exception's camera_state says what the camera runs now (unchanged, isp: recovery mode, flashed, partial, unknown)
 - `Unavailable`: the system does not offer what was asked (no controls, no serial, no engine)
-- `UnsupportedPlatform`: writing a camera's firmware or calibration is not available on this operating system yet (Windows: until that path is verified on hardware); nothing was written
+- `UnsupportedPlatform`: writing a camera's firmware or calibration is not available on this operating system; nothing was written
 - `InvalidArgument`: an argument has the wrong type or value, or names a choice that is not one of the allowed ones
 - `NotFound`: a file, camera, model, stage, control or other named thing does not exist
 - `IoError`: the operating system refused an operation or a file could not be read or written
@@ -5448,6 +5466,65 @@ public unsafe float[] DepthToPointCloud(ReadOnlySpan<float> depth, int width, in
 ```
 
 Depth (m, `width` x `height`) to points (x, y, z per pixel, row by row) in the rectified frame of the canvas eye (X right, Y down, Z forward); a map of the canvas's valid size is its valid region (Python: Calibration.depth_to_point_cloud). A pinhole canvas not made yet: DepzException(InvalidState).
+
+## Check
+
+### CheckStatus
+
+```csharp
+public enum CheckStatus
+{
+    Ok = 0,
+    Info = 1,
+    Warn = 2,
+    Fail = 3,
+}
+```
+
+How one line of the self-check came out.
+
+- `Ok`: It is in order.
+- `Info`: A fact, neither good nor bad.
+- `Warn`: Something does not work or may not; the rest does.
+- `Fail`: The SDK cannot do its work here until this is repaired.
+
+### CheckItem
+
+```csharp
+public sealed record CheckItem(string Id, CheckStatus Status, string Code, string Message, string Fix)
+```
+
+One line of the self-check. Id: what was looked at ("engines", "cameras", "camera_access", "model_cache", "disk", ...); Code: which case of it, for programs, "" when there is one only; Message: a sentence for people; Fix: the one command that repairs it, or what to do, "" when nothing is wrong.
+
+### CheckReport
+
+```csharp
+public sealed record CheckReport(IReadOnlyList<CheckItem> Checks, string Json)
+```
+
+What `DepzInference.Check` found. Checks: each thing it looked at; Json: the whole report, as `depz-camera check --json` prints it (schema depz.check/1): also the versions, the computer, the engines, the cameras and the model folder.
+
+#### CheckReport.Ok *(property)*
+
+```csharp
+public bool Ok { get; }
+```
+
+No check failed.
+
+### DepzInference
+
+```csharp
+public static class DepzInference
+```
+
+#### DepzInference.Check
+
+```csharp
+public static unsafe CheckReport Check(string? expectEngine = null, bool cameraScan = true)
+```
+
+Looks at this computer (Python: check): what is installed for the SDK, what is missing and the one command that repairs it. Writes nothing, uses no network, opens no camera's stream. Blocks a few seconds at most. expectEngine: the engine this installation is for ("tensorrt", "cuda", "cpu", ...): not there is a failure; null: the board's own, else any. cameraScan false: the cameras are listed only.
 
 ## Filters
 
@@ -5690,6 +5767,234 @@ public ImageView PointTimeOffsetsNs(Picture picture, Eye eye = Eye.Left)
 ```
 
 The start of every pixel's exposure as float32 ns after `FrameTiming.ExposureStartNs`, NaN: no time. Offsets, not times: add them to the start as double or long. They stay the same while the rectification and the camera mode do. Valid until this packet is disposed (Python: FramePacket.point_time_offsets_ns).
+
+## Progress
+
+### ProgressStep
+
+```csharp
+public enum ProgressStep
+{
+    Camera = 0,
+    Download = 1,
+    Prepare = 2,
+    Picture = 3,
+    Engines = 4,
+}
+```
+
+What a start or an install is at (contracts/sdk/progress.json: the words and the rules). A number without a name here is a later library's (Enum.IsDefined is false); so for ProgressState and ProgressDetail.
+
+- `Camera`: Pipeline.Start opens the source; Name: the camera's serial.
+- `Download`: A model's files; Name: the file.
+- `Prepare`: The model on its engine; Name: the engine's slug.
+- `Picture`: Waiting for a pipeline's first picture.
+- `Engines`: An engine pack's files; Name: the component.
+
+### ProgressState
+
+```csharp
+public enum ProgressState
+{
+    Begin = 0,
+    Going = 1,
+    End = 2,
+    Stopped = 3,
+}
+```
+
+Where a step is.
+
+- `Begin`: It begins.
+- `Going`: It goes on: told at least once a second.
+- `End`: It did what it is for.
+- `Stopped`: It did not: the call says why, or goes on with another engine.
+
+### ProgressDetail
+
+```csharp
+public enum ProgressDetail
+{
+    None = 0,
+    WaitingForOther = 1,
+    Checking = 2,
+    Unpacking = 3,
+    Building = 4,
+    Warmup = 5,
+}
+```
+
+What a step is doing when that is not its plain work.
+
+- `None`: Its plain work.
+- `WaitingForOther`: Another program downloads or installs the same.
+- `Checking`: The size and the hash of what is there.
+- `Unpacking`: An archive is unpacked.
+- `Building`: TensorRT makes the model's plan: minutes, once per model, size and GPU.
+- `Warmup`: The engine's first run.
+
+### ProgressEvent
+
+```csharp
+public sealed record ProgressEvent
+```
+
+One event of what takes time (depz_progress_event_t). A number that is not known is null; none is a guess: SecondsLeft is what is left of the bytes at the speed of the last seconds.
+
+#### ProgressEvent.Step *(property)*
+
+```csharp
+public ProgressStep Step { get; init; }
+```
+
+What the call is at.
+
+#### ProgressEvent.State *(property)*
+
+```csharp
+public ProgressState State { get; init; }
+```
+
+Where that is.
+
+#### ProgressEvent.Detail *(property)*
+
+```csharp
+public ProgressDetail Detail { get; init; }
+```
+
+What it is doing.
+
+#### ProgressEvent.Name *(property)*
+
+```csharp
+public string Name { get; init; } = ""
+```
+
+The file, the engine, the component or the camera's serial; "" when there is none.
+
+#### ProgressEvent.Item *(property)*
+
+```csharp
+public int Item { get; init; } = 1
+```
+
+Which of `Items` files, from 1.
+
+#### ProgressEvent.Items *(property)*
+
+```csharp
+public int Items { get; init; } = 1
+```
+
+How many files.
+
+#### ProgressEvent.Done *(property)*
+
+```csharp
+public long? Done { get; init; }
+```
+
+Bytes of this file so far.
+
+#### ProgressEvent.Total *(property)*
+
+```csharp
+public long? Total { get; init; }
+```
+
+Bytes of this file.
+
+#### ProgressEvent.BytesPerS *(property)*
+
+```csharp
+public double? BytesPerS { get; init; }
+```
+
+Over the last 5 seconds.
+
+#### ProgressEvent.SecondsLeft *(property)*
+
+```csharp
+public double? SecondsLeft { get; init; }
+```
+
+Only while bytes arrive.
+
+#### ProgressEvent.QuietS *(property)*
+
+```csharp
+public double? QuietS { get; init; }
+```
+
+How long no byte has come, while some are awaited.
+
+#### ProgressEvent.ElapsedS *(property)*
+
+```csharp
+public double ElapsedS { get; init; }
+```
+
+Since the step began.
+
+#### ProgressEvent.EarlierS *(property)*
+
+```csharp
+public double? EarlierS { get; init; }
+```
+
+How long the same preparation took on this machine before.
+
+#### ProgressEvent.EarlierOtherModel *(property)*
+
+```csharp
+public bool EarlierOtherModel { get; init; }
+```
+
+`EarlierS` is another model's on this engine.
+
+### ProgressCallback
+
+```csharp
+public delegate bool ProgressCallback(ProgressEvent e)
+```
+
+Progress of a blocking call, on its thread: return false to cancel it (ErrorCode.Aborted). An exception cancels too, and the call throws it; at a step's last event (ProgressState.End, Stopped) there is nothing to cancel: it is told to Settings.Log alone, and the call keeps its result.
+
+### ProgressMode
+
+```csharp
+public enum ProgressMode
+{
+    Auto = 0,
+    Off = 1,
+    Plain = 2,
+    Json = 3,
+}
+```
+
+How the SDK's own progress line is shown (Settings.Progress, DEPZ_PROGRESS).
+
+- `Auto`: One line of a terminal; nothing where there is none.
+- `Off`: Nothing.
+- `Plain`: Lines of their own, one every 10 seconds.
+- `Json`: One JSON document a line.
+
+### DepzProgress
+
+```csharp
+public static class DepzProgress
+```
+
+Progress for a program with a window.
+
+#### DepzProgress.On
+
+```csharp
+public static ProgressCallback On(SynchronizationContext context, Action<ProgressEvent> show, CancellationToken cancel = default)
+```
+
+A progress function that hands every event to the thread of context (a window's, Unity's main thread: SynchronizationContext.Current there), in order, without waiting for it; cancel ends the call (ErrorCode.Aborted). The SDK's calls block: make them on another thread (Task.Run), or show runs inside the call and the window cannot draw. An event may still arrive after the call has returned. In Unity: Depz.Camera.Sdk.Unity.DepzUnityProgress.OnMainThread.
 
 ## View
 

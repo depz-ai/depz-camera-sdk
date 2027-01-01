@@ -380,9 +380,11 @@ public final class Pipeline {
     }
 
     /// Opens the source and prepares the stages (the depth stage warms its engine up). Blocks.
-    /// Once per pipeline.
-    public func start() throws(DepzError) {
-        try check(depz_pipeline_start(raw, nil, nil))
+    /// Once per pipeline. progress: the step ``ProgressStep/camera`` while a camera opens (none for a recording),
+    /// then ``ProgressStep/prepare`` while the model runs once; return false to cancel (`aborted`). nil: the function
+    /// of ``setProgress(_:)``, which alone is told of the wait for the first picture, in ``get(timeout:)``.
+    public func start(progress: ProgressFunction? = nil) throws(DepzError) {
+        try withProgress(progress) { depz_pipeline_start(raw, $0, $1) }
         started = true
     }
 
@@ -394,7 +396,7 @@ public final class Pipeline {
         if !started || stopped { return nil }
         atEOF = false
         var f: OpaquePointer?
-        let st = depz_pipeline_get(raw, timeoutMs(timeout), &f)
+        let st = try told { depz_pipeline_get(raw, timeoutMs(timeout), &f) }
         switch st {
         case ErrorCode.endOfStream.rawValue:
             atEOF = true
@@ -506,7 +508,7 @@ public final class Pipeline {
     public func waitPhoto(timeout: Duration? = nil) throws(DepzError) -> FramePacket? {
         if !started || stopped { return nil }
         var f: OpaquePointer?
-        let st = depz_pipeline_wait_photo(raw, timeoutMs(timeout), &f)
+        let st = try told { depz_pipeline_wait_photo(raw, timeoutMs(timeout), &f) }
         switch st {
         case ErrorCode.endOfStream.rawValue:
             atEOF = true

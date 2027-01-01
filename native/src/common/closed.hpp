@@ -188,16 +188,16 @@ struct InferenceHooks {
   depz_status (*model_support)(depz_context *, const char *, const char *, const char *, int32_t, int32_t,
                                depz_model_support_t *);
   depz_status (*inference_create)(depz_context *, const char *, const char *, const char *, int32_t, int32_t,
-                                  depz_progress_fn, void *, depz_inference **);
+                                  depz_progress_event_fn, void *, depz_inference **);
   depz_status (*inference_create_with_options)(depz_context *, const char *, const char *, const char *, int32_t,
-                                               int32_t, const depz_engine_options_t *, depz_progress_fn, void *,
+                                               int32_t, const depz_engine_options_t *, depz_progress_event_fn, void *,
                                                depz_inference **);
   // Which files a request runs is the model base's (closed); fetching them is the open
   // models/model_file.hpp.
   depz_status (*model_is_cached)(depz_context *, const char *, const char *, const char *, int32_t, int32_t,
                                  int32_t *);
   depz_status (*model_download)(depz_context *, const char *, const char *, const char *, int32_t, int32_t,
-                                depz_progress_fn, void *);
+                                depz_progress_event_fn, void *);
   depz_status (*model_files)(depz_context *, const char *, const char *, const char *, int32_t, int32_t, char *,
                              size_t, size_t *);
   // The engine caches (engines/caches.py): the catalog's variants are the model base's.

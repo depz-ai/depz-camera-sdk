@@ -15,10 +15,8 @@ Install `depz-camera-sdk`: it installs the three at one version.
   ARM64 (aarch64, glibc 2.28+; desktops: Ubuntu 24.04 or newer; boards: JetPack 6,
   ubuntu-rockchip 22.04, Raspberry Pi OS Bookworm, Ubuntu 24.04 on the Arduino VENTUNO Q), and
   macOS 15 Sequoia or newer on Apple Silicon, shipped as pre-built wheels for Python 3.10 or
-  newer (Windows ARM64: 3.11 or newer). macOS and the NVIDIA Jetson are a preview: published as
-  they are, not re-checked at every release.
-  On ARM64 boards: NVIDIA Jetson (the GPU: TensorRT FP16 through JetPack's system TensorRT,
-  measured on a Jetson AGX Orin with JetPack 6), Rockchip (RK3588, RK3576, RK3568, RK3566,
+  newer (Windows ARM64: 3.11 or newer). macOS and the NVIDIA Jetson are a preview.
+  On ARM64 boards: NVIDIA Jetson (the GPU: TensorRT FP16 through JetPack's system TensorRT), Rockchip (RK3588, RK3576, RK3568, RK3566,
   RK3562, …: the NPU through RKNN2, or the Mali GPU through LiteRT), Raspberry Pi 4 and 5 and
   the Arduino VENTUNO Q (the CPU, with MNN). On Windows on Snapdragon the Adreno GPU runs
   Lite Any Stereo through ONNX Runtime's QNN provider (`[cpu,qnn]`, since 0.4.3).

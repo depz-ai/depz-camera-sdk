@@ -26,10 +26,8 @@ class ModeGeometry:
 
     A mode the camera offers has ``scale_x == scale_y`` and no crop: the
     calibration maps onto it with ``f' = f / s``, ``c' = (c + 0.5) / s - 0.5``.
-    The crops and uneven squeezes the firmware also advertises were
-    measured on the cameras (image registration against the native mode,
-    2026-12-03, to about ±2 sensor pixels); they are kept as data for a
-    later firmware change, not for use."""
+    The crops and uneven squeezes the firmware also advertises are kept as
+    data (to about ±2 sensor pixels), not for use."""
 
     scale_x: float
     """Sensor pixels per frame pixel, across."""

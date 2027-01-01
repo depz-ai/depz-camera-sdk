@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The catalog's camera models through the C ABI (open, owner 2026-12-03): the
+// The catalog's camera models through the C ABI (open): the
 // lookups by serial, USB product id and sku over the generated table
 // (src/cameras/camera_models.{hpp,cpp,inc}). Data only: no I/O, no context.
 // Python: depz_camera_metadata_codec.codec.CameraModel, camera_model_of_serial / _of_pid / _of_sku.

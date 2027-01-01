@@ -947,6 +947,20 @@ EngineState Loader::describe_locked(const std::string &slug, const Pack *&pack, 
   return first;
 }
 
+std::string Loader::missing_device(const std::string &slug) {
+  const std::lock_guard<std::recursive_mutex> lock(mutex_);
+  return lacks_device_locked(slug) ? m_.needs_device.at(engine_base_slug(slug)).reason : std::string();
+}
+
+bool Loader::brought_by_package(const std::string &slug) const {
+  const Pack *pack = m_.pack_of_engine(slug);
+  return pack != nullptr && std::any_of(pack->components.begin(), pack->components.end(), [&](const std::string &name) {
+    const Component *c = m_.component(name);
+    const ComponentFile *file = c != nullptr ? c->for_platform(platform_) : nullptr;
+    return file != nullptr && file->bundled();
+  });
+}
+
 bool Loader::lacks_device_locked(const std::string &slug) const {
   const auto it = m_.needs_device.find(engine_base_slug(slug));
   if (it == m_.needs_device.end()) return false;

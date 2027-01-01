@@ -53,7 +53,7 @@ DEPZ_STATUS_NAME(DEPZ_E_FLASH_ABORTED, "flash_aborted",
 DEPZ_STATUS_NAME(DEPZ_E_UNAVAILABLE, "unavailable",
                  "the system does not offer what was asked (no controls, no serial, no engine)")
 DEPZ_STATUS_NAME(DEPZ_E_UNSUPPORTED_PLATFORM, "unsupported_platform",
-                 "writing a camera's firmware or calibration is not available on this operating system yet (Windows: until that path is verified on hardware); nothing was written")
+                 "writing a camera's firmware or calibration is not available on this operating system; nothing was written")
 DEPZ_STATUS_NAME(DEPZ_E_INVALID_ARGUMENT, "invalid_argument",
                  "an argument has the wrong type or value, or names a choice that is not one of the allowed ones")
 DEPZ_STATUS_NAME(DEPZ_E_NOT_FOUND, "not_found",

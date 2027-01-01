@@ -132,11 +132,13 @@ func newMode() -> depz_mode_t {
 /// (Python: CameraInfo).
 public final class CameraInfo: @unchecked Sendable, CustomStringConvertible {
     let raw: OpaquePointer
+    let context: Context   // the one it was found in, which its source runs in
     private let info: depz_camera_info_t
 
-    init(owning raw: OpaquePointer?) throws(DepzError) {
+    init(owning raw: OpaquePointer?, in context: Context) throws(DepzError) {
         guard let raw else { throw DepzError(.internal, "depz_camera: a NULL handle with DEPZ_OK") }
         self.raw = raw
+        self.context = context
         var i = depz_camera_info_t()
         i.struct_size = UInt32(MemoryLayout<depz_camera_info_t>.size)
         let st = depz_camera_info(raw, &i)
@@ -231,7 +233,7 @@ public func scanCameras(web: Bool = true) throws(DepzError) -> [CameraStatus] {
         if state == .usable {
             var c: OpaquePointer?
             try check(depz_camera_list_camera(list, i, &c))
-            camera = try CameraInfo(owning: c)
+            camera = try CameraInfo(owning: c, in: ctx)
         }
         out.append(CameraStatus(serial: fixedString(s.serial), name: fixedString(s.name), state: state,
                                 code: ErrorCode(rawValue: s.code), camera: camera))
@@ -287,7 +289,7 @@ public func findCamera(_ serial: String? = nil, web: Bool = true) throws(DepzErr
     try withOptionalCString(serial, "serial") { (s) throws(DepzError) in
         try check(depz_find_camera_with_options(ctx.raw, s, &options, &raw))
     }
-    return try CameraInfo(owning: raw)
+    return try CameraInfo(owning: raw, in: ctx)
 }
 
 /// The calibration of the attached camera with this serial (nil: the first usable one), without

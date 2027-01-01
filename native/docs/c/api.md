@@ -10,8 +10,8 @@ declarations and doc-comments. Edit the doc-comments in the headers, not this fi
 
 - **Conventions**: [`DEPZ_API_VERSION`](#depz_api_version)
 - **Status codes**: [`depz_status`](#depz_status), [`depz_status_code`](#depz_status_code), [`depz_status_name`](#depz_status_name), [`depz_version`](#depz_version), [`depz_error_t`](#depz_error_t), [`depz_last_error`](#depz_last_error), [`depz_last_error_details`](#depz_last_error_details), [`depz_last_error_message`](#depz_last_error_message)
-- **Callbacks**: [`depz_progress_fn`](#depz_progress_fn), [`depz_log_level`](#depz_log_level), [`depz_log_fn`](#depz_log_fn)
-- **Context and configuration**: [`depz_switch`](#depz_switch), [`depz_recal_mode`](#depz_recal_mode), [`depz_linux_backend`](#depz_linux_backend), [`DEPZ_TERM_*`](#depz_term_), [`depz_config_t`](#depz_config_t), [`depz_config_init`](#depz_config_init), [`depz_config_from_env`](#depz_config_from_env), [`depz_context`](#depz_context), [`depz_context_create`](#depz_context_create), [`depz_context_release`](#depz_context_release), [`depz_context_cache_dir`](#depz_context_cache_dir), [`depz_host_clock_ns`](#depz_host_clock_ns), [`depz_recal_profile`](#depz_recal_profile), [`depz_board_info_t`](#depz_board_info_t), [`depz_board_info`](#depz_board_info)
+- **Callbacks**: [`depz_progress_step`](#depz_progress_step), [`depz_progress_state`](#depz_progress_state), [`depz_progress_detail`](#depz_progress_detail), [`depz_progress_event_t`](#depz_progress_event_t), [`depz_progress_event_fn`](#depz_progress_event_fn), [`depz_progress_print`](#depz_progress_print), [`depz_log_level`](#depz_log_level), [`depz_log_fn`](#depz_log_fn)
+- **Context and configuration**: [`depz_switch`](#depz_switch), [`depz_recal_mode`](#depz_recal_mode), [`depz_linux_backend`](#depz_linux_backend), [`DEPZ_TERM_*`](#depz_term_), [`depz_progress_mode`](#depz_progress_mode), [`depz_config_t`](#depz_config_t), [`depz_config_init`](#depz_config_init), [`depz_config_from_env`](#depz_config_from_env), [`depz_context`](#depz_context), [`depz_context_create`](#depz_context_create), [`depz_context_release`](#depz_context_release), [`depz_context_set_progress`](#depz_context_set_progress), [`depz_context_cache_dir`](#depz_context_cache_dir), [`depz_host_clock_ns`](#depz_host_clock_ns), [`depz_recal_profile`](#depz_recal_profile), [`depz_board_info_t`](#depz_board_info_t), [`depz_board_info`](#depz_board_info)
 - **Cameras: identity is the serial**: [`depz_camera_state`](#depz_camera_state), [`depz_camera_status_t`](#depz_camera_status_t), [`depz_camera`](#depz_camera), [`depz_camera_list`](#depz_camera_list), [`depz_scan_options_t`](#depz_scan_options_t), [`depz_scan_options_init`](#depz_scan_options_init), [`depz_scan_cameras`](#depz_scan_cameras), [`depz_scan_cameras_with_options`](#depz_scan_cameras_with_options), [`depz_camera_list_count`](#depz_camera_list_count), [`depz_camera_list_status`](#depz_camera_list_status), [`depz_camera_list_camera`](#depz_camera_list_camera), [`depz_camera_list_release`](#depz_camera_list_release), [`depz_attached_camera_t`](#depz_attached_camera_t), [`depz_attached_list`](#depz_attached_list), [`depz_list_cameras`](#depz_list_cameras), [`depz_attached_list_count`](#depz_attached_list_count), [`depz_attached_list_at`](#depz_attached_list_at), [`depz_attached_list_release`](#depz_attached_list_release), [`depz_find_camera`](#depz_find_camera), [`depz_find_camera_with_options`](#depz_find_camera_with_options), [`depz_camera_from_usb_fd`](#depz_camera_from_usb_fd), [`depz_camera_on_usb_port`](#depz_camera_on_usb_port), [`depz_usb_device_add`](#depz_usb_device_add), [`depz_usb_device_remove`](#depz_usb_device_remove), [`depz_camera_event_kind`](#depz_camera_event_kind), [`depz_camera_event_t`](#depz_camera_event_t), [`depz_camera_event_wait`](#depz_camera_event_wait), [`depz_camera_release`](#depz_camera_release), [`depz_calibration_source`](#depz_calibration_source), [`depz_camera_info_t`](#depz_camera_info_t), [`depz_camera_info`](#depz_camera_info), [`depz_mode_t`](#depz_mode_t), [`depz_camera_mode_count`](#depz_camera_mode_count), [`depz_camera_mode_at`](#depz_camera_mode_at), [`depz_camera_family_modes_count`](#depz_camera_family_modes_count), [`depz_camera_family_mode_at`](#depz_camera_family_mode_at), [`depz_camera_family_mode`](#depz_camera_family_mode)
 - **Camera models: the product catalog**: [`depz_camera_model_t`](#depz_camera_model_t), [`depz_camera_model_of_serial`](#depz_camera_model_of_serial), [`depz_camera_model_of_pid`](#depz_camera_model_of_pid), [`depz_camera_model_of_sku`](#depz_camera_model_of_sku), [`depz_camera_model_former_sku`](#depz_camera_model_former_sku)
 - **Calibration**: [`depz_calibration`](#depz_calibration), [`depz_camera_calibration`](#depz_camera_calibration), [`depz_camera_stored_correction`](#depz_camera_stored_correction), [`depz_camera_corrected_calibration`](#depz_camera_corrected_calibration), [`depz_camera_clear_correction`](#depz_camera_clear_correction), [`depz_calibration_info_t`](#depz_calibration_info_t), [`depz_calibration_info`](#depz_calibration_info), [`depz_calibration_to_json`](#depz_calibration_to_json), [`depz_calibration_release`](#depz_calibration_release), [`depz_calibration_from_json`](#depz_calibration_from_json), [`depz_calibration_rescaled`](#depz_calibration_rescaled)
@@ -29,7 +29,7 @@ declarations and doc-comments. Edit the doc-comments in the headers, not this fi
 - **Models and engines (`depz/inference.h`)**: [`depz_default_for`](#depz_default_for), [`depz_depth_output`](#depz_depth_output), [`depz_model_info_t`](#depz_model_info_t), [`depz_model_count`](#depz_model_count), [`depz_model_at`](#depz_model_at), [`depz_model_variant_t`](#depz_model_variant_t), [`depz_model_variant_at`](#depz_model_variant_at), [`depz_engine_class_t`](#depz_engine_class_t), [`depz_engine_class_code`](#depz_engine_class_code), [`depz_engine_info_t`](#depz_engine_info_t), [`depz_engine_list`](#depz_engine_list), [`depz_describe_engines`](#depz_describe_engines), [`depz_engine_list_count`](#depz_engine_list_count), [`depz_engine_list_at`](#depz_engine_list_at), [`depz_engine_list_release`](#depz_engine_list_release)
 - **Engine packs: where the SDK's engines find their runtimes (`depz/inference.h`)**: [`depz_engine_add_search_path`](#depz_engine_add_search_path), [`depz_engine_probe`](#depz_engine_probe), [`depz_engines_options_t`](#depz_engines_options_t), [`depz_engines_options_init`](#depz_engines_options_init), [`depz_engines_list`](#depz_engines_list), [`depz_engines_install`](#depz_engines_install), [`depz_engines_install_from`](#depz_engines_install_from), [`depz_engines_pack`](#depz_engines_pack), [`depz_engines_verify`](#depz_engines_verify), [`depz_engines_prune`](#depz_engines_prune), [`DEPZ_MAX_REGION_SIZES`](#depz_max_region_sizes), [`depz_input_size_kind`](#depz_input_size_kind), [`depz_model_support_t`](#depz_model_support_t), [`depz_model_support`](#depz_model_support), [`depz_model_default_t`](#depz_model_default_t), [`depz_model_default`](#depz_model_default), [`depz_model_default_mono`](#depz_model_default_mono), [`DEPZ_MAX_INPUT_SIZES`](#depz_max_input_sizes), [`depz_input_sizes_t`](#depz_input_sizes_t), [`depz_model_input_sizes`](#depz_model_input_sizes), [`depz_engine_parse_slug`](#depz_engine_parse_slug), [`depz_model_is_cached`](#depz_model_is_cached), [`depz_model_download`](#depz_model_download), [`depz_model_files`](#depz_model_files), [`depz_engine_cache_status_t`](#depz_engine_cache_status_t), [`depz_engine_cache_status`](#depz_engine_cache_status), [`depz_engine_caches_clear`](#depz_engine_caches_clear), [`depz_inference`](#depz_inference), [`depz_inference_create`](#depz_inference_create), [`DEPZ_CPUS_*`](#depz_cpus_), [`depz_engine_option_t`](#depz_engine_option_t), [`depz_engine_options_t`](#depz_engine_options_t), [`depz_inference_create_with_options`](#depz_inference_create_with_options), [`depz_inference_release`](#depz_inference_release), [`depz_inference_retain`](#depz_inference_retain), [`depz_inference_info_t`](#depz_inference_info_t), [`depz_inference_info`](#depz_inference_info), [`depz_inference_infer`](#depz_inference_infer), [`depz_inference_warmup`](#depz_inference_warmup), [`depz_inference_set_intrinsics`](#depz_inference_set_intrinsics), [`depz_inference_control_set_number`](#depz_inference_control_set_number), [`depz_inference_control_set_text`](#depz_inference_control_set_text), [`depz_inference_control_get`](#depz_inference_control_get), [`depz_running_engine_info_t`](#depz_running_engine_info_t), [`depz_inference_engine_info`](#depz_inference_engine_info)
 - **Extensions: an own engine (`depz/inference.h`)**: [`depz_tensor_type`](#depz_tensor_type), [`depz_tensor_t`](#depz_tensor_t), [`depz_output_alloc_fn`](#depz_output_alloc_fn), [`depz_engine_vtable_t`](#depz_engine_vtable_t), [`depz_engine_register`](#depz_engine_register), [`depz_engine_unregister`](#depz_engine_unregister), [`depz_engine_session`](#depz_engine_session), [`depz_engine_open`](#depz_engine_open), [`depz_engine_session_input_count`](#depz_engine_session_input_count), [`depz_engine_session_input`](#depz_engine_session_input), [`depz_engine_session_run`](#depz_engine_session_run), [`depz_engine_session_release`](#depz_engine_session_release), [`depz_engine_open_with_options`](#depz_engine_open_with_options), [`depz_engine_session_running_info`](#depz_engine_session_running_info), [`depz_engine_session_parallel_runs`](#depz_engine_session_parallel_runs), [`depz_engine_session_bind`](#depz_engine_session_bind), [`depz_engine_session_run_bound`](#depz_engine_session_run_bound), [`depz_engine_session_output_count`](#depz_engine_session_output_count), [`depz_engine_session_output`](#depz_engine_session_output), [`depz_engine_outputs`](#depz_engine_outputs), [`depz_engine_session_run_outputs`](#depz_engine_session_run_outputs), [`depz_engine_outputs_count`](#depz_engine_outputs_count), [`depz_engine_outputs_at`](#depz_engine_outputs_at), [`depz_engine_outputs_release`](#depz_engine_outputs_release)
-- **Extensions: an own model (`depz/inference.h`)**: [`depz_model_vtable_t`](#depz_model_vtable_t), [`depz_inference_create_custom`](#depz_inference_create_custom)
+- **Extensions: an own model (`depz/inference.h`)**: [`depz_model_vtable_t`](#depz_model_vtable_t), [`depz_inference_create_custom`](#depz_inference_create_custom), [`depz_prepare_options_t`](#depz_prepare_options_t), [`depz_prepare_options_init`](#depz_prepare_options_init), [`depz_prepared_t`](#depz_prepared_t), [`depz_prepare_model`](#depz_prepare_model), [`depz_check_status`](#depz_check_status), [`depz_check_options_t`](#depz_check_options_t), [`depz_check_options_init`](#depz_check_options_init), [`depz_check_item_t`](#depz_check_item_t), [`depz_check_report`](#depz_check_report), [`depz_check`](#depz_check), [`depz_check_report_count`](#depz_check_report_count), [`depz_check_report_at`](#depz_check_report_at), [`depz_check_report_json`](#depz_check_report_json), [`depz_check_report_release`](#depz_check_report_release)
 - **The depth stage (`depz/depth.h`)**: [`depz_depth_stage_create`](#depz_depth_stage_create), [`depz_scale_point_t`](#depz_scale_point_t), [`depz_depth_scale_t`](#depz_depth_scale_t), [`depz_depth_stage_fit_scale`](#depz_depth_stage_fit_scale), [`depz_depth_stage_reset_scale`](#depz_depth_stage_reset_scale), [`depz_pipeline_set_roi`](#depz_pipeline_set_roi), [`depz_pipeline_clear_roi`](#depz_pipeline_clear_roi)
 - **The region plan (`depz/depth.h`)**: [`depz_region_status`](#depz_region_status), [`depz_region_status_code`](#depz_region_status_code), [`depz_region_query_t`](#depz_region_query_t), [`depz_region_query_init`](#depz_region_query_init), [`depz_region_plan_t`](#depz_region_plan_t), [`depz_plan_region`](#depz_plan_region), [`depz_pipeline_disparity_to_depth`](#depz_pipeline_disparity_to_depth)
 - **The standard filters (`depz/depth.h`)**: [`depz_filter`](#depz_filter), [`depz_filter_domain`](#depz_filter_domain), [`depz_filter_create`](#depz_filter_create), [`depz_filter_release`](#depz_filter_release), [`depz_filter_slugs`](#depz_filter_slugs), [`depz_filter_info`](#depz_filter_info), [`depz_filter_domain_of`](#depz_filter_domain_of), [`depz_filter_context_t`](#depz_filter_context_t), [`depz_filter_set_context`](#depz_filter_set_context), [`depz_filter_apply`](#depz_filter_apply), [`depz_filter_reset`](#depz_filter_reset), [`depz_filter_controls_count`](#depz_filter_controls_count), [`depz_filter_controls_at`](#depz_filter_controls_at), [`depz_filter_control_get`](#depz_filter_control_get), [`depz_filter_control_set_number`](#depz_filter_control_set_number), [`depz_pipeline_filter_reset`](#depz_pipeline_filter_reset)
@@ -227,17 +227,112 @@ too small gives DEPZ_E_INVALID_ARGUMENT (and \*needed).
 
 ## Callbacks
 
-### depz_progress_fn
+**Progress of what takes time (contracts/sdk/progress.json: the words and the rules).**
+
+What a start or an install does now, as events. The steps come in this order; one that is not
+needed (a cached model's download, a recording's camera) is not told.
+
+### depz_progress_step
 
 ```c
-typedef int32_t (*depz_progress_fn)(void *user, const char *stage, int64_t done, int64_t total);
+typedef int32_t depz_progress_step;
+enum {
+  DEPZ_PROGRESS_STEP_CAMERA = 0,      /* depz_pipeline_start opens the source; name: the camera's serial */
+  DEPZ_PROGRESS_STEP_DOWNLOAD = 1,    /* a model's files; name: the file */
+  DEPZ_PROGRESS_STEP_PREPARE = 2,     /* the model on its engine; name: the engine's slug */
+  DEPZ_PROGRESS_STEP_PICTURE = 3,     /* waiting for a pipeline's first frame */
+  DEPZ_PROGRESS_STEP_ENGINES = 4      /* an engine pack's files; name: the component */
+};
 ```
 
-Progress of a blocking call. Called on the CALLER's thread, inside the
-call. stage: a short code ("download", "build", "warmup"). done / total:
-units of the stage (bytes for a download); total < 0 when unknown.
-Return 0 to go on; any other value cancels the call (status
-DEPZ_E_ABORTED).
+### depz_progress_state
+
+```c
+typedef int32_t depz_progress_state;
+enum {
+  DEPZ_PROGRESS_BEGIN = 0,
+  DEPZ_PROGRESS_GOING = 1,       /* at least once a second until the step is over */
+  DEPZ_PROGRESS_END = 2,         /* the step did what it is for */
+  DEPZ_PROGRESS_STOPPED = 3      /* it did not: it failed, and the call says why (or goes on with
+                                    another engine: the next step begins). Not told to the function
+                                    that cancelled it */
+};
+```
+
+### depz_progress_detail
+
+```c
+typedef int32_t depz_progress_detail;
+enum {
+  DEPZ_PROGRESS_DETAIL_NONE = 0,
+  DEPZ_PROGRESS_DETAIL_WAITING_FOR_OTHER = 1,  /* another program downloads or installs the same */
+  DEPZ_PROGRESS_DETAIL_CHECKING = 2,    /* the size and the hash of what is there */
+  DEPZ_PROGRESS_DETAIL_UNPACKING = 3,
+  DEPZ_PROGRESS_DETAIL_BUILDING = 4,    /* TensorRT makes the model's plan: minutes, once per model, size and GPU */
+  DEPZ_PROGRESS_DETAIL_WARMUP = 5       /* the engine's first run, in depz_pipeline_start */
+};
+```
+
+What the step is doing, when that is not its plain work.
+
+### depz_progress_event_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  depz_progress_step step;
+  depz_progress_state state;
+  depz_progress_detail detail;
+  const char *name;              /* UTF-8, never NULL ("" when there is none); valid during the call */
+  int32_t item, items;           /* which of how many files this is about, from 1; 1 and 1 for one thing */
+  int64_t done, total;           /* bytes of this file */
+  double bytes_per_s;            /* over the last 5 seconds; known after 3 seconds of bytes */
+  double seconds_left;           /* only while bytes arrive */
+  double quiet_s;                /* how long no byte has come, while some are awaited */
+  double elapsed_s;              /* since the step began */
+  double earlier_s;              /* PREPARE: how long the same took here before (engine, model, built or not) */
+  int32_t earlier_other_model;   /* 1: earlier_s is another model's on this engine, this one was never prepared here */
+} depz_progress_event_t;
+```
+
+A number that is not known is -1. Nothing in it is a guess: seconds_left is what is left of the
+bytes at the speed of the last seconds; the other steps have what they took before (earlier_s),
+which is no promise.
+
+### depz_progress_event_fn
+
+```c
+typedef int32_t (*depz_progress_event_fn)(void *user, const depz_progress_event_t *event);
+```
+
+Called on the thread of the blocking call, inside it, never from another one: at every begin,
+change of the detail or the file, end, and up to 5 times a second between them. Return 0 to go on;
+any other value cancels the call (DEPZ_E_ABORTED), and that call does not call the function again. It
+must not throw a C++ exception (as no callback here; depz.hpp's wrappers catch the program's).
+What it returns at DEPZ_PROGRESS_END and DEPZ_PROGRESS_STOPPED is not looked at: that work is over.
+Every step asks at least once a second, whatever it waits for (but not while a program's own source
+opens: that runs on the caller's thread).
+Who gets the events of a call: the function given to the call, else the context's
+(depz_context_set_progress). With neither the call works on its own thread alone and asks nobody.
+
+### depz_progress_print
+
+```c
+DEPZ_API int32_t depz_progress_print(void *user, const depz_progress_event_t *event);
+```
+
+Shows the events to a person on standard error; a depz_progress_event_fn. user: the depz_context
+whose depz_config_t.progress says how, or NULL (as DEPZ_PROGRESS_MODE_AUTO). Always returns 0. The library
+calls it only where a program gives it, so a program without it prints nothing:
+
+```text
+  depz_context_set_progress(ctx, depz_progress_print, ctx);
+```
+
+DEPZ_PROGRESS_MODE_AUTO: one line of a terminal, written over at most 5 times a second, for a step that takes
+more than a second; a terminal that cannot (TERM=dumb): as DEPZ_PROGRESS_MODE_PLAIN; standard error is no
+terminal: nothing. event NULL: ends the line that stands in the terminal, if one does. For a function that shows
+the events with it and cancels by itself: no event comes after that, and the next text belongs on a line of its own.
 
 ### depz_log_level
 
@@ -315,6 +410,21 @@ enum {
 
 The terms of a correction (bits).
 
+### depz_progress_mode
+
+```c
+typedef int32_t depz_progress_mode;
+enum {
+  DEPZ_PROGRESS_MODE_AUTO = 0,        /* on a terminal: one line, written over */
+  DEPZ_PROGRESS_MODE_OFF = 1,         /* nothing */
+  DEPZ_PROGRESS_MODE_PLAIN = 2,       /* whole lines, one every 10 s, terminal or not */
+  DEPZ_PROGRESS_MODE_JSON = 3         /* every event as a line of JSON ("schema": "depz.start/1"), terminal
+                                    or not; a step's going once a second */
+};
+```
+
+What depz_progress_print shows (callbacks.h).
+
 ### depz_config_t
 
 ```c
@@ -366,6 +476,10 @@ typedef struct {
    * have the camera's time, the others say "arrival" (docs/guide.md). DEPZ_CAMERA_CLOCK: off / none / 0:
    * off; empty: the default; anything else: on. */
   depz_switch camera_clock;
+  /* How depz_progress_print shows the progress of this context's calls; default DEPZ_PROGRESS_MODE_AUTO
+   * (DEPZ_PROGRESS: auto / off / plain / json, any letter case; none / 0: off; empty: auto; another
+   * value: depz_config_from_env DEPZ_E_INVALID_ARGUMENT). */
+  depz_progress_mode progress;
 } depz_config_t;
 ```
 
@@ -426,6 +540,22 @@ DEPZ_API void depz_context_release(depz_context *ctx);
 ```
 
 See [`depz_context_create`](#depz_context_create).
+
+### depz_context_set_progress
+
+```c
+DEPZ_API depz_status depz_context_set_progress(depz_context *ctx, depz_progress_event_fn fn, void *user);
+```
+
+Who is told what this context's blocking calls do (callbacks.h): depz_model_download,
+depz_inference_create, depz_pipeline_start when the call is given no function of its own, and the
+first depz_pipeline_get or depz_pipeline_wait_photo of a pipeline (DEPZ_PROGRESS_STEP_PICTURE, until its
+first frame; a cancel ends that call with DEPZ_E_ABORTED, the pipeline runs on; no event of that
+pipeline comes after). With depz_progress_print there is none for a pipeline whose start was given a
+function that heard of its steps and did not call depz_progress_print with this context itself: that
+program shows them in its own way. fn NULL: nobody. A call under way keeps the function it began with: user must live until those
+calls have returned. depz_progress_print when nothing would be shown (its mode, no terminal) is the
+same as NULL and costs nothing.
 
 ### depz_context_cache_dir
 
@@ -2052,12 +2182,15 @@ photo_mode or mono_eye out of its enum; no_frames_after_s 0 or NaN; a canvas sid
 ### depz_pipeline_start
 
 ```c
-DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_fn progress, void *user);
+DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_event_fn progress, void *user);
 ```
 
 Opens the source and prepares the stages (the depth stage warms its engine
 up). Blocks. Once per pipeline: a second start, also after stop, is
-DEPZ_E_INVALID_STATE.
+DEPZ_E_INVALID_STATE. progress (NULL: the context's): DEPZ_PROGRESS_STEP_CAMERA while a camera or a
+program's own source opens (none for a recording), then DEPZ_PROGRESS_STEP_PREPARE with
+DEPZ_PROGRESS_DETAIL_WARMUP until the stages' first run is over (none without such a stage). A cancel
+before the open leaves the source as it was; one during it takes effect when the open returns.
 
 ### depz_pipeline_get
 
@@ -4675,14 +4808,16 @@ is there, download_size 0.
 
 ```c
 DEPZ_INFERENCE_API depz_status depz_engines_install(const depz_engines_options_t *o, const char *packs,
-                                                    depz_progress_fn progress, void *user);
+                                                    depz_progress_event_fn progress, void *user);
 ```
 
 Downloads (resuming an interrupted download), checks sha256 and size,
 extracts the manifest's files and renames them into place, under the
 directory's lock (another install holding it, of any DEPZ SDK, is waited
-for; the wait cannot be cancelled: progress is not called meanwhile);
-writes this install's ref file. packs: comma-separated.
+for: DEPZ_PROGRESS_DETAIL_WAITING_FOR_OTHER);
+writes this install's ref file. progress (NULL: nobody is told; there is no context here):
+DEPZ_PROGRESS_STEP_ENGINES, an item per file, its bytes, then checking and unpacking; nothing when all is
+there. A cancel keeps the bytes that came for the next install and nothing half unpacked. packs: comma-separated.
 A component this host cannot run (glibc, macOS, arch) is refused with the
 reason (DEPZ_E_UNSUPPORTED_PLATFORM) before anything is downloaded. A
 bundled component (it ships with the SDK) needs nothing: DEPZ_OK, nothing
@@ -4693,7 +4828,7 @@ adds nothing for it; depz_engines_verify hashes it.
 
 ```c
 DEPZ_INFERENCE_API depz_status depz_engines_install_from(const depz_engines_options_t *o, const char *archive,
-                                                         depz_progress_fn progress, void *user);
+                                                         depz_progress_event_fn progress, void *user);
 ```
 
 Installs the packs an archive of depz_engines_pack names; no network. Every
@@ -4705,7 +4840,7 @@ does not list, is refused before anything is installed.
 
 ```c
 DEPZ_INFERENCE_API depz_status depz_engines_pack(const depz_engines_options_t *o, const char *packs,
-                                                 const char *archive_path, depz_progress_fn progress, void *user);
+                                                 const char *archive_path, depz_progress_event_fn progress, void *user);
 ```
 
 Downloads and checks the packs' pinned files for o->platform (any
@@ -4806,10 +4941,10 @@ DEPZ_INFERENCE_API depz_status depz_model_support(depz_context *ctx, const char 
 in_w, in_h: the model input; 0, 0: the variant's own size. variant NULL: none (the
 rules of the family; a size then comes only from in_w, in_h). On the Rockchip NPU
 (rknn-npu) and on mnn the answer depends on this board's processor
-(/proc/device-tree/compatible): the files DEPZ built for it, the precision measured
-on it. On TensorRT it depends on GPU 0's compute capability (compat.json verified_on):
-precision is the one verified on its arch, and a lower one measured on other archs
-only is ok but not verified.
+(/proc/device-tree/compatible): the files DEPZ built for it, the precision chosen
+for it. On TensorRT it depends on GPU 0's compute capability (compat.json verified_on):
+precision is the one offered for its arch, and a lower one offered for other archs
+only is ok with verified 0.
 
 ### depz_model_default_t
 
@@ -4939,7 +5074,7 @@ file is still downloaded then).
 ```c
 DEPZ_INFERENCE_API depz_status depz_model_download(depz_context *ctx, const char *slug, const char *variant,
                                                    const char *engine, int32_t in_w, int32_t in_h,
-                                                   depz_progress_fn progress, void *user);
+                                                   depz_progress_event_fn progress, void *user);
 ```
 
 Downloads (and checks) the files of a model for an engine and size. Blocks.
@@ -4948,8 +5083,10 @@ go to &lt;root>/models/ (the context's cache root: depz_context_cache_dir). A fi
 (https://depz.ai/api/public/get-model-file-link?slug=...), or, with the
 context's depz_inference_config_t.model_index, &lt;model_index>/&lt;slug> (a mirror:
 https://, file://; its files are checked against the same sha256 and size). A failed download:
-DEPZ_E_DOWNLOAD_FAILED, nothing cached; progress: the "download" bytes, a
-nonzero return cancels (DEPZ_E_ABORTED).
+DEPZ_E_DOWNLOAD_FAILED, nothing cached. progress (NULL: the context's): DEPZ_PROGRESS_STEP_DOWNLOAD, an
+item per file that is not cached; nonzero cancels (DEPZ_E_ABORTED). What came of a file whose sha256
+is known stays beside its place, never as the model, and the next call goes on from it; after 7 days
+without one it is deleted.
 
 ### depz_model_files
 
@@ -5028,7 +5165,7 @@ typedef struct depz_inference depz_inference;
 ```c
 DEPZ_INFERENCE_API depz_status depz_inference_create(depz_context *ctx, const char *slug, const char *variant,
                                                      const char *engine, int32_t in_w, int32_t in_h,
-                                                     depz_progress_fn progress, void *user,
+                                                     depz_progress_event_fn progress, void *user,
                                                      depz_inference **out);
 ```
 
@@ -5043,10 +5180,15 @@ option, DEPZ_E_INVALID_ARGUMENT) comes before anything is downloaded; then the f
 that are not cached are fetched exactly as depz_model_download fetches them (to
 &lt;cache_dir>/models/, from model_index or the model registry, size and sha256 checked,
 one process per file): a failed download (offline included) DEPZ_E_DOWNLOAD_FAILED,
-nothing cached; progress: the "download" bytes, non-zero cancels (DEPZ_E_ABORTED);
-then "prepare" (0, 1) before the engine is created for a network - nonzero cancels:
-DEPZ_E_ABORTED, nothing created - and (1, 1) after it, also when that failed (its
-return ignored); a classical matcher reports no "prepare".
+nothing cached. progress (NULL: the context's): DEPZ_PROGRESS_STEP_DOWNLOAD as there; then
+DEPZ_PROGRESS_STEP_PREPARE while the engine is created for a network (none for a classical matcher), with
+DEPZ_PROGRESS_DETAIL_BUILDING while TensorRT makes the plan. With a function the engine is created on a
+thread of the library and this one reports; the plan is built in a process of its own (depz_engine_build,
+in depz-engines/ beside the plugins). A cancel returns DEPZ_E_ABORTED at once with nothing created, and ends
+that process: nothing half written is ever taken for a plan. A program that ends during a build ends at once
+too. One exception, logged as a warning when it happens: where that process cannot be started (the file is
+missing, no cache folder, little free disk) the plan is built inside the program, which nothing can
+interrupt: a cancel then returns at the build's end. Without a function: built on the calling thread.
 A cached file costs only stat() calls. To run without network access, fetch first
 with depz_model_download, or set model_index to a mirror (a local folder or server).
 
@@ -5132,7 +5274,7 @@ DEPZ_INFERENCE_API depz_status depz_inference_create_with_options(depz_context *
                                                                   const char *variant, const char *engine,
                                                                   int32_t in_w, int32_t in_h,
                                                                   const depz_engine_options_t *options,
-                                                                  depz_progress_fn progress, void *user,
+                                                                  depz_progress_event_fn progress, void *user,
                                                                   depz_inference **out);
 ```
 
@@ -5788,6 +5930,186 @@ inference like one of the catalog: the depth stage runs it.
 DEPZ_INFERENCE_API depz_status depz_inference_create_custom(depz_context *ctx, const depz_model_vtable_t *vt,
                                                             depz_inference **out);
 ```
+
+\==== Preparing ahead and the self-check ====================================
+What the command `depz-camera prepare` and `depz-camera check` call.
+
+### depz_prepare_options_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  const char *model;             /* a model of the catalog; NULL: the recommended one of the engine on this
+                                    computer (depz_model_default), else the catalog's for two eyes */
+  const char *variant;           /* NULL: the model's recommended variant, else its only one */
+  const char *engine;            /* NULL: the first that runs the model here, as depz_inference_create */
+  int32_t in_w, in_h;            /* the model input; 0, 0: the variant's own size */
+  const char *accept_licenses;   /* the licences of engine packs the person accepted, comma-separated:
+                                    "nvidia,rockchip"; NULL: none. The library never accepts one itself */
+  const char *engines_dir;       /* where a missing pack is installed; NULL: the shared engines directory */
+  const char *index_mirror;      /* as depz_engines_options_t's */
+} depz_prepare_options_t;
+```
+
+What to prepare. Zero-filled (struct_size set): what is recommended on this computer.
+
+### depz_prepare_options_init
+
+```c
+static inline void depz_prepare_options_init(depz_prepare_options_t *o) {
+  memset(o, 0, sizeof *o);
+  o->struct_size = (uint32_t)sizeof *o;
+}
+```
+
+See [`depz_prepare_options_t`](#depz_prepare_options_t).
+
+### depz_prepared_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  char model[48];
+  char variant[48];
+  char engine[48];               /* "" for a classical matcher: it needs none */
+  int32_t in_w, in_h;            /* 0, 0: any size (a classical matcher) */
+  char installed_pack[48];       /* the engine pack this call installed; "" when none was missing */
+  char licence[64];              /* the model's licence and where its text is, as depz_model_info_t: the */
+  char licence_url[256];         /* download itself is the model alone */
+} depz_prepared_t;
+```
+
+What was prepared.
+
+### depz_prepare_model
+
+```c
+DEPZ_INFERENCE_API depz_status depz_prepare_model(depz_context *ctx, const depz_prepare_options_t *options,
+                                                  depz_progress_event_fn progress, void *user, depz_prepared_t *out);
+```
+
+Does now what the first start with a model would do, so that the start itself needs no network and
+no waiting: installs the engine's pack when it is missing (depz_engines_install), downloads the
+model (depz_model_download), creates it on the engine once (depz_inference_create: a TensorRT plan
+is built and kept) and frees it. Blocks, up to minutes. All there already: a second or two, no network.
+An unknown model or one the engine does not run is refused before anything is downloaded. A pack
+whose licence is not in accept_licenses is refused as by depz_engines_install: DEPZ_E_INVALID_ARGUMENT,
+details {"component", "licence", "url"}. progress (NULL: the context's function): the steps
+DEPZ_PROGRESS_STEP_ENGINES, \_DOWNLOAD and \_PREPARE, those that are needed; nonzero cancels
+(DEPZ_E_ABORTED; what came of a download stays for the next call). options NULL: the defaults.
+
+### depz_check_status
+
+```c
+typedef int32_t depz_check_status;
+enum {
+  DEPZ_CHECK_OK = 0,
+  DEPZ_CHECK_INFO = 1,           /* a fact, neither good nor bad */
+  DEPZ_CHECK_WARN = 2,           /* something does not work or may not; the rest does */
+  DEPZ_CHECK_FAIL = 3            /* the SDK cannot do its work here until this is repaired */
+};
+```
+
+What one look of the self-check found.
+
+### depz_check_options_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  const char *expect_engine;     /* the engine this installation is for ("rknn", "tensorrt", "cuda", "cpu",
+                                    "openvino", "mnn", "dml", "coreml", "migraphx") or an engine's slug; NULL: the
+                                    board's own, else any. Not there: a failure */
+  depz_switch camera_scan;       /* ask what each attached camera is (its identity); DEPZ_SWITCH_OFF: list
+                                    them only; default on */
+} depz_check_options_t;
+```
+
+See [`depz_check_status`](#depz_check_status).
+
+### depz_check_options_init
+
+```c
+static inline void depz_check_options_init(depz_check_options_t *o) {
+  memset(o, 0, sizeof *o);
+  o->struct_size = (uint32_t)sizeof *o;
+}
+```
+
+See [`depz_check_status`](#depz_check_status).
+
+### depz_check_item_t
+
+```c
+typedef struct {
+  uint32_t struct_size;
+  depz_check_status status;
+  const char *id;                /* what was looked at: "host", "engines", "engine_expected", "gpu_engine",
+                                    "npu_runtime", "npu_driver", "stand_in_camera", "cameras",
+                                    "camera_identity", "camera_not_listed", "camera_access", "camera_rule",
+                                    "camera_scan", "model_cache", "disk" */
+  const char *code;              /* which case of it, for programs: "no_permission"; "" when there is one only */
+  const char *message;           /* a sentence for people */
+  const char *fix;               /* the one command that repairs it, or what to do; "" when nothing is wrong */
+} depz_check_item_t;
+```
+
+One line of the report. The texts are UTF-8, never NULL ("" when there is none) and live as long as
+the report.
+
+### depz_check_report
+
+```c
+typedef struct depz_check_report depz_check_report;
+```
+
+### depz_check
+
+```c
+DEPZ_INFERENCE_API depz_status depz_check(depz_context *ctx, const depz_check_options_t *options,
+                                          depz_check_report **out);
+```
+
+Looks at this computer: what is installed for the SDK, what is missing, and what repairs it. Writes
+nothing, uses no network, opens no camera's stream; of a camera it reads the identity only and changes
+nothing in it. Blocks a few seconds at most. What is wrong is in the report, not in the status:
+DEPZ_OK whenever the look itself succeeded. options NULL: the defaults.
+
+### depz_check_report_count
+
+```c
+DEPZ_INFERENCE_API depz_status depz_check_report_count(const depz_check_report *r, size_t *n);
+```
+
+See [`depz_check`](#depz_check).
+
+### depz_check_report_at
+
+```c
+DEPZ_INFERENCE_API depz_status depz_check_report_at(const depz_check_report *r, size_t i, depz_check_item_t *out);
+```
+
+See [`depz_check`](#depz_check).
+
+### depz_check_report_json
+
+```c
+DEPZ_INFERENCE_API depz_status depz_check_report_json(const depz_check_report *r, char *buf, size_t cap,
+                                                      size_t *needed);
+```
+
+The whole report as JSON: {"schema": "depz.check/1", "ok" (no item failed), "versions", "host",
+"device", "engines", "cameras", "model_cache", "checks": [{"id", "status": "ok" | "info" | "warn" |
+"fail", "message", "fix", "code"}]} (fix and code left out when there is none). Buffer rule as
+depz_last_error_details.
+
+### depz_check_report_release
+
+```c
+DEPZ_INFERENCE_API void depz_check_report_release(depz_check_report *r);
+```
+
+See [`depz_check_report_json`](#depz_check_report_json).
 
 ## The depth stage (`depz/depth.h`)
 

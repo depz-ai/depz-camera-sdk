@@ -84,7 +84,7 @@ none runs, the error's `details.skipped_engines` says why each one before the la
 made: a pipeline keeps its engine until you ask for another model or engine. WebGPU runs in its quicker way only on graphics cards the
 depth was compared on (NVIDIA, Apple), and in a slower one, up to two and a half times as long, on every other card and on one the browser does not name. There `"auto"` takes
 WebGL for `"fast"`: it was at least twice as fast on both such cards we measured (Intel Arrow Lake on Linux, Qualcomm Adreno 730 on
-Android), with the processor's depth. On AMD graphics we have measured neither way; if yours does better on one, name it. The
+Android), with the processor's depth. If yours does better on one, name it. The
 processor is much slower: tell the person.
 
 ```ts
@@ -94,7 +94,6 @@ declare const camera: CameraInfo;
 console.log(await webgpuProblem(), webglProblem());     // null: it can be used; else why not
 const pipeline = await openCamera(camera, {
   method: "fast",
-  onProgress: (share) => console.log(`model ${Math.round(share * 100)} %`),
 });
 if (pipeline.engine === "wasm") console.log("no graphics card here: depth is slow");
 await pipeline.configure({ method: "balanced" });       // from the next frame on
@@ -108,6 +107,51 @@ on (as `performance.now()` counts; `null`: none is), to show that. `configure()`
 wait for it.
 
 A change that cannot run is refused, and everything stays as it was.
+
+## The first start
+
+The first start of a model in a browser takes longer than every later one: its file is loaded (22 to 57 MB, then kept in this browser)
+and the network is made for the graphics card. **Nothing is shown by itself in a page.** Give a function once, for all calls:
+
+```ts
+import { type CameraInfo, openCamera, prepareModel, setProgress } from "@depz/camera-sdk-web";
+
+setProgress((e) => {                                     // a ProgressEvent
+  if (e.step === "download" && e.done !== null && e.total !== null) {
+    const left = e.secondsLeft === null ? "" : `, ${Math.ceil(e.secondsLeft)} s left`;
+    console.log(`${e.name}: ${(e.done / 1e6).toFixed(0)} of ${(e.total / 1e6).toFixed(0)} MB${left}`);
+  } else {
+    console.log(`${e.step} ${e.detail} ${e.name} ${e.state}: ${e.elapsedS.toFixed(0)} s`);
+  }
+});
+
+declare const camera: CameraInfo;
+const stop = new AbortController();                      // stop.abort(): the call fails with "aborted"
+const pipeline = await openCamera(camera, { method: "fast", signal: stop.signal });   // camera, download, prepare
+pipeline.onFrame = (f) => console.log(f.index);          // picture: its end is told before the first frame
+
+// ahead of all that, on a first screen or a "prepare" button:
+await prepareModel("fast");
+```
+
+| `step` | What it is | `name` |
+|---|---|---|
+| `"camera"` | the camera is opened and its calibration found | its serial, when the browser shows the camera's name |
+| `"download"` | the model's file, when this browser has not kept it; `detail` `"unpacking"`, `"checking"`: what follows the last byte | the file |
+| `"prepare"` | the network is made on an engine; with WebGPU its runtime is loaded first (7 MB, from the page's own server) | the engine |
+| `"picture"` | the wait for the pipeline's first frame, with the network's first run | |
+
+- Each step has a `state`: `"begin"`, `"going"` at least once a second (once a second at best in a hidden tab), then `"end"`, or `"stopped"` when it did
+  not do what it is for: the call says why, or `"auto"` goes on with the next engine. A step that is not needed is not told, and nothing is told of the
+  frames after the first.
+- A number that is not known is `null`. There is no percentage but of bytes, and no guess. `earlierS`, how long the same took before, is always `null` in a
+  browser.
+- `onProgress` of `openCamera`, `openRecording`, `configure` and `prepareModel` is for that pipeline or call and wins over `setProgress`. What the function
+  throws is the page's own error and cancels nothing.
+- `signal` cancels the call it is given to, within the step it is in. `configure()` then leaves the pipeline as it was; a pipeline that is open already is ended with
+  `close()`.
+- What was loaded before a cut, a cancel or a closed page is kept, up to the last megabyte, and the next call goes on from there. It is kept apart from the whole
+  models, is never used as one (the whole file is checked against its SHA-256 first), and is let go when the model is there, or by the first download after 7 days.
 
 ## Calibration
 
@@ -170,10 +214,11 @@ try {
 | `camera_busy` | another program or page has the camera |
 | `camera_not_found` | the camera was unplugged |
 | `mode_not_offered` | the browser does not give this picture size. Firefox on Linux gives both eyes of a DEPZ Varius from firmware 8 on (a Varius V: 7), a Minima from 5 on or a Clarity from 4 on only: `details.reason` starts with "firefox_linux" |
-| `legacy_camera` | the camera's firmware must be updated first, in the DEPZ viewer application |
+| `legacy_camera` | the camera's firmware must be updated first, in a DEPZ Camera program (Viewer or SLAM) on a computer |
 | `unsupported_platform` | `details.reason`: "iphone_browser", "insecure_page" (no https) or "no_camera_access" |
 | `unavailable` | the engine does not run here, such as WebGPU or WebGL without a graphics card |
 | `model_not_offered` | the licence of "accurate" was not accepted |
+| `aborted` | the call was cancelled by its `signal`, or the pipeline was closed meanwhile |
 | `download_failed` | the model did not load: no network, or the file is not the right one |
 | `capture_stopped`, `no_frames` | the camera was unplugged, or sends nothing |
 

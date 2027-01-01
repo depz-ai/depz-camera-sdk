@@ -58,7 +58,7 @@ class EngineInfo:
     (``engines.json`` ``python_runtimes``), the RKNN2 library's file, or a
     loaded module's ``__version__``. ``untested`` is decided on the full version."""
     untested: bool = False
-    """The runtime is newer than the release line this SDK was tested with
+    """The runtime is newer than the release line this SDK is made for
     (``engines.json`` ``python_runtimes``: ``1.26`` for ONNX Runtime from
     the ``cpu`` extra): the engine runs, but its results were not checked
     with that version."""
@@ -130,8 +130,8 @@ class ModelSupport:
     ``min_input``), ``input_too_large`` (a side at or above one of its
     ``refused_from`` sizes), ``size_not_built`` / ``no_files_for_device``
     (the Rockchip NPU: no file DEPZ built for this size / for this board),
-    ``out_of_tolerance`` (the Rockchip NPU: the file of this size was
-    measured on a board outside the tolerance)."""
+    ``out_of_tolerance`` (the Rockchip NPU: the file of this size is
+    not accurate enough there)."""
     reason: Optional[str]
     """None when ok, else the sentence for people."""
     precision: Optional[str]

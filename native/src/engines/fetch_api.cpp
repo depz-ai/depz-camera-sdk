@@ -14,7 +14,7 @@ using depz::engines::FetcherConfig;
 
 namespace {
 
-FetcherConfig config_of(const depz_engines_options_t *in, depz_progress_fn progress, void *user) {
+FetcherConfig config_of(const depz_engines_options_t *in, depz_progress_event_fn progress, void *user) {
   const depz_engines_options_t o = depz::detail::read_in(in, depz_engines_options_init);
   FetcherConfig c;
   if (o.engines_dir) c.engines_dir = o.engines_dir;
@@ -22,10 +22,7 @@ FetcherConfig config_of(const depz_engines_options_t *in, depz_progress_fn progr
   if (o.platform) c.platform = o.platform;
   if (o.accept_licenses) c.accepted_licences = depz::engines::split_list(o.accept_licenses);
   if (o.ref_id) c.ref_id = o.ref_id;
-  if (progress)
-    c.progress = [progress, user](const char *stage, uint64_t done, uint64_t total) {
-      return progress(user, stage, static_cast<int64_t>(done), total ? static_cast<int64_t>(total) : -1) == 0;
-    };
+  c.listener = {progress, user};
   return c;
 }
 
@@ -42,7 +39,7 @@ DEPZ_INFERENCE_API depz_status depz_engines_list(const depz_engines_options_t *o
 }
 
 DEPZ_INFERENCE_API depz_status depz_engines_install(const depz_engines_options_t *o, const char *packs,
-                                                    depz_progress_fn progress, void *user) {
+                                                    depz_progress_event_fn progress, void *user) {
   return engines_guarded([&]() -> depz_status {
     if (packs == nullptr) return depz::detail::null_argument("packs");
     Fetcher f(config_of(o, progress, user));
@@ -52,7 +49,7 @@ DEPZ_INFERENCE_API depz_status depz_engines_install(const depz_engines_options_t
 }
 
 DEPZ_INFERENCE_API depz_status depz_engines_install_from(const depz_engines_options_t *o, const char *archive,
-                                                         depz_progress_fn progress, void *user) {
+                                                         depz_progress_event_fn progress, void *user) {
   return engines_guarded([&]() -> depz_status {
     if (archive == nullptr) return depz::detail::null_argument("archive");
     Fetcher f(config_of(o, progress, user));
@@ -62,7 +59,7 @@ DEPZ_INFERENCE_API depz_status depz_engines_install_from(const depz_engines_opti
 }
 
 DEPZ_INFERENCE_API depz_status depz_engines_pack(const depz_engines_options_t *o, const char *packs,
-                                                 const char *archive_path, depz_progress_fn progress, void *user) {
+                                                 const char *archive_path, depz_progress_event_fn progress, void *user) {
   return engines_guarded([&]() -> depz_status {
     if (packs == nullptr) return depz::detail::null_argument("packs");
     if (archive_path == nullptr) return depz::detail::null_argument("archive_path");

@@ -46,6 +46,8 @@
     <None Include="$(DepzLicenseDir)/**/*" Condition="'$(DepzLicenseDir)' != ''" Pack="true" PackagePath="licenses" />
     <None Include="$(DepzRuntimesDir)/**/*" Condition="'$(DepzRuntimesDir)' != ''" Pack="true" PackagePath="runtimes" />
     <!-- A build for one runtime (-r) keeps the engine plugins in depz-engines/ (see the file). -->
+    <!-- the command depz-camera (prepare, check), from the package's own folder -->
+    <None Include="tools/depz-camera.*" Pack="true" PackagePath="tools/" />
     <None Include="buildTransitive/Depz.Camera.Sdk.targets" Pack="true" PackagePath="buildTransitive/" />
   </ItemGroup>
 </Project>

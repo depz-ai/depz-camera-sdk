@@ -18,7 +18,7 @@ json opt(const OptText &t) { return t ? json(*t) : json(nullptr); }
 
 // The end of every refusal of a camera that waits for a firmware update (the reference's words).
 std::string how_to_update(const std::string &serial) {
-  return "update it in the DEPZ viewer, or with 'python -m depz_camera_tools.update_firmware " + serial +
+  return "update it in a DEPZ Camera program (Viewer or SLAM), or with 'python -m depz_camera_tools.update_firmware " + serial +
          "' (pip install -U depz-camera-tools)";
 }
 

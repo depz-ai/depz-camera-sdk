@@ -67,7 +67,9 @@ about 25 times faster than its CPU; the Snapdragon NPU is not used.
 **Web pages:** `npm install @depz/camera-sdk-web` (a live camera: Chrome and Edge on a computer).
 **iPhone, iPad (iOS 17 or newer):** the Swift package `DepzCameraSdk-ios-<version>.zip` on the
 [release](https://github.com/depz-ai/depz-camera-sdk/releases/latest); its folder is added to an Xcode project.
-**SLAM** (where the camera is and a map of the place): `pip install "depz-camera-sdk[slam]"`,
+**DEPZ Camera SLAM**, the program (a walk, its map and your path): `pip install depz-camera-slam`, then `depz-camera-slam`.
+
+**SLAM** in a program of your own (where the camera is and a map of the place): `pip install "depz-camera-sdk[slam]"`,
 `dotnet add package Depz.Camera.Sdk.Slam`, `cargo add depz-camera-sdk-slam`; its library for C, C++ and Rust:
 `depz-slam-native-<version>-<platform>` on the release.
 **Java:** Maven Central `io.github.depz-ai:depz-camera-sdk` (0.3.5 until January 2027).
@@ -108,7 +110,7 @@ each with its `.sha256`. Certificate SHA-256
 | `depz_camera_sdk/`, `depz_camera_sdk_inference/`, `depz_camera_sdk_depth/` | Read-only mirror of the Python SDK's open source: the extension surface you subclass and read (controls, filters, engine and model interfaces and registries, data types, the package API) |
 | `depz_camera_metadata_codec/` | The open part of the metadata codec (`depz-camera-metadata-codec`): the lens projections (`lensmath/`: Kannala-Brandt, EUCM, mrcal's splined model) and the camera catalog |
 | `csharp/` | The C# binding's sources (`Depz.Camera.Sdk`, Apache-2.0); `csharp/slam/`: `Depz.Camera.Sdk.Slam` |
-| `swift/` | The Swift binding's sources (macOS, iPhone and iPad, Apache-2.0); `swift/slam/`: SLAM, macOS only |
+| `swift/` | The Swift binding's sources (macOS, iPhone and iPad, Apache-2.0); `swift/slam/`: SLAM (macOS; its package for iPhone and iPad is not released yet) |
 | `web/` | The TypeScript sources of the SDK for web pages (`@depz/camera-sdk-web`, Apache-2.0). Its core comes compiled in the npm package; the package cannot be built from here |
 | `ros2/` | The ROS 2 driver's sources (package `depz_camera`, Humble and Jazzy, Apache-2.0); its `.deb` files are on the releases |
 | `examples/` | Python examples: `depth_frames.py` (find a camera, run a depth model, read frames with their timing, the recalibration status) |

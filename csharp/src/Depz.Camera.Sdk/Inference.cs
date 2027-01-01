@@ -273,7 +273,7 @@ namespace Depz.Camera.Sdk
     public sealed record RegionPlan(RegionStatus Status, InferenceRoi? Region, (int Height, int Width)? ModelInput);
 
     /// <summary>The models, the engines and the cache (Python: the module depz_camera_sdk_inference).</summary>
-    public static class DepzInference
+    public static partial class DepzInference
     {
         private static readonly object CurrentLock = new object();
         private static InferenceSettings? _current;
@@ -483,7 +483,9 @@ namespace Depz.Camera.Sdk
         /// <summary>Downloads (and checks) a model's files for an engine and size. Blocks. For
         /// offline preparation - an installer, a cache filled ahead of time (Python:
         /// download_model); not needed before <see cref="BuildInference"/>, which fetches what it
-        /// lacks on first use.</summary>
+        /// lacks on first use. progress: the step Download, which of how many files, its bytes, the
+        /// speed, the time left; nothing when all is there. A cancel keeps what came, and the next call
+        /// goes on from it. null: <see cref="DepzSdk.SetProgress"/>'s function.</summary>
         public static unsafe IReadOnlyList<string> DownloadModel(string slug, string variant, string? engine = null,
             (int Width, int Height)? inputSize = null, ProgressCallback? progress = null)
         {
@@ -507,8 +509,10 @@ namespace Depz.Camera.Sdk
 
         /// <summary>Loads a model on an engine (Python: build_inference). engine null: the first
         /// engine of the host the rule allows; options null: the engine's defaults. The model's
-        /// files are downloaded on first use (progress: the "download" stage) when the cache
-        /// lacks them.</summary>
+        /// files are downloaded on first use when the cache lacks them. progress: the steps Download and
+        /// Prepare (ProgressDetail.Building: TensorRT makes the model's plan, minutes, once per model, size and
+        /// GPU); return false to cancel (ErrorCode.Aborted, nothing created). null:
+        /// <see cref="DepzSdk.SetProgress"/>'s function.</summary>
         public static unsafe Inference BuildInference(string slug, string variant, string? engine = null,
             (int Width, int Height)? inputSize = null, ProgressCallback? progress = null, EngineOptions? options = null)
         {
@@ -530,18 +534,28 @@ namespace Depz.Camera.Sdk
             return new Inference(made!);
         }
 
+        /// <summary>Makes a later start with the same arguments fast: downloads the model and makes its engine once,
+        /// so that a TensorRT plan is built and kept, then releases it. For an installer or a program's first screen.
+        /// Blocks. An engine whose pack is missing is an error that names the install (<see cref="InstallEngines"/>);
+        /// nothing is installed here. Arguments and progress as <see cref="BuildInference"/>.</summary>
+        public static void PrepareModel(string slug, string variant, string? engine = null,
+            (int Width, int Height)? inputSize = null, EngineOptions? options = null, ProgressCallback? progress = null)
+        {
+            using var made = BuildInference(slug, variant, engine, inputSize, progress, options);
+        }
+
         /// <summary>Installs engine packs (the runtimes the neural engines need: "cpu", "dml",
         /// "openvino", "cuda12-bundled", ...; contracts/models/engines.json) once per machine, as
         /// `depz engines install` does: downloads (resuming an interrupted download), checks each
         /// file's sha256 and size, and extracts it into the engines folder under its lock. Blocks;
-        /// an installed pack is not downloaded again. progress: the "download" stage, bytes done of
-        /// total; return false to cancel (ErrorCode.Aborted; the partial download stays and the
+        /// an installed pack is not downloaded again. progress: the step Engines, the bytes of
+        /// each file; return false to cancel (ErrorCode.Aborted; the partial download stays and the
         /// next call resumes it). Errors (DepzException): InvalidArgument (no pack, a name with a
         /// comma, a licence not accepted: details "licence"), NotFound (no pack of that name:
         /// details "packs"), UnsupportedPlatform (the pack has no files for this host),
         /// DownloadFailed (the network, a file that is not the pinned one), IoError (the folder).
-        /// Another process installing into the folder holds its lock: this call waits for it (the
-        /// wait cannot be cancelled). A model on the pack's engine can be built right after, in the
+        /// Another process installing into the folder holds its lock: this call waits for it
+        /// (ProgressDetail.WaitingForOther). A model on the pack's engine can be built right after, in the
         /// same process.</summary>
         public static unsafe void InstallEngines(IReadOnlyList<string> packs, ProgressCallback? progress = null,
             EngineInstallOptions? options = null)
@@ -557,7 +571,7 @@ namespace Depz.Camera.Sdk
                 fixed (byte* pl = list)
                 {
                     var sl = (IntPtr)pl;
-                    Progress.Run(progress, (fn, user) =>
+                    Progress.RunInstall(progress, (fn, user) =>
                         NativeMethods.depz_engines_install((depz_engines_options_t*)o, (byte*)sl, fn, user));
                 }
             });
@@ -576,7 +590,7 @@ namespace Depz.Camera.Sdk
                 fixed (byte* pa = a)
                 {
                     var sa = (IntPtr)pa;
-                    Progress.Run(progress, (fn, user) =>
+                    Progress.RunInstall(progress, (fn, user) =>
                         NativeMethods.depz_engines_install_from((depz_engines_options_t*)o, (byte*)sa, fn, user));
                 }
             });

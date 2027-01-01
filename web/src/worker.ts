@@ -9,10 +9,12 @@ import { DepzError, ErrorCode, recordOfError } from "./errors.ts";
 import { readStrip, StartReader } from "./firstFrames.ts";
 import { loadModel } from "./models.ts";
 import { enginesFor, firstOf, type NetworkLink } from "./networkLink.ts";
+import { throwIfStopped } from "./stop.ts";
 import { restIsBlank, type TiledMode, untile } from "./tiles.ts";
-import type { FloatMap, Picture, RawPicture, Reply, Request, Requests, Result, Setup } from "./protocol.ts";
+import type { Work } from "./progress.ts";
+import type { Cancel, FloatMap, Picture, RawPicture, Reply, Request, Requests, Result, Setup } from "./protocol.ts";
 
-const scope = self as unknown as { postMessage(m: Reply, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent<Request>) => void) | null };
+const scope = self as unknown as { postMessage(m: Reply, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent<Request | Cancel>) => void) | null };
 
 const PATIENCE_MS = 300; // how long another setup waits for the run of the network it does not want any more
 const DROPPED = new DepzError(ErrorCode.Aborted, "another setup was asked for");
@@ -81,12 +83,14 @@ function floats(kind: "depth" | "pointCloud"): FloatMap | null {
 const presetOf = (s: Setup): ModelRecord | null => (s.method === "fast" || s.method === "balanced" || s.method === "accurate" ? modelOf(s.method) : null);
 const networkKey = (s: Setup): string | null => { const m = presetOf(s); return m && `${m.file} ${s.engine}`; };
 
+const tell = (work: Work): void => scope.postMessage({ work });
+
 /** The setup's network, made when it is not there; the former one is let go once the new one runs. */
-async function networkOf(s: Setup): Promise<{ engine: EngineName; net: NetworkLink }> {
+async function networkOf(s: Setup, signal: AbortSignal | null = null): Promise<{ engine: EngineName; net: NetworkLink }> {
   const m = presetOf(s)!, key = networkKey(s)!;
   if (network?.key !== key) {
-    const bytes = await loadModel(m, s.modelIndex, (progress) => scope.postMessage({ progress }));
-    const made = await firstOf(await enginesFor(s.engine, m.preset, took?.key === key ? took.engine : null, slowWebgpu), bytes, s.webgpuRuntimeUrl);
+    const bytes = await loadModel(m, s.modelIndex, tell, signal);
+    const made = await firstOf(await enginesFor(s.engine, m.preset, took?.key === key ? took.engine : null, slowWebgpu), bytes, s.webgpuRuntimeUrl, tell, signal);
     network?.net.end(DROPPED);
     network = { key, ...made };
     took = { key, engine: made.engine };
@@ -176,7 +180,7 @@ const nothing = (o: Partial<Result>): Result => ({
   milliseconds: { rectify: 0, depth: 0, total: 0 }, ...o,
 });
 
-const handlers: { [K in keyof Requests]: (a: Requests[K][0]) => Promise<Requests[K][1]> | Requests[K][1] } = {
+const handlers: { [K in keyof Requests]: (a: Requests[K][0], signal: AbortSignal) => Promise<Requests[K][1]> | Requests[K][1] } = {
   async init() {
     core ??= new Core(await createDepzWeb({ locateFile: () => new URL("../wasm/out/depz_web.wasm", import.meta.url).href }));
     return null;
@@ -211,8 +215,9 @@ const handlers: { [K in keyof Requests]: (a: Requests[K][0]) => Promise<Requests
     canvasOf = "";
     return info;
   },
-  async setup(s) {
-    const engine = presetOf(s) === null ? null : (await networkOf(s)).engine;
+  async setup(s, signal) {
+    throwIfStopped(signal);
+    const engine = presetOf(s) === null ? null : (await networkOf(s, signal)).engine;
     setup = s;
     return engine;
   },
@@ -255,17 +260,23 @@ const handlers: { [K in keyof Requests]: (a: Requests[K][0]) => Promise<Requests
 };
 
 let queue: Promise<void> = Promise.resolve();
+const running = new Map<number, AbortController>();
 scope.onmessage = ({ data }) => {
+  if ("cancel" in data) { running.get(data.cancel)?.abort(); return; } // not after what runs: it is to end that
+  const stop = new AbortController();
+  running.set(data.id, stop);
   if (data.op === "setup") dropRunFor(data.args);
   queue = queue.then(async () => {
     try {
-      const result = await (handlers[data.op] as (a: unknown) => unknown)(data.args);
+      const result = await (handlers[data.op] as (a: unknown, signal: AbortSignal) => unknown)(data.args, stop.signal);
       const r = result as Partial<Result> | null, transfer: Transferable[] = [];
       for (const im of [r?.left, r?.right, r?.depth, r?.points]) if (im) transfer.push(im.data.buffer);
       if (data.op === "raw" && result !== null) transfer.push((result as RawPicture).data.buffer);
       scope.postMessage({ id: data.id, result }, transfer);
     } catch (e) {
       scope.postMessage({ id: data.id, error: recordOfError(e) });
+    } finally {
+      running.delete(data.id);
     }
   });
 };

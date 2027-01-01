@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-# C# SDK: guide
+# C# / Unity SDK: guide
 
 ## A first program
 
@@ -27,6 +27,11 @@ the model fails with `ErrorCode.Unavailable` and a message that names that call.
 
 The package's examples (`examples/` in the SDK's sources): `ListCameras`, `DepthToDisk`,
 `CustomStage`.
+
+## The first start
+
+A model is downloaded and its engine made the first time it is used; in a terminal the SDK shows a line meanwhile.
+Your own display, preparing ahead, cancelling, and a window's thread: [the first start](first-start.md).
 
 ## Errors
 
@@ -104,10 +109,10 @@ the files into `Assets/Plugins/` by hand is not supported. The package does what
 threads: do not touch Unity objects there, hand the data to the main thread (a
 `ConcurrentQueue` read in `Update`). The package's sample **Live depth** (Package Manager >
 com.depz.camera-sdk > Samples) shows the first usable camera's depth with the `sgbm` model,
-without allocating per frame; `-depzRecording <file.mkv>` plays a recording instead.
+without allocating per frame, and the first start's progress
+(`DepzUnityProgress.OnMainThread`: events on Unity's main thread); `-depzRecording <file.mkv>` plays a recording instead.
 
-macOS: the libraries' import settings are tested, but the package has not yet run on a Mac
-(preview).
+macOS is a preview.
 
 ## IL2CPP and NativeAOT
 

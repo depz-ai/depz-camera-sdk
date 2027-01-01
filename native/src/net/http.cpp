@@ -7,16 +7,19 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "common/file64.hpp"
 #include "engines/errors.hpp"
 #include "common/pin_library.hpp"
+#include "common/progress.hpp"
 #include "common/u8path.hpp"
 #include "common/thread_name.hpp"
 #if defined(__APPLE__)
@@ -653,7 +656,43 @@ HINTERNET session(bool named) {
   return sessions[named ? 1 : 0];
 }
 
-void fetch_winhttp(const FetchRequest &req) {
+// The blocking calls of a download that another thread may stop. The rules are the Deadline's below: the handle
+// is closed under a call and not touched after it, and closed once.
+class Stop {
+ public:
+  template <class Call>
+  BOOL call(Internet &r, const std::string &url, Call &&f) {
+    {
+      const std::lock_guard<std::mutex> lock(m_);
+      if (stopped_) aborted(url);
+      in_call_ = &r;
+    }
+    const BOOL ok = f();
+    const DWORD err = ok ? 0 : GetLastError();
+    {
+      const std::lock_guard<std::mutex> lock(m_);
+      in_call_ = nullptr;
+      if (stopped_) aborted(url);
+    }
+    SetLastError(err);
+    return ok;
+  }
+  void stop() {
+    const std::lock_guard<std::mutex> lock(m_);
+    stopped_ = true;
+    if (in_call_ != nullptr) WinHttpCloseHandle(std::exchange(in_call_->h, nullptr));
+  }
+
+ private:
+  [[noreturn]] static void aborted(const std::string &url) {
+    throw EngineError(DEPZ_E_ABORTED, "the download was stopped", {{"url", url}});
+  }
+  std::mutex m_;
+  Internet *in_call_ = nullptr;
+  bool stopped_ = false;
+};
+
+void fetch_winhttp(const FetchRequest &req, Stop &stop) {
   std::string url = req.url;
   for (int hop = 0;; hop++) {
     const std::wstring wurl = wide(url);
@@ -684,9 +723,14 @@ void fetch_winhttp(const FetchRequest &req) {
     WinHttpSetOption(r.h, WINHTTP_OPTION_DISABLE_FEATURE, &no_redirects, sizeof no_redirects);
     std::wstring headers;
     if (req.offset > 0) headers = L"Range: bytes=" + std::to_wstring(req.offset) + L"-\r\n";
-    if (!WinHttpSendRequest(r.h, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
-                            headers.empty() ? 0 : static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
-        !WinHttpReceiveResponse(r.h, nullptr))
+    const HINTERNET h = r.h;
+    if (!stop.call(r, req.url,
+                   [&] {
+                     return WinHttpSendRequest(h, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
+                                               headers.empty() ? 0 : static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA,
+                                               0, 0, 0);
+                   }) ||
+        !stop.call(r, req.url, [&] { return WinHttpReceiveResponse(h, nullptr); }))
       failed(req, url, GetLastError());
     DWORD status = 0, size = sizeof status;
     if (!WinHttpQueryHeaders(r.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
@@ -715,7 +759,8 @@ void fetch_winhttp(const FetchRequest &req) {
     uint64_t done = req.offset;
     for (;;) {
       DWORD n = 0;
-      if (!WinHttpReadData(r.h, buf, sizeof buf, &n)) failed(req, url, GetLastError(), static_cast<long>(status));
+      if (!stop.call(r, req.url, [&] { return WinHttpReadData(h, buf, sizeof buf, &n); }))
+        failed(req, url, GetLastError(), static_cast<long>(status));
       if (n == 0) break;
       if (!req.sink(buf, n)) throw EngineError(DEPZ_E_ABORTED, "the download was stopped", {{"url", req.url}});
       done += n;
@@ -726,6 +771,82 @@ void fetch_winhttp(const FetchRequest &req) {
       failed(req, url, ERROR_WINHTTP_CONNECTION_ERROR, static_cast<long>(status));
     return;
   }
+}
+
+// With somebody to ask: WinHTTP's calls block for up to a minute, so they run on a thread of their own, and this
+// one takes the bytes, tells and asks, every progress::kSlice when none come.
+void fetch_winhttp_asking(const FetchRequest &req) {
+  std::mutex m;
+  std::condition_variable changed;
+  const void *data = nullptr;  // a piece handed over, until this thread has taken it
+  size_t n = 0;
+  uint64_t done = req.offset, total = 0;
+  bool over = false, refused = false;
+  std::exception_ptr error;
+  Stop stop;
+  FetchRequest inner{req.url, req.offset, {}, {}};
+  inner.sink = [&](const void *piece, size_t size) {
+    std::unique_lock<std::mutex> lock(m);
+    data = piece;
+    n = size;
+    changed.notify_all();
+    changed.wait(lock, [&] { return data == nullptr; });
+    return !refused;
+  };
+  inner.progress = [&](uint64_t, uint64_t of) {  // after a sink: known to the next event
+    const std::lock_guard<std::mutex> lock(m);
+    total = of;
+    return true;
+  };
+  std::thread worker([&] {
+    const depz::threads::Named thread_name(depz::threads::kHttp);
+    try {
+      fetch_winhttp(inner, stop);
+    } catch (...) {
+      error = std::current_exception();
+    }
+    const std::lock_guard<std::mutex> lock(m);
+    over = true;
+    changed.notify_all();
+  });
+  std::exception_ptr thrown;  // by the program's function
+  bool stopped = false;
+  {
+    std::unique_lock<std::mutex> lock(m);
+    while (!over) {
+      const bool news = changed.wait_for(lock, depz::progress::kSlice, [&] { return over || data != nullptr; });
+      if (news && data == nullptr) continue;  // over
+      const void *const piece = data;
+      const size_t size = n;
+      const uint64_t of = total;
+      lock.unlock();
+      bool on = !stopped;
+      if (on) {
+        try {
+          on = piece == nullptr || req.sink(piece, size);
+          if (on && piece != nullptr) done += size;
+          on = on && req.progress(done, of);
+        } catch (...) {
+          thrown = std::current_exception();
+          on = false;
+        }
+      }
+      if (!on && !stopped) {
+        stopped = true;
+        stop.stop();
+      }
+      lock.lock();
+      if (piece != nullptr) {
+        refused = stopped;
+        data = nullptr;
+        changed.notify_all();
+      }
+    }
+  }
+  worker.join();
+  if (thrown) std::rethrow_exception(thrown);
+  if (stopped) throw EngineError(DEPZ_E_ABORTED, "the download was stopped", {{"url", req.url}});
+  if (error) std::rethrow_exception(error);
 }
 
 [[noreturn]] void not_answered(DWORD err) {
@@ -957,7 +1078,11 @@ void fetch(const FetchRequest &req) {
   if (const std::string why = http ? refused_site(req.url) : std::string(); !why.empty())  // nothing left
     throw EngineError(DEPZ_E_DOWNLOAD_FAILED, why, {{"url", req.url}, {"http_status", 0}, {"error", why}});
 #if defined(_WIN32)
-  if (http) return fetch_winhttp(req);
+  if (http && req.progress) return fetch_winhttp_asking(req);
+  if (http) {
+    Stop nobody;
+    return fetch_winhttp(req, nobody);
+  }
 #elif DEPZ_NET_IOS
   if (http) return ios::fetch(req);
 #else

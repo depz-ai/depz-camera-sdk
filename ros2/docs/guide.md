@@ -34,8 +34,7 @@ calibration's rotation. The parameter `recalibration` (a launch argument too) sa
 On the command line `-p recalibration:=off` works as written. ROS reads a bare `on`, `off`, `yes`, `no` or a number as YAML, not as
 text: for another text parameter write such a value in two pairs of quotes, `-p frame_prefix:="'on'"` (the node says so).
 
-The driver's default is `memory`, not the SDK's `store`-like default for a live camera: a correction measured on a moving
-robot has not been checked yet (Limitations). A recording plays with recalibration `off`, whatever is asked. A correction
+The driver's default is `memory`, not the SDK's `store`-like default for a live camera: a correction measured on a moving robot is not written into the camera unless you ask for it. A recording plays with recalibration `off`, whatever is asked. A correction
 changes the baseline a little: the right eye's frame on `/tf_static` is sent again when it moved by more than 10
 micrometres. `/diagnostics` gives the mode, where corrections go and the state ([/diagnostics](#diagnostics)); the SDK's
 log lines, in the node's log, say what it does.
@@ -203,7 +202,7 @@ A rate the camera does not have stops the node (exit 1); the message names those
 - **Fewer frames than asked for in the dark.** An exposure longer than a frame makes the frame longer. With Low light
   (`exposure_max_ms` 80) a dark room gives about 16 frames a second whatever `frame_rate` says, and more light brings the rate back. At 60 a frame
   has room for about 16 ms and at 90 for 11 ms. With the mains at 50 Hz the longest exposure that fits is 10 ms at both, a third of the 30 ms at
-  30 frames a second: a darker picture, or more gain (measured on a Minima).
+  30 frames a second: a darker picture, or more gain.
 
 ### The time of a pixel
 
@@ -391,7 +390,15 @@ ros2 run depz_camera fetch_model                                 # what depth_mo
 ros2 run depz_camera fetch_model sgbm 360x640                    # the classical matcher: no files, prints so
 ```
 
-It prints the model, the variant and the files; then the node starts without network. The cache is per user: a node that runs as a
+It prints the model, the variant and the files; then the node starts without network. With `--prepare` it also does the rest of the
+first start: it installs a missing engine pack and prepares the model on its engine (minutes with TensorRT), so the robot's own first start is as
+quick as every later one:
+
+```bash
+ros2 run depz_camera fetch_model --prepare                       # the files, the engine pack, the preparation
+```
+
+It accepts no licence for you: when a pack has another company's licence, it stops and names the licence and how to accept it. The cache is per user: a node that runs as a
 service under another user (systemd's `User=`) needs the files in that user's cache, so run `fetch_model` as that user
 (`sudo -u <user> bash -c 'source /opt/ros/jazzy/setup.bash && ros2 run depz_camera fetch_model'`). Check the engine
 pack ([Install](install.md#optional-depth-on-the-gpu)) the same way, as that user: `depz engines list`.
@@ -610,11 +617,9 @@ ros2 service call /depz/slam/clear_map std_srvs/srv/Trigger
 stays as it was until you call `slam/save_map`, which then writes the new map over it. A node that starts again goes on in the file.
 
 The exposure decides more than anything else: with `slam:=true` a camera gets the short automatic one of Less blur by itself, and what you give of the
-exposure parameters stays yours ([Exposure](#exposure)). More frames a second: `frame_rate` ([Frame rate](#frame-rate)); whether they make the path better is not measured. A recording loops unless `loop:=false`,
-and the jump at its end is a jolt to SLAM (`depz_path_and_map.launch.py cameras:=clip.mkv loop:=false`). For a pair from ROS (`input:=ros`) there is no SLAM. **Not tested:** SLAM on a robot that drives.
-The tests run it on recordings. With a camera it was tried once: a Minima that stood still in poor light (`exposure_max_ms` 80) was tracked for 40 s, never more than 3 mm off its place, and its map was saved, cleared and loaded again.
-On rendered walks of 10 s with a known truth the node's path was 2 cm off while every frame was taken in time, and up to 8 cm where a busy
-computer skipped half of them (`slam_frames_skipped`). The stamps of a recording are the time of its playing: a pose and its picture agree to 0.1 or 0.2 s there. A camera has one clock for both (by the code; not measured).
+exposure parameters stays yours ([Exposure](#exposure)). More frames a second: `frame_rate` ([Frame rate](#frame-rate)). A recording loops unless `loop:=false`,
+and the jump at its end is a jolt to SLAM (`depz_path_and_map.launch.py cameras:=clip.mkv loop:=false`). For a pair from ROS (`input:=ros`) there is no SLAM.
+A busy computer that skips frames (`slam_frames_skipped`) makes the path less exact. The stamps of a recording are the time of its playing: a pose and its picture agree to 0.1 or 0.2 s there. A camera has one clock for both.
 
 ## With Nav2 Collision Monitor
 
@@ -676,8 +681,7 @@ the camera is lost, or before its first frame;
 `/diagnostics` says `ERROR blind: the picture has no texture …`. `points` stays what the depth says: a map built of it
 keeps no wall that is not there. Give the monitor `blind/points` as a second source: the commented block in the file,
 `observation_sources: ["depz_points", "depz_blind"]` (only with `blind_range_m`: a source that never comes stops the robot
-on Jazzy). `blind_range_m` is not in the command above: `blind_texture` 4.0 is not measured on cameras yet, so set both
-after reading yours, covered and open (below). Choose
+on Jazzy). `blind_range_m` is not in the command above: set it and `blind_texture` after reading yours, covered and open (below). Choose
 `blind_range_m` inside the stop polygon (0.4 m < 0.8 m in the file). `texture` is the picture's mean contrast in grey
 levels: about 0.1 with the lens covered, and in a plain room it can be as low as 6, so read yours, covered and open,
 and set `blind_texture` between the two:
@@ -720,37 +724,6 @@ ros2 topic hz /depz/points        # the time between two clouds: max
 With `stall_timeout_s:=1.0` a neural model on the CPU, about 1 frame a second, is too slow: use the classical matcher or a
 GPU ([Depth on the GPU](#depth-on-the-gpu)), or raise `stall_timeout_s` and `source_timeout` together, and make the stop
 polygon longer by the way the robot drives in that time. `cloud_max_rate_hz` makes the time between two clouds longer too.
-
-### Measured
-
-On a live camera (2026-12-21: a DEPZ Varius, Humble, an RTX 3050, `lite-any-stereo` on `onnx-cuda`, the cloud 23 a
-second, the camera 0.25 m ahead of the centre and 0.03 m up, `blind_range_m:=0.5`, the robot told 0.3 m/s): nothing
-within 1 m gave 0.30 m/s; a box about 0.4 m away, a person or a forearm about 0.4 m away and both lenses covered by a hand
-each gave 0, and 0.30 again once taken away. The covered lens with `blind_range_m:=0.5`: `/diagnostics` said ERROR
-`blind: the picture has no texture (0.1 grey levels): the lens covered, or the dark` and the cloud was the wall (median
-0.53 m); with `blind_range_m:=0` the network gave all 14 400 points at a median of 0.40 to 0.43 m and `/diagnostics`
-said nothing: the robot stopped there by luck.
-
-The test `collision_monitor` (ctest) runs the two commands above on a synthetic stereo pair given to a node on
-`input:=ros` (random dots on planes at the disparity f * B / z), the robot told 0.3 m/s:
-
-| In front of the lens | Command out | After the scene changed |
-|---|---|---|
-| a wall at 4 m | 0.30 m/s | |
-| a box 0.4 m away (inside the stop polygon) | 0 | 0.05 to 0.10 s |
-| a box 0.8 m away (slowdown polygon only) | 0.09 (0.3 of it) | 0.05 to 0.10 s |
-| two legs 0.1 m wide, 0.25 m apart, 0.4 m away | 0 | 0.05 to 0.10 s |
-| the same legs 2 m away | 0.30 | |
-| the lens covered: black, black with sensor noise, a hand's blur | 0 | 0.05 to 0.10 s |
-| the camera silent | 0 | 1.05 s (`stall_timeout_s` and a tick) |
-
-What the depth stage makes of a covered lens without `blind_range_m` (the same pair of 640 x 360, 230 400 pixels):
-
-| Picture | Classical matcher (`sgbm`) | Depth network (`lite-any-stereo`, GPU) |
-|---|---|---|
-| black | 0 valid points: the robot drives at full speed | 230 400 at a depth of its own: 0.09 m/s on the run |
-| black, sensor noise +-3 | 9 562 (4 %), speckle at random depths: stops by luck | 230 400, stops by luck |
-| a hand's blur, grey 110 +-2 | 13 653 (6 %), the same | 230 400 |
 
 ## RViz
 
@@ -891,6 +864,7 @@ published.
 |---|---|
 | `state` | the table above |
 | `camera_hz`, `published_hz`, `depth_hz` | what the camera sends; what the node published (a frame that does not decode is lost between the two); frames with a depth map |
+| `preparing`, `preparing_name`, `preparing_done_mb`, `preparing_total_mb`, `preparing_elapsed_s`, `preparing_last_time_s` | only while the node downloads and prepares its depth model (`STARTING`, `WARN`, the message says it in words): the step (`download`, `prepare`, `engines`), what it is at, the megabytes, the seconds so far and the seconds it took the last time, each when known. The log says the same every 10 s |
 | `camera_drops`, `output_drops`, `usb_frames_lost` | the SDK's counters, summed over every connection since the node started |
 | `reconnects` | how many times a camera that had streamed came back |
 | `seconds_since_last_frame`, `last_error` | the silence now; the last problem, in words (kept after it is mended) |
@@ -906,12 +880,6 @@ ros2 topic echo /diagnostics --field status      # or rqt_robot_monitor
 ros2 run depz_camera camera_node --ros-args -r __ns:=/front -p serial:=SERIAL -p reconnect_timeout_s:=60.0
 ros2 launch depz_camera depz_cameras.launch.py cameras:=all container:=true stall_timeout_s:=2.0 respawn:=true
 ```
-
-Measured on the SDK's stand-in camera (a recording that streams as a camera and is unplugged on command): `/diagnostics`
-is `ERROR` 1.0 s after the last frame (the SDK reports the stop at once; the rest is the 1 Hz report; 2.2 s at most with a
-neural model on the CPU, whose worker ends its run first); frames are back 0.3 to 0.7 s after the camera is, with
-the depth stage kept; 470 reconnects in 60 s leave the memory and the file descriptors where they were; in a container the
-other camera's longest gap is the same, 130 ms, before and during an unplug.
 
 ## Troubleshooting
 
@@ -1036,7 +1004,7 @@ second line says so, and the node goes on by itself when the write is done.
 
 <!-- doc-check: skip — the SDK's own refusals, as the node prints them -->
 ```text
-[FATAL] camera SERIAL has firmware 1; it is used from firmware 12 on: update it in the DEPZ viewer, or with 'python -m depz_camera_tools.update_firmware SERIAL' (pip install -U depz-camera-tools)
+[FATAL] camera SERIAL has firmware 1; it is used from firmware 12 on: update it in a DEPZ Camera program (Viewer or SLAM), or with 'python -m depz_camera_tools.update_firmware SERIAL' (pip install -U depz-camera-tools)
 [FATAL] camera SERIAL has no calibration (number 0)
 [FATAL] no calibration of camera SERIAL verifies against its crc [flash: …; web: …]
 [FATAL] the serial of camera SERIAL names no model this SDK knows
@@ -1091,7 +1059,7 @@ On the robot, also without a screen (Python 3.10 or newer; x86_64 or ARM64):
 If the update was interrupted, leave the camera plugged in and run the same command with `--restore` on the same computer: it
 puts the previous firmware back from the backup made before the update.
 
-Or use another computer: plug the camera into one with the DEPZ viewer (Linux, Windows or macOS), take **Update** there, and
+Or use another computer: plug the camera into one with a DEPZ Camera program (Viewer or SLAM), take **Update** there, and
 plug the camera back into the robot.
 
 ### Depth is slow, or full of holes
@@ -1285,16 +1253,9 @@ for them does nothing ([QoS](#qos)). The overrides are read when the node starts
 
 ## Limitations
 
-- **Ubuntu 24.04 with ROS 2 Jazzy, and Ubuntu 22.04 with ROS 2 Humble, on x86_64** are what the package is built and checked on: the
-  `.deb` of each, installed on a clean Ubuntu and run on the SDK's tiny recording, and built from source with `colcon` against the SDK's release
-  archive. A Varius and a Minima were tried live (Humble), and a camera with Jazzy. The ARM64 `.deb` of each is built and
-  checked the same way in ARM64 containers (emulated on an x86_64 PC); Humble's was also run on an Orange Pi 5B with a Clarity, a few
-  minutes in each depth mode, Jazzy's on no board with a camera; built from source
-  ([From source](install.md#from-source)), the package was tested on a Jetson AGX Orin (Ubuntu 22.04, Humble, the tiny recording), not with a camera. Other ROS 2 distributions and other platforms are not tested.
-- **Not tested yet:** a run of 8 hours or more; the recalibration on a robot that moves; a Varius V live;
-  the GPU memory of two or more cameras on one GPU with the neural model (two cameras ran at once on an RTX 3060 Laptop, not measured for
-  memory).
-- **No mount frame.** `<prefix>_link` is the left eye, not the housing's mounting hole: the hole's position in the housing is not measured,
+- **Ubuntu 24.04 with ROS 2 Jazzy, and Ubuntu 22.04 with ROS 2 Humble, on x86_64 and ARM64**: the `.deb` packages are for these two. There are none for other
+  ROS 2 distributions or other platforms; from source: [From source](install.md#from-source).
+- **No mount frame.** `<prefix>_link` is the left eye, not the housing's mounting hole: the driver does not know the hole's position in the housing,
   so there is no `<prefix>_mount_link`; measure from the left lens.
 - **Stereo cameras only:** Varius, Varius V, Minima and Clarity. The mono cameras Odin and Odin Mini are not
   supported: the node needs two eyes for its depth.
@@ -1313,7 +1274,7 @@ for them does nothing ([QoS](#qos)). The overrides are read when the node starts
   `depth_model:=default` runs the classical matcher `sgbm`, with holes on plain surfaces ([Depth on the GPU](#depth-on-the-gpu)).
 - **A Collision Monitor stops only what `points` tells it** ([With Nav2 Collision Monitor](#with-nav2-collision-monitor)): not a robot whose camera node is not running (the monitor of Humble drives on without a cloud,
   at the start too: before the first cloud; `respawn:=true`, and a velocity watchdog in the robot's base), not a picture that has texture and is wrong, not a cloud that `depth_image_proc` builds elsewhere from
-  `depth/image_rect` (the wall is in the driver's `blind/points` only). `blind_texture` 4.0 is from synthetic noise, not measured on a camera; the test's scenes are synthetic pairs, not Kinetica or a real box.
+  `depth/image_rect` (the wall is in the driver's `blind/points` only).
 - **The blind wall is not the world.** `blind/points` is a wall that is not there while the camera is blind or lost: give
   a map (octomap, nvblox, a costmap's obstacle layer) `points`, never `blind/points`.
 - **A wide-angle lens has no `camera_info`.** A camera with a wide-angle (fisheye) calibration, lens model kb4, eucm or

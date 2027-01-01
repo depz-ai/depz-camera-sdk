@@ -357,7 +357,7 @@ extern "C" {
 
 DEPZ_INFERENCE_API depz_status depz_inference_create(depz_context *ctx, const char *slug, const char *variant,
                                                      const char *engine, int32_t in_w, int32_t in_h,
-                                                     depz_progress_fn progress, void *user, depz_inference **out) {
+                                                     depz_progress_event_fn progress, void *user, depz_inference **out) {
   DEPZ_CLOSED_CALL(inference_hooks(), inference_create, ctx, slug, variant, engine, in_w, in_h, progress, user, out);
 }
 
@@ -365,7 +365,7 @@ DEPZ_INFERENCE_API depz_status depz_inference_create_with_options(depz_context *
                                                                   const char *variant, const char *engine,
                                                                   int32_t in_w, int32_t in_h,
                                                                   const depz_engine_options_t *options,
-                                                                  depz_progress_fn progress, void *user,
+                                                                  depz_progress_event_fn progress, void *user,
                                                                   depz_inference **out) {
   DEPZ_CLOSED_CALL(inference_hooks(), inference_create_with_options, ctx, slug, variant, engine, in_w, in_h, options,
                    progress, user, out);

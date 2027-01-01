@@ -24,6 +24,8 @@
 #include <depz/depz.hpp>
 #include <rclcpp/rclcpp.hpp>
 
+#include "preparing.hpp"
+
 namespace depz_ros2
 {
 
@@ -60,12 +62,13 @@ public:
   // The log says the model and the engine that runs it. An engine the node chose and that does not
   // open gives way to the next choice; one that was named throws. Throws std::runtime_error when
   // the model needs a variant and none is given.
-  // The first start with a model downloads its files, minutes on a slow network: `ros` is the
-  // node's context, and its shutdown (Ctrl+C) ends the download, a depz::DepzError ABORTED.
+  // The first start with a model downloads its files and prepares it, minutes on a slow network or
+  // on TensorRT: `preparing` says so meanwhile, and ends it when ROS is shut down (Ctrl+C), a
+  // depz::DepzError ABORTED.
   // Returns the stages for a pipeline: the one, or none.
   std::vector<const depz::StageHandle *> start(
     depz::Context & ctx, const rclcpp::Logger & log,
-    DepthRequest request, const rclcpp::Context & ros);
+    DepthRequest request, Preparing & preparing);
 
 private:
   std::optional<depz::Inference> inference_;

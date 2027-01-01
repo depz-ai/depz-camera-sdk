@@ -77,7 +77,7 @@ DEPZ_INFERENCE_API depz_status depz_model_is_cached(depz_context *ctx, const cha
 
 DEPZ_INFERENCE_API depz_status depz_model_download(depz_context *ctx, const char *slug, const char *variant,
                                                    const char *engine, int32_t in_w, int32_t in_h,
-                                                   depz_progress_fn progress, void *user) {
+                                                   depz_progress_event_fn progress, void *user) {
   DEPZ_CLOSED_CALL(inference_hooks(), model_download, ctx, slug, variant, engine, in_w, in_h, progress, user);
 }
 

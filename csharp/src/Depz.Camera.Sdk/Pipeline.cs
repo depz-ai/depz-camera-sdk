@@ -36,9 +36,6 @@ namespace Depz.Camera.Sdk
         Block = NativeMethods.DEPZ_DROP_BLOCK,
     }
 
-    /// <summary>Progress of a blocking call: return false to cancel it (ErrorCode.Aborted).</summary>
-    public delegate bool ProgressCallback(string stage, long done, long total);
-
     /// <summary>How a Pipeline runs (Python: PipelineConfig).</summary>
     public sealed record PipelineConfig
     {
@@ -269,7 +266,10 @@ namespace Depz.Camera.Sdk
         }
 
         /// <summary>Opens the source and prepares the stages (the depth stage warms its engine
-        /// up). Blocks. Once per pipeline.</summary>
+        /// up). Blocks. Once per pipeline. progress: the step Camera while a camera opens (none for a
+        /// recording), then Prepare while the model runs once; return false to cancel (ErrorCode.Aborted). null:
+        /// <see cref="DepzSdk.SetProgress"/>'s function, which alone is told of the wait for the first
+        /// picture, in <see cref="Get"/>.</summary>
         public unsafe void Start(ProgressCallback? progress = null)
         {
             if (_started) throw new DepzException(ErrorCode.InvalidState, "a pipeline starts once");
@@ -318,7 +318,7 @@ namespace Depz.Camera.Sdk
         {
             // Not IsRunning (the worker alive): a worker that failed left its last frames queued.
             if (_native == null || !_started || _stopped) return null;
-            var st = NativeMethods.depz_pipeline_get(_native!, Status.Timeout(timeout), out var f);
+            var st = Progress.Told(NativeMethods.depz_pipeline_get(_native!, Status.Timeout(timeout), out var f));
             if (st == NativeMethods.DEPZ_E_END_OF_STREAM) { _source.AtEof = true; f.Dispose(); return null; }
             if (st == NativeMethods.DEPZ_E_TIMEOUT || st == NativeMethods.DEPZ_E_INVALID_STATE) { f.Dispose(); return null; }
             if (st != NativeMethods.DEPZ_OK) { f.Dispose(); throw Status.Failure(st); }
@@ -341,7 +341,7 @@ namespace Depz.Camera.Sdk
         {
             // as Get: a run that failed may have left the photo queued
             if (_native == null || !_started || _stopped) return null;
-            var st = NativeMethods.depz_pipeline_wait_photo(_native!, Status.Timeout(timeout), out var f);
+            var st = Progress.Told(NativeMethods.depz_pipeline_wait_photo(_native!, Status.Timeout(timeout), out var f));
             if (st == NativeMethods.DEPZ_E_END_OF_STREAM) { _source.AtEof = true; f.Dispose(); return null; }
             if (st == NativeMethods.DEPZ_E_TIMEOUT || st == NativeMethods.DEPZ_E_INVALID_STATE) { f.Dispose(); return null; }
             if (st != NativeMethods.DEPZ_OK) { f.Dispose(); throw Status.Failure(st); }
@@ -558,53 +558,6 @@ namespace Depz.Camera.Sdk
         {
             try { Stop(); }
             finally { _native?.Dispose(); }
-        }
-    }
-
-    /// <summary>Runs a blocking call with a progress callback (a GCHandle of the delegate for
-    /// the call's duration; the native function pointer is a static one).</summary>
-    internal static unsafe class Progress
-    {
-        internal delegate int Call(IntPtr fn, void* user);
-
-        private static readonly NativeMethods.depz_progress_fn Fn = OnProgress;
-        private static readonly IntPtr FnPtr = Marshal.GetFunctionPointerForDelegate(Fn);
-
-        public static void Run(ProgressCallback? progress, Call call)
-        {
-            if (progress == null)
-            {
-                Status.Check(call(IntPtr.Zero, null));
-                return;
-            }
-            var box = new Box(progress);
-            var user = UserPtr.Alloc(box);
-            try
-            {
-                var st = call(FnPtr, user);
-                if (box.Error != null && st == NativeMethods.DEPZ_E_ABORTED) throw box.Error;
-                Status.Check(st);
-            }
-            finally { UserPtr.Free(user); }
-        }
-
-        private sealed class Box
-        {
-            public readonly ProgressCallback Callback;
-            public Exception? Error;
-            public Box(ProgressCallback cb) { Callback = cb; }
-        }
-
-        [MonoPInvokeCallback(typeof(NativeMethods.depz_progress_fn))]
-        private static int OnProgress(void* user, byte* stage, long done, long total)
-        {
-            var box = UserPtr.Get<Box>(user);
-            try { return box.Callback(Utf8.Read(stage), done, total) ? 0 : 1; }
-            catch (Exception ex)
-            {
-                box.Error = ex;   // rethrown by Run on the caller's thread
-                return 1;
-            }
         }
     }
 

@@ -68,6 +68,8 @@ def stop_during_download(camera_node: str, engine: str) -> tuple[bool, int, floa
             while not asked.wait(0.1) and node.poll() is None and time.monotonic() < until:
                 pass
             began = asked.is_set()
+            if began:
+                time.sleep(2)  # the log gets its line once the download has gone on for a second
             told = time.monotonic()
             if node.poll() is None:
                 node.send_signal(signal.SIGINT)
@@ -94,7 +96,8 @@ def main() -> int:
             print(f'{engine}: no download ({said.strip().splitlines()[-1:]})')
             continue
         print(f'{engine}: exit code {code} after {took:.1f} s')
-        if code != 0 or 'stopped before the depth model was ready' not in said:
+        if (code != 0 or 'stopped before the depth model was ready' not in said or
+                'depth: downloading ' not in said):
             print(said)
             return 1
         return 0

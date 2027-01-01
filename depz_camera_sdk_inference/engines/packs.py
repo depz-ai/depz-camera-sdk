@@ -73,7 +73,7 @@ def install_engines(packs: Sequence[str], progress: Optional[_progress.Progress]
     (an interrupted download is resumed), checks its sha256 and size, and extracts it, under the
     folder's lock. Blocks; an installed pack is not downloaded again.
 
-    ``progress(stage, done, total)``: the ``"download"`` stage, bytes of the current file; a true
+    ``progress(event)``: the step ``"engines"``, which of how many files, its bytes; a true
     return cancels (``aborted``; the partial download stays, the next call resumes it).
     ``options``: :class:`EngineInstallOptions`.
 
@@ -101,8 +101,8 @@ def install_engines(packs: Sequence[str], progress: Optional[_progress.Progress]
         raise DepzError(ErrorCode.INVALID_ARGUMENT, "name at least one pack", {"packs": []})
     engines_dir, mirror, licences = _options(options)
     with _progress.reporting(progress):
-        _native.engines_install(engines_dir, mirror, licences, ",".join(p.strip() for p in packs), None,
-                                _context.progress_fn())
+        _native.engines_install(_context.address(), engines_dir, mirror, licences, ",".join(p.strip() for p in packs), None,
+                                _context.tell)
 
 
 def install_engines_from(archive: str, progress: Optional[_progress.Progress] = None,
@@ -117,7 +117,8 @@ def install_engines_from(archive: str, progress: Optional[_progress.Progress] = 
         raise DepzError(ErrorCode.NOT_FOUND, "no such archive", {"path": str(archive)})
     engines_dir, mirror, licences = _options(options)
     with _progress.reporting(progress):
-        _native.engines_install(engines_dir, mirror, licences, None, os.fspath(archive), _context.progress_fn())
+        _native.engines_install(_context.address(), engines_dir, mirror, licences, None, os.fspath(archive),
+                                _context.tell)
 
 
 def _engines_dir(options: Optional[EngineInstallOptions]) -> Optional[str]:

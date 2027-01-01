@@ -56,7 +56,7 @@ public enum ErrorCode: Int32, Sendable, CaseIterable, CustomStringConvertible {
     case flashAborted = 25
     /// the system does not offer what was asked (no controls, no serial, no engine)
     case unavailable = 26
-    /// writing a camera's firmware or calibration is not available on this operating system yet (Windows: until that path is verified on hardware); nothing was written
+    /// writing a camera's firmware or calibration is not available on this operating system; nothing was written
     case unsupportedPlatform = 27
     /// an argument has the wrong type or value, or names a choice that is not one of the allowed ones
     case invalidArgument = 28
@@ -172,7 +172,7 @@ public enum ErrorCode: Int32, Sendable, CaseIterable, CustomStringConvertible {
         case .firmwareImage: return "the firmware image could not be built or fails a structural check (the camera was not written)"
         case .flashAborted: return "a firmware flash, update or restore stopped; the exception's camera_state says what the camera runs now (unchanged, isp: recovery mode, flashed, partial, unknown)"
         case .unavailable: return "the system does not offer what was asked (no controls, no serial, no engine)"
-        case .unsupportedPlatform: return "writing a camera's firmware or calibration is not available on this operating system yet (Windows: until that path is verified on hardware); nothing was written"
+        case .unsupportedPlatform: return "writing a camera's firmware or calibration is not available on this operating system; nothing was written"
         case .invalidArgument: return "an argument has the wrong type or value, or names a choice that is not one of the allowed ones"
         case .notFound: return "a file, camera, model, stage, control or other named thing does not exist"
         case .ioError: return "the operating system refused an operation or a file could not be read or written"

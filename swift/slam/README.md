@@ -2,7 +2,7 @@
 # DepzCameraSdkSlam (Swift)
 
 SLAM (simultaneous localisation and mapping) for DEPZ stereo cameras, an optional part of the Swift package
-`DepzCameraSdk`: where the camera is, the path it took and a map of the place, live or from a recording. macOS and Linux.
+`DepzCameraSdk`: where the camera is, the path it took and a map of the place, live or from a recording. macOS, Linux, iPhone and iPad.
 
 ```swift
 import DepzCameraSdk
@@ -54,6 +54,15 @@ while let raw = try source.grab() { try slam.feed(raw) }
 the first session is made, from the folder of the SDK's `libdepz`, `DEPZ_LIB_DIR`, or the program's rpath. It is of exactly
 the SDK's version.
 
+On iPhone and iPad (iOS and iPadOS 17, arm64) the library is a framework, `depz_slam.xcframework` inside the package, and the app
+links it: it is never missing. The app adds the packages `DepzCameraSdk` and `DepzCameraSdkSlam` from two folders side by side.
+
+- When the app leaves the screen iOS stops its threads and a camera gives nothing more. Save the map before: an app in the
+  background may be ended without a word.
+- The map grows with the walk (after 10 minutes 50 to 230 MB, at most 850 MB). iOS ends an app that takes too much memory:
+  save the map and stop when the system warns.
+- Watch `framesSkipped` and the system's `thermalState`.
+
 ## Errors
 
 A `DepzError`, by its `code`:
@@ -73,7 +82,7 @@ A `DepzError`, by its `code`:
 
 ## Limits
 
-- macOS 15 on Apple silicon, Linux x86-64 and arm64. Not iOS.
+- macOS 15 on Apple silicon, Linux x86-64 and arm64, iOS and iPadOS 17 (arm64).
 - Stereo cameras: not a camera with one eye.
 - The source is a `CameraSource` or a `MkvSource`, not a `CustomFrameSource`.
 - The pose is a guess in the dark, at plain walls and after a jolt (state `lost`).
@@ -83,4 +92,4 @@ A `DepzError`, by its `code`:
 The Swift sources are open (Apache-2.0). The SLAM library is closed and comes compiled, under the DEPZ Camera Software License
 Agreement (in its archive: `share/doc/depz-slam/EULA`).
 
-`run_tests.sh` runs the tests against a native build with SLAM.
+`run_tests.sh` runs the tests against a native build with SLAM, `run_tests_ios.sh` in the iOS simulator.

@@ -5,7 +5,7 @@
 // _iokit_str_prop / _iokit_int_prop). Which of them count is avf_rules'
 // (depz_usb_devices). A failure of IOKit: no devices (the reference fails open).
 //
-// HARDWARE-TESTED 2026-12-04 on a Mac with the DEPZ Clarity CN7U6JFABC (porting.md). Internal; macOS only.
+// Internal; macOS only.
 #include "platform/darwin_registry.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>

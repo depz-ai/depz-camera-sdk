@@ -7,9 +7,11 @@
 
 #include <depz/depz.h>
 
+#include <filesystem>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 
 #include "common/abi.hpp"
 #include "common/visibility.hpp"
@@ -49,6 +51,9 @@ depz_status engines_guarded(F &&f) noexcept {
       return f();
     } catch (const EngineError &e) {
       return to_status(e);
+    } catch (const std::filesystem::filesystem_error &e) {  // a folder, a rename, a copy
+      if (e.code() != std::errc::no_space_on_device) throw;
+      return to_status(EngineError(DEPZ_E_IO_ERROR, "a file cannot be written: the disk is full", {{"disk_full", true}}));
     }
   });
 }

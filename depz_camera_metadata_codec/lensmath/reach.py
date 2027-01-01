@@ -26,7 +26,7 @@ def projection_reach(project, K, image_size, *, max_angle_deg: float = 89.9) -> 
     before it turns back. A lens maps outward all the way (1.0); a fitted model that turns back
     inside the image folds there: two directions reach one pixel, it cannot be inverted there, and
     a rectification built on it is wrong (cv2.stereoRectify places the principal point from the
-    image's corners: a Minima Wide's at 18 % / 80 % of the frame, 2026-12-12). A projection that
+    image's corners: a Minima Wide's at 18 % / 80 % of the frame). A projection that
     stops short of the border without turning back (a fisheye's dark corners past its circle) does
     not fold. → {"reach" (the smallest share; 1.0 without a fold), "folded", "toward_px" (the
     border point of the worst direction), "angle_deg" and "turn_px" (where it turns there; None

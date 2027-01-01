@@ -78,6 +78,11 @@ try pipeline.stop()
 `pipeline.recording` records any source, the camera's own bytes, into a new MKV file that
 replays like any other.
 
+## The first start
+
+A model is downloaded and its engine made the first time it is used; in a terminal the SDK shows a line meanwhile.
+Your own display, preparing ahead, cancelling, and an app's first screen: [the first start](first-start.md).
+
 ## Errors
 
 Every call throws one type, `DepzError`, with typed throws (`throws(DepzError)`), so a `catch`

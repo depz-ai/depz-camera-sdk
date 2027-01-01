@@ -71,7 +71,7 @@ class ErrorCode(str, enum.Enum):
     FIRMWARE_IMAGE = ('firmware_image', 24, 'the firmware image could not be built or fails a structural check (the camera was not written)')
     FLASH_ABORTED = ('flash_aborted', 25, "a firmware flash, update or restore stopped; the exception's camera_state says what the camera runs now (unchanged, isp: recovery mode, flashed, partial, unknown)")
     UNAVAILABLE = ('unavailable', 26, 'the system does not offer what was asked (no controls, no serial, no engine)')
-    UNSUPPORTED_PLATFORM = ('unsupported_platform', 27, "writing a camera's firmware or calibration is not available on this operating system yet (Windows: until that path is verified on hardware); nothing was written")
+    UNSUPPORTED_PLATFORM = ('unsupported_platform', 27, "writing a camera's firmware or calibration is not available on this operating system; nothing was written")
     # general failures
     INVALID_ARGUMENT = ('invalid_argument', 28, 'an argument has the wrong type or value, or names a choice that is not one of the allowed ones')
     NOT_FOUND = ('not_found', 29, 'a file, camera, model, stage, control or other named thing does not exist')

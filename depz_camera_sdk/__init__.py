@@ -29,13 +29,14 @@ from .pipeline import (ControlSet, Correction, ErrorInfo, FilterInfo, FramePacke
                        RecordingOptions, RecordingResult, RecordingStatus, Replay, Stream)
 from .pipeline.description import StageBuildContext, build_pipeline, register_stage_kind
 from .pipeline.stage import CanvasRequest, Stage, StageFrame, StageGeometry, StagePending
+from .progress import ProgressEvent, set_progress
 from .sources import CameraSource, FrameSource, MkvSource
 from .sources.types import FrameTiming, PointTime, RawFrame, SourceInfo, SourceStats
 from .system import AttachedCamera, SystemInfo, system_info
 from .timing import host_clock_ns
 from .timing.exposure_sets import EXPOSURE_LOW_BLUR, EXPOSURE_LOW_LIGHT, EXPOSURE_LOW_NOISE
 
-__version__ = "0.9.7"
+__version__ = "0.9.8"
 """The client package's version."""
 
 # The native library this package runs on (``depz_version()``); public names are
@@ -56,6 +57,7 @@ __all__ = [
     "StageBuildContext", "build_pipeline", "register_stage_kind",
     "system_info", "SystemInfo", "AttachedCamera",
     "add_usb_device", "remove_usb_device", "wait_camera_event", "CameraEvent", "CameraEventKind",
+    "ProgressEvent", "set_progress",
     "Control", "IntControl", "FloatControl", "BoolControl", "StrControl",
     "Calibration", "CanvasLayout", "EyeRectification", "LensModel", "InferenceRoi", "ViewGeometry",
     "Settings", "configure", "current_settings", "get_cache_dir",

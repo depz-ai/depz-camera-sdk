@@ -71,13 +71,15 @@ public struct SourceInfo: Sendable, Equatable {
 /// An owned reference of a depz_source.
 final class SourceRef: @unchecked Sendable {
     let raw: OpaquePointer
+    private let context: Context   // the one it was made in, kept: setProgress reaches it
     /// The fan-outs registered (the Fanout given back, the one the C side holds): alive until
     /// removed or the source released.
     let fanouts = Locked<[ObjectIdentifier: (Fanout, Fanout)]>([:])
 
-    init(owning raw: OpaquePointer?) throws(DepzError) {
+    init(owning raw: OpaquePointer?, in context: Context) throws(DepzError) {
         guard let raw else { throw DepzError(.internal, "depz_source: a NULL handle with DEPZ_OK") }
         self.raw = raw
+        self.context = context
     }
 
     deinit {
@@ -215,7 +217,7 @@ public final class MkvSource: FrameSource {
             try check(depz_source_create_recording(ctx.raw, p, &o, &raw))
         }
         self.path = path
-        super.init(try SourceRef(owning: raw))
+        super.init(try SourceRef(owning: raw, in: ctx))
     }
 
     /// The recording's frames, rate and position (Python: MkvSource's frame_count, fps, ...);
@@ -320,7 +322,7 @@ public final class CameraSource: FrameSource {
         try withOptionalCString(modeSlug, "mode_slug") { (m) throws(DepzError) in
             try check(depz_source_create_camera(camera.raw, m, eyeSize?.width ?? 0, eyeSize?.height ?? 0, &raw))
         }
-        let ref = try SourceRef(owning: raw)
+        let ref = try SourceRef(owning: raw, in: camera.context)
         if let initialControls {
             try withCString(JSONValue.object(initialControls).description, "initial_controls") { (j) throws(DepzError) in
                 try check(depz_source_set_initial_controls_json(ref.raw, j))

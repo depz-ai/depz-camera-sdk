@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// macOS capture, the rules without the system (open, 2026-12-04): what FFmpeg's
+// macOS capture, the rules without the system (open): what FFmpeg's
 // avfoundation demuxer (libavdevice/avfoundation.m, FFmpeg 8.1: PyAV's) does for
 // the reference's DarwinBackend, and the capture format both choose themselves
 // (choose_format), in plain C++ so that every system's build and tests check it;
@@ -93,7 +93,7 @@ struct Choice {
 // ios: iPadOS names a format by the pixels it hands out, never 'jpeg' or 'yuvs': the camera's MJPG modes are
 // '420f' and its YUYV modes '420v' there (seen on an iPad, 2026-12): an MJPG mode takes '420f' before '420v',
 // a YUYV mode '420v' last (delivered as NV12). It also gives a size's rates as one range (a fast Varius: 30 to 60,
-// seen on an iPad, 2026-12-28): with no range that ends at fps, the first one fps lies in (Choice::inside).
+// seen on an iPad): with no range that ends at fps, the first one fps lies in (Choice::inside).
 Choice choose_format(const std::vector<Format> &formats, int32_t width, int32_t height, double fps,
                      const std::string &mode_fourcc, bool ios = kIos);
 

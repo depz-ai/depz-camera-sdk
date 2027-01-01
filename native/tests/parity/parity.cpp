@@ -290,6 +290,8 @@ const std::vector<Family> &families() {
       // EngineInfo.runtime_version's form against the reference's runtime_version_form (open: the
       // loader; checked by unit_engines.cpp, which reads these vectors)
       {"runtime-version", "vectors", "N5", {{"engines/runtime_version_vectors.json", {"cases"}}}, {}},
+      // the progress events and their printed text (open: base/progress; checked by unit_progress.cpp)
+      {"progress", "vectors", "N5", {{"sdk/progress_vectors.json", {"cases"}}}, {}},
       // the placement guarantee's rules against the reference's engines.placement (closed:
       // engines/placement.hpp; checked by the private tree's placement_tests.cpp)
       {"engine-placement", "vectors", "N5", {{"engines/placement/vectors.json", {"cases"}}}, {}},
@@ -475,6 +477,7 @@ const std::vector<Family> &families() {
         {"sdk/live_results.json", {}},
         // the client Python SDK's signatures (the binding's test)
         {"sdk/public_signatures.json", {}},
+        {"sdk/progress.json", {}},  // the words of the progress events
         // the log records (c_api.md section 7, "Logs"): the replay scenario is the ctest abi.recording
         {"sdk/log_events.json", {}},
         // the recalibration's vocabulary (states, grades, reasons): no vectors yet (N4)
@@ -494,6 +497,7 @@ const std::vector<Family> &families() {
         {"production/**", {}},
         {"viewer/**", {}},
         {"installer/**", {}},
+        {"programs/**", {}},
         {"calibration/acceptance.json", {}},
         // the table of every link to depz.ai in the repository (scripts/check_site_links.py)
         {"site_links.json", {}},
@@ -676,7 +680,8 @@ Result run_settings(const fs::path &contracts) {
                         {"recalibration_held_terms", held},
                         {"linux_backend", cfg.linux_backend == DEPZ_LINUX_BACKEND_USBFS ? "usbfs" : "v4l2"},
                         {"camera_clock", cfg.camera_clock == DEPZ_SWITCH_DEFAULT ? json(nullptr)
-                                                                                 : json(cfg.camera_clock == DEPZ_SWITCH_ON)}};
+                                                                                 : json(cfg.camera_clock == DEPZ_SWITCH_ON)},
+                        {"progress", std::vector<const char *>{"auto", "off", "plain", "json"}.at(static_cast<size_t>(cfg.progress))}};
       if (got != want) why = "got " + got.dump() + ", the reference " + want.dump();
     }
     if (why.empty()) {
@@ -820,6 +825,7 @@ std::string pending_why(const std::string &name) {
     return "the description is the client's vendored reference Python (pipeline/description.py): "
            "compared by test_pipeline_description.py on the client (make test-pybind)";
   if (name == "engine-placement") return "compared by the closed part's placement_tests.cpp (parity.unit)";
+  if (name == "progress") return "compared by unit_progress.cpp (on the library's internals)";
   if (name == "runtime-version") return "compared by unit_engines.cpp (the engine loader's runtime_version form; Linux)";
   return "";
 }

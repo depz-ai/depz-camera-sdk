@@ -10,11 +10,14 @@
 #include <depz/depz.h>
 #include <depz/inference.h>
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
 
 #include "common/abi.hpp"
+#include "common/progress.hpp"
 
 namespace depz::platform {
 class AppDevices;  // platform/app_devices.hpp
@@ -49,6 +52,20 @@ struct depz_context : depz::detail::Object {
   mutable std::mutex app_devices_mutex;
   std::shared_ptr<depz::platform::AppDevices> app_devices;
 
+  // How often depz_progress_print was called with this context: a start sees whether the function it was given
+  // handed the events on to it.
+  mutable std::atomic<uint32_t> printed{0};
+
+  // Who hears of a blocking call that was given no function (depz_context_set_progress).
+  depz::progress::Listener progress_listener() const {
+    std::lock_guard<std::mutex> lock(progress_mutex);
+    return progress_;
+  }
+  void listen(depz::progress::Listener to) {
+    std::lock_guard<std::mutex> lock(progress_mutex);
+    progress_ = to;
+  }
+
   depz_context() { depz_inference_config_init(&inference); }
 
   // The numbers (its model_index pointer is not for use outside the lock: model_mirror()).
@@ -63,4 +80,8 @@ struct depz_context : depz::detail::Object {
     std::lock_guard<std::mutex> lock(inference_mutex);
     return inference.model_index ? model_index : std::string();
   }
+
+ private:
+  mutable std::mutex progress_mutex;
+  depz::progress::Listener progress_;
 };

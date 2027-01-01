@@ -78,7 +78,7 @@ export const ERROR_CODES: readonly (readonly [ErrorCode, string, string])[] = [
   [24, "firmware_image", "the firmware image could not be built or fails a structural check (the camera was not written)"],
   [25, "flash_aborted", "a firmware flash, update or restore stopped; the exception's camera_state says what the camera runs now (unchanged, isp: recovery mode, flashed, partial, unknown)"],
   [26, "unavailable", "the system does not offer what was asked (no controls, no serial, no engine)"],
-  [27, "unsupported_platform", "writing a camera's firmware or calibration is not available on this operating system yet (Windows: until that path is verified on hardware); nothing was written"],
+  [27, "unsupported_platform", "writing a camera's firmware or calibration is not available on this operating system; nothing was written"],
   [28, "invalid_argument", "an argument has the wrong type or value, or names a choice that is not one of the allowed ones"],
   [29, "not_found", "a file, camera, model, stage, control or other named thing does not exist"],
   [30, "io_error", "the operating system refused an operation or a file could not be read or written"],

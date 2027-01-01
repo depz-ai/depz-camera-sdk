@@ -9,7 +9,7 @@ installs (see [Engine packs](#engine-packs)).
 
 | | |
 |---|---|
-| Frameworks | `netstandard2.1` (Unity 2021.2+, Mono) and `net8.0` |
+| Frameworks | `netstandard2.1` (Unity 2021.3 or newer, Mono) and `net8.0` |
 | Platforms | linux-x64, linux-arm64, win-x64, win-arm64 (Windows 11 on ARM64, since 0.4.0), osx-arm64 (macOS 15 Sequoia or newer, Apple Silicon; macOS: a preview) |
 | Windows runtime | the engines' runtimes (ONNX Runtime) need the Microsoft Visual C++ runtime 14.40 or newer in the process. The SDK itself also loads with an older one in versions after 0.3.4 (up to 0.3.4 `depz.dll` failed to load there: LoadLibrary error 1114, ERROR_DLL_INIT_FAILED, or the process ended while loading it). A process that loads an older copy first (a JDK that bundles msvcp140 14.36, such as Oracle JDK 22) gets `unavailable` from those engines ("LoadLibraryExW failed: 1114"). With a JDK, use one that bundles 14.40 or newer (Temurin 25 does): a JDK's own runtime is loaded before the system's, so installing the redistributable does not replace its msvcp140; such a JDK's msvcp140 14.40 comes without msvcp140_1, which the onnx-cpu engine also needs and which is then loaded from the system: there `depz.dll` and openvino load, and onnx-cpu needs the VC++ Redistributable 14.40+ installed (without it the engine is refused as `unavailable`, `vc_runtime_missing` naming msvcp140_1.dll); otherwise install the current VC++ Redistributable (x64). |
 | Licence | the package: the DEPZ Camera Software License Agreement (`licenses/EULA`), as the native libraries under `runtimes/` carry closed parts; `licenses/` also holds the native SDK's LICENSE, NOTICE and `third_party/`. The C# sources themselves are Apache-2.0 (the public mirror) |
@@ -98,7 +98,7 @@ A program installs them itself:
 
 ```csharp
 DepzInference.InstallEngines(new[] { "cpu" },
-    (stage, done, total) => { Console.WriteLine($"{stage} {done}/{total}"); return true; });
+    p => { Console.WriteLine($"{p.Name} {p.Done}/{p.Total}"); return true; });
 
 DepzInference.InstallEngines(new[] { "cuda12-bundled" }, null,
     new EngineInstallOptions { AcceptLicenses = new[] { "nvidia" } });
@@ -106,10 +106,11 @@ DepzInference.InstallEngines(new[] { "cuda12-bundled" }, null,
 
 - It downloads each pinned file (resuming an interrupted download), checks its sha256 and size
   and unpacks it into the shared engines folder, under that folder's lock: another process
-  installing into the same folder is waited for, never an error, and that wait cannot be
-  cancelled (`progress` is not called meanwhile). A pack already installed is not downloaded
+  installing into the same folder is waited for, never an error, and `progress` is told
+  (`ProgressDetail.WaitingForOther`) and can cancel meanwhile. A pack already installed is not downloaded
   again. A model on the pack's engine can be built right after, in the same process.
-- `progress` is called with the `"download"` stage, the bytes done and the total; returning
+- `progress` is called with a `ProgressEvent`: the step, which of how many files, the bytes, the
+  speed, the time left, what is waited for; at least once a second, on the calling thread; returning
   `false` cancels the install (`ErrorCode.Aborted`; the partial download is kept and the next
   call resumes it). An exception thrown in it is rethrown by `InstallEngines`.
 - `EngineInstallOptions`: `EnginesDir` (another folder; the library then finds the packs only
@@ -125,6 +126,22 @@ DepzInference.InstallEngines(new[] { "cuda12-bundled" }, null,
 Without its pack, creating a model on that engine fails with `ErrorCode.Unavailable`, and the
 message names the call to make, such as
 `engine pack not installed: DepzInference.InstallEngines(new[] { "cpu" })`.
+
+### The command `depz-camera`
+
+The package has it in its `tools` folder, for the computer a program is developed or installed on:
+
+```bash
+sh ~/.nuget/packages/depz.camera.sdk/<version>/tools/depz-camera.sh check                  # Linux, macOS
+%USERPROFILE%\.nuget\packages\depz.camera.sdk\<version>\tools\depz-camera.cmd check      # Windows
+```
+
+`check` says what is installed for the SDK on this computer, what is missing, and the one command that repairs it. It
+installs and downloads nothing, opens no camera's stream and never offers a firmware. `prepare` does the work of a model's first
+start ahead: the engine pack when it is missing, the model's files, and the model's preparation on its engine (minutes with
+TensorRT); without a name it takes the model recommended for this computer. An engine part under another company's licence is never
+accepted by itself: the command stops, names the licence and prints the command that accepts it. Both take `--json` for a
+program and end with the installer's exit codes (`depz-camera --help`).
 
 The packs go to the shared engines folder, where the library finds them:
 
@@ -205,5 +222,5 @@ python packages/depz-camera-sdk-csharp/tools/pack_nupkg.py --archives <dir> --ve
   - the four extension points, with forced garbage collections during their calls;
   - the golden vectors' classical cases, by the contract's tolerance metric;
   - the public surface map;
-  - the three examples (`examples/`: ListCameras, DepthToDisk, CustomStage), built
+  - the four examples (`examples/`: ListCameras, DepthToDisk, CustomStage, FirstStart), built
     and run.

@@ -42,7 +42,7 @@ typedef struct depz_slam depz_slam;
  * depz_slam_lens_init first, then every field but readout_s and exposure_s is required. */
 typedef struct {
   uint32_t struct_size;
-  int32_t width, height;     /* one eye, px: 160 x 90 or more; 640 x 360 is the size it was measured at */
+  int32_t width, height;     /* one eye, px: 160 x 90 or more; 640 x 360 is the size it is made for */
   double fx, fy, cx, cy;     /* of the rectified pair, px */
   double baseline_m;         /* it alone sets the scale of the whole path */
   double readout_s;          /* from the first row's exposure to the last row's; 0: all rows at once. It

@@ -92,6 +92,9 @@ namespace Depz.Camera.Sdk
         /// clock is read by command, on by default for some camera families only: on macOS for the Clarity (docs/guide.md) (DEPZ_CAMERA_CLOCK).</summary>
         public bool? CameraClock { get; init; }
 
+        /// <summary>How the SDK's own progress line is shown (DEPZ_PROGRESS).</summary>
+        public ProgressMode Progress { get; init; } = ProgressMode.Auto;
+
         /// <summary>The SDK's log records (level, logger, message), at or above
         /// <see cref="LogLevel"/>; null: the SDK is silent. Called from any thread of the SDK,
         /// also while a context is released: it must be thread-safe and must not call into the
@@ -124,6 +127,7 @@ namespace Depz.Camera.Sdk
                 LinuxBackend = cfg.linux_backend == NativeMethods.DEPZ_LINUX_BACKEND_USBFS ? LinuxBackend.Usbfs : LinuxBackend.V4l2,
                 CameraClock = cfg.camera_clock == NativeMethods.DEPZ_SWITCH_DEFAULT
                     ? (bool?)null : cfg.camera_clock == NativeMethods.DEPZ_SWITCH_ON,
+                Progress = (ProgressMode)cfg.progress,
                 LogLevel = (LogLevel)cfg.log_level,
             };
         }
@@ -265,8 +269,9 @@ namespace Depz.Camera.Sdk
         public static unsafe IReadOnlyList<CameraStatus> ScanCameras(bool web = true)
         {
             var o = ScanOptions(web);
-            Status.Check(NativeMethods.depz_scan_cameras_with_options(Context(), &o, out var list));
-            using (list) return CameraStatus.ListOf(list);
+            var ctx = Context();
+            Status.Check(NativeMethods.depz_scan_cameras_with_options(ctx, &o, out var list));
+            using (list) return CameraStatus.ListOf(list, ctx);
         }
 
         /// <summary>The attached DEPZ cameras as the system lists them, found WITHOUT opening or
@@ -301,8 +306,9 @@ namespace Depz.Camera.Sdk
             var s = Utf8.Bytes(serial);
             var o = ScanOptions(web);
             depz_camera_handle cam;
-            fixed (byte* ps = s) Status.Check(NativeMethods.depz_find_camera_with_options(Context(), ps, &o, out cam));
-            return new CameraInfo(cam);
+            var ctx = Context();
+            fixed (byte* ps = s) Status.Check(NativeMethods.depz_find_camera_with_options(ctx, ps, &o, out cam));
+            return new CameraInfo(cam, ctx);
         }
 
         /// <summary>The calibration of the attached camera with this serial (null: the first usable one),
@@ -421,6 +427,31 @@ namespace Depz.Camera.Sdk
             }
         }
 
+        /// <summary>The program's progress function: told what DownloadModel, BuildInference, PrepareModel,
+        /// InstallEngines and Pipeline.Start do when the call has no function of its own, and of a pipeline's wait for its
+        /// first picture (ProgressStep.Picture, in Pipeline.Get, Frames and WaitPhoto). It runs on the thread of the
+        /// call (a window: <see cref="DepzProgress.On"/>). Return false to cancel: the call throws
+        /// DepzException(Aborted) (a pipeline whose first picture was awaited runs on); what it throws, the call
+        /// throws, but not at a step's last event (<see cref="ProgressCallback"/>). Kept across a later
+        /// <see cref="Configure"/>, in force for everything made before too; a call that runs meanwhile tells the new one
+        /// from its next event on (one that began with the SDK's own line keeps the line). null, as at the start: the SDK's own line, shown only
+        /// where standard error is a terminal and a step takes longer than a second (never in Unity). null is not silence: that
+        /// is Settings.Progress = ProgressMode.Off, or DEPZ_PROGRESS=off.</summary>
+        public static void SetProgress(ProgressCallback? progress)
+        {
+            lock (Lock)
+            {
+                Sdk.Progress.Program = progress;
+                foreach (var (made, settings) in Contexts)
+                    if (made.TryGetTarget(out var ctx)) Sdk.Progress.Listen(ctx, settings);
+            }
+        }
+
+        /// <summary>Every native context something still holds: a source and its pipeline keep theirs after a
+        /// Configure.</summary>
+        private static readonly List<(WeakReference<depz_context_handle> Ctx, Settings Settings)> Contexts =
+            new List<(WeakReference<depz_context_handle>, Settings)>();
+
         /// <summary>The native context of the settings in force (one per Settings record).</summary>
         internal static depz_context_handle Context() => Context(CurrentSettings);
 
@@ -435,6 +466,9 @@ namespace Depz.Camera.Sdk
                 try { ctx = Create(s, sink); }
                 catch { sink?.Dispose(); throw; }
                 if (sink != null) sink.Attach(ctx);
+                Progress.Listen(ctx, s);
+                Contexts.RemoveAll(c => !c.Ctx.TryGetTarget(out _));
+                Contexts.Add((new WeakReference<depz_context_handle>(ctx), s));
                 if (ReferenceEquals(s, _current)) _made = (s, ctx);   // the previous context stays alive while what uses it does
                 return ctx;
             }
@@ -460,6 +494,7 @@ namespace Depz.Camera.Sdk
                 cfg.calibration_cache = Switch(s.CalibrationCache);
                 cfg.correction_local_copy = Switch(s.CorrectionLocalCopy);
                 cfg.log_level = (int)s.LogLevel;
+                cfg.progress = (int)s.Progress;
                 if (sink != null)
                 {
                     cfg.log = LogSink.Trampoline;

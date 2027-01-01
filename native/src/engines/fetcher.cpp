@@ -16,10 +16,12 @@
 #include <system_error>
 #include <thread>
 
+#include "common/beside.hpp"
 #include "engines/archive.hpp"
 #include "engines/errors.hpp"
 #include "engines/gpu_generations.hpp"
 #include "engines/loader.hpp"
+#include "engines/not_written.hpp"
 #include "engines/sha256.hpp"
 #include "net/http.hpp"
 #include "common/u8path.hpp"
@@ -90,7 +92,9 @@ namespace {
 // The engines directory's lock (flock on <dir>/.lock; LockFileEx on Windows): every change holds it.
 class DirLock {
  public:
-  DirLock(const std::string &dir, bool wait) {
+  // ask: another process has it - called between the slices of the wait, it throws to give up. Empty: a wait
+  // nobody can end.
+  DirLock(const std::string &dir, bool wait, const std::function<void()> &ask = {}) {
     fs::create_directories(u8::path(dir));
     const std::string path = u8::str(u8::path(dir) / ".lock");
 #if defined(_WIN32)
@@ -100,39 +104,52 @@ class DirLock {
                      nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h_ == INVALID_HANDLE_VALUE)
       throw EngineError(DEPZ_E_IO_ERROR, "the engines directory cannot be locked", {{"path", path}});
-    OVERLAPPED whole{};
-    if (!LockFileEx(h_, LOCKFILE_EXCLUSIVE_LOCK | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY), 0, MAXDWORD, MAXDWORD, &whole)) {
-      const DWORD err = GetLastError();
-      CloseHandle(h_);
-      h_ = INVALID_HANDLE_VALUE;
-      if (err == ERROR_LOCK_VIOLATION)
-        throw EngineError(DEPZ_E_BUSY, "another install holds the engines directory's lock", {{"path", path}});
-      throw EngineError(DEPZ_E_IO_ERROR, "the engines directory cannot be locked", {{"path", path}});
-    }
 #else
     fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
     if (fd_ < 0) throw EngineError(DEPZ_E_IO_ERROR, "the engines directory cannot be locked", {{"path", path}});
-    while (::flock(fd_, LOCK_EX | (wait ? 0 : LOCK_NB)) != 0) {
-      if (errno == EINTR) continue;
-      ::close(fd_);
-      fd_ = -1;
-      if (errno == EWOULDBLOCK)
-        throw EngineError(DEPZ_E_BUSY, "another install holds the engines directory's lock", {{"path", path}});
-      throw EngineError(DEPZ_E_IO_ERROR, "the engines directory cannot be locked", {{"path", path}});
+#endif
+    try {
+      while (!take(wait && !ask, path)) {
+        if (!wait)
+          throw EngineError(DEPZ_E_BUSY, "another install holds the engines directory's lock", {{"path", path}});
+        ask();
+        std::this_thread::sleep_for(kRetryWaitSlice);
+      }
+    } catch (...) {
+      release();
+      throw;
     }
-#endif
   }
-  ~DirLock() {
-#if defined(_WIN32)
-    if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_);  // closing releases the lock
-#else
-    if (fd_ >= 0) ::close(fd_);  // closing releases the flock
-#endif
-  }
+  ~DirLock() { release(); }
   DirLock(const DirLock &) = delete;
   DirLock &operator=(const DirLock &) = delete;
 
  private:
+  // Whether the lock is held now; block: until it is.
+  bool take(bool block, const std::string &path) {
+#if defined(_WIN32)
+    OVERLAPPED whole{};
+    if (LockFileEx(h_, LOCKFILE_EXCLUSIVE_LOCK | (block ? 0 : LOCKFILE_FAIL_IMMEDIATELY), 0, MAXDWORD, MAXDWORD, &whole))
+      return true;
+    if (GetLastError() == ERROR_LOCK_VIOLATION) return false;
+#else
+    int rc;
+    while ((rc = ::flock(fd_, LOCK_EX | (block ? 0 : LOCK_NB))) != 0 && errno == EINTR) {
+    }
+    if (rc == 0) return true;
+    if (errno == EWOULDBLOCK) return false;
+#endif
+    throw EngineError(DEPZ_E_IO_ERROR, "the engines directory cannot be locked", {{"path", path}});
+  }
+  void release() noexcept {
+#if defined(_WIN32)
+    if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_);  // closing releases the lock
+    h_ = INVALID_HANDLE_VALUE;
+#else
+    if (fd_ >= 0) ::close(fd_);  // closing releases the flock
+    fd_ = -1;
+#endif
+  }
 #if defined(_WIN32)
   HANDLE h_ = INVALID_HANDLE_VALUE;
 #else
@@ -176,7 +193,7 @@ void write_atomic(const fs::path &p, const std::string &text) {
     std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
     out << text;
     out.close();  // flushed: a disk that is full shows here
-    if (!out) throw EngineError(DEPZ_E_IO_ERROR, "a file cannot be written", {{"path", u8::str(tmp)}});
+    if (!out) throw not_written("a file cannot be written", u8::str(tmp), 0);
   }
   fs::rename(tmp, p);
 }
@@ -204,7 +221,7 @@ std::string basename_of_url(const std::string &url) {
 }  // namespace
 
 Fetcher::Fetcher(FetcherConfig cfg)
-    : cfg_(std::move(cfg)), m_(cfg_.manifest ? *cfg_.manifest : Manifest::builtin()) {
+    : cfg_(std::move(cfg)), m_(cfg_.manifest ? *cfg_.manifest : Manifest::builtin()), tell_(cfg_.listener) {
   dir_ = cfg_.engines_dir.empty() ? shared_engines_dir() : cfg_.engines_dir;
   if (dir_.empty()) throw EngineError(DEPZ_E_INVALID_ARGUMENT, "no engines directory: HOME is not set; name one");
   platform_ = cfg_.platform.empty() ? host_platform() : cfg_.platform;
@@ -213,6 +230,33 @@ Fetcher::Fetcher(FetcherConfig cfg)
   if (cfg_.index_mirror.empty())
     if (const char *env = u8::getenv("DEPZ_ENGINE_INDEX"); env && *env) cfg_.index_mirror = env;
   if (cfg_.bundled_dirs.empty()) cfg_.bundled_dirs.push_back(sdk_plugin_dir());
+}
+
+void Fetcher::stopped() const {
+  throw EngineError(DEPZ_E_ABORTED, "the install was stopped",
+                    {{"resume", "the next install continues from the bytes already downloaded"}});
+}
+
+void Fetcher::tell_file(const std::string &name, size_t item, size_t items) {
+  const auto i = static_cast<int32_t>(item), n = static_cast<int32_t>(items);
+  if (!(tell_.in_step() ? tell_.file(name, i, n) : tell_.begin(DEPZ_PROGRESS_STEP_ENGINES, name, i, n))) stopped();
+}
+
+void Fetcher::tell_detail(depz_progress_detail detail) {
+  if (!tell_.detail(detail)) stopped();
+}
+
+OnBytes Fetcher::asking(const std::string &name) {
+  if (!tell_.listens()) return {};
+  return [this, name, since = uint64_t{0}](size_t n) mutable {
+    since += n;
+    if (since < progress::kPieceBytes) return;
+    since = 0;
+    if (!tell_.in_step() && !name.empty() &&
+        !tell_.begin(DEPZ_PROGRESS_STEP_ENGINES, name, 1, 1, DEPZ_PROGRESS_DETAIL_CHECKING))
+      stopped();
+    if (!tell_.going()) stopped();
+  };
 }
 
 Fetcher::SystemRuntime Fetcher::system_runtime(const Component &c, const ComponentFile &f) const {
@@ -321,7 +365,10 @@ std::string Fetcher::download(const ComponentFile &f, const std::string &downloa
   fs::create_directories(u8::path(downloads_dir));
   const fs::path part = u8::path(downloads_dir) / (f.sha256 + ".part");
   const fs::path done = u8::path(downloads_dir) / (f.sha256 + ".download");
-  if (fs::exists(done) && fs::file_size(done) == f.size && sha256_file(u8::str(done)) == f.sha256) return u8::str(done);
+  if (fs::exists(done) && fs::file_size(done) == f.size) {
+    tell_detail(DEPZ_PROGRESS_DETAIL_CHECKING);
+    if (sha256_file(u8::str(done), nullptr, asking()) == f.sha256) return u8::str(done);
+  }
   uint64_t have = fs::exists(part) ? fs::file_size(part) : 0;
   if (have > f.size) {
     fs::remove(part);
@@ -332,7 +379,7 @@ std::string Fetcher::download(const ComponentFile &f, const std::string &downloa
   // One try: from what the .part holds to the end (or to a failure: the .part keeps what came).
   auto one_try = [&] {
     std::FILE *out = u8::fopen(u8::str(part), have ? "ab" : "wb");
-    if (!out) throw EngineError(DEPZ_E_IO_ERROR, "a download cannot be written", {{"path", u8::str(part)}});
+    if (!out) throw not_written("a download cannot be written", u8::str(part), errno);
     net::FetchRequest req;
     req.url = url;
     req.offset = have;
@@ -346,19 +393,20 @@ std::string Fetcher::download(const ComponentFile &f, const std::string &downloa
       stats_.bytes_downloaded += n;
       return true;
     };
-    req.progress = [&](uint64_t now, uint64_t total) {
-      return !cfg_.progress || cfg_.progress("download", now, total ? total : f.size);
-    };
+    if (tell_.listens())
+      req.progress = [&](uint64_t, uint64_t) {
+        return tell_.bytes(static_cast<int64_t>(have), static_cast<int64_t>(f.size));
+      };
     try {
       net::fetch(req);
     } catch (...) {
       std::fclose(out);  // the part stays: the next try (or install) resumes it
       if (write_errno != 0)  // a full disk, not the program's cancel
-        throw EngineError(DEPZ_E_IO_ERROR, "a download cannot be written",
-                          {{"path", u8::str(part)}, {"error", std::generic_category().message(write_errno)}});
+        throw not_written("a download cannot be written", u8::str(part), write_errno);
       throw;
     }
-    if (std::fclose(out) != 0) throw EngineError(DEPZ_E_IO_ERROR, "a download cannot be written", {{"path", u8::str(part)}});
+    if (std::fclose(out) != 0)
+      throw not_written("a download cannot be written", u8::str(part), errno);
   };
   auto reached = std::chrono::steady_clock::now();  // when bytes last came, or the first try began
   for (size_t attempt = 0; have < f.size; ++attempt) {
@@ -389,7 +437,7 @@ std::string Fetcher::download(const ComponentFile &f, const std::string &downloa
       const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(cfg_.retry_delays_ms[attempt]);
       for (auto now = std::chrono::steady_clock::now(); now < end; now = std::chrono::steady_clock::now()) {
         std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(kRetryWaitSlice, end - now));
-        if (cfg_.progress && !cfg_.progress("download", have, f.size))
+        if (!tell_.bytes(static_cast<int64_t>(have), static_cast<int64_t>(f.size)))
           throw EngineError(DEPZ_E_ABORTED, "the download was stopped",
                             {{"url", url}, {"have", have}, {"size", f.size},
                              {"resume", "the next install continues from the bytes already downloaded"}});
@@ -397,8 +445,9 @@ std::string Fetcher::download(const ComponentFile &f, const std::string &downloa
       ++stats_.download_retries;
     }
   }
+  tell_detail(DEPZ_PROGRESS_DETAIL_CHECKING);
   uint64_t size = 0;
-  const std::string sha = sha256_file(u8::str(part), &size);
+  const std::string sha = sha256_file(u8::str(part), &size, asking());
   if (size != f.size || sha != f.sha256) {
     fs::remove(part);  // a wrong file is never resumed
     throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "the downloaded file is not the pinned one",
@@ -456,10 +505,12 @@ void Fetcher::add_gpu_files(const Component &c, const ComponentFile &f, const st
   std::vector<std::string> globs;
   for (const auto &k : gpu)
     for (const auto &g : f.gpu_sm.at(k).files) globs.push_back(g);
-  zip_extract(archive, globs, f.strip, u8::str(tmp));
+  tell_detail(DEPZ_PROGRESS_DETAIL_UNPACKING);
+  zip_extract(archive, globs, f.strip, u8::str(tmp), asking());
+  tell_detail(DEPZ_PROGRESS_DETAIL_CHECKING);
   json record = read_json(final_dir / kComponentRecord);
   for (const auto &rel : files_under(tmp)) {
-    record["files"][rel] = sha256_file(u8::str(tmp / u8::path(rel)));
+    record["files"][rel] = sha256_file(u8::str(tmp / u8::path(rel)), nullptr, asking());
     fs::create_directories((final_dir / u8::path(rel)).parent_path());
     fs::rename(tmp / u8::path(rel), final_dir / u8::path(rel));
   }
@@ -481,6 +532,7 @@ void Fetcher::extract_component(const Component &c, const ComponentFile &f, cons
   fs::create_directories(tmp);
   const TempFolder cleanup{tmp};
   std::vector<std::string> written;
+  tell_detail(DEPZ_PROGRESS_DETAIL_UNPACKING);
   if (f.format == "file") {  // the download is the library itself (Rockchip's librknnrt.so)
     if (f.library.empty() || !is_component_dir_name(f.library))
       throw EngineError(DEPZ_E_INVALID_ARGUMENT, "a single-file component names no plain library file",
@@ -493,13 +545,14 @@ void Fetcher::extract_component(const Component &c, const ComponentFile &f, cons
     std::vector<std::string> globs = f.files;
     for (const auto &k : gpu)
       for (const auto &g : f.gpu_sm.at(k).files) globs.push_back(g);
-    written = zip_extract(archive, globs, f.strip, u8::str(tmp));
+    written = zip_extract(archive, globs, f.strip, u8::str(tmp), asking());
   }
   if (written.empty())
     throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "the archive holds none of the component's files",
                       {{"component", c.name}, {"files", f.files}});
+  tell_detail(DEPZ_PROGRESS_DETAIL_CHECKING);
   json files = json::object();
-  for (const auto &rel : files_under(tmp)) files[rel] = sha256_file(u8::str(tmp / u8::path(rel)));
+  for (const auto &rel : files_under(tmp)) files[rel] = sha256_file(u8::str(tmp / u8::path(rel)), nullptr, asking());
   for (const auto &want : f.preload)
     if (!files.contains(want))
       throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "a library the manifest preloads is not in the archive",
@@ -586,6 +639,7 @@ std::map<std::string, std::pair<Stamp, std::string>> &verified_hashes() {  // pa
 
 // A writer's temporary of kVerifiedRecord older than this is a crash's leftover (removed).
 constexpr auto kStaleTmp = std::chrono::hours(1);
+thread_local int no_record = 0;  // KeepsNoRecord
 
 json read_verified(const fs::path &dir) {
   std::ifstream in(dir / kVerifiedRecord);
@@ -628,7 +682,11 @@ void write_verified(const fs::path &dir, const json &entries) {
 
 }  // namespace
 
-std::vector<std::string> damaged_runtime_files(const fs::path &dir, const json &rec, const std::vector<std::string> &rels) {
+KeepsNoRecord::KeepsNoRecord() { ++no_record; }
+KeepsNoRecord::~KeepsNoRecord() { --no_record; }
+
+std::vector<std::string> damaged_runtime_files(const fs::path &dir, const json &rec, const std::vector<std::string> &rels,
+                                               const OnBytes &on_bytes) {
   std::vector<std::string> damaged;
   if (!rec.contains("files") || !rec.at("files").is_object()) return damaged;
   const json &files = rec.at("files");
@@ -661,8 +719,9 @@ std::vector<std::string> damaged_runtime_files(const fs::path &dir, const json &
     }
     if (got.empty()) {
       try {
-        got = sha256_file(key);
-      } catch (const EngineError &) {
+        got = sha256_file(key, nullptr, on_bytes);
+      } catch (const EngineError &e) {
+        if (e.code() == DEPZ_E_ABORTED) throw;
         got = "?";  // unreadable: damaged
       }
       if (got == want) fresh[rel] = {{"size", st.size}, {"mtime_ns", st.mtime_ns}, {"sha256", got}};
@@ -670,7 +729,7 @@ std::vector<std::string> damaged_runtime_files(const fs::path &dir, const json &
     cache[key] = {st, got};
     if (got != want) damaged.push_back(rel);
   }
-  if (!fresh.empty()) write_verified(dir, fresh);
+  if (!fresh.empty() && no_record == 0) write_verified(dir, fresh);
   std::sort(damaged.begin(), damaged.end());
   return damaged;
 }
@@ -697,10 +756,10 @@ namespace {
 // file is not what its record says was unpacked (missing, cut short, replaced), or whose record is
 // missing or not readable, is removed, so the install makes it again; an intact one stays. Each
 // file hashed once per stamp (damaged_runtime_files).
-void remove_if_damaged(const fs::path &dir) {
+void remove_if_damaged(const fs::path &dir, const OnBytes &on_bytes) {
   std::error_code ec;
   if (!fs::exists(dir, ec)) return;
-  if (const json rec = read_record(dir); !rec.is_null() && damaged_runtime_files(dir, rec, {}).empty()) return;
+  if (const json rec = read_record(dir); !rec.is_null() && damaged_runtime_files(dir, rec, {}, on_bytes).empty()) return;
   fs::remove_all(dir, ec);
   if (ec)
     throw EngineError(DEPZ_E_IO_ERROR, "an installed runtime is damaged and its folder could not be removed",
@@ -709,37 +768,56 @@ void remove_if_damaged(const fs::path &dir) {
 
 }  // namespace
 
+std::function<void()> Fetcher::waiting() {
+  if (!tell_.listens()) return {};
+  return [this] {
+    if (!tell_.in_step() &&
+        !tell_.begin(DEPZ_PROGRESS_STEP_ENGINES, "", 1, 1, DEPZ_PROGRESS_DETAIL_WAITING_FOR_OTHER))
+      stopped();
+    tell_detail(DEPZ_PROGRESS_DETAIL_WAITING_FOR_OTHER);
+  };
+}
+
+void Fetcher::place(const std::vector<Planned> &planned, const std::function<std::string(const Planned &)> &archive_of,
+                    bool remove_archives) {
+  struct Missing {
+    const Planned *p;
+    std::vector<std::string> gpu;
+    bool there;  // a GPU of another generation since: its files are added to it
+  };
+  std::vector<std::string> dirs;
+  std::vector<Missing> missing;
+  for (const auto &p : planned) {
+    const std::string name = p.component->dir_name(*p.file);
+    dirs.push_back(name);
+    std::vector<std::string> gpu = gpu_to_keep(*p.file);
+    remove_if_damaged(u8::path(dir_) / "_runtimes" / name, asking(p.component->name));
+    const bool there = fs::exists(u8::path(dir_) / "_runtimes" / name);
+    if (there) gpu = gpu_missing(*p.component, *p.file, gpu);
+    if (there && gpu.empty()) stats_.components_present++;
+    else missing.push_back({&p, std::move(gpu), there});
+  }
+  for (size_t i = 0; i < missing.size(); i++) {
+    const Missing &m = missing[i];
+    tell_file(m.p->component->name, i + 1, missing.size());
+    const std::string archive = archive_of(*m.p);
+    if (m.there) add_gpu_files(*m.p->component, *m.p->file, archive, m.gpu);
+    else extract_component(*m.p->component, *m.p->file, archive, dir_, m.gpu);
+    if (remove_archives) fs::remove(u8::path(archive));
+    stats_.components_installed++;
+  }
+  if (!dirs.empty()) write_ref(dirs);  // a bundled runtime only: nothing installed, nothing to keep
+}
+
 void Fetcher::install(const std::vector<std::string> &packs) {
   if (platform_ != host_platform())
     throw EngineError(DEPZ_E_INVALID_ARGUMENT, "install is for this host; `depz engines pack --platform` for another",
                       {{"platform", platform_}, {"host", host_platform()}});
   const auto planned = plan(packs, true);  // every refusal before any download
-  DirLock lock(dir_, cfg_.wait_for_lock);
-  std::vector<std::string> dirs;
-  for (const auto &p : planned) {
-    const std::string name = p.component->dir_name(*p.file);
-    dirs.push_back(name);
-    const std::vector<std::string> gpu = gpu_to_keep(*p.file);
-    remove_if_damaged(u8::path(dir_) / "_runtimes" / name);
-    if (fs::exists(u8::path(dir_) / "_runtimes" / name)) {
-      const auto missing = gpu_missing(*p.component, *p.file, gpu);
-      if (missing.empty()) {
-        stats_.components_present++;
-        continue;
-      }
-      // A GPU of another generation since: its files added (the archive again).
-      const std::string archive = download(*p.file, u8::str(u8::path(dir_) / "_downloads"));
-      add_gpu_files(*p.component, *p.file, archive, missing);
-      fs::remove(u8::path(archive));
-      stats_.components_installed++;
-      continue;
-    }
-    const std::string archive = download(*p.file, u8::str(u8::path(dir_) / "_downloads"));
-    extract_component(*p.component, *p.file, archive, dir_, gpu);
-    fs::remove(u8::path(archive));
-    stats_.components_installed++;
-  }
-  if (!dirs.empty()) write_ref(dirs);  // a bundled runtime only: nothing installed, nothing to keep
+  progress::Step step(tell_);
+  const DirLock lock(dir_, cfg_.wait_for_lock, waiting());
+  place(planned, [&](const Planned &p) { return download(*p.file, u8::str(u8::path(dir_) / "_downloads")); }, true);
+  step.end();
 }
 
 // The archive of `depz engines pack`: the pinned vendor files themselves (as downloaded,
@@ -753,7 +831,8 @@ void Fetcher::pack(const std::vector<std::string> &packs, const std::string &arc
   const auto planned = plan(packs, false);  // for the target platform, not this host
   // Downloads are cached (and resumed) in this engines directory's _downloads/, under its lock;
   // the archive is made from a staging folder beside it.
-  DirLock lock(dir_, cfg_.wait_for_lock);
+  progress::Step step(tell_);
+  const DirLock lock(dir_, cfg_.wait_for_lock, waiting());
   const fs::path staging = u8::path(dir_) / "_tmp" / ("pack." + std::to_string(process_id()));
   std::error_code ec;
   fs::remove_all(staging, ec);
@@ -761,10 +840,18 @@ void Fetcher::pack(const std::vector<std::string> &packs, const std::string &arc
   const TempFolder cleanup{staging};
   json files = json::array();
   std::vector<std::string> members = {kPackAbout};
-  for (const auto &p : planned) {
+  const size_t items = planned.size() + 1;  // and the archive itself
+  uint64_t bytes = 0, written = 0;
+  for (size_t i = 0; i < planned.size(); i++) {
+    const Planned &p = planned[i];
+    tell_file(p.component->name, i + 1, items);
     const std::string got = download(*p.file, u8::str(u8::path(dir_) / "_downloads"));
     const std::string rel = "files/" + basename_of_url(p.file->url);
-    fs::copy_file(u8::path(got), staging / u8::path(rel), fs::copy_options::overwrite_existing);
+    progress::beside(tell_, threads::kInstall, [&] {
+      fs::copy_file(u8::path(got), staging / u8::path(rel), fs::copy_options::overwrite_existing);
+    });
+    if (tell_.cancelled()) stopped();
+    bytes += p.file->size;
     files.push_back({{"component", p.component->name}, {"file", rel}, {"sha256", p.file->sha256}, {"size", p.file->size}});
     members.push_back(rel);
   }
@@ -773,24 +860,32 @@ void Fetcher::pack(const std::vector<std::string> &packs, const std::string &arc
   std::sort(members.begin(), members.end());
   const std::string tmp_archive = archive_path + ".tmp" + std::to_string(process_id());
   try {
-    tar_write(tmp_archive, u8::str(staging), members);
+    tell_file(u8::str(u8::path(archive_path).filename()), items, items);
+    tar_write(tmp_archive, u8::str(staging), members, [&](size_t n) {
+      written += n;
+      if (!tell_.bytes(static_cast<int64_t>(written), static_cast<int64_t>(std::max(bytes, written)))) stopped();
+    });
     fs::rename(u8::path(tmp_archive), u8::path(archive_path));
   } catch (...) {
     fs::remove(u8::path(tmp_archive), ec);
     throw;
   }
+  step.end();
 }
 
 void Fetcher::install_from(const std::string &archive_path) {
   if (platform_ != host_platform())
     throw EngineError(DEPZ_E_INVALID_ARGUMENT, "install --from is for this host", {{"platform", platform_}, {"host", host_platform()}});
-  DirLock lock(dir_, cfg_.wait_for_lock);
+  progress::Step step(tell_);
+  const DirLock lock(dir_, cfg_.wait_for_lock, waiting());
   const fs::path staging = u8::path(dir_) / "_tmp" / ("from." + std::to_string(process_id()));
   std::error_code ec;
   fs::remove_all(staging, ec);
   fs::create_directories(staging);
   const TempFolder cleanup{staging};
-  tar_extract(archive_path, u8::str(staging));
+  tell_file(u8::str(u8::path(archive_path).filename()), 1, 1);
+  tell_detail(DEPZ_PROGRESS_DETAIL_UNPACKING);
+  tar_extract(archive_path, u8::str(staging), asking());
   if (!fs::exists(staging / kPackAbout))
     throw EngineError(DEPZ_E_INVALID_ARGUMENT, "not an archive of `depz engines pack`", {{"path", archive_path}});
   json about;
@@ -831,37 +926,26 @@ void Fetcher::install_from(const std::string &archive_path) {
     if (rel != kPackAbout && !by_member.count(rel))
       throw EngineError(DEPZ_E_INVALID_ARGUMENT, "the archive holds a file this SDK's manifest does not pin", {{"file", rel}});
   // Every pinned file present and the pinned one, before anything is installed.
+  tell_detail(DEPZ_PROGRESS_DETAIL_CHECKING);
   for (const auto &[rel, p] : by_member) {
     const fs::path file = staging / u8::path(rel);
     if (!fs::exists(file))
       throw EngineError(DEPZ_E_NOT_FOUND, "the archive lacks a file of its packs", {{"file", rel}, {"component", p->component->name}});
     uint64_t size = 0;
-    const std::string sha = sha256_file(u8::str(file), &size);
+    const std::string sha = sha256_file(u8::str(file), &size, asking());
     if (size != p->file->size || sha != p->file->sha256)
       throw EngineError(DEPZ_E_IO_ERROR, "a file of the archive is not the pinned one",
                         {{"file", rel}, {"component", p->component->name}, {"size", size}, {"expected_size", p->file->size},
                          {"sha256", sha}, {"expected_sha256", p->file->sha256}});
   }
-  std::vector<std::string> dirs;
+  std::vector<Planned> all;
+  std::map<const ComponentFile *, std::string> member_of;
   for (const auto &[rel, p] : by_member) {
-    const std::string name = p->component->dir_name(*p->file);
-    dirs.push_back(name);
-    const std::vector<std::string> gpu = gpu_to_keep(*p->file);
-    remove_if_damaged(u8::path(dir_) / "_runtimes" / name);
-    if (fs::exists(u8::path(dir_) / "_runtimes" / name)) {
-      const auto missing = gpu_missing(*p->component, *p->file, gpu);
-      if (missing.empty()) {
-        stats_.components_present++;
-        continue;
-      }
-      add_gpu_files(*p->component, *p->file, u8::str(staging / u8::path(rel)), missing);
-      stats_.components_installed++;
-      continue;
-    }
-    extract_component(*p->component, *p->file, u8::str(staging / u8::path(rel)), dir_, gpu);
-    stats_.components_installed++;
+    all.push_back(*p);
+    member_of[p->file] = u8::str(staging / u8::path(rel));
   }
-  write_ref(dirs);
+  place(all, [&](const Planned &p) { return member_of.at(p.file); }, false);
+  step.end();
 }
 
 size_t Fetcher::verify() {

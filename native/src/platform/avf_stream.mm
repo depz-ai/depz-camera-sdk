@@ -5,8 +5,6 @@
 // depends on it (getDevicesWithMediaType, avf_read_header, add_video_device,
 // configure_video_device, get_video_config, avf_read_packet); the choices are
 // avf_rules'. Compiled with ARC.
-//
-// HARDWARE-TESTED 2026-12-04 on a Mac with the DEPZ Clarity CN7U6JFABC (porting.md).
 #import <AVFoundation/AVFoundation.h>
 #include <TargetConditionals.h>
 #import <CoreMedia/CoreMedia.h>

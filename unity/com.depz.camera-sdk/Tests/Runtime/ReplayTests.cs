@@ -15,7 +15,7 @@ namespace Depz.Camera.Sdk.Unity.Tests
 {
     public sealed class ReplayTests
     {
-        private static string Recording()
+        internal static string Recording()
         {
             var path = Environment.GetEnvironmentVariable("DEPZ_UNITY_TEST_RECORDING");
             if (string.IsNullOrEmpty(path)) path = System.IO.Path.GetFullPath("DepzTestData/recording.mkv");

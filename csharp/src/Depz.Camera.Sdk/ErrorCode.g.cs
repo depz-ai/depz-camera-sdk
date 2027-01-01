@@ -61,7 +61,7 @@ public enum ErrorCode
     FlashAborted = 25,
     /// <summary>the system does not offer what was asked (no controls, no serial, no engine)</summary>
     Unavailable = 26,
-    /// <summary>writing a camera's firmware or calibration is not available on this operating system yet (Windows: until that path is verified on hardware); nothing was written</summary>
+    /// <summary>writing a camera's firmware or calibration is not available on this operating system; nothing was written</summary>
     UnsupportedPlatform = 27,
     /// <summary>an argument has the wrong type or value, or names a choice that is not one of the allowed ones</summary>
     InvalidArgument = 28,
@@ -131,7 +131,7 @@ public static class ErrorCodeExtensions
             [ErrorCode.FirmwareImage] = ("firmware_image", "the firmware image could not be built or fails a structural check (the camera was not written)"),
             [ErrorCode.FlashAborted] = ("flash_aborted", "a firmware flash, update or restore stopped; the exception's camera_state says what the camera runs now (unchanged, isp: recovery mode, flashed, partial, unknown)"),
             [ErrorCode.Unavailable] = ("unavailable", "the system does not offer what was asked (no controls, no serial, no engine)"),
-            [ErrorCode.UnsupportedPlatform] = ("unsupported_platform", "writing a camera's firmware or calibration is not available on this operating system yet (Windows: until that path is verified on hardware); nothing was written"),
+            [ErrorCode.UnsupportedPlatform] = ("unsupported_platform", "writing a camera's firmware or calibration is not available on this operating system; nothing was written"),
             [ErrorCode.InvalidArgument] = ("invalid_argument", "an argument has the wrong type or value, or names a choice that is not one of the allowed ones"),
             [ErrorCode.NotFound] = ("not_found", "a file, camera, model, stage, control or other named thing does not exist"),
             [ErrorCode.IoError] = ("io_error", "the operating system refused an operation or a file could not be read or written"),

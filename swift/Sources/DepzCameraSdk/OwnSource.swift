@@ -86,7 +86,7 @@ public final class CustomFrameSource: FrameSource {
             throw DepzError.of(status: status)
         }
         self.own = own
-        super.init(try SourceRef(owning: raw))
+        super.init(try SourceRef(owning: raw, in: ctx))
     }
 }
 

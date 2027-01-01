@@ -16,6 +16,10 @@
 // 1 point for a metric model, 2 or more at different depths for a relative one); "Reset scale"
 // gives the model's defaults back.
 //
+// The model is made and the pipeline started on the worker thread too: a first start may download a model or build an
+// engine for minutes. DepzUnityProgress.OnMainThread brings the progress to the main thread, which shows it;
+// OnDestroy cancels it.
+//
 // A recording instead of a camera: RecordingPath, or -depzRecording <path> on the command line.
 // MaxFrames (or -depzFrames <n>) stops after n frames; in batch mode the player then quits
 // (exit code 0 when frames arrived, 1 when not).
@@ -24,6 +28,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Threading;
 using Depz.Camera.Sdk;
+using Depz.Camera.Sdk.Unity;
 using UnityEngine;
 
 namespace Depz.Camera.Sdk.Samples
@@ -56,7 +61,7 @@ namespace Depz.Camera.Sdk.Samples
         private DepthStage _depth;
         private bool _mono;
         private readonly List<(double X, double Y, double DistanceM)> _scalePoints = new List<(double, double, double)>();
-        private string _scaleKind = "";
+        private volatile string _scaleKind = "";
 
         private const int FreshBit = 4;   // _ready's flag: a frame the main thread has not taken yet
 
@@ -64,6 +69,9 @@ namespace Depz.Camera.Sdk.Samples
         private Inference _inference;
         private Pipeline _pipeline;
         private Thread _worker;
+        private readonly CancellationTokenSource _cancel = new CancellationTokenSource();
+        private string _progress = "";     // what the start is at (main thread)
+        private volatile bool _running;    // the pipeline has started
         private volatile bool _stop;
         private volatile bool _failed;   // the worker ended with an error (_status), not reported yet
 
@@ -88,40 +96,52 @@ namespace Depz.Camera.Sdk.Samples
             ReadCommandLine();
             _cameras = ListCameras();
             Debug.Log("DEPZ live depth: " + _cameras);
-            try
+            var progress = DepzUnityProgress.OnMainThread(e => _progress = Describe(e), _cancel.Token);
+            _worker = new Thread(() => Work(progress)) { IsBackground = true, Name = "DEPZ live depth" };
+            _worker.Start();
+        }
+
+        // one line for a person: what the first start is at
+        private static string Describe(ProgressEvent e)
+        {
+            var time = $"{(int)e.ElapsedS} s";
+            switch (e.Step)
             {
-                FrameSource source = string.IsNullOrEmpty(RecordingPath)
-                    ? new CameraSource(DepzSdk.FindCamera())
-                    : new MkvSource(RecordingPath, ReplayMode.EveryFrame, loop: MaxFrames == 0, pacePlayback: true);
-                // a mono camera or a one-eye recording has one eye: the model for one eye, whatever
-                // MonoModel says
-                var mono = _mono = MonoModel || (source is CameraSource cs && !cs.CameraInfo.IsStereo)
-                                   || (source is MkvSource ms && OneEyeRecording(ms));
-                var (family, variant) = mono
-                    ? DepzInference.DefaultModel(mono: true) ?? throw new DepzException(ErrorCode.NotFound, "the catalog names no model for one eye")
-                    : ("sgbm", "360x640");
-                _inference = DepzInference.BuildInference(family, variant, mono ? "onnx-cpu" : null);
-                _depth = new DepthStage(_inference);
-                _pipeline = new Pipeline(source, new Stage[] { _depth },
-                    new PipelineConfig
-                    {
-                        Streams = Streams.Depth, MaxOutputQueue = 2, OutputDropPolicy = DropPolicy.DropOldest,
-                        MonoEye = mono ? MonoEye : (Eye?)null,
-                    });
-                _pipeline.Start();
-                var info = _pipeline.Info;
-                _scaleKind = info.DepthScaleKind;
-                _status = "running: " + (string.IsNullOrEmpty(RecordingPath) ? "camera" : RecordingPath) + ", " + info.ModelLabel
-                          + (info.MonoEyeApplies ? ", " + MonoEye + " eye" : "");
-                _worker = new Thread(Work) { IsBackground = true, Name = "DEPZ live depth" };
-                _worker.Start();
+                case ProgressStep.Camera: return "opening the camera " + e.Name;
+                case ProgressStep.Download:
+                    return e.Total > 0 && e.Done is { } done ? $"downloading {e.Name}: {done / 1e6:0.0} of {e.Total / 1e6:0.0} MB" : "downloading " + e.Name;
+                case ProgressStep.Prepare: return $"preparing the model on {e.Name}, {time}";
+                default: return $"{e.Step}, {time}";
             }
-            catch (DepzException e)
-            {
-                _status = "failed: " + e.Code.Value() + ": " + e.Message;
-                Debug.LogError("DEPZ live depth " + _status);
-                if (Application.isBatchMode) Application.Quit(1);
-            }
+        }
+
+        // on the worker thread
+        private void Open(ProgressCallback progress)
+        {
+            FrameSource source = string.IsNullOrEmpty(RecordingPath)
+                ? new CameraSource(DepzSdk.FindCamera())
+                : new MkvSource(RecordingPath, ReplayMode.EveryFrame, loop: MaxFrames == 0, pacePlayback: true);
+            // a mono camera or a one-eye recording has one eye: the model for one eye, whatever
+            // MonoModel says
+            var mono = _mono = MonoModel || (source is CameraSource cs && !cs.CameraInfo.IsStereo)
+                               || (source is MkvSource ms && OneEyeRecording(ms));
+            var (family, variant) = mono
+                ? DepzInference.DefaultModel(mono: true) ?? throw new DepzException(ErrorCode.NotFound, "the catalog names no model for one eye")
+                : ("sgbm", "360x640");
+            _inference = DepzInference.BuildInference(family, variant, mono ? "onnx-cpu" : null, progress: progress);
+            _depth = new DepthStage(_inference);
+            _pipeline = new Pipeline(source, new Stage[] { _depth },
+                new PipelineConfig
+                {
+                    Streams = Streams.Depth, MaxOutputQueue = 2, OutputDropPolicy = DropPolicy.DropOldest,
+                    MonoEye = mono ? MonoEye : (Eye?)null,
+                });
+            _pipeline.Start(progress: progress);
+            var info = _pipeline.Info;
+            _scaleKind = info.DepthScaleKind;
+            _status = "running: " + (string.IsNullOrEmpty(RecordingPath) ? "camera" : RecordingPath) + ", " + info.ModelLabel
+                      + (info.MonoEyeApplies ? ", " + MonoEye + " eye" : "");
+            _running = true;
         }
 
         private void ReadCommandLine()
@@ -157,13 +177,14 @@ namespace Depz.Camera.Sdk.Samples
             }
         }
 
-        // the worker thread: frames -> grey pixels in _buffers[_back] -> published as _ready
-        private void Work()
+        // the worker thread: the start, then frames -> grey pixels in _buffers[_back] -> published as _ready
+        private void Work(ProgressCallback progress)
         {
             var timeout = TimeSpan.FromMilliseconds(200);
-            var running = _status;
             try
             {
+                Open(progress);
+                var running = _status;
                 while (!_stop)
                 {
                     using (var packet = _pipeline.Get(timeout))
@@ -197,6 +218,7 @@ namespace Depz.Camera.Sdk.Samples
                     }
                 }
             }
+            catch (DepzException e) when (e.Code == ErrorCode.Aborted && _cancel.IsCancellationRequested) { }   // OnDestroy
             catch (DepzException e)
             {
                 _status = "failed: " + e.Code.Value() + ": " + e.Message;
@@ -276,8 +298,8 @@ namespace Depz.Camera.Sdk.Samples
                     e.Use();
                 }
             }
-            GUI.Label(new Rect(10, 10, Screen.width - 20, 100), _cameras + _status + (_scaleKind.Length > 0 ? ", depth: " + _scaleKind : ""));
-            if (_depth == null || !_mono) return;
+            GUI.Label(new Rect(10, 10, Screen.width - 20, 100), _cameras + (_status == "starting" && _progress.Length > 0 ? _progress : _status) + (_scaleKind.Length > 0 ? ", depth: " + _scaleKind : ""));
+            if (!_running || !_mono) return;
             var x = Screen.width - 230f;
             GUI.Label(new Rect(x, 10, 220, 20), $"scale points: {_scalePoints.Count} (click the picture)");
             if (GUI.Button(new Rect(x, 35, 105, 25), "Fit scale")) Scale(() => _depth.FitDepthScale(_scalePoints));
@@ -305,12 +327,19 @@ namespace Depz.Camera.Sdk.Samples
         private void OnDestroy()
         {
             _stop = true;
-            _worker?.Join(2000);
+            _cancel.Cancel();   // a start under way ends at its next event
+            if (_worker == null || _worker.Join(3000)) Release();
+            else ThreadPool.QueueUserWorkItem(_ => { _worker.Join(); Release(); });   // an engine's build ends first
+            if (_texture != null) Destroy(_texture);
+        }
+
+        // after the worker's end
+        private void Release()
+        {
             _pipeline?.Stop();
             _pipeline?.Dispose();
             _depth?.Dispose();
             _inference?.Dispose();
-            if (_texture != null) Destroy(_texture);
         }
     }
 }

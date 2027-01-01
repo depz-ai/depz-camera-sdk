@@ -13,7 +13,7 @@
 //
 // options: --engines-dir <dir>, --index-mirror <base URL or folder> (DEPZ_ENGINE_INDEX),
 // --accept-license <id>[,<id>...], --ref-id <id>, --json,
-// --yes (accepted; nothing is asked either way).
+// --yes (accepted; nothing is asked either way). Progress on standard error: DEPZ_PROGRESS.
 #include <depz/inference.h>
 
 #include <algorithm>
@@ -59,18 +59,6 @@ int failed(const char *what) {
     if (depz_last_error_details(d.data(), d.size(), &needed) == DEPZ_OK) std::fprintf(stderr, "  %s\n", d.c_str());
   }
   return 1;
-}
-
-// Progress on stderr: one line per tenth of a download.
-int32_t on_progress(void *user, const char *stage, int64_t done, int64_t total) {
-  int *last = static_cast<int *>(user);
-  if (total <= 0) return 0;
-  const int tenth = static_cast<int>(done * 10 / total);
-  if (tenth != *last) {
-    *last = tenth;
-    std::fprintf(stderr, "%s: %d%% of %.1f MB\n", stage, tenth * 10, static_cast<double>(total) / 1e6);
-  }
-  return 0;
 }
 
 std::string list_json(const depz_engines_options_t &o) {
@@ -129,7 +117,13 @@ int run(const std::vector<std::string> &args) {
   o.platform = platform.empty() ? nullptr : platform.c_str();
   o.accept_licenses = licences.empty() ? nullptr : licences.c_str();
   o.ref_id = ref_id.empty() ? nullptr : ref_id.c_str();
-  int last_tenth = -1;
+  struct Context {  // how the progress is shown (DEPZ_PROGRESS)
+    depz_context *c = nullptr;
+    ~Context() { depz_context_release(c); }
+  } ctx;
+  depz_config_t config;
+  depz_config_init(&config);
+  if (depz_config_from_env(&config) != DEPZ_OK || depz_context_create(&config, &ctx.c) != DEPZ_OK) return failed(cmd.c_str());
   std::string packs;
   for (const auto &p : positional) packs += (packs.empty() ? "" : ",") + p;
 
@@ -152,10 +146,10 @@ int run(const std::vector<std::string> &args) {
   if (cmd == "install") {
     if (!from.empty()) {
       if (!positional.empty()) return usage(stderr);
-      return depz_engines_install_from(&o, from.c_str(), on_progress, &last_tenth) == DEPZ_OK ? 0 : failed("install --from");
+      return depz_engines_install_from(&o, from.c_str(), depz_progress_print, ctx.c) == DEPZ_OK ? 0 : failed("install --from");
     }
     if (packs.empty()) return usage(stderr);
-    if (depz_engines_install(&o, packs.c_str(), on_progress, &last_tenth) != DEPZ_OK) return failed("install");
+    if (depz_engines_install(&o, packs.c_str(), depz_progress_print, ctx.c) != DEPZ_OK) return failed("install");
     // A pack whose runtime comes with the SDK (bundled) had nothing to install: say so.
     std::vector<std::string> asked;
     for (size_t at = 0; at <= packs.size();) {
@@ -187,7 +181,7 @@ int run(const std::vector<std::string> &args) {
   }
   if (cmd == "pack") {
     if (packs.empty() || out.empty()) return usage(stderr);
-    return depz_engines_pack(&o, packs.c_str(), out.c_str(), on_progress, &last_tenth) == DEPZ_OK ? 0 : failed("pack");
+    return depz_engines_pack(&o, packs.c_str(), out.c_str(), depz_progress_print, ctx.c) == DEPZ_OK ? 0 : failed("pack");
   }
   return usage(stderr);
 }

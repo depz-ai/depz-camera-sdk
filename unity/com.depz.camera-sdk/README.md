@@ -7,7 +7,7 @@ NuGet package's `netstandard2.1` build, byte for byte, with the same native libr
 
 | | |
 |---|---|
-| Unity | 2021.3 or newer (API compatibility level .NET Standard 2.1 or .NET Framework). Tested with 6000.3.5f2 |
+| Unity | 2021.3 or newer (API compatibility level .NET Standard 2.1 or .NET Framework). |
 | Scripting backends | Mono and IL2CPP |
 | Editor and players | Windows x64, Linux x64, macOS 15 or newer on Apple Silicon (arm64) |
 | Not supported yet | Android, iOS, WebGL, Intel Macs, Windows and Linux on ARM |
@@ -19,28 +19,28 @@ NuGet package's `netstandard2.1` build, byte for byte, with the same native libr
 choose **Add package from git URL...**, and enter:
 
 ```
-https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.9.7
+https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.9.8
 ```
 
 or add it to `Packages/manifest.json`:
 
 ```json
-"com.depz.camera-sdk": "https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.9.7"
+"com.depz.camera-sdk": "https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.9.8"
 ```
 
-The URL is pinned to the release tag (`#v0.9.7`); never point it at a branch. The public
+The URL is pinned to the release tag (`#v0.9.8`); never point it at a branch. The public
 repository carries the package as released, native libraries included: the same files as the
 release's tarball. Only final releases are in that repository. A release candidate such as
 `0.3.0rc2` has no `#v0.3.0rc2` there: install its tarball instead.
 
 **From the GitHub Release (a tarball).** Every release, candidates included, attaches
-`com.depz.camera-sdk-<version>.tgz` (`v0.9.7`: `com.depz.camera-sdk-0.9.7.tgz`). In Unity, open
+`com.depz.camera-sdk-<version>.tgz` (`v0.9.8`: `com.depz.camera-sdk-0.9.8.tgz`). In Unity, open
 **Window > Package Manager**, click **+**, choose **Add package from tarball...**, and pick the
 file. To keep the file with the project, put it under `Packages/` and reference it in
 `Packages/manifest.json`:
 
 ```json
-"com.depz.camera-sdk": "file:com.depz.camera-sdk-0.9.7.tgz"
+"com.depz.camera-sdk": "file:com.depz.camera-sdk-0.9.8.tgz"
 ```
 
 OpenUPM and the Asset Store come later.
@@ -76,6 +76,18 @@ threads. Do not touch Unity objects there. Hand the data to the main thread inst
 sample shows one way to do this without allocating per frame: three preallocated buffers, a
 lock-free exchange that keeps only the newest frame, and `Texture2D.LoadRawTextureData` plus
 `Apply` in `Update`.
+
+**The first start** may download a model or build an engine for minutes, and these calls block:
+make them on another thread. `DepzUnityProgress.OnMainThread` (namespace `Depz.Camera.Sdk.Unity`) brings the
+progress to the main thread, where a script may show it, and a `CancellationToken` ends the call:
+
+```csharp
+var progress = DepzUnityProgress.OnMainThread(e => label.text = $"{e.Step} {e.Name} {e.Done} of {e.Total}", cancel.Token);
+await Task.Run(() => DepzInference.PrepareModel("lite-any-stereo", "v2-s-320x192", progress: progress));
+```
+
+`BuildInference`, `Pipeline.Start` and the installs take the same function; `DepzSdk.SetProgress` sets it for the
+whole program. The sample does this. In Unity the SDK writes no progress to the terminal by itself.
 
 **A camera that delivers nothing.** If an open camera sends no frame for
 `PipelineConfig.NoFramesAfterS` (10 s), the pipeline reports it (`LastError`, `NoFrames`) and
@@ -122,5 +134,4 @@ batch mode the player then quits, with exit code 0 when frames arrived.
 ## macOS
 
 Unity loads `libdepz.dylib`, and the other two libraries name `@rpath/libdepz.1.dylib`.
-The load order above is meant to satisfy that. The macOS libraries' import settings are
-tested, but the package has not yet run on a Mac.
+The load order above satisfies that. macOS is a preview.

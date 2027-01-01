@@ -6,6 +6,7 @@
 
 #include "common/u8path.hpp"
 #include "engines/errors.hpp"
+#include "engines/not_written.hpp"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -48,7 +49,7 @@ FileLock::~FileLock() {
 
 FileLock::FileLock(const std::string &path, bool wait) {
   fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-  if (fd_ < 0) throw EngineError(DEPZ_E_IO_ERROR, "the lock file cannot be opened", {{"path", path}});
+  if (fd_ < 0) throw not_written("the lock file cannot be opened", path, errno);
   while (flock(fd_, LOCK_EX | (wait ? 0 : LOCK_NB)) != 0) {
     if (errno == EINTR) continue;
     const int err = errno;

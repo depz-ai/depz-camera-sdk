@@ -144,6 +144,9 @@
             <summary>A resolved camera: identity, capture modes, calibration. Holds no device
             open (Python: CameraInfo).</summary>
         </member>
+        <member name="F:Depz.Camera.Sdk.CameraInfo.Ctx">
+            <summary>The context it was found in, which its source runs in.</summary>
+        </member>
         <member name="P:Depz.Camera.Sdk.CameraInfo.Serial">
             <summary>The camera's serial.</summary>
         </member>
@@ -605,6 +608,212 @@
             <summary>The view window of a wide-angle camera's canvas (fisheye, EUCM, splined) the frame
             was rectified onto, with its mask and outline; null on a pinhole calibration or a frame not
             rectified (Python: FramePacket.view).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.CheckStatus">
+            <summary>How one line of the self-check came out.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.CheckStatus.Ok">
+            <summary>It is in order.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.CheckStatus.Info">
+            <summary>A fact, neither good nor bad.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.CheckStatus.Warn">
+            <summary>Something does not work or may not; the rest does.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.CheckStatus.Fail">
+            <summary>The SDK cannot do its work here until this is repaired.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.CheckItem">
+            <summary>One line of the self-check. Id: what was looked at ("engines", "cameras", "camera_access",
+            "model_cache", "disk", ...); Code: which case of it, for programs, "" when there is one only; Message: a
+            sentence for people; Fix: the one command that repairs it, or what to do, "" when nothing is wrong.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CheckItem.#ctor(System.String,Depz.Camera.Sdk.CheckStatus,System.String,System.String,System.String)">
+            <summary>One line of the self-check. Id: what was looked at ("engines", "cameras", "camera_access",
+            "model_cache", "disk", ...); Code: which case of it, for programs, "" when there is one only; Message: a
+            sentence for people; Fix: the one command that repairs it, or what to do, "" when nothing is wrong.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.CheckReport">
+            <summary>What <see cref="M:Depz.Camera.Sdk.DepzInference.Check(System.String,System.Boolean)"/> found. Checks: each thing it looked at; Json: the whole
+            report, as `depz-camera check --json` prints it (schema depz.check/1): also the versions, the computer, the
+            engines, the cameras and the model folder.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.CheckReport.#ctor(System.Collections.Generic.IReadOnlyList{Depz.Camera.Sdk.CheckItem},System.String)">
+            <summary>What <see cref="M:Depz.Camera.Sdk.DepzInference.Check(System.String,System.Boolean)"/> found. Checks: each thing it looked at; Json: the whole
+            report, as `depz-camera check --json` prints it (schema depz.check/1): also the versions, the computer, the
+            engines, the cameras and the model folder.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.CheckReport.Ok">
+            <summary>No check failed.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.DepzInference">
+            <summary>The models, the engines and the cache (Python: the module depz_camera_sdk_inference).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.Check(System.String,System.Boolean)">
+            <summary>Looks at this computer (Python: check): what is installed for the SDK, what is missing and the
+            one command that repairs it. Writes nothing, uses no network, opens no camera's stream. Blocks a few
+            seconds at most. expectEngine: the engine this installation is for ("tensorrt", "cuda", "cpu", ...): not there
+            is a failure; null: the board's own, else any. cameraScan false: the cameras are listed only.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.Configure(Depz.Camera.Sdk.InferenceSettings)">
+            <summary>Puts the inference settings of the SDK (Python: configure_inference): in force until the
+            next call, whatever <see cref="M:Depz.Camera.Sdk.DepzSdk.Configure(Depz.Camera.Sdk.Settings)"/> does.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.Context">
+            <summary>The context of the settings in force with the inference settings on it: each new
+            native context starts with the library's defaults.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.CurrentInferenceSettings">
+            <summary>The inference settings in force: the last <see cref="M:Depz.Camera.Sdk.DepzInference.Configure(Depz.Camera.Sdk.InferenceSettings)"/>'s, else
+            <see cref="M:Depz.Camera.Sdk.InferenceSettings.FromEnv"/>. Python: current_inference_settings.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.ListModels">
+            <summary>The catalog's models (contracts/models.json).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.DescribeEngines">
+            <summary>Every engine and whether this host runs it, a snapshot.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.ModelSupport(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
+            <summary>Whether an engine may run a model at a size; size null: the variant's own.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.InputSizeSupport(System.String,System.String)">
+            <summary>Which input sizes BuildInference's inputSize takes for a model on an engine (null:
+            the default rule's): "any" (a multiple of the engine's step; Sizes the catalog's) or
+            "listed" (only Sizes), each (height, width). An unknown model: DepzException(not_found).
+            Python: input_size_support.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.ModelFiles(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
+            <summary>The files DownloadModel fetches (and BuildInference runs) for the same arguments,
+            without fetching anything: absolute paths under the cache root, the entry point first
+            (none for a classical matcher). The request is checked as DownloadModel checks it.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.DefaultModel(System.String,System.Boolean)">
+            <summary>The model to run on an engine when nobody chooses one, on this host: (family,
+            variant), or null (none for this engine here; engine null: none). A recommendation: the
+            SDK never applies it. mono: the model for a depth source of one eye (a mono camera, or a
+            monocular model on one eye of a stereo camera), whatever the engine: the catalog's
+            default_for "mono" (Metric3D). Python: default_model(engine_slug, mono=).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.ParseEngineSlug(System.String)">
+            <summary>An engine slug's two parts ("openvino-GPU.0": "openvino", "GPU.0"; a bare kind: its
+            tail ""). A malformed slug: DepzException(invalid_argument). Python: parse_engine_slug.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.IsModelCached(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
+            <summary>Whether a build with the same arguments starts from the cache, without the network
+            (engine null: the files of any engine the default rule would try are enough, as one whose
+            file cannot be had gives way). For offline preparation (Python: is_model_cached); not needed before
+            <see cref="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)"/>, which fetches what it lacks.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.DownloadModel(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback)">
+            <summary>Downloads (and checks) a model's files for an engine and size. Blocks. For
+            offline preparation - an installer, a cache filled ahead of time (Python:
+            download_model); not needed before <see cref="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)"/>, which fetches what it
+            lacks on first use. progress: the step Download, which of how many files, its bytes, the
+            speed, the time left; nothing when all is there. A cancel keeps what came, and the next call
+            goes on from it. null: <see cref="M:Depz.Camera.Sdk.DepzSdk.SetProgress(Depz.Camera.Sdk.ProgressCallback)"/>'s function.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)">
+            <summary>Loads a model on an engine (Python: build_inference). engine null: the first
+            engine of the host the rule allows; options null: the engine's defaults. The model's
+            files are downloaded on first use when the cache lacks them. progress: the steps Download and
+            Prepare (ProgressDetail.Building: TensorRT makes the model's plan, minutes, once per model, size and
+            GPU); return false to cancel (ErrorCode.Aborted, nothing created). null:
+            <see cref="M:Depz.Camera.Sdk.DepzSdk.SetProgress(Depz.Camera.Sdk.ProgressCallback)"/>'s function.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.PrepareModel(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.EngineOptions,Depz.Camera.Sdk.ProgressCallback)">
+            <summary>Makes a later start with the same arguments fast: downloads the model and makes its engine once,
+            so that a TensorRT plan is built and kept, then releases it. For an installer or a program's first screen.
+            Blocks. An engine whose pack is missing is an error that names the install (<see cref="M:Depz.Camera.Sdk.DepzInference.InstallEngines(System.Collections.Generic.IReadOnlyList{System.String},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineInstallOptions)"/>);
+            nothing is installed here. Arguments and progress as <see cref="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)"/>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.InstallEngines(System.Collections.Generic.IReadOnlyList{System.String},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineInstallOptions)">
+            <summary>Installs engine packs (the runtimes the neural engines need: "cpu", "dml",
+            "openvino", "cuda12-bundled", ...; contracts/models/engines.json) once per machine, as
+            `depz engines install` does: downloads (resuming an interrupted download), checks each
+            file's sha256 and size, and extracts it into the engines folder under its lock. Blocks;
+            an installed pack is not downloaded again. progress: the step Engines, the bytes of
+            each file; return false to cancel (ErrorCode.Aborted; the partial download stays and the
+            next call resumes it). Errors (DepzException): InvalidArgument (no pack, a name with a
+            comma, a licence not accepted: details "licence"), NotFound (no pack of that name:
+            details "packs"), UnsupportedPlatform (the pack has no files for this host),
+            DownloadFailed (the network, a file that is not the pinned one), IoError (the folder).
+            Another process installing into the folder holds its lock: this call waits for it
+            (ProgressDetail.WaitingForOther). A model on the pack's engine can be built right after, in the
+            same process.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.InstallEnginesFrom(System.String,Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineInstallOptions)">
+            <summary>Installs the packs of an archive written by `depz engines pack` (for a machine
+            without network): every file must be one this SDK pins for those packs on this host;
+            anything else is refused before anything is installed. No network. Blocks.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.NameInstallCall(System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})">
+            <summary>The library's "engine pack not installed: depz engines install X" names the
+            native command; a C# program installs with <see cref="M:Depz.Camera.Sdk.DepzInference.InstallEngines(System.Collections.Generic.IReadOnlyList{System.String},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineInstallOptions)"/>, so its message
+            names that call (details "install" keep the command).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.ListEnginePacks(Depz.Camera.Sdk.EngineInstallOptions)">
+            <summary>The engine packs of the manifest for this platform: each with its engines,
+            whether the platform has files for it, whether it is installed, its download and disk
+            sizes and its components (as `depz engines list`). Reads the engines folder only.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.VerifyEngines(Depz.Camera.Sdk.EngineInstallOptions)">
+            <summary>Re-hashes every installed engine file; returns how many were checked. A file
+            that differs from the pinned one: DepzException(IoError, details "mismatched").</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.PruneEngines(Depz.Camera.Sdk.EngineInstallOptions)">
+            <summary>Removes the engine components no installed SDK's reference names (another SDK's
+            keeps them) and completed downloads (an unfinished one stays, to resume); returns the
+            components removed. Only when called.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.ListEngines(System.String)">
+            <summary>Engine slugs of a scope, in the contract's order (Python: list_engines):
+            "available" (runs on this host now, without the hidden ones: what a program offers),
+            "detected" (runs here, hidden ones too), "full" (every engine the SDK knows, no host
+            check) or "hidden" (the policy-hidden ones). Another scope: DepzException(InvalidArgument).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.ProbeEngine(System.String)">
+            <summary>Whether an engine runs here: loads its runtime and checks the device and driver
+            (<see cref="P:Depz.Camera.Sdk.EngineInfo.Usable"/> 0 or 1; cached per process). DescribeEngines only looks
+            at files.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.EngineCacheStatus(System.String,System.String)">
+            <summary>What the engine caches hold for one model variant (its TensorRT plans: a
+            settings panel shows it and offers <see cref="M:Depz.Camera.Sdk.DepzInference.ClearEngineCaches(System.Collections.Generic.IReadOnlyList{System.String},System.String,System.String)"/> for the variant
+            after a GPU or power-mode change). An unknown family or variant: DepzException(NotFound).
+            Python: engine_cache_status.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.ClearEngineCaches(System.Collections.Generic.IReadOnlyList{System.String},System.String,System.String)">
+            <summary>Deletes engine caches under the cache root (<see cref="M:Depz.Camera.Sdk.DepzSdk.GetCacheDir"/>);
+            downloaded models are kept. kinds: "openvino", "onnx", "tensorrt", "mnn" (a program's own
+            ONNX files converted on the device), "coreml", "migraphx"; null: all. With family and
+            variant (both or neither): only that variant's TensorRT plans (kinds null or
+            "tensorrt"). Returns what was deleted (the folders, or the variant's files); a file that
+            cannot be deleted does not stop the rest. Call it with no engine running. Errors: an
+            unknown kind, one of family / variant, another kind with a family: InvalidArgument; an
+            unknown family or variant: NotFound - nothing deleted. A list of more than 1 MiB of paths:
+            InvalidArgument with details "cleared" true (the caches ARE cleared, the list is lost).
+            Python: clear_engine_caches.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.AddEngineSearchPath(System.String)">
+            <summary>Adds a directory the engines' runtimes are searched in (process-wide).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.PlanRegion(System.Nullable{System.ValueTuple{System.Double,System.Double,System.Double,System.Double}},System.String,System.String,System.ValueTuple{System.Int32,System.Int32},System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
+            <summary>What a pipeline is built with to run a model on a region (Python: plan_region): the
+            region, the model input that holds it, and what the plan made of the rectangle. roi: x, y, w,
+            h, fractions of the rectified frame; null: the whole frame (Region null, ModelInput the
+            variant's own size, or the portrait one for a portrait eye). inference / variant: the model
+            (models.json slug and variant); eyeSize: one camera eye (Width, Height), only its aspect
+            ratio matters; engine: null, the engine <see cref="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)"/> would take; fullSize: the
+            model input (Height, Width) the whole frame runs at (the region's density), null its own.
+            Pure: no download, no pipeline. An unknown model or variant: DepzException(NotFound);
+            a bad eye size, rectangle or full size: DepzException(InvalidArgument).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzInference.InputSizeForEye(System.String,System.String,System.ValueTuple{System.Int32,System.Int32},System.String)">
+            <summary>The model input (Height, Width) to build variant with for the whole frame of a camera
+            whose eye is eyeSize (Width, Height); null: the variant's own size (a landscape or square
+            eye). A portrait eye (a Varius V) gets a portrait input. Python: input_size_for_eye (the
+            whole-frame plan's model input).</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.ControlScope">
             <summary>Who a control belongs to.</summary>
@@ -1110,7 +1319,7 @@
             <summary>the system does not offer what was asked (no controls, no serial, no engine)</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.ErrorCode.UnsupportedPlatform">
-            <summary>writing a camera's firmware or calibration is not available on this operating system yet (Windows: until that path is verified on hardware); nothing was written</summary>
+            <summary>writing a camera's firmware or calibration is not available on this operating system; nothing was written</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.ErrorCode.InvalidArgument">
             <summary>an argument has the wrong type or value, or names a choice that is not one of the allowed ones</summary>
@@ -1807,158 +2016,6 @@
             input (Height, Width) to build the model at (<see cref="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)"/>'s input
             size; null: the variant's own).</summary>
         </member>
-        <member name="T:Depz.Camera.Sdk.DepzInference">
-            <summary>The models, the engines and the cache (Python: the module depz_camera_sdk_inference).</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.Configure(Depz.Camera.Sdk.InferenceSettings)">
-            <summary>Puts the inference settings of the SDK (Python: configure_inference): in force until the
-            next call, whatever <see cref="M:Depz.Camera.Sdk.DepzSdk.Configure(Depz.Camera.Sdk.Settings)"/> does.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.Context">
-            <summary>The context of the settings in force with the inference settings on it: each new
-            native context starts with the library's defaults.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.CurrentInferenceSettings">
-            <summary>The inference settings in force: the last <see cref="M:Depz.Camera.Sdk.DepzInference.Configure(Depz.Camera.Sdk.InferenceSettings)"/>'s, else
-            <see cref="M:Depz.Camera.Sdk.InferenceSettings.FromEnv"/>. Python: current_inference_settings.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.ListModels">
-            <summary>The catalog's models (contracts/models.json).</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.DescribeEngines">
-            <summary>Every engine and whether this host runs it, a snapshot.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.ModelSupport(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
-            <summary>Whether an engine may run a model at a size; size null: the variant's own.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.InputSizeSupport(System.String,System.String)">
-            <summary>Which input sizes BuildInference's inputSize takes for a model on an engine (null:
-            the default rule's): "any" (a multiple of the engine's step; Sizes the catalog's) or
-            "listed" (only Sizes), each (height, width). An unknown model: DepzException(not_found).
-            Python: input_size_support.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.ModelFiles(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
-            <summary>The files DownloadModel fetches (and BuildInference runs) for the same arguments,
-            without fetching anything: absolute paths under the cache root, the entry point first
-            (none for a classical matcher). The request is checked as DownloadModel checks it.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.DefaultModel(System.String,System.Boolean)">
-            <summary>The model to run on an engine when nobody chooses one, on this host: (family,
-            variant), or null (none for this engine here; engine null: none). A recommendation: the
-            SDK never applies it. mono: the model for a depth source of one eye (a mono camera, or a
-            monocular model on one eye of a stereo camera), whatever the engine: the catalog's
-            default_for "mono" (Metric3D). Python: default_model(engine_slug, mono=).</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.ParseEngineSlug(System.String)">
-            <summary>An engine slug's two parts ("openvino-GPU.0": "openvino", "GPU.0"; a bare kind: its
-            tail ""). A malformed slug: DepzException(invalid_argument). Python: parse_engine_slug.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.IsModelCached(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
-            <summary>Whether a build with the same arguments starts from the cache, without the network
-            (engine null: the files of any engine the default rule would try are enough, as one whose
-            file cannot be had gives way). For offline preparation (Python: is_model_cached); not needed before
-            <see cref="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)"/>, which fetches what it lacks.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.DownloadModel(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback)">
-            <summary>Downloads (and checks) a model's files for an engine and size. Blocks. For
-            offline preparation - an installer, a cache filled ahead of time (Python:
-            download_model); not needed before <see cref="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)"/>, which fetches what it
-            lacks on first use.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)">
-            <summary>Loads a model on an engine (Python: build_inference). engine null: the first
-            engine of the host the rule allows; options null: the engine's defaults. The model's
-            files are downloaded on first use (progress: the "download" stage) when the cache
-            lacks them.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.InstallEngines(System.Collections.Generic.IReadOnlyList{System.String},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineInstallOptions)">
-            <summary>Installs engine packs (the runtimes the neural engines need: "cpu", "dml",
-            "openvino", "cuda12-bundled", ...; contracts/models/engines.json) once per machine, as
-            `depz engines install` does: downloads (resuming an interrupted download), checks each
-            file's sha256 and size, and extracts it into the engines folder under its lock. Blocks;
-            an installed pack is not downloaded again. progress: the "download" stage, bytes done of
-            total; return false to cancel (ErrorCode.Aborted; the partial download stays and the
-            next call resumes it). Errors (DepzException): InvalidArgument (no pack, a name with a
-            comma, a licence not accepted: details "licence"), NotFound (no pack of that name:
-            details "packs"), UnsupportedPlatform (the pack has no files for this host),
-            DownloadFailed (the network, a file that is not the pinned one), IoError (the folder).
-            Another process installing into the folder holds its lock: this call waits for it (the
-            wait cannot be cancelled). A model on the pack's engine can be built right after, in the
-            same process.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.InstallEnginesFrom(System.String,Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineInstallOptions)">
-            <summary>Installs the packs of an archive written by `depz engines pack` (for a machine
-            without network): every file must be one this SDK pins for those packs on this host;
-            anything else is refused before anything is installed. No network. Blocks.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.NameInstallCall(System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})">
-            <summary>The library's "engine pack not installed: depz engines install X" names the
-            native command; a C# program installs with <see cref="M:Depz.Camera.Sdk.DepzInference.InstallEngines(System.Collections.Generic.IReadOnlyList{System.String},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineInstallOptions)"/>, so its message
-            names that call (details "install" keep the command).</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.ListEnginePacks(Depz.Camera.Sdk.EngineInstallOptions)">
-            <summary>The engine packs of the manifest for this platform: each with its engines,
-            whether the platform has files for it, whether it is installed, its download and disk
-            sizes and its components (as `depz engines list`). Reads the engines folder only.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.VerifyEngines(Depz.Camera.Sdk.EngineInstallOptions)">
-            <summary>Re-hashes every installed engine file; returns how many were checked. A file
-            that differs from the pinned one: DepzException(IoError, details "mismatched").</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.PruneEngines(Depz.Camera.Sdk.EngineInstallOptions)">
-            <summary>Removes the engine components no installed SDK's reference names (another SDK's
-            keeps them) and completed downloads (an unfinished one stays, to resume); returns the
-            components removed. Only when called.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.ListEngines(System.String)">
-            <summary>Engine slugs of a scope, in the contract's order (Python: list_engines):
-            "available" (runs on this host now, without the hidden ones: what a program offers),
-            "detected" (runs here, hidden ones too), "full" (every engine the SDK knows, no host
-            check) or "hidden" (the policy-hidden ones). Another scope: DepzException(InvalidArgument).</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.ProbeEngine(System.String)">
-            <summary>Whether an engine runs here: loads its runtime and checks the device and driver
-            (<see cref="P:Depz.Camera.Sdk.EngineInfo.Usable"/> 0 or 1; cached per process). DescribeEngines only looks
-            at files.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.EngineCacheStatus(System.String,System.String)">
-            <summary>What the engine caches hold for one model variant (its TensorRT plans: a
-            settings panel shows it and offers <see cref="M:Depz.Camera.Sdk.DepzInference.ClearEngineCaches(System.Collections.Generic.IReadOnlyList{System.String},System.String,System.String)"/> for the variant
-            after a GPU or power-mode change). An unknown family or variant: DepzException(NotFound).
-            Python: engine_cache_status.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.ClearEngineCaches(System.Collections.Generic.IReadOnlyList{System.String},System.String,System.String)">
-            <summary>Deletes engine caches under the cache root (<see cref="M:Depz.Camera.Sdk.DepzSdk.GetCacheDir"/>);
-            downloaded models are kept. kinds: "openvino", "onnx", "tensorrt", "mnn" (a program's own
-            ONNX files converted on the device), "coreml", "migraphx"; null: all. With family and
-            variant (both or neither): only that variant's TensorRT plans (kinds null or
-            "tensorrt"). Returns what was deleted (the folders, or the variant's files); a file that
-            cannot be deleted does not stop the rest. Call it with no engine running. Errors: an
-            unknown kind, one of family / variant, another kind with a family: InvalidArgument; an
-            unknown family or variant: NotFound - nothing deleted. A list of more than 1 MiB of paths:
-            InvalidArgument with details "cleared" true (the caches ARE cleared, the list is lost).
-            Python: clear_engine_caches.</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.AddEngineSearchPath(System.String)">
-            <summary>Adds a directory the engines' runtimes are searched in (process-wide).</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.PlanRegion(System.Nullable{System.ValueTuple{System.Double,System.Double,System.Double,System.Double}},System.String,System.String,System.ValueTuple{System.Int32,System.Int32},System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}})">
-            <summary>What a pipeline is built with to run a model on a region (Python: plan_region): the
-            region, the model input that holds it, and what the plan made of the rectangle. roi: x, y, w,
-            h, fractions of the rectified frame; null: the whole frame (Region null, ModelInput the
-            variant's own size, or the portrait one for a portrait eye). inference / variant: the model
-            (models.json slug and variant); eyeSize: one camera eye (Width, Height), only its aspect
-            ratio matters; engine: null, the engine <see cref="M:Depz.Camera.Sdk.DepzInference.BuildInference(System.String,System.String,System.String,System.Nullable{System.ValueTuple{System.Int32,System.Int32}},Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.EngineOptions)"/> would take; fullSize: the
-            model input (Height, Width) the whole frame runs at (the region's density), null its own.
-            Pure: no download, no pipeline. An unknown model or variant: DepzException(NotFound);
-            a bad eye size, rectangle or full size: DepzException(InvalidArgument).</summary>
-        </member>
-        <member name="M:Depz.Camera.Sdk.DepzInference.InputSizeForEye(System.String,System.String,System.ValueTuple{System.Int32,System.Int32},System.String)">
-            <summary>The model input (Height, Width) to build variant with for the whole frame of a camera
-            whose eye is eyeSize (Width, Height); null: the variant's own size (a landscape or square
-            eye). A portrait eye (a Varius V) gets a portrait input. Python: input_size_for_eye (the
-            whole-frame plan's model input).</summary>
-        </member>
         <member name="T:Depz.Camera.Sdk.Inference">
             <summary>A model loaded on an engine (Python: an InferenceBase); give it to a
             <see cref="T:Depz.Camera.Sdk.DepthStage"/>, or run it on a canvas pair yourself.</summary>
@@ -2205,6 +2262,12 @@
         <member name="M:Depz.Camera.Sdk.Native.depz_engine_outputs_handle.#ctor(System.IntPtr,System.Boolean)">
             <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
         </member>
+        <member name="T:Depz.Camera.Sdk.Native.depz_check_report_handle">
+            <summary>An owned reference of a <c>depz_check_report</c>; released by <c>depz_check_report_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Native.depz_check_report_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.Native.depz_filter_handle">
             <summary>An owned reference of a <c>depz_filter</c>; released by <c>depz_filter_release</c>.</summary>
         </member>
@@ -2240,9 +2303,6 @@
         </member>
         <member name="F:Depz.Camera.Sdk.DropPolicy.Block">
             <summary>The pipeline waits for the consumer.</summary>
-        </member>
-        <member name="T:Depz.Camera.Sdk.ProgressCallback">
-            <summary>Progress of a blocking call: return false to cancel it (ErrorCode.Aborted).</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.PipelineConfig">
             <summary>How a Pipeline runs (Python: PipelineConfig).</summary>
@@ -2426,7 +2486,10 @@
         </member>
         <member name="M:Depz.Camera.Sdk.Pipeline.Start(Depz.Camera.Sdk.ProgressCallback)">
             <summary>Opens the source and prepares the stages (the depth stage warms its engine
-            up). Blocks. Once per pipeline.</summary>
+            up). Blocks. Once per pipeline. progress: the step Camera while a camera opens (none for a
+            recording), then Prepare while the model runs once; return false to cancel (ErrorCode.Aborted). null:
+            <see cref="M:Depz.Camera.Sdk.DepzSdk.SetProgress(Depz.Camera.Sdk.ProgressCallback)"/>'s function, which alone is told of the wait for the first
+            picture, in <see cref="M:Depz.Camera.Sdk.Pipeline.Get(System.Nullable{System.TimeSpan})"/>.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.Pipeline.Stop">
             <summary>Stops it: closes the source, stops the SDK's threads. Frames still held stay
@@ -2526,10 +2589,6 @@
         </member>
         <member name="M:Depz.Camera.Sdk.Pipeline.Dispose">
             <summary>Stops it and releases the native pipeline.</summary>
-        </member>
-        <member name="T:Depz.Camera.Sdk.Progress">
-            <summary>Runs a blocking call with a progress callback (a GCHandle of the delegate for
-            the call's duration; the native function pointer is a static one).</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.RecordingOptions">
             <summary>Options of a recording (Python: RecordingOptions).</summary>
@@ -2659,6 +2718,168 @@
         </member>
         <member name="M:Depz.Camera.Sdk.PointTimes.Valid(System.Int32)">
             <summary>Point i has a time.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ProgressStep">
+            <summary>What a start or an install is at (contracts/sdk/progress.json: the words and the rules). A number without
+            a name here is a later library's (Enum.IsDefined is false); so for ProgressState and ProgressDetail.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressStep.Camera">
+            <summary>Pipeline.Start opens the source; Name: the camera's serial.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressStep.Download">
+            <summary>A model's files; Name: the file.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressStep.Prepare">
+            <summary>The model on its engine; Name: the engine's slug.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressStep.Picture">
+            <summary>Waiting for a pipeline's first picture.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressStep.Engines">
+            <summary>An engine pack's files; Name: the component.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ProgressState">
+            <summary>Where a step is.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressState.Begin">
+            <summary>It begins.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressState.Going">
+            <summary>It goes on: told at least once a second.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressState.End">
+            <summary>It did what it is for.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressState.Stopped">
+            <summary>It did not: the call says why, or goes on with another engine.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ProgressDetail">
+            <summary>What a step is doing when that is not its plain work.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressDetail.None">
+            <summary>Its plain work.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressDetail.WaitingForOther">
+            <summary>Another program downloads or installs the same.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressDetail.Checking">
+            <summary>The size and the hash of what is there.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressDetail.Unpacking">
+            <summary>An archive is unpacked.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressDetail.Building">
+            <summary>TensorRT makes the model's plan: minutes, once per model, size and GPU.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressDetail.Warmup">
+            <summary>The engine's first run.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ProgressEvent">
+            <summary>One event of what takes time (depz_progress_event_t). A number that is not known is null; none is a
+            guess: SecondsLeft is what is left of the bytes at the speed of the last seconds.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.Step">
+            <summary>What the call is at.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.State">
+            <summary>Where that is.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.Detail">
+            <summary>What it is doing.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.Name">
+            <summary>The file, the engine, the component or the camera's serial; "" when there is none.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.Item">
+            <summary>Which of <see cref="P:Depz.Camera.Sdk.ProgressEvent.Items"/> files, from 1.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.Items">
+            <summary>How many files.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.Done">
+            <summary>Bytes of this file so far.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.Total">
+            <summary>Bytes of this file.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.BytesPerS">
+            <summary>Over the last 5 seconds.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.SecondsLeft">
+            <summary>Only while bytes arrive.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.QuietS">
+            <summary>How long no byte has come, while some are awaited.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.ElapsedS">
+            <summary>Since the step began.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.EarlierS">
+            <summary>How long the same preparation took on this machine before.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.ProgressEvent.EarlierOtherModel">
+            <summary><see cref="P:Depz.Camera.Sdk.ProgressEvent.EarlierS"/> is another model's on this engine.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ProgressCallback">
+            <summary>Progress of a blocking call, on its thread: return false to cancel it (ErrorCode.Aborted). An exception
+            cancels too, and the call throws it; at a step's last event (ProgressState.End, Stopped) there is nothing to cancel:
+            it is told to Settings.Log alone, and the call keeps its result.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.ProgressMode">
+            <summary>How the SDK's own progress line is shown (Settings.Progress, DEPZ_PROGRESS).</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressMode.Auto">
+            <summary>One line of a terminal; nothing where there is none.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressMode.Off">
+            <summary>Nothing.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressMode.Plain">
+            <summary>Lines of their own, one every 10 seconds.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.ProgressMode.Json">
+            <summary>One JSON document a line.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.DepzProgress">
+            <summary>Progress for a program with a window.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzProgress.On(System.Threading.SynchronizationContext,System.Action{Depz.Camera.Sdk.ProgressEvent},System.Threading.CancellationToken)">
+            <summary>A progress function that hands every event to the thread of context (a window's, Unity's main
+            thread: SynchronizationContext.Current there), in order, without waiting for it; cancel ends the call
+            (ErrorCode.Aborted). The SDK's calls block: make them on another thread (Task.Run), or show runs inside the
+            call and the window cannot draw. An event may still arrive after the call has returned. In Unity:
+            Depz.Camera.Sdk.Unity.DepzUnityProgress.OnMainThread.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Progress">
+            <summary>Runs a blocking call with a progress callback (a GCHandle of the delegate for
+            the call's duration; the native function pointer is a static one), and the program's own function
+            (DepzSdk.SetProgress) for the calls without one.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Progress.Program">
+            <summary>The program's function; null: the platform's default.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Progress._thrown">
+            <summary>What the program's function threw in the call this thread is in.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Progress.Run(Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.Progress.Call)">
+            <summary>progress null: the context's function is told.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Progress.RunInstall(Depz.Camera.Sdk.ProgressCallback,Depz.Camera.Sdk.Progress.Call)">
+            <summary>Run for an engine install, which has no context: without progress it is given what a context
+            has.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Progress.Told(System.Int32)">
+            <summary>The status of a call that may have told the program's function: what that threw is thrown
+            here.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Progress.Last(Depz.Camera.Sdk.Native.depz_progress_event_t*)">
+            <summary>At a step's last event the library takes no cancel, and the call may have its result.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Progress.Listen(Depz.Camera.Sdk.Native.depz_context_handle,Depz.Camera.Sdk.Settings)">
+            <summary>Gives a context the function that is in force: the program's, else the platform's default.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Progress.InUnity">
+            <summary>A game or its editor: a window, no line in the terminal it was started from.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.RecalibrationMode">
             <summary>What recalibration does while the pipeline runs.</summary>
@@ -3123,6 +3344,9 @@
             every frame by its arrival, with a larger uncertainty; null: on on Linux; on Windows and macOS, where the
             clock is read by command, on by default for some camera families only: on macOS for the Clarity (docs/guide.md) (DEPZ_CAMERA_CLOCK).</summary>
         </member>
+        <member name="P:Depz.Camera.Sdk.Settings.Progress">
+            <summary>How the SDK's own progress line is shown (DEPZ_PROGRESS).</summary>
+        </member>
         <member name="P:Depz.Camera.Sdk.Settings.Log">
             <summary>The SDK's log records (level, logger, message), at or above
             <see cref="P:Depz.Camera.Sdk.Settings.LogLevel"/>; null: the SDK is silent. Called from any thread of the SDK,
@@ -3252,6 +3476,22 @@
             switches; <see cref="P:Depz.Camera.Sdk.Control.HasValue"/> false): what a camera of that family has, without
             one attached; empty for an unknown family. Python: camera_family_controls.</summary>
         </member>
+        <member name="M:Depz.Camera.Sdk.DepzSdk.SetProgress(Depz.Camera.Sdk.ProgressCallback)">
+            <summary>The program's progress function: told what DownloadModel, BuildInference, PrepareModel,
+            InstallEngines and Pipeline.Start do when the call has no function of its own, and of a pipeline's wait for its
+            first picture (ProgressStep.Picture, in Pipeline.Get, Frames and WaitPhoto). It runs on the thread of the
+            call (a window: <see cref="M:Depz.Camera.Sdk.DepzProgress.On(System.Threading.SynchronizationContext,System.Action{Depz.Camera.Sdk.ProgressEvent},System.Threading.CancellationToken)"/>). Return false to cancel: the call throws
+            DepzException(Aborted) (a pipeline whose first picture was awaited runs on); what it throws, the call
+            throws, but not at a step's last event (<see cref="T:Depz.Camera.Sdk.ProgressCallback"/>). Kept across a later
+            <see cref="M:Depz.Camera.Sdk.DepzSdk.Configure(Depz.Camera.Sdk.Settings)"/>, in force for everything made before too; a call that runs meanwhile tells the new one
+            from its next event on (one that began with the SDK's own line keeps the line). null, as at the start: the SDK's own line, shown only
+            where standard error is a terminal and a step takes longer than a second (never in Unity). null is not silence: that
+            is Settings.Progress = ProgressMode.Off, or DEPZ_PROGRESS=off.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.DepzSdk.Contexts">
+            <summary>Every native context something still holds: a source and its pipeline keep theirs after a
+            Configure.</summary>
+        </member>
         <member name="M:Depz.Camera.Sdk.DepzSdk.Context">
             <summary>The native context of the settings in force (one per Settings record).</summary>
         </member>
@@ -3328,6 +3568,9 @@
         </member>
         <member name="F:Depz.Camera.Sdk.FrameSource.MadeWith">
             <summary>The settings in force when it was made: its own from then on.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.FrameSource.Ctx">
+            <summary>The context it runs in, kept while it lives: SetProgress reaches it.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.FrameSource.Native">
             <summary>The native source, made on first use (construction does no I/O).</summary>

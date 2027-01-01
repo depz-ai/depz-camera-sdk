@@ -77,7 +77,7 @@ Older firmware also advertised 65 modes the SDK does not offer, firmware 5 hardl
 
 ## Firmware
 
-The SDK uses a DEPZ Minima from firmware 5 on; an older one is refused (`legacy_camera`) until it is updated, once: in the DEPZ viewer, or on a computer without it with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). On Android the DEPZ Viewer app does it from version 0.9.6 on (tried with a Minima only).
+The SDK uses a DEPZ Minima from firmware 5 on; an older one is refused (`legacy_camera`) until it is updated, once: in a DEPZ Camera program (Viewer or SLAM), or on a computer without one with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). On Android the DEPZ Camera Viewer app (from version 0.9.6 on) and the DEPZ Camera SLAM app offer the update.
 
 ## Controls
 

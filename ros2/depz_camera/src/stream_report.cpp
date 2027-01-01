@@ -49,7 +49,8 @@ diagnostic_msgs::msg::DiagnosticStatus diagnostic_status(
     status.level = Status::WARN, status.message = "the recording has ended";
   } else if (report.state == State::STARTING) {
     status.level = Status::WARN,
-    status.message = report.from_ros ? "starting: " + report.waiting_for : "starting";
+    status.message = !report.waiting_for.empty() || report.from_ros ?
+      "starting: " + report.waiting_for : "starting";
   } else if (report.silent_s > kSilentS) {
     status.level = quiet, status.message = "no frame for " + number("%.1f", report.silent_s) + " s";
   } else if (report.blind) {
@@ -93,7 +94,7 @@ diagnostic_msgs::msg::DiagnosticStatus diagnostic_status(
   if (report.cloud_age_s >= 0) {add("cloud_age_s", number("%.2f", report.cloud_age_s));}
   if (!report.calibration.empty()) {add("calibration", report.calibration);}
   if (!report.calibration_note.empty()) {add("calibration_note", report.calibration_note);}
-  for (const auto & values : {report.recalibration, report.slam}) {
+  for (const auto & values : {report.preparing, report.recalibration, report.slam}) {
     for (const auto & [key, value] : values) {
       add(key.c_str(), value);
     }

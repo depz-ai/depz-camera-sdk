@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The DEPZ name rule (open, owner 2026-12-03: the open build enumerates
+// The DEPZ name rule (open: the open build enumerates
 // cameras): which attached device is a DEPZ camera and what kind, from the
 // FORM of its USB name and USB serial number, never from its product id. The
 // port of the reference's depz_camera_metadata_codec.codec.read_name and camera_identity (the ONE

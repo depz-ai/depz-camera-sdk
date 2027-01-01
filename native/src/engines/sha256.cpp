@@ -109,9 +109,14 @@ std::string Sha256::hex() noexcept {
   return s;
 }
 
-std::string sha256_file(const std::string &path, uint64_t *size) {
+std::string sha256_file(const std::string &path, uint64_t *size, const OnBytes &on_bytes) {
+  struct Closed {
+    FILE *f;
+    ~Closed() { std::fclose(f); }
+  };
   FILE *f = u8::fopen(path, "rb");
   if (f == nullptr) throw EngineError(DEPZ_E_IO_ERROR, "a file cannot be read", {{"path", path}});
+  const Closed closed{f};
   Sha256 h;
   static thread_local char buf[1 << 16];
   uint64_t total = 0;
@@ -119,10 +124,9 @@ std::string sha256_file(const std::string &path, uint64_t *size) {
   while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) {
     h.update(buf, n);
     total += n;
+    if (on_bytes) on_bytes(n);
   }
-  const bool bad = std::ferror(f) != 0;
-  std::fclose(f);
-  if (bad) throw EngineError(DEPZ_E_IO_ERROR, "a file cannot be read", {{"path", path}});
+  if (std::ferror(f) != 0) throw EngineError(DEPZ_E_IO_ERROR, "a file cannot be read", {{"path", path}});
   if (size) *size = total;
   return h.hex();
 }

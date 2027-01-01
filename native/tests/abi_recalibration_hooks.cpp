@@ -1239,7 +1239,12 @@ struct StandIn {
     std::random_device rd;  // a name of this run's own (other builds run this test at the same time)
     path = std::filesystem::temp_directory_path() /
            ("depz-stored-correction-" + std::to_string(rd()) + "-" + std::to_string(rd()) + ".json");
-    std::ofstream(path) << doc.dump();
+    {
+      std::ofstream out(path);
+      out << doc.dump();
+      out.close();
+      REQUIRE_MESSAGE(out.good(), "the stand-in camera's file cannot be written (a full disk?)");
+    }
     // the stand-in alone, under the library's block of real devices (the hardware gate)
     const char *was = std::getenv("DEPZ_TEST_NO_DEVICES");
     blocked_before = was != nullptr ? std::optional<std::string>(was) : std::nullopt;

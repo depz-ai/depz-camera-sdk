@@ -38,13 +38,6 @@ bool gives_way(depz::ErrorCode code)
          code == depz::ErrorCode::NOT_FOUND;
 }
 
-// The SDK asks it while it downloads and before it opens the engine: nonzero ends the call. Nothing
-// spins yet, so the context alone knows that ROS was shut down.
-int32_t shut_down(void * ros, const char *, int64_t, int64_t)
-{
-  return static_cast<const rclcpp::Context *>(ros)->is_valid() ? 0 : 1;
-}
-
 }  // namespace
 
 DepthRequest resolve_depth(
@@ -101,7 +94,7 @@ DepthRequest resolve_depth(
 
 std::vector<const depz::StageHandle *> DepthModel::start(
   depz::Context & ctx, const rclcpp::Logger & log,
-  DepthRequest request, const rclcpp::Context & ros)
+  DepthRequest request, Preparing & preparing)
 {
   const DepthRequest asked = request;
   for (std::set<std::string> failed; ; ) {
@@ -114,7 +107,7 @@ std::vector<const depz::StageHandle *> DepthModel::start(
         depz::Inference::create(
           ctx, request.model.c_str(), request.variant.c_str(),
           request.engine.empty() ? nullptr : request.engine.c_str(), 0, 0, options,
-          shut_down, const_cast<rclcpp::Context *>(&ros)));
+          Preparing::on_event, &preparing));
       break;
     } catch (const depz::DepzError & e) {
       // the node's own choice gives way to the next engine; one that was named is the error, and so

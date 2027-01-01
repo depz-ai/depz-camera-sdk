@@ -247,7 +247,7 @@ TEST_CASE("models: is_model_cached and download_model are the C calls, their fai
   const depz::ErrorCode want = DEPZ_TEST_WITH_PRIVATE ? depz::ErrorCode::NOT_FOUND : depz::ErrorCode::UNAVAILABLE;
   CHECK(code_of([&] { (void)depz::is_model_cached(ctx, "no-such-model", "360x640"); }) == want);
   int calls = 0;
-  const depz_progress_fn count = [](void *u, const char *, int64_t, int64_t) -> int32_t {
+  const depz_progress_event_fn count = [](void *u, const depz_progress_event_t *) -> int32_t {
     ++*static_cast<int *>(u);
     return 0;
   };

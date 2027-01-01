@@ -17,13 +17,18 @@
 //
 //   ros2 run depz_camera fetch_model                      # depth_model:=default, decided here
 //   ros2 run depz_camera fetch_model MODEL [VARIANT [ENGINE]]
+//   ros2 run depz_camera fetch_model --prepare ...        # and prepared on its engine
 //
+// --prepare does the rest of a first start too: the engine pack when it is missing (a licence of
+// another company is not accepted here: the error names it) and the model's preparation on the
+// engine, minutes on TensorRT. Then the node's start needs neither the network nor that time.
 // "default" is decided as the node decides it, on this computer (resolve_depth: a GPU engine's
 // recommended model, else the classical matcher, which has no files). The files go to the cache of
 // the user who runs it (~/.cache/depz): run it as the user the node runs as (a service's user too).
 // Prints the model, the variant and each file; exit 0, or 1 with the SDK's error.
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include <depz/depz.hpp>
 #include <rclcpp/logging.hpp>
@@ -32,22 +37,43 @@
 
 int main(int argc, char ** argv)
 {
-  const std::string first = argc > 1 ? argv[1] : "";
-  if (argc > 4 || first == "-h" || first == "--help") {
-    std::fprintf(stderr, "usage: fetch_model [MODEL|default [VARIANT [ENGINE]]]\n");
-    return argc > 4 ? 2 : 0;
+  bool prepare = false, help = false, wrong = false;
+  std::vector<std::string> words;
+  for (int i = 1; i < argc; i++) {
+    const std::string word = argv[i];
+    if (word == "--prepare") {prepare = true;} else if (word == "-h" || word == "--help") {
+      help = true;
+    } else if (word.rfind("-", 0) == 0) {wrong = true;} else {words.push_back(word);}
   }
+  wrong = wrong || words.size() > 3;
+  if (wrong || help) {
+    std::fprintf(
+      stderr,
+      "usage: fetch_model [--prepare] [MODEL|default [VARIANT [ENGINE]]]\n"
+      "  --prepare: prepare the model on its engine too: the node's first start is then quick\n");
+    return wrong ? 2 : 0;
+  }
+  words.resize(3);
   depz_ros2::DepthRequest request{
-    argc > 1 ? argv[1] : "default", argc > 2 ? argv[2] : "", argc > 3 ? argv[3] : ""};
+    words[0].empty() ? "default" : words[0], words[1], words[2]};
   try {
     const depz::Settings settings = depz::config_from_env();
-    const depz::Context ctx = depz::Context::create(&settings);
+    depz::Context ctx = depz::Context::create(&settings);
+    ctx.set_progress(depz_progress_print, ctx.get());
     request = depz_ros2::resolve_depth(ctx, rclcpp::get_logger("fetch_model"), request);
     if (request.model == "none") {
       std::printf("depth_model none: nothing to download\n");
       return 0;
     }
     const char * engine = request.engine.empty() ? nullptr : request.engine.c_str();
+    std::string prepared;
+    if (prepare) {
+      depz::PrepareOptions options = depz::prepare_options();
+      options.model = request.model.c_str();
+      options.variant = request.variant.c_str();
+      options.engine = engine;
+      prepared = depz::prepare_model(ctx, &options).engine;
+    }
     const auto files =
       depz::download_model(ctx, request.model.c_str(), request.variant.c_str(), engine);
     std::printf(
@@ -56,6 +82,9 @@ int main(int argc, char ** argv)
       files.empty() ? " (a classical matcher: none needed)" : "");
     for (const std::string & f : files) {
       std::printf("  %s\n", f.c_str());
+    }
+    if (!prepared.empty()) {
+      std::printf("prepared on %s: the node's start needs no network\n", prepared.c_str());
     }
   } catch (const depz::DepzError & e) {
     std::fprintf(stderr, "fetch_model: %s (%s)\n", depz::code_name(e.code()), e.what());

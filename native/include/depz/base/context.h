@@ -37,6 +37,16 @@ enum {
   DEPZ_TERM_PITCH = 1, DEPZ_TERM_ROLL = 2, DEPZ_TERM_YAW = 4, DEPZ_TERM_TY = 8
 };
 
+/* What depz_progress_print shows (callbacks.h). */
+typedef int32_t depz_progress_mode;
+enum {
+  DEPZ_PROGRESS_MODE_AUTO = 0,        /* on a terminal: one line, written over */
+  DEPZ_PROGRESS_MODE_OFF = 1,         /* nothing */
+  DEPZ_PROGRESS_MODE_PLAIN = 2,       /* whole lines, one every 10 s, terminal or not */
+  DEPZ_PROGRESS_MODE_JSON = 3         /* every event as a line of JSON ("schema": "depz.start/1"), terminal
+                                    or not; a step's going once a second */
+};
+
 /* Everything the base would otherwise take from the environment. The library
  * reads no DEPZ_* variable by itself: depz_config_from_env does, when asked.
  * The engines' settings are depz_inference_config_t (depz/inference.h). */
@@ -88,6 +98,10 @@ typedef struct {
    * have the camera's time, the others say "arrival" (docs/guide.md). DEPZ_CAMERA_CLOCK: off / none / 0:
    * off; empty: the default; anything else: on. */
   depz_switch camera_clock;
+  /* How depz_progress_print shows the progress of this context's calls; default DEPZ_PROGRESS_MODE_AUTO
+   * (DEPZ_PROGRESS: auto / off / plain / json, any letter case; none / 0: off; empty: auto; another
+   * value: depz_config_from_env DEPZ_E_INVALID_ARGUMENT). */
+  depz_progress_mode progress;
 } depz_config_t;
 
 /* Sets struct_size, api_version and every default. Inline, as every *_init:
@@ -117,6 +131,17 @@ typedef struct depz_context depz_context;
  * to honour DEPZ_*. */
 DEPZ_API depz_status depz_context_create(const depz_config_t *cfg, depz_context **out);
 DEPZ_API void depz_context_release(depz_context *ctx);
+
+/* Who is told what this context's blocking calls do (callbacks.h): depz_model_download,
+ * depz_inference_create, depz_pipeline_start when the call is given no function of its own, and the
+ * first depz_pipeline_get or depz_pipeline_wait_photo of a pipeline (DEPZ_PROGRESS_STEP_PICTURE, until its
+ * first frame; a cancel ends that call with DEPZ_E_ABORTED, the pipeline runs on; no event of that
+ * pipeline comes after). With depz_progress_print there is none for a pipeline whose start was given a
+ * function that heard of its steps and did not call depz_progress_print with this context itself: that
+ * program shows them in its own way. fn NULL: nobody. A call under way keeps the function it began with: user must live until those
+ * calls have returned. depz_progress_print when nothing would be shown (its mode, no terminal) is the
+ * same as NULL and costs nothing. */
+DEPZ_API depz_status depz_context_set_progress(depz_context *ctx, depz_progress_event_fn fn, void *user);
 
 /* The context's cache root (models: <root>/models; the engines' caches), resolved
  * when the context was made as the reference's get_cache_dir: cache_dir made

@@ -102,6 +102,21 @@ The examples honour the `DEPZ_*` settings (`DEPZ_RECALIBRATION=off`, `DEPZ_CORRE
 `DEPZ_CALIBRATION_WEB=off`, ...): each builds its config with `depz_config_from_env`. A NULL
 config ignores the environment; use `depz_config_from_env` to honour `DEPZ_*`.
 
+### The command `depz-camera`
+
+```bash
+./bin/depz-camera check      # in the build folder: ./build/depz-camera
+./bin/depz-camera prepare
+```
+
+`check` says what is installed for the SDK on this computer, what is missing, and the one command that repairs it. It
+installs and downloads nothing, opens no camera's stream and never offers a firmware. `prepare` does the work of a model's first
+start ahead: the engine pack when it is missing, the model's files, and the model's preparation on its engine (minutes with
+TensorRT); without a name it takes the model recommended for this computer. An engine part under another company's licence is never
+accepted by itself: the command stops, names the licence and prints the command that accepts it. Both take `--json` for a
+program and end with the installer's exit codes (`depz-camera --help`). The same as functions: `depz_check` and
+`depz_prepare_model` (`depz/inference.h`), `depz::check_computer` and `depz::prepare_model`.
+
 A program of your own:
 
 ```bash

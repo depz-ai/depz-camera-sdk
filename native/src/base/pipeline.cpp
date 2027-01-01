@@ -18,6 +18,8 @@
 #include <cstring>
 #include <memory>
 #include <limits>
+#include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <system_error>
@@ -47,10 +49,12 @@
 #include "geometry/calibration.hpp"
 #include "base/pipeline_recording.hpp"
 #include "common/abi.hpp"
+#include "common/beside.hpp"
 #include "common/c_number.hpp"
 #include "common/closed.hpp"
 #include "common/log.hpp"
 #include "common/pin_library.hpp"
+#include "common/progress.hpp"
 #include "common/inference_roi.hpp"
 #include "recording/recorder.hpp"
 #include "recording/replay.hpp"
@@ -237,6 +241,17 @@ void note_region(depz_frame &f, const depz_stage_geometry_t &g) {
   f.info.roi_y = static_cast<double>(g.layout_frame_y) / g.layout_frame_h;
   f.info.roi_w = static_cast<double>(g.layout_valid_w) / g.layout_frame_w;
   f.info.roi_h = static_cast<double>(g.layout_valid_h) / g.layout_frame_h;
+}
+
+// The engine a stage names in its info ("": none).
+std::string engine_of(depz_stage &st) {
+  size_t needed = 0;
+  depz_stage_info(&st, nullptr, 0, &needed);
+  std::string text(needed, '\0');
+  if (needed == 0 || depz_stage_info(&st, text.data(), text.size(), &needed) != DEPZ_OK) return "";
+  const nlohmann::json j = nlohmann::json::parse(text.c_str(), nullptr, false);
+  return j.is_object() && j.contains("engine") && j.at("engine").is_string() ? j.at("engine").get<std::string>()
+                                                                            : std::string();
 }
 
 // PipelineInfo's model fields: the depth stage's (Python: DepthStage._pipeline_info, from its
@@ -630,16 +645,7 @@ struct Worker {
     const double waited = static_cast<double>(awake_ns() - e.pending_ns) / 1e9;
     if (waited < limit) return Out::ok;
     depz_stage &st = *p->stages[e.stage].get();
-    std::string engine;
-    {
-      size_t needed = 0;
-      depz_stage_info(&st, nullptr, 0, &needed);
-      std::string text(needed, '\0');
-      if (needed > 0 && depz_stage_info(&st, text.data(), text.size(), &needed) == DEPZ_OK) {
-        const nlohmann::json j = nlohmann::json::parse(text.c_str(), nullptr, false);
-        if (j.is_object() && j.contains("engine") && j.at("engine").is_string()) engine = j.at("engine").get<std::string>();
-      }
-    }
+    const std::string engine = engine_of(st);
     e.stalled = true;
     const std::string who = engine.empty() ? st.name : engine;
     const auto round1 = [](double v) { return depz::cnum::printf_double("%.1f", v); };
@@ -1815,17 +1821,49 @@ depz_pipeline::~depz_pipeline() {
   if (stop_thread.joinable()) stop_thread.join();
 }
 
+depz_status start_cancelled() { return fail(DEPZ_E_ABORTED, "start was cancelled"); }
+
+// The source's open. A camera's beside start's thread when somebody listens (a driver can take seconds); a
+// program's own source always on it: its callbacks come from there (c_api.md section 8).
+depz_status open_source(depz_pipeline *p, depz::progress::Teller &tell) {
+  if (p->source->kind != depz_source::Kind::camera || !tell.listens()) return depz_source_open(p->source.get());
+  StoredError error;
+  depz::progress::beside(tell, depz::threads::kOpenCamera, [p, &error] {
+    const Starting starting(p);
+    if (const depz_status s = depz_source_open(p->source.get()); s != DEPZ_OK) error = StoredError::of_thread(s);
+  });
+  if (tell.cancelled()) return start_cancelled();
+  return error.code != DEPZ_OK ? error.raise() : DEPZ_OK;
+}
+
 // Python: Pipeline._open_and_spawn up to the worker. The stages' warmup runs on a
 // thread of its own while the source opens and the canvas is built on start's
 // thread; a failed open waits the warmup out and tries once more; start waits for
-// the warmup and fails with its first error. progress: ("warmup", 0, 1), which
-// may cancel, and ("warmup", 1, 1).
-depz_status open_and_prepare(depz_pipeline *p, depz_progress_fn progress, void *user) {
-  if (progress != nullptr && progress(user, "warmup", 0, 1) != 0) return fail(DEPZ_E_ABORTED, "start was cancelled");
+// the warmup and fails with its first error. Told: DEPZ_PROGRESS_STEP_CAMERA around the open
+// (a recording's: none), then DEPZ_PROGRESS_STEP_PREPARE until the warmup is over (no stage has one: none).
+// A cancel waits for what runs: the stages and the source are the program's.
+depz_status open_and_prepare(depz_pipeline *p, depz::progress::Teller &tell) {
+  depz::progress::Step camera_step(tell);
+  if (p->source->kind != depz_source::Kind::recording &&
+      !tell.begin(DEPZ_PROGRESS_STEP_CAMERA, p->source->camera ? p->source->camera->serial : std::string()))
+    return start_cancelled();
   StoredError warmup_error;
+  std::mutex warm_mutex;
+  std::condition_variable warm_changed;
+  bool warm = false;
   p->warmup_s = -1;
-  std::thread warmup([p, &warmup_error] {
+  std::thread warmup([&, p] {
     const depz::threads::Named thread_name(depz::threads::kWarmup);
+    struct Tell {  // the last thing the thread does
+      std::mutex &mutex;
+      std::condition_variable &changed;
+      bool &warm;
+      ~Tell() {
+        const std::lock_guard<std::mutex> lock(mutex);
+        warm = true;
+        changed.notify_all();
+      }
+    } const at_the_end{warm_mutex, warm_changed, warm};
     const Starting starting(p);
     const int64_t t0 = now_ns();
     bool ran = false;
@@ -1850,7 +1888,16 @@ depz_status open_and_prepare(depz_pipeline *p, depz_progress_fn progress, void *
   };
   const JoinThread join_warmup{warmup};
   auto join = [&]() -> depz_status {  // _join_warmup
+    if (tell.listens() && warmup.joinable()) {
+      std::unique_lock<std::mutex> lock(warm_mutex);
+      while (!warm_changed.wait_for(lock, depz::progress::kSlice, [&] { return warm; })) {
+        lock.unlock();
+        if (!tell.going()) break;
+        lock.lock();
+      }
+    }
     if (warmup.joinable()) warmup.join();
+    if (tell.cancelled()) return start_cancelled();
     if (p->stop_requested.load()) return fail(DEPZ_E_ABORTED, "the pipeline was stopped during warmup");
     return warmup_error.code != DEPZ_OK ? warmup_error.raise() : DEPZ_OK;
   };
@@ -1871,12 +1918,21 @@ depz_status open_and_prepare(depz_pipeline *p, depz_progress_fn progress, void *
     });
   }
   const JoinThread join_tables{tables};
-  depz_status s = depz_source_open(p->source.get());
+  depz_status s = open_source(p, tell);
   if (s != DEPZ_OK) {
     // A warmup that starves the host can fail the device's open: wait it out, try once more.
     if (const depz_status w = join(); w != DEPZ_OK) return w;
-    s = depz_source_open(p->source.get());
+    s = open_source(p, tell);
   }
+  if (s == DEPZ_OK) camera_step.end();
+  depz::progress::Step prepare_step(tell);
+  if (s == DEPZ_OK && tell.listens())
+    for (const auto &st : p->stages)
+      if (st->vt.warmup != nullptr) {
+        if (!tell.begin(DEPZ_PROGRESS_STEP_PREPARE, engine_of(*st.get()), 1, 1, DEPZ_PROGRESS_DETAIL_WARMUP))
+          s = start_cancelled();
+        break;
+      }
   if (s == DEPZ_OK && p->source->kind == depz_source::Kind::custom) {
     // A program's own source gives its calibration at its open (the reference's pipeline
     // has it from the FrameSource at its making): recalibration is made again on it, its
@@ -1914,8 +1970,8 @@ depz_status open_and_prepare(depz_pipeline *p, depz_progress_fn progress, void *
     return s;
   }
   if (const depz_status w = join(); w != DEPZ_OK) return w;
-  if (progress != nullptr) progress(user, "warmup", 1, 1);  // may not cancel
-  return join();                                             // but it may have called stop
+  prepare_step.end();
+  return join();  // the function may have called stop
 }
 
 extern "C" {
@@ -2008,7 +2064,7 @@ DEPZ_API depz_status depz_pipeline_create(depz_source *s, depz_stage *const *sta
   });
 }
 
-DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_fn progress, void *user) {
+DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_event_fn progress, void *user) {
   return guarded([&]() -> depz_status {
     if (p == nullptr) return depz::detail::null_argument("p");
     std::lock_guard<std::mutex> lock(p->mutex);
@@ -2028,9 +2084,15 @@ DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_fn prog
       return fail(DEPZ_E_BUSY, "another pipeline runs on this source");
     p->started_ns = now_ns();
     p->stop_requested = false;
+    const uint32_t printed = p->source->ctx->printed.load();
+    bool shown_by_program = false;
     const depz_status s = [&] {
       const Starting starting(p);
-      return open_and_prepare(p, progress, user);
+      depz::progress::Teller tell(progress != nullptr ? depz::progress::Listener{progress, user}
+                                                      : p->source->ctx->progress_listener());
+      const depz_status opened = open_and_prepare(p, tell);
+      shown_by_program = progress != nullptr && tell.has_told() && p->source->ctx->printed.load() == printed;
+      return opened;
     }();
     if (s != DEPZ_OK) {
       p->source->owned_by_pipeline = false;
@@ -2041,6 +2103,9 @@ DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_fn prog
       p->state = depz_pipeline::State::stopped;
       return s;
     }
+    // A program that shows the start itself gets no line of the SDK's into it afterwards; one whose function handed
+    // the events on to depz_progress_print (to be able to cancel), or had none (a recording without models), does.
+    if (shown_by_program && p->source->ctx->progress_listener().fn == &depz_progress_print) p->first_picture = false;
     p->state = depz_pipeline::State::running;
     if (p->recal_session) p->recal_session->start();  // the stored correction first, then its thread
     {
@@ -2069,6 +2134,122 @@ DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_fn prog
   });
 }
 
+}  // extern "C"
+
+namespace {
+
+// Tells of the wait for the first picture (DEPZ_PROGRESS_STEP_PICTURE), a step that goes on over the gets, also
+// over two at once: one of them tells, and whichever takes the frame, the step is ended once.
+class FirstPicture {
+ public:
+  explicit FirstPicture(depz_pipeline *p) : p_(p) { claim(); }
+  ~FirstPicture() { release(); }
+  FirstPicture(const FirstPicture &) = delete;
+  FirstPicture &operator=(const FirstPicture &) = delete;
+
+  bool begin() {
+    if (!listens() || p_->picture_over) return true;
+    if (p_->picture_begun) return !p_->first_picture || tell_->going();
+    // Also when another get has just taken the first frame: that one could not tell, and the step is told once.
+    p_->picture_begun = true;
+    return tell_->begin(DEPZ_PROGRESS_STEP_PICTURE, "");
+  }
+  bool listens() const { return tell_ && tell_->listens(); }
+  bool going() { return tell_->going(); }
+  // The get is over, and with it the step unless it only ran out of time.
+  depz_status over(depz_status s) {
+    if (s != DEPZ_E_TIMEOUT) p_->first_picture = false;
+    const bool good = s == DEPZ_OK || s == DEPZ_E_TIMEOUT;
+    if (tell_) end_step(good);
+    release();
+    // The get that told is gone and could not know of this frame, or the other way round: who comes last ends it.
+    if (!p_->first_picture && claim()) {
+      end_step(good);
+      release();
+    }
+    return s;
+  }
+
+ private:
+  bool claim() {
+    if (p_->picture_telling.exchange(true)) return false;
+    tell_.emplace(p_->source->ctx->progress_listener());
+    if (p_->picture_begun && !p_->picture_over)
+      tell_->go_on(DEPZ_PROGRESS_STEP_PICTURE, p_->picture_began, p_->picture_told);
+    return true;
+  }
+  void release() {
+    if (!tell_) return;
+    p_->picture_began = tell_->began();
+    p_->picture_told = tell_->told();
+    tell_.reset();
+    p_->picture_telling = false;
+  }
+  void end_step(bool good) {
+    if (p_->first_picture || !p_->picture_begun || p_->picture_over) return;
+    p_->picture_over = true;
+    if (good) tell_->end();
+    else tell_->stopped();
+  }
+
+  depz_pipeline *const p_;
+  std::optional<depz::progress::Teller> tell_;  // while this get is the one that tells
+};
+
+// asked: NULL (after the first picture, or nobody listens), else told of the wait every progress::kSlice.
+depz_status take_frame(depz_pipeline *p, int32_t timeout_ms, depz_frame **out, FirstPicture *asked) {
+  std::unique_lock<std::mutex> lock(p->qmu);
+  bool cancelled = false;
+  using Clock = std::chrono::steady_clock;
+  // qcv.wait_for, in slices when somebody is to be asked; no `ms`: without a limit
+  const auto wait = [&](std::optional<int32_t> ms, const auto &over) {
+    if (asked == nullptr) {
+      if (ms) return p->qcv.wait_for(lock, std::chrono::milliseconds(*ms), over);
+      p->qcv.wait(lock, over);
+      return true;
+    }
+    const auto until = Clock::now() + std::chrono::milliseconds(ms.value_or(0));
+    while (true) {
+      Clock::duration slice = depz::progress::kSlice;
+      if (ms) slice = std::min(slice, until - Clock::now());
+      if (p->qcv.wait_for(lock, std::max(slice, Clock::duration::zero()), over)) return true;
+      if (ms && Clock::now() >= until) return false;
+      lock.unlock();
+      cancelled = !asked->going();
+      lock.lock();
+      if (cancelled) return true;
+    }
+  };
+  auto ready = [&] { return !p->queue.empty() || p->worker_done || p->at_eof; };
+  // no limit: also a source the worker has given up on (no frames, also after a reopen)
+  // - then a frame still has 0.5 s to come before no_frames (Python: _GET_POLL_INTERVAL_S)
+  if (timeout_ms < 0) {
+    do wait(std::nullopt, [&] { return ready() || p->stall_given_up; });
+    while (!cancelled && !wait(500, ready) && !p->stall_given_up);
+  } else {
+    wait(timeout_ms, ready);
+  }
+  if (cancelled) return fail(DEPZ_E_ABORTED, "the wait for the first picture was cancelled");
+  if (!p->queue.empty()) {
+    depz::detail::Ref<depz_frame> f = std::move(p->queue.front());
+    p->queue.pop_front();
+    p->qcv.notify_all();  // room for a blocked worker
+    *out = f.give();
+    return DEPZ_OK;
+  }
+  if (p->worker_done) {
+    if (p->end.code != DEPZ_OK) return p->end.raise();
+    return fail(DEPZ_E_INVALID_STATE, "the pipeline does not run");
+  }
+  if (p->at_eof) return fail(DEPZ_E_END_OF_STREAM, "the end of the source: every frame was taken");
+  if (timeout_ms < 0 && p->stall_given_up) return p->stall_error.raise();
+  return fail(DEPZ_E_TIMEOUT, "no frame within the time");
+}
+
+}  // namespace
+
+extern "C" {
+
 DEPZ_API depz_status depz_pipeline_get(depz_pipeline *p, int32_t timeout_ms, depz_frame **out) {
   return guarded([&]() -> depz_status {
     if (out == nullptr) return depz::detail::null_argument("out");
@@ -2078,30 +2259,10 @@ DEPZ_API depz_status depz_pipeline_get(depz_pipeline *p, int32_t timeout_ms, dep
       std::lock_guard<std::mutex> lock(p->mutex);
       if (p->state != depz_pipeline::State::running) return fail(DEPZ_E_INVALID_STATE, "the pipeline does not run");
     }
-    std::unique_lock<std::mutex> lock(p->qmu);
-    auto ready = [&] { return !p->queue.empty() || p->worker_done || p->at_eof; };
-    // no limit: also a source the worker has given up on (no frames, also after a reopen)
-    // - then a frame still has 0.5 s to come before no_frames (Python: _GET_POLL_INTERVAL_S)
-    if (timeout_ms < 0) {
-      do p->qcv.wait(lock, [&] { return ready() || p->stall_given_up; });
-      while (!p->qcv.wait_for(lock, std::chrono::milliseconds(500), ready) && !p->stall_given_up);
-    } else {
-      p->qcv.wait_for(lock, std::chrono::milliseconds(timeout_ms), ready);
-    }
-    if (!p->queue.empty()) {
-      depz::detail::Ref<depz_frame> f = std::move(p->queue.front());
-      p->queue.pop_front();
-      p->qcv.notify_all();  // room for a blocked worker
-      *out = f.give();
-      return DEPZ_OK;
-    }
-    if (p->worker_done) {
-      if (p->end.code != DEPZ_OK) return p->end.raise();
-      return fail(DEPZ_E_INVALID_STATE, "the pipeline does not run");
-    }
-    if (p->at_eof) return fail(DEPZ_E_END_OF_STREAM, "the end of the source: every frame was taken");
-    if (timeout_ms < 0 && p->stall_given_up) return p->stall_error.raise();
-    return fail(DEPZ_E_TIMEOUT, "no frame within the time");
+    if (!p->first_picture.load(std::memory_order_relaxed)) return take_frame(p, timeout_ms, out, nullptr);
+    FirstPicture picture(p);
+    if (!picture.begin()) return picture.over(fail(DEPZ_E_ABORTED, "the wait for the first picture was cancelled"));
+    return picture.over(take_frame(p, timeout_ms, out, picture.listens() ? &picture : nullptr));
   });
 }
 

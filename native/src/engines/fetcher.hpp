@@ -23,7 +23,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include "common/progress.hpp"
 #include "engines/manifest.hpp"
+#include "engines/sha256.hpp"
 
 namespace depz::engines {
 
@@ -61,8 +63,8 @@ struct FetcherConfig {
   // Where the SDK's bundled runtimes are (<dir>/<name>-<version>/); empty: beside the SDK's
   // plugins (sdk_plugin_dir()).
   std::vector<std::string> bundled_dirs;
-  // (stage, done, total) -> false stops (aborted).
-  std::function<bool(const char *, uint64_t, uint64_t)> progress;
+  // Who hears of an install, an install --from and a pack (DEPZ_PROGRESS_STEP_ENGINES) and may stop it.
+  progress::Listener listener;
   // An http(s) download that fails on the way (no answer in time, a connection cut or
   // refused, a 5xx, 408 or 429) is tried again from where it stopped (a Range request),
   // after each of these waits in turn; then it fails with download_failed (its .part stays:
@@ -125,13 +127,25 @@ class Fetcher {
   std::vector<std::string> gpu_to_keep(const ComponentFile &f);
   // The keys an installed component lacks of `keep` (its record's gpu_sm).
   std::vector<std::string> gpu_missing(const Component &c, const ComponentFile &f, const std::vector<std::string> &keep) const;
+  // Installs what is missing of the planned files, each from archive_of(it), and writes the ref file.
+  void place(const std::vector<Planned> &planned, const std::function<std::string(const Planned &)> &archive_of,
+             bool remove_archives);
+  // What a wait for the folder's lock tells; empty when nobody listens.
+  std::function<void()> waiting();
   void write_ref(const std::vector<std::string> &component_dirs);
+  // The step's next file (its first begins the step); throws aborted.
+  void tell_file(const std::string &name, size_t item, size_t items);
+  void tell_detail(depz_progress_detail detail);
+  // Asks every progress::kPieceBytes; lazily: begins the step for `name`, checking, when none is begun.
+  OnBytes asking(const std::string &name = "");
+  [[noreturn]] void stopped() const;
   std::string url_of(const ComponentFile &f) const;
 
   FetcherConfig cfg_;
   const Manifest &m_;
   std::string dir_, platform_, ref_id_;
   FetchStats stats_;
+  progress::Teller tell_;
   std::optional<std::optional<std::vector<std::string>>> host_gpu_;  // asked once
 };
 
@@ -147,10 +161,20 @@ std::string shared_engines_dir();
 // every file again).
 inline constexpr const char *kVerifiedRecord = ".depz-verified.json";
 
+// While one lives, this thread writes no such record (depz_check writes nothing): what it hashed is
+// remembered by the process alone.
+class KeepsNoRecord {
+ public:
+  KeepsNoRecord();
+  ~KeepsNoRecord();
+  KeepsNoRecord(const KeepsNoRecord &) = delete;
+  KeepsNoRecord &operator=(const KeepsNoRecord &) = delete;
+};
+
 // The files of `rels` (all of the record's when empty) in the component folder `dir` whose bytes
 // are not the record's: missing, cut short, replaced. A file the record does not list is not checked.
 std::vector<std::string> damaged_runtime_files(const std::filesystem::path &dir, const nlohmann::json &rec,
-                                               const std::vector<std::string> &rels);
+                                               const std::vector<std::string> &rels, const OnBytes &on_bytes = {});
 
 // After an install: the stamps of the component's files with the SHA-256 its record has for them.
 void record_verified(const std::filesystem::path &dir);

@@ -1,5 +1,5 @@
 DEPZ Camera Software License Agreement
-Version 2.0, December 2026
+Version 2.1, January 2027
 
 This agreement ("Agreement") is between you and Uhplast Sp. z o.o., Olowiana 11,
 85-461 Bydgoszcz, Poland (KRS 0000964089, NIP 9671454514), the maker of DEPZ
@@ -10,9 +10,9 @@ depz-camera-sdk-depth and later DEPZ SDK modules), the native DEPZ libraries
 (libdepz, libdepz_inference, libdepz_depth and later modules), the DEPZ
 language bindings, the DEPZ web SDK (@depz/camera-sdk-web) with its WebAssembly
 files, the DEPZ Camera Tools (depz-camera-tools), the DEPZ metadata codec
-(depz-camera-metadata-codec), the DEPZ Camera Viewer (depz-camera-viewer), the
-installers, and their bundled assets and documentation (together, the
-"Software").
+(depz-camera-metadata-codec), the DEPZ Camera Viewer (depz-camera-viewer,
+depz-camera-app), DEPZ Camera SLAM (depz-camera-slam), the installers, and
+their bundled assets and documentation (together, the "Software").
 By installing or using the Software you agree to this Agreement. If you use the
 Software on behalf of an organization, you agree on its behalf and confirm you
 may do so.

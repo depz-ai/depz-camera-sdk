@@ -11,7 +11,7 @@ the doc-comments in the header, not this file.
 - **Errors**: [`ErrorCode`](#errorcode), [`code_name`](#code_name), [`DepzError`](#depzerror)
 - **The records: the C structs under the reference's names**: [`CaptureMode`](#capturemode), [`SourceInfo`](#sourceinfo), [`FrameTiming`](#frametiming), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`PipelineMetrics`](#pipelinemetrics), [`Control`](#control), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`EngineInfo`](#engineinfo), [`ModelVariantInfo`](#modelvariantinfo), [`PipelineConfig`](#pipelineconfig), [`ReplayOptions`](#replayoptions), [`AttachedCamera`](#attachedcamera), [`SourceStats`](#sourcestats), [`RecalibrationSample`](#recalibrationsample), [`InferenceRoi`](#inferenceroi), [`pipeline_config`](#pipeline_config), [`replay_options`](#replay_options), [`recalibration_config`](#recalibration_config), [`Settings`](#settings), [`settings`](#settings-1), [`config_from_env`](#config_from_env)
 - **Base: depz/depz.h**: [`version`](#version), [`host_clock_ns`](#host_clock_ns), [`Context`](#context), [`Calibration`](#calibration), [`CameraInfo`](#camerainfo), [`CameraStatus`](#camerastatus), [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`camera_calibration`](#camera_calibration), [`stored_correction`](#stored_correction), [`clear_correction`](#clear_correction), [`camera_on_usb_port`](#camera_on_usb_port), [`list_cameras`](#list_cameras), [`camera_family_controls`](#camera_family_controls), [`camera_family_control_enum_values`](#camera_family_control_enum_values), [`camera_family_modes`](#camera_family_modes), [`camera_family_mode`](#camera_family_mode), [`UvcFrameTime`](#uvcframetime), [`CameraFrameRecord`](#cameraframerecord), [`PointTime`](#pointtime), [`PointTimes`](#pointtimes), [`Frame`](#frame), [`decode_bgr`](#decode_bgr), [`GrayImage`](#grayimage), [`board_info`](#board_info), [`Source`](#source), [`StageHandle`](#stagehandle), [`Recording`](#recording), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial), [`camera_model_of_pid`](#camera_model_of_pid), [`camera_model_of_sku`](#camera_model_of_sku), [`ControlValue`](#controlvalue), [`EXPOSURE_LOW_NOISE`](#exposure_low_noise), [`EXPOSURE_LOW_BLUR`](#exposure_low_blur), [`EXPOSURE_LOW_LIGHT`](#exposure_low_light), [`ControlSet`](#controlset), [`Recalibration`](#recalibration), [`Pipeline`](#pipeline)
-- **Inference: depz/inference.h**: [`RunningEngineInfo`](#runningengineinfo), [`EngineOptions`](#engineoptions), [`InferenceSettings`](#inferencesettings), [`engine_options`](#engine_options), [`inference_settings`](#inference_settings), [`configure_inference`](#configure_inference), [`Inference`](#inference), [`EngineOutputs`](#engineoutputs), [`EngineSession`](#enginesession), [`ModelInfo`](#modelinfo), [`list_models`](#list_models), [`is_model_cached`](#is_model_cached), [`download_model`](#download_model), [`describe_engines`](#describe_engines), [`add_engine_search_path`](#add_engine_search_path), [`probe_engine`](#probe_engine), [`EngineCacheStatus`](#enginecachestatus), [`engine_cache_status`](#engine_cache_status), [`clear_engine_caches`](#clear_engine_caches), [`ModelSupport`](#modelsupport), [`model_support`](#model_support), [`InputSizes`](#inputsizes), [`model_input_sizes`](#model_input_sizes), [`model_files`](#model_files), [`ModelDefault`](#modeldefault), [`model_default`](#model_default), [`EngineSlug`](#engineslug), [`parse_engine_slug`](#parse_engine_slug)
+- **Inference: depz/inference.h**: [`RunningEngineInfo`](#runningengineinfo), [`EngineOptions`](#engineoptions), [`InferenceSettings`](#inferencesettings), [`engine_options`](#engine_options), [`inference_settings`](#inference_settings), [`configure_inference`](#configure_inference), [`Inference`](#inference), [`EngineOutputs`](#engineoutputs), [`EngineSession`](#enginesession), [`ModelInfo`](#modelinfo), [`list_models`](#list_models), [`is_model_cached`](#is_model_cached), [`download_model`](#download_model), [`describe_engines`](#describe_engines), [`add_engine_search_path`](#add_engine_search_path), [`probe_engine`](#probe_engine), [`EngineCacheStatus`](#enginecachestatus), [`engine_cache_status`](#engine_cache_status), [`clear_engine_caches`](#clear_engine_caches), [`ModelSupport`](#modelsupport), [`model_support`](#model_support), [`InputSizes`](#inputsizes), [`model_input_sizes`](#model_input_sizes), [`model_files`](#model_files), [`ModelDefault`](#modeldefault), [`model_default`](#model_default), [`EngineSlug`](#engineslug), [`parse_engine_slug`](#parse_engine_slug), [`PrepareOptions`](#prepareoptions), [`PreparedModel`](#preparedmodel), [`prepare_options`](#prepare_options), [`prepare_model`](#prepare_model), [`CheckItem`](#checkitem), [`CheckReport`](#checkreport), [`check_computer`](#check_computer)
 - **Depth: depz/depth.h**: [`ScalePoint`](#scalepoint), [`DepthScale`](#depthscale), [`DepthStage`](#depthstage), [`make_depth_stage`](#make_depth_stage), [`RegionQuery`](#regionquery), [`RegionPlan`](#regionplan), [`region_query`](#region_query), [`plan_region`](#plan_region), [`FilterContext`](#filtercontext), [`Filter`](#filter), [`filter_slugs`](#filter_slugs)
 - **Extensions**: [`FrameSource`](#framesource), [`make_source`](#make_source), [`mkv_source`](#mkv_source), [`StageGeometry`](#stagegeometry), [`Stage`](#stage), [`make_stage`](#make_stage), [`EngineModel`](#enginemodel), [`Engine`](#engine), [`register_engine`](#register_engine), [`unregister_engine`](#unregister_engine), [`Model`](#model), [`make_inference`](#make_inference)
 
@@ -345,6 +345,15 @@ static Context create(const Settings *cfg = nullptr);
 ```
 
 cfg nullptr: the defaults (depz_config_init).
+
+#### Context.set_progress
+
+```cpp
+void set_progress(depz_progress_event_fn fn, void *user = nullptr);
+```
+
+Who is told what this context's blocking calls do (depz_context_set_progress), e.g.
+ctx.set_progress(depz_progress_print, ctx.get()); nullptr: nobody.
 
 ### Calibration
 
@@ -1676,7 +1685,7 @@ cfg nullptr: the defaults (depz_pipeline_config_init).
 #### Pipeline.start
 
 ```cpp
-void start(depz_progress_fn progress = nullptr, void *user = nullptr);
+void start(depz_progress_event_fn progress = nullptr, void *user = nullptr);
 ```
 
 #### Pipeline.next
@@ -1933,11 +1942,11 @@ class Inference : public detail::Handle<depz_inference, depz_inference_release> 
 #### Inference.create
 
 ```cpp
-static Inference create(const Context &ctx, const char *slug, const char *variant, const char *engine = nullptr, int32_t in_w = 0, int32_t in_h = 0, depz_progress_fn progress = nullptr, void *user = nullptr);
+static Inference create(const Context &ctx, const char *slug, const char *variant, const char *engine = nullptr, int32_t in_w = 0, int32_t in_h = 0, depz_progress_event_fn progress = nullptr, void *user = nullptr);
 ```
 
 ```cpp
-static Inference create(const Context &ctx, const char *slug, const char *variant, const char *engine, int32_t in_w, int32_t in_h, const EngineOptions &options, depz_progress_fn progress = nullptr, void *user = nullptr);
+static Inference create(const Context &ctx, const char *slug, const char *variant, const char *engine, int32_t in_w, int32_t in_h, const EngineOptions &options, depz_progress_event_fn progress = nullptr, void *user = nullptr);
 ```
 
 The same with the engine's options (engine_options(); a wrong one: DepzError
@@ -2139,11 +2148,11 @@ try are enough (one whose file cannot be had gives way). Python: is_model_cached
 ### download_model
 
 ```cpp
-inline std::vector<std::string> download_model(const Context &ctx, const char *slug, const char *variant, const char *engine = nullptr, int32_t in_w = 0, int32_t in_h = 0, depz_progress_fn progress = nullptr, void *user = nullptr);
+inline std::vector<std::string> download_model(const Context &ctx, const char *slug, const char *variant, const char *engine = nullptr, int32_t in_w = 0, int32_t in_h = 0, depz_progress_event_fn progress = nullptr, void *user = nullptr);
 ```
 
-Offline preparation: downloads (and checks) those files; blocks. progress: the "download"
-bytes, a nonzero return cancels (ErrorCode::ABORTED). Returns the files' absolute paths
+Offline preparation: downloads (and checks) those files; blocks. progress (nullptr:
+the context's): DEPZ_PROGRESS_STEP_DOWNLOAD, a nonzero return cancels (ErrorCode::ABORTED). Returns the files' absolute paths
 under the cache root, the entry point first (none for a classical matcher;
 depz_model_files). Python: download_model().
 
@@ -2290,6 +2299,92 @@ inline EngineSlug parse_engine_slug(const char *slug);
 ```
 
 See [`EngineSlug`](#engineslug).
+
+### PrepareOptions
+
+```cpp
+using PrepareOptions = depz_prepare_options_t;
+```
+
+What to prepare (depz_prepare_options_t) and what was (depz_prepared_t).
+
+### PreparedModel
+
+```cpp
+using PreparedModel = depz_prepared_t;
+```
+
+See [`PrepareOptions`](#prepareoptions).
+
+### prepare_options
+
+```cpp
+inline PrepareOptions prepare_options();
+```
+
+See [`PrepareOptions`](#prepareoptions).
+
+### prepare_model
+
+```cpp
+inline PreparedModel prepare_model(const Context &ctx, const PrepareOptions *options = nullptr, depz_progress_event_fn progress = nullptr, void *user = nullptr);
+```
+
+Does now what the first start with a model would do: a missing engine pack, the model's download,
+its preparation on the engine; blocks, up to minutes (depz_prepare_model). options nullptr: what is
+recommended on this computer. A nonzero return of progress cancels (ErrorCode::ABORTED).
+
+### CheckItem
+
+```cpp
+struct CheckItem {
+  depz_check_status status = DEPZ_CHECK_OK;
+  std::string id, code, message, fix;
+};
+```
+
+One line of the self-check: status is DEPZ_CHECK_OK, \_INFO, \_WARN or \_FAIL.
+
+### CheckReport
+
+```cpp
+class CheckReport : public detail::Handle<depz_check_report, depz_check_report_release> {
+  // (no public data members)
+};
+```
+
+The self-check's report.
+
+#### CheckReport.items
+
+```cpp
+std::vector<CheckItem> items() const;
+```
+
+#### CheckReport.ok
+
+```cpp
+bool ok() const;
+```
+
+No item failed.
+
+#### CheckReport.json
+
+```cpp
+std::string json() const;
+```
+
+The whole report as JSON (depz.check/1).
+
+### check_computer
+
+```cpp
+inline CheckReport check_computer(const Context &ctx, const std::string &expect_engine = "", bool camera_scan = true);
+```
+
+Looks at this computer: what is installed for the SDK, what is missing and what repairs it; changes
+nothing (depz_check). expect_engine "": any. camera_scan false: the cameras are listed only.
 
 ## Depth: depz/depth.h
 

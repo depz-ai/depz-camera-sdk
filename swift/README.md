@@ -7,10 +7,10 @@ from the real headers (the target `CDepz`), so no struct layout is written by ha
 
 | | |
 |---|---|
-| Platforms | **macOS 15.0 (Sequoia) or newer on Apple Silicon (arm64)**: the minimum. Linux x86_64 for development and tests. iOS and iPadOS 17: `docs/ios/` |
-| Swift | 6.0 or newer, Swift 6 language mode (tested: Xcode's 6.1 on macOS, swift.org 6.4.3 on Ubuntu 26.04) |
+| Platforms | **macOS 15.0 (Sequoia) or newer on Apple Silicon (arm64)**: the minimum. Linux x86_64 for development. iOS and iPadOS 17: `docs/ios/` |
+| Swift | 6.0 or newer, Swift 6 language mode |
 | Licence | the Swift sources: Apache-2.0; the native libraries in the binary targets: the DEPZ Camera Software License Agreement (EULA) |
-| State | iPhone and iPad: `DepzCameraSdk-ios-<version>.zip` on the [release](https://github.com/depz-ai/depz-camera-sdk/releases/latest) (`docs/ios/install.md`). macOS: not published, the SwiftPM distribution below is built and tested, not released |
+| State | iPhone and iPad: `DepzCameraSdk-ios-<version>.zip` on the [release](https://github.com/depz-ai/depz-camera-sdk/releases/latest) (`docs/ios/install.md`). macOS: not published |
 
 ## Use
 
@@ -93,8 +93,8 @@ CoreML on macOS; `openvino`: Intel; `cuda12-bundled`: NVIDIA, a large download u
 licence; the full list: `contracts/models/engines.json`). A program installs them itself:
 
 ```swift
-try installEngines(["cpu"], progress: { stage, done, total in
-    print(stage, done, total)
+try installEngines(["cpu"], progress: { p in
+    print(p.name, p.done ?? 0, p.total ?? 0)
     return true                       // false cancels
 })
 try installEngines(["cuda12-bundled"], options: EngineInstallOptions(acceptLicenses: ["nvidia"]))
@@ -104,8 +104,8 @@ try installEngines(["cuda12-bundled"], options: EngineInstallOptions(acceptLicen
   unpacks it into the shared engines folder, under that folder's lock. A pack already installed
   is not downloaded again. A model on the pack's engine can be built right after, in the same
   process.
-- `progress` gets the `"download"` stage, the bytes done of the current file and its total;
-  returning `false` cancels the install (`ErrorCode.aborted`; the partial download is kept and the
+- `progress` gets a `ProgressEvent`: the step, which of how many files, the bytes, the speed, the time
+  left, what is waited for; at least once a second; returning `false` cancels the install (`ErrorCode.aborted`; the partial download is kept and the
   next call resumes it). A `DepzError` it throws cancels too and is what `installEngines` throws.
 - `EngineInstallOptions`: `enginesDir` (another folder; the library then finds the packs only
   through `addEngineSearchPath(_:)`), `indexMirror` (a URL or folder serving the pinned files by
@@ -140,8 +140,7 @@ release.
 ## Examples
 
 - `Examples/ReplayDepth`: a recording through the depth pipeline, each frame's median depth.
-  `swift run ReplayDepth <recording.mkv> [model] [variant] [engine]`. Tested by
-  `tools/run_tests.sh` (SGBM, and LightStereo on `onnx-cpu`).
+  `swift run ReplayDepth <recording.mkv> [model] [variant] [engine]`.
 - `Examples/ListCameras`: the attached cameras and their capture modes. It reads only. The tests
   run it only on a Mac with no camera at all (it then lists none), so a test never scans a
   developer's camera.

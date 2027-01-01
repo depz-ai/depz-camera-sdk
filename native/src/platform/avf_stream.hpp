@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// macOS: a camera's capture stream through AVFoundation (open, 2026-12-04),
+// macOS: a camera's capture stream through AVFoundation (open),
 // as FFmpeg's avfoundation demuxer opens it for the reference's DarwinBackend
 // (av_open_args, detect_fourcc, trim_payload; libavdevice/avfoundation.m,
 // FFmpeg 8.1). Only the system calls are here (avf_stream.mm, Objective-C++);
 // every choice is avf_rules', tested on every system.
-//
-// HARDWARE-TESTED 2026-12-04 on a Mac with the DEPZ Clarity CN7U6JFABC (porting.md).
 //
 // Internal: never installed. macOS only (the build leaves it out elsewhere).
 #pragma once

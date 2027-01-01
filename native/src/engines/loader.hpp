@@ -194,6 +194,11 @@ class Loader {
 
   // The engines the packs serve, in the manifest's order (order_arm on ARM).
   std::vector<std::string> engines() const;
+  // The engine's hardware is not in this computer: the contract's reason; "" when it is here or nothing says.
+  // (describe() tells it only while no runtime that could serve the engine is installed.)
+  std::string missing_device(const std::string &slug);
+  // The SDK's package brings the engine's runtime on this platform (MNN on ARM Linux): no download can.
+  bool brought_by_package(const std::string &slug) const;
   // An engine of the SDK's: one a pack serves, or one left out on purpose (native_unpacked).
   bool is_sdk_engine(const std::string &slug) const {
     return m_.pack_of_engine(slug) != nullptr || m_.unpacked_reason(slug) != nullptr;

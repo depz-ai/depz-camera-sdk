@@ -134,8 +134,18 @@ CameraNode::CameraNode(const rclcpp::NodeOptions & options, std::function<void(i
         publisher_->publish(frame);
         if (slam_) {slam_->frame_out(frame, publisher_->last_stamp());}
       }, std::move(on_exit)}) {
-  stages_ = depth_model_.start(
-    ctx_, get_logger(), config_.depth, *get_node_base_interface()->get_context());
+  diag_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", 10);
+  Preparing preparing(
+    *get_node_base_interface()->get_context(), get_logger(),
+    [this](const std::string & text, const auto & values) {
+      StreamReport report;
+      report.from_ros = config_.from_ros;
+      report.hardware_id = config_.serial.empty() ? config_.frames.left : config_.serial;
+      report.waiting_for = text;
+      report.preparing = values;
+      publish_status(report);
+    });
+  stages_ = depth_model_.start(ctx_, get_logger(), config_.depth, preparing);
   // the pipeline starts when the first pair is there: it gives the size of the eyes
   if (config_.from_ros) {
     input_ = std::make_shared<RosInput>(*this, config_.ros);
@@ -161,7 +171,6 @@ CameraNode::CameraNode(const rclcpp::NodeOptions & options, std::function<void(i
       config_.recalibration == "off" ? "off" : "starts from zero each run, on the file's");
   }
   timer_ = create_wall_timer(std::chrono::seconds(1), [this] {follow_streams();});
-  diag_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", 10);
   diag_timer_ = create_wall_timer(std::chrono::seconds(1), [this] {diagnose();});
   if (config_.blind_range_m > 0.0) {
     blind_timer_ = create_wall_timer(kBlindPeriod, [this] {say_blind();});
@@ -342,6 +351,11 @@ void CameraNode::diagnose()
     }
   }
   if (slam_) {slam_->report(report);}
+  publish_status(report);
+}
+
+void CameraNode::publish_status(const StreamReport & report)
+{
   diagnostic_msgs::msg::DiagnosticArray array;
   array.header.stamp = now();
   array.status.push_back(

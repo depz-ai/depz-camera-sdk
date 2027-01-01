@@ -7,6 +7,7 @@ import type { EngineName } from "./engine.ts";
 import type { Preset } from "./catalog.ts";
 import type { ErrorRecord } from "./errors.ts";
 import type { Look } from "./firstFrames.ts";
+import type { Work } from "./progress.ts";
 import type { TiledMode } from "./tiles.ts";
 
 /** How the pictures become depth: a preset's network, a classical matcher, or not at all. */
@@ -78,8 +79,10 @@ export interface Requests {
   recalAsk: [{ what: string }, RecalibrationAnswer];
 }
 export type Op = keyof Requests;
+/** `cancel`: the request that is to end, heard while it runs. */
+export type Cancel = { cancel: number };
 export type Request = { [K in Op]: { id: number; op: K; args: Requests[K][0] } }[Op];
 export type Reply =
   | { id: number; result: unknown }
   | { id: number; error: ErrorRecord }
-  | { progress: number };
+  | { work: Work };

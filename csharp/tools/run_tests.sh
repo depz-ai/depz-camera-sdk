@@ -81,7 +81,7 @@ dotnet build "$here/src/Depz.Camera.Sdk/Depz.Camera.Sdk.csproj" -c Release
 python3 -I "$here/scripts/gen_api_md.py" --check
 
 examples="$out/examples"
-for e in ListCameras DepthToDisk CustomStage; do
+for e in ListCameras DepthToDisk CustomStage FirstStart; do
   dotnet build "$here/examples/$e/$e.csproj" -c Release -p:DepzNativeDir="$native" -o "$examples/$e"
 done
 export DEPZ_EXAMPLES_DIR="$examples"
@@ -189,19 +189,21 @@ if [ "${DEPZ_CONFORMANCE_GATE:-1}" != 0 ]; then
   python3 -I "$repo/tools/conformance/check_coverage.py" --partial "csharp=$DEPZ_VECTOR_SEEN"
 fi
 
-# the package: tools/pack_nupkg.py on an archive in the native release layout (make_dist: lib/,
+# the package: tools/pack_nupkg.py on an archive in the native release layout (make_dist: bin/, lib/,
 # share/doc/depz/) made of the libraries tested above, then its own check of the nupkg (every
 # runtime library and licence document at its path, the documents byte for byte)
 mkdir -p "$out/pack-smoke"
 pack="$(mktemp -d "$out/pack-smoke/run.XXXXXX")"
 top="$pack/src/depz-sdk-native-0.0.0-$(uname -m | sed 's/^x86_64$/linux-x86_64/; s/^aarch64$/linux-aarch64/')"
-mkdir -p "$top/lib" "$top/share/doc/depz/third_party/example" "$pack/arch"
+mkdir -p "$top/bin" "$top/lib" "$top/share/doc/depz/third_party/example" "$pack/arch"
 printf 'EULA\n' > "$top/share/doc/depz/EULA"; printf 'LICENSE\n' > "$top/share/doc/depz/LICENSE"
-printf 'NOTICE\n' > "$top/share/doc/depz/NOTICE"; printf 'third party\n' > "$top/share/doc/depz/third_party/example/LICENSE"
+printf 'NOTICE\n' > "$top/share/doc/depz/NOTICE"; printf 'models\n' > "$top/share/doc/depz/THIRD_PARTY_NOTICES-models.txt"; printf 'third party\n' > "$top/share/doc/depz/third_party/example/LICENSE"
 if [ "$(uname -s)" = Linux ]; then
   # the libraries only: a build folder also holds what its tests made, dist.installed's whole archive too
   cp -RP "$native"/lib*.so* "$top/lib/"
   if [ -d "$native/depz-engines" ]; then cp -RP "$native/depz-engines" "$top/lib/"; fi
+  # the command depz-camera: the build's, else (DEPZ_NATIVE_DIR with the libraries alone) an empty stand-in
+  if [ -x "$native/depz-camera" ]; then cp "$native/depz-camera" "$top/bin/"; else : > "$top/bin/depz-camera"; chmod +x "$top/bin/depz-camera"; fi
   tar -C "$pack/src" -czf "$pack/arch/$(basename "$top").tar.gz" "$(basename "$top")"
   python3 "$here/tools/pack_nupkg.py" --archives "$pack/arch" --version 0.0.0 --allow-missing --out "$pack/out"
 fi

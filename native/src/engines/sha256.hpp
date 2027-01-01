@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace depz::engines {
@@ -27,7 +28,11 @@ class Sha256 {
   uint64_t bytes_ = 0;
 };
 
+// Told of every piece of a long piece of work with its bytes (a file hashed, unpacked, copied); what it
+// throws ends the work. Empty: nobody.
+using OnBytes = std::function<void(size_t n)>;
+
 // The hex SHA-256 of a file; throws EngineError (io_error) when it cannot be read.
-std::string sha256_file(const std::string &path, uint64_t *size = nullptr);
+std::string sha256_file(const std::string &path, uint64_t *size = nullptr, const OnBytes &on_bytes = {});
 
 }  // namespace depz::engines

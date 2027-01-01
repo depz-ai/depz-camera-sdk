@@ -4,7 +4,9 @@ import { enginesOf, type Preset } from "./catalog.ts";
 import type { NetworkInput } from "./core.ts";
 import type { EngineName } from "./engine.ts";
 import { DepzError, ErrorCode, errorCodeName, errorOfRecord, type ErrorRecord } from "./errors.ts";
+import type { Work } from "./progress.ts";
 import type { EngineChoice } from "./protocol.ts";
+import { stoppable } from "./stop.ts";
 
 export interface NetworkOutput { data: Float32Array; shape: readonly number[] }
 export type NetworkRequest =
@@ -27,10 +29,10 @@ export class NetworkLink {
   }
 
   /** `model` is given away. */
-  static async open(engine: EngineName, model: Uint8Array, runtimeUrl: string | null): Promise<NetworkLink> {
+  static async open(engine: EngineName, model: Uint8Array, runtimeUrl: string | null, signal: AbortSignal | null = null): Promise<NetworkLink> {
     const link = new NetworkLink();
     try {
-      await link.ask({ engine, model, runtimeUrl }, [model.buffer as ArrayBuffer]);
+      await stoppable(signal, link.ask({ engine, model, runtimeUrl }, [model.buffer as ArrayBuffer]));
       return link;
     } catch (e) {
       link.worker.terminate();
@@ -71,12 +73,17 @@ export const enginesFor = async (choice: EngineChoice, preset: Preset, took: Eng
 
 /** The network on the first of these engines that runs here. When none does, the last one's refusal, with what was
  * skipped before it and why: `details.skipped_engines`. */
-export async function firstOf(engines: readonly EngineName[], model: Uint8Array, runtimeUrl: string | null): Promise<{ engine: EngineName; net: NetworkLink }> {
+export async function firstOf(engines: readonly EngineName[], model: Uint8Array, runtimeUrl: string | null,
+  tell: (w: Work) => void = () => undefined, signal: AbortSignal | null = null): Promise<{ engine: EngineName; net: NetworkLink }> {
   const skipped: Record<string, string> = {};
   for (const [i, engine] of engines.entries()) {
+    tell(["begin", "prepare", engine]);
     try {
-      return { engine, net: await NetworkLink.open(engine, i < engines.length - 1 ? model.slice() : model, runtimeUrl) };
+      const net = await NetworkLink.open(engine, i < engines.length - 1 ? model.slice() : model, runtimeUrl, signal);
+      tell(["end"]);
+      return { engine, net };
     } catch (e) {
+      tell(["stopped"]);
       if (!(e instanceof DepzError)) throw e;
       const next = engines[i + 1];
       if (next === undefined || !GIVES_WAY.includes(e.code)) {

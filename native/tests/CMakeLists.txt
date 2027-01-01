@@ -447,6 +447,20 @@ set_tests_properties(unit.http PROPERTIES LABELS unit TIMEOUT 120)
 # every system: a body, Range resume, a server that ignores the Range, HTTP errors, a transfer
 # cut short, a refused connection, a redirect to http:// refused, an unreachable proxy
 # (HTTPS_PROXY), abort; the model download over http (resolver, sha256, a cut transfer).
+# What a call tells of itself, what is printed of it (contracts/sdk/progress_vectors.json), the start times.
+if(EXISTS "${DEPZ_CONTRACTS_DIR}/sdk/progress_vectors.json")
+  # its own copy of the printed text; the function libdepz exports under another name in it (MSVC: twice defined)
+  add_library(depz_progress_print_here OBJECT ../src/base/progress_print.cpp)
+  target_compile_definitions(depz_progress_print_here PRIVATE DEPZ_BUILDING_DEPZ DEPZ_STATIC
+    depz_progress_print=depz_progress_print_here)
+  target_link_libraries(depz_progress_print_here PRIVATE depz_engines_core depz_json depz_warnings)
+  add_executable(unit_progress unit_progress.cpp $<TARGET_OBJECTS:depz_progress_print_here>)
+  target_link_libraries(unit_progress PRIVATE depz_engines_core depz depz_doctest depz_json depz_warnings)
+  target_compile_definitions(unit_progress PRIVATE DEPZ_CONTRACTS_DIR="${DEPZ_CONTRACTS_DIR}")
+  add_test(NAME unit.progress COMMAND unit_progress)
+  set_tests_properties(unit.progress PROPERTIES LABELS unit TIMEOUT 60)
+endif()
+
 add_executable(unit_http_local unit_http_local.cpp)
 target_link_libraries(unit_http_local PRIVATE depz_engines_core depz depz_doctest depz_json depz_warnings ${CMAKE_DL_LIBS})
 set_target_properties(unit_http_local PROPERTIES ENABLE_EXPORTS ON)  # its getaddrinfo, for the system's libcurl
@@ -639,7 +653,7 @@ endif()
 # whole one from them after ctest (make test-native), without a second run of the vectors.
 set(DEPZ_PARITY_FAMILIES errors calibration-storage lens-models camera-protocol camera-models camera-listing camera-family-modes camera-family-controls camera-resolve camera-lock-keys settings cache-dir metrics
   calibration-sdk-json calibration-api rectification view camera-timing point-time auto-exposure usbfs frame-block frame-info recording recording-live recalibration view-thumbnail decode-gray decode-nv12 jpeg-end start-pictures region error-cases conformance
-  pipeline-description controls classical-depth model-support model-catalog engine-slugs engine-info runtime-version engine-placement engines-onnx-cpu engines-onnx-coreml engines-openvino engines-onnx-cuda engines-rknn-npu engines-litert-gpu
+  pipeline-description controls classical-depth model-support model-catalog engine-slugs engine-info runtime-version progress engine-placement engines-onnx-cpu engines-onnx-coreml engines-openvino engines-onnx-cuda engines-rknn-npu engines-litert-gpu
   engines-mnn engines-tensorrt engines-dynamic-output filters filters-ceiling postprocess scale-fit stage-failure photo pipeline-config canvas frame-calibration pipeline-corrections neural-depth neural-depth-onnx-cpu inference-controls pipeline-info recalibration-reset recalibration-stored-correction golden region-runtime data c-api not-ported)
 string(REPLACE ";" "," _depz_parity_list "${DEPZ_PARITY_FAMILIES}")
 set(_depz_parity_reports ${PROJECT_BINARY_DIR}/parity-reports)
@@ -674,6 +688,10 @@ if(DEPZ_WITH_PRIVATE)
   set_tests_properties(parity.recalibration-reset parity.recalibration-stored-correction PROPERTIES RUN_SERIAL TRUE)
   _depz_family_compared_by(engine-placement parity 1 "the placement guarantee's rules*")
   list(APPEND _depz_compared_by recalibration-reset recalibration-stored-correction engine-placement)
+endif()
+if(EXISTS "${DEPZ_CONTRACTS_DIR}/sdk/progress_vectors.json")  # unit_progress, above
+  _depz_family_compared_by(progress unit_progress 1 "progress: the events and the printed text*")
+  list(APPEND _depz_compared_by progress)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")  # unit_engines, below
   _depz_family_compared_by(runtime-version unit_engines 1 "EngineInfo.runtime_version is*")
@@ -864,6 +882,17 @@ foreach(plugin depz_engine_onnx depz_engine_openvino depz_engine_rknn depz_engin
 endforeach()
 add_test(NAME engines.api COMMAND engines_api_tests)
 set_tests_properties(engines.api PROPERTIES LABELS unit TIMEOUT 300)
+
+# Preparing a model ahead (depz_prepare_model) through the public C API.
+add_executable(setup_api_tests setup_api_tests.cpp)
+target_link_libraries(setup_api_tests PRIVATE depz_inference depz_doctest depz_json depz_warnings)
+target_compile_definitions(setup_api_tests PRIVATE DEPZ_WHEEL_DIR="${DEPZ_ENGINE_WHEEL_DIR}"
+                           DEPZ_TEST_WITH_PRIVATE=$<BOOL:${DEPZ_WITH_PRIVATE}>)
+if(TARGET depz_engine_onnx)
+  add_dependencies(setup_api_tests depz_engine_onnx)
+endif()
+add_test(NAME setup.api COMMAND setup_api_tests)
+set_tests_properties(setup.api PROPERTIES LABELS unit TIMEOUT 120)
 endif()
 
 # Where a CUDA line's libraries are looked for and the reason when they are not (engines/cuda_search.hpp;
@@ -938,6 +967,20 @@ add_test(NAME cli.version
   COMMAND ${CMAKE_COMMAND} -DDEPZ=$<TARGET_FILE:depz_cli> "-DVERSION=${DEPZ_VERSION}"
           -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_version.cmake)
 set_tests_properties(cli.version PROPERTIES LABELS cli TIMEOUT 60)
+add_test(NAME cli.camera
+  COMMAND ${CMAKE_COMMAND} -DDEPZ_CAMERA=$<TARGET_FILE:depz_camera_cli> "-DVERSION=${DEPZ_VERSION}"
+          -DWORK=${CMAKE_BINARY_DIR}/cli-camera-work -P ${CMAKE_CURRENT_SOURCE_DIR}/check_camera_command.cmake)
+set_tests_properties(cli.camera PROPERTIES LABELS cli TIMEOUT 60)
+# The same program where a person meets it: a full disk, a folder that is not theirs, Ctrl+C in a terminal.
+find_program(DEPZ_TEST_PYTHON3 python3)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND DEPZ_TEST_PYTHON3)
+  foreach(case full_disk not_writable cancel_prepare interrupt_check)
+    add_test(NAME cli.camera.${case}
+      COMMAND ${DEPZ_TEST_PYTHON3} -I ${CMAKE_CURRENT_SOURCE_DIR}/camera_command_trials.py ${case}
+              $<TARGET_FILE:depz_camera_cli> $<TARGET_FILE:unit_http_local> ${DEPZ_CONTRACTS_DIR}/models/engines.json)
+    set_tests_properties(cli.camera.${case} PROPERTIES LABELS cli TIMEOUT 120 SKIP_RETURN_CODE 77)
+  endforeach()
+endif()
 
 # Every test program links the threads library (Threads::Threads, found at the top). Before glibc
 # 2.34 pthread is libpthread, not libc: a program whose own code starts a std::thread (most of

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The exposure model of a DEPZ camera family (open, owner 2026-12-03):
+// The exposure model of a DEPZ camera family (open):
 // from a frame's reference event to when each of its rows was exposed.
 // contracts/camera-timing/FORMAT.md section 4; Python:
 // depz_camera_sdk.timing.exposure_model, a straight port.

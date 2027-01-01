@@ -64,6 +64,9 @@ inline constexpr Name kCorrectionUpload{"depz-recal-up"};  // the correction sto
 inline constexpr Name kLocalCopies{"depz-copies"};  // this computer's copy of a correction (closed: calibration/local_copies)
 inline constexpr Name kRecorder{"depz-recorder"};    // a recording's writer
 inline constexpr Name kFirstFrames{"depz-frames"};  // a camera opened for the calibration in its first pictures
+inline constexpr Name kOpenCamera{"depz-open"};      // a camera opened while start tells and asks
+inline constexpr Name kPrepare{"depz-prepare"};    // an engine created while the call tells and asks
+inline constexpr Name kInstall{"depz-install"};    // a file copied while an install tells and asks
 inline constexpr Name kHttp{"depz-http"};            // an HTTP request with a time limit
 
 // Names the calling thread.

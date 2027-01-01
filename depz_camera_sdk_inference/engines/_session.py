@@ -220,10 +220,10 @@ def make_engine(slug: str, model_path: str, **kwargs) -> InferenceEngine:
     canonical = _canonical(kind, tail, slug)
     entry = _kind_entry(kind)
     _check_options(kind, canonical, entry, kwargs)
-    from depz_camera_sdk.progress import stage
+    from depz_camera_sdk.progress import step
     from .. import _runtime_paths
     _runtime_paths()
-    with stage("prepare"):
+    with step("prepare", canonical):
         engine = _SessionEngine(model_path, canonical, kind, _options_json(kind, entry, kwargs),
                                 kwargs.get("precision"))
     return engine

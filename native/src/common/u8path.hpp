@@ -98,7 +98,7 @@ inline std::FILE *fopen(const std::string &utf8, const char *mode) {
 
 // To write a file from its start. An empty one that is there (a fresh temporary file) is opened as it is,
 // not cut to nothing once more: ext4 writes a file that was cut to nothing out to the disk when it is closed,
-// which cost 3.5 s of a Raspberry Pi's first start (a 37 MB model on an SD card, 2026-12-31).
+// which cost 3.5 s of a Raspberry Pi's first start (a 37 MB model on an SD card).
 inline std::FILE *fopen_from_start(const std::string &utf8) {
   std::error_code ec;
   const auto size = is_utf8(utf8) ? std::filesystem::file_size(path(utf8), ec) : 1;

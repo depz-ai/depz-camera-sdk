@@ -10,8 +10,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
 #ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+/* iPhone and iPad: a framework of the app, which is linked. The system loads it with the app. */
+#define FILE_NAME "depz_slam.framework"
+#elif defined(__APPLE__)
 #define FILE_NAME "libdepz_slam.0.dylib"
 #define SYSTEM_NAME "@rpath/" FILE_NAME
 #else
@@ -23,6 +29,15 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
 static depz_slam_library library;
 static int loaded;
 static char why[1024];
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+static void load(void) {
+#define TAKE(name) library.name = name;
+  DEPZ_SLAM_FUNCTIONS(TAKE)
+#undef TAKE
+  loaded = 1;
+}
+#else
 
 static void *open_in(const char *folder, size_t length) {
   char path[4096];
@@ -57,6 +72,7 @@ static void load(void) {
 #undef TAKE
   loaded = 1;
 }
+#endif
 
 const depz_slam_library *depz_slam_library_load(const char **cause) {
   pthread_once(&once, load);

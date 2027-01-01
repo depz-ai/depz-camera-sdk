@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Depth from disparity and the point cloud (open, owner 2026-12-03): the
+// Depth from disparity and the point cloud (open): the
 // arithmetic of the reference's Calibration.disparity_to_depth /
 // depth_to_point_cloud (calibration/base.py: a pinhole canvas; calibration/
 // wide_angle.py: a wide-angle camera's view window, view.hpp), which the depth stage's postprocess.py runs.

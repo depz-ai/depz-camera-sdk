@@ -13,8 +13,7 @@
 // here shares the open one (shared_open.hpp), so the flash and the camera's clock are read while the
 // controls hold it. One request to a camera at a time: control() takes its request_gate.
 //
-// HARDWARE-TESTED 2026-12-04 (porting.md; the DEPZ Clarity CN7U6JFABC on a
-// Mac): macOS lets the class requests through to the interface its UVC driver
+// macOS lets the class requests through to the interface its UVC driver
 // holds, from a client without capture and beside a running AVFoundation
 // stream - the storage controls (1-8 bytes) and the flash record reads.
 //

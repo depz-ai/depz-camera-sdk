@@ -4,14 +4,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   type CameraInfo, CameraPipeline, checkPlatform, DepzError, type DepthMethod, type EngineChoice, type EngineName, enginesOf, ErrorCode, type FramePacket, listCameras, modelOf, onAndroid,
-  openCamera, openRecording, type Pipeline, type PipelineOptions, type RecalibrationMode, type RecalibrationStatus, RecordingPipeline, stereoModes, onFirefoxLinux,
+  openCamera, openRecording, type Pipeline, type PipelineOptions, type ProgressEvent, type RecalibrationMode, type RecalibrationStatus, RecordingPipeline, stereoModes, onFirefoxLinux,
   webglProblem, webgpuProblem,
 } from "../index.ts";
 import { slowWebgpu } from "../engine.ts";
 import { androidAppLink } from "./androidApp.ts";
 import { depthRange, drawDepth, drawPicture } from "./draw.ts";
 import { Rate } from "./rate.ts";
-import { computingText, ENGINE_TEXT, rateText, recalibrationText, textOf } from "./texts.ts";
+import { computingText, ENGINE_TEXT, progressText, rateText, recalibrationText, textOf } from "./texts.ts";
 
 export interface CameraViewerProps {
   /** Where the application is offered: the reminder's link. */
@@ -96,6 +96,8 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
   const [refused] = useState(problem !== null); // this browser: nothing below works
   const [pipeline, setPipeline] = useState<Pipeline | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState<string | null>(null); // for the first picture: nothing is locked meanwhile
+  const stop = useRef<AbortController | null>(null);
   const [method, setMethod] = useState<Method>("none");
   const [engine, setEngine] = useState<EngineChoice>(first);
   const [runsOn, setRunsOn] = useState<EngineName | null>(null); // what the depth model really runs on
@@ -121,10 +123,16 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
     gone.current = false;
     void webgpuProblem().then((webgpu) => setNo({ webgpu, webgl: webglProblem() }));
     void slowWebgpu().then(setSlow);
-    return () => { gone.current = true; current.current?.close(); };
+    return () => { gone.current = true; stop.current?.abort(); current.current?.close(); };
+  }, []);
+
+  const told = useCallback((e: ProgressEvent) => {
+    if (e.step === "picture") setWaiting(progressText(e));
+    else setBusy((now) => (now === null ? null : progressText(e) ?? now));
   }, []);
 
   const failed = useCallback((x: unknown) => {
+    if (x instanceof DepzError && x.code === ErrorCode.Aborted) return; // the person stopped it
     const e = x instanceof DepzError ? x : new DepzError(ErrorCode.Internal, String(x));
     console.warn(String(e), e.details);
     setProblem(e);
@@ -151,6 +159,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
     current.current?.close();
     current.current = null;
     setPipeline(null);
+    setWaiting(null);
     setStats(null);
     setHasDepth(false);
     setRunsOn(null);
@@ -187,8 +196,9 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
     close();
     setProblem(null);
     setBusy(what);
+    const { signal } = stop.current = new AbortController();
     try {
-      const p = await open({ ...options, method, engine, acceptLicence: consent, onProgress: (s) => setBusy(s < 1 ? `Loading the depth model: ${Math.round(s * 100)} %` : what) });
+      const p = await open({ ...options, method, engine, acceptLicence: consent, onProgress: told, signal });
       if (gone.current) { p.close(); return; } // the page left this viewer meanwhile: the camera is let go
       current.current = p;
       p.onFrame = show;
@@ -201,7 +211,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
     } finally {
       setBusy(null);
     }
-  }, [close, consent, engine, failed, follow, method, options, show]);
+  }, [close, consent, engine, failed, follow, method, options, show, told]);
 
   const connect = async (wanted = size, fps = rate, deviceId?: string) => {
     try {
@@ -227,8 +237,9 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
     setProblem(null);
     anew();
     setBusy("Changing the depth model");
+    const { signal } = stop.current = new AbortController();
     try {
-      await p.configure({ method: m, engine: e, acceptLicence: accepted, onProgress: (s) => setBusy(`Loading the depth model: ${Math.round(s * 100)} %`) });
+      await p.configure({ method: m, engine: e, acceptLicence: accepted, onProgress: told, signal });
       if (current.current === p) anew(); // pictures of the former one may have come meanwhile
     } catch (x) {
       if (current.current !== p) return; // closed meanwhile: nothing failed
@@ -275,7 +286,8 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
       <p className="depzv-reminder">{reminder ?? <>A browser is slower than the application and shows fewer frames. <a href={appUrl}>Install the DEPZ viewer</a> for full speed, recording and calibration.</>}</p>
       {problem && <p className="depzv-problem" role="alert">{textOf(problem)}{problem.details.reason === "android_browser" && <> <a href={androidAppUrl}>Get the app</a></>}</p>}
       {camera && !camera.calibration && <p className="depzv-problem" role="alert">No calibration was found for this camera, so there is no depth. Check the internet connection, then connect again.</p>}
-      {busy && <p className="depzv-busy" role="status">{busy}…</p>}
+      {busy && <div className="depzv-busy"><span role="status">{busy}…</span> <button type="button" onClick={() => stop.current?.abort()}>Cancel</button></div>}
+      {waiting && busy === null && <p className="depzv-busy" data-testid="waiting">{waiting}…</p>}
       {pipeline && method !== "none" && busy === null && <Computing pipeline={pipeline} before={(stats?.delay ?? 0) / 1000} />}
       {asking && (
         <div className="depzv-problem" role="dialog" aria-label="Licence">

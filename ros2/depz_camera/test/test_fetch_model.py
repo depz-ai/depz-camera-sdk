@@ -64,11 +64,22 @@ class FetchModel(unittest.TestCase):
         self.assertIn('no depth_model lite-any-sterio (one of: ', err)
         self.assertIn('lite-any-stereo', err)
 
+    def test_prepare_of_the_classical_matcher_needs_nothing(self):
+        code, out, err = fetch('--prepare', 'sgbm', '360x640')
+        self.assertEqual(code, 0, err)
+        self.assertRegex(out, r'^sgbm 360x640: 0 file\(s\) in the cache')
+
+    def test_prepare_of_an_unknown_model_fails(self):
+        code, out, err = fetch('--prepare', 'no-such-model', 'v1')
+        self.assertEqual(code, 1, out)
+        self.assertRegex(err, r'^fetch_model: ')
+
     def test_usage(self):
         self.assertEqual(fetch('--help')[0], 0)
         code, _, err = fetch('a', 'b', 'c', 'd')
         self.assertEqual(code, 2)
         self.assertIn('usage: fetch_model', err)
+        self.assertEqual(fetch('--prepar')[0], 2)
 
 
 if __name__ == '__main__':
