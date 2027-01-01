@@ -29,12 +29,14 @@
 #include "common/pin_library.hpp"
 #include "geometry/calibration.hpp"
 #include "platform/camera_controls.hpp"
+#include "platform/camera_link.hpp"
 #include "platform/camera_listing.hpp"
 #include "platform/stand_in_camera.hpp"
 #include "recording/replay.hpp"
 #include "sources/camera_capture.hpp"
 #include "sources/camera_scope.hpp"
 #include "sources/decode.hpp"
+#include "sources/picture_mark.hpp"
 #include "sources/exposure_control.hpp"
 #include "sources/frame_pictures.hpp"
 #include "sources/white_balance.hpp"
@@ -468,10 +470,13 @@ depz_status grab_camera(depz_source &s, int32_t timeout_ms, depz::detail::Ref<de
   if (got->setting)  // CameraSource._meter: the picture as delivered, in place
     if (const std::shared_ptr<depz::sources::ExposureControl> e = cap.exposure())
       hooks.decoded = [exposure = std::weak_ptr<depz::sources::ExposureControl>(e), t_ns = got->pts_us * 1000,
-                       used = depz::sources::ExposureUsed{got->setting->first, got->setting->second}](
+                       used = depz::sources::ExposureUsed{got->setting->first, got->setting->second},
+                       rows = g.eyes.turned() ? 0 : depz::sources::marked_rows(got->payload), of = g.height](
                           const depz::sources::Bgr &img) {
+        // rows the camera only fills up are not measured
+        const int32_t seen = rows > 0 && rows < of ? img.height * rows / of : img.height;
         if (const auto on = exposure.lock())  // (one that was closed looks at nothing)
-          on->observe({img.data.data(), img.width, img.height, static_cast<ptrdiff_t>(img.width) * 3, 3}, t_ns, used);
+          on->observe({img.data.data(), img.width, seen, static_cast<ptrdiff_t>(img.width) * 3, 3}, t_ns, used);
       };
   f->pictures =
       std::make_unique<depz::sources::FramePictures>(std::move(g), s.info.is_stereo != 0, std::move(hooks));
@@ -872,9 +877,10 @@ DEPZ_API depz_status depz_source_create_camera(depz_camera *c, const char *mode_
     *out = nullptr;
     if (c == nullptr) return depz::detail::null_argument("c");
     const depz::cameras::FamilyData &spec = *c->spec;
-    const depz::cameras::ModeData *mode = nullptr;
+    const depz::cameras::ModeData *mode = depz::platform::link_mode(c->os_id, spec);  // (an iPhone's MIDI camera has one)
     if (mode_slug == nullptr) {
-      mode = &depz::cameras::default_mode(spec);
+      if (mode == nullptr) mode = &depz::cameras::default_mode(spec);
+    } else if (mode != nullptr && std::string_view(mode_slug) == mode->slug) {
     } else if ((mode = depz::cameras::find_mode(spec, mode_slug)) == nullptr) {
       json offered = json::array();
       for (size_t i = 0; i < spec.n_modes; i++) offered.push_back(spec.modes[i].slug);

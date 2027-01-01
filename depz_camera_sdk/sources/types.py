@@ -81,8 +81,9 @@ class RawFrame:
     """The camera's own record the frame's exposure was taken from
     (:class:`CameraFrameRecord`: a DEPZ Odin with the firmware feature
     frame-info, Linux) - this frame's, or a neighbour's when this frame's had
-    not been read yet - or the block a Varius writes into its MJPG pictures
-    (firmware 6 and later, a Varius V 7); ``None`` when the exposure came from the controls.
+    not been read yet - or the block a stereo camera writes into its MJPG
+    pictures (a Varius from firmware 6 on, a Varius V from 7, a Minima from 5, a Clarity from 4);
+    ``None`` when the exposure came from the controls.
     For recording and diagnostics."""
 
 
@@ -177,9 +178,9 @@ class FrameTiming:
     gain: Optional[float] = None
     """The camera's ``gain`` control this frame was taken with (its value, not a factor), when it is
     certain: written by this program in manual exposure or by the SDK's automatic, and in force for
-    this frame; or said by the camera in the picture (a Varius with firmware 6 or later, a Varius V 7,
-    MJPG), then in the camera's own automatic too. ``None``: not known - the camera's own automatic runs, the value was only read back,
-    or the frame lies between two values."""
+    this frame; or said by the camera in the picture (MJPG; a Varius from firmware 6 on,
+    a Varius V from 7, a Minima from 5, a Clarity from 4), then in the camera's own automatic too. ``None``:
+    not known - the camera's own automatic runs, the value was only read back, or the frame lies between two values."""
 
     @property
     def mid_exposure_ns(self) -> int:
@@ -304,6 +305,6 @@ class SourceStats:
     frames_skipped_at_start: int = 0
     """Pictures of the current stream that carried the camera's calibration
     as a strip over the first lines: a Varius from firmware 8
-    on, a Varius V from 7 on, a Clarity from 2 on; else 0. Nobody gets them (the pipeline, a recording, the automatic
+    on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on; else 0. Nobody gets them (the pipeline, a recording, the automatic
     exposure). They are not lost: they count in :attr:`frames_captured`,
     not in :attr:`frames_lost`, and take no :attr:`RawFrame.sequence`."""

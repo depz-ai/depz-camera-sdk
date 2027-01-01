@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The models a page offers and the cameras' modes (generated from the contracts).
-import { FAMILY_MODES, FIREFOX_LINUX_MODES, MODEL_FAMILY, MODELS, STRIP_FROM_FIRMWARE } from "./generated/catalog.g.ts";
+import { FAMILY_MODES, FIREFOX_LINUX_MODES, HELD_BACK_MODES, MODEL_FAMILY, MODELS, STRIP_FROM_FIRMWARE } from "./generated/catalog.g.ts";
 import { onAndroid, onFirefoxLinux } from "./platform.ts";
 import type { EngineName } from "./engine.ts";
 import type { TiledMode } from "./tiles.ts";
@@ -55,6 +55,12 @@ export function sendsCalibration(cameraModel: string | null, firmware: number | 
 /** The camera model's mode for Firefox on Linux; null: its family has none. */
 export function firefoxLinuxMode(cameraModel: string | null): TiledMode | null {
   return FIREFOX_LINUX_MODES[MODEL_FAMILY[cameraModel ?? ""] ?? ""] ?? null;
+}
+
+/** Whether a camera of this model streams in a mode its firmware has and the SDK does not offer. */
+export function isHeldBack(cameraModel: string | null, { width, height, frameRate }: { width?: number; height?: number; frameRate?: number }): boolean {
+  return (HELD_BACK_MODES[MODEL_FAMILY[cameraModel ?? ""] ?? ""] ?? [])
+    .some((m) => m.width === width && m.height === height && Math.abs(m.fps - (frameRate ?? 0)) < 1);
 }
 
 /** The sizes of a camera model's family with both eyes that this browser can open, the largest first;

@@ -1036,7 +1036,7 @@ second line says so, and the node goes on by itself when the write is done.
 
 <!-- doc-check: skip — the SDK's own refusals, as the node prints them -->
 ```text
-[FATAL] camera SERIAL has firmware 1; it is used from firmware 8 on: update it in the DEPZ viewer, or with 'python -m depz_camera_tools.update_firmware SERIAL' (pip install -U depz-camera-tools)
+[FATAL] camera SERIAL has firmware 1; it is used from firmware 12 on: update it in the DEPZ viewer, or with 'python -m depz_camera_tools.update_firmware SERIAL' (pip install -U depz-camera-tools)
 [FATAL] camera SERIAL has no calibration (number 0)
 [FATAL] no calibration of camera SERIAL verifies against its crc [flash: …; web: …]
 [FATAL] the serial of camera SERIAL names no model this SDK knows
@@ -1046,7 +1046,7 @@ The camera is there and the SDK will not use it; waiting would not change that, 
 code 1 (`exit_on_failure`). In a container (`container:=true`) it does not end the process: its status in `/diagnostics` is
 `ERROR`, `state` `FAILED`, `last_error` the same words, and the other cameras go on.
 
-- `has firmware 1; it is used from firmware 8 on`: the camera needs a firmware update, once; the node never writes firmware.
+- `has firmware 1; it is used from firmware 12 on`: the camera needs a firmware update, once; the node never writes firmware.
   See [Update the camera's firmware](#update-the-cameras-firmware).
 - `has no calibration`, or `no calibration … verifies against its crc`: the SDK reads the calibration from the camera
   and, when that copy cannot be used, asks depz.ai for it. The bracket lists each source it tried (the camera's flash, depz.ai) and what it said; a
@@ -1057,7 +1057,7 @@ code 1 (`exit_on_failure`). In a container (`container:=true`) it does not end t
 
 ### Update the camera's firmware
 
-From version 0.8.1 on a DEPZ Varius needs firmware 8 and a DEPZ Varius V firmware 7; a DEPZ Minima needs firmware 3; from 0.8.2 on a DEPZ Clarity needs firmware 2. An older one is not used until it is updated.
+From version 0.9.6 on a DEPZ Varius needs firmware 12, a DEPZ Minima firmware 5, a DEPZ Clarity firmware 4 and a DEPZ Varius V firmware 13. An older one is not used until it is updated.
 The update takes about half a minute and keeps the camera's serial, calibration and correction; picture settings saved in
 the camera (exposure, white balance ...) return to their defaults. **Do not unplug the camera and do not switch the
 computer off while it runs.**

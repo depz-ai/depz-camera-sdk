@@ -42,18 +42,30 @@ FamilyData with_fast_modes(const FamilyData &f, bool turned_eyes) noexcept {
     out.modes = f.turned_eyes_modes;
     out.n_modes = f.n_turned_eyes_modes;
     out.n_fast_modes = f.n_modes + f.n_fast_modes - f.n_turned_eyes_modes;
-    out.n_withdrawn = 0;  // (they do not follow this list)
-    out.turned_eyes = true;
+    out.n_withdrawn = out.n_phone = 0;  // (they do not follow this list)
+    out.n_held_back = f.n_held_back_turned_eyes;
   } else {
-    out.n_modes += std::exchange(out.n_fast_modes, 0);
+    out.n_modes += f.n_fast_modes - f.n_held_back;
+    out.n_fast_modes = f.n_held_back;
   }
+  out.withheld = out.n_fast_modes != 0;
   out.n_removed += std::exchange(out.n_fast_removed, 0);
   return out;
 }
 
+const FamilyData &with_added_modes(const FamilyData &f) noexcept {
+  for (const FamilyData &x : kFamiliesAdded)
+    if (std::string_view(f.camera_family) == x.camera_family) return x;
+  return f;  // (it has none)
+}
+
 FamilyData with_known_modes(const FamilyData &f) noexcept {
   FamilyData out = with_fast_modes(f);
+  out.n_modes += std::exchange(out.n_fast_modes, 0);  // (those held back)
+  out.n_held_back = 0;
+  out.withheld = false;
   out.n_modes += std::exchange(out.n_withdrawn, 0);
+  out.n_modes += std::exchange(out.n_phone, 0);
   return out;
 }
 
@@ -80,18 +92,31 @@ bool has_fast_modes(const FamilyData &f, const CameraModel &model, std::optional
   return f.n_fast_modes != 0 && since != 0 && firmware && *firmware >= since;
 }
 
+bool has_added_modes(const FamilyData &f, const CameraModel &model, std::optional<int64_t> firmware) noexcept {
+  const int64_t since = has_turned_eyes(model) ? f.added_modes_firmware_turned_eyes : f.added_modes_firmware;
+  return since != 0 && firmware && *firmware >= since;
+}
+
 const FamilyData *spec_of_camera(const CameraModel *model, std::optional<int64_t> firmware) noexcept {
   static const Families fast = families_with([](const FamilyData &x) noexcept { return with_fast_modes(x); });
   static const Families turned = families_with([](const FamilyData &x) noexcept { return with_fast_modes(x, true); });
+  static const Families added =
+      families_with([](const FamilyData &x) noexcept { return with_fast_modes(with_added_modes(x)); });
+  static const Families added_turned =
+      families_with([](const FamilyData &x) noexcept { return with_fast_modes(with_added_modes(x), true); });
   const FamilyData *f = model != nullptr ? spec_by_camera_family(model->camera_family) : nullptr;
-  if (f == nullptr || !has_fast_modes(*f, *model, firmware)) return f;
-  return family_of(has_turned_eyes(*model) ? turned : fast, f->camera_family);
+  if (f == nullptr) return f;
+  const bool eyes = has_turned_eyes(*model);
+  if (has_added_modes(*f, *model, firmware)) return family_of(eyes ? added_turned : added, f->camera_family);
+  if (has_fast_modes(*f, *model, firmware)) return family_of(eyes ? turned : fast, f->camera_family);
+  return f;
 }
 
 const FamilyData *spec_of_recording(std::string_view camera_family, std::string_view mode_slug) noexcept {
   const FamilyData *f = spec_by_camera_family(camera_family);
   if (f == nullptr || find_mode(*f, mode_slug) != nullptr || removed_mode(*f, mode_slug) != nullptr) return f;
-  static const Families known = families_with(with_known_modes);
+  static const Families known =
+      families_with([](const FamilyData &x) noexcept { return with_known_modes(with_added_modes(x)); });
   const FamilyData *all = family_of(known, camera_family);
   return find_mode(*all, mode_slug) != nullptr || removed_mode(*all, mode_slug) != nullptr ? all : f;
 }
@@ -108,12 +133,25 @@ const ModeData *find_mode(const FamilyData &f, std::string_view slug) noexcept {
   return nullptr;
 }
 
-// What the firmware of a camera with turned eyes has and the SDK does not offer.
+const ModeData *phone_mode(const FamilyData &f, std::string_view slug) noexcept {
+  if (const ModeData *m = find_mode(f, slug)) return m;
+  const ModeData *phone = f.modes + f.n_modes + f.n_fast_modes + f.n_withdrawn;
+  for (size_t i = 0; i < f.n_phone; i++)
+    if (slug == phone[i].slug) return &phone[i];
+  return nullptr;
+}
+
+// What the camera's firmware has and the SDK does not offer: held back, or not for turned eyes.
 static const ModeData *withheld_mode(const FamilyData &f, std::string_view slug) noexcept {
-  if (f.turned_eyes)
+  if (f.withheld)
     for (size_t i = f.n_modes; i < f.n_modes + f.n_fast_modes; i++)
       if (slug == f.modes[i].slug) return &f.modes[i];
   return nullptr;
+}
+
+const ModeData *held_back_mode(const FamilyData &f, std::string_view slug) noexcept {
+  const ModeData *m = withheld_mode(f, slug);
+  return m != nullptr && m >= f.modes + f.n_modes + f.n_fast_modes - f.n_held_back ? m : nullptr;
 }
 
 const ModeData *removed_mode(const FamilyData &f, std::string_view slug) noexcept {
@@ -141,7 +179,9 @@ std::optional<OfferRefusal> check_offered(const FamilyData &f, const ModeData &m
   if (withheld_mode(f, m.slug) != nullptr) {
     OfferRefusal r;
     r.message = prefix + "the SDK does not offer the capture mode " + m.slug + " on a " + f.camera_family +
-                " with turned eyes: the two eyes' pictures lie up to half a pixel apart in it, a wrong distance";
+                (held_back_mode(f, m.slug) != nullptr ? std::string(": ") + f.held_back_why
+                           : std::string(" with turned eyes: the two eyes' pictures lie up to half a pixel apart in it, "
+                                         "a wrong distance"));
     r.details =
         nlohmann::ordered_json{{"mode", m.slug}, {"camera_family", f.camera_family}, {"offered", offered}}.dump();
     return r;

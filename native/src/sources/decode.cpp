@@ -2,6 +2,7 @@
 //
 // Decoding through OpenCV, as the reference: see decode.hpp.
 #include "sources/decode.hpp"
+#include "sources/picture_mark.hpp"
 
 #include <algorithm>
 #include <array>
@@ -397,6 +398,9 @@ Bgr decode_to_bgr(std::string_view payload, std::string_view fourcc, int32_t wid
     }
   }
   if (bgr.empty()) return {};
+  // rows the camera only fills up (picture_mark.hpp) are no picture: black, as what no lens sees
+  if (const int32_t rows = fourcc == "MJPG" ? marked_rows(payload) : 0; rows > 0 && rows < bgr.rows)
+    bgr.rowRange(rows, bgr.rows).setTo(cv::Scalar::all(0));
   if (out_width > 0 && out_height > 0 && (out_width != bgr.cols || out_height != bgr.rows)) {
     cv::Mat scaled;  // INTER_AREA: the kernel for a downscale (no aliasing)
     cv::resize(bgr, scaled, cv::Size(out_width, out_height), 0, 0, cv::INTER_AREA);

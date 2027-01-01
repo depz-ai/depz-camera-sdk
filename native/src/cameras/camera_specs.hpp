@@ -94,25 +94,44 @@ struct FamilyData {
   // has the fast modes: modes and those of the fast ones it offers; behind them the fast ones it does not
   const ModeData *turned_eyes_modes = nullptr;
   size_t n_turned_eyes_modes = 0;
-  // CameraSpec.turned_eyes: with_fast_modes(f, true) made it; its n_fast_modes are then what the firmware has
-  // and the SDK does not offer (removed_mode finds them, check_offered refuses them)
-  bool turned_eyes = false;
+  // The firmware numbers from which on a camera has the added modes too (contracts/cameras.json added_modes; 0: no
+  // firmware has them yet). They are not in this row's lists but in with_added_modes'.
+  int64_t added_modes_firmware = 0;
+  int64_t added_modes_firmware_turned_eyes = 0;
+  // Behind the withdrawn ones: what a camera has only where it sends its pictures over USB MIDI 2.0 (an iPhone), not
+  // as a webcam (contracts/cameras.json phone_modes). For that link (phone_mode) and for recordings
+  size_t n_phone = 0;
+  // Of the fast ones, the last n_held_back: the firmware has them and the SDK does not offer them
+  // (contracts/cameras.json held_back_modes); the same at the end of turned_eyes_modes' rest; why: ends the refusal
+  size_t n_held_back = 0;
+  size_t n_held_back_turned_eyes = 0;
+  const char *held_back_why = "";
+  // with_fast_modes made it: its n_fast_modes are then what the firmware has and the SDK does not offer
+  // (removed_mode finds them, check_offered refuses them), the last n_held_back of them held back, the others
+  // not offered with turned eyes
+  bool withheld = false;
 };
 
 // The spec of a camera family ("varius", ...), or nullptr.
 const FamilyData *spec_by_camera_family(std::string_view camera_family) noexcept;
-// The spec of a camera of this catalog model on this firmware number: its family's, with the fast modes
-// when the firmware has them; never for an unknown firmware (Python: camera_spec.spec_of_camera).
+// The spec of a camera of this catalog model on this firmware number: its family's, with the fast
+// and the added modes when the firmware has them; never for an unknown firmware (Python: camera_spec.spec_of_camera).
 // nullptr for no model and an unknown family.
 const FamilyData *spec_of_camera(const CameraModel *model, std::optional<int64_t> firmware) noexcept;
 // Its rule, for any table (a test's).
 bool has_fast_modes(const FamilyData &f, const CameraModel &model, std::optional<int64_t> firmware) noexcept;
+// The same rule for the added modes. A firmware with them has the fast ones too.
+bool has_added_modes(const FamilyData &f, const CameraModel &model, std::optional<int64_t> firmware) noexcept;
+// The family's row with its added modes among the fast ones (the same modes when it has none): what the functions
+// below make of the fast ones holds for both.
+const FamilyData &with_added_modes(const FamilyData &f) noexcept;
 // CameraSpec.sends_calibration_strip: never for an unknown firmware.
 bool sends_calibration_strip(const FamilyData &f, std::optional<int64_t> firmware) noexcept;
-// A family's spec with its fast modes counted among modes and removed; turned_eyes: with those a camera with
+// A family's spec with its fast modes counted among modes and removed, but those held back; turned_eyes: with those a camera with
 // turned eyes offers.
 FamilyData with_fast_modes(const FamilyData &f, bool turned_eyes = false) noexcept;
-// A family's spec with every mode a recording can be of: the fast and the withdrawn ones too.
+// A family's spec with every mode a recording can be of: the fast, those held back, the withdrawn and an iPhone's ones too (the added
+// ones of with_added_modes(f)).
 FamilyData with_known_modes(const FamilyData &f) noexcept;
 // The spec a recording is read with: its family's, with_known_modes when it was made in one of those (Python:
 // spec_of_recording). nullptr for an unknown family.
@@ -121,7 +140,11 @@ const FamilyData *spec_of_recording(std::string_view camera_family, std::string_
 const ModeData &default_mode(const FamilyData &f) noexcept;
 // An offered mode by its slug, or nullptr (also for a removed one: see removed_mode).
 const ModeData *find_mode(const FamilyData &f, std::string_view slug) noexcept;
-// A removed mode by its slug (or one not offered with turned eyes), or nullptr.
+// The mode by its slug of a camera that sends over USB MIDI 2.0: an offered one or one of n_phone; or nullptr.
+const ModeData *phone_mode(const FamilyData &f, std::string_view slug) noexcept;
+// Of a spec made by with_fast_modes: the mode of this slug held back (contracts/cameras.json held_back_modes), or nullptr.
+const ModeData *held_back_mode(const FamilyData &f, std::string_view slug) noexcept;
+// A removed mode by its slug (or one held back or not offered with turned eyes), or nullptr.
 const ModeData *removed_mode(const FamilyData &f, std::string_view slug) noexcept;
 // The family's controls on this system (CameraSpec.platform_controls: Windows'
 // table on Windows when there is one); n: how many.

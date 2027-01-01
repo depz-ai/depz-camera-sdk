@@ -59,6 +59,13 @@ class PictureRows {
   // picture: by its disparity). Checks the picture and the eye.
   bool by_disparity(const PointTimeFrame &f, depz_picture picture, depz_eye eye) const;
 
+  // The pixels of a depth picture (w x h) that have no depth because the captured rows from
+  // `picture_rows` on are the camera's filling (sources/picture_mark.hpp): 1 in `hidden` where the
+  // pixel's own eye or, with a disparity (true px; null: a monocular model), the other eye at the
+  // point it names was made from such a row. in_right_eye: the picture is the right eye's.
+  void hidden(int32_t picture_rows, bool in_right_eye, const float *disparity, int32_t right_shift_px, int32_t w,
+              int32_t h, uint8_t *hidden) const;
+
  private:
   struct Question {
     depz_picture picture;
@@ -78,6 +85,8 @@ class PictureRows {
   template <typename T>
   T raw(int eye, T x, T y) const noexcept;
   const std::vector<float> &canvas(int eye) const;  // made at the first question
+  // Per pixel of the canvas (without one: of the raw eye) 1 when it is made from a row of the filling.
+  std::shared_ptr<const std::vector<uint8_t>> filled(int eye, int32_t picture_rows) const;
   double canvas_at(const std::vector<float> &table, double x, double y) const noexcept;
   double picture_at(const PointTimeFrame &f, const Question &q, double x, double y) const noexcept;
   int32_t rows_of(const PointTimeFrame &f) const noexcept { return f.rows != 0 ? f.rows : captured_rows_; }
@@ -90,6 +99,11 @@ class PictureRows {
   mutable std::mutex mu_;                       // the kept ones
   mutable std::vector<float> fractions_[2];     // per eye, the canvas's (NaN: no row); once made, never changed
   mutable Kept kept_[2][2];                     // [raw][eye]
+  struct Filled {
+    int32_t rows = 0;
+    std::shared_ptr<const std::vector<uint8_t>> pixels;
+  };
+  mutable Filled filled_[2];                    // per eye, of the last picture_rows asked
 };
 
 }  // namespace depz::timing

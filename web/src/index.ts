@@ -8,7 +8,7 @@
 //   pipeline.onFrame = (f) => draw(f.left, f.depth);
 //   await pipeline.close();
 import { correctionKeyOf, findCalibration, isCalibrationMissing, type CalibrationSource, type CalibrationWeb } from "./calibration.ts";
-import { enginesOf, firefoxLinuxMode, modelOf, MODELS, sendsCalibration, stereoModes, type ModelRecord, type ModeRecord, type Preset } from "./catalog.ts";
+import { enginesOf, firefoxLinuxMode, isHeldBack, modelOf, MODELS, sendsCalibration, stereoModes, type ModelRecord, type ModeRecord, type Preset } from "./catalog.ts";
 import type {
   CalibrationInfo, CameraAnswer, CameraEvidence, CanvasInfo, RecalibrationMode, RecalibrationProfile, RecalibrationStatus, RecordingInfo, ViewRequest,
 } from "./core.ts";
@@ -643,6 +643,7 @@ export async function openCamera(camera: CameraInfo, options: CameraOptions = {}
       p.calibrationSource = found.source;
       if (found.answer.needsFirmwareUpdate)
         throw new DepzError(ErrorCode.LegacyCamera, "the camera's firmware is to be updated first", { serial: found.answer.serial, firmware: found.answer.firmware });
+      if (isHeldBack(found.answer.model, s)) throw modeNotOffered({ camera: label, width: s.width, height: s.height, fps: s.frameRate });
       if (found.answer.calibration !== null) await p.use(found.answer.calibration);
       await p.configure({});
       if (p.calibration?.isStereo) await p.startRecalibration(options.recalibration ?? "continuous");

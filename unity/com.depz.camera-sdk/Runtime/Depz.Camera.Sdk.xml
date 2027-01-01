@@ -134,7 +134,7 @@
             <summary>The web copy, by serial and calibration number.</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.CalibrationSource.Frames">
-            <summary>The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on).</summary>
+            <summary>The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on).</summary>
         </member>
         <member name="F:Depz.Camera.Sdk.CalibrationSource.Cache">
             <summary>This computer's copy of a calibration the first pictures or the web gave before
@@ -1368,13 +1368,15 @@
             <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).
             Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not
             known (the camera's own automatic runs, or the frame lies around a change of it). A Varius
-            with firmware 6 or later (a Varius V: 7) says it in its MJPG pictures once a change has settled, in its own automatic too.</summary>
+            from firmware 6 on, a Varius V from 7, a Minima from 5, a Clarity from 4
+            say it in their MJPG pictures once a change has settled, in their own automatic too.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.FrameTiming.#ctor(System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.String,System.String,System.Nullable{System.Int64},System.Int32,System.Nullable{System.Double})">
             <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).
             Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not
             known (the camera's own automatic runs, or the frame lies around a change of it). A Varius
-            with firmware 6 or later (a Varius V: 7) says it in its MJPG pictures once a change has settled, in its own automatic too.</summary>
+            from firmware 6 on, a Varius V from 7, a Minima from 5, a Clarity from 4
+            say it in their MJPG pictures once a change has settled, in their own automatic too.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.FrameTiming.RowExposureNs(System.Int32)">
             <summary>The exposure of captured sensor row y: from ExposureStartNs + y * RowTimeNs for ExposureNs.
@@ -3288,7 +3290,7 @@
             stream (gaps in the driver's frame sequence; Linux only).</param>
             <param name="PacketsWithoutTime">Packets the capture library gave without a timestamp (skipped).</param>
             <param name="FramesSkippedAtStart">Pictures of the current stream that carried the camera's
-            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody
+            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on; else 0). Nobody
             gets them; they count in FramesCaptured, not in FramesLost.</param>
         </member>
         <member name="M:Depz.Camera.Sdk.SourceStats.#ctor(System.Int64,System.Int64,System.Int64,System.Int64)">
@@ -3300,7 +3302,7 @@
             stream (gaps in the driver's frame sequence; Linux only).</param>
             <param name="PacketsWithoutTime">Packets the capture library gave without a timestamp (skipped).</param>
             <param name="FramesSkippedAtStart">Pictures of the current stream that carried the camera's
-            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody
+            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on; else 0). Nobody
             gets them; they count in FramesCaptured, not in FramesLost.</param>
         </member>
         <member name="P:Depz.Camera.Sdk.SourceStats.FramesCaptured">
@@ -3316,7 +3318,7 @@
         </member>
         <member name="P:Depz.Camera.Sdk.SourceStats.FramesSkippedAtStart">
             <summary>Pictures of the current stream that carried the camera's
-            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody
+            calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on; else 0). Nobody
             gets them; they count in FramesCaptured, not in FramesLost.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.FrameSource">

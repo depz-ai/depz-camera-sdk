@@ -48,7 +48,7 @@ class CalibrationSource(str, Enum):
     WEB = "web"
     """The web copy, by serial and calibration number (the flash could not be read here)."""
     FRAMES = "frames"
-    """The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on)."""
+    """The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on)."""
     CACHE = "cache"
     """This computer's copy of a calibration :attr:`FRAMES` or :attr:`WEB` gave before
     (:attr:`Settings.calibration_cache`)."""

@@ -19,6 +19,8 @@
 #include "geometry/calibration.hpp"
 #include "depth/disparity_rules.hpp"
 #include "inference/classical_stereo.hpp"
+#include "sources/picture_mark.hpp"
+#include "timing/point_time.hpp"
 
 struct depz_internal_classical {
   depz::classical::Matcher matcher;
@@ -244,6 +246,19 @@ depz_status opencv_threads_set(int32_t threads) {
   });
 }
 
+depz_status hidden_pixels(const depz_frame *f, const float *disparity, int32_t right_shift_px, int32_t in_right_eye,
+                          int32_t w, int32_t h, uint8_t *hidden, int32_t *any) {
+  return guarded([&]() -> depz_status {
+    if (f == nullptr || hidden == nullptr || any == nullptr) return null_argument("f, hidden, any");
+    *any = 0;
+    const int32_t rows = f->has_payload && f->picture_rows ? depz::sources::marked_rows(f->payload) : 0;
+    if (rows == 0) return DEPZ_OK;
+    f->picture_rows->hidden(rows, in_right_eye != 0, disparity, right_shift_px, w, h, hidden);
+    *any = 1;
+    return DEPZ_OK;
+  });
+}
+
 const depz_internal_image_ops_t kOps = {
     sizeof(depz_internal_image_ops_t),
     resize_linear_u8c3,
@@ -265,6 +280,7 @@ const depz_internal_image_ops_t kOps = {
     pipeline_check_canvas,
     pipeline_filter_reset,
     opencv_threads_set,
+    hidden_pixels,
 };
 
 }  // namespace

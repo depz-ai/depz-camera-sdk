@@ -29,6 +29,8 @@ export const FAMILY_MODES: Readonly<Record<string, readonly ModeRecord[]>> = {
     {"width": 3840, "height": 1080, "stereo": true, "fps": [30.0, 25.0, 20.0, 15.0, 10.0, 7.5, 5.0, 2.5], "formats": ["MJPG", "YUYV"]},
     {"width": 1920, "height": 1080, "stereo": false, "fps": [30.0, 25.0, 20.0, 15.0, 10.0, 7.5, 5.0, 2.5], "formats": ["MJPG", "YUYV"]},
     {"width": 1280, "height": 720, "stereo": false, "fps": [30.0, 25.0, 20.0, 15.0, 10.0, 7.5, 5.0], "formats": ["MJPG", "YUYV"]},
+    {"width": 1280, "height": 360, "stereo": true, "fps": [30.0, 25.0, 20.0, 15.0, 10.0, 7.5, 5.0], "formats": ["MJPG", "YUYV"]},
+    {"width": 640, "height": 360, "stereo": false, "fps": [30.0, 25.0, 20.0, 15.0, 10.0, 7.5, 5.0], "formats": ["MJPG", "YUYV"]},
   ],
   "odin": [
     {"width": 1920, "height": 1080, "stereo": false, "fps": [30.0, 5.0], "formats": ["MJPG", "YUYV"]},
@@ -45,14 +47,19 @@ export const FAMILY_MODES: Readonly<Record<string, readonly ModeRecord[]>> = {
 /** Camera family -> its mode for Firefox on Linux. */
 export const FIREFOX_LINUX_MODES: Readonly<Record<string, TiledMode>> = {
   "varius": {"width": 960, "height": 720, "fps": 30, "pairWidth": 1536, "pairHeight": 432, "tileWidth": 16, "tileHeight": 8, "fromFirmware": 6},
-  "minima": {"width": 960, "height": 720, "fps": 30, "pairWidth": 1536, "pairHeight": 432, "tileWidth": 16, "tileHeight": 8, "fromFirmware": null},
-  "clarity": {"width": 960, "height": 720, "fps": 30, "pairWidth": 1536, "pairHeight": 432, "tileWidth": 16, "tileHeight": 8, "fromFirmware": null},
+  "minima": {"width": 960, "height": 720, "fps": 30, "pairWidth": 1536, "pairHeight": 432, "tileWidth": 16, "tileHeight": 8, "fromFirmware": 5},
+  "clarity": {"width": 960, "height": 720, "fps": 30, "pairWidth": 1536, "pairHeight": 432, "tileWidth": 16, "tileHeight": 8, "fromFirmware": 4},
+};
+
+/** Camera family -> the modes its firmware has and the SDK refuses. */
+export const HELD_BACK_MODES: Readonly<Record<string, readonly { width: number; height: number; fps: number }[]>> = {
+  "clarity": [{"width": 1280, "height": 360, "fps": 60}, {"width": 640, "height": 360, "fps": 60}],
 };
 
 /** Camera family -> the first firmware that sends the calibration in the first pictures; null: none yet. */
 export const STRIP_FROM_FIRMWARE: Readonly<Record<string, number | null>> = {
   "varius": 6,
-  "minima": null,
+  "minima": 5,
   "clarity": 2,
   "odin": null,
   "odin_mini": null,

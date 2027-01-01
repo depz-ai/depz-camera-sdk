@@ -48,14 +48,15 @@ namespace Depz.Camera.Sdk.Tests
             using var info = DepzSdk.FindCamera(Serial, web: false);
             Assert.Equal(Serial, info.Serial);
             // the family's modes, and behind them the ones its firmware adds (the stand-in is on the oldest
-            // firmware a Varius may have, 4: contracts/cameras/family_modes.json, fast_modes)
+            // firmware a Varius may have: contracts/cameras/family_modes.json, fast_modes and added_modes)
             var family = DepzSdk.CameraFamilyModes(info.CameraFamily);
             Assert.Equal(family, info.Modes.Take(family.Count).ToList());
             using var doc = JsonDocument.Parse(File.ReadAllText(Repo.Contracts("cameras", "family_modes.json")));
-            var fast = doc.RootElement.GetProperty("fast_modes").GetProperty("families").GetProperty(info.CameraFamily!)
-                .GetProperty("modes").EnumerateArray().Select(m => m.GetProperty("slug").GetString()!).ToArray();
-            Assert.NotEmpty(fast);
-            Assert.Equal(fast, info.Modes.Skip(family.Count).Select(m => m.Slug).ToArray());
+            var more = new[] { "fast_modes", "added_modes" }.SelectMany(kind =>
+                doc.RootElement.GetProperty(kind).GetProperty("families").GetProperty(info.CameraFamily!)
+                .GetProperty("modes").EnumerateArray().Select(m => m.GetProperty("slug").GetString()!)).ToArray();
+            Assert.NotEmpty(more);
+            Assert.Equal(more, info.Modes.Skip(family.Count).Select(m => m.Slug).ToArray());
         }
 
         [Fact]

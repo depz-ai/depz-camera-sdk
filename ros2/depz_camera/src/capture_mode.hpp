@@ -24,7 +24,8 @@ namespace depz_ros2
 
 // The mode of `modes` (a camera's, CameraInfo::modes) with this rate and both eyes, as MJPG: the
 // size of the camera's default mode, where the rate has it, else the smallest above it, else the
-// largest. Throws std::runtime_error with the rates there are when the camera has not this one.
+// largest; at a rate above the default mode's always the largest. Throws std::runtime_error with
+// the rates there are when the camera has not this one.
 depz::CaptureMode mode_at_rate(const std::vector<depz::CaptureMode> & modes, double rate);
 
 }  // namespace depz_ros2

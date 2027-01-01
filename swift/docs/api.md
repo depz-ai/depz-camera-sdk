@@ -2842,7 +2842,7 @@ Where the times come from (Python: FrameTiming.time_source).
 public let gain: Double?
 ```
 
-The camera's gain control the frame was taken with (its value, not a factor); nil: not known (the camera's own automatic runs, or the frame lies around a change of it). A Varius with firmware 6 or later (a Varius V: 7) says it in its MJPG pictures once a change has settled, in its own automatic too.
+The camera's gain control the frame was taken with (its value, not a factor); nil: not known (the camera's own automatic runs, or the frame lies around a change of it). A Varius from firmware 6 on, a Varius V from 7, a Minima from 5, a Clarity from 4 say it in their MJPG pictures once a change has settled, in their own automatic too.
 
 #### FrameTiming.rowExposureNs
 
@@ -3343,7 +3343,7 @@ Where a camera's calibration came from (Python: CameraInfo.calibration_source).
 - `name`: The word in the camera's USB name (schemes 5 and 8).
 - `flash`: The camera's flash record (schemes 51, 81, 30, ...).
 - `web`: The web copy, by serial and calibration number.
-- `frames`: The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on).
+- `frames`: The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on).
 - `cache`: This computer's copy of a calibration the first pictures or the web gave before (`Settings/calibrationCache`).
 
 ### CameraStatus
@@ -7383,7 +7383,7 @@ A camera: packets without a timestamp (skipped).
 public let framesSkippedAtStart: Int64
 ```
 
-A camera: pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody gets them; they count in `framesCaptured`, not in `framesLost`.
+A camera: pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on; else 0). Nobody gets them; they count in `framesCaptured`, not in `framesLost`.
 
 ### GrayImage
 

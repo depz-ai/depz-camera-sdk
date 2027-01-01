@@ -222,6 +222,7 @@ struct DepthStage : ctl::Scopes, depz::base::AsyncStage {
   std::vector<std::unique_ptr<FilterControls>> filter_controls;  // one per filter, in the chain's order
   depz_stage_geometry_t geometry{};
   std::vector<float> out, disparity, depth, cloud;
+  std::vector<uint8_t> hidden;  // the pixels made from rows the camera only fills up
   StageControls stage_controls;
   std::unique_ptr<InferenceControls> inference_controls;
 
@@ -532,15 +533,33 @@ depz_status post(DepthStage *st, depz_frame *f, int32_t cw, int32_t ch, ScaleUse
         if (!f->view->mask[i]) map[i] = 0.0f;
     // Postprocessor.process: the maps and which of them the frame gets (depth/depth_maps.hpp).
     const int32_t shift = g.has_layout ? g.layout_right_shift_px : 0;
+    // Rows the camera only fills up have no depth: 0 before the filters, so that they take nothing
+    // from there, and after them, so that they put nothing there.
+    st->hidden.resize(map.size());
+    int32_t any_hidden = 0;
+    const auto look = [&](const float *d) {
+      return st->ops->hidden_pixels(f, d, shift, st->info.mono && g.eye == DEPZ_EYE_RIGHT, w, h, st->hidden.data(),
+                                    &any_hidden);
+    };
+    const auto hide = [&](float *data) {
+      if (any_hidden != 0)
+        for (size_t i = 0; i < st->hidden.size(); i++)
+          if (st->hidden[i] != 0) data[i] = 0.0f;
+    };
+    if (st->info.outputs_depth && (s = look(nullptr)) != DEPZ_OK) return s;
+    depz_status looked = DEPZ_OK;
     depz::depth::MapsMade made;
     s = depz::depth::make_maps(
         st->info.outputs_depth != 0, g.has_layout != 0, shift, st->ops->frame_wanted(f), w, h, st->disparity,
         st->depth, st->cloud, made,
         [&](depz_filter_domain d, float *data, int32_t mw, int32_t mh) {
+          if (d == DEPZ_FILTER_DISPARITY) looked = look(st->info.mono ? nullptr : data);
+          if (d != DEPZ_FILTER_POINT_CLOUD) hide(data);
           run_filters(*st, d == DEPZ_FILTER_DISPARITY ? fl::Domain::disparity
                            : d == DEPZ_FILTER_DEPTH   ? fl::Domain::depth
                                                       : fl::Domain::point_cloud,
                       data, mw, mh);
+          if (d != DEPZ_FILTER_POINT_CLOUD) hide(data);
         },
         [&](float *d, int32_t mw, int32_t mh, int32_t sh) {
           return st->ops->add_disparity_offset(d, mw, mh, int64_t(mw) * 4, sh);
@@ -549,6 +568,7 @@ depz_status post(DepthStage *st, depz_frame *f, int32_t cw, int32_t ch, ScaleUse
         [&](const float *z, int32_t mw, int32_t mh, float *pts) {
           return st->ops->canvas_point_cloud(f, z, mw, mh, pts);
         });
+    if (s == DEPZ_OK) s = looked;
     if (s != DEPZ_OK) return s;
     if (made.disparity && (s = put(f, DEPZ_IMAGE_DISPARITY, st->disparity, w, h, DEPZ_PIX_F32)) != DEPZ_OK) return s;
     if (made.depth && (s = put(f, DEPZ_IMAGE_DEPTH, st->depth, w, h, DEPZ_PIX_F32)) != DEPZ_OK) return s;

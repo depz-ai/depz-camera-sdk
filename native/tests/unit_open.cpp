@@ -373,7 +373,7 @@ TEST_CASE("which attached cameras are refused, and as what (refuse_identity)") {
   };
   const auto pid_of = [](const char *serial) { return cameras::camera_model_of_serial(serial)->usb_pid; };
   CHECK(pid_of("RRX6L1PSJ4") == "e027");
-  const char *ok = "DEPZ Varius RRX6L1PSJ4-8-1-81-9ad0";
+  const char *ok = "DEPZ Varius RRX6L1PSJ4-12-1-81-ae73";
   const depz_status legacy = DEPZ_E_LEGACY_CAMERA, other = DEPZ_E_UNRECOGNISED_CAMERA, serial = DEPZ_E_INVALID_SERIAL;
   const std::vector<Row> rows{
       {ok, nullptr, "e027", DEPZ_OK, ""},
@@ -385,10 +385,10 @@ TEST_CASE("which attached cameras are refused, and as what (refuse_identity)") {
       {"DEPZ Varius v2.1 RRX6L1PSJ4", "RRX6L1PSJ4", "e00b", legacy, "RRX6L1PSJ4"},
       {"DEPZ Varius v2.1 RRX6L1PSJ4", nullptr, nullptr, legacy, "RRX6L1PSJ4"},
       // neither form
-      {"DEPZ Varius v2.1 RRX6L1PSJ4-8-1-81", "RRX6L1PSJ4-8-1-81", "eed0", other, "RRX6L1PSJ4"},
-      {ok, "RRX6L1PSJ4-8-1-81", "e027", other, "RRX6L1PSJ4"},
-      {ok, "RRX6L1PSJ4-8-1-81", "eed0", other, "RRX6L1PSJ4"},
-      {"DEPZ Varius RRX6L1PSJ4-8-1", "RRX6L1PSJ4-8-1-81", "eed0", other, "RRX6L1PSJ4"},
+      {"DEPZ Varius v2.1 RRX6L1PSJ4-12-1-81", "RRX6L1PSJ4-12-1-81", "eed0", other, "RRX6L1PSJ4"},
+      {ok, "RRX6L1PSJ4-12-1-81", "e027", other, "RRX6L1PSJ4"},
+      {ok, "RRX6L1PSJ4-12-1-81", "eed0", other, "RRX6L1PSJ4"},
+      {"DEPZ Varius RRX6L1PSJ4-12-1", "RRX6L1PSJ4-12-1-81", "eed0", other, "RRX6L1PSJ4"},
       {"DEPZ Varius v2.1 RRX6L1PSJ4-3", nullptr, nullptr, other, "RRX6L1PSJ4"},
       {"DEPZ Varius v2.1 RRX6L1PSJ4 1AoALQDWhWrZWtYeAfFz8fRkCALATNPsAxP9iA9Vq-VrmRb4Vm_X0URgEQLbbM_-z_vgPnjIdms-FGS5oAnH-C4zf",
        "RRX6L1PSJ4", "eed0", other, "RRX6L1PSJ4"},  // the calibration as an earlier program wrote it into the name
@@ -400,13 +400,18 @@ TEST_CASE("which attached cameras are refused, and as what (refuse_identity)") {
       {ok, nullptr, "eed0", serial, "RRX6L1PSJ4", {{"reason", "wrong-product-id"}, {"pid", "eed0"}, {"expected_pid", "e027"}}},
       {ok, nullptr, "acb8", serial, "RRX6L1PSJ4", {{"reason", "wrong-product-id"}, {"pid", "acb8"}, {"expected_pid", "e027"}}},
       // too small a firmware number: the least one of the model's own image
-      {"DEPZ Varius RRX6L1PSJ4-1-1-81-6b51", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 1}, {"min_firmware", 8}}},
-      {"DEPZ Varius RRX6L1PSJ4-7-1-81-91fc", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 7}, {"min_firmware", 8}}},
-      {"DEPZ Varius VVX6L1PSJ4-6-1-81-d235", nullptr, "e01b", legacy, "VVX6L1PSJ4", {{"firmware", 6}, {"min_firmware", 7}}},
-      {"DEPZ Minima ANX6L1PSJ4-1-1-81-d652", nullptr, "e00b", legacy, "ANX6L1PSJ4", {{"firmware", 1}, {"min_firmware", 3}}},
-      {"DEPZ Minima ANX6L1PSJ4-2-1-81-2824", nullptr, "e00b", legacy, "ANX6L1PSJ4", {{"firmware", 2}, {"min_firmware", 3}}},
-      {"DEPZ Minima ANX6L1PSJ4-3-1-81-7df6", nullptr, "e00b", DEPZ_OK, ""},
-      {"DEPZ Clarity CN00000001-1-1-81-df74", nullptr, "e001", legacy, "CN00000001", {{"firmware", 1}, {"min_firmware", 2}}},
+      {"DEPZ Varius RRX6L1PSJ4-1-1-81-6b51", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 1}, {"min_firmware", 12}}},
+      {"DEPZ Varius RRX6L1PSJ4-7-1-81-91fc", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 7}, {"min_firmware", 12}}},
+      {"DEPZ Varius RRX6L1PSJ4-10-1-81-05d7", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 10}, {"min_firmware", 12}}},  // 10, 11, 4 and 3: only trial units had them
+      {"DEPZ Varius VVX6L1PSJ4-6-1-81-d235", nullptr, "e01b", legacy, "VVX6L1PSJ4", {{"firmware", 6}, {"min_firmware", 13}}},
+      {"DEPZ Varius VVX6L1PSJ4-11-1-81-27ff", nullptr, "e01b", legacy, "VVX6L1PSJ4", {{"firmware", 11}, {"min_firmware", 13}}},
+      {"DEPZ Minima ANX6L1PSJ4-1-1-81-d652", nullptr, "e00b", legacy, "ANX6L1PSJ4", {{"firmware", 1}, {"min_firmware", 5}}},
+      {"DEPZ Minima ANX6L1PSJ4-2-1-81-2824", nullptr, "e00b", legacy, "ANX6L1PSJ4", {{"firmware", 2}, {"min_firmware", 5}}},
+      {"DEPZ Minima ANX6L1PSJ4-3-1-81-7df6", nullptr, "e00b", legacy, "ANX6L1PSJ4", {{"firmware", 3}, {"min_firmware", 5}}},
+      {"DEPZ Minima ANX6L1PSJ4-4-1-81-d289", nullptr, "e00b", legacy, "ANX6L1PSJ4", {{"firmware", 4}, {"min_firmware", 5}}},
+      {"DEPZ Minima ANX6L1PSJ4-5-1-81-875b", nullptr, "e00b", DEPZ_OK, ""},
+      {"DEPZ Clarity CN00000001-1-1-81-df74", nullptr, "e001", legacy, "CN00000001", {{"firmware", 1}, {"min_firmware", 4}}},
+      {"DEPZ Clarity CN00000001-3-1-81-74d0", nullptr, "e001", legacy, "CN00000001", {{"firmware", 3}, {"min_firmware", 4}}},
   };
   for (const Row &r : rows) {
     CAPTURE(std::string(r.name));
@@ -464,6 +469,82 @@ TEST_CASE("the camera specifications: one default mode per family, offered modes
   CHECK(cameras::spec_by_camera_family("webcam") == nullptr);
 }
 
+TEST_CASE("the added modes: no camera offers them while no firmware has a number for them, a recording opens") {
+  const cameras::CameraModel *varius = cameras::camera_model_of_serial("VR00000001");
+  const cameras::CameraModel *turned = cameras::camera_model_of_serial("RV00000001");
+  const cameras::CameraModel *clarity = cameras::camera_model_of_serial("CN00000001");
+  REQUIRE((varius != nullptr && turned != nullptr && clarity != nullptr));
+  const cameras::FamilyData *f = cameras::spec_by_camera_family("varius");
+  cameras::FamilyData from_9 = *f;
+  from_9.added_modes_firmware = 9;
+  from_9.added_modes_firmware_turned_eyes = 10;
+  CHECK(cameras::has_added_modes(from_9, *varius, 9));
+  CHECK_FALSE(cameras::has_added_modes(from_9, *varius, 8));
+  CHECK_FALSE(cameras::has_added_modes(from_9, *varius, std::nullopt));
+  CHECK_FALSE(cameras::has_added_modes(from_9, *turned, 9));
+  CHECK(cameras::has_added_modes(from_9, *turned, 10));
+  from_9.added_modes_firmware = 0;
+  CHECK_FALSE(cameras::has_added_modes(from_9, *varius, 99));
+  const char *sixty = "640x360@60/MJPG/stereo";
+  const cameras::FamilyData fast = cameras::with_fast_modes(*f);
+  CHECK(cameras::find_mode(fast, sixty) == nullptr);
+  const cameras::FamilyData plain = cameras::with_fast_modes(cameras::with_added_modes(*f));
+  for (size_t i = 0; i < fast.n_modes; i++) CHECK(cameras::find_mode(plain, fast.modes[i].slug) != nullptr);
+  CHECK(plain.n_modes == fast.n_modes + 3);
+  REQUIRE(cameras::find_mode(plain, sixty) != nullptr);
+  CHECK(cameras::removed_mode(plain, "640x352@60/MJPG") != nullptr);
+  CHECK(std::string(cameras::default_mode(plain).slug) == cameras::default_mode(*f).slug);
+  // a Varius V: 640x360 at 60 yes, at 90 still not
+  const cameras::FamilyData eyes = cameras::with_fast_modes(cameras::with_added_modes(*f), true);
+  CHECK(cameras::find_mode(eyes, sixty) != nullptr);
+  CHECK(cameras::find_mode(eyes, "640x360@90/MJPG/stereo") == nullptr);
+  REQUIRE(cameras::removed_mode(eyes, "640x360@90/MJPG/stereo") != nullptr);
+  CHECK(cameras::check_offered(eyes, *cameras::removed_mode(eyes, "640x360@90/MJPG/stereo")).has_value());
+  // a Clarity has no fast modes, and gets the small picture
+  const cameras::FamilyData *c = cameras::spec_by_camera_family("clarity");
+  const cameras::FamilyData big = cameras::with_fast_modes(cameras::with_added_modes(*c));
+  CHECK(cameras::find_mode(*cameras::spec_of_camera(clarity, 2), "640x360@30/MJPG") == nullptr);
+  REQUIRE(cameras::find_mode(big, "640x360@30/MJPG") != nullptr);
+  CHECK(cameras::find_mode(big, "640x360@30/MJPG")->scale_x == 3.0);
+  CHECK(cameras::find_mode(big, "1280x720@10/YUYV") != nullptr);
+  // its 60 frames per second (the pair and the left eye) are held back: refused with the reason, a recording opens
+  for (const char *slug : {sixty, "640x360@60/MJPG"}) {
+    CHECK(cameras::find_mode(*cameras::spec_of_camera(clarity, 4), slug) == nullptr);
+    const cameras::ModeData *held = cameras::removed_mode(*cameras::spec_of_camera(clarity, 4), slug);
+    REQUIRE(held != nullptr);
+    const auto refusal = cameras::check_offered(*cameras::spec_of_camera(clarity, 4), *held);
+    REQUIRE(refusal.has_value());
+    CHECK(refusal->message.find("on a clarity: after a start the right eye's picture") != std::string::npos);
+    const cameras::FamilyData *recorded = cameras::spec_of_recording("clarity", slug);
+    REQUIRE(cameras::find_mode(*recorded, slug) != nullptr);
+    CHECK(cameras::find_mode(*recorded, slug)->scale_x == 3.0);
+    CHECK(cameras::removed_mode(*recorded, slug) == nullptr);
+  }
+  for (size_t i = 0; i < big.n_modes; i++) CHECK(big.modes[i].fps <= 30.0);
+  // the switch works for any family, of plain and of turned eyes each its own (contracts/cameras.json held_back_modes)
+  cameras::FamilyData switched = cameras::with_added_modes(*f);
+  switched.n_held_back = 1;
+  switched.held_back_why = "a test";
+  const std::string last = switched.modes[switched.n_modes + switched.n_fast_modes - 1].slug;
+  const cameras::FamilyData less = cameras::with_fast_modes(switched);
+  CHECK(cameras::find_mode(less, last) == nullptr);
+  REQUIRE(cameras::removed_mode(less, last) != nullptr);
+  CHECK(cameras::check_offered(less, *cameras::removed_mode(less, last)).has_value());
+  CHECK(cameras::find_mode(cameras::with_known_modes(switched), last) != nullptr);
+  CHECK(cameras::find_mode(cameras::with_fast_modes(switched, true), sixty) != nullptr);
+  CHECK(cameras::removed_mode(big, "640x352@60/MJPG") != nullptr);
+  CHECK(cameras::find_mode(big, "1280x720@60/MJPG/stereo") == nullptr);
+  CHECK(std::string(cameras::default_mode(big).slug) == "1280x720@30/MJPG/stereo");
+  // recordings
+  CHECK(cameras::find_mode(*cameras::spec_of_recording("varius", sixty), sixty) != nullptr);
+  CHECK(cameras::find_mode(*cameras::spec_of_recording("clarity", "640x360@25/YUYV/stereo"), "640x360@25/YUYV/stereo") !=
+        nullptr);
+  // a family without any
+  const cameras::FamilyData *odin = cameras::spec_by_camera_family("odin");
+  REQUIRE(odin != nullptr);
+  CHECK(cameras::with_added_modes(*odin).n_modes == odin->n_modes);
+}
+
 TEST_CASE("the fast modes of a newer firmware: a plain Varius from 4 on, a Minima from 3 on, a Varius V from 5 on") {
   const cameras::CameraModel *varius = cameras::camera_model_of_serial("VR00000001");
   const cameras::CameraModel *turned = cameras::camera_model_of_serial("RV00000001");
@@ -514,6 +595,18 @@ TEST_CASE("the fast modes of a newer firmware: a plain Varius from 4 on, a Minim
   without.n_withdrawn = 1;
   CHECK(cameras::find_mode(cameras::with_fast_modes(without), last) == nullptr);
   CHECK(cameras::find_mode(cameras::with_known_modes(without), last) != nullptr);
+  // an iPhone's mode: no webcam's, that link's and a recording's; the 640x360 eye of a Clarity is its whole 1920x1080
+  const char *small = "640x360@30/MJPG/stereo";
+  const cameras::FamilyData *clarity = cameras::spec_by_camera_family("clarity");
+  CHECK(cameras::find_mode(*clarity, small) == nullptr);
+  CHECK(cameras::phone_mode(*clarity, "640x360@25/MJPG/stereo") == nullptr);
+  REQUIRE(cameras::phone_mode(*clarity, small) != nullptr);
+  CHECK(cameras::phone_mode(*clarity, small)->scale_x == 3.0);
+  // (from firmware 4 on it has the size as a webcam too: an entry of its own, the same picture)
+  const auto *recorded = cameras::find_mode(*cameras::spec_of_recording("clarity", small), small);
+  REQUIRE(recorded != nullptr);
+  CHECK(recorded->scale_x == 3.0);
+  CHECK(cameras::phone_mode(*today, small) == cameras::find_mode(*today, small));
   // a recording says itself what its camera had
   CHECK(cameras::spec_of_recording("varius", "640x360@30/MJPG/stereo") == today);
   CHECK(cameras::find_mode(*cameras::spec_of_recording("varius", "640x360@90/MJPG/stereo"), "640x360@90/MJPG/stereo") !=

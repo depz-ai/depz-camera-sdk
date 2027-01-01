@@ -63,7 +63,7 @@ namespace Depz.Camera.Sdk
     /// stream (gaps in the driver's frame sequence; Linux only).</param>
     /// <param name="PacketsWithoutTime">Packets the capture library gave without a timestamp (skipped).</param>
     /// <param name="FramesSkippedAtStart">Pictures of the current stream that carried the camera's
-    /// calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody
+    /// calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on; else 0). Nobody
     /// gets them; they count in FramesCaptured, not in FramesLost.</param>
     public sealed record SourceStats(long FramesCaptured = 0, long FramesLost = 0, long PacketsWithoutTime = 0,
         long FramesSkippedAtStart = 0);

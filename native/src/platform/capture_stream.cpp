@@ -73,6 +73,7 @@ DepzError errno_open_refusal(const StreamRequest &r, int err, int attempts, cons
 
 std::unique_ptr<FrameClock> open_frame_clock(const std::string &os_id) {
   refuse_if_devices_blocked(os_id);
+  if (const CameraLink *link = camera_link_of(os_id)) return link->open_clock != nullptr ? link->open_clock(os_id) : nullptr;
 #if defined(__linux__)
   if (usbfs::is_usbfs_os_id(os_id)) return usbfs::open_frame_clock(os_id);
   if (auto node = find_meta_node(os_id)) return std::make_unique<UvcMetaReader>(*node);

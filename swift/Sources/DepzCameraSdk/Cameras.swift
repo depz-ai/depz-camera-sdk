@@ -36,7 +36,7 @@ public enum CalibrationSource: Sendable, Equatable, Hashable {
     case flash
     /// The web copy, by serial and calibration number.
     case web
-    /// The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on).
+    /// The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on).
     case frames
     /// This computer's copy of a calibration the first pictures or the web gave before (``Settings/calibrationCache``).
     case cache

@@ -66,6 +66,60 @@ const std::vector<float> &PictureRows::canvas(int eye) const {
   return got;
 }
 
+std::shared_ptr<const std::vector<uint8_t>> PictureRows::filled(int eye, int32_t picture_rows) const {
+  std::lock_guard<std::mutex> lock(mu_);
+  Filled &kept = filled_[eye];
+  if (kept.pixels && kept.rows == picture_rows) return kept.pixels;
+  const geometry::FixedMap *map =
+      cal_ ? cal_->map(eye == 1 ? geometry::Eye::right : geometry::Eye::left) : nullptr;
+  if (cal_ && map == nullptr) throw DepzError(DEPZ_E_INTERNAL, "the frame's calibration has no canvas map of this eye");
+  const int32_t w = map != nullptr ? map->width : eye_w_, h = map != nullptr ? map->height : eye_h_;
+  // The remap mixes a point with the next row, a frame scaled down mixes the rows of a pixel (map: 1/32 px).
+  const int32_t delivered = rotations_[static_cast<size_t>(eye)] != 0 ? eye_w_ : eye_h_;
+  const double scale = static_cast<double>(captured_rows_) / delivered;
+  const double last = picture_rows - 1 - std::max(0.0, (scale - 1) / 2) + 0.02;
+  auto made = std::make_shared<std::vector<uint8_t>>(static_cast<size_t>(w) * static_cast<size_t>(h));
+  for (size_t k = 0; k < made->size(); k++) {
+    double x = static_cast<double>(k % static_cast<size_t>(w)), y = static_cast<double>(k / static_cast<size_t>(w));
+    if (map != nullptr) {
+      x = map->xy[2 * k] + (map->index[k] & 31) / 32.0;
+      y = map->xy[2 * k + 1] + ((map->index[k] >> 5) & 31) / 32.0;
+    }
+    // outside the eye: what a border repeats is its edge
+    x = std::clamp(x, 0.0, static_cast<double>(eye_w_ - 1));
+    y = std::clamp(y, 0.0, static_cast<double>(eye_h_ - 1));
+    (*made)[k] = raw<double>(eye, x, y) * captured_rows_ - 0.5 > last ? 1 : 0;
+  }
+  kept = {picture_rows, std::move(made)};
+  return kept.pixels;
+}
+
+void PictureRows::hidden(int32_t picture_rows, bool in_right_eye, const float *disparity, int32_t right_shift_px,
+                         int32_t w, int32_t h, uint8_t *hidden) const {
+  const int eye = in_right_eye && stereo_ ? 1 : 0;
+  const auto own = filled(eye, picture_rows);
+  const auto other = disparity != nullptr && stereo_ ? filled(1 - eye, picture_rows) : nullptr;
+  const geometry::CanvasLayout *l = cal_ ? cal_->layout() : nullptr;
+  const int32_t pad_x = l != nullptr ? l->pad_x : 0, pad_y = l != nullptr ? l->pad_y : 0;
+  const geometry::FixedMap *map = cal_ ? cal_->map(geometry::Eye::left) : nullptr;  // both eyes' are one size
+  const int32_t cw = map != nullptr ? map->width : eye_w_, ch = map != nullptr ? map->height : eye_h_;
+  if (pad_x < 0 || pad_y < 0 || pad_x + w > cw || pad_y + h > ch)
+    throw DepzError(DEPZ_E_INTERNAL, "a depth picture that is not a part of its canvas");
+  for (int32_t y = 0; y < h; y++) {
+    const size_t row = static_cast<size_t>(y + pad_y) * static_cast<size_t>(cw);
+    for (int32_t x = 0; x < w; x++) {
+      const size_t k = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+      uint8_t v = (*own)[row + static_cast<size_t>(x + pad_x)];
+      if (v == 0 && other && disparity[k] > kDisparityValidPx) {
+        const double there = x + pad_x - static_cast<double>(disparity[k]) + right_shift_px;
+        const auto col = static_cast<int32_t>(std::clamp(there + 0.5, 0.0, static_cast<double>(cw - 1)));
+        v = (*other)[row + static_cast<size_t>(col)];
+      }
+      hidden[k] = v;
+    }
+  }
+}
+
 double PictureRows::canvas_at(const std::vector<float> &table, double x, double y) const noexcept {
   const geometry::FixedMap &size = *cal_->map(geometry::Eye::left);  // both eyes' maps are the canvas's size
   const int32_t w = size.width, h = size.height;

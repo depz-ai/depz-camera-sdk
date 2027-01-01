@@ -18,4 +18,9 @@ const CameraLink *camera_link_of(const std::string &os_id) noexcept {
   return l != nullptr && os_id.rfind(l->prefix, 0) == 0 ? l : nullptr;
 }
 
+const cameras::ModeData *link_mode(const std::string &os_id, const cameras::FamilyData &spec) noexcept {
+  const CameraLink *link = camera_link_of(os_id);
+  return link != nullptr && link->mode != nullptr ? cameras::phone_mode(spec, link->mode) : nullptr;
+}
+
 }  // namespace depz::platform

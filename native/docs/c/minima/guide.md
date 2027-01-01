@@ -65,11 +65,19 @@ From firmware 3 on the camera also has these faster modes; the default stays `64
 
 In dim light the camera's own automatic exposure keeps their rate, and the picture is darker than at 30 fps.
 
-The firmware also advertises 65 modes the SDK does not offer (a crop of the sensor's picture, or squeezed unevenly): asking for one, or opening a recording made in one, is refused with the error `mode_not_offered`.
+From firmware 5 on the camera also has these modes; the default stays `640x360@30/MJPG/stereo`:
+
+| Mode | Raw frame | Eye | fps | Format | Geometry | Default |
+|---|---|---|---|---|---|---|
+| `640x360@60/MJPG/stereo` | 1280×360 | 640×360 | 60 | MJPG | scale |  |
+| `640x360@60/MJPG` | 640×360 | 640×360 | 60 | MJPG | scale |  |
+| `1280x720@2.5/YUYV/stereo` | 2560×720 | 1280×720 | 2.5 | YUYV | native |  |
+
+Older firmware also advertised 65 modes the SDK does not offer, firmware 5 hardly any of them (a crop of the sensor's picture, or squeezed unevenly): asking for one, or opening a recording made in one, is refused with the error `mode_not_offered`.
 
 ## Firmware
 
-The SDK uses a DEPZ Minima from firmware 3 on; an older one is refused (`legacy_camera`) until it is updated, once: in the DEPZ viewer, or on a computer without it with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). On Android the DEPZ Viewer app does it from version 0.7.4 on (tried with a Minima only).
+The SDK uses a DEPZ Minima from firmware 5 on; an older one is refused (`legacy_camera`) until it is updated, once: in the DEPZ viewer, or on a computer without it with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). On Android the DEPZ Viewer app does it from version 0.9.6 on (tried with a Minima only).
 
 ## Controls
 

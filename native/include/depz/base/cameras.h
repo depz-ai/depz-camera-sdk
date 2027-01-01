@@ -221,7 +221,7 @@ enum {
   DEPZ_CALIBRATION_SOURCE_FLASH = 2,  /* the camera's flash record (schemes 51, 81, 30, ...) */
   DEPZ_CALIBRATION_SOURCE_WEB = 3,    /* the website, by serial and calibration number */
   DEPZ_CALIBRATION_SOURCE_FRAMES = 4, /* the camera's first pictures (a Varius from
-                                         firmware 8 on, a Varius V from 7 on, a Clarity from 2 on) */
+                                         firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on) */
   DEPZ_CALIBRATION_SOURCE_CACHE = 5   /* this computer's copy of what FRAMES or WEB gave before
                                          (depz_config_t.calibration_cache) */
 };

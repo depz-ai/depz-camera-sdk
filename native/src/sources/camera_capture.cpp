@@ -153,7 +153,7 @@ void CameraCapture::open() {
   frame_no_ = -1;
   frame_no_pts_ns_.reset();
   // the camera clock beside the stream (the pairing needs the frames' times on the host clock)
-  if (o_.camera_clock && timer_->model() && host_clock_ts_) {
+  if (o_.camera_clock && timer_->model() && (host_clock_ts_ || clock_domain_ == "macos_mach")) {
     try {
       clock_ = o_.open_frame_clock ? o_.open_frame_clock(o_.node) : platform::open_frame_clock(o_.node);
     } catch (const DepzError &e) {

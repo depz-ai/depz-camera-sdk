@@ -1506,10 +1506,12 @@ TEST_CASE("the camera's clock beside the stream: every frame of a capture timed 
     bool on;
     const char *domain;
   };
-  for (const Case c : {Case{true, "linux_monotonic"}, Case{false, "linux_monotonic"}, Case{true, "windows_dshow"}}) {
+  for (const Case c : {Case{true, "linux_monotonic"}, Case{false, "linux_monotonic"}, Case{true, "windows_dshow"},
+                       Case{true, "macos_mach"}}) {  // (an iPhone's MIDI camera: platform/camera_link.hpp, open_clock)
     CAPTURE(c.on);
     CAPTURE(std::string(c.domain));
-    const bool timed = c.on && std::string(c.domain) == "linux_monotonic";  // the pairing needs the host clock's times
+    // the pairing needs the host clock's times
+    const bool timed = c.on && std::string(c.domain) != "windows_dshow", linux_times = std::string(c.domain) == "linux_monotonic";
     Script s;
     Fanned fanned;
     NodeClock node;
@@ -1561,7 +1563,7 @@ TEST_CASE("the camera's clock beside the stream: every frame of a capture timed 
     CHECK(t.row_time_ns == 2 * 41556);
     CHECK(t.clock_domain == depz::timing::host_clock(depz::timing::this_platform()).clock_domain);
     REQUIRE(t0_utc);
-    CHECK(*t0_utc == ts.front() * 1000 + INT64_C(1700000000000000000));
+    if (linux_times) CHECK(*t0_utc == ts.front() * 1000 + INT64_C(1700000000000000000));
   }
 }
 

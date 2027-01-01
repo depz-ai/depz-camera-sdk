@@ -152,7 +152,7 @@ typedef struct {
   int64_t packets_without_time;  /* a camera: packets without a timestamp (skipped) */
   int64_t frames_skipped_at_start; /* a camera: pictures of the current stream that carried the
                                     camera's calibration as a strip over the first lines (a Varius from firmware 8
-                                    on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody gets them;
+                                    on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on; else 0). Nobody gets them;
                                     they count in frames_captured, not in frames_lost, and take
                                     no sequence */
 } depz_source_stats_t;

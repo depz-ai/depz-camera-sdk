@@ -33,6 +33,13 @@ inline constexpr AntiBandingHalfPeriod k_varius_720_at_60_ab_halves[] = {
     {INT64_C(0), INT64_C(8333333)},
     {INT64_C(1), INT64_C(10000000)},
     {INT64_C(2), INT64_C(8333333)}};
+inline constexpr ReadoutData k_varius_360_at_60_readout[] = {
+    {"MJPG", RefEvent::first_data, INT64_C(0), -8.0, INT64_C(300000), INT64_C(1)},
+    {"YUYV", RefEvent::eof, INT64_C(-230000), 0.0, INT64_C(300000), INT64_C(1)}};
+inline constexpr AntiBandingHalfPeriod k_varius_360_at_60_ab_halves[] = {
+    {INT64_C(0), INT64_C(8333333)},
+    {INT64_C(1), INT64_C(10000000)},
+    {INT64_C(2), INT64_C(8333333)}};
 inline constexpr ReadoutData k_varius_360_at_90_readout[] = {
     {"MJPG", RefEvent::first_data, INT64_C(0), -8.0, INT64_C(300000), INT64_C(1)},
     {"YUYV", RefEvent::eof, INT64_C(-230000), 0.0, INT64_C(300000), INT64_C(1)}};
@@ -56,6 +63,14 @@ inline constexpr AntiBandingHalfPeriod k_minima_720_at_60_ab_halves[] = {
     {INT64_C(1), INT64_C(10000000)},
     {INT64_C(2), INT64_C(8333333)}};
 inline constexpr int64_t k_minima_720_at_60_ab_ignored[] = {INT64_C(8)};
+inline constexpr ReadoutData k_minima_360_at_60_readout[] = {
+    {"MJPG", RefEvent::first_data, INT64_C(0), -8.0, INT64_C(300000), INT64_C(1)},
+    {"YUYV", RefEvent::eof, INT64_C(-230000), 0.0, INT64_C(300000), INT64_C(1)}};
+inline constexpr AntiBandingHalfPeriod k_minima_360_at_60_ab_halves[] = {
+    {INT64_C(0), INT64_C(8333333)},
+    {INT64_C(1), INT64_C(10000000)},
+    {INT64_C(2), INT64_C(8333333)}};
+inline constexpr int64_t k_minima_360_at_60_ab_ignored[] = {INT64_C(8)};
 inline constexpr ReadoutData k_minima_360_at_90_readout[] = {
     {"MJPG", RefEvent::first_data, INT64_C(0), -8.0, INT64_C(300000), INT64_C(1)},
     {"YUYV", RefEvent::eof, INT64_C(-230000), 0.0, INT64_C(300000), INT64_C(1)}};
@@ -68,6 +83,13 @@ inline constexpr ReadoutData k_clarity_readout[] = {
     {"MJPG", RefEvent::first_data, INT64_C(0), -8.0, INT64_C(300000), INT64_C(1)},
     {"YUYV", RefEvent::eof, INT64_C(-230000), 0.0, INT64_C(300000), INT64_C(1)}};
 inline constexpr AntiBandingHalfPeriod k_clarity_ab_halves[] = {
+    {INT64_C(0), INT64_C(8333333)},
+    {INT64_C(1), INT64_C(10000000)},
+    {INT64_C(2), INT64_C(8333333)}};
+inline constexpr ReadoutData k_clarity_360_at_60_readout[] = {
+    {"MJPG", RefEvent::first_data, INT64_C(0), -8.0, INT64_C(300000), INT64_C(1)},
+    {"YUYV", RefEvent::eof, INT64_C(-230000), 0.0, INT64_C(300000), INT64_C(1)}};
+inline constexpr AntiBandingHalfPeriod k_clarity_360_at_60_ab_halves[] = {
     {INT64_C(0), INT64_C(8333333)},
     {INT64_C(1), INT64_C(10000000)},
     {INT64_C(2), INT64_C(8333333)}};
@@ -85,9 +107,15 @@ inline constexpr FamilyData kFamilies[] = {
 inline constexpr FastModeData kFastModes[] = {
     {60.0, 720, {"varius", INT64_C(48000000), INT64_C(720), 21913.58, INT64_C(20), INT64_C(200000), INT64_C(0), k_varius_720_at_60_readout, 2, NextPtsData{INT64_C(-200000), INT64_C(150000), -0.0114},
      ExposureData{std::nullopt, 0.0, false, INT64_C(3), PeriodRuleData{INT64_C(16654321), INT64_C(153395), INT64_C(30000), INT64_C(16500926), true}, std::nullopt, AntiBandingData{k_varius_720_at_60_ab_halves, 3, LatchData{INT64_C(2200000), INT64_C(1000000), INT64_C(1)}, INT64_C(150000), MainsRowsData{INT64_C(256), INT64_C(312), INT64_C(1), nullptr, 0, {INT64_C(1), INT64_C(1), INT64_C(1)}}}, WriteLatencyData{{INT64_C(8500000), INT64_C(3), INT64_C(2)}, {INT64_C(4300000), INT64_C(3), INT64_C(2)}}, INT64_C(50000), WritePairData{INT64_C(2), INT64_C(0), INT64_C(2), {std::nullopt, std::nullopt}, {std::nullopt, std::nullopt}}, std::nullopt, WriteQueueData{INT64_C(2), std::nullopt, std::nullopt}}, INT64_C(16654321)}},
+    {60.0, 360, {"varius", INT64_C(48000000), INT64_C(720), 21913.58, INT64_C(20), INT64_C(200000), INT64_C(0), k_varius_360_at_60_readout, 2, NextPtsData{INT64_C(-200000), INT64_C(150000), -0.0114},
+     ExposureData{std::nullopt, 0.0, false, INT64_C(3), PeriodRuleData{INT64_C(16654321), INT64_C(153395), INT64_C(30000), INT64_C(16500926), true}, std::nullopt, AntiBandingData{k_varius_360_at_60_ab_halves, 3, LatchData{INT64_C(2200000), INT64_C(1000000), INT64_C(1)}, INT64_C(150000), MainsRowsData{INT64_C(256), INT64_C(312), INT64_C(1), nullptr, 0, {INT64_C(1), INT64_C(1), INT64_C(1)}}}, WriteLatencyData{{INT64_C(8500000), INT64_C(3), INT64_C(2)}, {INT64_C(4300000), INT64_C(3), INT64_C(2)}}, INT64_C(50000), WritePairData{INT64_C(2), INT64_C(0), INT64_C(2), {std::nullopt, std::nullopt}, {std::nullopt, std::nullopt}}, std::nullopt, WriteQueueData{INT64_C(2), std::nullopt, std::nullopt}}, INT64_C(16654321)}},
     {90.0, 360, {"varius", INT64_C(48000000), INT64_C(360), 27843.14, INT64_C(20), INT64_C(200000), INT64_C(0), k_varius_360_at_90_readout, 2, NextPtsData{INT64_C(-179000), INT64_C(150000), -0.0114},
      ExposureData{std::nullopt, 0.0, false, INT64_C(3), PeriodRuleData{INT64_C(11025883), INT64_C(194902), INT64_C(30000), INT64_C(10830981), true}, std::nullopt, AntiBandingData{k_varius_360_at_90_ab_halves, 3, LatchData{INT64_C(2900000), INT64_C(1200000), INT64_C(1)}, INT64_C(150000), MainsRowsData{INT64_C(256), INT64_C(312), INT64_C(1), nullptr, 0, {INT64_C(1), INT64_C(1), INT64_C(1)}}}, WriteLatencyData{{INT64_C(8500000), INT64_C(4), INT64_C(3), INT64_C(500000)}, {INT64_C(4300000), INT64_C(3), INT64_C(2)}}, INT64_C(50000), WritePairData{INT64_C(2), INT64_C(2), INT64_C(2), {std::nullopt, std::nullopt}, {std::nullopt, std::nullopt}}, std::nullopt, WriteQueueData{INT64_C(2), std::nullopt, std::nullopt}}, INT64_C(11025883)}},
     {60.0, 720, {"minima", INT64_C(48000000), INT64_C(720), 21913.58, INT64_C(20), INT64_C(200000), INT64_C(0), k_minima_720_at_60_readout, 2, NextPtsData{INT64_C(-200000), INT64_C(300000), -0.009, 0.009},
      ExposureData{std::nullopt, 0.0, false, INT64_C(3), PeriodRuleData{INT64_C(16654321), INT64_C(153395), INT64_C(150000), INT64_C(16500926), true}, std::nullopt, AntiBandingData{k_minima_720_at_60_ab_halves, 3, LatchData{INT64_C(2200000), INT64_C(1000000), INT64_C(1)}, INT64_C(150000), MainsRowsData{INT64_C(256), INT64_C(312), INT64_C(1), k_minima_720_at_60_ab_ignored, 1, {INT64_C(1), INT64_C(1), INT64_C(1)}}}, WriteLatencyData{{INT64_C(8500000), INT64_C(3), INT64_C(2), INT64_C(5950000)}, {INT64_C(4300000), INT64_C(3), INT64_C(2)}}, INT64_C(200000), WritePairData{INT64_C(2), INT64_C(0), INT64_C(2), {std::nullopt, std::nullopt}, {std::nullopt, std::nullopt}}, std::nullopt, WriteQueueData{INT64_C(2), std::nullopt, std::nullopt}}, INT64_C(16654321)}},
+    {60.0, 360, {"minima", INT64_C(48000000), INT64_C(720), 21913.58, INT64_C(20), INT64_C(200000), INT64_C(0), k_minima_360_at_60_readout, 2, NextPtsData{INT64_C(-200000), INT64_C(300000), -0.009, 0.009},
+     ExposureData{std::nullopt, 0.0, false, INT64_C(3), PeriodRuleData{INT64_C(16654321), INT64_C(153395), INT64_C(150000), INT64_C(16500926), true}, std::nullopt, AntiBandingData{k_minima_360_at_60_ab_halves, 3, LatchData{INT64_C(2200000), INT64_C(1000000), INT64_C(1)}, INT64_C(150000), MainsRowsData{INT64_C(256), INT64_C(312), INT64_C(1), k_minima_360_at_60_ab_ignored, 1, {INT64_C(1), INT64_C(1), INT64_C(1)}}}, WriteLatencyData{{INT64_C(8500000), INT64_C(3), INT64_C(2), INT64_C(5950000)}, {INT64_C(4300000), INT64_C(3), INT64_C(2)}}, INT64_C(200000), WritePairData{INT64_C(2), INT64_C(0), INT64_C(2), {std::nullopt, std::nullopt}, {std::nullopt, std::nullopt}}, std::nullopt, WriteQueueData{INT64_C(2), std::nullopt, std::nullopt}}, INT64_C(16654321)}},
     {90.0, 360, {"minima", INT64_C(48000000), INT64_C(360), 27843.14, INT64_C(20), INT64_C(200000), INT64_C(0), k_minima_360_at_90_readout, 2, NextPtsData{INT64_C(-179000), INT64_C(300000), -0.009, 0.009},
-     ExposureData{std::nullopt, 0.0, false, INT64_C(3), PeriodRuleData{INT64_C(11025883), INT64_C(194902), INT64_C(150000), INT64_C(10830981), true}, std::nullopt, AntiBandingData{k_minima_360_at_90_ab_halves, 3, LatchData{INT64_C(2900000), INT64_C(1200000), INT64_C(1)}, INT64_C(150000), MainsRowsData{INT64_C(256), INT64_C(312), INT64_C(1), k_minima_360_at_90_ab_ignored, 1, {INT64_C(1), INT64_C(1), INT64_C(1)}}}, WriteLatencyData{{INT64_C(8500000), INT64_C(4), INT64_C(3), INT64_C(500000)}, {INT64_C(4300000), INT64_C(3), INT64_C(2)}}, INT64_C(200000), WritePairData{INT64_C(2), INT64_C(2), INT64_C(2), {std::nullopt, std::nullopt}, {std::nullopt, std::nullopt}}, std::nullopt, WriteQueueData{INT64_C(2), std::nullopt, std::nullopt}}, INT64_C(11025883)}}};
+     ExposureData{std::nullopt, 0.0, false, INT64_C(3), PeriodRuleData{INT64_C(11025883), INT64_C(194902), INT64_C(150000), INT64_C(10830981), true}, std::nullopt, AntiBandingData{k_minima_360_at_90_ab_halves, 3, LatchData{INT64_C(2900000), INT64_C(1200000), INT64_C(1)}, INT64_C(150000), MainsRowsData{INT64_C(256), INT64_C(312), INT64_C(1), k_minima_360_at_90_ab_ignored, 1, {INT64_C(1), INT64_C(1), INT64_C(1)}}}, WriteLatencyData{{INT64_C(8500000), INT64_C(4), INT64_C(3), INT64_C(500000)}, {INT64_C(4300000), INT64_C(3), INT64_C(2)}}, INT64_C(200000), WritePairData{INT64_C(2), INT64_C(2), INT64_C(2), {std::nullopt, std::nullopt}, {std::nullopt, std::nullopt}}, std::nullopt, WriteQueueData{INT64_C(2), std::nullopt, std::nullopt}}, INT64_C(11025883)}},
+    {60.0, 360, {"clarity", INT64_C(48000000), INT64_C(540), 30055.56, INT64_C(30), INT64_C(200000), INT64_C(0), k_clarity_360_at_60_readout, 2, NextPtsData{INT64_C(-300000), INT64_C(300000), -0.009, 0.009},
+     ExposureData{std::nullopt, 0.0, false, INT64_C(3), PeriodRuleData{INT64_C(16680833), INT64_C(270500), INT64_C(150000), INT64_C(16440389), true}, std::nullopt, AntiBandingData{k_clarity_360_at_60_ab_halves, 3, LatchData{INT64_C(2620000), INT64_C(1000000), INT64_C(1)}, INT64_C(150000), MainsRowsData{INT64_C(256), INT64_C(312), INT64_C(4), nullptr, 0, {INT64_C(1), INT64_C(1), INT64_C(1)}}}, WriteLatencyData{{INT64_C(8500000), INT64_C(3), INT64_C(2)}, {INT64_C(8500000), INT64_C(3), INT64_C(2)}}, INT64_C(200000), WritePairData{INT64_C(2), INT64_C(0), INT64_C(2), {std::nullopt, std::nullopt}, {std::nullopt, std::nullopt}}, std::nullopt, WriteQueueData{INT64_C(2), std::nullopt, std::nullopt}}, INT64_C(16680833)}}};

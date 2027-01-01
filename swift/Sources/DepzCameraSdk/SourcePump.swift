@@ -17,7 +17,7 @@ public struct SourceStats: Sendable, Equatable {
     /// A camera: packets without a timestamp (skipped).
     public let packetsWithoutTime: Int64
     /// A camera: pictures of the current stream that carried the camera's calibration as a strip
-    /// over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody gets them; they
+    /// over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on; else 0). Nobody gets them; they
     /// count in `framesCaptured`, not in `framesLost`.
     public let framesSkippedAtStart: Int64
 }

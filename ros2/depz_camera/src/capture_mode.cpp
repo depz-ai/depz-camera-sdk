@@ -30,13 +30,19 @@ namespace depz_ros2
 depz::CaptureMode mode_at_rate(const std::vector<depz::CaptureMode> & modes, double rate)
 {
   int default_width = 0;
+  double default_rate = 0;
   for (const depz::CaptureMode & m : modes) {
-    if (m.is_default) {default_width = m.eye_width;}
+    if (m.is_default) {
+      default_width = m.eye_width;
+      default_rate = m.fps;
+    }
   }
   std::set<double, std::greater<double>> rates;
   const depz::CaptureMode * best = nullptr;
-  // the distance from the default size, a smaller picture after every larger one
+  // faster than the default: the largest picture; else the distance from the default size, a
+  // smaller picture after every larger one
   const auto away = [&](const depz::CaptureMode & m) {
+      if (rate > default_rate + 0.01) {return -m.eye_width;}
       const int more = m.eye_width - default_width;
       return more >= 0 ? more : 100000 - more;
     };

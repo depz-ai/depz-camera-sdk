@@ -1032,7 +1032,7 @@ Parameters:
 - `FramesCaptured`: Frames the capture read from the device since the source was made (across a reopen): a liveness signal independent of a slow or stalled pipeline.
 - `FramesLost`: Frames the camera sent that the capture did not deliver in the current stream (gaps in the driver's frame sequence; Linux only).
 - `PacketsWithoutTime`: Packets the capture library gave without a timestamp (skipped).
-- `FramesSkippedAtStart`: Pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on; else 0). Nobody gets them; they count in FramesCaptured, not in FramesLost.
+- `FramesSkippedAtStart`: Pictures of the current stream that carried the camera's calibration as a strip over the first lines (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on; else 0). Nobody gets them; they count in FramesCaptured, not in FramesLost.
 
 ### FrameSource
 
@@ -2996,7 +2996,7 @@ A copy of the pixels, rows packed (Width * BytesPerPixel apart).
 public sealed record FrameTiming(long ExposureStartNs, long ExposureEndNs, long MidExposureNs, long ExposureNs, long RowTimeNs, long TimestampUncertaintyNs, long ExposureUncertaintyNs, string ClockDomain, string TimeSource, long? UtcOffsetNs, int Rows, double? Gain)
 ```
 
-When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming). Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not known (the camera's own automatic runs, or the frame lies around a change of it). A Varius with firmware 6 or later (a Varius V: 7) says it in its MJPG pictures once a change has settled, in its own automatic too.
+When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming). Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not known (the camera's own automatic runs, or the frame lies around a change of it). A Varius from firmware 6 on, a Varius V from 7, a Minima from 5, a Clarity from 4 say it in their MJPG pictures once a change has settled, in their own automatic too.
 
 #### FrameTiming.RowExposureNs
 
@@ -3508,7 +3508,7 @@ Where a camera's calibration was read from (Python: CalibrationSource).
 - `Name`: The word in the camera's USB name (schemes 5 and 8).
 - `Flash`: The camera's flash record (schemes 51, 81, 30, ...).
 - `Web`: The web copy, by serial and calibration number.
-- `Frames`: The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on).
+- `Frames`: The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on).
 - `Cache`: This computer's copy of a calibration the first pictures or the web gave before (`Settings.CalibrationCache`).
 
 ### CameraInfo

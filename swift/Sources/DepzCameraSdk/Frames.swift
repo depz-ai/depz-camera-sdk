@@ -259,7 +259,8 @@ public struct FrameTiming: Sendable, Equatable {
     public let timeSource: TimeSource
     /// The camera's gain control the frame was taken with (its value, not a factor); nil: not known
     /// (the camera's own automatic runs, or the frame lies around a change of it). A Varius
-    /// with firmware 6 or later (a Varius V: 7) says it in its MJPG pictures once a change has settled, in its own automatic too.
+    /// from firmware 6 on, a Varius V from 7, a Minima from 5, a Clarity from 4
+    /// say it in their MJPG pictures once a change has settled, in their own automatic too.
     public let gain: Double?
 
     static func of(_ f: FrameRef) throws(DepzError) -> FrameTiming? {

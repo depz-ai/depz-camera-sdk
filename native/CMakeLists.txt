@@ -262,6 +262,7 @@ add_library(depz_capture STATIC
   src/sources/camera_capture.cpp
   src/sources/camera_scope.cpp
   src/sources/decode.cpp
+  src/sources/picture_mark.cpp
   src/sources/frame_pictures.cpp
   src/sources/start_pictures.cpp
   src/sources/strip_reader.cpp

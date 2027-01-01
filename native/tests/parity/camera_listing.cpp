@@ -248,7 +248,10 @@ Result run_camera_family_modes(const std::filesystem::path &contracts) {
                                       rows[i].scale_x == want[i].at("scale_x").get<double>());
       }
     };
-    same(f->modes + f->n_modes, f->n_fast_modes, w.at("modes"));
+    ojson all = w.at("modes");  // those held back come last
+    for (const auto &m : w.at("held_back")) all.push_back(m);
+    same(f->modes + f->n_modes, f->n_fast_modes, all);
+    c.equal("held back", f->n_held_back, w.at("held_back").size());
     same(f->removed + f->n_removed, f->n_fast_removed, w.at("removed"));
   }
   {
@@ -268,6 +271,52 @@ Result run_camera_family_modes(const std::filesystem::path &contracts) {
       ojson offered = ojson::array();
       for (size_t i = 0; i < f.n_modes; i++) offered.push_back(f.modes[i].slug);
       c.equal("offered", offered.dump(), w.at("offered").dump());
+    }
+  }
+  const ojson &added = doc.at("added_modes");
+  for (const auto &[family, w] : added.at("families").items()) {
+    Check c(r, "camera-family-modes " + family + " added");
+    const cameras::FamilyData &f = cameras::with_added_modes(*cameras::spec_by_camera_family(family));
+    for (const auto &m : w.at("modes")) {
+      const cameras::ModeData *got = cameras::find_mode(cameras::with_fast_modes(f), m.at("slug").get<std::string>());
+      if (!c.truth("mode", got != nullptr)) continue;
+      c.truth("rate, scale and kind", got->fps == m.at("fps").get<double>() &&
+                                          got->scale_x == m.at("scale_x").get<double>() &&
+                                          m.at("kind").get<std::string>() == got->kind);
+    }
+    for (const auto &m : w.at("held_back")) {  // no camera's, a recording's
+      const std::string slug = m.at("slug").get<std::string>();
+      c.truth("held back", cameras::find_mode(cameras::with_fast_modes(f), slug) == nullptr);
+      const cameras::ModeData *got = cameras::find_mode(cameras::with_known_modes(f), slug);
+      c.truth("held back, of a recording", got != nullptr && got->scale_x == m.at("scale_x").get<double>());
+    }
+    for (const auto &m : w.at("removed"))
+      c.truth("removed", cameras::removed_mode(cameras::with_fast_modes(f), m.at("slug").get<std::string>()) != nullptr);
+  }
+  {
+    Check c(r, "camera-family-modes added rule");
+    for (const auto &w : added.at("rule")) {
+      const cameras::CameraModel *model =
+          cameras::camera_model_of_serial(w.at("serial_prefix").get<std::string>() + "00000000");
+      if (!c.truth("model", model != nullptr)) continue;
+      cameras::FamilyData f = *cameras::spec_by_camera_family(model->camera_family);
+      const bool turned = model->eye_rotations_deg[0] != 0 || model->eye_rotations_deg[1] != 0;
+      (turned ? f.added_modes_firmware_turned_eyes : f.added_modes_firmware) =
+          w.at("from_firmware").is_null() ? 0 : w.at("from_firmware").get<int64_t>();
+      const std::optional<int64_t> firmware =
+          w.at("firmware").is_null() ? std::nullopt : std::optional<int64_t>(w.at("firmware").get<int64_t>());
+      const bool has = cameras::has_added_modes(f, *model, firmware);
+      c.equal(w.dump().substr(0, 80), has, w.at("has").get<bool>());
+      if (!has) continue;
+      const cameras::FamilyData with = cameras::with_fast_modes(cameras::with_added_modes(f), turned);
+      ojson offered = ojson::array();
+      for (size_t i = 0; i < with.n_modes; i++) offered.push_back(with.modes[i].slug);
+      c.equal("offered", offered.dump(), w.at("offered").dump());
+      for (const auto &held : w.at("held_back")) {
+        const cameras::ModeData *m = cameras::removed_mode(with, held.get<std::string>());
+        const auto refusal = m != nullptr ? cameras::check_offered(with, *m) : std::nullopt;
+        c.truth("held back: refused", refusal.has_value() && refusal->message.find(with.held_back_why) != std::string::npos);
+      }
     }
   }
   {

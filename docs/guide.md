@@ -1881,15 +1881,16 @@ Windows and macOS, keeps the automatic exposure in the camera: it has `auto_expo
 camera choose them again. A lock stays in the camera, also for the next start.
 
 On a Varius, a Minima and a Clarity every stream starts in automatic and is locked
-again after 90 frames, 3 s at 30 fps: locked from the start, their right eye would have other
-colours. So the locked colours are those of the light at the last start, and in its first 90 frames the
+again after 90 frames, 3 s at 30 fps: with older firmware a lock from the start gave their right eye other
+colours, and the SDK still does it this way. So the locked colours are those of the light at the last start, and in its first 90 frames the
 picture may still change them, though the control reads 0 already. A program that is killed, or a camera
 that is unplugged, in those frames leaves the camera in automatic: set the lock again.
 Opening one of these cameras while another program uses it fails (`camera_busy`), but can still switch a lock of that
-program off and on again for a moment. These three have no
-colour temperature to set (`white_balance`): writing one gives the two eyes different colours. Windows always writes one with
+program off and on again for a moment. The SDK has no
+colour temperature to set (`white_balance`) for these three: with older firmware one gave the two eyes different colours. The firmware that
+SDK 0.9.6 needs gives both eyes the same, for programs that use the camera as a webcam, without this SDK; the SDK does not offer it yet. Windows always writes one with
 the lock, so there the three have no `white_balance_auto` either: a camera found locked is put in automatic.
-An Odin has it.
+An Odin has both.
 
 ### Frame timing: when a frame was exposed
 
@@ -1919,7 +1920,7 @@ uncertainty counts them. Compare with `host_clock_ns()`, never with
 exposure in force is followed from the exposure controls (written through
 `camera_controls`, read back every `exposure_poll_s`, in force 2 to 4 frames
 later, by the camera and the mode); a frame that may have the old value or the
-new one has `gain` None and says so in `exposure_uncertainty_ns`. A Varius with firmware 6 or later (a Varius V: 7) writes
+new one has `gain` None and says so in `exposure_uncertainty_ns`. A Varius from firmware 6 on, a Varius V from 7, a Minima from 5 and a Clarity from 4 write
 the exposure and the gain of each MJPG picture into the picture itself. The SDK takes them from there, on every system, in a
 replay too, also when the camera's own automatic sets them. `exposure_uncertainty_ns` is then about 20 microseconds at
 30 fps (from the controls: 190). For about 7 frames after a change, up to 16 after a start, the camera says "not known"; such a
@@ -2319,7 +2320,7 @@ that does not is not the camera's and is not used:
 2. the camera's flash record,
 3. the copy this computer kept of source 4 or 5 (`calibrations/` in the data folder;
    `calibration_cache=False` keeps none),
-4. the camera's first frames, for a camera that sends its calibration in them (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on),
+4. the camera's first frames, for a camera that sends its calibration in them (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on),
 5. the website, for a camera without source 4.
 
 For source 4 the camera is opened for a moment while it is looked up, 4 s at most; when another program has it, the error is `camera_busy`.
@@ -2359,7 +2360,8 @@ updated. SDK 0.7.3 needs firmware 4 on a DEPZ Varius (it brings 60 frames per se
 640×360 per eye), 3 on a Varius V, 3 on a Minima (the same rates) and 1 on a Clarity. SDK 0.7.5 needs firmware 5 on a Varius V: it brings
 60 frames per second at 1280×720 per eye there too. SDK 0.8.1 needs firmware 8 on a Varius and 7 on a Varius V: the camera sends its
 calibration in the first pictures (a Varius with firmware 8 leaves no line in the pictures between), and a web page in Firefox on Linux gets both eyes. SDK 0.8.2 needs firmware 2 on a Clarity: it sends its
-calibration in the first pictures too. Recordings made with an older firmware still
+calibration in the first pictures too. SDK 0.9.6 needs firmware 12 on a Varius, 13 on a Varius V, 5 on a Minima and 4 on a Clarity: the camera
+gives live video on an iPhone, gives both eyes the same colours when another program sets the white balance by hand (the SDK has no such control, [Locked colours](#locked-colours)), and no longer has the 4:3 sizes (640×480 and others, which the SDK never offered); a Clarity also has 640×360 per eye, at up to 30 frames per second. Its firmware names 60 there too, which the SDK does not offer: the right eye's picture can be wrong after a start, so do not choose it in a program that uses the camera without the SDK. Recordings made with an older firmware still
 play. A camera that cannot be updated now goes on working with SDK 0.7.2, which opens the older firmware.
 
 One update takes about half a minute. It keeps the camera's serial, calibration and correction; picture settings saved
@@ -2394,7 +2396,7 @@ script add `--yes`. Without a terminal and without `--yes` it writes nothing. It
 If an update was interrupted, leave the camera plugged in and run `python -m depz_camera_tools.update_firmware --restore`
 on the same computer: it puts the previous firmware back from the backup.
 
-**Android**: this command does not run there. The DEPZ Viewer app updates a camera (from 0.7.4 on); or plug the camera
+**Android**: this command does not run there. The DEPZ Viewer app updates a camera (take version 0.9.6 or later); or plug the camera
 into a computer once and update it there.
 
 ### Calibration wire format

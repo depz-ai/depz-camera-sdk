@@ -20,7 +20,7 @@ func watchCameras() async {
 `scanCameras()` and `findCamera()` may wait for the network, up to 2 seconds. Never call them on the main thread.
 `CameraStatus.state` and `.code` say why a camera cannot be used.
 
-A camera with an old firmware is refused (`legacyCamera`). Update it once with the DEPZ viewer on a computer or in the Android app; an iPad cannot do it.
+A camera with an old firmware is refused (`legacyCamera`). Update it once with the DEPZ viewer on a computer or in the Android app; an iPad or iPhone cannot do it.
 
 ## Threads
 
@@ -71,7 +71,8 @@ func play(_ path: String) throws {
 
 ## Calibration
 
-The SDK looks for a camera's calibration in this order: the camera's name; the copy on this device; depz.ai, by the camera's serial. iOS lets
+The SDK looks for a camera's calibration in this order: the camera's name; the copy on this device; on an iPad the camera's first
+pictures; depz.ai, by the camera's serial. iOS lets
 no app read the camera's memory. So the first start with a camera may need the network, and later starts do not.
 
 | Setting | Default | |

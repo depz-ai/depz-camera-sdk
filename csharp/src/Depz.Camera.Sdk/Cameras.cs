@@ -158,7 +158,7 @@ namespace Depz.Camera.Sdk
         Flash = NativeMethods.DEPZ_CALIBRATION_SOURCE_FLASH,
         /// <summary>The web copy, by serial and calibration number.</summary>
         Web = NativeMethods.DEPZ_CALIBRATION_SOURCE_WEB,
-        /// <summary>The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on).</summary>
+        /// <summary>The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on).</summary>
         Frames = NativeMethods.DEPZ_CALIBRATION_SOURCE_FRAMES,
         /// <summary>This computer's copy of a calibration the first pictures or the web gave before
         /// (<see cref="Settings.CalibrationCache"/>).</summary>

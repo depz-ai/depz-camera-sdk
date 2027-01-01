@@ -89,7 +89,7 @@ extern "C" __attribute__((visibility("default"))) int connect(int fd, const sock
 
 namespace {
 
-constexpr const char *kNamed = "AN8OTLFRM4";    // the sysfs tree's camera, a Minima
+constexpr const char *kNamed = "PRX6L1PSJ4";    // the sysfs tree's camera, an Odin (contracts/cameras/resolve.json)
 constexpr const char *kStandIn = "VRX6L1PSJ4";  // the stand-in's: stored_correction_vectors.json
 
 // find_camera's answer for it when the website gives nothing either: its flash could not be read
@@ -134,15 +134,15 @@ void put(const fs::path &p, const std::string &text) {
 }
 
 // A sysfs tree with one camera of today: its name says number 2, scheme 81 and the crc, its video
-// node does not exist and its firmware (3) sends no first frames, so its calibration is nowhere but
+// node does not exist and an Odin sends no first frames, so its calibration is nowhere but
 // on the website.
 fs::path sysfs_tree(const fs::path &root) {
-  const std::string label = std::string("DEPZ Minima ") + kNamed + "-3-2-81-fef2";
+  const std::string label = std::string("DEPZ Odin ") + kNamed + "-1-2-81-ccb6";
   const fs::path usb = root / "devices" / "usb3" / "3-2";
   put(usb / "idVendor", "1bcf\n");
-  put(usb / "idProduct", "e00b\n");
+  put(usb / "idProduct", "e063\n");
   put(usb / "product", label + "\n");
-  put(usb / "serial", std::string(kNamed) + "-3-2-81-fef2\n");
+  put(usb / "serial", std::string(kNamed) + "-1-2-81-ccb6\n");
   fs::create_directories(usb / "3-2:1.0");
   const fs::path node = root / "class" / "video4linux" / "video96";
   put(node / "index", "0\n");

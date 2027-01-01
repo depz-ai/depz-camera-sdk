@@ -67,11 +67,19 @@ In dim light the camera's own automatic exposure lowers their rate, as it lowers
 
 The Varius's modes at 90 frames per second are not offered on a DEPZ Varius V (`mode_not_offered`): the pictures of its two eyes lie up to half a pixel apart in them, which would give a wrong distance.
 
-The firmware also advertises 65 modes the SDK does not offer (a crop of the sensor's picture, or squeezed unevenly): asking for one, or opening a recording made in one, is refused with the error `mode_not_offered`.
+From firmware 13 on the camera also has these modes; the default stays `640x360@30/MJPG/stereo`:
+
+| Mode | Raw frame | Eye | fps | Format | Geometry | Default |
+|---|---|---|---|---|---|---|
+| `640x360@60/MJPG/stereo` | 1280×360 | 640×360 | 60 | MJPG | scale |  |
+| `640x360@60/MJPG` | 640×360 | 640×360 | 60 | MJPG | scale |  |
+| `1280x720@2.5/YUYV/stereo` | 2560×720 | 1280×720 | 2.5 | YUYV | native |  |
+
+Older firmware also advertised 65 modes the SDK does not offer, firmware 13 hardly any of them (a crop of the sensor's picture, or squeezed unevenly): asking for one, or opening a recording made in one, is refused with the error `mode_not_offered`.
 
 ## Firmware
 
-The SDK uses a DEPZ Varius V from firmware 7 on; an older one is refused (`legacy_camera`) until it is updated, once: in the DEPZ viewer, or on a computer without it with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). On Android the DEPZ Viewer app does it from version 0.8.0 on (tried with a Minima only).
+The SDK uses a DEPZ Varius V from firmware 13 on; an older one is refused (`legacy_camera`) until it is updated, once: in the DEPZ viewer, or on a computer without it with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). On Android the DEPZ Viewer app does it from version 0.9.6 on (tried with a Minima only).
 
 ## Controls
 

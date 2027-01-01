@@ -52,7 +52,9 @@ std::string slug_at(const std::vector<depz::CaptureMode> & modes, double rate)
 std::vector<depz::CaptureMode> fast_varius()
 {
   std::vector<depz::CaptureMode> modes = depz::camera_family_modes("varius");
-  for (const char * slug : {"1280x720@60/MJPG/stereo", "640x360@90/MJPG/stereo"}) {
+  const std::vector<const char *> fast = {
+    "1280x720@60/MJPG/stereo", "640x360@90/MJPG/stereo", "640x360@60/MJPG/stereo"};
+  for (const char * slug : fast) {
     depz::CaptureMode m = modes.front();
     std::snprintf(m.slug, sizeof m.slug, "%s", slug);
     m.eye_width = std::atoi(slug);
@@ -69,7 +71,7 @@ TEST(FrameRate, the_mode_of_a_rate) {
   const auto varius = fast_varius();
   EXPECT_EQ(slug_at(varius, 30), "640x360@30/MJPG/stereo") << "the default mode's size";
   EXPECT_EQ(slug_at(varius, 7.5), "640x360@7.5/MJPG/stereo");
-  EXPECT_EQ(slug_at(varius, 60), "1280x720@60/MJPG/stereo") << "the only one at this rate";
+  EXPECT_EQ(slug_at(varius, 60), "1280x720@60/MJPG/stereo") << "the largest at a fast rate";
   EXPECT_EQ(slug_at(varius, 90), "640x360@90/MJPG/stereo");
   EXPECT_EQ(slug_at(depz::camera_family_modes("clarity"), 30), "1280x720@30/MJPG/stereo");
 }

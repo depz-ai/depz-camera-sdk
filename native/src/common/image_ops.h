@@ -101,6 +101,12 @@ typedef struct {
   /* Appended (struct_size): the threads of libdepz's OpenCV, 1 or more: one number for the process,
      the last one given counts (a classical matcher's engine option num_threads). */
   depz_status (*opencv_threads_set)(int32_t threads);
+  /* Appended: the pixels of the frame's depth picture (w x h) that were made from rows the
+   * camera only fills up (sources/picture_mark.hpp): they have no depth. disparity: the true
+   * one (the offset added back), NULL for a monocular model. *any 0: there are none, hidden
+   * is not written; else hidden (w x h bytes) is 1 at each. */
+  depz_status (*hidden_pixels)(const depz_frame *f, const float *disparity, int32_t right_shift_px,
+                               int32_t in_right_eye, int32_t w, int32_t h, uint8_t *hidden, int32_t *any);
 } depz_internal_image_ops_t;
 
 /* The table, or NULL when abi_version is not DEPZ_INTERNAL_IMAGE_OPS_ABI. */

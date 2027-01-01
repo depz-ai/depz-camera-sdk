@@ -5257,7 +5257,7 @@
               "name": "frame_record",
               "type": "Optional[CameraFrameRecord]",
               "default": null,
-              "doc": "The camera's own record the frame's exposure was taken from\n(:class:`CameraFrameRecord`: a DEPZ Odin with the firmware feature\nframe-info, Linux) - this frame's, or a neighbour's when this frame's had\nnot been read yet - or the block a Varius writes into its MJPG pictures\n(firmware 6 and later, a Varius V 7); ``None`` when the exposure came from the controls.\nFor recording and diagnostics."
+              "doc": "The camera's own record the frame's exposure was taken from\n(:class:`CameraFrameRecord`: a DEPZ Odin with the firmware feature\nframe-info, Linux) - this frame's, or a neighbour's when this frame's had\nnot been read yet - or the block a stereo camera writes into its MJPG\npictures (a Varius from firmware 6 on, a Varius V from 7, a Minima from 5, a Clarity from 4);\n``None`` when the exposure came from the controls.\nFor recording and diagnostics."
             }
           ],
           "members": []
@@ -5329,7 +5329,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 114
+            "line": 115
           },
           "exported_as": [
             "depz_camera_sdk.FrameTiming"
@@ -5391,7 +5391,7 @@
               "name": "gain",
               "type": "Optional[float]",
               "default": null,
-              "doc": "The camera's ``gain`` control this frame was taken with (its value, not a factor), when it is\ncertain: written by this program in manual exposure or by the SDK's automatic, and in force for\nthis frame; or said by the camera in the picture (a Varius with firmware 6 or later, a Varius V 7,\nMJPG), then in the camera's own automatic too. ``None``: not known - the camera's own automatic runs, the value was only read back,\nor the frame lies between two values."
+              "doc": "The camera's ``gain`` control this frame was taken with (its value, not a factor), when it is\ncertain: written by this program in manual exposure or by the SDK's automatic, and in force for\nthis frame; or said by the camera in the picture (MJPG; a Varius from firmware 6 on,\na Varius V from 7, a Minima from 5, a Clarity from 4), then in the camera's own automatic too. ``None``:\nnot known - the camera's own automatic runs, the value was only read back, or the frame lies between two values."
             }
           ],
           "members": [
@@ -5461,7 +5461,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 203
+            "line": 204
           },
           "exported_as": [
             "depz_camera_sdk.PointTime"
@@ -5555,7 +5555,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 232
+            "line": 233
           },
           "exported_as": [
             "depz_camera_sdk.SourceInfo"
@@ -5640,7 +5640,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/types.py",
-            "line": 284
+            "line": 285
           },
           "exported_as": [
             "depz_camera_sdk.SourceStats"
@@ -5669,7 +5669,7 @@
               "name": "frames_skipped_at_start",
               "type": "int",
               "default": 0,
-              "doc": "Pictures of the current stream that carried the camera's calibration\nas a strip over the first lines: a Varius from firmware 8\non, a Varius V from 7 on, a Clarity from 2 on; else 0. Nobody gets them (the pipeline, a recording, the automatic\nexposure). They are not lost: they count in :attr:`frames_captured`,\nnot in :attr:`frames_lost`, and take no :attr:`RawFrame.sequence`."
+              "doc": "Pictures of the current stream that carried the camera's calibration\nas a strip over the first lines: a Varius from firmware 8\non, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on; else 0. Nobody gets them (the pipeline, a recording, the automatic\nexposure). They are not lost: they count in :attr:`frames_captured`,\nnot in :attr:`frames_lost`, and take no :attr:`RawFrame.sequence`."
             }
           ],
           "members": []
@@ -6062,7 +6062,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.5",
+          "value": "0.9.6",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8743,7 +8743,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.5",
+          "value": "0.9.6",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -14197,7 +14197,7 @@
             {
               "name": "FRAMES",
               "value": "frames",
-              "doc": "The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on)."
+              "doc": "The camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on)."
             },
             {
               "name": "CACHE",
@@ -15866,7 +15866,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.5",
+          "value": "0.9.6",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ],

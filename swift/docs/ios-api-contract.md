@@ -36,16 +36,16 @@ try pipe.stop()
 
 ## The two links
 
-| | USB video (iPad with USB-C, iPadOS 17+) | MIDI 2.0 (iPhone and iPad; a camera whose firmware has it) |
+| | USB video (iPad with USB-C, iPadOS 17+) | MIDI 2.0 (iPhone; a camera whose firmware has it) |
 |---|---|---|
-| Modes | the family's modes the system offers | one: 1280x360, MJPG, about 25 pictures a second |
+| Modes | the family's modes the system offers | one: 1280x360, MJPG, 30 pictures a second (fewer in the dark) |
 | Permission | camera | none |
 | Controls | what iPadOS gives for an external camera | `auto_exposure`, `exposure`, `gain`, where the firmware takes them |
 | Calibration | from the camera's name when it is packed there and the system gives the whole name, else by serial from the website | the same |
 | Stored correction in the camera | not reachable (no vendor requests on iOS) | not reachable |
 
 The calibration is looked for in this order: the camera's name; the camera's memory (iOS does not let an app read it); the
-device's own copy; the camera's first pictures (for cameras that will send it there); the website. The copy is kept in
+device's own copy; the camera's first pictures (USB video only); the website. The copy is kept in
 `Library/Application Support/depz/calibrations` for a camera whose name says which calibration it has, and is checked against that name at every
 read; a camera calibrated again has another name, and its old copy is dropped. `CameraInfo.calibrationSource` is `.cache`
 then; `Settings.calibrationCache = false` keeps and reads none. The camera's correction is kept on the device too
@@ -58,20 +58,33 @@ one request may take, all of it.
 A camera that sends its calibration in its first pictures: those carry a strip and are given to nobody, not to the
 pipeline, not to a recording. `SourceStats.framesSkippedAtStart` counts them.
 
-A write of a MIDI control takes the app's audio session for about a second (other apps' sound stops for that time) and
-gives it back with the category, mode and options the app had, but **not active**: an app that needs it active, for
-picture in picture for example, calls `setActive(true)` again. The camera keeps the setting itself. When the camera's
-microphone is not the input, the write is an error, never "ok".
+### A camera at an iPhone
 
-Frame time: `frame.timing()` gives the time and its uncertainty; on iOS it is the arrival or the system's stamp, never the camera's own clock unless `timing` says so.
+An iPhone shows apps no USB camera. A DEPZ camera with the firmware for it also has a silent microphone, and through that
+microphone's volume the SDK asks it to send its pictures over MIDI 2.0 instead. Nothing is recorded and no permission is asked.
+
+- `listCameras`, `scanCameras` and `findCamera` find the camera before that, as a webcam; its `osId` (`midi:<serial>`)
+  stays the same. To see it they set the app's audio category to `.record` for a moment when it has no input: sound the app is playing may stop.
+- `CameraSource` / `Pipeline.start()` makes the change: about 3 s, up to 20 s when the phone or the camera is slow. A second start within
+  3 s of a stop is quick: the camera waits that long before it is a webcam again.
+- While pictures run, and 3 s longer, the app's audio session is the SDK's (`.record`, `.measurement`). It comes back with the category,
+  mode and options the app had, but **not active**. An app cannot play sound or show picture in picture beside such a camera.
+- `auto_exposure`, `exposure` and `gain` show what the camera says in its pictures (`Control.value` nil: its firmware does not say it).
+  `set` returns when the camera has taken the value, and is an error when it has not.
+- A call takes the sound. Up to about 8 s the pictures go on; longer, the camera becomes a webcam again and the stream ends
+  with `captureStopped`. Start again when the call is over.
+- The app leaves the screen: the camera is a webcam again within about 2 s and the stream ends with `captureStopped`.
+
+Frame time: `frame.timing()` gives the time and its uncertainty; `timeSource` says whether it is the camera's own clock (MIDI) or the arrival.
 
 ## Errors to expect
 
 One type, `DepzError`. After start `pipe.lastError()`:
 
-- `captureStopped`: unplugged, or **the app left the screen** (iOS stops both links; about 10 s after leaving the screen
-  the app is suspended, with picture in picture it goes on). Stop the pipeline when the app is
-  suspended, make a new one at `.active`.
+- `captureStopped`: unplugged, or **the app left the screen** (MIDI: at once; USB video: about 10 s after, when the app is suspended, with
+  picture in picture it goes on). Stop the pipeline then, make a new one at `.active`.
+- `unavailable` from the start of a camera at an iPhone, `reason` in the details: `not_on_screen`; `microphone` (a call or another app has the
+  sound); `no_switch` (the camera did not change: its firmware may be too old).
 - `cameraPermissionDenied`: send the person to Settings.
 - `unavailable`: an engine that cannot run on the asked device. Nothing is replaced silently: offer another engine yourself.
 - `downloadFailed`: the calibration or the model needs the network. `isModelCached(slug, variant)` says before the start whether
@@ -80,7 +93,7 @@ One type, `DepzError`. After start `pipe.lastError()`:
 ## Info.plist
 
 `NSCameraUsageDescription` (USB video). `NSMicrophoneUsageDescription`: the gain way uses the audio session's input
-gain; no permission is asked and nothing is recorded, the key only guards against a crash if iOS asks after all.
+gain; no permission is asked and nothing is recorded, the key only guards against a crash if iOS asks after all. An app for the iPad alone does not need it.
 Minimum iOS 17.0.
 
 ## Without a device

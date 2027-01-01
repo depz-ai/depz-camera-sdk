@@ -2,6 +2,16 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.6 (2027-01-01)
+------------------
+* Released with SDK 0.9.6.
+* A DEPZ Varius needs firmware 12, a DEPZ Varius V firmware 13, a DEPZ Minima
+  firmware 5 and a DEPZ Clarity firmware 4: the node refuses an older camera and
+  says how to update it (README, "Update the camera's firmware").
+* ``frame_rate`` on a Clarity stays at 30 at most; 60 is refused.
+* The exposure and the gain beside each image of a Minima and of a Clarity are
+  the camera's own too, as a Varius's are since 0.9.5.
+
 0.9.5 (2026-12-31)
 ------------------
 * Released with SDK 0.9.5.

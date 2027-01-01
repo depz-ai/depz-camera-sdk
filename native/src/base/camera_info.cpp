@@ -11,6 +11,7 @@
 #include "common/abi.hpp"
 #include "common/closed.hpp"
 #include "common/py_repr.hpp"
+#include "platform/camera_link.hpp"
 
 using depz::detail::fail;
 using depz::detail::guarded;
@@ -110,7 +111,7 @@ DEPZ_API depz_status depz_camera_mode_count(const depz_camera *c, size_t *n) {
   return depz::detail::guarded([&]() -> depz_status {
     if (c == nullptr) return depz::detail::null_argument("c");
     if (n == nullptr) return depz::detail::null_argument("n");
-    *n = c->spec->n_modes;
+    *n = depz::platform::link_mode(c->os_id, *c->spec) != nullptr ? 1 : c->spec->n_modes;
     return DEPZ_OK;
   });
 }
@@ -119,7 +120,12 @@ DEPZ_API depz_status depz_camera_mode_at(const depz_camera *c, size_t i, depz_mo
   return depz::detail::guarded([&]() -> depz_status {
     if (c == nullptr) return depz::detail::null_argument("c");
     if (depz_status bad = depz::detail::check_out(out)) return bad;
-    if (i >= c->spec->n_modes) return fail(DEPZ_E_INVALID_ARGUMENT, "no such mode", json{{"index", i}}.dump());
+    if (const cam::ModeData *own = depz::platform::link_mode(c->os_id, *c->spec); own != nullptr && i == 0) {
+      cam::ModeData m = *own;
+      m.is_default = true;
+      return put_mode(m, out);
+    } else if (i >= (own != nullptr ? 1 : c->spec->n_modes))
+      return fail(DEPZ_E_INVALID_ARGUMENT, "no such mode", json{{"index", i}}.dump());
     if (depz_status bad = put_mode(c->spec->modes[i], out)) return bad;
     return DEPZ_OK;
   });
@@ -164,6 +170,13 @@ DEPZ_API depz_status depz_camera_family_mode(const char *camera_family, const ch
       if (depz_status bad = put_mode(*m, out)) return bad;
       if (const auto r = cam::check_offered(*f, *m)) return fail(DEPZ_E_MODE_NOT_OFFERED, r->message.c_str(), r->details);
       return DEPZ_OK;  // (never: a removed mode is not an offered kind; the generator's reference checks it)
+    }
+    // one its newest firmware has and no camera offers (held_back_modes): refused with the reason, not as unknown
+    const cam::FamilyData newest = cam::with_fast_modes(cam::with_added_modes(*f));
+    if (const cam::ModeData *m = cam::held_back_mode(newest, slug)) {
+      if (depz_status bad = put_mode(*m, out)) return bad;
+      const auto r = cam::check_offered(newest, *m);
+      return fail(DEPZ_E_MODE_NOT_OFFERED, r->message.c_str(), r->details);
     }
     // CameraSpec.get_mode's refusal: its message (every offered slug, as Python's list repr) and details
     std::string available = "[";

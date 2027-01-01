@@ -11,6 +11,8 @@ inline constexpr double kLineTimeTolerance = 0.01;
 inline constexpr uint8_t kJpegName[] = {68, 69, 80, 90, 0};
 inline constexpr GainPoint k_varius_gains[] = {{0, 16}, {14, 30}, {15, 32}, {31, 64}, {47, 128}, {63, 256}, {79, 512}, {94, 992}, {95, 1023}};
 inline constexpr GainPoint k_minima_gains[] = {{0, 16}, {14, 30}, {15, 32}, {31, 64}, {47, 128}, {62, 248}};
+inline constexpr GainPoint k_clarity_gains[] = {{0, 16400}, {16, 16416}, {32, 16448}, {48, 16512}, {63, 16632}};
 inline constexpr Family kFamilies[] = {
     {"varius", INT64_C(6), INT64_C(7), INT64_C(5000), INT64_C(3), k_varius_gains, 9},
-    {"minima", std::nullopt, std::nullopt, INT64_C(5000), INT64_C(3), k_minima_gains, 6}};
+    {"minima", INT64_C(5), std::nullopt, INT64_C(5000), INT64_C(3), k_minima_gains, 6},
+    {"clarity", INT64_C(4), std::nullopt, INT64_C(250), INT64_C(9), k_clarity_gains, 5}};

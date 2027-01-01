@@ -204,7 +204,8 @@ namespace Depz.Camera.Sdk
     /// <summary>When a frame's rows were exposed, on the host clock, ns (Python: FrameTiming).
     /// Gain: the camera's gain control the frame was taken with (its value, not a factor); null: not
     /// known (the camera's own automatic runs, or the frame lies around a change of it). A Varius
-    /// with firmware 6 or later (a Varius V: 7) says it in its MJPG pictures once a change has settled, in its own automatic too.</summary>
+    /// from firmware 6 on, a Varius V from 7, a Minima from 5, a Clarity from 4
+    /// say it in their MJPG pictures once a change has settled, in their own automatic too.</summary>
     public sealed record FrameTiming(long ExposureStartNs, long ExposureEndNs, long MidExposureNs, long ExposureNs,
         long RowTimeNs, long TimestampUncertaintyNs, long ExposureUncertaintyNs, string ClockDomain, string TimeSource,
         long? UtcOffsetNs, int Rows, double? Gain)

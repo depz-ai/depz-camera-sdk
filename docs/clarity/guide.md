@@ -44,11 +44,46 @@ The modes the SDK offers (each the sensor's whole picture, at one scale), by the
 | `1280x720@7.5/YUYV` | 1280×720 | 1280×720 | 7.5 | YUYV | scale |  |
 | `1280x720@5/YUYV` | 1280×720 | 1280×720 | 5 | YUYV | scale |  |
 
-The firmware also advertises 88 modes the SDK does not offer (a crop of the sensor's picture, or squeezed unevenly): asking for one, or opening a recording made in one, is refused with the error `mode_not_offered`.
+From firmware 4 on the camera also has these modes; the default stays `1280x720@30/MJPG/stereo`:
+
+| Mode | Raw frame | Eye | fps | Format | Geometry | Default |
+|---|---|---|---|---|---|---|
+| `640x360@30/MJPG/stereo` | 1280×360 | 640×360 | 30 | MJPG | scale |  |
+| `640x360@25/MJPG/stereo` | 1280×360 | 640×360 | 25 | MJPG | scale |  |
+| `640x360@20/MJPG/stereo` | 1280×360 | 640×360 | 20 | MJPG | scale |  |
+| `640x360@15/MJPG/stereo` | 1280×360 | 640×360 | 15 | MJPG | scale |  |
+| `640x360@10/MJPG/stereo` | 1280×360 | 640×360 | 10 | MJPG | scale |  |
+| `640x360@7.5/MJPG/stereo` | 1280×360 | 640×360 | 7.5 | MJPG | scale |  |
+| `640x360@5/MJPG/stereo` | 1280×360 | 640×360 | 5 | MJPG | scale |  |
+| `640x360@30/MJPG` | 640×360 | 640×360 | 30 | MJPG | scale |  |
+| `640x360@25/MJPG` | 640×360 | 640×360 | 25 | MJPG | scale |  |
+| `640x360@20/MJPG` | 640×360 | 640×360 | 20 | MJPG | scale |  |
+| `640x360@15/MJPG` | 640×360 | 640×360 | 15 | MJPG | scale |  |
+| `640x360@10/MJPG` | 640×360 | 640×360 | 10 | MJPG | scale |  |
+| `640x360@7.5/MJPG` | 640×360 | 640×360 | 7.5 | MJPG | scale |  |
+| `640x360@5/MJPG` | 640×360 | 640×360 | 5 | MJPG | scale |  |
+| `640x360@25/YUYV/stereo` | 1280×360 | 640×360 | 25 | YUYV | scale |  |
+| `640x360@20/YUYV/stereo` | 1280×360 | 640×360 | 20 | YUYV | scale |  |
+| `640x360@15/YUYV/stereo` | 1280×360 | 640×360 | 15 | YUYV | scale |  |
+| `640x360@10/YUYV/stereo` | 1280×360 | 640×360 | 10 | YUYV | scale |  |
+| `640x360@7.5/YUYV/stereo` | 1280×360 | 640×360 | 7.5 | YUYV | scale |  |
+| `640x360@5/YUYV/stereo` | 1280×360 | 640×360 | 5 | YUYV | scale |  |
+| `640x360@30/YUYV` | 640×360 | 640×360 | 30 | YUYV | scale |  |
+| `640x360@25/YUYV` | 640×360 | 640×360 | 25 | YUYV | scale |  |
+| `640x360@20/YUYV` | 640×360 | 640×360 | 20 | YUYV | scale |  |
+| `640x360@15/YUYV` | 640×360 | 640×360 | 15 | YUYV | scale |  |
+| `640x360@10/YUYV` | 640×360 | 640×360 | 10 | YUYV | scale |  |
+| `640x360@7.5/YUYV` | 640×360 | 640×360 | 7.5 | YUYV | scale |  |
+| `640x360@5/YUYV` | 640×360 | 640×360 | 5 | YUYV | scale |  |
+| `1280x720@10/YUYV` | 1280×720 | 1280×720 | 10 | YUYV | scale |  |
+
+The firmware also has `640x360@60/MJPG/stereo` and `640x360@60/MJPG`. The SDK does not offer them (`mode_not_offered`): after a start the right eye's picture can be one row repeated, and nothing in the picture's data tells it. The operating system lists these modes all the same: do not choose them in a program that uses the camera without the SDK.
+
+Older firmware also advertised 88 modes the SDK does not offer, firmware 4 hardly any of them (a crop of the sensor's picture, or squeezed unevenly): asking for one, or opening a recording made in one, is refused with the error `mode_not_offered`.
 
 ## Firmware
 
-The SDK uses a DEPZ Clarity from firmware 2 on; an older one is refused (`legacy_camera`) until it is updated, once: in the DEPZ viewer, or on a computer without it with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). On Android the DEPZ Viewer app does it from version 0.8.2 on (tried with a Minima only).
+The SDK uses a DEPZ Clarity from firmware 4 on; an older one is refused (`legacy_camera`) until it is updated, once: in the DEPZ viewer, or on a computer without it with `pip install -U depz-camera-tools` and `python -m depz_camera_tools.update_firmware` (about half a minute; do not unplug the camera during it). On Android the DEPZ Viewer app does it from version 0.9.6 on (tried with a Minima only).
 
 ## Controls
 
