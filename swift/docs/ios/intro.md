@@ -53,6 +53,8 @@ func readDepth() async throws {
 - Live video from a camera on an iPhone 17: a Minima and a Clarity, with depth from the model Fast. A Varius and a Varius V have not been
   tried at an iPhone yet: a Linux computer took the phone's place. An older iPhone has not been tried either.
   When the phone does not read for a moment, or while exposure or gain is being changed, some pictures are lost; the stream goes on by itself.
+  On a warm iPhone 17 the model Fast gives about 18 to 24 depth pictures a second of the camera's 30. Rarely, a picture with very much
+  detail right after near darkness may stop the video until the app is started again; seen only in a simulation of the camera.
 - On an iPhone 17 (iOS 27.2.1): depth from a recording with the model Fast (320x192), 12.5 ms from one frame to the next at the median.
 - On the same iPad the model Balanced (640x384) takes 16 ms a frame on the Neural Engine, and 42 ms on the GPU.
 - On the iPhone 17 the same model on the Neural Engine keeps up with 30 pictures a second for 10 minutes and stays cool

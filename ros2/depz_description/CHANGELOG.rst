@@ -2,6 +2,10 @@
 Changelog for package depz_description
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.7 (2027-01-01)
+------------------
+* Released with SDK 0.9.7.
+
 0.9.6 (2027-01-01)
 ------------------
 * Released with SDK 0.9.6.

@@ -47,8 +47,9 @@ class PictureRows {
  public:
   // eye_width, eye_height: a delivered (turned) eye. captured_rows: the height of the source's
   // payload, for a timing that does not say its rows (0: not known, the delivered eye's). cal: the
-  // calibration with its canvas; null without one (the raw picture only).
-  PictureRows(int32_t eye_width, int32_t eye_height, bool stereo, const sources::EyeLayout &eyes,
+  // calibration with its canvas; null without one (the raw picture only). right_alone: the one eye
+  // of a source that is not stereo is the right one.
+  PictureRows(int32_t eye_width, int32_t eye_height, bool stereo, bool right_alone, const sources::EyeLayout &eyes,
               int32_t captured_rows, std::shared_ptr<const geometry::Calibration> cal);
 
   // depz_frame_point_time / _offsets: detail::DepzError as the header says.
@@ -92,7 +93,7 @@ class PictureRows {
   int32_t rows_of(const PointTimeFrame &f) const noexcept { return f.rows != 0 ? f.rows : captured_rows_; }
 
   int32_t eye_w_, eye_h_;
-  bool stereo_;
+  bool stereo_, right_alone_;
   std::array<int32_t, 2> rotations_;
   int32_t captured_rows_;
   std::shared_ptr<const geometry::Calibration> cal_;

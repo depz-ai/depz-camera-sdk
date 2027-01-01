@@ -267,7 +267,8 @@ typedef struct {
   /* appended (N8a2): the mode's geometry on the sensor's picture */
   double scale_x, scale_y;       /* sensor pixels per frame pixel */
   double crop_x, crop_y;         /* the part shown, in sensor pixels (0, 0: from the corner) */
-  char eye[8];                   /* a single-eye mode of a two-eye camera: "left", "right"; "" otherwise */
+  char eye[8];                   /* a single-eye mode of a two-eye camera: the eye it shows, "left" or "right"
+                                  * (depz_camera_mode_at: of this camera; its frames are that eye's); "" otherwise */
   char kind[24];                 /* "native", "scale"; a removed mode's "anisotropic", "crop", "crop_anisotropic" */
 } depz_mode_t;
 DEPZ_API depz_status depz_camera_mode_count(const depz_camera *c, size_t *n);

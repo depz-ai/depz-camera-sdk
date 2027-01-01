@@ -60,10 +60,12 @@ public:
   // The log says the model and the engine that runs it. An engine the node chose and that does not
   // open gives way to the next choice; one that was named throws. Throws std::runtime_error when
   // the model needs a variant and none is given.
+  // The first start with a model downloads its files, minutes on a slow network: `ros` is the
+  // node's context, and its shutdown (Ctrl+C) ends the download, a depz::DepzError ABORTED.
   // Returns the stages for a pipeline: the one, or none.
   std::vector<const depz::StageHandle *> start(
     depz::Context & ctx, const rclcpp::Logger & log,
-    DepthRequest request);
+    DepthRequest request, const rclcpp::Context & ros);
 
 private:
   std::optional<depz::Inference> inference_;

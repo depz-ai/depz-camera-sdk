@@ -17,7 +17,8 @@ inside the call (C: ``depz_progress_fn``). ``stage`` is a short code:
 
 A function that returns a true value cancels the call: it raises ``DepzError`` with the code
 ``aborted`` at the next point it can stop (between download chunks, before a stage). A function
-that raises is ignored (logged): reporting never breaks a call.
+that raises is ignored (logged): reporting never breaks a call. Ctrl+C is not ignored: with or
+without a function the call ends at such a point and raises ``KeyboardInterrupt``.
 
 There is no process-wide listener: the function is the one passed to the call, held for the
 call's duration in a context variable (so a thread the call starts does not see it).

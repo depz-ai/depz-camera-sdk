@@ -190,7 +190,7 @@ struct Arrived {
 
   void restart() {
     if (file) std::fclose(file);
-    file = u8::fopen(path, "wb");
+    file = u8::fopen_from_start(path);
     if (file == nullptr) fail();
     sha = engines::Sha256();
     done = 0;
@@ -421,7 +421,14 @@ void resolve(const ModelFile &f, const std::string &target, const DownloadProgre
   std::error_code ec;
   fs::create_directories(u8::path(target).parent_path(), ec);
   if (ec) throw EngineError(DEPZ_E_IO_ERROR, "the cache folder cannot be made", {{"path", target}});
-  FileLock lock(target + ".lock");  // engines/file_lock.hpp: flock; LockFileEx on Windows
+  // engines/file_lock.hpp: flock; LockFileEx on Windows. Another process may hold it for a whole download:
+  // the wait is in slices, and the program is asked between them whether to go on.
+  std::optional<FileLock> lock;
+  while (!lock.emplace(target + ".lock", false).held()) {
+    if (progress && !progress(0, f.size_bytes ? static_cast<int64_t>(*f.size_bytes) : -1))
+      throw EngineError(DEPZ_E_ABORTED, "the download was stopped", {{"slug", f.slug}});
+    std::this_thread::sleep_for(engines::kRetryWaitSlice);
+  }
   if (is_cached(f, target)) return;  // another process fetched it while this one waited
   download_locked(f, target, progress, index, log);
 }

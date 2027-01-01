@@ -29,11 +29,12 @@ double mix(double a, double b, double f) noexcept { return f == 0.0 ? a : a * (1
 
 }  // namespace
 
-PictureRows::PictureRows(int32_t eye_width, int32_t eye_height, bool stereo, const sources::EyeLayout &eyes,
-                         int32_t captured_rows, std::shared_ptr<const geometry::Calibration> cal)
-    : eye_w_(eye_width), eye_h_(eye_height), stereo_(stereo), rotations_(eyes.rotations), cal_(std::move(cal)) {
-  // a one-eye frame is the sensor of the left half (rotate_eyes)
-  if (!stereo) rotations_ = {eyes.swapped ? eyes.rotations[1] : eyes.rotations[0], 0};
+PictureRows::PictureRows(int32_t eye_width, int32_t eye_height, bool stereo, bool right_alone,
+                         const sources::EyeLayout &eyes, int32_t captured_rows, std::shared_ptr<const geometry::Calibration> cal)
+    : eye_w_(eye_width), eye_h_(eye_height), stereo_(stereo), right_alone_(right_alone), rotations_(eyes.rotations),
+      cal_(std::move(cal)) {
+  // a one-eye frame is turned as the sensor of the left half (rotate_eyes)
+  if (!stereo) rotations_.fill(eyes.swapped ? eyes.rotations[1] : eyes.rotations[0]);
   captured_rows_ = captured_rows > 0 ? captured_rows : rotations_[0] != 0 ? eye_w_ : eye_h_;
 }
 
@@ -143,11 +144,13 @@ PictureRows::Question PictureRows::checked(const PointTimeFrame &f, depz_picture
   if (eye != DEPZ_EYE_DEFAULT && eye != DEPZ_EYE_LEFT && eye != DEPZ_EYE_RIGHT)
     throw DepzError(DEPZ_E_INVALID_ARGUMENT, "eye is not a depz_eye: " + std::to_string(eye),
                     "{\"eye\": " + std::to_string(eye) + "}");
-  if (eye == DEPZ_EYE_RIGHT && !stereo_)
+  if (eye == DEPZ_EYE_RIGHT && !stereo_ && !right_alone_)
     throw DepzError(DEPZ_E_INVALID_ARGUMENT, "this frame has one eye: there is no right one");
+  if (eye == DEPZ_EYE_LEFT && right_alone_)
+    throw DepzError(DEPZ_E_INVALID_ARGUMENT, "this frame has one eye, the right one: there is no left one");
   Question q{};
   q.picture = picture;
-  q.eye = eye == DEPZ_EYE_RIGHT ? 1 : 0;
+  q.eye = eye == DEPZ_EYE_RIGHT || right_alone_ ? 1 : 0;
   q.by_disparity = picture == DEPZ_PICTURE_DEPTH && (q.eye == 1) != f.maps_in_right_eye;
   return q;
 }

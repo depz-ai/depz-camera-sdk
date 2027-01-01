@@ -35,7 +35,7 @@ terminal now has ROS switched on.
 Download the file of your distribution from the SDK's release, `ros-jazzy-depz-camera_<version>-1noble_amd64.deb`
 (Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); on ARM64 the `_arm64.deb` beside it,
 `ros-jazzy-depz-camera_<version>-1noble_arm64.deb` or `ros-humble-depz-camera_<version>-1jammy_arm64.deb`;
-this package is version **0.9.6**. Install it with `apt`, which also takes the few ROS packages it needs:
+this package is version **0.9.7**. Install it with `apt`, which also takes the few ROS packages it needs:
 
 <!-- doc-check: skip — apt installs the file the user downloaded -->
 ```bash
@@ -52,8 +52,7 @@ Each file is on the release also without its version, for a link that stays the 
 `https://github.com/depz-ai/depz-camera-sdk/releases/latest/download/ros-jazzy-depz-camera_amd64.deb` (and
 `ros-jazzy-depz-camera_arm64.deb`, `ros-jazzy-depz-description_all.deb`, the `humble` ones alike, each with its `.sha256`).
 
-The ARM64 files are added to a release a few hours after the others. While the newest release has none, take them from
-the latest release that has them; at the time of writing that is [0.7.3](https://github.com/depz-ai/depz-camera-sdk/releases/tag/v0.7.3).
+The files for ARM64 are on the same release as the others.
 
 ### 3. Find the camera
 

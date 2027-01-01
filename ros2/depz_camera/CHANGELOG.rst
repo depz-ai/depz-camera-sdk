@@ -2,6 +2,11 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.7 (2027-01-01)
+------------------
+* Ctrl+C while the node downloads its depth model ends the node. It went on until
+  the download was over.
+
 0.9.6 (2027-01-01)
 ------------------
 * Released with SDK 0.9.6.

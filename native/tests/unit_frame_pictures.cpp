@@ -81,6 +81,17 @@ TEST_CASE("one eye: the left is the picture itself, no right") {
   CHECK(p.work().eye_copies == 0);
 }
 
+TEST_CASE("one eye, the right one: the right is the picture itself, no left") {
+  FramePictures::Geometry g = yuyv(false);
+  g.right_alone = true;
+  FramePictures p(g, false, {});
+  const std::string bytes = ramp();
+  REQUIRE(p.eye(1, bytes));
+  CHECK(p.eye(1, bytes)->data == p.whole(bytes)->data);
+  CHECK_FALSE(p.eye(0, bytes));
+  CHECK_FALSE(p.eye_part(0, bytes));
+}
+
 TEST_CASE("turned eyes come turned, as decode_to_bgr gives them") {
   FramePictures::Geometry g = yuyv();
   g.eyes.rotations = {90, -90};

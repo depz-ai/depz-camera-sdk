@@ -24,6 +24,7 @@
 # opencv_imgcodecs, opencv_flann, opencv_features2d, opencv_calib3d with their static
 # 3rdparty libraries, the headers as SYSTEM).
 include_guard(GLOBAL)
+include(${CMAKE_CURRENT_LIST_DIR}/NeutralPaths.cmake)
 
 set(DEPZ_OPENCV_VERSION 4.14.0)
 set(DEPZ_OPENCV_SHA256 ee8fb9b30eb60850431b4656447080e3737b56e45719c92b67f245950609f86e)
@@ -141,19 +142,11 @@ else()
     set(_depz_opencv_tc_key ";${_depz_opencv_tc_hash}")
   endif()
   # No path of the machine that built it stays in the libraries (the SDK links OpenCV in): its sources and build
-  # folder are mapped to neutral names (-ffile-prefix-map: __FILE__ in its asserts), and it is configured for the
-  # neutral prefix /opencv (getBuildInformation's "Install to:") and installed into the real one afterwards. The
-  # paths themselves are not part of the key (every build folder would build its own), the rule's version is.
-  set(_depz_opencv_paths_key ";neutral-paths-2")
-  if(MSVC)
-    set(_depz_opencv_paths_key "")
-  endif()
-  # Emscripten: the build information also names the compiler, which lies in somebody's home folder.
-  set(_depz_opencv_compiler_sed "")
-  if(EMSCRIPTEN)
-    set(_depz_opencv_paths_key ";neutral-paths-3")
-    set(_depz_opencv_compiler_sed "; s|/[^ ]*/emscripten/||g")
-  endif()
+  # folder get neutral names (NeutralPaths.cmake: __FILE__ in its asserts), it is configured for the
+  # neutral prefix /opencv (getBuildInformation's "Install to:") and installed into the real one afterwards, and
+  # opencv_neutral_paths.cmake takes the folders out of the files it generates. The paths themselves are not part
+  # of the key (every build folder would build its own), the rule's version is.
+  set(_depz_opencv_paths_key ";neutral-paths-4")
   set(_depz_opencv_patch "${CMAKE_CURRENT_LIST_DIR}/opencv_lasting_codecs.cmake")
   file(SHA256 "${_depz_opencv_patch}" _depz_opencv_patch_hash)
   string(SHA256 _depz_opencv_key "${DEPZ_OPENCV_SHA256};${CMAKE_C_COMPILER};${CMAKE_CXX_COMPILER};${_depz_opencv_options}${_depz_opencv_tc_key}${_depz_opencv_paths_key};${_depz_opencv_patch_hash}")
@@ -181,6 +174,10 @@ else()
     file(MAKE_DIRECTORY "${DEPZ_NATIVE_DEPS_DIR}")
     set(_depz_opencv_build "${CMAKE_BINARY_DIR}/_deps/opencv-build")
     set(_depz_opencv_log "${CMAKE_BINARY_DIR}/_deps/opencv-build.log")
+    set(_depz_opencv_neutral "${CMAKE_CURRENT_LIST_DIR}/opencv_neutral_paths.cmake")
+    depz_neutral_path_options(_depz_opencv_map_src "${depz_opencv_src_SOURCE_DIR}" opencv)
+    depz_neutral_path_options(_depz_opencv_map_build "${_depz_opencv_build}" opencv-build)
+    set(_depz_opencv_map "${_depz_opencv_map_src} ${_depz_opencv_map_build}")
     string(REPLACE ";" " " _depz_opts "${_depz_opencv_options}")
     # One script, run under the lock: it builds only when the stamp is still missing.
     if(CMAKE_HOST_WIN32)
@@ -197,26 +194,25 @@ if(EXISTS [[${_depz_opencv_stamp}]])
 endif()
 execute_process(COMMAND [[${CMAKE_COMMAND}]] -S [[${depz_opencv_src_SOURCE_DIR}]] -B [[${_depz_opencv_build}]]
   -G [[${CMAKE_GENERATOR}]] [[-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}]] [[-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}]]
-  [[-DCMAKE_INSTALL_PREFIX=${_depz_opencv_install}]] ${_depz_opts} ${_depz_opencv_toolchain_cmake} COMMAND_ERROR_IS_FATAL ANY)
-execute_process(COMMAND [[${CMAKE_COMMAND}]] --build [[${_depz_opencv_build}]] --config Release --target install
+  -DCMAKE_INSTALL_PREFIX=C:/opencv [[-DOPENCV_EXTRA_C_FLAGS=${_depz_opencv_map}]] ${_depz_opts}
+  [[-DOPENCV_EXTRA_CXX_FLAGS=/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR ${_depz_opencv_map}]] ${_depz_opencv_toolchain_cmake}
+  COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND [[${CMAKE_COMMAND}]] [[-DBUILD=${_depz_opencv_build}]] -P [[${_depz_opencv_neutral}]] COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND [[${CMAKE_COMMAND}]] --build [[${_depz_opencv_build}]] --config Release
   -j ${DEPZ_DEPS_JOBS} COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND [[${CMAKE_COMMAND}]] --install [[${_depz_opencv_build}]] --config Release
+  --prefix [[${_depz_opencv_install}]] COMMAND_ERROR_IS_FATAL ANY)
 file(WRITE [[${_depz_opencv_stamp}]] [[${_depz_opencv_key}]])
 ")
       set(_depz_run "${CMAKE_COMMAND}" -P "${CMAKE_BINARY_DIR}/_deps/build-opencv.cmake")
     endif()
-    set(_depz_opencv_map "-ffile-prefix-map=${depz_opencv_src_SOURCE_DIR}=opencv -ffile-prefix-map=${_depz_opencv_build}=opencv-build")
     file(WRITE "${CMAKE_BINARY_DIR}/_deps/build-opencv.sh"
 "set -e
 [ -f '${_depz_opencv_stamp}' ] && exit 0
 '${CMAKE_COMMAND}' -S '${depz_opencv_src_SOURCE_DIR}' -B '${_depz_opencv_build}' -G '${CMAKE_GENERATOR}' \\
   -DCMAKE_C_COMPILER='${CMAKE_C_COMPILER}' -DCMAKE_CXX_COMPILER='${CMAKE_CXX_COMPILER}' ${_depz_opencv_toolchain} \\
   -DCMAKE_INSTALL_PREFIX=/opencv '-DCMAKE_C_FLAGS=${_depz_opencv_map}' '-DCMAKE_CXX_FLAGS=${_depz_opencv_map}' ${_depz_opts}
-# two strings of OpenCV's configuration that name the build folder: the build information's flags
-# (the maps themselves) and OPENCV_BUILD_DIR (cv::utils::findDataFile, unused by the SDK)
-v='${_depz_opencv_build}/modules/core/version_string.inc'
-sed 's/-ffile-prefix-map=[^ ]*//g${_depz_opencv_compiler_sed}' \"$v\" > \"$v.depz\" && mv \"$v.depz\" \"$v\"
-d='${_depz_opencv_build}/opencv_data_config.hpp'
-sed 's|^#define OPENCV_BUILD_DIR .*|#define OPENCV_BUILD_DIR \"opencv-build\"|' \"$d\" > \"$d.depz\" && mv \"$d.depz\" \"$d\"
+'${CMAKE_COMMAND}' -DBUILD='${_depz_opencv_build}' -P '${_depz_opencv_neutral}'
 '${CMAKE_COMMAND}' --build '${_depz_opencv_build}' -j ${DEPZ_DEPS_JOBS}
 '${CMAKE_COMMAND}' --install '${_depz_opencv_build}' --prefix '${_depz_opencv_install}'
 printf %s '${_depz_opencv_key}' > '${_depz_opencv_stamp}'
@@ -251,6 +247,11 @@ find_package(OpenCV ${DEPZ_OPENCV_VERSION} EXACT REQUIRED CONFIG
   PATHS "${_depz_opencv_config_dir}" NO_DEFAULT_PATH)
 
 add_library(depz_opencv INTERFACE)
+# Its headers' asserts name the header: the prefix lies in the home folder of whoever builds.
+if(NOT DEPZ_OPENCV_DIR)
+  depz_neutral_path_options(_depz_opencv_headers "${_depz_opencv_install}" opencv)
+  target_compile_options(depz_opencv INTERFACE "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${_depz_opencv_headers}>")
+endif()
 target_link_libraries(depz_opencv INTERFACE opencv_core opencv_imgproc opencv_imgcodecs opencv_flann
                       opencv_features2d opencv_calib3d)
 foreach(_module IN LISTS DEPZ_OPENCV_EXTRA_MODULES)

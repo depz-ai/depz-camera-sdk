@@ -35,6 +35,7 @@ class FramePictures {
     int32_t out_width = 0, out_height = 0;  // both eyes scaled to it; 0: as decoded
     EyeLayout eyes;
     bool stereo = true;
+    bool right_alone = false;  // not split: the one eye is the right one
   };
   // Called by the thread that decodes, under this object's lock: they ask for no picture of the frame.
   struct Hooks {
@@ -47,7 +48,7 @@ class FramePictures {
   FramePictures(Bgr picture, bool split);
 
   // The whole picture / an eye (0 left, 1 right) as a part of it, without a copy. None: the bytes do
-  // not decode, or a one-eye frame's right eye. `payload`: the frame's bytes, the same at every call.
+  // not decode, or a one-eye frame's other eye. `payload`: the frame's bytes, the same at every call.
   // Any thread. Throws DepzError invalid_argument for two eyes in a picture of odd width.
   std::optional<PictureView> whole(std::string_view payload);
   std::optional<PictureView> eye_part(int eye, std::string_view payload);
@@ -68,6 +69,7 @@ class FramePictures {
   enum class State { bytes, decoded, damaged };
   bool ready(std::string_view payload);  // under mu_
   PictureView part(int eye) const;       // under mu_, decoded
+  bool holds(int eye) const { return split_ || (eye == 1) == geometry_.right_alone; }
 
   mutable std::mutex mu_;
   State state_ = State::bytes;

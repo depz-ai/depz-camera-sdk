@@ -329,6 +329,11 @@ if(BUILD_TESTING)
     COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test/test_fetch_model.py
       $<TARGET_FILE:fetch_model>
     GENERATE_RESULT_FOR_RETURN_CODE_ZERO)
+  # Ctrl+C while the node downloads a model (a server that never ends its answer); left out where no engine runs the model
+  ament_add_test(stop_download
+    COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test/test_stop_download.py
+      $<TARGET_FILE:camera_node>
+    SKIP_RETURN_CODE 77 GENERATE_RESULT_FOR_RETURN_CODE_ZERO)
   # save_calibration with no camera: the usage, and a failure that writes no file
   ament_add_test(save_calibration
     COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test/test_save_calibration.py

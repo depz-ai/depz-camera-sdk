@@ -204,6 +204,12 @@ void Replay::read_record(const MkvReader &r) {
 
 Replay::~Replay() { close(); }
 
+bool Replay::right_eye_alone() const {
+  if (!shows_right_eye_ || !is_mono()) return false;
+  std::lock_guard<std::mutex> lock(mu_);
+  return !active_ || active_->is_stereo();
+}
+
 bool Replay::is_mono() const {
   std::lock_guard<std::mutex> lock(mu_);
   // One eye per frame: the recorded capture mode is a one-eye mode (its slug without
@@ -447,6 +453,10 @@ ReplayInfo Replay::open() {
   // by the model and the firmware number the record names (a record without one was made on a
   // firmware that turned no sensor)
   eyes_ = cameras::eye_layout(cm, camera_ ? int_or_none(member(*camera_, "firmware")) : std::nullopt);
+  shows_right_eye_ = false;
+  if (const cameras::FamilyData *spec = cm ? cameras::spec_of_recording(cm->camera_family, mode_slug_) : nullptr)
+    if (const cameras::ModeData *m = cameras::find_mode(*spec, mode_slug_))
+      shows_right_eye_ = cameras::shows_right_eye(*m, eyes_);
   block_family_ = nullptr;
   block_model_.reset();
   blocks_at_.reset();

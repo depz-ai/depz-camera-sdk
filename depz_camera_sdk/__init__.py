@@ -35,7 +35,7 @@ from .system import AttachedCamera, SystemInfo, system_info
 from .timing import host_clock_ns
 from .timing.exposure_sets import EXPOSURE_LOW_BLUR, EXPOSURE_LOW_LIGHT, EXPOSURE_LOW_NOISE
 
-__version__ = "0.9.6"
+__version__ = "0.9.7"
 """The client package's version."""
 
 # The native library this package runs on (``depz_version()``); public names are

@@ -134,7 +134,8 @@ CameraNode::CameraNode(const rclcpp::NodeOptions & options, std::function<void(i
         publisher_->publish(frame);
         if (slam_) {slam_->frame_out(frame, publisher_->last_stamp());}
       }, std::move(on_exit)}) {
-  stages_ = depth_model_.start(ctx_, get_logger(), config_.depth);
+  stages_ = depth_model_.start(
+    ctx_, get_logger(), config_.depth, *get_node_base_interface()->get_context());
   // the pipeline starts when the first pair is there: it gives the size of the eyes
   if (config_.from_ros) {
     input_ = std::make_shared<RosInput>(*this, config_.ros);

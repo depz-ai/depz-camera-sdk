@@ -93,7 +93,7 @@ std::string zip_extract_member(const std::string &zip_path, const std::string &m
     uint64_t n = 0;
     bool bad = false;
   } out;
-  out.f = u8::fopen(dest, "wb");
+  out.f = u8::fopen_from_start(dest);
   if (out.f == nullptr) throw EngineError(DEPZ_E_IO_ERROR, "the file cannot be written", {{"path", dest}});
   auto write = [](void *user, mz_uint64, const void *buf, size_t len) -> size_t {
     auto *o = static_cast<Out *>(user);

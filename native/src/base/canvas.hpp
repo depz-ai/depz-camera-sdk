@@ -128,6 +128,7 @@ class Canvas {
   Intrinsics intrinsics_{};
   bool eye_l_ = true, eye_r_ = true;  // the eyes the stages read
   bool stereo_ = false;
+  bool right_alone_ = false;  // one eye, the right one (depz_source::right_eye_alone)
   // The canvas buffers, shared with the frames rectified into them (canvas_hold): a frame
   // whose view a stage keeps keeps its buffer allocated. Reused frame after frame (rule 3:
   // the same buffer pair); a new pair for every build.

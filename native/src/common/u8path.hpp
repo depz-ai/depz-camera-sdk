@@ -96,6 +96,15 @@ inline std::FILE *fopen(const std::string &utf8, const char *mode) {
 #endif
 }
 
+// To write a file from its start. An empty one that is there (a fresh temporary file) is opened as it is,
+// not cut to nothing once more: ext4 writes a file that was cut to nothing out to the disk when it is closed,
+// which cost 3.5 s of a Raspberry Pi's first start (a 37 MB model on an SD card, 2026-12-31).
+inline std::FILE *fopen_from_start(const std::string &utf8) {
+  std::error_code ec;
+  const auto size = is_utf8(utf8) ? std::filesystem::file_size(path(utf8), ec) : 1;
+  return u8::fopen(utf8, !ec && size == 0 ? "r+b" : "wb");
+}
+
 // std::getenv as UTF-8; nullptr when the variable is not set. Windows: the process's
 // environment block (GetEnvironmentVariableW), not the C runtime's copy (_wgetenv),
 // which misses what the host program sets after start through the OS

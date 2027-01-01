@@ -44,15 +44,15 @@ class PictureRows:
 
     def __init__(self, *, eye_size: "tuple[int, int]", stereo: bool,
                  rotations: "tuple[int, int]" = (0, 0), swapped: bool = False,
-                 captured_rows: Optional[int] = None) -> None:
+                 captured_rows: Optional[int] = None, right_alone: bool = False) -> None:
         """``eye_size``: ``(width, height)`` of a delivered (turned) eye; ``rotations`` / ``swapped``: the
         source's eye layout; ``captured_rows``: the height of the source's payload, for a timing that
-        does not say its rows."""
+        does not say its rows; ``right_alone``: not ``stereo``, and the one eye is the right one."""
         self._eye_w, self._eye_h = int(eye_size[0]), int(eye_size[1])
-        self._stereo = bool(stereo)
-        # a one-eye frame is the sensor of the left half (rotate_eyes)
+        self._stereo, self._right_alone = bool(stereo), bool(right_alone) and not stereo
+        # a one-eye frame is turned as the sensor of the left half (rotate_eyes)
         left, right = rotations
-        self._rotations = (left, right) if stereo else ((right if swapped else left), 0)
+        self._rotations = (left, right) if stereo else ((right if swapped else left),) * 2
         self._captured_rows = int(captured_rows or (self._eye_w if self._rotations[0] else self._eye_h))
         self._fractions: dict = {}      # eye -> the canvas's fractions (float32, NaN: no row)
         self._offsets: dict = {}        # (picture kind, eye) -> ((rows, row time), the offsets of its pixels)
@@ -109,8 +109,10 @@ class PictureRows:
         picture = _choice(Picture, picture, "picture")
         if eye not in ("left", "right"):
             raise DepzError(ErrorCode.INVALID_ARGUMENT, f"eye must be 'left' or 'right', got {eye!r}")
-        if eye == "right" and not self._stereo:
+        if eye == "right" and not self._stereo and not self._right_alone:
             raise DepzError(ErrorCode.INVALID_ARGUMENT, "this frame has one eye: there is no right one")
+        if eye == "left" and self._right_alone:
+            raise DepzError(ErrorCode.INVALID_ARGUMENT, "this frame has one eye, the right one: there is no left one")
         return picture, eye
 
     def _size(self, picture: Picture, packet) -> "tuple[int, int]":

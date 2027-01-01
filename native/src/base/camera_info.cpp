@@ -20,8 +20,9 @@ using json = nlohmann::json;
 
 namespace {
 
-// A mode into the caller's struct (write_out: the bytes its struct_size covers).
-depz_status put_mode(const cam::ModeData &m, depz_mode_t *out) {
+// A mode into the caller's struct (write_out: the bytes its struct_size covers). eyes: the camera's (a one-eye
+// mode's eye follows them; none for a family's table).
+depz_status put_mode(const cam::ModeData &m, depz_mode_t *out, const depz::sources::EyeLayout &eyes = {}) {
   depz_mode_t v{};
   v.struct_size = sizeof v;
   if (depz_status bad = depz::detail::copy_text(v.slug, m.slug, "slug")) return bad;
@@ -37,7 +38,7 @@ depz_status put_mode(const cam::ModeData &m, depz_mode_t *out) {
   v.scale_y = m.scale_y;
   v.crop_x = m.crop_x;
   v.crop_y = m.crop_y;
-  if (depz_status bad = depz::detail::copy_text(v.eye, m.eye, "eye")) return bad;
+  if (depz_status bad = depz::detail::copy_text(v.eye, m.eye[0] == 0 ? "" : cam::shows_right_eye(m, eyes) ? "right" : "left", "eye")) return bad;
   if (depz_status bad = depz::detail::copy_text(v.kind, m.kind, "kind")) return bad;
   depz::detail::write_out(out, v);
   return DEPZ_OK;
@@ -123,10 +124,10 @@ DEPZ_API depz_status depz_camera_mode_at(const depz_camera *c, size_t i, depz_mo
     if (const cam::ModeData *own = depz::platform::link_mode(c->os_id, *c->spec); own != nullptr && i == 0) {
       cam::ModeData m = *own;
       m.is_default = true;
-      return put_mode(m, out);
+      return put_mode(m, out, c->eyes);
     } else if (i >= (own != nullptr ? 1 : c->spec->n_modes))
       return fail(DEPZ_E_INVALID_ARGUMENT, "no such mode", json{{"index", i}}.dump());
-    if (depz_status bad = put_mode(c->spec->modes[i], out)) return bad;
+    if (depz_status bad = put_mode(c->spec->modes[i], out, c->eyes)) return bad;
     return DEPZ_OK;
   });
 }

@@ -322,6 +322,10 @@ struct depz_source : depz::detail::Object {
   bool keeps_correction_store() const;
   // A live camera source's eyes: the mode's, and mono with a mono base calibration.
   bool camera_stereo() const;
+  // One eye per frame and it is the camera's RIGHT one (a one-eye mode of a Minima: cameras::shows_right_eye):
+  // its frames are right-eye frames - the pictures' names, the calibration's eye, the maps' eye. false with a
+  // calibration of one eye (that eye is the left one, as a mono camera's) and for a program's own source.
+  bool right_eye_alone() const;
   mutable std::mutex controls_mu;
   std::shared_ptr<depz::platform::CameraControls> camera_controls() const;
   void close_controls();

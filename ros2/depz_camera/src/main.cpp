@@ -18,6 +18,7 @@
 #include <exception>
 #include <memory>
 
+#include <depz/depz.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include "camera_node.hpp"
@@ -36,6 +37,13 @@ int main(int argc, char ** argv)
         rclcpp::shutdown();
       });
     rclcpp::spin(node);
+  } catch (const depz::DepzError & e) {
+    if (e.code() == depz::ErrorCode::ABORTED && !rclcpp::ok()) {
+      std::fprintf(stderr, "camera_node: stopped before the depth model was ready\n");
+    } else {
+      std::fprintf(stderr, "camera_node: %s\n", e.what());
+      code = 1;
+    }
     // no such camera, a model that does not load: said, and not a hang
   } catch (const std::exception & e) {
     std::fprintf(stderr, "camera_node: %s\n", e.what());

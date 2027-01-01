@@ -6062,7 +6062,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.6",
+          "value": "0.9.7",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8743,7 +8743,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.6",
+          "value": "0.9.7",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -14504,7 +14504,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/_modes.py",
-            "line": 68
+            "line": 70
           },
           "exported_as": [
             "depz_camera_sdk.CaptureMode"
@@ -14647,7 +14647,7 @@
               "name": "eye",
               "type": "str",
               "default": "",
-              "doc": "For a single-eye mode of a two-eye camera: which sensor it shows,\n``\"left\"`` or ``\"right\"``. Empty otherwise."
+              "doc": "For a single-eye mode of a two-eye camera: the eye it shows,\n``\"left\"`` or ``\"right\"`` (of the family; the other one on an Ultra Short Varius V,\nwhose :attr:`CameraModel.eyes_swapped` is set). Its packets are that eye's\n(:attr:`FramePacket.eye`). Empty otherwise."
             }
           ],
           "members": [
@@ -15866,7 +15866,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.6",
+          "value": "0.9.7",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ],

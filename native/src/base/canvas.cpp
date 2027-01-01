@@ -66,8 +66,9 @@ void check_request(const depz_stage &st, const depz_canvas_request_t &r) {
 // _merged_request: size, region and shift must agree; the eyes are the union. An SDK stage asking
 // for one eye of a stereo source (the depth stage's mono model) gets `mono_eye` (the C API keeps
 // it in the configuration; the reference's DepthStage.requested_canvas asks for its mono_eye).
+// right_alone: the source's one eye is the right one: a stage that asks for an eye gets that.
 // Throws what a stage's requested_canvas failed with.
-MergedRequest merged_request(depz_pipeline *p, bool stereo, depz_eye mono_eye) {
+MergedRequest merged_request(depz_pipeline *p, bool stereo, bool right_alone, depz_eye mono_eye) {
   MergedRequest m;
   const depz_stage *owner = nullptr;
   for (auto &ref : p->stages) {
@@ -88,6 +89,10 @@ MergedRequest merged_request(depz_pipeline *p, bool stereo, depz_eye mono_eye) {
     if (st.scopes != nullptr && stereo && r.eyes == DEPZ_CANVAS_EYE_LEFT) {
       m.mono_sdk_stage = true;
       if (mono_eye == DEPZ_EYE_RIGHT) r.eyes = DEPZ_CANVAS_EYE_RIGHT;
+    }
+    if (right_alone) {
+      r.eyes = DEPZ_CANVAS_EYE_RIGHT;
+      r.right_shift_px = 0;
     }
     m.read |= r.eyes;
     if (owner == nullptr) {
@@ -119,9 +124,9 @@ geometry::InferenceRoi roi_of(const depz_roi_t &r) {
 }
 
 // An eye of a grabbed frame to rectify: a part of its picture, no copy (the whole picture of a
-// one-eye source).
+// one-eye source, whose eye the caller names).
 std::optional<sources::PictureView> eye_part(const depz_frame &f, int eye, bool stereo) {
-  if (!f.pictures || (!stereo && eye != 0)) return std::nullopt;
+  if (!f.pictures) return std::nullopt;
   return stereo ? f.pictures->eye_part(eye, f.payload) : f.pictures->whole(f.payload);
 }
 
@@ -158,7 +163,7 @@ bool CanvasInputs::same(const CanvasInputs &o) const {
 }
 
 bool Canvas::request_changed(depz_pipeline *p) const {
-  const MergedRequest now = merged_request(p, stereo_, built_mono_eye_);
+  const MergedRequest now = merged_request(p, stereo_, right_alone_, built_mono_eye_);
   return now.any != built_.any || now.read != built_.read || (now.any && !same_request(now.req, built_.req));
 }
 
@@ -166,6 +171,7 @@ void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration
   p->canvas_builds++;
   const depz_source_info_t &si = p->source->info;
   stereo_ = si.is_stereo != 0;
+  right_alone_ = !stereo_ && p->source->right_eye_alone();
   const int32_t eye_w = stereo_ ? si.width / 2 : si.width;
   const int32_t eye_h = si.height;
 
@@ -173,7 +179,7 @@ void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration
   const depz_eye mono_eye = !p->mono_eye_pinned && p->followed_mono_eye >= 0
                                 ? static_cast<depz_eye>(p->followed_mono_eye)
                                 : p->config.mono_eye;
-  const MergedRequest asks = merged_request(p, stereo_, mono_eye);
+  const MergedRequest asks = merged_request(p, stereo_, right_alone_, mono_eye);
   built_ = asks;
   built_mono_eye_ = mono_eye;
   const bool merged = asks.any, mono_sdk_stage = asks.mono_sdk_stage;
@@ -183,13 +189,13 @@ void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration
   // what a recording's pipeline track keeps (DepthStage._recorded_settings: mono_eye
   // when a mono model runs on a stereo camera)
   p->recorded_mono_eye = mono_sdk_stage ? (p->config.mono_eye == DEPZ_EYE_RIGHT ? DEPZ_EYE_RIGHT : DEPZ_EYE_LEFT) : -1;
-  eye_l_ = (read & DEPZ_CANVAS_EYE_LEFT) != 0;
-  eye_r_ = stereo_ && (read & DEPZ_CANVAS_EYE_RIGHT) != 0;
+  eye_l_ = !right_alone_ && (read & DEPZ_CANVAS_EYE_LEFT) != 0;
+  eye_r_ = (stereo_ || right_alone_) && (read & DEPZ_CANVAS_EYE_RIGHT) != 0;
 
   int32_t w = 0, h = 0, shift = 0;
   const depz_roi_t *region = nullptr;
   depz_roi_t asked{};  // the merged request's own region (its flattened region_* fields)
-  geometry::Eye eye = geometry::Eye::left;
+  geometry::Eye eye = right_alone_ ? geometry::Eye::right : geometry::Eye::left;
   if (merged) {
     w = req.width;
     h = req.height;
@@ -243,7 +249,7 @@ void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration
     g.is_rectified = 0;
     g.has_layout = 0;
     geometry_ = g;
-    rows_ = std::make_shared<const timing::PictureRows>(eye_w, eye_h, stereo_, eyes, p->source->captured_rows(),
+    rows_ = std::make_shared<const timing::PictureRows>(eye_w, eye_h, stereo_, right_alone_, eyes, p->source->captured_rows(),
                                                         nullptr);
     return;
   }
@@ -346,7 +352,7 @@ void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration
   // them) keep theirs
   for (auto &b : buf_) b = std::make_shared<std::vector<unsigned char>>(bytes, static_cast<unsigned char>(0));
   cal_ = std::move(own);
-  rows_ = std::make_shared<const timing::PictureRows>(eye_w, eye_h, stereo_, eyes, p->source->captured_rows(), cal_);
+  rows_ = std::make_shared<const timing::PictureRows>(eye_w, eye_h, stereo_, right_alone_, eyes, p->source->captured_rows(), cal_);
   geometry_ = g;
 }
 
@@ -360,7 +366,7 @@ int64_t Canvas::rectify(depz_frame &f, bool rectified) {
     // No calibration: the stages read the eyes as captured; no rectified stream.
     for (int e = 0; e < 2; e++) {
       depz_image_t im{};
-      if (!stereo_ && e != 0) continue;
+      if (!stereo_ && (e == 1) != right_alone_) continue;
       if (!f.picture(!stereo_ ? DEPZ_IMAGE_RAW : e == 0 ? DEPZ_IMAGE_LEFT : DEPZ_IMAGE_RIGHT, im)) continue;
       f.canvas[e] = static_cast<const unsigned char *>(im.data);
       f.canvas_width = im.width;
@@ -377,7 +383,7 @@ int64_t Canvas::rectify(depz_frame &f, bool rectified) {
   const int border = cal_->border() == geometry::Border::replicate ? cv::BORDER_REPLICATE : cv::BORDER_CONSTANT;
   for (int e = 0; e < 2; e++) {
     const bool for_stages = e == 0 ? eye_l_ : eye_r_;
-    const bool shown = rectified && (e == 0 || stereo_);
+    const bool shown = rectified && (stereo_ || (e == 1) == right_alone_);
     if (!for_stages && !shown) continue;
     const geometry::FixedMap *map = cal_->map(e == 0 ? geometry::Eye::left : geometry::Eye::right);
     const std::optional<sources::PictureView> im = eye_part(f, e, stereo_);

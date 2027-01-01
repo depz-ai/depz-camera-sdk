@@ -39,7 +39,7 @@ bool FramePictures::ready(std::string_view payload) {
 
 PictureView FramePictures::part(int eye) const {
   const int32_t width = split_ ? picture_.width / 2 : picture_.width;
-  return {picture_.data.data() + static_cast<size_t>(eye) * static_cast<size_t>(width) * 3, width, picture_.height,
+  return {picture_.data.data() + static_cast<size_t>(split_ ? eye : 0) * static_cast<size_t>(width) * 3, width, picture_.height,
           picture_.width * 3};
 }
 
@@ -51,13 +51,13 @@ std::optional<PictureView> FramePictures::whole(std::string_view payload) {
 
 std::optional<PictureView> FramePictures::eye_part(int eye, std::string_view payload) {
   const std::lock_guard<std::mutex> lock(mu_);
-  if (!ready(payload) || (eye == 1 && !split_)) return std::nullopt;
+  if (!ready(payload) || !holds(eye)) return std::nullopt;
   return part(eye);
 }
 
 std::optional<PictureView> FramePictures::eye(int eye, std::string_view payload) {
   const std::lock_guard<std::mutex> lock(mu_);
-  if (!ready(payload) || (eye == 1 && !split_)) return std::nullopt;
+  if (!ready(payload) || !holds(eye)) return std::nullopt;
   const PictureView from = part(eye);
   if (!split_) return from;
   std::vector<unsigned char> &to = eyes_[eye];

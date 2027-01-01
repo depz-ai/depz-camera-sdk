@@ -21,7 +21,7 @@ enum {
 typedef int32_t depz_image_kind;
 enum {
   DEPZ_IMAGE_RAW = 1,            /* a grabbed frame decoded (side by side for stereo): see depz_frame_image */
-  DEPZ_IMAGE_LEFT = 2,           /* raw left eye, BGR8 */
+  DEPZ_IMAGE_LEFT = 2,           /* raw left eye, BGR8 (a one-eye mode has the eye it shows only: depz_mode_t.eye) */
   DEPZ_IMAGE_RIGHT = 3,          /* raw right eye, BGR8 */
   DEPZ_IMAGE_RECTIFIED_LEFT = 4, /* rectified on the model's canvas, BGR8 */
   DEPZ_IMAGE_RECTIFIED_RIGHT = 5,
@@ -172,7 +172,7 @@ enum {
  * sensor. Everything between is taken from the frame, which keeps the rectification it was made
  * with. The rule and its vectors: contracts/point-time/. x, y: n points in pixels of that picture
  * (pixel centres at whole numbers, fractions allowed); start_ns, middle_ns, end_ns: n values each,
- * any of them may be NULL. eye: DEPZ_EYE_DEFAULT is the left one. The images need not be in the frame.
+ * any of them may be NULL. eye: DEPZ_EYE_DEFAULT is the left one, the right one of a frame that has only it. The images need not be in the frame.
  * DEPZ_PICTURE_DEPTH in the eye the maps are in (depz_frame_info_t.eye): as rectified. In the other eye:
  * when that eye saw the same point (at x - disparity; needs DEPZ_IMAGE_DISPARITY in the frame and
  * maps in the left eye, else DEPZ_E_INVALID_STATE).
@@ -180,7 +180,7 @@ enum {
  * (or NaN), outside the lens circle, a rectified pixel that shows nothing of the eye, no disparity there.
  * middle_ns may be off by timestamp_uncertainty_ns + exposure_uncertainty_ns / 2 of the frame's
  * timing, mostly in common for all its points.
- * DEPZ_E_INVALID_ARGUMENT: picture or eye is none of theirs (picture 0 too), the right eye of a one-eye
+ * DEPZ_E_INVALID_ARGUMENT: picture or eye is none of theirs (picture 0 too), the other eye of a one-eye
  * frame. DEPZ_E_UNAVAILABLE: a frame without timing (a program's own source gives none), one that no
  * pipeline made (a grabbed one), the rectified or depth picture of a frame that was not rectified.
  * Python: FramePacket.point_time_ns. */

@@ -129,6 +129,24 @@ TEST_CASE("files in the folder: written, read back, hashed, under their wide nam
   CHECK(size == 10);
 }
 
+TEST_CASE("a file written from its start: a new one, an empty one, one with something in it") {
+  TempDir t;
+  const std::string file = u8::str(t.path / u8::path(kName + ".part"));
+  auto write_from_start = [&](const std::string &bytes) {
+    std::FILE *f = u8::fopen_from_start(file);
+    REQUIRE(f != nullptr);
+    REQUIRE(std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size());
+    REQUIRE(std::fclose(f) == 0);
+  };
+  write_from_start("new");
+  CHECK(read_file(file) == "new");
+  write_file(file, "");  // as a fresh temporary file is
+  write_from_start("into the empty one");
+  CHECK(read_file(file) == "into the empty one");
+  write_from_start("shorter");  // nothing of the old bytes stays
+  CHECK(read_file(file) == "shorter");
+}
+
 TEST_CASE("a tar written from the folder and extracted into it") {
   TempDir t;
   fs::create_directories(t.path / "src" / u8::path(kName));

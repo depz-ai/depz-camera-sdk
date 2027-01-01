@@ -25,7 +25,7 @@ if sys.platform == "win32":
 from . import _engine_paths, _native  # noqa: E402
 
 # The package's version (scripts/set_version.py writes it with the pyprojects').
-__version__ = "0.9.6"
+__version__ = "0.9.7"
 
 
 def _runtime_paths() -> list[str]:

@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <random>
 #include <optional>
 #include <string>
@@ -23,6 +24,7 @@
 #include <vector>
 
 #include "engines/errors.hpp"
+#include "engines/file_lock.hpp"
 #include "engines/sha256.hpp"
 #include "http_test_server.hpp"
 #include "models/model_file.hpp"
@@ -619,6 +621,33 @@ size_t parts_in(const fs::path &folder) {
 }
 
 }  // namespace
+
+TEST_CASE("models: a download another process is making is waited for, and the wait can be stopped") {
+  TempDir t;
+  const std::string body = body_of(5000, 12);
+  const fs::path mirror = t.path / "mirror";
+  fs::create_directories(mirror);
+  std::ofstream(mirror / "waited", std::ios::binary) << body;
+  const std::string folder = mirror.generic_string();
+  const std::string index = (folder[0] == '/' ? "file://" : "file:///") + folder;  // Windows: file:///C:/...
+  const depz::models::ModelFile f = file_of("waited", body);
+  const std::string target = (t.path / "m.onnx").string();
+  auto other = std::make_unique<depz::engines::FileLock>(target + ".lock");
+  int asked = 0;
+  const EngineError stopped = expect_error(
+      [&] { depz::models::resolve(f, target, [&](int64_t, int64_t) { return ++asked < 3; }, index); });
+  CHECK(stopped.code() == DEPZ_E_ABORTED);
+  CHECK(asked == 3);
+  CHECK_FALSE(fs::exists(target));
+  // nobody stops it: it goes on when the other one is done
+  std::thread done([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    other.reset();
+  });
+  depz::models::resolve(f, target, nullptr, index);
+  done.join();
+  CHECK(read_file(target) == body);
+}
 
 TEST_CASE("models over http: a kept link that answers 403 or 404 is resolved again once, a fresh one is not") {
   REQUIRE_HTTP();

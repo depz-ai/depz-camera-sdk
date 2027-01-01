@@ -130,6 +130,7 @@ depz_status grab_recording(depz_source &s, int32_t timeout_ms, depz::detail::Ref
   std::tie(g.width, g.height) = r.stream_size();
   g.eyes = r.eye_layout();
   g.stereo = !r.is_mono();
+  g.right_alone = r.right_eye_alone();
   f->pictures = std::make_unique<depz::sources::FramePictures>(std::move(g), s.info.is_stereo != 0,
                                                                depz::sources::FramePictures::Hooks{});
   take_bytes(*f.get(), std::move(got->payload), got->timing);
@@ -179,6 +180,7 @@ void open_auto_exposure(depz_source &s, const std::shared_ptr<depz::platform::Ca
   o.period_ns = static_cast<int64_t>(1e9 / s.mode->fps);
   o.stereo = s.mode->stereo;
   o.base = s.camera_base();
+  o.right_alone = s.right_eye_alone();
   o.settings = s.exposure_settings;
   o.unproven = s.stand_in_sdk_exposure;
   o.writes = observed_writes(c, *cap, controls, log);
@@ -465,6 +467,7 @@ depz_status grab_camera(depz_source &s, int32_t timeout_ms, depz::detail::Ref<de
   }
   g.eyes = s.camera->eyes;
   g.stereo = s.camera_stereo();
+  g.right_alone = s.right_eye_alone();
   depz::sources::FramePictures::Hooks hooks;
   if (g.fourcc == "MJPG") hooks.damaged = cap.damage_counter();  // lost all the same
   if (got->setting)  // CameraSource._meter: the picture as delivered, in place
@@ -616,6 +619,13 @@ bool depz_source::camera_stereo() const {
   if (!mode || !mode->stereo) return false;
   const std::shared_ptr<const depz::geometry::Calibration> cal = camera_base();
   return !cal || cal->is_stereo();
+}
+
+bool depz_source::right_eye_alone() const {
+  if (replay) return replay->right_eye_alone();
+  if (!camera || !mode || mode->stereo) return false;
+  const std::shared_ptr<const depz::geometry::Calibration> cal = camera_base();
+  return (!cal || cal->is_stereo()) && depz::cameras::shows_right_eye(*mode, camera->eyes);
 }
 
 std::shared_ptr<depz::platform::CameraControls> open_own_camera_controls(const depz_camera &c) {

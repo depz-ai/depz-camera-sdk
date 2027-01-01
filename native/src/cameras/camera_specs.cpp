@@ -141,6 +141,11 @@ const ModeData *phone_mode(const FamilyData &f, std::string_view slug) noexcept 
   return nullptr;
 }
 
+bool shows_right_eye(const ModeData &m, const sources::EyeLayout &eyes) noexcept {
+  const std::string_view eye = m.eye;
+  return !eye.empty() && (eye == "right") != eyes.swapped;
+}
+
 // What the camera's firmware has and the SDK does not offer: held back, or not for turned eyes.
 static const ModeData *withheld_mode(const FamilyData &f, std::string_view slug) noexcept {
   if (f.withheld)

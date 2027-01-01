@@ -39,7 +39,8 @@ class FrameRows(PictureRows):
         if timing is None or not timing.rows:       # an old record, or a timing the program puts in: the payload's height
             size = getattr(source, "capture_size", None)
             captured = size[1] if size else None
-        super().__init__(eye_size=(layout.eye_w, layout.eye_h), stereo=cal.is_stereo,
+        stereo = cal.is_stereo and not getattr(source, "is_mono", False)    # (a one-eye mode has the pair's calibration)
+        super().__init__(eye_size=(layout.eye_w, layout.eye_h), stereo=stereo, right_alone=not stereo and packet.eye == "right",
                          rotations=getattr(source, "eye_rotations_deg", (0, 0)),
                          swapped=getattr(source, "eyes_swapped", False), captured_rows=captured)
         self._frame: "Optional[_native.Frame]" = frame

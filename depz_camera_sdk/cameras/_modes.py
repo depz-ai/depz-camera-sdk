@@ -44,8 +44,10 @@ class ModeGeometry:
     """Top edge of the part shown, in sensor pixels (0: from the top)."""
 
     eye: str = ""
-    """For a single-eye mode of a two-eye camera: which sensor it shows,
-    ``"left"`` or ``"right"``. Empty otherwise."""
+    """For a single-eye mode of a two-eye camera: the eye it shows,
+    ``"left"`` or ``"right"`` (of the family; the other one on an Ultra Short Varius V,
+    whose :attr:`CameraModel.eyes_swapped` is set). Its packets are that eye's
+    (:attr:`FramePacket.eye`). Empty otherwise."""
 
     def kind(self, eye_w: int, eye_h: int,
              sensor_w: int, sensor_h: int) -> str:

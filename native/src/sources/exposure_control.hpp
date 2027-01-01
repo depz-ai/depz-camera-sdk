@@ -83,6 +83,7 @@ struct ExposureOpen {
   int64_t period_ns = 0;
   timing::Platform platform = timing::this_platform();  // whose exposure control `controls` is
   bool stereo = true;
+  bool right_alone = false;  // one eye, and it is the right one of `base`
   std::shared_ptr<const geometry::Calibration> base;  // where each delivered eye's picture is centred (none: the middle)
   std::shared_ptr<ExposureSettings> settings;
   bool unproven = false;  // TESTS ONLY (the stand-in camera's "sdk_exposure"): any family with data

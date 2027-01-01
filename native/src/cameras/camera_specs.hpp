@@ -20,6 +20,8 @@
 #include <string>
 #include <string_view>
 
+#include "sources/decode.hpp"
+
 namespace depz::cameras {
 
 struct CameraModel;
@@ -144,6 +146,11 @@ const ModeData *find_mode(const FamilyData &f, std::string_view slug) noexcept;
 const ModeData *phone_mode(const FamilyData &f, std::string_view slug) noexcept;
 // Of a spec made by with_fast_modes: the mode of this slug held back (contracts/cameras.json held_back_modes), or nullptr.
 const ModeData *held_back_mode(const FamilyData &f, std::string_view slug) noexcept;
+// Whether a one-eye mode of a camera with these eyes shows the RIGHT one: the mode's eye (contracts/cameras.json:
+// the half of the pair with its picture), the other one where the eyes come in swapped halves (the Ultra Short
+// Varius V). false for both eyes and for a camera of one. The one place that says which calibration, turn and
+// name a one-eye picture gets (depz_source::right_eye_alone).
+bool shows_right_eye(const ModeData &m, const sources::EyeLayout &eyes) noexcept;
 // A removed mode by its slug (or one held back or not offered with turned eyes), or nullptr.
 const ModeData *removed_mode(const FamilyData &f, std::string_view slug) noexcept;
 // The family's controls on this system (CameraSpec.platform_controls: Windows'

@@ -33,6 +33,15 @@ project(depz_camera_sdk_native
   DESCRIPTION "DEPZ camera SDK, native (C ABI, C++20)"
   LANGUAGES C CXX)
 
+include(cmake/NeutralPaths.cmake)  # before any target
+# Windows: our own sources and the build folder. Elsewhere whoever releases passes the same as compiler flags
+# (tools/native/make_dist.py, the wheels' builds). An assert of OpenCV in one of our files names that file.
+if(MSVC AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+  get_filename_component(_depz_packages "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+  depz_neutral_paths("${_depz_packages}" depz)
+  depz_neutral_paths("${CMAKE_CURRENT_BINARY_DIR}" build)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

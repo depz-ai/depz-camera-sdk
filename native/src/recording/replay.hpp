@@ -150,6 +150,9 @@ class Replay {
 
   // ---- what the file says
   bool is_mono() const;
+  // A one-eye mode's recording that shows the camera's right eye (cameras::shows_right_eye, by the recorded
+  // camera and mode; whatever SDK made it). false before open, and with a calibration of one eye.
+  bool right_eye_alone() const;
   const std::string &fourcc() const noexcept { return fourcc_; }
   const std::string &mode_slug() const noexcept { return mode_slug_; }
   double fps_target() const noexcept { return fps_target_; }
@@ -233,6 +236,7 @@ class Replay {
   std::optional<double> fps_measured_;
   int64_t t0_host_ns_ = 0, t0_utc_ns_ = 0;
   sources::EyeLayout eyes_;
+  bool shows_right_eye_ = false;  // the recorded mode's one eye (right_eye_alone)
   int32_t stream_w_ = 0, stream_h_ = 0;
   std::map<std::string, std::string> tags_;
 
