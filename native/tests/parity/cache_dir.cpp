@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The cache-dir family (contracts/sdk/cache_dir_vectors.json, made by
-// tools/native/make_cache_dir_vectors.py from the reference's configure() and
-// get_cache_dir()): the cache root a context resolves (src/common/cache_root.hpp,
-// depz_context_cache_dir), and its data root (the reference's cache_dir.data_dir), for every platform's rules, on any host.
+// tools/native/make_cache_dir_vectors.py from Python's configure() and get_cache_dir()): the cache root a
+// context resolves (src/common/cache_root.hpp,
+// depz_context_cache_dir), and its data root, for every platform's rules, on any host.
 #include <string>
 
 #include "common/cache_root.hpp"
@@ -30,7 +30,7 @@ Result run_cache_dir(const std::filesystem::path &contracts) {
     const auto check = [&](const char *name, const std::optional<std::string> &got) {
       const json &want = v.at(name);
       if (want.is_object())
-        c.truth(std::string(name) + " refused by the reference, resolved here: " + got.value_or(""), !got.has_value());
+        c.truth(std::string(name) + " to be refused, resolved here: " + got.value_or(""), !got.has_value());
       else
         c.equal(name, got.value_or("(none)"), want.get<std::string>());
     };

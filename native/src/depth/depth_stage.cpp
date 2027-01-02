@@ -102,8 +102,8 @@ class StageControls : public ctl::Owner {
     return ctl::Value::of(std::string(p->config.mono_eye == DEPZ_EYE_RIGHT ? "right" : "left"));
   }
   // Both shape the canvas (requested_canvas): a change builds it again before the next
-  // frame (the reference's _change_stage, when the merged request changed). Once the canvas
-  // is built, a value it refuses (a disparity offset on a fisheye or splined calibration:
+  // frame. Once the canvas is built, a value it refuses (a disparity offset on a fisheye or splined
+  // calibration:
   // no shifted window) is taken back and is this set's error (_set_stage_control_now's
   // undo), so the next rebuild never meets it.
   DEPZ_LIBDEPZ_OBJECT void store(const ctl::ControlDef &c, const ctl::Value &v) override {
@@ -336,7 +336,7 @@ struct DepthStage : ctl::Scopes, depz::base::AsyncStage {
   }
 
   // N5 (base/async_stage.hpp): a network's frame runs on the model's run threads; a
-  // classical matcher and an own model as process (the reference's synchronous models).
+  // classical matcher and an own model as process.
   depz_status submit(depz_frame *f, std::unique_ptr<depz::base::StagePending> *pending) override;
   int32_t parallel_runs() const override { return inf->runner != nullptr ? inf->runner->parallel_runs() : 1; }
 };
@@ -378,7 +378,7 @@ depz_status prepare(void *user, const depz_stage_geometry_t *g) {
     c.left_room_px = left_room_px(*g);
     c.disparity_floor_px = static_cast<double>(g->layout_right_shift_px);
     // the model's ceiling (the catalog's max_disparity_px, else the own model's; none: 0)
-    // plus the shift, as the reference's DepthStage.prepare
+    // plus the shift
     if (st->info.max_disparity_px > 0.0) c.disparity_ceiling_px = st->info.max_disparity_px + c.disparity_floor_px;
     for (auto &f : st->filters) f->set_context(c);
   }
@@ -627,8 +627,7 @@ struct DepthPending final : depz::base::StagePending {
 };
 
 // A synchronous model's frame (a classical matcher, a program's own model): its run is over
-// at submit, its finish is the stage's post. The reference's synchronous models return a
-// pre-completed EventFuture and the pipeline finishes it as any other (_drain_completed):
+// at submit, its finish is the stage's post. The pipeline finishes it as any other (_drain_completed):
 // inference_p50 is the model's run alone, postprocess_p50 the finish.
 struct RanPending final : depz::base::StagePending {
   DepthStage *st;
@@ -728,7 +727,7 @@ depz_status set_scale_controls(DepthStage &st, double scale, double offset, depz
       return std::numeric_limits<double>::quiet_NaN();
     };
     const double scale_before = value_of("depth_scale"), offset_before = value_of("depth_offset");
-    // each set on its own (the reference's set_many): the names refused
+    // each set on its own: the names refused
     std::vector<std::string> refused;
     std::string why;
     for (const auto &[name, value] : {std::pair<const char *, double>{"depth_scale", scale}, {"depth_offset", offset}}) {

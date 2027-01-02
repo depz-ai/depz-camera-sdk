@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// usbfs.hpp: the reference's platform/usbfs.py (UsbfsTransport), uvc_usb.py (UsbCamera,
-// UvcUsbStream, UsbFrameClock, UvcUsbControls) and linux_usbfs.py (the backend).
+// usbfs.hpp: the transport, the USB camera, its stream, frame clock and controls, and the backend.
 #include "platform/usbfs.hpp"
 
 #ifndef DEPZ_USBFS_TEST_SEAM
@@ -50,7 +49,7 @@ namespace {
 constexpr unsigned USB_DEVICE_MAJOR = 189;
 constexpr int DEMUX_WAIT_MS = 100;
 // a URB the kernel had no memory for is submitted again after RESUBMIT_MS, and the stream ends
-// when none was taken for NO_MEMORY (the reference's RESUBMIT_S, NO_MEMORY_S)
+// when none was taken for NO_MEMORY
 constexpr int RESUBMIT_MS = 20;
 constexpr std::chrono::seconds NO_MEMORY{2};
 

@@ -18,7 +18,7 @@ namespace depz::engines {
 std::optional<std::vector<std::string>> host_gpu_generations();
 
 // GPU 0's compute capability as compat.json verified_on names an arch ("sm_86": 8.6), "" when
-// the driver cannot be asked or has no GPU (the reference's model_base.gpu_arch).
+// the driver cannot be asked or has no GPU.
 std::string host_gpu_arch();
 
 // The same for a computer whose /proc/device-tree/compatible text is `compatible`: a Jetson Orin

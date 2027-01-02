@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The usbfs family (contracts/usbfs/vectors.json, README.md): the native usbfs backend's
-// UVC layer (platform/uvc_usb) against the reference's - the descriptors, the strings and
+// UVC layer (platform/uvc_usb) against the recorded ones - the descriptors, the strings and
 // the listing made of them, the alternate-setting choice, probe and commit (the requests
 // replayed by a stand-in endpoint 0), the payloads into frames, the errors of a USB call,
 // the controls' requests. The flash read of the section flash_read is closed (the closed
@@ -26,7 +26,7 @@ namespace depz::parity {
 
 namespace {
 
-// app_devices: the reference's steps replayed on platform/app_devices with stand-in devices
+// app_devices: the recorded steps replayed on platform/app_devices with stand-in devices
 // (a handle whose release says "closed", an alive flag the step "gone" clears).
 void run_app_devices(const json &doc, Result &r) {
   using depz::platform::AppDevices;
@@ -263,7 +263,7 @@ Result run_usbfs(const std::filesystem::path &contracts) {
       check(r, got.contains(it.key()) && got.at(it.key()) == it.value(),
             "camera.parsed." + it.key() + ": " + (got.contains(it.key()) ? got.at(it.key()).dump().substr(0, 300) : "(none)"));
   }
-  // strings: the requests and the listing made of them (the reference's device_from_camera)
+  // strings: the requests and the listing made of them
   {
     const json &s = doc.at("strings");
     Replay ep0(s.at("requests"));

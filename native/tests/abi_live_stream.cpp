@@ -2,8 +2,7 @@
 //
 // A live camera whose stream goes wrong, through the C ABI on a stand-in stream (the source's stand_in seam,
 // base/objects.hpp; no device is opened): it stops sending (no_frames, contracts/sdk/porting.md), or starts
-// without the header in front of its JPEGs. The reference's test_pipeline_no_frames.py and
-// test_headerless_start.py, whose sources are Python ones.
+// without the header in front of its JPEGs.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
@@ -63,7 +62,7 @@ const std::string &damaged() {  // a JPEG by its marks, which does not decode
   return bad;
 }
 
-enum class Sends { pictures, nothing, damaged };
+enum class Sends { pictures, nothing, damaged, flagged };  // flagged: damaged by the system's word, without bytes
 
 // What the camera does, now and at its next opens.
 struct Unit {
@@ -71,12 +70,15 @@ struct Unit {
   std::condition_variable cv;
   std::atomic<Sends> sends{Sends::pictures};
   std::atomic<int> opens{0}, closes{0};
+  int64_t hurry = 1;                           // how much faster the capture's clock goes
   std::atomic<int> asked{0};                   // how often a stream was asked for a picture
   std::atomic<int> headerless_starts{0};       // so many of its next streams have no headers
   std::atomic<bool> checks_right_eye{false};   // a mode whose right eye is checked; its pictures: 256 x 96
   std::atomic<int> dead_starts{0};             // so many of its next streams have a right eye without rows
   std::atomic<bool> cured_by_an_open{false};   // an open makes it send again
   std::atomic<bool> gone{false};               // every open is refused
+  std::atomic<bool> full{false};               // every open is refused: no room on the USB bus
+  std::optional<depz::platform::BusLoad> bus;  // who shares its USB bus (set before the open)
   std::atomic<bool> hangs{false}, hanging{false};  // an open waits for as long
 };
 
@@ -92,6 +94,10 @@ class Stream final : public depz::platform::CaptureStream {
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
     depz::platform::StreamFrame f;
+    if (sends == Sends::flagged) {
+      f.error = true;
+      return f;
+    }
     f.payload = no_headers_ ? headerless() : sends == Sends::damaged ? damaged() : whole();
     if (u_.checks_right_eye) f.payload = dead_ ? depz::testing::dead_pair(n_++, 128, 96) : depz::testing::good_pair(n_++, 128, 96);
     f.ts_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
@@ -145,10 +151,15 @@ struct Rig {
     src->stand_in = [this](depz::sources::CaptureOptions &o) {
       o.camera_clock = false;
       o.check_right_eye = u.checks_right_eye;
+      o.bus_load = [this](const std::string &) { return u.bus; };
+      o.host_clock_ns = [this] {  // (damaged pictures are judged after seconds: they pass faster here)
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count() * u.hurry;
+      };
       o.open_stream = [this](const depz::platform::StreamRequest &) -> std::unique_ptr<depz::platform::CaptureStream> {
         u.opens++;
         for (u.hanging = true; u.hangs;) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         u.hanging = false;
+        if (u.full) throw depz::detail::DepzError(DEPZ_E_USB_BANDWIDTH, "not enough USB bandwidth (No space left on device)");
         if (u.gone) throw depz::detail::DepzError(DEPZ_E_CAMERA_NOT_FOUND, "the camera is gone");
         if (u.cured_by_an_open) u.sends = Sends::pictures;
         return std::make_unique<Stream>(u, u.headerless_starts > 0 && u.headerless_starts-- > 0,
@@ -448,4 +459,94 @@ TEST_CASE("a cancel while the stream is started again: the start gives up") {
   CHECK(started(r, &heard) == DEPZ_E_ABORTED);
   CHECK(r.u.opens <= 1 + depz::sources::kRightEyeRestarts);
   CHECK(r.u.closes == r.u.opens);
+}
+
+namespace {
+
+// A camera at port 1-1.1 with its 3060 bytes, and a neighbour.
+depz::platform::BusLoad shared_with(const char *port, const char *serial, int bytes, bool same_link) {
+  depz::platform::BusLoad bus;
+  bus.usb_port = "1-1.1";
+  bus.own_bytes = 3060;
+  bus.others.push_back({port, std::string("DEPZ Varius ") + serial, serial, bytes, same_link});
+  return bus;
+}
+
+bool says(const char *text, const char *part) { return std::string(text).find(part) != std::string::npos; }
+
+}  // namespace
+
+TEST_CASE("only damaged pictures on a USB bus that is too full: usb_bandwidth at once, no reopen, until pictures come") {
+  Rig r;
+  r.u.hurry = 20;
+  r.u.bus = shared_with("1-1.2", "RNIVBOJTEV", 3060, true);
+  r.start(60);  // long before no_frames
+  const int opens = r.stall(Sends::flagged);
+  CHECK(r.get(-1) == DEPZ_E_USB_BANDWIDTH);
+  const depz_error_t e = r.last_error();
+  CHECK(e.code == DEPZ_E_USB_BANDWIDTH);
+  CHECK(says(e.message, "camera CFAB12CD34 sends only damaged pictures"));
+  CHECK(says(e.message, "shares its USB bus with camera RNIVBOJTEV, and together they need more"));
+  CHECK(says(e.message, "6120 of 6000"));
+  CHECK(r.get(-1) == DEPZ_E_USB_BANDWIDTH);
+  CHECK(r.running());
+  CHECK(r.u.opens == opens);
+  r.u.sends = Sends::pictures;  // the other one stopped
+  REQUIRE(within(10, [&] { return r.get(200) == DEPZ_OK; }));
+  CHECK(within(10, [&] { return r.last_error().code == DEPZ_OK; }));
+  CHECK(r.get(-1) == DEPZ_OK);
+}
+
+TEST_CASE("only damaged pictures and room enough on the USB bus: no_frames, and it names what can be the reason") {
+  Rig r;
+  r.u.hurry = 100;
+  const char *expected = "try another cable, then another USB port";
+  SUBCASE("nobody else on the bus") { r.u.bus = depz::platform::BusLoad{"1-1.1", 3060, {}}; }
+  SUBCASE("the system does not tell") {}
+  SUBCASE("a neighbour that leaves room") {
+    r.u.bus = shared_with("1-1.2", "RNIVBOJTEV", 2880, true);
+    expected = "which it shares with camera RNIVBOJTEV";
+  }
+  SUBCASE("a neighbour at another port of the computer: it may have a bus of its own") {
+    r.u.bus = shared_with("1-2", "RNIVBOJTEV", 3060, false);
+    expected = "which it shares with camera RNIVBOJTEV";
+  }
+  r.start(kLimit);
+  const int opens = r.stall(Sends::flagged);
+  CHECK(r.get(-1) == DEPZ_E_NO_FRAMES);
+  const depz_error_t e = r.last_error();
+  CHECK(e.code == DEPZ_E_NO_FRAMES);
+  CHECK(says(e.message, "sends only damaged pictures"));
+  CHECK(says(e.message, expected));
+  CHECK(r.u.opens == opens + 1);
+}
+
+TEST_CASE("a source read without a pipeline says usb_bandwidth too") {
+  Rig r;
+  r.u.hurry = 20;
+  r.u.bus = shared_with("1-1.2", "RNIVBOJTEV", 3060, true);
+  REQUIRE(depz_source_open(r.src) == DEPZ_OK);
+  REQUIRE(r.grab(10000) == DEPZ_OK);
+  r.u.sends = Sends::flagged;
+  CHECK(within(20, [&] { return r.grab(50) == DEPZ_E_USB_BANDWIDTH; }));
+  char buf[1024] = {};
+  size_t needed = 0;
+  depz_last_error_details(buf, sizeof buf, &needed);
+  const json details = json::parse(buf);
+  CHECK(details["bytes_needed"] == 6120);
+  CHECK(details["bytes_available"] == 6000);
+  CHECK(details["shares_bus_with"][0]["serial"] == "RNIVBOJTEV");
+  r.u.sends = Sends::pictures;
+  CHECK(within(10, [&] { return r.grab(200) == DEPZ_OK; }));
+}
+
+TEST_CASE("an open the system refuses for want of USB bandwidth names who is on the bus") {
+  Rig r;
+  r.u.full = true;
+  r.u.bus = shared_with("1-1.2", "RNIVBOJTEV", 3060, true);
+  CHECK(depz_source_open(r.src) == DEPZ_E_USB_BANDWIDTH);
+  depz_error_t e{};
+  e.struct_size = sizeof e;
+  depz_last_error(&e);
+  CHECK(says(e.message, "camera RNIVBOJTEV uses the same USB bus"));
 }

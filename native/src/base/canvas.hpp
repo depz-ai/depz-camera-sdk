@@ -86,7 +86,7 @@ class Canvas {
   const depz_stage_geometry_t &geometry() const noexcept { return geometry_; }
   const geometry::Calibration *source_calibration() const noexcept { return source_cal_.get(); }
   // The calibration the canvas was built from, and its copy with the canvas placed (none
-  // without a calibration): the pipeline's calibration as the reference's after a frame.
+  // without a calibration): the pipeline's calibration.
   const std::shared_ptr<const geometry::Calibration> &source() const noexcept { return source_cal_; }
   std::shared_ptr<const geometry::Calibration> prepared() const noexcept { return cal_; }
   // The delivered images' intrinsics (Python: Intrinsics): the canvas projection with the
@@ -94,26 +94,25 @@ class Canvas {
   // without a calibration.
   bool has_intrinsics() const noexcept { return has_intrinsics_; }
   const Intrinsics &intrinsics() const noexcept { return intrinsics_; }
-  // The focal length of the canvas the stages get, pixels (the reference's
-  // _publish_model_geometry): the projection's fx; none on a view window (recalibration
-  // works in the lens's own frame) and without a calibration.
+  // The focal length of the canvas the stages get, pixels: the projection's fx; none on a view window
+  // (recalibration works in the lens's own frame) and without a
+  // calibration.
   std::optional<double> model_focal() const noexcept;
 
   // Step 5 of the worker: the eyes the stages read (and both while the
   // rectified stream is on) onto the canvas buffers; the frame's canvas views
   // point at them (or at the eyes as captured without a calibration), and the
   // valid-region copies go into the frame when `rectified`. Throws as build.
-  // Returns the time of the remap itself in microseconds (the reference's
-  // rectify_p50_us: _canvas_remap only, not the valid-region copies; 0 without a
-  // calibration or an eye to remap).
+  // Returns the time of the remap itself in microseconds (rectify_p50_us: not the valid-region copies; 0
+  // without a calibration or an eye to remap).
   int64_t rectify(depz_frame &f, bool rectified);
   // After the stages: the frame's canvas views are cleared (rule: valid
   // inside process only). The frame keeps its hold of the canvas buffers
   // (depz_frame::canvas_hold), so a view taken inside process never dangles.
   static void clear_views(depz_frame &f) noexcept;
   // Before a frame's later stages run (its asynchronous stage finished, drain_completed):
-  // the views clear_views took away, back (the reference hands every stage of a frame the
-  // same StageFrame over the canvas buffers; their pixels may be a later frame's by then).
+  // the views clear_views took away, back (every stage of a frame gets the same views over the canvas
+  // buffers; their pixels may be a later frame's by then).
   static void restore_views(depz_frame &f) noexcept;
 
  private:

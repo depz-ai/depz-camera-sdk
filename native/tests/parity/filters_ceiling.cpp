@@ -4,12 +4,12 @@
 // tools/native/make_reliability_ceiling_vectors.py): the reliability filter's range edge on a
 // pipeline. The depth stage gives its filters the model's disparity ceiling (the catalog's
 // max_disparity_px for a slug of the catalog, else the own model's
-// depz_model_vtable_t.max_disparity_px; 0: none) plus the canvas's right shift, as the
-// reference's DepthStage.prepare. Each case: the recording (every frame, no pacing,
-// recalibration off, block), the stream disparity, a depth stage on an own model whose output is
-// the vectors' ramp over the canvas's columns, the case's disparity_offset_px, and
+// depz_model_vtable_t.max_disparity_px; 0: none) plus the canvas's right shift.
+// Each case: the recording (every frame, no pacing, recalibration off, block), the stream disparity, a depth
+// stage on an own model whose output is the vectors' ramp over the canvas's columns, the case's
+// disparity_offset_px, and
 // filter:reliability enabled, no_match off, the case's range_margin; the first frame's disparity
-// against the reference's, bit for bit. The rectification is the closed part's: an open build
+// against the recorded ones, bit for bit. The rectification is the closed part's: an open build
 // skips the family.
 #include <depz/depth.h>
 #include <depz/depz.h>
@@ -90,7 +90,7 @@ Result run_filters_ceiling(const fs::path &contracts) {
       const json &want = cs.at("context").at("disparity_ceiling_px");
       const double shift = cs.at("context").at("disparity_floor_px").get<double>();
       // the stage's ceiling = the inference's max_disparity_px + the shift (0: none)
-      c.equal("max_disparity_px (the reference's ceiling less the shift)", info.max_disparity_px,
+      c.equal("max_disparity_px", info.max_disparity_px,
               want.is_null() ? 0.0 : want.get<double>() - shift);
     }
     depz_stage *depth = nullptr;
@@ -155,7 +155,7 @@ Result run_filters_ceiling(const fs::path &contracts) {
             }
           }
           c.equal("pixels zeroed", zeros, want.at("zeros").get<size_t>());
-          c.equal("pixels not the reference's", differ, size_t(0));
+          c.equal("pixels that differ", differ, size_t(0));
         }
       }
       if (f != nullptr) depz_frame_release(f);

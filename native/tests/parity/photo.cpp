@@ -2,14 +2,13 @@
 //
 // The family `photo` (contracts/sdk/photo_vectors.json, tools/native/make_photo_vectors.py): the
 // pipeline's photo mode (depz_pipeline_request_photo, depz_pipeline_wait_photo, the pipeline
-// control photo_mode) as the reference's Pipeline keeps it, on a replay of the contract's
-// recording (every frame, no pacing, output_drop_policy block). Each case: photo_mode as given,
-// one stage (`probe`: notes the frame number of each frame it processes) or none, before start
+// control photo_mode), on a replay of the contract's recording (every frame, no pacing, output_drop_policy
+// block). Each case: photo_mode as given, one stage (`probe`: notes the frame number of each frame it
+// processes) or none, before start
 // the requests, the control's values set in order and the requests after them; then
 // wait_photo, depz_pipeline_get until the end, wait_photo once more. Compared: the photo, the
 // frames after it (number, source index, is_snapshot), the frames the stage processed, the
-// second wait_photo's answer (the reference's None: DEPZ_E_END_OF_STREAM here). The
-// rectification is the closed part's: an open build skips the family.
+// second wait_photo's answer. The rectification is the closed part's: an open build skips the family.
 #include <depz/depz.h>
 
 #include <string>
@@ -23,7 +22,7 @@ namespace depz::parity {
 
 namespace {
 
-constexpr int32_t kWaitMs = 30000;  // bounds a hang; the reference waits without a limit
+constexpr int32_t kWaitMs = 30000;  // bounds a hang
 
 struct Probe {
   std::vector<int64_t> processed;
@@ -109,7 +108,7 @@ Result run_photo(const fs::path &contracts) {
       if (ok && c.equal("start", depz_pipeline_start(p, nullptr, nullptr), DEPZ_OK)) {
         depz_frame *f = nullptr;
         depz_status s = depz_pipeline_wait_photo(p, kWaitMs, &f);
-        if (s != DEPZ_OK)  // the reference's None: the end of the recording
+        if (s != DEPZ_OK)  // Python: None, the end of the recording
           c.equal("wait_photo", std::string(depz_status_name(s)), std::string("end_of_stream"));
         c.equal("photo", photo_of(s, f).dump(), cs.at("photo").dump());
         depz_frame_release(f);

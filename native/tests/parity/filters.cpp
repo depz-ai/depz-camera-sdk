@@ -227,7 +227,7 @@ Result run_filters(const fs::path &contracts) {
 
   for (const json &seq : doc.at("controls")) {
     const std::string slug = seq.at("filter");
-    ScopePipeline sp(ctx);  // a fresh chain: the reference's fresh filter
+    ScopePipeline sp(ctx);  // a fresh chain: a fresh filter
     if (sp.p == nullptr) {
       Check(r, "controls " + slug).fail("pipeline: " + last_error_text());
       continue;

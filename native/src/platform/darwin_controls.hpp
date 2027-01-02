@@ -67,7 +67,7 @@ inline constexpr int kOpenRetryMs[] = {50, 100, 200, 400, 800};
 // cannot; io_error: tried again after the kOpenRetryMs pauses, each given to
 // pause, by default a sleep); serial_given says whether a serial named the camera.
 // A degraded handle (no device reached) is told to degraded, once, with the last
-// failure's message (the reference's warning: log_events.json camera-controls-degraded).
+// failure's message.
 std::unique_ptr<CameraControls> uvc_controls_or_degraded(const std::function<std::unique_ptr<UvcTransfer>()> &open,
                                                          bool serial_given,
                                                          const std::function<void(int ms)> &pause = {},

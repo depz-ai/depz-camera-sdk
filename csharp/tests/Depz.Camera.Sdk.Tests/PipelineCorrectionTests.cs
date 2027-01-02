@@ -9,7 +9,7 @@ using Xunit;
 namespace Depz.Camera.Sdk.Tests
 {
     /// <summary>Pipeline.SetCalibration / ApplyCorrection (depz_pipeline_set_calibration /
-    /// depz_pipeline_apply_correction) against the reference's vectors
+    /// depz_pipeline_apply_correction) against the recorded vectors
     /// (contracts/sdk/pipeline_correction_vectors.json, tools/native/make_pipeline_correction_vectors.py),
     /// every case through the public interface, as the client's test_pipeline_corrections_binding.py:
     /// each step's result (null or the error's code and message), the calibration in force after
@@ -190,7 +190,7 @@ namespace Depz.Camera.Sdk.Tests
                     if (want.ValueKind == JsonValueKind.Null) Assert.True(got == null, $"{name} step {i} ({op}): {got}");
                     else
                     {
-                        Assert.True(got != null, $"{name} step {i} ({op}): no error, the reference's is {want}");
+                        Assert.True(got != null, $"{name} step {i} ({op}): no error, expected {want}");
                         Same(JsonDocument.Parse(got!).RootElement, want, $"{name} step {i} ({op})");
                     }
                 }

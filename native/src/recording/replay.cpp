@@ -105,8 +105,7 @@ bool py_equal(const ojson &a, const ojson &b) {
 
 namespace {
 
-// A file whose header is cut off by its end: libavformat reads no container from it (the
-// reference's recording_unsupported, schema None, at open).
+// A file whose header is cut off by its end: libavformat reads no container from it.
 void refuse_cut_header(const MkvReader &r, const std::string &path) {
   if (!r.header_cut()) return;
   throw DepzError(DEPZ_E_RECORDING_UNSUPPORTED, path + " is no DEPZ recording (its header is cut off)",
@@ -118,11 +117,11 @@ void refuse_cut_header(const MkvReader &r, const std::string &path) {
 Replay::Replay(std::string path, ReplayOptions options, ReplayLog log)
     : path_(std::move(path)), opt_(options), log_(std::move(log)) {
   loop_ = opt_.loop;
-  // The reference's constructor pre-load: a file that is not there, cannot be read or holds
-  // no container (not Matroska, its header cut off) is left to open(), which says why; a
+  // Looked at ahead: a file that is not there, cannot be read or holds no container (not Matroska, its
+  // header cut off) is left to open(), which says why; a
   // recording of another schema (or without the schema tag) is refused here.
-  // A file that is there and holds no container is logged once (the reference's
-  // "MkvSource: cannot open ... for metadata pre-load"); one not there or unreadable is not.
+  // A file that is there and holds no container is logged once ("MkvSource: cannot open ... for metadata
+  // pre-load"); one not there or unreadable is not.
   auto preload_failed = [&](const std::string &why) {
     if (log_) log_(DEPZ_LOG_ERROR, "MkvSource: cannot open " + path_ + " for metadata pre-load: " + why);
   };
@@ -167,8 +166,8 @@ void Replay::read_record(const MkvReader &r) {
         log_(DEPZ_LOG_WARNING, "attachment " + std::string(kCameraAttachment) +
                                    " parse failed (non-fatal): not a JSON object");
     } catch (const ojson::exception &e) {
-      // the reference's _parse_attachment_json (not UTF-8 included: not JSON). The parser's
-      // text quotes the bytes it stopped at: escaped, a log message is UTF-8.
+      // not JSON (not UTF-8 included). The parser's text quotes the bytes it stopped at: escaped, a log
+      // message is UTF-8.
       if (log_) {
         std::string why;
         for (const unsigned char ch : std::string(e.what())) {
@@ -277,7 +276,7 @@ ReplayInfo Replay::open() {
         try {
           found.emplace_back(b.offset, b.time_ms * 1000, read_json<ojson>(reader_->read(b)));
         } catch (const ojson::exception &) {
-          // a packet that is not JSON: skipped (the reference logs it)
+          // a packet that is not JSON: skipped
         }
       }
     }
@@ -813,7 +812,7 @@ void Replay::moved(bool bypass) {
 std::optional<ReplayFrame> Replay::next_every_frame(int32_t timeout_ms) {
   {
     std::unique_lock<std::mutex> lock(slot_mu_);
-    if (paused_ && !bypass_) {  // the reference sleeps 50 ms and gives None
+    if (paused_ && !bypass_) {  // at most 50 ms, then no frame
       const int32_t wait_ms = timeout_ms < 0 ? 50 : std::min<int32_t>(timeout_ms, 50);
       slot_cv_.wait_for(lock, std::chrono::milliseconds(wait_ms),
                         [&] { return stop_.load() || !paused_ || bypass_; });
@@ -849,21 +848,28 @@ std::optional<ReplayFrame> Replay::next_every_frame(int32_t timeout_ms) {
 // parks until the position moves.
 void Replay::pump_frames() {
   bool produced_since_rewind = true;
+  bool was_held = false;
   while (!stop_) {
+    bool gave_up = false;
     {
-      // The pause gate; a seek's or a step's bypass lets one frame through.
+      // The gate of a pause and of a hold; a seek's or a step's bypass lets one frame through.
       std::unique_lock<std::mutex> lock(slot_mu_);
-      if (paused_ && !bypass_) {
+      const auto held = [&] { return holds_ > 0 && std::chrono::steady_clock::now() < hold_ends_; };
+      if ((paused_ || held()) && !bypass_) {
+        was_held = was_held || held();
         slot_cv_.wait_for(lock, std::chrono::milliseconds(50),
-                          [&] { return stop_.load() || !paused_ || bypass_; });
+                          [&] { return stop_.load() || !(paused_ || held()) || bypass_; });
         continue;
       }
+      gave_up = was_held && holds_ > 0 && !held();
     }
+    if (gave_up && log_) log_(DEPZ_LOG_WARNING, "the recording plays on: what it waited for did not come in time");
     std::optional<Due> due;
     uint64_t parked_at = 0;
     {
       std::lock_guard<std::mutex> lock(mu_);
       if (!reader_) break;
+      if (std::exchange(was_held, false)) pace_reset();  // no catching up on the time held, as after a pause
       bool may_rewind = produced_since_rewind;
       due = pick_locked(may_rewind);
       if (!may_rewind && produced_since_rewind) produced_since_rewind = false;
@@ -876,8 +882,7 @@ void Replay::pump_frames() {
     }
     // The loop's wrap keeps the slot: the frame in it is the pass's last one, put there an
     // instant ago (a pause has emptied it already, R10-17). Emptying it lost one frame per
-    // pass, uncounted, before the worker could take it (the reference's worker takes it:
-    // a replay that loops delivers every frame to a consumer that keeps up).
+    // pass, uncounted, before the worker could take it.
     if (!due) {
       std::unique_lock<std::mutex> lock(slot_mu_);
       slot_cv_.notify_all();  // a grab waiting on the slot: the end
@@ -902,8 +907,7 @@ void Replay::pump_frames() {
     produced_since_rewind = true;
     if (test_frame_made_) test_frame_made_(f->source_frame_idx);  // the unit-test seam (replay.hpp)
     std::unique_lock<std::mutex> lock(slot_mu_);
-    // A pause while the frame was read holds it too (the reference's post-pace re-check):
-    // no frame lands in the slot after pause() emptied it.
+    // A pause while the frame was read holds it too: no frame lands in the slot after pause() emptied it.
     slot_cv_.wait(lock, [&] {
       return stop_.load() || !(paused_ && !bypass_) || pace_generation_.load() != due->generation;
     });
@@ -975,14 +979,14 @@ void Replay::seek_relative_us(int64_t pts_us) {
     std::lock_guard<std::mutex> lock(mu_);
     if (!reader_) throw DepzError(DEPZ_E_INVALID_STATE, "the recording is not open");
     const auto &blocks = reader_->blocks(video_);
-    // The target in the file's milliseconds, the nearest one (the reference: round(pts_us /
-    // 1e6 / time_base)): 499500 us is the frame at 500 ms, as half of a recording's length is.
+    // The target in the file's milliseconds, the nearest one: 499500 us is the frame at 500 ms, as half of a
+    // recording's length is.
     const auto target_ms = static_cast<int64_t>(depz::py::round_half_even(static_cast<double>(pts_us) / 1000000.0 / 0.001));
     size_t i = 0;  // the packet at or before it (libav's backward seek; the first before it)
     for (size_t k = 0; k < blocks.size(); k++)
       if (blocks[k].time_ms <= target_ms) i = k;
     reposition_locked(i);
-    advance_to(std::max<int64_t>(0, pts_us));  // the reference's optimistic position: the target's
+    advance_to(std::max<int64_t>(0, pts_us));  // said at once, before the frame is out: the target's
     // the frame it lands on: a step right after it, before that frame is out, goes on from there
     if (!frame_block_.empty()) {
       const auto after = std::upper_bound(frame_block_.begin(), frame_block_.end(), i);

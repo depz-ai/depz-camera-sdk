@@ -510,7 +510,7 @@ namespace Depz.Camera.Sdk
 
         /// <summary>Puts a whole calibration in force (Python: set_calibration): from then on it is
         /// what recalibration corrects, starting from no correction; a pipeline not running takes
-        /// it at once. A running one: DepzException timeout / invalid_state as the reference's.</summary>
+        /// it at once. A running one: DepzException timeout / invalid_state.</summary>
         public void SetCalibration(Calibration calibration)
         {
             if (calibration == null) throw new DepzException(ErrorCode.InvalidArgument, "calibration must be a Calibration");

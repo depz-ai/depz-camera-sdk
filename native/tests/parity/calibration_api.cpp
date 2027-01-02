@@ -4,14 +4,14 @@
 // tools/native/make_calibration_api_vectors.py): the C ABI's camera catalog
 // (depz_camera_model_*) and calibration calls (depz_calibration_from_json, _info,
 // _to_json, _rescaled, the controls, the canvas, rectify, depth, points) against
-// the reference, through the public header only. The calibrations are those of
+// the recorded answers, through the public header only. The calibrations are those of
 // calibration/sdk_json_vectors.json (by case). Reading a calibration is closed: a
 // build without the closed part runs the catalog and skips the calibrations.
 //
 // The family frame-calibration (contracts/sdk/frame_calibration_vectors.json, made by
 // tools/native/make_frame_calibration_vectors.py) is here too: depz_frame_calibration (Python:
-// FramePacket.calibration) of each frame of a replay whose calibration changes, against what the
-// reference's packets carry, and the snapshot (a control of the pipeline's calibration moves the
+// FramePacket.calibration) of each frame of a replay whose calibration changes, against what the recorded
+// packets carry, and the snapshot (a control of the pipeline's calibration moves the
 // active calibration, not the frames').
 #include <depz/depz.h>
 
@@ -143,7 +143,7 @@ void check_info(Check &c, const std::string &what, const depz_calibration *cal, 
   c.equal(what + " image_height", i.image_height, want.at("image_size")[1].get<int32_t>());
   if (want.at("is_stereo").get<bool>())
     c.close(what + " baseline_m", i.baseline_m, want.at("baseline_m").get<double>(), tol, true, "baseline_m");
-  else  // the reference's 0.0, exactly
+  else  // 0.0, exactly
     c.equal(what + " baseline_m of a mono calibration", i.baseline_m, want.at("baseline_m").get<double>());
   c.close(what + " focal_native_px", i.focal_native_px, want.at("focal_native_px").get<double>(), tol, true,
           "focal_native_px");
@@ -177,7 +177,7 @@ void check_eyes(Check &c, const depz_calibration *cal, const json &want, double 
   }
 }
 
-// The control's value as the reference writes it: a number or a word.
+// The control's value: a number or a word.
 json control_value(const depz_control_t &v) {
   if (v.is_text) return std::string(v.value_text);
   return v.value;
@@ -210,7 +210,7 @@ void check_controls(Check &c, const depz_calibration *cal, const json &want, dou
     c.equal(name + " label", std::string(v.label), w.at("label").get<std::string>());
     c.equal(name + " unit", std::string(v.unit), w.at("unit").get<std::string>());
     c.equal(name + " writable", v.writable, 1);
-    // the reference's None: a control without a value or a default says so (has_* 0), every
+    // Python's None: a control without a value or a default says so (has_* 0), every
     // other has its flag set
     c.equal(name + " has_value", v.has_value, w.at("value").is_null() ? 0 : 1);
     c.equal(name + " has_default", v.has_default, w.at("default").is_null() ? 0 : 1);

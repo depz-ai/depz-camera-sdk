@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The live recalibration (the reference's ``depz_camera_sdk.recalibration``): a pipeline's
+"""The live recalibration: a pipeline's
 :class:`Recalibration` handle, the :class:`Correction` it applies, and the eye width it
 measures on."""
 from __future__ import annotations

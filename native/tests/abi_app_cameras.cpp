@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// App-provided cameras through the C ABI over a stand-in USB device, as the reference's
-// tests/test_app_devices.py ran add_usb_device over a fake transport:
+// App-provided cameras through the C ABI over a stand-in USB device:
 //
 // * contracts/usbfs/vectors.json app_scan: an added camera
 //   scanned and found through its descriptor (the calibration read from its flash, read only;
@@ -9,7 +8,7 @@
 //   answer ENODEV (camera_not_found, its descriptor closed, no event), the device gone (the next
 //   scan is without it, one DETACHED, the descriptor closed). The stand-in answers every control
 //   request from the vectors' answers, keyed by the request and the last OUT data of its unit
-//   (contracts/usbfs/README.md app_scan): the native code asks what the reference asked.
+//   (contracts/usbfs/README.md app_scan): the native code asks what was recorded.
 // * a log callback that calls back into the library at a queue drop (it is called with the set's
 //   lock released); a blocked event wait that notices a gone device within the check period, and
 //   one that wakes when another thread adds a device.
@@ -118,7 +117,7 @@ class Virtual final : public testing::Device {
       return in ? renamed(unhex(answer)) : Bytes();
     }
     unknown.push_back(json::array({type, request, value, index, asked, state}).dump());
-    throw UsbOsError(EPIPE, "[Errno 32] Broken pipe (a request the reference did not make)");
+    throw UsbOsError(EPIPE, "[Errno 32] Broken pipe (a request that is not in the vectors)");
   }
   void claim(int) override {
     if (gone) throw UsbOsError(ENODEV, "[Errno 19] No such device");
@@ -320,7 +319,7 @@ json info_of(depz_camera *c) {
 
 }  // namespace
 
-TEST_CASE("app-provided cameras: scanned and found through the descriptor, as the reference (vectors app_scan)") {
+TEST_CASE("app-provided cameras: scanned and found through the descriptor (vectors app_scan)") {
   // the system's listing on a sysfs tree of the test's own, empty: the added cameras alone (no
   // camera of this machine is read; the library's DEPZ_TEST_NO_DEVICES would refuse the stand-in too)
   const std::string sysfs = empty_sysfs();
@@ -407,7 +406,7 @@ TEST_CASE("app-provided cameras: scanned and found through the descriptor, as th
   }
   CHECK(camera->claims.load() > 0);
   CHECK(camera->claims.load() == camera->releases.load());  // every claim given back
-  CHECK_MESSAGE(camera->unknown.empty(), "requests the reference did not make: " << json(camera->unknown).dump());
+  CHECK_MESSAGE(camera->unknown.empty(), "requests that are not in the vectors: " << json(camera->unknown).dump());
 }
 
 TEST_CASE("app-provided cameras: a log callback that calls back into the library at a queue drop") {

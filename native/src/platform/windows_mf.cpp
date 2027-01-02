@@ -61,8 +61,14 @@ std::optional<depz::detail::DepzError> windows_open_refusal(const std::string &o
   return std::nullopt;
 }
 
-depz::detail::DepzError windows_busy_refusal(const std::string &os_id, uint32_t hr, const std::string &what,
+depz::detail::DepzError windows_last_refusal(const std::string &os_id, uint32_t hr, const std::string &what,
                                              int attempts) {
+  if (hr == kNoSystemResources)
+    return depz::detail::DepzError(
+        DEPZ_E_USB_BANDWIDTH,
+        "not enough USB bandwidth for the camera " + depz::py::str_repr(decode_os_id(os_id).friendly_name) + " (" + what +
+            ": " + hresult_text(hr) + ")",
+        nlohmann::json{{"os_id", os_id}, {"hresult", hr}, {"attempts", attempts}}.dump());
   return depz::detail::DepzError(
       DEPZ_E_CAMERA_BUSY,
       "the camera " + depz::py::str_repr(decode_os_id(os_id).friendly_name) + " did not open after " +
@@ -94,6 +100,8 @@ static_assert(depz::platform::win::kEAccessDenied == static_cast<uint32_t>(E_ACC
 static_assert(depz::platform::win::kFileNotFound == static_cast<uint32_t>(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)));
 static_assert(depz::platform::win::kDeviceNotConnected ==
               static_cast<uint32_t>(HRESULT_FROM_WIN32(ERROR_DEVICE_NOT_CONNECTED)));
+static_assert(depz::platform::win::kNoSystemResources ==
+              static_cast<uint32_t>(HRESULT_FROM_WIN32(ERROR_NO_SYSTEM_RESOURCES)));
 static_assert(depz::platform::win::kSharingViolation ==
               static_cast<uint32_t>(HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION)));
 static_assert(depz::platform::win::kHwMftFailedStartStreaming ==
@@ -211,7 +219,7 @@ bool streams_elsewhere(const std::string &device_path) {
 // the process streams already is not refused by Windows: it takes the camera
 // from the first stream (MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED) and gets no
 // frames either. So the second open is refused here, as busy - what another
-// process gets, and what the reference gets from DirectShow.
+// process gets.
 class OpenDevices {
  public:
   static bool claim(const std::string &path) {
@@ -276,8 +284,7 @@ class Callback final : public IMFSourceReaderCallback {
   }
 
   STDMETHODIMP OnReadSample(HRESULT status, DWORD, DWORD flags, LONGLONG, IMFSample *sample) override {
-    // The frame's time: the host clock (QPC) when Media Foundation handed it over, as the
-    // reference's DirectShow stream time at ffmpeg's callback (use_video_device_timestamps=0).
+    // The frame's time: the host clock (QPC) when Media Foundation handed it over.
     // Not the sample time: on an emulated Varius the UVC driver's stamp was the arrival of the
     // frame's FIRST packet, not the camera's PTS (Windows 11 26100, 2026-12-26: the first packet
     // held back by 28 ms moved the stamp by 28 ms, the last one did not), so the video times were
@@ -501,7 +508,7 @@ class MfStream final : public CaptureStream {
 
 std::unique_ptr<CaptureStream> open_mf_stream(const StreamRequest &r) {
   (void)subtype_of(r.fourcc);  // an unsupported fourcc: invalid_argument before the camera
-  constexpr int kAttempts = 3;  // DirectShow's and MF's first open after enumeration is flaky (the reference)
+  constexpr int kAttempts = 3;  // DirectShow's and MF's first open after enumeration is flaky
   HrFailure last{S_OK, ""};
   for (int attempt = 0; attempt < kAttempts; attempt++) {
     if (attempt) std::this_thread::sleep_for(std::chrono::milliseconds(500 * attempt));
@@ -514,8 +521,8 @@ std::unique_ptr<CaptureStream> open_mf_stream(const StreamRequest &r) {
       if (auto refusal = windows_open_refusal(r.os_id, static_cast<uint32_t>(e.hr), e.what)) throw *refusal;
     }
   }
-  const DepzError refusal = windows_busy_refusal(r.os_id, static_cast<uint32_t>(last.hr), last.what, kAttempts);
-  throw streams_elsewhere(video_input_of(r.os_id).device_path) ? in_use(refusal) : refusal;
+  const DepzError refusal = windows_last_refusal(r.os_id, static_cast<uint32_t>(last.hr), last.what, kAttempts);
+  throw refusal.code() == DEPZ_E_CAMERA_BUSY && streams_elsewhere(video_input_of(r.os_id).device_path) ? in_use(refusal) : refusal;
 }
 
 }  // namespace depz::platform::win

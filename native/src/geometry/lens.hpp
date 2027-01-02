@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The lens models of the calibrations and the camera geometry OpenCV computes
-// for the reference SDK, without OpenCV: each routine follows OpenCV 4.x's own
-// arithmetic (the order of its operations, its float32 intermediates) so that
+// The lens models of the calibrations and the camera geometry of OpenCV,
+// without OpenCV: each routine follows OpenCV 4.x's own arithmetic (the order of its operations, its float32
+// intermediates) so that
 // the fixed-point maps come out the same (contracts/rectification). Python:
 // depz_camera_metadata_codec.lensmath.{eucm, splined} and the cv2 calls of
 // calibration/{base, opencv_basic, opencv_fisheye, wide_angle}.py.
@@ -162,8 +162,7 @@ struct RectifiedBasis {
 RectifiedBasis rectified_basis(const Mat3 &R, const Vec3 &T);
 
 // cv2.convertMaps of float maps to CV_16SC2 + CV_16UC1: the source points
-// rounded to float32 first (as the reference's maps are), then to 1/32 px;
-// a point marked not covered is (-1, -1).
+// rounded to float32 first, then to 1/32 px; a point marked not covered is (-1, -1).
 void to_fixed(const std::vector<Vec2> &points, const std::vector<uint8_t> &covered, int32_t w, int32_t h,
               geometry::FixedMap &out);
 // cv2.initUndistortRectifyMap(..., CV_16SC2) straight from the doubles (no float32 step).

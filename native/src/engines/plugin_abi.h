@@ -66,9 +66,9 @@ DEPZ_ENGINE_PLUGIN_API depz_status depz_engine_plugin_host_check(const char *slu
  * (cap bytes, NUL-terminated, cut short when longer) and *level_out. Returns its length, 0 when
  * none is left. A plugin has no context to log through: the host takes them after an open and
  * logs each at its level on the engine kind's channel when it has a context
- * (depz_build_inference). The tensorrt plugin: WARNING, a timing cache TensorRT refused (as
- * the reference's engine logs it); the openvino plugin: DEBUG, the devices OpenVINO compiled
- * the model for (EXECUTION_DEVICES: the placement's evidence). */
+ * (depz_build_inference). The tensorrt plugin: WARNING, a timing cache TensorRT refused;
+ * the openvino plugin: DEBUG, the devices OpenVINO compiled the model for (EXECUTION_DEVICES: the
+ * placement's evidence). */
 DEPZ_ENGINE_PLUGIN_API size_t depz_engine_plugin_take_log(depz_log_level *level_out, char *out, size_t cap);
 /* Optional: fn is called once by an open on the calling thread that has to build the model for
  * minutes (the tensorrt plugin without a cached plan), before it builds; when fn returns nonzero

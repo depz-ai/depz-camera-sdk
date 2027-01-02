@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The pipeline metrics' windows, the reference's (depz_camera_sdk/pipeline/metrics.py):
-// RateCounter (its _RollingCounter) and LatencyRing (its _LatencyRing).
+// The pipeline metrics' windows: RateCounter and LatencyRing.
 //
-// RateCounter: a rate of events per second, smoothed: the reference's _RollingCounter
-// (depz_camera_sdk/pipeline/metrics.py), the same window (1/3 s), the same EWMA
-// (alpha 0.85) and the same reading: the window rolls forward lazily when the rate is
+// RateCounter: a rate of events per second, smoothed over a window of 1/3 s, with an EWMA (alpha 0.85) and
+// the same reading: the window rolls forward lazily
+// when the rate is
 // read, the count since the last roll over the time since it, blended into the smoothed
 // rate (the first non-zero reading taken as it is). Frames slower than the window come
-// out as the reference's do: the rate decays reading by reading, never a 0 in between.
+// out: the rate decays reading by reading, never a 0 in between.
 //
 // LatencyRing: the last 256 timings (microseconds, each at least 1: a sub-microsecond
 // stage would pull the percentiles to "instant"), a percentile p the sorted ring's element
 // round(p * (n - 1)), rounded half to even as Python's round().
 //
-// contracts/sdk/metrics_vectors.json (tools/native/make_metrics_vectors.py, from the
-// reference's classes): parity family metrics.
+// contracts/sdk/metrics_vectors.json: parity family metrics.
 #pragma once
 
 #include <algorithm>
@@ -27,7 +25,7 @@
 
 namespace depz::base {
 
-// Seconds of the steady clock (the reference's time.monotonic).
+// Seconds of the steady clock.
 inline double monotonic_s() {
   return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }

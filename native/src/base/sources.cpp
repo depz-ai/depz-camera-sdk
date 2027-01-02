@@ -90,7 +90,7 @@ depz_status open_recording(depz_source &s, depz_source_info_t &out) {
   out.is_stereo = s.replay->is_mono() ? 0 : 1;
   if (depz_status bad = depz::detail::copy_text(out.clock_domain, i.clock_domain, "clock_domain")) return bad;
   if (depz_status bad = depz::detail::copy_text(out.fourcc, s.replay->fourcc(), "fourcc")) return bad;  // the recorded
-  // The reference's MkvSource.start: the frame index, then the STEP line.
+  // At the start of a recording: the frame index, then the STEP line.
   namespace L = depz::detail::loggers;
   const depz_context *ctx = s.ctx.get();
   if (depz::detail::log_enabled(ctx, DEPZ_LOG_INFO)) {
@@ -218,7 +218,7 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
   // The control handle beside the stream (CameraSource.open: open_controls), opened once
   // the stream runs: its camera_not_found fails the open (closing the stream) or, while
   // the camera settles (Windows), is tried again with it; any other failure: the stream
-  // runs without (the correction is then not kept in the camera), as the reference's.
+  // runs without (the correction is then not kept in the camera).
   std::shared_ptr<depz::platform::CameraControls> controls;
   auto open_controls = [&](const std::string &node,
                            const depz::platform::ControlsDegraded &degraded) -> std::shared_ptr<depz::platform::CameraControls> {
@@ -251,8 +251,7 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
   auto attach = [&](depz::sources::CameraCapture &cap) {
     controls.reset();
     controls = depz::sources::controls_or_none([&]() -> std::shared_ptr<depz::platform::CameraControls> {
-      // macOS: a handle that opened degraded is said once per open, as the reference's
-      // _DarwinCameraControls warns (log_events.json camera-controls-degraded)
+      // macOS: a handle that opened degraded is said once per open (log_events.json camera-controls-degraded)
       return open_controls(cap.options().node, [&](const std::string &why) {
         depz::detail::log(s.ctx.get(), DEPZ_LOG_WARNING, depz::detail::loggers::darwin,
                           "native UVC controls unavailable: " + why);
@@ -544,10 +543,10 @@ depz_status depz_source::take_own_calibration(bool at_grab) {
   const depz_status s = own_calibration(cal);
   if (s == DEPZ_E_NOT_FOUND) return DEPZ_OK;  // unchanged
   if (s != DEPZ_OK) return s;
-  if (!cal) return DEPZ_OK;  // unchanged (the reference adopts a source's only when there is one)
+  if (!cal) return DEPZ_OK;  // unchanged
   // The eye layout is the open's while the source is open: a calibration of the other layout
-  // is not adopted, and the pipeline's worker stops on it (the reference's
-  // _sync_calibration_to_source: calibration_malformed; porting.md "Its calibration").
+  // is not adopted, and the pipeline's worker stops on it (calibration_malformed; porting.md "Its
+  // calibration").
   if (at_grab && cal->is_stereo() != (info.is_stereo != 0)) {
     const bool was = info.is_stereo != 0, now = cal->is_stereo();
     return depz::detail::fail(DEPZ_E_CALIBRATION_MALFORMED,
@@ -592,6 +591,20 @@ int64_t depz_source::capture_skipped_at_start() const {
   return capture ? capture->skipped_at_start()[0] : 0;
 }
 
+std::optional<depz_source::CaptureDamage> depz_source::capture_damage() const {
+  std::lock_guard<std::mutex> lock(capture_mu);
+  if (!capture || !capture->is_open()) return std::nullopt;
+  const std::optional<depz::sources::Damage> d = capture->damage();
+  if (!d) return std::nullopt;
+  CaptureDamage out{d->words(), std::nullopt};
+  if (d->starved()) {
+    const depz::sources::CaptureOptions &o = capture->options();
+    const depz::detail::DepzError e = d->error(o.serial, o.node, o.mode_slug);
+    out.starved = StoredError{e.code(), e.what(), e.details()};
+  }
+  return out;
+}
+
 std::optional<std::array<int64_t, 3>> depz_source::counts() const {
   if (replay && replay->is_open()) return replay->counts();
   std::lock_guard<std::mutex> lock(capture_mu);  // a reopen replaces the capture
@@ -620,9 +633,9 @@ std::shared_ptr<const depz::geometry::Calibration> depz_source::camera_base() co
   return camera->base ? camera->base->cal : nullptr;
 }
 
-// The reference's CameraSource.is_mono (sources/base.py 245-257), inverted: the mode's
+// Whether the source has two eyes (Python: is_mono, inverted): the mode's
 // eyes, and mono when the base calibration is (a mono one given to a stereo camera: the
-// frame as it comes is the one eye; the sizes stay the mode's, as the reference's).
+// frame as it comes is the one eye; the sizes stay the mode's).
 bool depz_source::camera_stereo() const {
   if (!mode || !mode->stereo) return false;
   const std::shared_ptr<const depz::geometry::Calibration> cal = camera_base();
@@ -791,6 +804,8 @@ depz_status depz_source::grab_frame(int32_t timeout_ms, bool seal, depz_frame **
     while ((s = grab_camera(*this, timeout_ms, f)) != DEPZ_OK) {
       // CameraSource.grab: a stream without JPEG headers is closed and opened here (a pipeline
       // that runs on the source asks for it, and does it itself)
+      if (s == DEPZ_E_TIMEOUT && !owned_by_pipeline.load())  // (a pipeline asks for it itself)
+        if (const std::optional<CaptureDamage> d = capture_damage(); d && d->starved) return d->starved->raise();
       if (s != DEPZ_E_TIMEOUT || owned_by_pipeline.load() || !take_headerless() ||
           headerless_restarts >= depz::sources::kHeaderlessRestarts)
         return s;
@@ -833,8 +848,7 @@ depz_status depz_source::grab_frame(int32_t timeout_ms, bool seal, depz_frame **
     f->pictures = std::make_unique<depz::sources::FramePictures>(std::move(given), info.is_stereo != 0);
     f->info.pts_us = pts_us;
     f->info.source_frame_index = -1;
-    // its calibration at this frame (the reference's pipeline reads active_calibration
-    // after every grab: _sync_calibration_to_source); none: unchanged
+    // its calibration at this frame; none: unchanged
     if ((s = take_own_calibration(true)) != DEPZ_OK) return s;
     if (own_payload && own_recording.load()) {  // the frame's own bytes (RawFrame.payload), recorded as they are
       // A failure: the frame is not recorded, the recording stops with it (the picture goes on)
@@ -875,7 +889,7 @@ depz_status depz_source::grab_frame(int32_t timeout_ms, bool seal, depz_frame **
       }
     }
   }
-  // as the reference's RawFrame.sequence: a camera's is the capture's count, others count the grabs
+  // the sequence: a camera's is the capture's count, others count the grabs
   ++grabs;
   f->info.sequence = kind == Kind::camera ? f->source_sequence : grabs;
   if (kind == Kind::custom) f->source_sequence = f->info.sequence;
@@ -1046,7 +1060,7 @@ DEPZ_API depz_status depz_decode_bgr(const void *data, size_t size, const char *
     std::string fc(fourcc);
     for (char &ch : fc) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
     if (fc != "YUYV" && fc != "NV12") fc = "MJPG";
-    // the reference puts a decoded picture's eyes upright only: bytes that do not decode are a
+    // only a decoded picture's eyes are put upright: bytes that do not decode are a
     // dropped frame whatever the layout; a picture with a layout it does not know is refused
     // (rotate_eyes' DepzError, thrown once the bytes decode)
     const depz::sources::EyeLayout eyes{{o.eye_rotations_deg[0], o.eye_rotations_deg[1]}, o.eyes_swapped != 0};
@@ -1387,7 +1401,7 @@ DEPZ_API depz_status depz_source_info(const depz_source *s, depz_source_info_t *
 
 // ---- the source's pump, any kind: its counters, anchors and fan-out --------------------------
 // (FrameSource.stats, get_pump_stats, t0_monotonic_ns / t0_utc_ns, add_fanout / remove_fanout:
-// CameraSource's and MkvSource's, the reference's PumpedSource)
+// the same for a camera and a recording)
 
 namespace {
 
@@ -1581,8 +1595,8 @@ bool raw_fourcc(const std::string &fc) { return fc == "YUYV" || fc == "NV12"; }
 // The source's geometry now; a status when it has none to decode with.
 depz_status decode_geometry(const depz_source &s, DecodeGeometry &g) {
   if (s.kind == depz_source::Kind::camera) {
-    // CameraSource: the capture's size and fourcc while open (none after close: the
-    // reference's _release_device clears them), the eye rotation from the first open on
+    // CameraSource: the capture's size and fourcc while open (none after close), the eye rotation from the
+    // first open on
     const depz::cameras::ModeData &m = *s.mode;
     g.stereo = s.camera_stereo();  // as a grabbed frame is turned (grab_camera); the sizes are the mode's
     g.fourcc = m.fourcc;

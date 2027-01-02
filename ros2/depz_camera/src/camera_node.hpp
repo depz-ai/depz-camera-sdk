@@ -32,6 +32,7 @@
 #include "frame_publisher.hpp"
 #include "messages.hpp"
 #include "node_config.hpp"
+#include "recording_services.hpp"
 #include "slam.hpp"
 #include "stream_report.hpp"
 #include "supervisor.hpp"
@@ -81,8 +82,9 @@ private:
   rclcpp::TimerBase::SharedPtr blind_timer_;
   // its thread is stopped (in the destructor) before the parts it uses
   Supervisor supervisor_;
-  // slam:=true, else none. Last: it asks the supervisor for the connection
+  // slam:=true, else none. It and the next ask the supervisor for the connection: last
   std::unique_ptr<Slam> slam_;
+  std::unique_ptr<RecordingServices> recording_services_;  // recording:=, else none
 };
 
 }  // namespace depz_ros2

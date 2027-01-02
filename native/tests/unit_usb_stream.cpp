@@ -5,7 +5,6 @@
 // camera's "node" is a file that holds its descriptors (contracts/usbfs/vectors.json). The stand-in takes
 // the URBs, writes their packets into the very buffers it was given, and refuses what a test asks it to:
 // what a kernel does that has no memory for a transfer (a phone), or whose camera is unplugged.
-// The reference's tests of the same: test_usbfs.py (a_start_with_the_kernel_short_of_memory_waits_for_it).
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
@@ -569,7 +568,7 @@ TEST_CASE("every URB taken: the pictures come whole and in order, the stop leave
 }
 
 TEST_CASE("a stream in a fast mode: the camera is asked for the mode's own frame interval, and its pictures come") {
-  // the reference: test_fast_modes.py, test_usbfs.py; the numbers: the firmware's descriptors (100 ns units)
+  // the numbers: the firmware's descriptors (100 ns units)
   struct Row {
     const char *family;
     int width, height;
@@ -853,7 +852,7 @@ TEST_CASE("the camera unplugged while URBs wait for memory") {
 }
 
 TEST_CASE("a stream the system refuses: each step's error has its own code, nothing stays claimed") {
-  // the reference: test_usbfs.py test_a_stream_the_system_refuses, test_a_mode_too_large_for_the_bus_...
+  // a mode too large for the bus among them
   struct Row {
     const char *step;
     int err;
@@ -889,13 +888,12 @@ TEST_CASE("a stream the system refuses: each step's error has its own code, noth
 }
 
 TEST_CASE("an open while the last user closes: the camera is opened again, the new stream runs") {
-  // the reference: test_an_open_while_the_last_user_closes_opens_the_camera_again
   for (int round = 0; round < 12; round++) {
     CAPTURE(round);
     // the last user is held in its release of the first interface, of the second; or not at all: a race
     const int hold = round < 6 ? 1 + round % 2 : 0;
     // the last user is a control handle, else a stream (held only: two streams of one camera at a time
-    // are not kept apart by the backend, as the reference's)
+    // are not kept apart by the backend)
     const bool controls = hold == 0 || round % 4 >= 2;
     Node node;
     std::unique_ptr<CaptureStream> old = controls ? nullptr : node.open();
@@ -954,7 +952,6 @@ depz::sources::CaptureOptions stand_in_options(const Node &node, std::function<v
 }  // namespace
 
 TEST_CASE("frames, times and timing through a whole usbfs source: the header records time each frame") {
-  // the reference: test_usbfs_source.py (there against a replay of a recording)
   constexpr int kFrames = 10;
   Node node;
   kernel().clocked();

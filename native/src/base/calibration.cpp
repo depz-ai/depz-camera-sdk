@@ -130,8 +130,7 @@ std::shared_ptr<const depz::geometry::Calibration> pipeline_base_calibration(dep
     std::lock_guard<std::mutex> lock(p->calmu);
     if (p->base_view.from == src) return p->base_view.out;
   }
-  // Calibration._from_dict(calibration._to_dict()): the reference's pipeline keeps a copy
-  // of its own, which the JSON's round trip may move by an ulp (a rotation's angles)
+  // Through the JSON, a copy of its own: the round trip may move it by an ulp (a rotation's angles)
   std::shared_ptr<const depz::geometry::Calibration> out = src;
   if (const auto *hooks = depz::geometry::geometry_hooks(); hooks != nullptr && hooks->calibration_from_json != nullptr)
     out = std::shared_ptr<const depz::geometry::Calibration>(hooks->calibration_from_json(src->to_json()));
@@ -144,12 +143,12 @@ std::shared_ptr<const depz::geometry::Calibration> pipeline_base_calibration(dep
 }
 
 std::shared_ptr<const depz::geometry::Calibration> pipeline_active_calibration(depz_pipeline *p) {
-  // Once a frame was placed: the calibration in force with the canvas on it (the reference's
-  // active_calibration carries _canvas_layout), while the canvas was built from that one.
+  // Once a frame was placed: the calibration in force with the canvas on it,
+  // while the canvas was built from that one.
   // While the worker adopts the source's calibration (a recording's next calibration packet)
   // and has not built the canvas on it yet: still the canvas's, the one the frames put out
-  // so far were placed with (the reference adopts and builds in one step). The calibration
-  // in force and the canvas are under two locks: read again when the calibration changed
+  // so far were placed with. The calibration in force and the canvas are under two locks: read again when
+  // the calibration changed
   // between them (a handful of times at most: the worker adopts once per frame).
   std::shared_ptr<const depz::geometry::Calibration> out;
   for (int tries = 0; tries < 8; tries++) {
@@ -192,8 +191,7 @@ std::shared_ptr<const depz::geometry::Calibration> pipeline_calibration(depz_pip
   }
   if (!c) c = pipeline_base_calibration(p);
   if (!c) return c;
-  // The controls set on the pipeline, on top (the reference's calibration keeps them
-  // across recalibration's updates: they change the object in place)
+  // The controls set on the pipeline, on top
   std::lock_guard<std::mutex> lock(p->calmu);
   if (p->cal_controls.empty()) return c;
   if (p->cal_view.from == c && p->cal_view.version == p->cal_controls_version) return p->cal_view.out;
@@ -285,8 +283,7 @@ bool sync_calibration_to_source(depz_pipeline *p, bool placing, const depz::reco
     p->last_source_cal = std::move(target);
     p->correction = correction;
     if (mode == "all") {
-      // the packet's control values replace the pipeline's (the reference sets them on the
-      // override, where its controls live)
+      // the packet's control values replace the pipeline's
       bool changed = false;
       for (auto it = p->cal_controls.begin(); it != p->cal_controls.end();) {
         if (patch.contains(it->first)) {
@@ -347,7 +344,7 @@ DEPZ_API depz_status depz_calibration_info(const depz_calibration *cal, depz_cal
     depz_calibration_info_t v{};
     v.struct_size = sizeof v;
     v.is_stereo = c.is_stereo() ? 1 : 0;
-    v.baseline_m = c.baseline_m();  // 0 for a mono calibration, as the reference's Calibration.baseline_m
+    v.baseline_m = c.baseline_m();  // 0 for a mono calibration
     const auto size = c.image_size();
     v.image_width = size[0];
     v.image_height = size[1];
@@ -651,7 +648,7 @@ DEPZ_API depz_status depz_calibration_eye_rectification(const depz_calibration *
       if (cal == nullptr) return null_argument("cal");
       if (depz_status bad = depz::detail::check_out(out)) return bad;
       const auto &c = *cal->cal;
-      // The reference's order: the lens (a wide-angle one has no pinhole eye whichever eye is named), then the eye.
+      // The lens first (a wide-angle one has no pinhole eye whichever eye is named), then the eye.
       const auto r = c.eye_rectification(depz::geometry::Eye::left);
       if (!r) return fail(DEPZ_E_UNAVAILABLE, "a wide-angle lens has no pinhole model of its raw eye");
       const auto e = eye_of(eye);

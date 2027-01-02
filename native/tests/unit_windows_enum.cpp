@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Windows device lists (src/platform/windows_enum): the parsing of what
-// CfgMgr32 answers, as the reference's _parse_multi_sz, _USB_DEVICE_ID,
-// _devprop_string and _usb_devices do it, on every system; on Windows also the
-// lists themselves (read only: nothing is opened), whatever is attached; the
+// CfgMgr32 answers, _USB_DEVICE_ID, _devprop_string and _usb_devices do it, on every system; on Windows also
+// the lists themselves (read only: nothing is opened), whatever is attached; the
 // Media Foundation stream's HRESULT table (src/platform/windows_mf) everywhere,
 // and with DEPZ_TEST_CAMERA_WINDOWS_MODE ("MJPG,2560,720,30") a short stream from the
 // first DEPZ camera on Windows (reads frames only: no control or flash write).
@@ -144,7 +143,7 @@ TEST_CASE("the video input on a USB port: any name, its os_id as the listing's")
   CHECK_FALSE(input_on_port({}, "PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(3)", port_of));
 }
 
-TEST_CASE("os_id: the reference's three parts; anything else is invalid_argument") {
+TEST_CASE("os_id: three parts; anything else is invalid_argument") {
   const std::string id = win::encode_os_id(1, 0, "DEPZ Varius RN8P7C9IN2-1-1-81-c6e7");
   CHECK(id == "1\x1f" "0\x1f" "DEPZ Varius RN8P7C9IN2-1-1-81-c6e7");
   const auto d = win::decode_os_id(id);
@@ -183,6 +182,15 @@ TEST_CASE("the open's HRESULTs: privacy and a gone camera at once, the rest trie
   CHECK(win::classify_open_failure(win::kDevicePreempted) == OpenFailure::retry);
   CHECK(win::classify_open_failure(0x80004005) == OpenFailure::retry);  // E_FAIL
   CHECK(win::hresult_text(win::kEAccessDenied) == "0x80070005");
+}
+
+TEST_CASE("the open's last failure: no resources for the transfer is usb_bandwidth, the rest camera_busy") {
+  const std::string id = win::encode_os_id(1, 0, "DEPZ Varius RNAB12CD34");
+  CHECK(win::classify_open_failure(win::kNoSystemResources) == win::OpenFailure::retry);
+  const auto full = win::windows_last_refusal(id, win::kNoSystemResources, "the stream's start", 3);
+  CHECK(full.code() == DEPZ_E_USB_BANDWIDTH);
+  CHECK(std::string(full.what()).find("0x800705AA") != std::string::npos);
+  CHECK(win::windows_last_refusal(id, win::kSharingViolation, "the stream's start", 3).code() == DEPZ_E_CAMERA_BUSY);
 }
 
 #if defined(_WIN32)

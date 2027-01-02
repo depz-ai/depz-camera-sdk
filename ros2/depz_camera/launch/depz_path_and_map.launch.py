@@ -25,6 +25,8 @@ Start a DEPZ camera that says where it is and builds the map of the place: slam:
     ros2 service call /depz/slam/save_map std_srvs/srv/Trigger
     # an empty map again, the file stays as it is
     ros2 service call /depz/slam/clear_map std_srvs/srv/Trigger
+    # a correction of the calibration is due (the log says so): taken, and a new walk in the map
+    ros2 service call /depz/slam/recalibrate std_srvs/srv/Trigger
     # depth and the cloud beside it
     ros2 launch depz_camera depz_path_and_map.launch.py depth_model:=default
 

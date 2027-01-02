@@ -131,8 +131,8 @@ public struct CanvasRequest: Sendable, Equatable {
     /// Both eyes only: the right eye's window this many px to the left.
     public let rightShiftPx: Int32
 
-    /// A request; refused as the reference refuses it (`invalid_argument`): a side below 1, no
-    /// eye or an unknown one, a negative shift, a shift without both eyes.
+    /// A request; refused (`invalid_argument`): a side below 1, no eye or an unknown one, a negative shift,
+    /// a shift without both eyes.
     public init(width: Int32, height: Int32, eyes: Set<Eye> = [.left, .right], region: InferenceRoi? = nil,
                 rightShiftPx: Int32 = 0) throws(DepzError) {
         for (name, v) in [("width", width), ("height", height)] where v < 1 {

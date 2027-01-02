@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The standard filters (filters.hpp): the reference's depz_camera_sdk_depth.filters
-// (disparity_filters.py, depth_filters.py, cloud_filters.py), value for value.
+// The standard filters (filters.hpp).
 #include "filters/filters.hpp"
 
 #include <algorithm>
@@ -239,7 +238,7 @@ class TemporalEma final : public Filter {
     }
     const float alpha = f32(value("alpha"));
     const float rest = 1.0f - alpha;  // (1.0 - alpha): float32 under NumPy 2
-    // the motion gate: a pixel that moved by more than gate * prev restarts (float32, as the reference)
+    // the motion gate: a pixel that moved by more than gate * prev restarts (float32)
     const float gate = f32(value("motion_gate"));
     for (int32_t y = 0; y < h; y++) {
       float *row = reinterpret_cast<float *>(reinterpret_cast<char *>(data) + stride * y);

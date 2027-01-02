@@ -53,7 +53,7 @@ def parse_engine_slug(slug: str) -> tuple[str, str]:
     depz_camera_sdk.DepzError: engine slug must look like '<kind>' or '<kind>-<device_or_ep>', got 'onnx-'
     """
     if slug is not None and not isinstance(slug, str):
-        # C takes a text or NULL: any other argument gets the reference's error here (its repr)
+        # C takes a text or NULL: any other argument gets the error here (its repr)
         raise DepzError(ErrorCode.INVALID_ARGUMENT,
                         f"engine slug must look like '<kind>' or '<kind>-<device_or_ep>', "
                         f"got {slug!r}", {"engine": str(slug)})

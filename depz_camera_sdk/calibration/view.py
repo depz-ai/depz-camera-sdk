@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The view window of a wide-angle camera (the reference's
-``depz_camera_sdk.calibration.view``: :class:`ViewGeometry`) over the C ABI's
+"""The view window of a wide-angle camera
+ over the C ABI's
 ``depz/base/view.h``: a frame's window (``depz_frame_view``, its mask and outline), a
 calibration canvas's (``depz_calibration_view``, ``_mask``, ``_outline``)
 and the window's formulas (``depz_view_pixel_to_ray``, ``depz_view_ray_to_pixel``,
@@ -25,7 +25,7 @@ PROJECTION_CHOICES: "tuple[str, ...]" = tuple(VIEW["controls"]["projection"]["va
 class ViewRequest:
     """What the user asks for (the pipeline's ``view`` scope): the window's
     size and direction and the projection (``"auto"`` or one of
-    :data:`PROJECTION_CHOICES`). The reference's, field for field; the library
+    :data:`PROJECTION_CHOICES`). The library
     solves the window (``depz_canvas_options_t.view_*``)."""
 
     coverage: float = float(VIEW["controls"]["coverage"]["default"])
@@ -70,8 +70,8 @@ class Window:
         return (self.frame_height - 1) / 2.0 - self.y0
 
     def axes(self) -> np.ndarray:
-        """Rows: the window frame's x, y, z axes in the camera / rectified frame (the
-        reference's). Stereo: x stays the baseline, z = (0, -sin phi0, cos phi0). Mono: z the
+        """Rows: the window frame's x, y, z axes in the camera / rectified frame.
+ Stereo: x stays the baseline, z = (0, -sin phi0, cos phi0). Mono: z the
         centre ray, x along d(ray)/d(theta), y = z x x. A plane's depth is along z."""
         st, ct = math.sin(self.theta0), math.cos(self.theta0)
         sp, cp = math.sin(self.phi0), math.cos(self.phi0)

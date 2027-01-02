@@ -63,7 +63,7 @@ std::optional<int64_t> DshowControls::get(const std::string &name) {
   try {
     got = iface->get(prop);
   } catch (const std::exception &) {
-    return std::nullopt;  // (the reference logs it, throttled)
+    return std::nullopt;
   }
   const auto [value, flags] = got;
   // the V4L2 EXPOSURE_AUTO menu the SDK's spec uses: 3 auto (aperture priority), 1 manual

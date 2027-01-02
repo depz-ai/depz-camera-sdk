@@ -338,7 +338,7 @@ namespace Depz.Camera.Sdk.Tests
             Assert.DoesNotContain(src.Writes, w => w.Item1 == "pan_absolute");
         }
 
-        // A stage runs when one of its streams is wanted (the reference's pull rule): these ask for one.
+        // A stage runs when one of its streams is wanted: these ask for one.
         sealed class Throwing : Stage
         {
             public override string Name => "throwing";

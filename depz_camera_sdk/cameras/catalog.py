@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The DEPZ product catalog's camera models (the reference's ``depz_camera_metadata_codec.codec``
-``CameraModel`` and its three lookups) over ``depz_camera_model_of_serial`` /
+"""The DEPZ product catalog's camera models
+ over ``depz_camera_model_of_serial`` /
 ``_of_pid`` / ``_of_sku``: the catalog is the native library's (generated from
 ``contracts/camera_models.json``)."""
 from __future__ import annotations

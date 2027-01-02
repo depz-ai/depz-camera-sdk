@@ -293,7 +293,7 @@ TEST_CASE("versions, globs, the host") {
 }
 
 TEST_CASE("the SDK's manifest: onnx-cuda is not offered on linux-aarch64, with the contract's reason") {
-  // engines.json engine_platform_unoffered (F-arm-08); the reference reads the same row.
+  // engines.json engine_platform_unoffered.
   const Manifest &m = Manifest::builtin();
   const std::string *why = m.platform_unoffered_reason("onnx-cuda", "linux-aarch64");
   REQUIRE(why != nullptr);
@@ -306,7 +306,7 @@ TEST_CASE("the SDK's manifest: onnx-cuda is not offered on linux-aarch64, with t
 TEST_CASE("the SDK's manifest: the engines that cannot exist on Android have a row, and say it there") {
   // OpenVINO, TensorRT, DirectML and MIGraphX have no Android build (the viewer app showed
   // "OpenVINO · CPU: Not installed", 2026-12-07): describe says the contract's reason, flagged,
-  // so depz_describe_engines marks the engine hidden; the reference reads the same rows.
+  // so depz_describe_engines marks the engine hidden.
   const Manifest &m = Manifest::builtin();
   for (const char *slug : {"openvino-GPU", "openvino-NPU", "openvino-CPU", "tensorrt-fp16", "tensorrt-fp32", "onnx-dml",
                            "onnx-migraphx"})
@@ -331,8 +331,7 @@ TEST_CASE("the SDK's manifest: the engines that cannot exist on Android have a r
 }
 
 TEST_CASE("the SDK's manifest: every engine kind's options, as engines.json lists them") {
-  // depz_engine_info_t.options: what build_inference(engine_options=...) takes per kind; the
-  // reference checks the list against its engine classes (test_engine_options.py).
+  // depz_engine_info_t.options: what build_inference(engine_options=...) takes per kind.
   const Manifest &m = Manifest::builtin();
   const std::map<std::string, std::vector<std::string>> want = {
       {"onnx", {"num_threads", "max_concurrent_runs"}},
@@ -364,7 +363,7 @@ TEST_CASE("EngineInfo.runtime_version is the runtime's major.minor.patch: the co
 #endif
 }
 
-TEST_CASE("an engine's precisions: a TensorRT engine its slug's own, any other its kind's (the reference's)") {
+TEST_CASE("an engine's precisions: a TensorRT engine its slug's own, any other its kind's") {
   // registry._precisions: tensorrt-fp16 computes in fp16 only, tensorrt-fp32 in fp32 only; the
   // other kinds list engines.json engines[].precisions.
   const Manifest &m = Manifest::builtin();
@@ -1122,7 +1121,7 @@ TEST_CASE("one ONNX Runtime per process: the resolver") {
   CHECK(resolve_ort_flavour(cpu_only, "", "onnx-cpu", &why) == "ort-cpu");
   CHECK(resolve_ort_flavour({}, "", "onnx-cpu", &why).empty());
   CHECK(why.empty());  // none installed: the caller says "engine pack not installed"
-  // No installed build offers it (the CPU build and onnx-cuda): the reference's reason, loaded or not.
+  // No installed build offers it (the CPU build and onnx-cuda): this reason, loaded or not.
   CHECK(resolve_ort_flavour(cpu_only, "", "onnx-cuda", &why).empty());
   CHECK(why == "ONNX Runtime is installed but does not offer onnx-cuda on this host");
   CHECK(resolve_ort_flavour(cpu_only, "ort-cpu", "onnx-cuda", &why).empty());
@@ -1171,7 +1170,7 @@ TEST_CASE("the SDK's manifest: the migraphx pack - onnxruntime-migraphx 1.25.0 f
   CHECK(host_refusal(*row, "linux-x86_64", "2.35") ==
         "the component needs glibc 2.38 or newer; this host has glibc 2.35");
   CHECK(host_refusal(*row, "linux-x86_64", "2.39").empty());
-  // the engine is listed before the CPU engines in the order (describe_engines), as in the reference
+  // the engine is listed before the CPU engines in the order (describe_engines)
   const auto at = [&](const char *slug) { return std::find(m.order.begin(), m.order.end(), slug) - m.order.begin(); };
   CHECK(at("onnx-migraphx") < at("openvino-CPU"));
   CHECK(at("onnx-migraphx") < at("onnx-cpu"));
@@ -1192,7 +1191,7 @@ TEST_CASE("one ONNX Runtime per process: an AMD host - the MIGraphX build serves
   const std::vector<OrtCandidate> amd = {cand("ort-cpu"), cand("ort-migraphx")};
   CHECK(resolve_ort_flavour(amd, "", "onnx-migraphx", &why) == "ort-migraphx");
   CHECK(resolve_ort_flavour(amd, "", "onnx-cpu", &why) == "ort-migraphx");  // the most capable serves the CPU too
-  // only the CPU build: the reference's reason
+  // only the CPU build: this reason
   CHECK(resolve_ort_flavour({cand("ort-cpu")}, "", "onnx-migraphx", &why).empty());
   CHECK(why == "ONNX Runtime is installed but does not offer onnx-migraphx on this host");
   // the CUDA 12 build installed too: it is the process's, and it offers no MIGraphX
@@ -1380,8 +1379,8 @@ TEST_CASE("a component is found in the first directory that has it; the pinned v
 
 TEST_CASE("a pip folder is the ONNX Runtime build whose files are all there: a CPU wheel is not the CUDA build") {
   // onnxruntime's CPU wheel and onnxruntime-gpu's both hold libonnxruntime; only the GPU one
-  // holds the CUDA provider. The reference asks ONNX Runtime for its providers: the CPU wheel's
-  // folder offers no onnx-cuda, and the CPU build (not the CUDA one) serves onnx-cpu.
+  // holds the CUDA provider.The CPU wheel's folder offers no onnx-cuda, and the CPU build (not the CUDA one)
+  // serves onnx-cpu.
   TempDir w, pip;
   const Wheel wa = make_wheel(w.path, "1.2.3");
   json j = json::parse(manifest_json({{"cpu", "ort-a", "1.2.3", 0, {"onnx-cpu"}, &wa},
@@ -1395,7 +1394,7 @@ TEST_CASE("a pip folder is the ONNX Runtime build whose files are all there: a C
     l.add_search_path(pip.str());
     CHECK(l.find_component(*m.component("ort-a")).dir == pip.str());
     CHECK(l.find_component(*m.component("ort-b")).dir.empty());
-    // the reference: ONNX Runtime installed, its providers lack CUDA
+    // ONNX Runtime is installed, its providers lack CUDA
     const EngineState cuda = l.describe("onnx-cuda");
     CHECK(cuda.installed);
     CHECK(cuda.reason == "ONNX Runtime is installed but does not offer onnx-cuda on this host");
@@ -1417,9 +1416,9 @@ TEST_CASE("a pip folder is the ONNX Runtime build whose files are all there: a C
 
 TEST_CASE("a pip folder's build is the wheel whose RECORD has its core library: a CPU wheel over a GPU one") {
   // onnxruntime installed over onnxruntime-gpu: the GPU wheel's provider libraries stay beside the
-  // CPU wheel's libonnxruntime, whose providers have no CUDA (the reference's
-  // get_available_providers: Azure, CPU). Both dist-infos list the core library; only the CPU
-  // one's RECORD has the hash of the file there now, so the folder is the CPU build.
+  // CPU wheel's libonnxruntime, whose providers have no CUDA.
+  // Both dist-infos list the core library; only the CPU one's RECORD has the hash of the file there now, so
+  // the folder is the CPU build.
   TempDir w, site;
   const Wheel wa = make_wheel(w.path, "1.2.3");
   json j = json::parse(manifest_json({{"cpu", "ort-a", "1.2.3", 0, {"onnx-cpu"}, &wa},
@@ -1531,7 +1530,7 @@ std::string record_hash_of(const fs::path &file) {
 TEST_CASE("onnx-cuda's reason names the build that replaced the CUDA build's files in a pip folder") {
   // pip of [cuda12-bundled,dml] at once (the Windows walk): onnxruntime-directml installed over
   // onnxruntime-gpu. The folder is the DirectML build; onnx-cuda says which wheel owns the core
-  // library and whose files it replaced (the reference's registry.ort_distributions).
+  // library and whose files it replaced.
   TempDir w, site;
   const Wheel wa = make_wheel(w.path, "1.2.3");
   json j = json::parse(manifest_json({{"cpu", "ort-a", "1.2.3", 0, {"onnx-cpu"}, &wa},
@@ -1621,7 +1620,7 @@ TEST_CASE("a pip folder's ONNX Runtime of another version: taken within the rang
   }
 }
 
-TEST_CASE("an engine that needs a newer runtime (engine_runtime_min): not available below it, the reference's reason") {
+TEST_CASE("an engine that needs a newer runtime (engine_runtime_min): not available below it, with its reason") {
   // F-mac-07: Python 3.10's onnxruntime 1.23.2 runs part of a model on the CPU under CoreML;
   // onnx-coreml is described not available there (onnx-cpu of the same runtime is).
   TempDir w, older, newer;
@@ -1701,7 +1700,7 @@ TEST_CASE("a CUDA pack's engine: not available without the NVIDIA driver, nor a 
   // F-win-17 / F-cloud-02 / F-cloud-06: onnx-cuda was described available on a host without a
   // driver, with a driver older than its CUDA line, or with a lean cudaNN pack and no system
   // cuBLAS / cuDNN, and refused when made. Describe finds them from files and loads nothing
-  // (a fake host root here); the reference's words (cuda_libs.installed_cuda_refusal).
+  // (a fake host root here).
   TempDir w, site, root;
   const Wheel wa = make_wheel(w.path, "1.2.3");
   json j = json::parse(manifest_json({{"cuda12", "ort-a", "1.2.3", 0, {"onnx-cpu", "onnx-cuda"}, &wa}}));
@@ -1962,7 +1961,7 @@ TEST_CASE("a platform row's serves: an engine the build of this platform does no
   json j = json::parse(manifest_json({{"cpu", "ort-a", "1.2.3", 0, {"onnx-cpu"}, &wa}}));
   j["packs"]["cpu"]["engines"] = {"onnx-cpu", "onnx-coreml"};
   {
-    // No ONNX Runtime at all: the reference's "ONNX Runtime is not installed" for onnx-coreml, no
+    // No ONNX Runtime at all: "ONNX Runtime is not installed" for onnx-coreml, no
     // install hint (this platform's cpu build would not offer it); onnx-cpu names its pack.
     const Manifest m = Manifest::parse(j.dump());
     Loader l(loader_config(m, {plugins("good")}));
@@ -2634,8 +2633,7 @@ TEST_CASE("two ONNX Runtime packs installed: exactly one runtime mapped; the oth
 
 TEST_CASE("an ONNX Runtime build with no file for this platform: its engine says so, not that another build is loaded") {
   // A Jetson (linux-aarch64): the cpu pack's build installed and loaded, the CUDA builds have no
-  // row for the platform. onnx-cuda's reason is the platform's (the reference: ONNX Runtime does
-  // not offer onnx-cuda there), not "another ONNX Runtime build is loaded".
+  // row for the platform. onnx-cuda's reason is the platform's, not "another ONNX Runtime build is loaded".
   TempDir w, dir;
   const Wheel wa = make_wheel(w.path, "1.2.3"), wb = make_wheel(w.path, "1.3.0");
   json j = json::parse(manifest_json({{"cpu", "ort-a", "1.2.3", 0, {"onnx-cpu"}, &wa},
@@ -2687,8 +2685,8 @@ TEST_CASE("a CUDA pack without a file for the platform: CUDA engines are not off
 
 TEST_CASE("an engine not offered on this platform (engine_platform_unoffered): the contract's reason, no install hint") {
   // onnx-cuda on linux-aarch64 (F-arm-08): the CUDA packs have no file there; describe, probe and
-  // open say the contract's reason (the reference's describe_engines says the same), flagged, with
-  // no command to run. On a platform it does not name, the pack's own reason stays.
+  // open say the contract's reason, flagged, with no command to run. On a platform it does not name, the
+  // pack's own reason stays.
   TempDir w, dir;
   const Wheel wa = make_wheel(w.path, "1.2.3"), wb = make_wheel(w.path, "1.3.0");
   json j = json::parse(manifest_json({{"cpu", "ort-a", "1.2.3", 0, {"onnx-cpu"}, &wa},
@@ -3327,8 +3325,8 @@ TEST_CASE("fetcher: verify finds a changed file") {
 
 // F-arm-pi5-01: an installed ONNX Runtime cut short (an interrupted copy, a disk error) made
 // glibc's dlopen die with SIGBUS, while describe listed it as available. Now it is never opened,
-// by two guards: the files' SHA-256 its install recorded ("runtime damaged", the reference's
-// words; engines_api_tests checks them in full), and for a runtime whose record lists no hashes
+// by two guards: the files' SHA-256 its install recorded ("runtime damaged"; engines_api_tests checks them
+// in full), and for a runtime whose record lists no hashes
 // (or one found outside _runtimes) an ELF whose segments or headers lie past its end
 // (elf_cut_short: "the installed <component> runtime is damaged (...)"). Either way the engine is
 // refused with a DepzError, nothing is mapped, and install puts the runtime back.

@@ -101,12 +101,12 @@ namespace Depz.Camera.Sdk.Tests
                 yield return $"{what}: projection {g.Projection}";
             foreach (var (k, got) in new[] { ("theta0", g.Window.Theta0), ("phi0", g.Window.Phi0), ("pitch", g.Window.Pitch),
                          ("h_rad", g.Window.HRad), ("v_rad", g.Window.VRad) })
-                if (!Near(Num(Get(w, k)), got, 1e-9)) yield return $"{what}: {k} {got}, the reference's {Num(Get(w, k))}";
+                if (!Near(Num(Get(w, k)), got, 1e-9)) yield return $"{what}: {k} {got}, expected {Num(Get(w, k))}";
             // the whole window and the images' place in it (a region's; else the images, 0, 0)
             foreach (var (k, got) in new[] { ("frame_width", g.Window.FrameWidth), ("frame_height", g.Window.FrameHeight),
                          ("x0", g.Window.X0), ("y0", g.Window.Y0) })
                 if (Get(w, k) is not JsonElement e) yield return $"{what}: the vector has no {k}";
-                else if (e.GetInt32() != got) yield return $"{what}: {k} {got}, the reference's {e.GetInt32()}";
+                else if (e.GetInt32() != got) yield return $"{what}: {k} {got}, expected {e.GetInt32()}";
         }
 
         [Fact]
@@ -187,7 +187,7 @@ namespace Depz.Camera.Sdk.Tests
                     case "depz_calibration_with_canvas":
                     {
                         var st = RawCanvas(cal, e);
-                        if (Name(st) != code) bad.Add($"{what}: status {Name(st)}, the reference's {code}");
+                        if (Name(st) != code) bad.Add($"{what}: status {Name(st)}, expected {code}");
                         // the binding refuses what the request cannot hold before the library sees it
                         var got = CodeOf(() => { using var _ = cal.WithCanvas(canvas!.Value.W, canvas.Value.H, view: RequestOf(e.GetProperty("view"))); });
                         if (Name(got) != code) bad.Add($"{what}: the binding gives {Name(got)}");
@@ -379,7 +379,7 @@ namespace Depz.Camera.Sdk.Tests
                     if (!Near(Num(Get(win, "cx")), g.Window.Cx, 1e-9) || !Near(Num(Get(win, "cy")), g.Window.Cy, 1e-9))
                         bad.Add($"{what}: centre {g.Window.Cx}, {g.Window.Cy}");
                     foreach (var (key, got) in new[] { ("h_fov_deg", g.HFovDeg), ("v_fov_deg", g.VFovDeg), ("d_fov_deg", g.DFovDeg), ("px_per_deg", g.PxPerDeg) })
-                        if (!Near(Num(Get(fig, key)), got, 1e-9)) bad.Add($"{what}: {key} {got}, the reference's {Num(Get(fig, key))}");
+                        if (!Near(Num(Get(fig, key)), got, 1e-9)) bad.Add($"{what}: {key} {got}, expected {Num(Get(fig, key))}");
                     if (!Near(Num(Get(fig, "lens_px_per_deg")), g.LensPxPerDeg, 1e-3)) bad.Add($"{what}: lens_px_per_deg {g.LensPxPerDeg}");
                     if (!Near(Num(Get(fig, "valid_fraction")), g.ValidFraction, 1e-3)) bad.Add($"{what}: valid_fraction {g.ValidFraction}");
                     if (Get(fig, "edge_accuracy") == null)
@@ -402,8 +402,8 @@ namespace Depz.Camera.Sdk.Tests
                             var got = g.OutlineLeftPx[8 * oi];
                             foreach (var (d, gv) in new[] { (0, (double)got.X), (1, (double)got.Y) })
                             {
-                                if (IsNull(pt[d])) { if (!double.IsNaN(gv)) bad.Add($"{what}: outline {oi} {gv}, the reference's NaN"); }
-                                else if (!Near(Num(pt[d]), gv, 1e-5)) bad.Add($"{what}: outline {oi} {gv}, the reference's {Num(pt[d])}");
+                                if (IsNull(pt[d])) { if (!double.IsNaN(gv)) bad.Add($"{what}: outline {oi} {gv}, expected NaN"); }
+                                else if (!Near(Num(pt[d]), gv, 1e-5)) bad.Add($"{what}: outline {oi} {gv}, expected {Num(pt[d])}");
                             }
                         }
                         oi++;
@@ -422,7 +422,7 @@ namespace Depz.Camera.Sdk.Tests
                         var ray = g.PixelToRay(u, v);
                         var want = rays[i];
                         foreach (var (d, got) in new[] { (0, ray.X), (1, ray.Y), (2, ray.Z) })
-                            if (!(Math.Abs(got - Num(want[d])) <= 1e-9)) bad.Add($"{what}: ray {i}[{d}] {got}, the reference's {Num(want[d])}");
+                            if (!(Math.Abs(got - Num(want[d])) <= 1e-9)) bad.Add($"{what}: ray {i}[{d}] {got}, expected {Num(want[d])}");
                         var px = g.RayToPixel(ray);
                         var b = back[i];
                         if (IsNull(b[0])) { if (px != null) bad.Add($"{what}: back {i} reached"); }
@@ -430,7 +430,7 @@ namespace Depz.Camera.Sdk.Tests
                         {
                             double bu = Num(b[0]), bv = Num(b[1]);
                             if (!(Math.Abs(pu - bu) <= 1e-9 * Math.Max(1, Math.Abs(pu)) + 1e-9) || !(Math.Abs(pv - bv) <= 1e-9 * Math.Max(1, Math.Abs(pv)) + 1e-9))
-                                bad.Add($"{what}: back {i} ({pu}, {pv}), the reference's ({bu}, {bv})");
+                                bad.Add($"{what}: back {i} ({pu}, {pv}), expected ({bu}, {bv})");
                         }
                         else bad.Add($"{what}: back {i} not reached");
                         var m = g.Mask[(int)v * g.Width + (int)u] != 0;
@@ -439,8 +439,8 @@ namespace Depz.Camera.Sdk.Tests
                         {
                             var r = g.DisparityToRange(Num(Get(dd, "disparity")), u, v);
                             var wr = dd.GetProperty("formula_range")[i];
-                            if (IsNull(wr)) { if (!double.IsNaN(r)) bad.Add($"{what}: range {i} {r}, the reference's NaN"); }
-                            else if (!Near(Num(wr), r, 1e-9)) bad.Add($"{what}: range {i} d {Num(Get(dd, "disparity"))} {r}, the reference's {Num(wr)}");
+                            if (IsNull(wr)) { if (!double.IsNaN(r)) bad.Add($"{what}: range {i} {r}, expected NaN"); }
+                            else if (!Near(Num(wr), r, 1e-9)) bad.Add($"{what}: range {i} d {Num(Get(dd, "disparity"))} {r}, expected {Num(wr)}");
                         }
                         i++;
                         points++;

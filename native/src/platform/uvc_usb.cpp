@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// uvc_usb.hpp: the reference's platform/uvc_usb.py and usbfs.usb_error, without system calls.
+// uvc_usb.hpp, without system calls.
 #include "platform/uvc_usb.hpp"
 
 #include <algorithm>

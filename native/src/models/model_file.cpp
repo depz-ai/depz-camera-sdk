@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Model files into the cache: the reference's inference/model_file.py and
-// inference/_download.py.
+// Model files into the cache.
 #include "common/read_json.hpp"
 #include "models/model_file.hpp"
 
@@ -222,7 +221,7 @@ std::string resolve_link(const std::string &slug, progress::Teller *tell) {
     nlohmann::json d = e.details();
     d["slug"] = slug;
     const std::string why = e.what();
-    // no connection: said as it is (the reference's _resolve_url), the slug in the details
+    // no connection: said as it is, the slug in the details
     if (e.code() == DEPZ_E_DOWNLOAD_FAILED && net::nothing_reached(why))
       throw EngineError(DEPZ_E_DOWNLOAD_FAILED, why, d);
     throw EngineError(e.code() == DEPZ_E_UNAVAILABLE ? DEPZ_E_UNAVAILABLE : DEPZ_E_DOWNLOAD_FAILED,
@@ -397,7 +396,7 @@ void fetch_slug_once(const ModelFile &f, Arrived &to, progress::Teller &tell, co
     d["slug"] = f.slug;
     if (!d.contains("status")) d["status"] = d.contains("http_status") ? d["http_status"] : nlohmann::json(nullptr);
     const std::string why = e.what();
-    // no connection: said as it is (the reference's _fetch), the request names the model
+    // no connection: said as it is, the request names the model
     if (e.code() == DEPZ_E_DOWNLOAD_FAILED && net::nothing_reached(why))
       throw EngineError(DEPZ_E_DOWNLOAD_FAILED, why, d);
     throw EngineError(DEPZ_E_DOWNLOAD_FAILED, "download of slug '" + f.slug + "' failed: " + why, d);
@@ -448,7 +447,7 @@ std::pair<uint64_t, std::string> fetch_slug(const ModelFile &f, Arrived &to, pro
 void write_meta(const std::string &target, uint64_t size, const std::string &sha256, const std::string &slug) {
   const std::string path = meta_path(target);
   const std::string tmp = unique_temp_path(path);
-  // json.dumps' default form, as the reference writes it
+  // json.dumps' default form
   const std::string text = "{\"size\": " + std::to_string(size) + ", \"sha256\": " + nlohmann::json(sha256).dump() +
                            ", \"slug\": " + nlohmann::json(slug).dump() + "}";
   std::FILE *f = u8::fopen(tmp, "wb");

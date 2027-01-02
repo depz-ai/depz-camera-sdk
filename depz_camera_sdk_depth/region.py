@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The region of interest, the client: :func:`plan_region` over the native region plan
-(depz/depth.h ``depz_plan_region``), its :class:`RegionPlan` and :class:`RegionStatus` (the
-reference's ``depz_camera_sdk_depth/region.py``). Every calibration shows a region: a
+(depz/depth.h ``depz_plan_region``), its :class:`RegionPlan` and :class:`RegionStatus`.
+ Every calibration shows a region: a
 wide-angle one a part of its view window.
 """
 from __future__ import annotations

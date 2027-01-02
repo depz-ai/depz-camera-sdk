@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""DEPZ camera SDK, the client Python SDK: the reference SDK's interface over the
+"""DEPZ camera SDK, the Python SDK over the
 native library (``libdepz``, its C ABI, through ``depz/depz.hpp`` and nanobind).
 
-The layout follows the reference's modules: ``errors``, ``_controls``, ``_settings``,
+``errors``, ``_controls``, ``_settings``,
 ``system``, ``cache_dir``, ``logging_setup``, ``pipeline/types.py`` and
 ``sources/types.py`` are pure Python;
 the rest binds ``_native``. What the C ABI does not offer yet raises
@@ -36,11 +36,11 @@ from .system import AttachedCamera, SystemInfo, system_info
 from .timing import host_clock_ns
 from .timing.exposure_sets import EXPOSURE_LOW_BLUR, EXPOSURE_LOW_LIGHT, EXPOSURE_LOW_NOISE
 
-__version__ = "0.9.10"
+__version__ = "0.10.0"
 """The client package's version."""
 
-# The native library this package runs on (``depz_version()``); public names are
-# only the reference's (contracts/sdk/public_surface.json).
+# The native library this package runs on (``depz_version()``); the public names:
+# contracts/sdk/public_surface.json.
 _NATIVE_VERSION: str = _native.version()
 
 __all__ = [
@@ -72,8 +72,8 @@ __all__ = [
 
 
 # Two OpenCV builds in one environment (a pip upgrade from 0.3.4 keeps opencv-python next to the
-# headless one): one warning with the fix, from package metadata alone (the reference does it in
-# _runtime.initialize; the client does not import cv2 here).
+# headless one): one warning with the fix, from package metadata alone (cv2 is not
+# imported here).
 from ._runtime import warn_two_opencv_builds as _warn_two_opencv_builds  # noqa: E402
 _warn_two_opencv_builds()
 del _warn_two_opencv_builds

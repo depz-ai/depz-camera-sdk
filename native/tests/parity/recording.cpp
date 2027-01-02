@@ -11,10 +11,10 @@
 //                   tags, the streams, the attachment's bytes, every track packet) and
 //                   that every packet's bytes are what the native JSON writer makes of it;
 //       reader    - what the native replay (every_frame, unpaced) delivers frame by frame;
-//       writer    - the native recorder fed as the reference was (writer_feed) writes a
+//       writer    - the native recorder fed (writer_feed) writes a
 //                   file whose container facts are the vectors' and whose packets and
 //                   camera.json are the committed file's, byte for byte;
-//   - refused: schemas 3, 4, 5 are refused with the reference's code and details.
+//   - refused: schemas 3, 4, 5 are refused with the recorded code and details.
 // The migration (tiny_schema3.mkv rewritten) is depz-camera-tools': not ported.
 #include <depz/depth.h>
 #include <depz/depz.h>
@@ -305,7 +305,7 @@ json replay_script(const fs::path &file, const json &want) {
 
 const rec::ojson &ord(const rec::ojson &j) { return j; }
 
-// The native recorder fed as the reference was (vectors' writer_feed), into path.
+// The native recorder fed (vectors' writer_feed), into path.
 void record(const rec::ojson &feed, const std::vector<std::string> &payloads, const fs::path &path) {
   rec::RecorderOptions o;
   o.path = path.string();
@@ -427,7 +427,7 @@ void record(const rec::ojson &feed, const std::vector<std::string> &payloads, co
 }  // namespace
 
 // The vectors' turned_replay: the recording through a pipeline of the C ABI (no stages, streams raw
-// and rectified, every frame); each image of each frame against the reference's (its rows x columns
+// and rectified, every frame); each image of each frame against the recorded one (its rows x columns
 // and bytes exact, its mean per channel within the decode tolerance), and the source's size.
 void turned_replay(Check &c, const fs::path &path, const json &want, double tolerance) {
   auto fail_on = [](depz_status s, const char *what) {
@@ -482,13 +482,13 @@ void turned_replay(Check &c, const fs::path &path, const json &want, double tole
       depz_image_t img{};
       img.struct_size = sizeof img;
       const bool have = depz_frame_image(f, kind, &img) == DEPZ_OK && img.data != nullptr;
-      if (!c.truth(at + "." + key + (have ? " not in the reference's" : " missing"), have == images.contains(key)) ||
+      if (!c.truth(at + "." + key + (have ? " not in the vectors" : " missing"), have == images.contains(key)) ||
           !have)
         continue;
       const json &w = images.at(key);
       c.equal(at + "." + key + " rows", static_cast<int64_t>(img.height), w.at("hw")[0].get<int64_t>());
       c.equal(at + "." + key + " columns", static_cast<int64_t>(img.width), w.at("hw")[1].get<int64_t>());
-      // the BGR rows, packed (the reference's tobytes of a contiguous array)
+      // the BGR rows, packed
       std::string rows;
       const size_t row = static_cast<size_t>(img.width) * 3;
       for (int32_t y = 0; y < img.height; y++)
@@ -532,7 +532,7 @@ void rerecorded(Check &c, const fs::path &dir, const json &want) {
     vt.slug = "rerecord-constant";
     vt.mono = 1;
     vt.outputs_depth = 1;
-    vt.input_width = 64;  // the clips' eye (the reference's engine: input shape 1 x 3 x 36 x 64)
+    vt.input_width = 64;  // the clips' eye
     vt.input_height = 36;
     vt.infer = [](void *, const depz_image_t *left, const depz_image_t *, float *out, int32_t stride) {
       for (int32_t y = 0; y < left->height; y++)
@@ -629,7 +629,7 @@ void rerecorded(Check &c, const fs::path &dir, const json &want) {
     const auto size = base->image_size();
     c.truth("base_calibration_image_size", json{size[0], size[1]} == w.at("base_calibration_image_size"));
   }
-  c.truth("pipeline " + to_json(back.recorded_pipeline()).dump() + ", the reference's " + w.at("pipeline").dump(),
+  c.truth("pipeline " + to_json(back.recorded_pipeline()).dump() + ", expected " + w.at("pipeline").dump(),
           to_json(back.recorded_pipeline()) == w.at("pipeline"));
   json tracks = json::array();
   {
@@ -640,8 +640,8 @@ void rerecorded(Check &c, const fs::path &dir, const json &want) {
     std::sort(titles.begin(), titles.end());
     for (const auto &t : titles) tracks.push_back(t);
   }
-  c.truth("tracks " + tracks.dump() + ", the reference's " + w.at("tracks").dump(), tracks == w.at("tracks"));
-  c.truth("frames: the reference's " + w.at("frames").dump(), frames == w.at("frames"));
+  c.truth("tracks " + tracks.dump() + ", expected " + w.at("tracks").dump(), tracks == w.at("tracks"));
+  c.truth("frames: expected " + w.at("frames").dump(), frames == w.at("frames"));
   c.equal("payloads_as_replayed", written == fed, w.at("payloads_as_replayed").get<bool>());
 }
 
@@ -692,10 +692,10 @@ void written_times(Check &c, const json &t, const fs::path &path) {
   for (const rec::MkvBlock &b : mkv.blocks(*mkv.video_track())) frames.push_back(b.time_ms * 1000);
   const json tracks = container_facts(mkv, json::array()).at("tracks");
   for (const json &p : tracks.at("calibration")) calibration.push_back(p.at("rel_us"));
-  c.truth("frames " + frames.dump() + ", the reference's " + t.at("frames_us").dump(), frames == t.at("frames_us"));
-  c.truth("recording " + tracks.at("recording").dump() + ", the reference's " + t.at("recording").dump(),
+  c.truth("frames " + frames.dump() + ", expected " + t.at("frames_us").dump(), frames == t.at("frames_us"));
+  c.truth("recording " + tracks.at("recording").dump() + ", expected " + t.at("recording").dump(),
           tracks.at("recording") == t.at("recording"));
-  c.truth("calibration " + calibration.dump() + ", the reference's " + t.at("calibration_us").dump(),
+  c.truth("calibration " + calibration.dump() + ", expected " + t.at("calibration_us").dump(),
           calibration == t.at("calibration_us"));
 }
 }  // namespace

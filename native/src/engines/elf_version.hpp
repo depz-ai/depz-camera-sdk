@@ -43,8 +43,7 @@ std::string elf_symbol_version(const std::string &path, const std::string &prefi
 std::string embedded_build_version(const std::string &path);
 // The version written in a file's bytes after `marker` ("librknnrt version: 2.5.0 (...)"
 // -> "2.5.0": digits, letters, '.', '+', '-'), "" when the marker is not there. A runtime
-// without ELF version definitions (Rockchip's librknnrt) names itself this way; the
-// reference reads it the same way (engines/rknn_engine.py, runtime_version).
+// without ELF version definitions (Rockchip's librknnrt) names itself this way.
 std::string version_after_marker(const std::string &path, const std::string &marker);
 
 }  // namespace depz::engines

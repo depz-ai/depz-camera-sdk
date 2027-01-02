@@ -13,7 +13,7 @@ namespace depz::parity {
 
 namespace {
 
-// A camera model as the reference's CameraModel record.
+// A camera model.
 json model_json(const cameras::CameraModel &m) {
   return {{"id", m.id},
           {"sku", m.sku},

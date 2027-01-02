@@ -3,7 +3,7 @@
 // The library's log records (c_api.md section 7, "Logs"): handed to the
 // context's handler (depz_config_t.log), those at or above its log_level. A
 // context without a handler is silent: the library never writes to stderr or a
-// file. `logger` is the reference module that logs the same event and `msg` one
+// file. `logger` is the Python module that names the event and `msg` one
 // English line for logs; the events, their loggers and levels are
 // contracts/sdk/log_events.json.
 //
@@ -23,7 +23,7 @@
 
 namespace depz::detail {
 
-// The logger names (the reference's modules), one place.
+// The logger names, one place.
 namespace loggers {
 inline constexpr const char *camera_source = "depz_camera_sdk.sources.camera_source";
 inline constexpr const char *camera_info = "depz_camera_sdk.cameras.camera_info";  // the scan (scan_cameras, find_camera)
@@ -39,7 +39,7 @@ inline constexpr const char *recalibration = "depz_camera_sdk.recalibration.cont
 inline constexpr const char *correction_store = "depz_camera_sdk.cameras.correction_store";
 inline constexpr const char *model_file = "depz_camera_sdk_inference.model_file";
 inline constexpr const char *depth_stage = "depz_camera_sdk_depth.stage";  // the depth stage (depth-no-intrinsics)
-// An engine's channel (engines/base.py: one per engine kind, the reference's engine module logs on it).
+// An engine's channel (one per engine kind).
 inline std::string engine(const std::string &kind) { return "depz_camera_sdk_inference.engines." + kind; }
 }  // namespace loggers
 

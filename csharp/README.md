@@ -171,7 +171,7 @@ DepzSdk.Configure(new Settings
 });
 ```
 
-`logger` is the reference SDK's module path (`depz_camera_sdk.pipeline.pipeline`, ...;
+`logger` is the Python SDK's module path (`depz_camera_sdk.pipeline.pipeline`, ...;
 `contracts/sdk/log_events.json`), so the records can be filed with the Python SDK's records.
 The handler is called from any of the SDK's threads, also while a context is released. It
 must be thread-safe and must not call into the SDK. An exception it throws is dropped.

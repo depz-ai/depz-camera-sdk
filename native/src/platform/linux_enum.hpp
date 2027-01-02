@@ -28,8 +28,7 @@ struct UsbVideoDevice {
   std::optional<std::string> product, interface, usb_serial, vid, pid;  // vid, pid lower case
   std::optional<std::string> usb_port;  // the sysfs name of the USB device ("3-3.1"): the write lock's key
   // The camera's name: the one of the interface and the product string that
-  // is a DEPZ name (cameras::camera_identity, the reference's rule); none
-  // when the device has neither string.
+  // is a DEPZ name (cameras::camera_identity); none when the device has neither string.
   std::optional<std::string> label() const {
     std::string name = cameras::camera_identity(vid, pid, interface, product, usb_serial).name;
     if (name.empty()) return std::nullopt;

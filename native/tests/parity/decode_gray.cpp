@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The family `decode-gray` (contracts/imaging/decode_gray.json): the reference's
+// The family `decode-gray` (contracts/imaging/decode_gray.json): the recorded answers of
 // FrameSource.decode_to_gray, the recalibration's decode. For each payload (MJPG,
 // YUYV; stereo, mono; an odd size), eye layout and reduce: the size, the sha256 of
 // the rows (exact) and the mean (within mean_tolerance); payloads that decode to

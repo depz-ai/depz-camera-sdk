@@ -80,12 +80,10 @@ typedef struct {
   depz_status (*t0)(void *user, depz_source_anchors_t *out);
   /* The source's calibration in force (Python: FrameSource.active_calibration):
    * called when a pipeline is made on the source (depz_pipeline_create, the
-   * caller's thread, the source maybe not open yet: the reference's Pipeline
-   * reads active_calibration at its making, pipeline.py:303; not while
+   * caller's thread, the source maybe not open yet; not while
    * another pipeline runs on it), after every open that succeeded (reopens
    * included, the opening thread) and after every grab that gave a frame
-   * (the pipeline's worker), as the reference's pipeline reads it per frame
-   * (pipeline.py _sync_calibration_to_source).
+   * (the pipeline's worker).
    * Never at the same time as the source's grab or close (the same thread,
    * after the grab returned): a source needs no lock for it. A failure at
    * the pipeline's making fails depz_pipeline_create with that status.
@@ -101,27 +99,23 @@ typedef struct {
    * The first one given, at an open or at a grab, is the source's base
    * calibration, as a camera's or a recording's (depz_source_base_calibration);
    * the latest is its active one (depz_source_active_calibration); before the
-   * first both give DEPZ_E_UNAVAILABLE. The pipeline takes it as the reference
-   * takes a replay's: depz_pipeline_calibration gives it, frames are
+   * first both give DEPZ_E_UNAVAILABLE. The pipeline takes it as
+   * it takes a replay's: depz_pipeline_calibration gives it, frames are
    * rectified with it, recalibration (available for a stereo one; its default
    * mode by the info's is_live) and depz_pipeline_apply_correction work
    * against it; the pipeline's replay_calibration_mode "none" keeps the
    * first; there is no correction store (nothing stored, no web copy).
    * - A mono calibration makes the source mono at its open, whatever the
-   *   info's is_stereo (Python: FrameSource.is_mono, sources/base.py:201-213:
+   *   info's is_stereo (Python: FrameSource.is_mono:
    *   a mono active calibration is a mono source).
-   * - The eye layout is the open's while the source is open (the reference's
-   *   pipeline takes is_mono once, at its making: pipeline.py:476): a
+   * - The eye layout is the open's while the source is open: a
    *   calibration given at a grab whose is_stereo is not the open source's
    *   (a first one included) fails the grab with DEPZ_E_CALIBRATION_MALFORMED,
    *   details {"calibration": "is_stereo", "was": ..., "now": ...}, and is not
    *   adopted; a pipeline's worker stops on it (depz_pipeline_get gives it).
-   * - A calibration of another eye size than the frames is scaled to them
-   *   (the reference's _rebuild_calibration_geometry, pipeline.py: "built for
-   *   a different SBS resolution ... adapt"), never refused.
-   * - A reopen that gives none keeps the one in force (the reference adopts a
-   *   source's calibration only when there is one: "target_cal is None:
-   *   return").
+   * - A calibration of another eye size than the frames is scaled to them,
+   *   never refused.
+   * - A reopen that gives none keeps the one in force.
    * NULL: no calibration. */
   depz_status (*calibration)(void *user, depz_calibration **out);
   /* Appended (struct_size): the source's camera controls, its DEPZ_SCOPE_CAMERA
@@ -172,14 +166,13 @@ static inline void depz_decode_options_init(depz_decode_options_t *o) {
 
 /* A camera's bytes decoded as the SDK decodes a grabbed frame, for a program's
  * own source: YUYV and NV12 (in any case, width x height their size), else MJPEG (it
- * reads its own size; as the reference, every other fourcc is read as MJPEG), each
+ * reads its own size; every other fourcc is read as MJPEG), each
  * eye then turned (opt; NULL: the defaults). *out: a new frame with the picture as
  * its DEPZ_IMAGE_RAW (BGR8), nothing else; the caller releases it
  * (depz_frame_release, c_api.md section 4). Bytes that do not decode (a corrupt
  * JPEG, empty bytes, a short YUYV or NV12 payload; an ordinary dropped frame, Python's
  * None): DEPZ_E_UNAVAILABLE. A rotation not 0, 90 or -90, or one eye turned and the
- * other not: DEPZ_E_INVALID_ARGUMENT
- * (the reference's message); fourcc or out NULL: DEPZ_E_INVALID_ARGUMENT. Python:
+ * other not: DEPZ_E_INVALID_ARGUMENT; fourcc or out NULL: DEPZ_E_INVALID_ARGUMENT. Python:
  * FrameSource.decode_to_bgr's default. */
 DEPZ_API depz_status depz_decode_bgr(const void *data, size_t size, const char *fourcc, int32_t width,
                                      int32_t height, const depz_decode_options_t *opt, depz_frame **out);
@@ -291,7 +284,7 @@ typedef struct {
    * what its info callback says); 0: 1; < 0: depz_stage_create
    * DEPZ_E_INVALID_ARGUMENT, details {"parallel_runs": n}. A pipeline without
    * pipeline_depth keeps one more frame in flight than its stages' largest (no
-   * ceiling but pipeline_depth's own), as the reference. Read at start, never
+   * ceiling but pipeline_depth's own). Read at start, never
    * per frame. Counted with or without the asynchronous four below; without
    * them no frame overlaps in this stage, whatever it says. */
   int32_t parallel_runs;

@@ -3,11 +3,8 @@
 // The calibration website seen from a program's calls (depz_config_t.calibration_web*): switched off
 // nothing touches the network, a name lookup that never returns ends with the call's time limit, and a
 // first address that swallows everything leaves time for the second.
-// The reference's tests/test_calibration_sources.py (test_switched_off_nothing_touches_the_network,
-// test_switched_on_the_same_calls_do_use_the_network, test_a_name_that_never_resolves,
-// test_the_first_address_does_not_use_up_the_time).
-// As the reference replaces socket.getaddrinfo and socket.connect, this program defines getaddrinfo
-// and connect itself: the system's libcurl, loaded by the library, then calls these (Linux only:
+// This program defines getaddrinfo and connect itself: the system's libcurl, loaded by the library, then
+// calls these (Linux only:
 // CMakeLists.txt). No camera and no site: a sysfs tree and the stand-in camera, a server on 127.0.0.1.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "abi_recalibration_scene.hpp"
@@ -313,7 +310,7 @@ TEST_CASE("calibration_web off: no call of a program touches the network; on, ea
 }
 
 TEST_CASE("a name lookup that never returns: the call ends after calibration_web_timeout_s, nothing is sent later") {
-  constexpr double kLimit = 0.4, kSlack = 1.5;  // the reference's: a loaded machine, far below the other limits
+  constexpr double kLimit = 0.4, kSlack = 1.5;  // a loaded machine, far below the other limits
   const Folder dir;
   depz::testing::HttpTestServer site;
   // the name is no site's, and the lookup is this program's own: nothing leaves this machine
@@ -328,7 +325,7 @@ TEST_CASE("a name lookup that never returns: the call ends after calibration_web
     g_lookup.stuck = true;
     g_lookup.ended = 0;
   }
-  int calls = 0;
+  int lookups = 0;
   for (const bool scan : {false, true}) {
     CAPTURE(scan);
     const auto began = std::chrono::steady_clock::now();
@@ -338,16 +335,18 @@ TEST_CASE("a name lookup that never returns: the call ends after calibration_web
     else CHECK(depz_find_camera(c.ctx, kNamed, &cam) == kNone);
     const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
     if (scan) check_named(l);
-    calls++;
     CHECK(took >= kLimit - 0.05);
     CHECK(took < kLimit + kSlack * recal_scene::kSanitizerDeadlineFactor);
-    CHECK(g_lookups == calls);  // one lookup, and it is still under way
+    // a call looks the name up once, and that is still under way (some libcurl ask for IPv4 and IPv6 apart: two)
+    CHECK(g_lookups - lookups >= 1);
+    CHECK(g_lookups - lookups <= 2);
+    lookups = g_lookups;
   }
   std::unique_lock<std::mutex> lock(g_lookup.mu);
   CHECK(g_lookup.ended == 0);
   g_lookup.stuck = false;
   g_lookup.changed.notify_all();
-  CHECK(g_lookup.changed.wait_for(lock, std::chrono::seconds(10), [&] { return g_lookup.ended == calls; }));
+  CHECK(g_lookup.changed.wait_for(lock, std::chrono::seconds(10), [&] { return g_lookup.ended == lookups; }));
   lock.unlock();
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   CHECK(site.seen().empty());

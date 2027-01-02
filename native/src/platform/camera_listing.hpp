@@ -6,8 +6,8 @@
 // of them is decided here alone, so every system lists alike. Python: the
 // list_cameras of platform.linux / .windows / .darwin, match_usb_device of
 // platform.base, and system._attached_cameras. The vectors that pin it:
-// contracts/cameras/listing.json (made by the reference, raw facts in, the
-// AttachedCamera list out); every system's vectors run on any host.
+// contracts/cameras/listing.json (raw facts in, the AttachedCamera list out); every system's vectors run on
+// any host.
 //
 // Backends:
 //  - Linux:   linux_enum.cpp (sysfs; list_usb_video_devices) -> LinuxFacts
@@ -16,9 +16,8 @@
 //  - macOS:   AVFoundation video devices (index, localized name), and the
 //             IORegistry IOUSBHostDevice nodes -> NamedCaptureFacts (macOS agent)
 //
-// A backend that cannot read its USB devices passes an empty usb_devices (the
-// reference fails open: the name alone then decides). A backend that cannot
-// list at all returns an error before calling here.
+// A backend that cannot read its USB devices passes an empty usb_devices
+// (the name alone then decides). A backend that cannot list at all returns an error before calling here.
 //
 // Internal: never installed.
 #pragma once
@@ -66,7 +65,7 @@ struct LinuxFacts {
 // name, serial, device, os_id, accessible; the rest is for the scan.
 struct ListedCamera {
   std::string os_id;        // Linux "/dev/videoN"; Windows "<enum>\x1f<n-th of name>\x1f<FriendlyName>"
-                            // (the reference's _encode_os_id); macOS "<index>:none"
+                            // macOS "<index>:none"
   std::string device;       // os_id for people (Windows: the FriendlyName)
   std::string name, serial; // what the name rule makes of the label ("DEPZ Minima", the serial)
   std::string label;        // the name the identity was read from (the USB product string if matched)

@@ -2,7 +2,7 @@
 //
 // common/stage_geometry.hpp: the pipeline prepares its stages again only when the geometry they
 // get changed. Equal geometries whose padding bytes differ are the same (a memcmp said they were
-// not: parity.canvas saw two prepares where the reference makes one); NaN equals NaN; a change of
+// not: parity.canvas saw two prepares where one is right); NaN equals NaN; a change of
 // any field is a change.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>

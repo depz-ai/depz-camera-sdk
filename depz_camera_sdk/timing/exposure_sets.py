@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The three ready sets of the SDK's automatic exposure (the reference's constants of the same
-names; depz.hpp has them for C++)."""
+"""The three ready sets of the SDK's automatic exposure (depz.hpp has them for C++)."""
 from __future__ import annotations
 
 __all__: list = []          # internal: the API is the package's __all__

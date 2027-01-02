@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The family `controls` (contracts/controls.json "coercion", made by
-// scripts/export_contracts.py from the reference's ControlOwner._coerce): every
-// declared control and every input, given as a number (depz_control_set_number)
-// or as a text (depz_control_set_text), against the value the reference stores
-// or the error code it raises. Exact. The UVC rows of the same file are the
+// scripts/export_contracts.py from Python's controls): every declared control and every input, given as a
+// number (depz_control_set_number)
+// or as a text (depz_control_set_text), against the value recorded or the error code it raises. Exact. The
+// UVC rows of the same file are the
 // camera controls' data (contracts/README.md), read by their own code.
-// "public_writes" (the reference's public camera control handle): a write of each
-// control row on the public paths - the storage rows refused with the code, message
-// and details byte for byte, every other row written - through the camera scope over
+// "public_writes": a write of each control row on the public paths - the storage rows refused with the code,
+// message and details byte for byte, every other row written - through the camera scope over
 // a stand-in handle (CameraScope, what DEPZ_SCOPE_CAMERA and depz_source_control_set_number
 // share) and, for the refusals, through both C entries on the contract's recording.
 #include <depz/depz.h>

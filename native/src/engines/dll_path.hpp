@@ -19,8 +19,8 @@ namespace depz::engines {
 // Windows: the folder of `library` (a UTF-8 path) on this process's PATH, ahead of the rest,
 // once (a folder already on it, in any letter case, is left where it is). A vendor library's
 // own LoadLibrary of a sibling by name (cuDNN's sub-libraries) searches PATH, not the folder it
-// was loaded from; the loader puts each preloaded library's folder there first, as the reference
-// does (depz_camera_sdk_inference/cuda_runtime.py). Only this process's environment changes.
+// was loaded from; the loader puts each preloaded library's folder there first.
+// Only this process's environment changes.
 // Elsewhere it does nothing (a library's RPATH finds its siblings).
 inline void put_folder_on_path(const std::string &library) {
 #if defined(_WIN32)

@@ -151,7 +151,7 @@ TEST_CASE("refusals") {
         DEPZ_E_INVALID_ARGUMENT);
   CHECK(code_of([&] { m.compute(left_of(p), right_of(p), {0, 0, 96, 40}, out.data(), 95 * 4); }) ==
         DEPZ_E_INVALID_ARGUMENT);
-  // OpenCV refuses a block not smaller than the picture (the reference's cv2.error); details name it.
+  // OpenCV refuses a block not smaller than the picture (OpenCV's own error); details name it.
   m.control_set("block_size", 41);
   CHECK(code_of([&] { m.compute(left_of(p), right_of(p), {0, 0, 96, 40}, out.data(), 96 * 4); }) ==
         DEPZ_E_INVALID_ARGUMENT);

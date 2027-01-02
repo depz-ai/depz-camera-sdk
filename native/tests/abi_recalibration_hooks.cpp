@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Online recalibration through the C ABI when something around it fails, as the reference's
-// tests/test_recalibration_controller_failures.py runs it: a store that refuses or breaks, a
-// stored correction that cannot be read or put in force, a busy pipeline, a measurement that
-// crashes. The scene is abi_recalibration's (a program's own live camera); what the reference
-// stages with its fakes and monkeypatches (a camera's storage controls, _apply, _KEEP_RETRY_S,
-// _measure, _apply_recalibration_patch) is staged here through the closed part's test seams
+// Online recalibration through the C ABI when something around it fails:
+// a store that refuses or breaks, a stored correction that cannot be read or put in force, a busy pipeline,
+// a measurement that crashes. The scene is abi_recalibration's (a program's own live camera); a camera's
+// storage controls, a refused write or a failing measurement are staged through the closed part's test seams
 // (native-private/tests/recal_test_hooks.hpp), which a test build alone has: this program
 // links libdepz's code itself. Everything else is depz_* calls. The web, where a test asks for
-// it (Rig(with_web)), is a fake (the reference's WEB): nothing here reaches a site.
+// it (Rig(with_web)), is a fake: nothing here reaches a site.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "abi_recalibration_scene.hpp"
 
@@ -37,10 +35,10 @@ namespace recal = depz::recal;
 namespace cal = depz::cal;
 using cal::Value;
 
-constexpr double STORED_PITCH = 0.001;  // the reference's STORED = {"pitch": 0.001, ...}
+constexpr double STORED_PITCH = 0.001;
 
 // A base calibration of a camera as read_base answers it (its serial and number: the key
-// the correction is bound to; the reference's fake_base_record).
+// the correction is bound to).
 Value fake_base() {
   Value calib = Value::object();
   calib.set("type", Value::text("opencv8-stereo"));
@@ -51,7 +49,7 @@ Value fake_base() {
                                      {"calibration", calib}});
 }
 
-// The camera's storage controls (its "flash": the reference's FakeStorageControls over FLASH).
+// The camera's storage controls (its "flash").
 struct Flash final : recal::ControlHandle {
   std::mutex mu;
   std::map<std::string, int64_t> values{
@@ -71,8 +69,7 @@ struct Flash final : recal::ControlHandle {
   }
 };
 
-// The calibration site's corrections of the camera (the reference's FakeWeb.corrections): the
-// newest one is the web copy.
+// The calibration site's corrections of the camera: the newest one is the web copy.
 struct Web final : cal::WebClient {
   std::mutex mu;
   std::vector<Value> corrections;
@@ -553,12 +550,11 @@ TEST_CASE("reset correction stores zero also with persist off") {
   CHECK(status(r.p).correction_pitch == 0.0);
 }
 
-// ---- the reference's vectors: contracts/recalibration/reset_vectors.json ------------------------
+// ---- the recorded vectors: contracts/recalibration/reset_vectors.json ------------------------
 
 namespace {
 
-// The vectors' camera: the scene's fake live camera, its eyes aligned and untextured (the
-// reference's FakeStereoSource: continuous mode finds nothing to correct in a case's time),
+// The vectors' camera: the scene's fake live camera, its eyes aligned and untextured,
 // recalibration in `mode` with persist and web_copy as given.
 depz_pipeline *vector_pipeline(depz_context *ctx, depz_recal_mode mode, bool persist, bool web_copy) {
   Camera *cam = nullptr;
@@ -635,13 +631,13 @@ bool same_four(const std::optional<std::array<double, 4>> &got, const json &want
 
 }  // namespace
 
-// What the reference's Recalibration.reset_correction() does (make_reset_vectors.py), case by case:
-// a camera and web copy that hold "stored"; per mode / persist / web_copy the correction in force
+// What a reset of the correction does, case by case: a camera and web copy that hold "stored"; per mode /
+// persist / web_copy the correction in force
 // at start, after the reset (its event, the correction, the mode stays, the camera's four storage
 // controls exactly, the web copy's newest or nothing sent), after a restart, and after one more with
 // the camera's controls wiped (the web is asked): never the old correction, no restore. Each case a
 // new process as far as the web copy goes (the generator clears _WEB_COPY per case).
-TEST_CASE("reset correction does what the reference's vectors say (reset_vectors.json)") {
+TEST_CASE("reset correction does what the vectors say (reset_vectors.json)") {
   const char *dir = std::getenv("DEPZ_CONTRACTS_DIR");
   REQUIRE(dir != nullptr);
   std::ifstream f(std::string(dir) + "/recalibration/reset_vectors.json");
@@ -1152,7 +1148,7 @@ TEST_CASE("a stored correction the pipeline cannot take at start stays in the ca
 
 // ---- a correction and the canvas: in force together ------------------------------------------
 
-// The reference puts recalibration's correction in force in a worker command that rebuilds the
+// Recalibration's correction is put in force in a worker command that rebuilds the
 // canvas on it (_handle_apply_recalibration: _patch_calibration), so that the calibration and its
 // layout change together. On a paused replay no frame follows: the layout must be there at once
 // (depz_pipeline_info, depz_pipeline_calibration), not at a next frame that never comes.
@@ -1185,9 +1181,9 @@ TEST_CASE("a correction on a paused replay: the active calibration and its layou
   REQUIRE(depz_replay_pause(p) == DEPZ_OK);
   // The replay paused at a frame, as the bindings' twins put it (pause, then seek): a pause
   // keeps a frame the worker was already reading (the replay's grab looks at the pause once,
-  // at its start, as the reference's _grab_synchronous); its step, after the correction's
-  // command, could adopt that frame's calibration packet, and the checks below would then
-  // read in_force in the middle of that adoption (the canvas still the one before it). The
+  // at its start); its step, after the correction's command, could adopt that frame's calibration packet,
+  // and the checks below would then read in_force in the middle of that adoption (the canvas still the one
+  // before it). The
   // seek is a worker command: it drops that frame and adopts its target's packet with the
   // canvas built on it before it returns; nothing is adopted after it.
   REQUIRE(depz_replay_seek_frame(p, 0) == DEPZ_OK);
@@ -1320,8 +1316,8 @@ void hold(Rig &rig, const json &controls, const json &web) {
 
 }  // namespace
 
-// What the reference's stored_correction / camera_calibration(corrected=True) give
-// (make_stored_correction_vectors.py), case by case, on the stand-in camera with the vectors'
+// What stored_correction / camera_calibration(corrected=True) give (make_stored_correction_vectors.py), case
+// by case, on the stand-in camera with the vectors'
 // calibration and the rig's store (its flash holds the case's controls, its web the case's copy);
 // and the corrected calibration is the one a pipeline on the same camera has in force at start.
 TEST_CASE("a camera's stored correction without a pipeline (stored_correction_vectors.json)") {
@@ -1379,8 +1375,7 @@ TEST_CASE("a camera's stored correction without a pipeline (stored_correction_ve
 }
 
 // clear_correction stores "no correction" as reset_correction stores it: the camera's controls
-// and the web copy as the reference's vectors say; afterwards none is stored and the corrected
-// calibration is the base one.
+// and the web copy; afterwards none is stored and the corrected calibration is the base one.
 TEST_CASE("clearing a camera's stored correction without a pipeline (stored_correction_vectors.json)") {
   const json v = stored_vectors();
   const json &clear = v["clear"];
@@ -1465,7 +1460,7 @@ TEST_CASE("a stored correction only the web has: taken without the camera's cont
 }
 
 // Without the seams: the stand-in camera's own storage controls ("ptz": true) and its base record,
-// as a real camera's (no web copy: the stand-in's never has one). Refusals as the reference's.
+// as a real camera's (no web copy: the stand-in's never has one). Refusals.
 TEST_CASE("a stand-in camera's stored correction: read, clear, refusals") {
   const json v = stored_vectors();
   // the correction store on, no calibration site (the stand-in's store never has a web copy anyway)

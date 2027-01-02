@@ -1,14 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""DEPZ Camera SDK, inference (``depz-camera-sdk-inference``), the client: the model catalog,
+"""DEPZ Camera SDK, inference (``depz-camera-sdk-inference``): the model catalog,
 the downloads, the inference engines (native plugins) and what this computer runs, over the
 native library ``libdepz_inference``.
 
-The reference's interface (``depz_camera_sdk_inference`` of the reference SDK), bound to the
+It binds the
 C ABI (``depz/inference.h``): the catalog, the downloads, building a model on an engine, the
 engines' facts. The native library and its engine plugins come with the wheel; the runtimes of
-the installed engine extras are given to them (``_engine_paths``). The names the reference
-will drop after M3 (R11-D1) are not bound. :func:`host_info` is the reference's own Python
-(``host.py``, carried as it is: the host's facts have no C form yet).
+the installed engine extras are given to them (``_engine_paths``). :func:`host_info` is Python
+(``host.py``: the host's facts have no C form yet).
 """
 from __future__ import annotations
 
@@ -25,7 +24,7 @@ if sys.platform == "win32":
 from . import _engine_paths, _native  # noqa: E402
 
 # The package's version (scripts/set_version.py writes it with the pyprojects').
-__version__ = "0.9.10"
+__version__ = "0.10.0"
 
 
 def _runtime_paths() -> list[str]:

@@ -8,6 +8,7 @@
   interrupt_check Ctrl+C ends `check` at once
 
 camera_command_trials.py CASE DEPZ_CAMERA UNIT_HTTP_LOCAL ENGINES_JSON. Exit 77: skipped, with the reason."""
+import errno
 import functools
 import http.server
 import json
@@ -158,19 +159,30 @@ def cancel_prepare(tmp: Path):
 
 
 def interrupt_check(tmp: Path):
-    cache = tmp / ".cache" / "depz"
-    cache.mkdir(parents=True)
-    for i in range(60000):  # counting them takes its time
-        os.close(os.open(cache / f"{i}.onnx", os.O_CREAT | os.O_WRONLY))
-    command, env = [CAMERA, "check", "--no-camera-scan"], environment(tmp)
-    begun = time.monotonic()
-    subprocess.run(command, env=env, capture_output=True)
-    whole = time.monotonic() - begun
-    p = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    time.sleep(whole / 2)
+    # A pipe for the record of an installed runtime: reading it, the program waits in the middle of the check
+    # for as long as this test holds the other end, however fast or busy the computer is.
+    runtime = tmp / ".local" / "share" / "depz" / "engines" / "_runtimes" / "ort-cpu-0-trial"
+    runtime.mkdir(parents=True)
+    record = runtime / ".depz-component.json"
+    os.mkfifo(record)
+    p = subprocess.Popen([CAMERA, "check", "--no-camera-scan"], env=environment(tmp), stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE)
+    held = None
+    while held is None:
+        try:
+            held = os.open(record, os.O_WRONLY | os.O_NONBLOCK)
+        except OSError as e:  # nobody reads it yet
+            expect(e.errno == errno.ENXIO and p.poll() is None, (e, p.returncode, "the check has not read the record"))
+            time.sleep(0.01)
     p.send_signal(signal.SIGINT)
-    out, _ = p.communicate(timeout=30)
-    expect(p.returncode == 130 and b"You are done" not in out, (whole, p.returncode, out))
+    try:
+        p.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        pass  # it did not end: let it go on, and show what it says
+    record.unlink()  # it is read more than once
+    os.close(held)
+    out, err = p.communicate(timeout=60)
+    expect(p.returncode == 130 and out == b"", (p.returncode, out, err))
 
 
 with tempfile.TemporaryDirectory(prefix="depz-trial-") as folder:

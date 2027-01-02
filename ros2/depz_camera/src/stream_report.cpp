@@ -61,6 +61,8 @@ diagnostic_msgs::msg::DiagnosticStatus diagnostic_status(
     status.level = Status::ERROR,
     status.message = "late: the last cloud is " + number("%.1f", report.cloud_age_s) +
       " s old, more than stall_timeout_s: blind/points is a wall";
+  } else if (report.paused) {
+    status.level = Status::OK, status.message = "the recording is paused";
   } else if (!report.slam_trouble.empty()) {
     status.level = Status::WARN, status.message = report.slam_trouble;
   } else if (report.publish_errors > 0) {
@@ -94,7 +96,9 @@ diagnostic_msgs::msg::DiagnosticStatus diagnostic_status(
   if (report.cloud_age_s >= 0) {add("cloud_age_s", number("%.2f", report.cloud_age_s));}
   if (!report.calibration.empty()) {add("calibration", report.calibration);}
   if (!report.calibration_note.empty()) {add("calibration_note", report.calibration_note);}
-  for (const auto & values : {report.preparing, report.recalibration, report.slam}) {
+  for (const auto & values :
+    {report.preparing, report.recording, report.recalibration, report.slam})
+  {
     for (const auto & [key, value] : values) {
       add(key.c_str(), value);
     }

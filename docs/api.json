@@ -1458,7 +1458,7 @@
             {
               "name": "is_rectified",
               "type": "bool",
-              "doc": "The canvases are rectified (always, in the reference)."
+              "doc": "The canvases are rectified (always)."
             },
             {
               "name": "eye",
@@ -2500,7 +2500,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/handles.py",
-            "line": 359
+            "line": 358
           },
           "exported_as": [
             "depz_camera_sdk.Recalibration",
@@ -3483,7 +3483,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/pipeline/handles.py",
-            "line": 229
+            "line": 228
           },
           "exported_as": [
             "depz_camera_sdk.ControlSet",
@@ -4845,7 +4845,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/sources/base.py",
-            "line": 144
+            "line": 141
           },
           "exported_as": [
             "depz_camera_sdk.FrameSource",
@@ -5595,7 +5595,7 @@
             {
               "name": "clock_domain",
               "type": "str",
-              "doc": "The clock of ``pts_us`` and ``t0_monotonic_ns`` (the capture\nlibrary's frame times): ``\"linux_monotonic\"`` (comparable with\n``time.monotonic_ns()``), ``\"windows_dshow\"`` (DirectShow's stream time\nin the reference, QPC in the native library: compare only within one\nimplementation), ``\"macos_avfoundation\"`` (not a clock a program can\nread), or, for a recording, what it was\nrecorded with (``\"unknown\"`` when the file does not say): the recording's\ntime scale (``CAPTURE_CLOCK_DOMAIN``). Not :attr:`FrameTiming.clock_domain`,\nthe host clock a frame's timing is on - when a frame was exposed is\n``RawFrame.timing``."
+              "doc": "The clock of ``pts_us`` and ``t0_monotonic_ns`` (the capture\nlibrary's frame times): ``\"linux_monotonic\"`` (comparable with\n``time.monotonic_ns()``), ``\"windows_dshow\"`` (QueryPerformanceCounter;\nin a recording made before 0.9 it can be DirectShow's stream time),\n``\"macos_avfoundation\"`` (not a clock a program can read), or, for a\nrecording, what it was recorded with (``\"unknown\"`` when the file does\nnot say): the recording's\ntime scale (``CAPTURE_CLOCK_DOMAIN``). Not :attr:`FrameTiming.clock_domain`,\nthe host clock a frame's timing is on - when a frame was exposed is\n``RawFrame.timing``."
             },
             {
               "name": "camera_family",
@@ -6062,7 +6062,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.10",
+          "value": "0.10.0",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -6113,7 +6113,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/_settings.py",
-            "line": 40
+            "line": 39
           },
           "exported_as": [
             "depz_camera_sdk_inference.InferenceSettings"
@@ -6192,7 +6192,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/_settings.py",
-            "line": 191
+            "line": 190
           },
           "exported_as": [
             "depz_camera_sdk_inference.configure_inference"
@@ -6207,7 +6207,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/_settings.py",
-            "line": 180
+            "line": 179
           },
           "exported_as": [
             "depz_camera_sdk_inference.current_inference_settings"
@@ -7146,7 +7146,7 @@
           "module": "depz_camera_sdk_inference",
           "source": {
             "file": "depz_camera_sdk_inference/model_file.py",
-            "line": 44
+            "line": 42
           },
           "exported_as": [
             "depz_camera_sdk_inference.ModelFile"
@@ -8757,7 +8757,7 @@
           "module": "depz_camera_sdk_inference.engines",
           "source": {
             "file": "depz_camera_sdk_inference/engines/_session.py",
-            "line": 197
+            "line": 195
           },
           "exported_as": [
             "depz_camera_sdk_inference.engines.make_engine"
@@ -8805,7 +8805,7 @@
           "module": "depz_camera_sdk_inference.engines",
           "source": {
             "file": "depz_camera_sdk_inference/engines/__init__.py",
-            "line": 199
+            "line": 198
           },
           "exported_as": [
             "depz_camera_sdk_inference.engines.tensorrt_precision"
@@ -8821,7 +8821,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.10",
+          "value": "0.10.0",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -9153,7 +9153,7 @@
           "module": "depz_camera_sdk_depth",
           "source": {
             "file": "depz_camera_sdk_depth/_bases.py",
-            "line": 69
+            "line": 68
           },
           "exported_as": [
             "depz_camera_sdk_depth.DepthInferenceBase"
@@ -9476,7 +9476,7 @@
           "module": "depz_camera_sdk_depth",
           "source": {
             "file": "depz_camera_sdk_depth/_bases.py",
-            "line": 223
+            "line": 222
           },
           "exported_as": [
             "depz_camera_sdk_depth.NeuralInferenceBase"
@@ -9849,7 +9849,7 @@
           "module": "depz_camera_sdk_depth",
           "source": {
             "file": "depz_camera_sdk_depth/_bases.py",
-            "line": 403
+            "line": 402
           },
           "exported_as": [
             "depz_camera_sdk_depth.NeuralStereoInferenceBase"
@@ -10245,7 +10245,7 @@
           "module": "depz_camera_sdk_depth",
           "source": {
             "file": "depz_camera_sdk_depth/_bases.py",
-            "line": 453
+            "line": 452
           },
           "exported_as": [
             "depz_camera_sdk_depth.NeuralMonoInferenceBase"
@@ -10647,7 +10647,7 @@
           "module": "depz_camera_sdk_depth",
           "source": {
             "file": "depz_camera_sdk_depth/_bases.py",
-            "line": 498
+            "line": 497
           },
           "exported_as": [
             "depz_camera_sdk_depth.ClassicStereoInferenceBase"
@@ -11223,7 +11223,7 @@
           "module": "depz_camera_sdk_depth",
           "source": {
             "file": "depz_camera_sdk_depth/models/__init__.py",
-            "line": 430
+            "line": 428
           },
           "exported_as": [
             "depz_camera_sdk_depth.SgbmInference"
@@ -11650,7 +11650,7 @@
           "module": "depz_camera_sdk_depth",
           "source": {
             "file": "depz_camera_sdk_depth/models/__init__.py",
-            "line": 483
+            "line": 481
           },
           "exported_as": [
             "depz_camera_sdk_depth.StereoBMInference"
@@ -15944,7 +15944,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.10",
+          "value": "0.10.0",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ],

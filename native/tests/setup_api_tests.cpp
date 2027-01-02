@@ -322,6 +322,8 @@ TEST_CASE("prepare: nothing named and no engine here: the pack comes first, then
 TEST_CASE("check: a board asks for its own engine, the Rockchip one for its NPU too") {
   Context ctx;
   Machine m("rock");
+  // this computer may be such a board, with its runtime in /usr/lib: none for this case
+  setenv("DEPZ_RKNN_RUNTIME", (m.root / "no-runtime.so").c_str(), 1);
   m.file("proc/device-tree/model", std::string("Radxa ROCK 5C\0", 14));
   m.file("proc/device-tree/compatible", std::string("radxa,rock-5c\0rockchip,rk3588s\0", 32));
   json r = check(ctx.c);
@@ -337,6 +339,7 @@ TEST_CASE("check: a board asks for its own engine, the Rockchip one for its NPU 
   r = check(ctx.c);
   CHECK(line(r, "npu_driver")->at("status") == "ok");
   CHECK(line(r, "npu_driver")->at("message") == "kernel driver rknpu 0.9.8, NPU device /dev/rknpu");
+  unsetenv("DEPZ_RKNN_RUNTIME");
 }
 
 TEST_CASE("check: a DEPZ USB device the list does not have: the reason and what to do") {
@@ -377,6 +380,42 @@ TEST_CASE("check: a listed camera whose video device is not here is no permissio
   REQUIRE(line(r, "camera_scan") != nullptr);
   CHECK(line(r, "camera_scan")->at("status") == "warn");
   CHECK(line(r, "cameras") == nullptr);
+}
+
+TEST_CASE("check: two stereo cameras on one USB bus, and what helps on this board") {
+  Context ctx;
+  static int nth = 0;  // (a tree of its own for each case below)
+  Machine m(("bus" + std::to_string(nth++)).c_str());
+  m.file("proc/device-tree/model", std::string("Raspberry Pi 4 Model B Rev 1.4\0", 31));
+  const auto camera = [&](const std::string &port, const std::string &serial, const std::string &pid, int video) {
+    const std::string usb = "sys/devices/usb1/" + port + "/", node = "sys/class/video4linux/video" + std::to_string(video) + "/";
+    const std::string label = (serial[0] == 'Q' ? "DEPZ Odin " : "DEPZ Varius ") + serial + "-1-2-81-fef2";
+    m.file(usb + "idVendor", "1bcf\n");
+    m.file(usb + "idProduct", pid + "\n");
+    m.file(usb + "product", label + "\n");
+    m.file(usb + "serial", serial + "-1-2-81-fef2\n");
+    fs::create_directories(m.root / (usb + port + ":1.0"));
+    m.file(node + "index", "0\n");
+    m.file(node + "name", label + "\n");
+    fs::create_directory_symlink(m.root / (usb + port + ":1.0"), m.root / (node + "device"));
+  };
+  camera("1-1.1", "RNIVBOJTEV", "e026", 90);
+  bool shared = false;
+  SUBCASE("behind one port of the computer") {
+    camera("1-1.2", "RNAB12CD34", "e026", 92);
+    shared = true;
+  }
+  SUBCASE("at another one") { camera("1-2", "RNAB12CD34", "e026", 92); }
+  SUBCASE("a mono camera beside it") { camera("1-1.2", "QRAB12CD34", "e05e", 92); }
+  setenv("DEPZ_TEST_SYSFS_ROOT", (m.root / "sys").c_str(), 1);
+  const json r = check(ctx.c);
+  unsetenv("DEPZ_TEST_SYSFS_ROOT");
+  REQUIRE(r.at("cameras").at("attached").size() == 2);
+  const auto *bus = line(r, "camera_bus");
+  REQUIRE((bus != nullptr) == shared);
+  if (!shared) return;
+  CHECK(bus->at("message").get<std::string>().find("RNIVBOJTEV, RNAB12CD34 share one USB bus") == 0);
+  CHECK(bus->at("fix").get<std::string>().find("Raspberry Pi 4") != std::string::npos);
 }
 #endif
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Whether two stage geometries are the same (the pipeline's "did the geometry the stages get
-// change": a second prepare only then, as the reference's). Field by field: a memcmp would read
+// change": a second prepare only then). Field by field: a memcmp would read
 // the padding of depz_stage_geometry_t and depz_canvas_layout_t, which a copy need not carry.
 // NaN equals NaN (an unknown focal length stays unknown).
 //

@@ -8,7 +8,7 @@
 # reimplemented (contracts/sdk/porting.md, "Decoding and rectifying").
 #
 # Two ways to get it, both without a system package:
-#   - default: the source archive of OpenCV 4.14.0 (the reference's, REFERENCE_ENV.json),
+#   - default: the source archive of OpenCV 4.14.0 (REFERENCE_ENV.json),
 #     pinned by its SHA-256, downloaded at configure time and built once per machine into
 #     DEPZ_NATIVE_DEPS_DIR (~/.cache/depz-native-deps/opencv-4.14.0-<hash>; about a minute
 #     at -j6), under `flock <prefix>.lock`; every build folder and worktree reuses it.

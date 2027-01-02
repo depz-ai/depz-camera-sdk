@@ -103,7 +103,7 @@ namespace Depz.Camera.Sdk.Tests
                 }
                 catch (DepzException x) { bad.Add($"{at}: {x.Code.Value()} {x.Message}"); }
             }
-            _out.WriteLine($"region: {n - bad.Count} of {n} plans the reference's ({rk} Rockchip cases need a Rockchip board: not run here)");
+            _out.WriteLine($"region: {n - bad.Count} of {n} plans as expected ({rk} Rockchip cases need a Rockchip board: not run here)");
             Assert.True(n > 0);
             Assert.True(bad.Count == 0, string.Join("\n", bad));
         }

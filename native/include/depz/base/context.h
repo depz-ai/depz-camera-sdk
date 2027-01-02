@@ -147,7 +147,7 @@ DEPZ_API void depz_context_release(depz_context *ctx);
 DEPZ_API depz_status depz_context_set_progress(depz_context *ctx, depz_progress_event_fn fn, void *user);
 
 /* The context's cache root (models: <root>/models; the engines' caches), resolved
- * when the context was made as the reference's get_cache_dir: cache_dir made
+ * when the context was made (Python: get_cache_dir): cache_dir made
  * absolute (~ expanded, against the working directory then), else the
  * platform's per-user cache folder: $XDG_CACHE_HOME/depz (absolute only), else
  * .cache/depz in the home folder; Library/Caches/depz in it (macOS);

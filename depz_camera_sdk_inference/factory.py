@@ -36,8 +36,8 @@ def _whole(value) -> bool:
 def _engine_options(options: "Optional[dict]") -> dict:
     """``engine_options`` -> the keyword arguments of the native create (cpus, cpu_list,
     num_threads, max_concurrent_runs, items). The library checks them all against engines.json,
-    as the reference's ``_check_engine_takes``: an option the engine does not take, then each
-    value in order (``invalid_argument`` ``{engine, options}`` / ``{engine, option}``). A field's
+    in this order: an option the engine does not take, then each
+    value (``invalid_argument`` ``{engine, options}`` / ``{engine, option}``). A field's
     value C cannot hold (``num_threads=0``, ``cpus="middle"``) goes as an item, which the library
     refuses as that option's wrong value after the check that the engine takes it; the other
     options are items, the value as JSON text."""
@@ -97,7 +97,7 @@ def input_size_support(inference_slug: str,
 
 def _own_size_support(slug: str, engine: "Optional[str]") -> "tuple[str, tuple[tuple[int, int], ...]]":
     """input_size_support of a program's own model (registered, not in the native catalog): the
-    reference's rule for a family the model base does not know - no free-size file, nothing
+    rule for a family the model base does not know - no free-size file, nothing
     built for a board. An unknown slug: the registry's ``not_found``."""
     from . import _model_base
     from .registry import get_inference
@@ -293,8 +293,7 @@ def prepare_model(
 
 def _instance_of(slug: str, native, model) -> InferenceBase:
     """The family's class over the library's model (the depth package's classes,
-    ``_from_native``: the reference's ``build_inference`` returns an instance of the family's
-    class); a family whose class is not installed (the inference package alone): the record's
+    ``_from_native``); a family whose class is not installed (the inference package alone): the record's
     facts on a plain :class:`InferenceBase`."""
     from . import registry
     registry._load_providers()
@@ -306,8 +305,7 @@ def _instance_of(slug: str, native, model) -> InferenceBase:
 
 
 def _refuse_unknown_engine(engine: str) -> None:
-    """``invalid_argument`` for a name that is not an engine of this SDK on this host (the
-    reference's _host_engine)."""
+    """``invalid_argument`` for a name that is not an engine of this SDK on this host."""
     from .engines import describe_engines
     from .engines._slug import canonical_slug
     canonical = canonical_slug(engine) if isinstance(engine, str) else None
@@ -323,8 +321,7 @@ def _refuse_unknown_engine(engine: str) -> None:
 def _build_own(slug: str, variant_slug: str, engine: "Optional[str]",
                input_size: "Optional[tuple[int, int]]",
                engine_options: "Optional[dict]" = None) -> "InferenceBase":
-    """A program's own model (registered, not in the catalog): constructed as the reference
-    does; the native library runs it through its adapter on first use."""
+    """A program's own model (registered, not in the catalog): constructed here; the native library runs it through its adapter on first use."""
     from .registry import get_inference
     cls = get_inference(slug)
     variant = cls.get_variant(variant_slug)

@@ -12,7 +12,7 @@ namespace Depz.Camera.Sdk.Tests
     /// <summary>Pipeline.Recalibration over depz_recal_*: the status' codes as enums (status.json's
     /// words), and contracts/recalibration/replay_samples.json - the replay looped in real time, manual
     /// (persist off, no web copy, the normal profile), triggers after the first packet until a sample is
-    /// kept (up to 60 s, as the reference's generator); the first sample meets the reference's within
+    /// kept (up to 60 s); the first sample meets the recorded one within
     /// the file's tolerance, every one has a grade, oldest first, and since filters by time (as the Rust
     /// binding's tests/recalibration.rs).</summary>
     public class RecalibrationSamplesTests
@@ -134,7 +134,7 @@ namespace Depz.Camera.Sdk.Tests
                     };
                     var w = want.GetProperty(tol.Name).GetDouble();
                     var bound = tol.Value.GetProperty("abs").GetDouble() + tol.Value.GetProperty("rel").GetDouble() * Math.Abs(w);
-                    Assert.True(double.IsFinite(g) && Math.Abs(g - w) <= bound, $"{tol.Name}: {g}, the reference's {w} (tolerance {tol.Value})");
+                    Assert.True(double.IsFinite(g) && Math.Abs(g - w) <= bound, $"{tol.Name}: {g}, expected {w} (tolerance {tol.Value})");
                 }
             }
             finally { pipe.Stop(); }

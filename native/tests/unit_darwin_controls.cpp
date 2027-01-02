@@ -170,8 +170,8 @@ TEST_CASE("darwin opening rule: a serial not on USB raises; any other failure is
 }
 
 TEST_CASE("darwin opening rule: a degraded handle is told once, with the open's last failure (log_events.json)") {
-  // the reference's _DarwinCameraControls warns "native UVC controls unavailable: ..." once per
-  // open; the native SDK said nothing (F-mac-19 follow-up): its source logs what this tells
+  // Python warns "native UVC controls unavailable: ..." once per open; the native SDK said nothing (F-mac-19
+  // follow-up): its source logs what this tells
   std::vector<std::string> told;
   const auto degraded = [&](const std::string &why) { told.push_back(why); };
   const auto no_pause = [](int) {};

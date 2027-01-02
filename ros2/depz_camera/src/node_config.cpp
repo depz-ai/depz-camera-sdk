@@ -287,8 +287,10 @@ depz::RecalibrationConfig recalibration_of(const NodeConfig & config)
   }
   // off: the stored correction stays in force, nothing is measured into it; memory: corrected
   // while the node runs, never stored; store: corrected and stored in the camera (and on the
-  // website, unless recalibration_web_copy:=false)
-  recalibration.mode = config.recalibration == "off" ? DEPZ_RECAL_OFF : DEPZ_RECAL_CONTINUOUS;
+  // website, unless recalibration_web_copy:=false). With SLAM it is measured and not corrected: a
+  // correction would move the picture under the map (slam/recalibrate takes it).
+  recalibration.mode = config.recalibration == "off" ? DEPZ_RECAL_OFF :
+    config.slam.on ? DEPZ_RECAL_MANUAL : DEPZ_RECAL_CONTINUOUS;
   const bool store = config.recalibration == "store";
   recalibration.persist = store ? DEPZ_SWITCH_ON : DEPZ_SWITCH_OFF;
   recalibration.web_copy = store && config.recalibration_web_copy ? DEPZ_SWITCH_ON :

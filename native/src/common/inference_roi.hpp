@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The reference's InferenceRoi rule (InferenceRoi.__post_init__), in its order and with its
-// exact messages: x, y, w, h finite ("InferenceRoi.<field> must be a number", the first in that
+// The rule of InferenceRoi, in its order and with its exact messages: x, y, w, h finite
+// ("InferenceRoi.<field> must be a number", the first in that
 // order); w and h positive; inside the frame with a 1e-6 slack, the values as Python's repr in
 // the message; a density (frame_width) of at least 32 px. The one copy of the rule for every
 // place a region comes into the native SDK: depz_pipeline_create's config (libdepz), the
@@ -21,7 +21,7 @@
 
 namespace depz::roi {
 
-// The reference's message for a region it refuses (DEPZ_E_INVALID_ARGUMENT, details {}), or
+// The message for a region it refuses (DEPZ_E_INVALID_ARGUMENT, details {}), or
 // nullopt for one it takes.
 inline std::optional<std::string> refusal(double x, double y, double w, double h, int64_t frame_width) {
   const std::pair<const char *, double> fields[] = {{"x", x}, {"y", y}, {"w", w}, {"h", h}};

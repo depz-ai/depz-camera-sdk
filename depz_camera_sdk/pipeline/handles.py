@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The sub-objects of a :class:`~depz_camera_sdk.pipeline.Pipeline` (the reference's
-``pipeline/handles.py``): :class:`Recording`, :class:`Replay`, :class:`ControlSet` and
+"""The sub-objects of a :class:`~depz_camera_sdk.pipeline.Pipeline`:
+ :class:`Recording`, :class:`Replay`, :class:`ControlSet` and
 :class:`Recalibration`. Each is a thin view of its pipeline."""
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ _LOGGER = logging.getLogger("depz_camera_sdk.pipeline.handles")
 
 class _PipelineView:
     """A sub-object the pipeline holds (``pipeline.recording``, ``pipeline.replay``,
-    ``pipeline.recalibration``; the reference's ``_PipelineView``): it refers to its pipeline
+    ``pipeline.recalibration``): it refers to its pipeline
     weakly, so the two make no reference cycle and a stopped pipeline that is no longer used
     is freed at once with its native pipeline, source, stages and models (not at the next
     cyclic garbage collection). Used after its pipeline is gone: ``DepzError`` ``invalid_state``."""
@@ -128,7 +128,7 @@ class Replay(_PipelineView):
         still shows the frame it lands on)."""
         # A running pipeline's source is opened by the library, not by the MkvSource object
         # (whose pause() before its own open() only notes the wish): depz_replay_pause, which
-        # pauses the source at once and holds the pipeline's metrics (the reference's worker).
+        # pauses the source at once and holds the pipeline's metrics.
         if self._p._native is not None and self._p.is_running:
             _native.pipeline_replay_pause(self._p._native)
         else:
@@ -156,7 +156,7 @@ class Replay(_PipelineView):
             frame = int(frame)
             if self._p._native is not None and self._p.is_running:
                 # the library's replay (it opens its own: the MkvSource object is not open)
-                # refuses a frame outside its index, with the reference's code and words
+                # refuses a frame outside its index
                 _native.pipeline_replay_seek_frame(self._p._native, frame)
                 return
             count = int(getattr(self._p._source, "frame_count", 0) or 0)
@@ -208,8 +208,7 @@ def _plain(value: Any) -> Any:
 def _json_value(value: Any) -> Any:
     """A control value as JSON takes it: a numpy scalar its Python number; a NaN or an infinity
     its text ("nan", "inf": bare NaN / Infinity are not JSON; the library reads the word as the
-    number, so that one name goes as the reference's set() of it does - an int control refuses NaN -
-    and the others are applied)."""
+    number, so that an int control refuses NaN and the others are applied)."""
     if value is None or isinstance(value, (bool, int, str)):
         return value
     if not isinstance(value, float):

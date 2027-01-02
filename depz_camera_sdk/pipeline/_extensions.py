@@ -3,10 +3,10 @@
 native pipeline: the adapters the C ABI's extension callbacks call
 (``_native.source_custom`` / ``stage_custom``; ``src/native/extensions.cpp``).
 
-The reference's semantics, and where the binding differs:
+How they run there:
 
 - Threads. The native worker thread calls ``grab`` / ``decode_to_bgr`` and
-  ``process``, as the reference's worker does. Each call takes the GIL. ``open``
+  ``process``. Each call takes the GIL. ``open``
   and ``prepare`` run on the thread that calls ``start()``.
 - Lifetimes. An adapter holds its source or stage weakly; the Python
   :class:`Pipeline` holds them (``source``, ``stages``). The library holds only the
@@ -26,28 +26,27 @@ The reference's semantics, and where the binding differs:
   in the source's ``grab`` ends the run: last_error, and ``get()`` raises it once
   the frames before it are taken.
 - Asynchronous stages. ``process`` may return a :class:`StagePending`: the frame
-  stays in flight (the C stage vtable's submit / wait / complete / cancel), as the
-  reference's worker keeps it - polled (``done``, ``wait``) and finished (``finish``)
+  stays in flight (the C stage vtable's submit / wait / complete / cancel), the worker
+  keeps it: polled (``done``, ``wait``) and finished (``finish``)
   on the worker, in frame order; up to ``pipeline_depth`` frames, by default one more
   than the stages' largest ``info()["parallel_runs"]`` (read once, when the native
   stage is made). A dropped frame's pending is dropped. An exception in ``done`` or
-  ``wait`` drops that frame as one in ``finish`` does (the reference's worker would
-  end on it).
+  ``wait`` drops that frame as one in ``finish`` does.
 - Copies. A source's picture is copied once into the native frame (the C ABI
   copies it, and a picture whose rows are not packed is made contiguous first).
   The canvases a stage gets (``StageFrame.left / right``) are read-only views of the
   pipeline's canvas buffers themselves (rule 3: the same buffer pair frame after frame,
   ``np.shares_memory``; without a calibration, the frame's eyes as captured), and the
   packet's images read-only views of the native frame, with no copy. A canvas's pixels
-  are valid until ``process`` returns (the reference's rule: the next frames are
+  are valid until ``process`` returns (the next frames are
   rectified into the same buffer; copy what is needed later); the view holds a reference
   of its frame, which holds the buffer, so a view kept past ``process`` (or past the
-  pipeline) stays readable and never dangles. Read-only, unlike the reference's
-  writable buffers (``contracts/sdk/porting.md``: the library's memory is shared). A stream a stage sets
+  pipeline) stays readable and never dangles. Read-only
+  (``contracts/sdk/porting.md``: the library's memory is shared). A stream a stage sets
   (disparity, depth, point cloud, the rectified eyes) is copied once into the
   frame (float32; another dtype is converted, which is one more copy).
 - Camera controls. A source's ``list_camera_controls`` and its ``camera_controls``
-  handle are the pipeline's ``controls("camera")`` on it, as the reference's: the
+  handle are the pipeline's ``controls("camera")`` on it: the
   value goes to the handle's ``set`` as given (no rounding), a refusal is
   ``unavailable``, a storage control is refused before the handle sees it.
 - Not in the C ABI: a program's source's timing (no ``FramePacket.timing``), and packet
@@ -89,13 +88,13 @@ _OUTPUTS = (("disparity", _native.IMAGE_DISPARITY, np.float32),
 
 
 def _code(exc: BaseException) -> ErrorCode:
-    """The reference's code of a failure: a DepzError's own, any other exception ``internal``."""
+    """The code of a failure: a DepzError's own, any other exception ``internal``."""
     return exc.code if isinstance(exc, DepzError) else ErrorCode.INTERNAL
 
 
 # The exceptions the callbacks raised, by what the library was told ((status value, message)):
-# start() raises a callback's own exception as the reference does (a stage's warmup, the
-# source's open), and last_error's detail is its traceback (a crash of the source's grab,
+# start() raises a callback's own exception (a stage's warmup, the source's open), and last_error's detail is
+# its traceback (a crash of the source's grab,
 # a stage's failure). The newest few only, their frames cleared: the locals of a callback
 # are stages, models and pictures, which must not outlive their pipeline here.
 _RAISED_KEEP = 32
@@ -133,7 +132,7 @@ def raised(number: int, message: str) -> "tuple[BaseException, str] | None":
 
 def _failure(exc: BaseException) -> "tuple[int, str, str]":
     """``(status value, message, details JSON)`` of an exception raised in a callback:
-    the reference's ``last_error`` (the DepzError's code, otherwise ``internal``; ``"Type: message"``)."""
+    ``last_error`` (the DepzError's code, otherwise ``internal``; ``"Type: message"``)."""
     code = _code(exc)
     details = exc.details if isinstance(exc, DepzError) else {}
     message = f"{type(exc).__name__}: {exc}"
@@ -221,7 +220,7 @@ class _SourceAdapter:
             raise DepzError(ErrorCode.TIMEOUT, "no frame within the time")
         self._payload = bytes(raw.payload)
         bgr = s.decode_to_bgr(raw)
-        if bgr is None:   # the reference skips a frame that does not decode
+        if bgr is None:   # a frame that does not decode is skipped
             raise DepzError(ErrorCode.TIMEOUT, "a frame that does not decode (dropped)")
         if bgr.ndim != 3 or bgr.shape[2] != 3:
             raise DepzError(ErrorCode.INVALID_ARGUMENT, "decode_to_bgr gives (h, w, 3) uint8",
@@ -243,8 +242,8 @@ class _SourceAdapter:
     def calibration(self):
         """The source's calibration in force (FrameSource.active_calibration), asked after
         its open and after every grab: the calibration when it is another object than the
-        one given last (the reference's pipeline compares identities:
-        _sync_calibration_to_source), else None (unchanged). The calibration goes as
+        one given last,
+ else None (unchanged). The calibration goes as
         its native handle; the library takes a copy of it."""
         cal = self._source().active_calibration
         if cal is None or (self._cal is not None and self._cal() is cal):
@@ -264,9 +263,8 @@ class _SourceAdapter:
         if s is not None:
             s.close()
 
-    # The camera controls (the pipeline's controls("camera") on this source; the
-    # reference's Pipeline._camera_control_get / _set on FrameSource.list_camera_controls
-    # and camera_controls).
+    # The camera controls (the pipeline's controls("camera") on this source:
+    # its list_camera_controls and camera_controls).
 
     def has_control_handle(self) -> bool:
         """Whether the source's class gives a control handle (overrides
@@ -375,7 +373,7 @@ class _StageAdapter:
         st = self._stage()
         # The pipeline's canvases themselves (rule 3), read-only views, for every stage of the
         # frame (one after an asynchronous stage too: the library gives them back then); None
-        # for an eye no stage reads, as the reference's.
+        # for an eye no stage reads.
         left = frame.image(_native.IMAGE_CANVAS_LEFT)
         right = frame.image(_native.IMAGE_CANVAS_RIGHT)
         p = self._pipeline()
@@ -394,7 +392,7 @@ class _StageAdapter:
         return None
 
     def wait(self, run, timeout: float) -> bool:
-        """StagePending.done (timeout 0, the reference's poll) or .wait(timeout)."""
+        """StagePending.done (timeout 0) or .wait(timeout)."""
         pending = run[0]
         try:
             return bool(pending.done() if timeout <= 0 else pending.wait(timeout))
@@ -414,10 +412,10 @@ class _StageAdapter:
 
     def cancel(self, run) -> None:
         """The frame was dropped (a seek, a rebuild, stop, a failed wait): its pending is
-        dropped, as the reference's worker drops its frames in flight. When the pipeline
+        dropped. When the pipeline
         ended on an engine that stopped answering (``engine_stalled``, set before the worker's
         end cancels its runs), the stage's ``abort()`` is called once, on a thread of its own
-        (a hung driver may block it too), as the reference's ``_check_engine_stall``."""
+        (a hung driver may block it too)."""
         p = self._pipeline()
         native = getattr(p, "_native", None) if p is not None else None
         e = native.last_error() if native is not None else None
@@ -452,8 +450,7 @@ class _StageAdapter:
 
 
 def bind_stages(pipeline, stages: Iterable) -> "tuple[Stage, ...]":
-    """The pipeline's stages, each bound to it (``Stage._bind``, as the reference's
-    constructor); a stage of another pipeline is refused (``DepzError(invalid_argument)``)."""
+    """The pipeline's stages, each bound to it (``Stage._bind``); a stage of another pipeline is refused (``DepzError(invalid_argument)``)."""
     stages = tuple(stages)
     for st in stages:
         if not isinstance(st, Stage):
@@ -474,7 +471,7 @@ def bind_stages(pipeline, stages: Iterable) -> "tuple[Stage, ...]":
 
 def _parallel_runs(stage: Stage) -> int:
     """The frames the stage computes at once: its ``info()["parallel_runs"]`` when that is
-    an int above 1 (the reference's pipeline_depth rule), else 1."""
+    an int above 1, else 1."""
     r = stage.info().get("parallel_runs", 1)
     return r if isinstance(r, int) and not isinstance(r, bool) and r > 1 else 1
 
@@ -532,7 +529,7 @@ def after_stop(pipeline, shutdown: bool = True) -> None:
 
 def _stop_at_exit() -> None:
     """Stop the running pipelines when the program begins to end, while its thread pools still
-    take work (the reference's _stop_the_running_pipelines): a worker left running would call a
+    take work: a worker left running would call a
     Python stage after concurrent.futures has closed its pools ("cannot schedule new futures
     after shutdown"), and must not wait for the GIL of an interpreter that is going away."""
     with _live_lock:

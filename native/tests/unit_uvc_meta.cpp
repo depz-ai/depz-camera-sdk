@@ -2,8 +2,7 @@
 //
 // The camera clock's node on Linux (platform/linux_v4l2: UvcMetaReader, find_meta_node) without a camera:
 // the node is a file of the test's own, mapped as the kernel's buffers are, and this program's ioctl and
-// poll (set by the linker, as in unit_usb_stream.cpp) answer as uvcvideo's metadata node does. The
-// reference: tests/test_frame_timing.py (the metadata node and its buffers).
+// poll (set by the linker, as in unit_usb_stream.cpp) answer as uvcvideo's metadata node does.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 

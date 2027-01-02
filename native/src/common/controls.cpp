@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The coercion of a control's value: the reference's ControlOwner._coerce
-// (_controls.py) step by step. Parity: contracts/controls.json "coercion".
+// The coercion of a control's value, step by step. Parity: contracts/controls.json "coercion".
 #include "common/controls.hpp"
 
 #include <algorithm>

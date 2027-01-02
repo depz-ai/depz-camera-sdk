@@ -3,7 +3,7 @@
 // The source's pump through the C ABI, generic over the kinds (sources.h: depz_source_stats,
 // _pump_stats, _anchors, _add_fanout / _remove_fanout): a live camera (the source's stand_in
 // seam), a recording replayed realtime and every frame, a program's own source. Each case
-// mirrors the reference's FrameSource / PumpedSource / CameraSource / MkvSource behaviour.
+// behaves as Python's FrameSource / CameraSource / MkvSource.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
@@ -187,7 +187,7 @@ TEST_CASE("an every-frame recording: no pump (1, 0 per call), fans_out 0, its an
 
 // PumpedSource._fan_out: every frame the pump reads, before drop-to-latest, in the order
 // added; one that raises is logged and skipped (test_pumped_source.py); add/remove while
-// it runs: the reference copies the list per frame (the next frame sees the change).
+// it runs: the list is copied per frame (the next frame sees the change).
 TEST_CASE("a realtime recording fans out every frame in order; changes from inside a callback") {
   Context c;
   depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"), DEPZ_REPLAY_REALTIME);
@@ -316,7 +316,7 @@ TEST_CASE("a recording decodes its own bytes as its grab does; gray at the captu
   CHECK(depz_source_decode_gray(s, data, size, 3, buf.data(), buf.size(), &w, &h) == DEPZ_E_INVALID_ARGUMENT);
   const char junk[] = "not a picture";
   d = nullptr;
-  CHECK(depz_source_decode_bgr(s, junk, sizeof junk, &d) == DEPZ_E_UNAVAILABLE);  // the reference's None
+  CHECK(depz_source_decode_bgr(s, junk, sizeof junk, &d) == DEPZ_E_UNAVAILABLE);  // Python: None
   CHECK(d == nullptr);
   CHECK(depz_source_decode_gray(s, junk, sizeof junk, 1, buf.data(), buf.size(), &w, &h) == DEPZ_E_UNAVAILABLE);
   CHECK(depz_source_decode_bgr(nullptr, data, size, &d) == DEPZ_E_INVALID_ARGUMENT);
@@ -434,7 +434,7 @@ TEST_CASE("a camera: its counters, anchors at the first frame, the pump's counts
   depz_source *s = nullptr;
   REQUIRE(depz_source_create_camera(camera.get(), nullptr, 0, 0, &s) == DEPZ_OK);
   {
-    // never opened: a raw fourcc has no size (the reference's decode_raw at 0 x 0: None)
+    // never opened: a raw fourcc has no size
     const std::string yuyv(8 * 2 * 2, '\x80');
     depz_frame *d = nullptr;
     CHECK(depz_source_decode_bgr(s, yuyv.data(), yuyv.size(), &d) == DEPZ_E_UNAVAILABLE);
@@ -683,7 +683,7 @@ TEST_CASE("a camera with an output eye size: decode_bgr scales as its grab does,
   REQUIRE(depz_source_decode_gray(s, yuyv.data(), yuyv.size(), 1, gray, sizeof gray, &w, &h) == DEPZ_OK);
   CHECK(gray[0] == 16);
   CHECK(gray[7] == 16 + 28 * 7);
-  // closed: no capture size, raw bytes do not decode (the reference's None)
+  // closed: no capture size, raw bytes do not decode
   REQUIRE(depz_source_close(s) == DEPZ_OK);
   CHECK(depz_source_decode_bgr(s, yuyv.data(), yuyv.size(), &d) == DEPZ_E_UNAVAILABLE);
   depz_source_release(s);

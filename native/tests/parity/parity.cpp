@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The parity harness: the vectors of contracts/ (made by the Python reference)
-// run against the native library.
+// The parity harness: the vectors of contracts/ (recorded answers) run against the native library.
 //
 //   parity --contracts <contracts dir> [--report <file.json>] [--family <name>]...
 //          [--expect-families <a,b,...>] [doctest options]
@@ -125,7 +124,7 @@ const std::vector<Family> &families() {
       {"settings", "vectors", "N1", {{"settings.json", {"from_env", "inference_from_env"}}}, run_settings},
       // the context's cache root (depz_context_cache_dir; N8a)
       {"cache-dir", "vectors", "N8a", {{"sdk/cache_dir_vectors.json", {"cases"}}}, depz::parity::run_cache_dir},
-      // the pipeline metrics' windows (depz_pipeline_metrics: the reference's _RollingCounter, _LatencyRing)
+      // the pipeline metrics' windows (depz_pipeline_metrics)
       {"metrics", "vectors", "N3", {{"sdk/metrics_vectors.json", {"cases", "latency_cases"}}},
        depz::parity::run_metrics},
       {"calibration-sdk-json", "vectors", "N2", {{"calibration/sdk_json_vectors.json", {"cases", "refused"}}}, {}},
@@ -253,7 +252,7 @@ const std::vector<Family> &families() {
       // run the table (calls of their own API), not the C harness
       {"error-cases", "vectors", "N7", {{"sdk/error_cases.json", {"cases"}}}, {}},
       // the conformance suite (contracts/sdk/conformance/README.md): public-API scenarios that the
-      // reference and every binding run through their own runner (tools/conformance/check_coverage.py
+      // Python and every binding run through their own runner (tools/conformance/check_coverage.py
       // gates their coverage), not the C harness; its manifest and coverage exceptions with it
       {"conformance",
        "vectors",
@@ -287,15 +286,15 @@ const std::vector<Family> &families() {
       // depz_inference_engine_info / depz_engine_session_running_info against engine_info() (closed: the
       // catalog's models and the plugins; the engine cases run in their engine's family too)
       {"engine-info", "vectors", "N5", {{"engine-info/vectors.json", {"groups"}}}, {}},
-      // EngineInfo.runtime_version's form against the reference's runtime_version_form (open: the
+      // EngineInfo.runtime_version's form against the recorded ones (open: the
       // loader; checked by unit_engines.cpp, which reads these vectors)
       {"runtime-version", "vectors", "N5", {{"engines/runtime_version_vectors.json", {"cases"}}}, {}},
       // the progress events and their printed text (open: base/progress; checked by unit_progress.cpp)
       {"progress", "vectors", "N5", {{"sdk/progress_vectors.json", {"cases"}}}, {}},
-      // the placement guarantee's rules against the reference's engines.placement (closed:
+      // the placement guarantee's rules against the recorded ones (closed:
       // engines/placement.hpp; checked by the private tree's placement_tests.cpp)
       {"engine-placement", "vectors", "N5", {{"engines/placement/vectors.json", {"cases"}}}, {}},
-      // the engines, engine level: the onnx plugin against the reference's OnnxEngine (closed: the plugin)
+      // the engines, engine level: the onnx plugin against the recorded outputs (closed: the plugin)
       {"engines-onnx-cpu",
        "vectors",
        "N5",
@@ -303,7 +302,7 @@ const std::vector<Family> &families() {
         {"engines/onnx_cpu/*.f32", {}},
         {"engines/onnx_cpu/model.onnx", {}}},
        {}},
-      // the onnx plugin's CoreML provider on a model CoreML runs whole, against the reference's
+      // the onnx plugin's CoreML provider on a model CoreML runs whole, against the recorded
       // onnx-cpu output (closed: the plugin; onnx-cpu everywhere, onnx-coreml on a Mac)
       {"engines-onnx-coreml",
        "vectors",
@@ -317,7 +316,7 @@ const std::vector<Family> &families() {
        depz::parity::run_stage_failure},
       // the pipeline's photo mode (request_photo, wait_photo, the control photo_mode) on a replay
       {"photo", "vectors", "N7", {{"sdk/photo_vectors.json", {"cases"}}}, depz::parity::run_photo},
-      // what the reference's InferenceRoi / PipelineConfig refuse, depz_pipeline_create refuses alike
+      // what InferenceRoi / PipelineConfig of Python refuse, depz_pipeline_create refuses alike
       {"pipeline-config", "vectors", "N7", {{"sdk/pipeline_config_vectors.json", {"roi", "no_frames_after_s", "engine_stall_after_s", "config", "depth_stage"}}},
        depz::parity::run_pipeline_config},
       // the pipeline's canvas and the delivered images' intrinsics (pipeline.md rule 2) on a replay
@@ -339,7 +338,7 @@ const std::vector<Family> &families() {
       {"postprocess", "vectors", "N6", {{"filters/postprocess.json", {"geometry", "chain", "cases"}}},
        depz::parity::run_postprocess},
       // a monocular model's depth-scale fit (depth/scale_fit.hpp: depz_depth_stage_fit_scale's) against the
-      // reference's scale_fit (open)
+      // recorded scale_fit (open)
       {"scale-fit", "vectors", "N6", {{"neural-depth/scale_fit_vectors.json", {"cases"}}}, depz::parity::run_scale_fit},
       {"neural-depth",
        "vectors",
@@ -358,13 +357,13 @@ const std::vector<Family> &families() {
       // catalog's models (closed): the declarations, the coercion, the output (n/inference-controls).
       // No files of its own: it reads those of classical-depth, neural-depth and neural-depth-onnx-cpu.
       {"inference-controls", "vectors", "N6", {}, {}},
-      // the openvino plugin against the reference's OpenVINOEngine, per device (closed: the plugin)
+      // the openvino plugin against the recorded outputs, per device (closed: the plugin)
       {"engines-openvino",
        "vectors",
        "N5",
        {{"engines/openvino/vectors.json", {"runs"}}, {"engines/openvino/*.f32", {}}, {"engines/openvino/model.*", {}}},
        {}},
-      // an output whose shape the run gives (depz_engine_session_run_outputs) against the reference's
+      // an output whose shape the run gives (depz_engine_session_run_outputs) against the recorded
       // checked_output, on onnx-cpu and openvino-CPU (closed: the plugins; engines.api runs them)
       {"engines-dynamic-output",
        "vectors",
@@ -373,8 +372,8 @@ const std::vector<Family> &families() {
         {"engines/dynamic_output/*.f32", {}},
         {"engines/dynamic_output/model.onnx", {}}},
        {}},
-      // depz_model_support (TensorRT also per GPU arch), the engine rule without an engine (the
-      // reference's engine choice on its simulated hosts), the sizes an engine runs and the files a request downloads; the engine
+      // depz_model_support (TensorRT also per GPU arch), the engine rule without an engine,
+      // the sizes an engine runs and the files a request downloads; the engine
       // caches and the default model per board (N8c) (closed: the model base)
       {"model-support",
        "vectors",
@@ -384,7 +383,7 @@ const std::vector<Family> &families() {
           "files_os_unoffered", "file_table", "reasons"}},
         {"model-support/cache_vectors.json", {"status", "clear", "default_model"}}},
        {}},
-      // the onnx plugin's CUDA provider against the reference's OnnxEngine on CUDA (closed; N5b)
+      // the onnx plugin's CUDA provider against the recorded outputs on CUDA (closed; N5b)
       {"engines-onnx-cuda",
        "vectors",
        "N5",
@@ -392,7 +391,7 @@ const std::vector<Family> &families() {
         {"engines/onnx_cuda/*.f32", {}},
         {"engines/onnx_cuda/model.onnx", {}}},
        {}},
-      // the tensorrt plugin against the reference's TensorRTEngine, FP32 and FP16 (closed; N5b)
+      // the tensorrt plugin against the recorded outputs, FP32 and FP16 (closed; N5b)
       {"engines-tensorrt",
        "vectors",
        "N5",
@@ -410,7 +409,7 @@ const std::vector<Family> &families() {
         {"engines/rknn_npu/*.rknn", {}},
         {"engines/rknn_npu/model*.json", {}}},
        {}},
-      // the litert plugin against the reference's LiteRtEngine on an RK3588's Mali GPU, a 32-bit and a
+      // the litert plugin against the recorded outputs of an RK3588's Mali GPU, a 32-bit and a
       // mixed-precision file (closed: the plugin)
       {"engines-litert-gpu",
        "vectors",
@@ -424,7 +423,7 @@ const std::vector<Family> &families() {
         {"engines/litert_gpu/mixed.json", {}},
         {"engines/litert_gpu/parts_cases.json", {}}},  // the reader's cases: model_support_tests.cpp
        {}},
-      // the mnn plugin against the reference's MnnEngine, on the reference's conversion (closed: the plugin)
+      // the mnn plugin against the recorded outputs, on the recorded conversion (closed: the plugin)
       {"engines-mnn",
        "vectors",
        "N5",
@@ -433,17 +432,17 @@ const std::vector<Family> &families() {
         {"engines/mnn/model.onnx", {}},
         {"engines/mnn/model.mnn", {}}},
        {}},
-      // the reference's pipeline end to end on recordings (closed: parity_golden.cpp)
+      // the pipeline end to end on recordings (closed: parity_golden.cpp)
       {"golden",
        "vectors",
        "N6",
        {{"golden/manifest.json", {"cases"}}, {"golden/*.npz", {}}, {"golden/*.mkv", {}}},
        {}},
-      // Pipeline.info() of the reference (model, variant, engine, input size, before and after
+      // Pipeline.info() (model, variant, engine, input size, before and after
       // start): the client Python binding's test_pipeline_info and the C# PipelineInfoTests check
       // it through depz_pipeline_info (pending_why)
       {"pipeline-info", "vectors", "N5", {{"sdk/pipeline_info_vectors.json", {"cases"}}}, {}},
-      // "Reset correction" of the reference (Recalibration.reset_correction): per mode, persist and
+      // "Reset correction" (Recalibration.reset_correction): per mode, persist and
       // web_copy what the camera's controls and the web copy hold after it and after restarts, and a
       // recording's refusal. The live cases need a camera's correction store, which a test build
       // stages through the closed part's seams: checked by ctests, not this harness (pending_why)
@@ -482,11 +481,11 @@ const std::vector<Family> &families() {
         {"sdk/log_events.json", {}},
         // the recalibration's vocabulary (states, grades, reasons): no vectors yet (N4)
         {"recalibration/status.json", {}},
-        // the reference's Python API as the client Python binding's tests check it (get_inference's
+        // the Python API as the client Python binding's tests check it (get_inference's
         // classes, Recalibration.samples() on a replay): no native runner
         {"model-catalog/inference_classes.json", {}},
         {"recalibration/replay_samples.json", {}},
-        // RecalibrationConfig's defaults: checked by the reference's and the ports' own tests
+        // RecalibrationConfig's defaults: checked by each language's own tests
         {"recalibration/config_defaults.json", {}}},
        {}},
       {"c-api", "api", "N0", {{"sdk/include/**", {}}, {"sdk/examples/**", {}}, {"sdk/bindings/**", {}}}, {}},
@@ -602,7 +601,7 @@ Result run_settings(const fs::path &contracts) {
 #endif
   };
   // The base fields the C API does not have ("c": false; none today): left out of
-  // the comparison; a vector that sets their variable is the reference's alone.
+  // the comparison; a vector that sets their variable is Python's alone.
   std::vector<std::string> python_only_fields, python_only_variables;
   for (const auto &f : doc.at("settings"))
     if (f.contains("c") && !f.at("c").get<bool>()) {
@@ -648,16 +647,16 @@ Result run_settings(const fs::path &contracts) {
     std::string why;
     if (!vec.at("error").is_null()) {
       if (std::string(depz_status_name(s)) != vec.at("error").get<std::string>())
-        why = std::string("status ") + depz_status_name(s) + ", the reference refuses it";
+        why = std::string("status ") + depz_status_name(s) + ", expected to be refused";
     } else if (s != DEPZ_OK) {
       why = std::string("status ") + depz_status_name(s);
     } else {
-      // The reference's rknn_runtime is not a context's here: the engine loader reads
+      // Python's rknn_runtime is not a context's here: the engine loader reads
       // DEPZ_RKNN_RUNTIME for the process (N5b; c_api.md section 7).
       json want = vec.at("settings");
       want.erase("rknn_runtime");
       for (const std::string &f : python_only_fields) want.erase(f);
-      // the C forms of the reference's fields (c_api.md section 7)
+      // the C forms of Python's fields (c_api.md section 7)
       const std::string url = cfg.calibration_web_url ? cfg.calibration_web_url : "https://depz.ai";
       const bool store = cfg.correction_store != DEPZ_SWITCH_OFF;
       const char *modes[] = {nullptr, "off", "manual", "continuous"};
@@ -682,7 +681,7 @@ Result run_settings(const fs::path &contracts) {
                         {"camera_clock", cfg.camera_clock == DEPZ_SWITCH_DEFAULT ? json(nullptr)
                                                                                  : json(cfg.camera_clock == DEPZ_SWITCH_ON)},
                         {"progress", std::vector<const char *>{"auto", "off", "plain", "json"}.at(static_cast<size_t>(cfg.progress))}};
-      if (got != want) why = "got " + got.dump() + ", the reference " + want.dump();
+      if (got != want) why = "got " + got.dump() + ", expected " + want.dump();
     }
     if (why.empty()) {
       r.passed++;
@@ -706,7 +705,7 @@ Result run_settings(const fs::path &contracts) {
     std::string why;
     if (!vec.at("error").is_null()) {
       if (std::string(depz_status_name(s)) != vec.at("error").get<std::string>())
-        why = std::string("status ") + depz_status_name(s) + ", the reference refuses it";
+        why = std::string("status ") + depz_status_name(s) + ", expected to be refused";
     } else if (s != DEPZ_OK) {
       why = std::string("status ") + depz_status_name(s);
     } else {
@@ -718,7 +717,7 @@ Result run_settings(const fs::path &contracts) {
       }
       got["tensorrt_opt_level"] = cfg.tensorrt_opt_level;
       got["model_index"] = cfg.model_index ? json(cfg.model_index) : json(nullptr);
-      if (got != want) why = "got " + got.dump() + ", the reference " + want.dump();
+      if (got != want) why = "got " + got.dump() + ", expected " + want.dump();
     }
     if (why.empty()) {
       r.passed++;
@@ -784,8 +783,8 @@ Result run_usbfs_family(const fs::path &contracts) {
   return r;
 }
 
-// camera-lock-keys: the key of a camera's write lock (platform/camera_lock.hpp; the
-// reference's depz_camera_metadata_codec._camlock.port_key) for every port / serial of the vectors.
+// camera-lock-keys: the key of a camera's write lock (platform/camera_lock.hpp) for every port / serial of
+// the vectors.
 Result run_camera_lock_keys(const fs::path &contracts) {
   const json doc = depz::parity::load(contracts / "sdk" / "camera_lock_keys.json");
   Result r;
@@ -822,7 +821,7 @@ std::string pending_why(const std::string &name) {
     return "compared by the client's test_client_surface.py (make test-pybind; tools/sdk_error_cases.py) and the "
            "bindings";
   if (name == "pipeline-description")
-    return "the description is the client's vendored reference Python (pipeline/description.py): "
+    return "the description is Python's (pipeline/description.py): "
            "compared by test_pipeline_description.py on the client (make test-pybind)";
   if (name == "engine-placement") return "compared by the closed part's placement_tests.cpp (parity.unit)";
   if (name == "progress") return "compared by unit_progress.cpp (on the library's internals)";

@@ -67,7 +67,7 @@ CatalogModel from_json(const nlohmann::json &f) {
     detail::copy_text_or_throw(x.label, text_or_empty(v, "label"), "label");
     auto size = v.find("input_size");
     if (size != v.end() && size->is_array() && size->size() == 2) {
-      x.input_height = size->at(0).get<int32_t>();  // (h, w), as the reference's
+      x.input_height = size->at(0).get<int32_t>();  // (h, w)
       x.input_width = size->at(1).get<int32_t>();
     }
     x.disparity_error_px = number_or_zero(v, "disparity_error_px");

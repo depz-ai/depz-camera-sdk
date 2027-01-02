@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The engine-slugs family (contracts/model-support/engine_slugs.json, tools/native/
-// make_engine_slug_vectors.py): the reference's parse_engine_slug against depz_engine_parse_slug
+// make_engine_slug_vectors.py): the recorded parse_engine_slug answers against depz_engine_parse_slug
 // (inference/models.cpp, open): the two parts of every slug engines.json names, in capitals and
 // with a device number, and of malformed ones; a refusal's code, message and details. A slug
 // null is C NULL. The size asked first (buf NULL): invalid_argument and the size needed.

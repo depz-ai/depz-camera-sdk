@@ -67,7 +67,11 @@ struct StreamReport
   std::vector<std::pair<std::string, std::string>> slam;
   // the depth model is being downloaded or prepared: how far it is, as values (preparing.hpp)
   std::vector<std::pair<std::string, std::string>> preparing;
-  std::string slam_trouble;  // it leaves out too many pictures, in words ("": it does not)
+  // it leaves out too many pictures, or a correction of the calibration waits ("": neither)
+  std::string slam_trouble;
+  // a recording: recording/pause holds it; its place as values (recording, recording_frame, ...)
+  bool paused = false;
+  std::vector<std::pair<std::string, std::string>> recording;
   // where the calibration comes from: "camera", "file <path>" ("": a pair from ROS), and what that
   // means for the recalibration
   std::string calibration, calibration_note;
@@ -75,9 +79,9 @@ struct StreamReport
 
 // ERROR: the camera is lost, or has failed, or was silent for more than two seconds, or its picture
 // is blind or its last cloud too old, blind_range_m (WARN for a ROS input that is quiet: it may
-// come back by itself); WARN when SLAM leaves out too many frames, or when a frame could not be
-// published (since the start); the values say why. `name` is the node's place in the graph (its
-// namespace names the camera).
+// come back by itself); WARN when SLAM leaves out too many frames or a correction of the
+// calibration waits, or when a frame could not be published (since the start); the values say
+// why. `name` is the node's place in the graph (its namespace names the camera).
 diagnostic_msgs::msg::DiagnosticStatus diagnostic_status(
   const std::string & name,
   const StreamReport & report);

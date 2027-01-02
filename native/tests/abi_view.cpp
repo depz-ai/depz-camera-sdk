@@ -861,9 +861,9 @@ TEST_CASE("view: a pipeline's view scope (Python: controls('view'), FramePacket.
   depz_context_release(ctx);
 }
 
-// The reference logs it when the calibration is made (calibration/wide_angle.py, opencv_basic.py);
-// here the pipeline does at its start: contracts/sdk/log_events.json lens-model-folds, distortion-folds.
-TEST_CASE("a lens model that turns back inside the image is logged once at the start, as the reference logs it") {
+// Python logs it when the calibration is made; here the pipeline does at its start:
+// contracts/sdk/log_events.json lens-model-folds, distortion-folds.
+TEST_CASE("a lens model that turns back inside the image is logged once at the start") {
   if (contracts_dir() == nullptr || !DEPZ_TEST_WITH_PRIVATE) return;
   struct Got {
     std::mutex mu;

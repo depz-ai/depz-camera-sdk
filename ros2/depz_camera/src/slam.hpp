@@ -25,9 +25,12 @@
 //       the map into, and from, the file of the parameter slam_map_file
 //   slam/clear_map (std_srvs/Trigger)
 //       an empty map and a new walk in it; the file stays as it is
+//   slam/recalibrate (std_srvs/Trigger)
+//       the calibration corrected, which a walk holds, and a new walk in the same map
 //   /tf             map -> odom -> base (REP 105)
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 
@@ -47,6 +50,9 @@ public:
   virtual ~Slam() = default;
   // A frame went out with this stamp: how the poses' times become stamps.
   virtual void frame_out(const depz::Frame & frame, const rclcpp::Time & stamp) = 0;
+  // A recording jumps, and a new walk begins there, in the saved map this one goes on in or in an
+  // empty one. Throws when it cannot.
+  virtual void jump(const std::shared_ptr<Connection> & connection, int64_t to_us) = 0;
   // its part of /diagnostics: slam and slam_trouble
   virtual void report(StreamReport & out) const = 0;
 };

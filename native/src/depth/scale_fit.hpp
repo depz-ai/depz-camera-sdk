@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The scale of a monocular model's depth, fitted to known distances (open: the reference's
-// depz_camera_sdk_depth/scale_fit.py; the depth stage's depz_depth_stage_fit_scale).
+// The scale of a monocular model's depth, fitted to known distances (open;
+// the depth stage's depz_depth_stage_fit_scale).
 //
 // The fit reads the model's depth map of the last result (before the filters) at a few pixels
 // whose true distance the caller knows, and gives the model's two controls depth_scale /
@@ -17,7 +17,7 @@
 // A point (x, y, distance_m) is in the pixel floor(x + 0.5), floor(y + 0.5). Refusals:
 // DepzError invalid_argument with details.reason too_few_points, invalid_point,
 // point_outside, no_depth_at_point (details.point), fit_out_of_range (contracts/errors.json).
-// float64, in the reference's order of operations (NumPy's mean and sum of a few values:
+// float64, in NumPy's order of operations (its mean and sum of a few values:
 // left to right). Parity: contracts/neural-depth/scale_fit_vectors.json (family scale-fit).
 //
 // Header only: internal C++, not the C ABI.
@@ -115,7 +115,7 @@ inline std::pair<double, double> fit_scale(depz_depth_output output, const std::
       cross.push_back((raw[i] - mean_raw) * (target[i] - mean_target));
     }
     const double spread = d::mean(sq);
-    const double distinct = 1e-6 * std::fabs(mean_raw);  // the reference's _DISTINCT
+    const double distinct = 1e-6 * std::fabs(mean_raw);
     if (!(spread > distinct * distinct))
       d::refuse("too_few_points",
                 "the points are all at the same depth of the model: at least 2 points at different depths are needed",

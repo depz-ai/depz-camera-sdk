@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Which model may run on which engine: the compatibility rule (the reference's
-// inference/_compat_rule.py: which contracts/models/compat.json entry decides a
-// model on an engine, the entries passed in) and the policy on it
+// Which model may run on which engine: the compatibility rule (which contracts/models/compat.json entry
+// decides a model on an engine, the entries passed in) and the
+// policy on it
 // (engines/model_policy.py: model_support - the refusal codes, the precision,
 // whether it is verified - and the engine rule without an engine,
-// factory._default_engine). Open, as the reference's modules are; the model
-// base itself (the data and its lookups) is closed and comes in through
+// factory._default_engine). Open; the model base itself (the data and its lookups) is closed and comes in
+// through
 // ModelBase. Pure: no I/O. Internal.
 #pragma once
 
@@ -19,7 +19,7 @@
 
 namespace depz::models {
 
-// A model input, (H, W) as the reference's; the contracts write it "WxH".
+// A model input, (H, W); the contracts write it "WxH".
 struct Size {
   int h = 0, w = 0;
   bool operator==(const Size &o) const { return h == o.h && w == o.w; }
@@ -88,7 +88,7 @@ const CompatEntry *compat_entry(const std::vector<CompatEntry> &entries, const s
                                 const std::string &engine_slug, const std::string *variant);
 
 // A prebuilt file's accuracy measured on a board (artifacts.json accuracy_device):
-// mean_px and gt1px_pct as the reference prints them.
+// mean_px and gt1px_pct.
 struct BoardMeasure {
   std::string board, date, mean_px, gt1px_pct;
   bool within_tolerance = true;
@@ -177,8 +177,8 @@ using RuntimeVersions = std::map<std::string, std::string>;
 // model_base.engine_runtime_version): compat() without the entries runtime_applies refuses for
 // their engine's runtime - the version of the slug the entry names. An entry with runtime_below
 // names a whole engine slug, never a pattern (scripts/export_contracts.py refuses one;
-// test_model_tolerance checks it), so the entry's slug is the engine asked, whose runtime the
-// reference reads. An entry that applies is kept without runtime_below (compat_entry skips one
+// test_model_tolerance checks it), so the entry's slug is the engine asked, whose runtime
+// is read. An entry that applies is kept without runtime_below (compat_entry skips one
 // with it: the base itself is a host whose runtimes are unknown). Every other lookup is the
 // base's. Holds a reference to `base`.
 class RuntimeView final : public ModelBase {
@@ -276,8 +276,8 @@ const InstallRoute *install_route(const ModelBase &base, const std::vector<Insta
 
 // factory._default_engine: the first engine available, not explicit_only, for which
 // model_support is ok and verified. Failure: code "unavailable" (no engine) or
-// "model_not_offered", with the reference's message. With no engine, the native SDK adds
-// install_route's command to the message ("...; install one: <command>") and in `install`
+// "model_not_offered". With no engine, the native SDK adds install_route's command to the message ("...;
+// install one: <command>") and in `install`
 // (details "install", as the engine loader's).
 struct Choice {
   std::string engine;         // "" on failure

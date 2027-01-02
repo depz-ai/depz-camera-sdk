@@ -227,7 +227,7 @@ DEPZ_DEPTH_API depz_status depz_filter_controls_at(const depz_filter *f, int32_t
 DEPZ_DEPTH_API depz_status depz_filter_control_get(const depz_filter *f, const char *name, depz_control_t *out);
 DEPZ_DEPTH_API depz_status depz_filter_control_set_number(depz_filter *f, const char *name, double value);
 
-/* Resets one filter of the pipeline's depth stage (the reference: a stage filter's
+/* Resets one filter of the pipeline's depth stage (Python: a stage filter's
  * reset()): asked here, done by the pipeline's worker between two frames, so
  * the next frame after the call sees a reset filter. Returns once asked (no
  * wait). An unknown slug or a pipeline without a depth stage: DEPZ_E_NOT_FOUND

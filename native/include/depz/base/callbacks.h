@@ -87,9 +87,9 @@ enum { DEPZ_LOG_DEBUG = 10, DEPZ_LOG_INFO = 20, DEPZ_LOG_WARNING = 30, DEPZ_LOG_
  * from the SDK's own threads. It must be thread-safe and must not call back
  * into the SDK. It gets the records at or above the context's log_level (a
  * NULL handler: the library is silent; it never writes to stderr or a file).
- * logger: the reference's module path ("depz_camera_sdk.sources.camera_source",
+ * logger: the Python module path ("depz_camera_sdk.sources.camera_source",
  * "depz_camera_sdk_inference.engines.onnx", ...: contracts/sdk/c_api.md
- * section 7), so a host files them as it files the reference's; msg: one
+ * section 7), so a host files them as it files the Python SDK's; msg: one
  * English line for logs, never for people. Both strings are valid only
  * during the call. */
 typedef void (*depz_log_fn)(void *user, depz_log_level level, const char *logger, const char *msg);

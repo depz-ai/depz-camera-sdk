@@ -65,7 +65,7 @@ void check_request(const depz_stage &st, const depz_canvas_request_t &r) {
 
 // _merged_request: size, region and shift must agree; the eyes are the union. An SDK stage asking
 // for one eye of a stereo source (the depth stage's mono model) gets `mono_eye` (the C API keeps
-// it in the configuration; the reference's DepthStage.requested_canvas asks for its mono_eye).
+// it in the configuration).
 // right_alone: the source's one eye is the right one: a stage that asks for an eye gets that.
 // Throws what a stage's requested_canvas failed with.
 MergedRequest merged_request(depz_pipeline *p, bool stereo, bool right_alone, depz_eye mono_eye) {
@@ -135,7 +135,7 @@ std::optional<sources::PictureView> eye_part(const depz_frame &f, int eye, bool 
 std::optional<double> Canvas::model_focal() const noexcept {
   if (!cal_) return std::nullopt;
   // A view window: recalibration works on its own full-angle frame, in the lens's own
-  // pixels; the window does not reach it (the reference publishes nothing).
+  // pixels; the window does not reach it.
   if (cal_->view_geometry()) return std::nullopt;
   if (std::isfinite(geometry_.fx)) return geometry_.fx;
   return std::nullopt;
@@ -200,8 +200,7 @@ void Canvas::build(depz_pipeline *p, std::shared_ptr<const geometry::Calibration
     w = req.width;
     h = req.height;
     // The C API keeps the region and the disparity offset in the pipeline's
-    // configuration (the reference: the depth stage's): they apply to the
-    // canvas a stage asks for, unless its request names its own.
+    // configuration: they apply to the canvas a stage asks for, unless its request names its own.
     if (req.has_region) {
       asked.struct_size = sizeof asked;
       asked.x = req.region_x;

@@ -9,7 +9,7 @@ the doc-comments in the header, not this file.
 ## Contents
 
 - **Errors**: [`ErrorCode`](#errorcode), [`code_name`](#code_name), [`DepzError`](#depzerror)
-- **The records: the C structs under the reference's names**: [`CaptureMode`](#capturemode), [`SourceInfo`](#sourceinfo), [`FrameTiming`](#frametiming), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`PipelineMetrics`](#pipelinemetrics), [`Control`](#control), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`EngineInfo`](#engineinfo), [`ModelVariantInfo`](#modelvariantinfo), [`PipelineConfig`](#pipelineconfig), [`ReplayOptions`](#replayoptions), [`AttachedCamera`](#attachedcamera), [`SourceStats`](#sourcestats), [`RecalibrationSample`](#recalibrationsample), [`InferenceRoi`](#inferenceroi), [`pipeline_config`](#pipeline_config), [`replay_options`](#replay_options), [`recalibration_config`](#recalibration_config), [`Settings`](#settings), [`settings`](#settings-1), [`config_from_env`](#config_from_env)
+- **The records: the C structs under Python's names**: [`CaptureMode`](#capturemode), [`SourceInfo`](#sourceinfo), [`FrameTiming`](#frametiming), [`PipelineInfo`](#pipelineinfo), [`FilterInfo`](#filterinfo), [`PipelineMetrics`](#pipelinemetrics), [`Control`](#control), [`RecalibrationConfig`](#recalibrationconfig), [`RecalibrationStatus`](#recalibrationstatus), [`RecalibrationEvent`](#recalibrationevent), [`RecordingStatus`](#recordingstatus), [`RecordingResult`](#recordingresult), [`EngineInfo`](#engineinfo), [`ModelVariantInfo`](#modelvariantinfo), [`PipelineConfig`](#pipelineconfig), [`ReplayOptions`](#replayoptions), [`AttachedCamera`](#attachedcamera), [`SourceStats`](#sourcestats), [`RecalibrationSample`](#recalibrationsample), [`InferenceRoi`](#inferenceroi), [`pipeline_config`](#pipeline_config), [`replay_options`](#replay_options), [`recalibration_config`](#recalibration_config), [`Settings`](#settings), [`settings`](#settings-1), [`config_from_env`](#config_from_env)
 - **Base: depz/depz.h**: [`version`](#version), [`host_clock_ns`](#host_clock_ns), [`Context`](#context), [`Calibration`](#calibration), [`CameraInfo`](#camerainfo), [`CameraStatus`](#camerastatus), [`scan_cameras`](#scan_cameras), [`find_camera`](#find_camera), [`camera_calibration`](#camera_calibration), [`stored_correction`](#stored_correction), [`clear_correction`](#clear_correction), [`camera_on_usb_port`](#camera_on_usb_port), [`list_cameras`](#list_cameras), [`camera_family_controls`](#camera_family_controls), [`camera_family_control_enum_values`](#camera_family_control_enum_values), [`camera_family_modes`](#camera_family_modes), [`camera_family_mode`](#camera_family_mode), [`UvcFrameTime`](#uvcframetime), [`CameraFrameRecord`](#cameraframerecord), [`PointTime`](#pointtime), [`PointTimes`](#pointtimes), [`Frame`](#frame), [`decode_bgr`](#decode_bgr), [`GrayImage`](#grayimage), [`board_info`](#board_info), [`Source`](#source), [`StageHandle`](#stagehandle), [`Recording`](#recording), [`CameraModel`](#cameramodel), [`camera_model_of_serial`](#camera_model_of_serial), [`camera_model_of_pid`](#camera_model_of_pid), [`camera_model_of_sku`](#camera_model_of_sku), [`ControlValue`](#controlvalue), [`EXPOSURE_LOW_NOISE`](#exposure_low_noise), [`EXPOSURE_LOW_BLUR`](#exposure_low_blur), [`EXPOSURE_LOW_LIGHT`](#exposure_low_light), [`ControlSet`](#controlset), [`Recalibration`](#recalibration), [`Pipeline`](#pipeline)
 - **Inference: depz/inference.h**: [`RunningEngineInfo`](#runningengineinfo), [`EngineOptions`](#engineoptions), [`InferenceSettings`](#inferencesettings), [`engine_options`](#engine_options), [`inference_settings`](#inference_settings), [`configure_inference`](#configure_inference), [`Inference`](#inference), [`EngineOutputs`](#engineoutputs), [`EngineSession`](#enginesession), [`ModelInfo`](#modelinfo), [`list_models`](#list_models), [`is_model_cached`](#is_model_cached), [`download_model`](#download_model), [`describe_engines`](#describe_engines), [`add_engine_search_path`](#add_engine_search_path), [`probe_engine`](#probe_engine), [`EngineCacheStatus`](#enginecachestatus), [`engine_cache_status`](#engine_cache_status), [`clear_engine_caches`](#clear_engine_caches), [`ModelSupport`](#modelsupport), [`model_support`](#model_support), [`InputSizes`](#inputsizes), [`model_input_sizes`](#model_input_sizes), [`model_files`](#model_files), [`ModelDefault`](#modeldefault), [`model_default`](#model_default), [`EngineSlug`](#engineslug), [`parse_engine_slug`](#parse_engine_slug), [`PrepareOptions`](#prepareoptions), [`PreparedModel`](#preparedmodel), [`prepare_options`](#prepare_options), [`prepare_model`](#prepare_model), [`CheckItem`](#checkitem), [`CheckReport`](#checkreport), [`check_computer`](#check_computer)
 - **Depth: depz/depth.h**: [`ScalePoint`](#scalepoint), [`DepthScale`](#depthscale), [`DepthStage`](#depthstage), [`make_depth_stage`](#make_depth_stage), [`RegionQuery`](#regionquery), [`RegionPlan`](#regionplan), [`region_query`](#region_query), [`plan_region`](#plan_region), [`FilterContext`](#filtercontext), [`Filter`](#filter), [`filter_slugs`](#filter_slugs)
@@ -21,8 +21,8 @@ DEPZ Camera SDK - the C++ wrapper of the C API (header only).
 
 Over depz/depz.h, depz/inference.h and depz/depth.h: RAII handles (a handle
 releases its reference when it goes), failures as one exception type,
-DepzError(code, message, details), with ErrorCode - the reference's model
-(Python depz_camera_sdk.DepzError, ErrorCode; c_api.md section 6) - and
+DepzError(code, message, details), with ErrorCode
+(Python: depz_camera_sdk.DepzError, ErrorCode; c_api.md section 6), and
 base classes for the extensions (Python: FrameSource, Stage,
 InferenceEngine, DepthInferenceBase; c_api.md section 12).
 
@@ -140,7 +140,7 @@ static DepzError last(depz_status s);
 
 The failure of the last call on this thread that returned s.
 
-## The records: the C structs under the reference's names
+## The records: the C structs under Python's names
 
 (contracts/sdk/bindings/cpp_map.json: each alias's Python class)
 
@@ -796,7 +796,7 @@ inline CaptureMode camera_family_mode(const std::string &camera_family, const st
 ```
 
 A camera family's mode by its slug: an offered one; one the firmware advertises that the
-SDK does not offer: DepzError(MODE_NOT_OFFERED) (the reference's message and details); a
+SDK does not offer: DepzError(MODE_NOT_OFFERED) (with its message and details); a
 slug or a family there is none of: DepzError(NOT_FOUND). Python: CameraSpec.get_mode.
 
 ### UvcFrameTime

@@ -40,8 +40,7 @@ struct FetchRequest {
 // settings, name one for the URL (its user and password left out): the name or the proxy's did not resolve, the server or the proxy
 // refused or did not answer (libcurl 5, 6, 7, and 28 before an answer; WinHTTP 12007, 12029).
 // The details stay the download's (url, http_status 0, error). A request that fetches a model
-// says which model and what to do (the reference's _download.NO_CONNECTION, factory
-// _not_downloaded; hooks.cpp fetch_plan).
+// says which model and what to do (hooks.cpp fetch_plan).
 inline constexpr const char *kNoConnection = "no connection to ";
 std::string no_connection_text(const std::string &url);
 

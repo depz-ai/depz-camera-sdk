@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The depth models' base classes for a program's own model, the client: the reference's
-``depz_camera_sdk_depth/models/base.py`` with its names, semantics and messages.
+"""The depth models' base classes for a program's own model.
 
 A subclass is a program's own model; the native depth stage runs it through the inference
 package's own-model adapter (``depz_camera_sdk_inference._extensions``,
 ``depz_inference_create_custom``) like a catalog model. The catalog's own networks are the
-native library's (``build_inference``); their classes are not in the client (R11-D1).
+native library's (``build_inference``); their classes are not in this package.
 
-Differences from the reference: no OpenCV. The input blob is the same arithmetic in numpy
+No OpenCV is needed. The input blob is the same arithmetic in numpy
 (BGR -> RGB, ``(x - BLOB_MEAN) * BLOB_SCALE`` in float32, NCHW), identical to
 ``cv2.dnn.blobFromImageWithParams`` with :meth:`NeuralInferenceBase.make_blob_params`;
 ``make_blob_params`` needs OpenCV (``blob_params`` is ``None`` without it). The classical scaffold
@@ -167,8 +166,8 @@ class DepthInferenceBase(InferenceBase):
         all: forget the previous ones."""
 
     def _depz_postprocess(self, raw_output, canvas_layout: CanvasLayout) -> np.ndarray:
-        """What the own-model adapter calls on a raw output (the reference's
-        ``Postprocessor.process`` step 1): a network that ran twice for the
+        """What the own-model adapter calls on a raw output:
+ a network that ran twice for the
         left-right check (:class:`StereoPairOutput`) is checked on whole
         canvases; any other output goes to :meth:`postprocess`."""
         if isinstance(raw_output, StereoPairOutput):
@@ -179,7 +178,7 @@ class DepthInferenceBase(InferenceBase):
 def _checked_disparity(inference: DepthInferenceBase,
                        pair: StereoPairOutput,
                        layout: CanvasLayout) -> np.ndarray:
-    """Left-right check (the reference's postprocess._checked_disparity):
+    """Left-right check:
     disparity of the valid region with the pixels the two passes disagree
     on set to 0."""
     canvas_h, canvas_w = inference.input_size
@@ -198,8 +197,8 @@ def _checked_disparity(inference: DepthInferenceBase,
 
 def _left_right_consistent(left: np.ndarray, right: np.ndarray,
                            tolerance_px: float = 1.0) -> np.ndarray:
-    """Boolean map: the left-eye disparity agrees with the right eye's (the
-    reference's postprocess.left_right_consistent). ``right`` read at
+    """Boolean map: the left-eye disparity agrees with the right eye's.
+ ``right`` read at
     ``x - left[y, x]`` as ``cv2.remap`` reads it (INTER_LINEAR: the position
     in 1/32 px, the two neighbours of the row weighted; outside the canvas
     -1e6, which fails)."""

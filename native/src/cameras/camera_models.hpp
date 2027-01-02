@@ -4,8 +4,8 @@
 // one record per camera variant - id, sku, former skus, serial prefix, family,
 // firmware image, USB product id, eye rotation, mono, lens class, nominal
 // baseline - generated into camera_models.inc by scripts/export_contracts.py
-// from the reference's catalog (contracts/camera_models.json). A valid serial
-// is a catalog prefix + exactly 8 characters A-Z 0-9; the SDK refuses a camera
+// from contracts/camera_models.json. A valid serial is a catalog prefix + exactly 8 characters A-Z 0-9; the
+// SDK refuses a camera
 // without one (invalid_serial). Python: depz_camera_metadata_codec.codec.CameraModel,
 // camera_model_of_serial / _of_pid / _of_sku, is_valid_serial, CATALOG_COMMIT.
 //

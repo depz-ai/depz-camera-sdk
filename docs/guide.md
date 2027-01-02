@@ -2193,7 +2193,7 @@ What each code means and what a program usually does about it (the list is
 | `camera_permission_denied` | the system refused access | Linux: the `video` group / udev rule; Windows: camera privacy setting; macOS: allow the program (the terminal, the app) in System Settings > Privacy & Security > Camera - the first open shows macOS's prompt and waits up to 30 s for an answer |
 | `no_calibration` | no readable calibration | replug; contact DEPZ if it stays |
 | `unsupported_scheme` / `unknown_camera_family` | newer than this SDK | update the SDK |
-| `usb_bandwidth` | not enough USB bandwidth for the mode | another port, fewer cameras, a smaller mode |
+| `usb_bandwidth` | not enough USB bandwidth for the mode | one camera at a time, or each at a port of another USB controller without a hub (`details["shares_bus_with"]`: who is on the bus; Raspberry Pi 5: one in each of the two blue ports; Raspberry Pi 4: one camera only) |
 | `no_frames` | an open stream delivers nothing (`Pipeline.last_error`; the pipeline reopens the camera once, then `get()` without a timeout raises it) | check the cable; stop and start (Windows: see also [USB power saving](#windows-usb-power-saving)) |
 | `capture_stopped` | the stream stopped (unplugged, failed) | plug in again and start |
 | `recording_needs_migration` | a recording of an older schema | `python -m depz_camera_tools.migrate` |

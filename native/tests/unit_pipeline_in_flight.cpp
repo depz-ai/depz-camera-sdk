@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The pipeline's frames in flight (N5; base/async_stage.hpp): a stand-in asynchronous
-// stage whose runs take a while, several at once. The reference's worker
-// (_worker_loop_inner, _drain_completed, the backpressure of step 8): the runs overlap,
-// at most pipeline_depth frames are in flight, the packets leave in frame order, a
+// stage whose runs take a while, several at once. The runs overlap, at most pipeline_depth frames are in
+// flight, the packets leave in frame order, a
 // failed run drops only its frame, stop with runs in flight neither hangs nor leaks.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
@@ -256,7 +255,7 @@ TEST_CASE("a finished frame does not wait for the next one") {
   CHECK(ages[ages.size() / 2] < 50);
 }
 
-// The reference's test_pipeline_sleep.py: engine_stalled after 1069 s of a Mac's sleep.
+// A computer that slept: engine_stalled after 1069 s of a Mac's sleep.
 TEST_CASE("the awake clock: a computer's sleep is not an engine's time (contracts/sdk/pipeline.md, rule 9)") {
   constexpr int64_t kTick = 100'000'000;  // the worker looks every 100 ms
   depz::base::AwakeClock clock;
@@ -973,8 +972,8 @@ struct MovingCalibrationSource {
 
 }  // namespace
 
-// The reference's _sync_calibration_to_source runs for any source whose
-// active_calibration changed, a program's own included: the frames in flight are finished
+// The source's calibration is taken up for any source whose active_calibration changed, a program's own
+// included: the frames in flight are finished
 // with the canvas they were made on (_complete_inflight), none is lost. Only a correction,
 // a calibration control or a stage's change of the canvas drops them (the cases above).
 TEST_CASE("frames in flight: an own source's calibration change finishes them (_sync_calibration_to_source)") {
@@ -1110,8 +1109,8 @@ bool same_layout(const depz_canvas_layout_t &a, const depz_canvas_layout_t &b) {
 
 }  // namespace
 
-// The reference's _handle_set_calibration_control drains the frames in flight, sets the
-// control and rebuilds the geometry before set() returns: whoever reads the calibration
+// A calibration control drains the frames in flight, sets the control and rebuilds the geometry before set()
+// returns: whoever reads the calibration
 // right after the call (PipelineInfo.canvas_layout, the calibration getter, a frame's
 // rectification) has the new canvas, also while the worker waits on a run in flight and
 // takes no frame (here: the stand-in's runs held at a closed gate).

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // A program's asynchronous stage over the C ABI (depz_stage_vtable_t's parallel_runs and
-// submit / wait / complete / cancel): the reference's Stage.process returning a
+// submit / wait / complete / cancel): Python's Stage.process returning a
 // StagePending, kept in flight by the pipeline's worker. Public API only. Checked: N frames
 // held open (pipeline_depth, the default from parallel_runs), complete in frame order, exactly
 // one complete or cancel per run (a failed submit, wait or complete; stop with runs held), a
@@ -491,7 +491,7 @@ TEST_CASE("program async stage: an old struct_size is synchronous, as before") {
 }
 
 TEST_CASE("program async stage: without the four, synchronous; parallel_runs still sets the depth") {
-  // The default depth counts a synchronous stage's parallel_runs (the reference reads every
+  // The default depth counts a synchronous stage's parallel_runs (it reads every
   // stage's info()["parallel_runs"]); its frames never overlap: none is left in flight.
   Source source;
   source.n = 8;

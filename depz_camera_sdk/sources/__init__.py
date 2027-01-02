@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Frame sources (the reference's ``depz_camera_sdk.sources``): a recording
-(:class:`MkvSource`) over ``depz_source_*``. The records are the reference's own
-(``types.py``, vendored)."""
+"""Frame sources: a recording
+(:class:`MkvSource`) over ``depz_source_*``. The records are in
+``types.py``."""
 from __future__ import annotations
 
 from .base import FrameSource

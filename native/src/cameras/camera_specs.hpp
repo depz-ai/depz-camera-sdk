@@ -5,8 +5,7 @@
 // firmware advertises but the SDK does not offer (removed: a crop of the
 // sensor's picture, or squeezed unevenly) with their geometry's kind.
 // Generated into camera_specs.inc by scripts/export_contracts.py from
-// contracts/cameras.json through the reference's CameraSpec, with each
-// family's controls. Python: cameras.camera_spec (CameraSpec.modes,
+// contracts/cameras.json, with each family's controls. Python: cameras.camera_spec (CameraSpec.modes,
 // default_mode, get_mode, check_offered, platform_controls;
 // spec_by_camera_family, camera_family_controls).
 //
@@ -159,7 +158,7 @@ const ModeData *removed_mode(const FamilyData &f, std::string_view slug) noexcep
 const ControlData *platform_controls(const FamilyData &f, size_t *n) noexcept;
 
 // CameraSpec.check_offered: for a mode whose eye is not the sensor's whole picture at one
-// scale, the reference's refusal (mode_not_offered): its message (`what`, e.g. a recording's
+// scale, the refusal (mode_not_offered): its message (`what`, e.g. a recording's
 // path, prefixes it) and its details as JSON, byte for byte; none for an offered kind.
 struct OfferRefusal {
   std::string message;

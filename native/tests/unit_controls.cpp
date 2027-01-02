@@ -249,7 +249,7 @@ TEST_CASE("numbers as text are the same in any locale, and a * b + c rounds twic
   };
   check_all();
   // _snap_to_grid's lo + n * step: an FMA (-ffp-contract on a target with one) gives
-  // 0.30000000000000004; the reference 0.3. Built with this file's flags, as the libraries.
+  // 0.30000000000000004; expected 0.3. Built with this file's flags, as the libraries.
   volatile double lo = 0.05, n = 5, step = 0.05;
   CHECK(lo + n * step == 0.3);
   volatile double lo2 = -20, n2 = 520;

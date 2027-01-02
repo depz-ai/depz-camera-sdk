@@ -1,16 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """FrameSource: the common interface of the camera and recording sources, and the
-base a program subclasses for its own source (the reference's
-``depz_camera_sdk.sources.base``: the same interface and defaults).
+base a program subclasses for its own source.
 
-How the binding differs from the reference:
+How it runs over the native library:
 
 - Decoding. ``decode_to_bgr``'s default is the library's decode of a grabbed frame
   (``depz_decode_bgr``: MJPG or YUYV, with the eyes turned); there is no OpenCV in
   Python. It returns a writable array that nothing else holds (zero copy).
   ``decode_to_gray`` of an MJPG payload is the luma of that decode, box-averaged.
-  The reference reads a reduced luma straight from the JPEG; the two agree to within
-  one grey level.
 - A subclass runs under a :class:`~depz_camera_sdk.Pipeline` through the C ABI's
   own-source callbacks (``pipeline/_extensions.py``). The pipeline's worker calls
   ``grab`` and ``decode_to_bgr``, taking the GIL for each call.
@@ -339,8 +336,7 @@ class FrameSource(ABC):
                 size = (info.width, info.height)
             gray = decode_nv12_gray if fc == "NV12" else decode_yuyv_gray
             return self._turn(gray(raw.payload, size[0], size[1], reduce))
-        # MJPG: the colour decode's luma, box-averaged (the reference reads a
-        # reduced luma from the JPEG's DCT: within a grey level of this)
+        # MJPG: the colour decode's luma, box-averaged
         bgr = _native.decode_bgr(bytes(raw.payload), "MJPG", 0, 0,
                                  *self._native_layout(), not self.is_mono)
         if bgr is None:

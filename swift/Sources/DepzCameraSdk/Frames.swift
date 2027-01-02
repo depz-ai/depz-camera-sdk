@@ -198,9 +198,9 @@ public struct InferenceRoi: Sendable, Equatable {
     /// Width of the whole frame at the model's scale, px.
     public let frameWidth: Int32
 
-    /// A region; the native SDK refuses one the reference refuses (not finite, w or h not above 0,
+    /// A region; the native SDK refuses a wrong one (not finite, w or h not above 0,
     /// outside the frame, frameWidth below 32) when a pipeline is made with it: `invalid_argument`
-    /// with the reference's message.
+    /// .
     public init(x: Double, y: Double, w: Double, h: Double, frameWidth: Int32) {
         self.init(unchecked: x, y, w, h, frameWidth)
     }

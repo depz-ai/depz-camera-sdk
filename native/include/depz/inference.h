@@ -153,7 +153,7 @@ typedef struct {
   char unavailable_reason[256];  /* "" when available; else why, naming the command that installs
                                     what is missing: "engine pack not installed: depz engines install cpu" */
   char runtime_version[32];      /* the vendor runtime's version as "major.minor.patch", "" when none:
-                                    "1.26.0"; TensorRT 10.16.1.11 is "10.16.1" (the reference's form) */
+                                    "1.26.0"; TensorRT 10.16.1.11 is "10.16.1" */
   int32_t untested;              /* the runtime (its full version) is above the pack's
                                     runtime_versions.max_tested */
   /* Appended (struct_size). */
@@ -374,7 +374,7 @@ DEPZ_INFERENCE_API depz_status depz_model_input_sizes(depz_context *ctx, const c
  * engine ("bogus") parses, and depz_model_support answers it unknown_engine,
  * depz_inference_create / depz_model_files DEPZ_E_INVALID_ARGUMENT (depz_describe_engines).
  * slug NULL or "", an empty part ("-", "a-", "-x"), a bare word of other characters, or not
- * ASCII: DEPZ_E_INVALID_ARGUMENT, the reference's message,
+ * ASCII: DEPZ_E_INVALID_ARGUMENT,
  * details {"engine": "<slug>"} ("None" for NULL). buf: the buffer
  * rule of depz_last_error_details. Vectors: contracts/model-support/engine_slugs.json.
  * Python: parse_engine_slug (engines) -> (kind, device_or_ep). */
@@ -503,7 +503,7 @@ enum {
  * fields, never items: an item of one of these names is that option's wrong
  * value (DEPZ_E_INVALID_ARGUMENT naming it, after the check that the engine
  * takes the option - how a binding passes a value the field cannot hold,
- * num_threads=0 or cpus="middle", to get the reference's error). tensorrt's
+ * num_threads=0 or cpus="middle", to get that error). tensorrt's
  * builder_optimization_level, not given: depz_inference_config_t's
  * tensorrt_opt_level (depz_inference_configure).
  * struct_size: sizeof(depz_engine_option_t) of the
@@ -567,7 +567,7 @@ typedef struct {
    * drops what is within range_margin of it (plus the canvas's right shift). */
   double max_disparity_px;
   /* Appended (struct_size). Its display name (Python InferenceBase.label): an own model's
-   * depz_model_vtable_t.label, else the reference's rule - a classical matcher "SGBM (360x640)"
+   * depz_model_vtable_t.label, else a classical matcher "SGBM (360x640)"
    * / "StereoBM (360x640)" (its input, h x w), a model on an engine "<slug> on <engine>", else
    * the slug. Cut to fit at a character boundary. */
   char label[128];
@@ -705,15 +705,14 @@ typedef struct {
    * ("fp32" / "fp16"; absent: the device's default), "cache_dir" (the SDK
    * cache root: compiled blobs in <cache_dir>/openvino; absent: no cache),
    * "do_models_cache" (false: no cache) and "input_shape" (pins every input
-   * of its rank), as the reference's OpenVINOEngine;
+   * of its rank);
    * mnn takes "cpus" ("big", "little", "all" or a list of core numbers),
    * "num_threads" (MNN's threads; default: the cores of cpus, no more than
    * the process may use) and "precision" ("fp32", "fp16"), and runs
    * a prebuilt .mnn file (no converter in the native SDK). The onnx,
    * openvino and mnn engines also take "output_name": the session has that
-   * one output of the model (a name it does not have: DEPZ_E_NOT_FOUND), as
-   * the reference's engines run one; without it, every output of the model,
-   * in declared order (the reference runs the first). */
+   * one output of the model (a name it does not have: DEPZ_E_NOT_FOUND);
+   * without it, every output of the model, in declared order. */
   depz_status (*open_with_options)(void *user, const char *model_path, const char *options_json, void **session);
   /* The runs worth making at once on this session (N slots sharing the
    * model's weights). NULL: 1. */
@@ -747,8 +746,8 @@ typedef struct {
    * type, rank and shape) once and writes the output's data into the buffer
    * it returns. For an output of a free dimension (-1 or rank 0 in
    * output_at): its shape is the run's. A run whose output breaks the
-   * model's rule (empty, or not of the declared rank and static dimensions;
-   * the reference's checked_output) fails DEPZ_E_INTERNAL with the details
+   * model's rule (empty, or not of the declared rank and static dimensions)
+   * fails DEPZ_E_INTERNAL with the details
    * "shape" (the run's) and "declared" (output_at's, -1 for a free
    * dimension; null for rank 0) before any alloc of that output. Blocks;
    * thread-safe as run. NULL: the library allocates the outputs of
@@ -799,8 +798,8 @@ DEPZ_INFERENCE_API depz_status depz_engine_session_run_bound(depz_engine_session
 /* The session's outputs (what run and bind take, in this order): their
  * count, and each one's type, rank and shape (-1: free until a run; rank 0:
  * known only after a run; data NULL). An engine that lists no outputs: count 0, and
- * depz_engine_session_output DEPZ_E_INVALID_ARGUMENT. Python: the outputs
- * of the reference's engines (one: output_name, else the first). */
+ * depz_engine_session_output DEPZ_E_INVALID_ARGUMENT. Python: an engine has
+ * one output (output_name, else the first). */
 DEPZ_INFERENCE_API depz_status depz_engine_session_output_count(const depz_engine_session *s, size_t *n);
 DEPZ_INFERENCE_API depz_status depz_engine_session_output(const depz_engine_session *s, size_t i,
                                                           depz_tensor_t *out);
@@ -813,8 +812,7 @@ typedef struct depz_engine_outputs depz_engine_outputs;
  * InferenceEngine.submit's array). Blocks; thread-safe as
  * depz_engine_session_run. An output that breaks the model's rule (empty,
  * or not of its declared rank and static dimensions) fails the run with
- * DEPZ_E_INTERNAL, details "shape" and "declared" (the reference's
- * checked_output); the session goes on. An engine without the vtable's
+ * DEPZ_E_INTERNAL, details "shape" and "declared"; the session goes on. An engine without the vtable's
  * run_outputs: its outputs of output_at, each dimension known (else
  * DEPZ_E_NOT_IMPLEMENTED). *out: NULL on failure. */
 DEPZ_INFERENCE_API depz_status depz_engine_session_run_outputs(depz_engine_session *s, const depz_tensor_t *inputs,
@@ -852,8 +850,8 @@ typedef struct {
   /* Appended (struct_size). The runs its engine computes at once (Python:
    * InferenceBase.parallel_runs; depz_inference_info_t.max_concurrent_runs); 0: 1.
    * With the asynchronous four below it is the depth stage's parallel_runs: a
-   * pipeline without pipeline_depth keeps max_concurrent_runs + 1 frames in flight,
-   * as the reference. Without them (infer only) the stage runs one frame at a time,
+   * pipeline without pipeline_depth keeps max_concurrent_runs + 1 frames in flight.
+   * Without them (infer only) the stage runs one frame at a time,
    * whatever it says. */
   int32_t max_concurrent_runs;
   /* Appended (struct_size). depz_inference_engine_info (the library sets struct_size,
@@ -892,10 +890,8 @@ typedef struct {
    * under the inference's lock (the model's controls as they are then; never at the
    * same time as warmup, set_intrinsics, engine_info or infer). Returns once the run
    * is queued, without waiting for its result; it may block only for the engine's own
-   * admission. The library submits up to the pipeline's pipeline_depth frames (the
-   * reference's: more than max_concurrent_runs when the program asks for it); a run
-   * the engine cannot start yet waits in the program's queue, as the reference's
-   * engines do. left / right: the library's copies of the canvases, valid until this
+   * admission. The library submits up to the pipeline's pipeline_depth frames (more than max_concurrent_runs when the program asks for it); a run
+   * the engine cannot start yet waits in the program's queue. left / right: the library's copies of the canvases, valid until this
    * run's complete or cancel returns (right NULL for a mono model). A run uses the
    * intrinsics in force at its submit.
    *
@@ -945,7 +941,7 @@ typedef struct {
    * - control_enum_member: member i (< enum_count) of an enum control; required when
    *   one is listed (else DEPZ_E_INVALID_ARGUMENT at create).
    * - control_set_number / control_set_text: the value after the library's coercion
-   *   (the declaration's range, grid, members: the reference's ControlOwner._coerce), a
+   *   (the declaration's range, grid, members), a
    *   number, or a text for an enum of words. A status other than DEPZ_OK refuses it
    *   (the message through depz_error_set). NULL: every control is read-only.
    * Each is called under the inference's lock, never at the same time as warmup,

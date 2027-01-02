@@ -46,7 +46,7 @@ if sys.platform == "win32":
 from . import _native  # noqa: E402,F401  (loads libdepz_depth)
 
 # The package's version (scripts/set_version.py writes it with the pyprojects').
-__version__ = "0.9.10"
+__version__ = "0.10.0"
 
 from . import filters as filters  # noqa: E402  (the public subpackage, as an attribute)
 from ._bases import (  # noqa: E402
@@ -59,8 +59,7 @@ from .region import (  # noqa: E402
 )
 from .stage import DepthStage  # noqa: E402  (registers the stage kind "depth")
 
-# ImageNet statistics on the 0..255 scale: (img/255 - mean) / std (the reference's
-# models/base.py; python_only, R11-D1).
+# ImageNet statistics on the 0..255 scale: (img/255 - mean) / std (python_only).
 IMAGENET_BLOB_MEAN = (0.485 * 255.0, 0.456 * 255.0, 0.406 * 255.0, 0.0)
 IMAGENET_BLOB_SCALE = (
     1.0 / (255.0 * 0.229),
@@ -79,7 +78,7 @@ __all__ = [
     "input_size_for_eye", "region_limits",
 ]
 
-# The catalog's depth models (the reference's classes; registered under their slugs; internal:
+# The catalog's depth models (registered under their slugs; internal:
 # build_inference builds them). Last: they take IMAGENET_BLOB_* and the bases from here.
 from . import models  # noqa: E402,F401
 from .models import SgbmInference, StereoBMInference  # noqa: E402  (the classical matchers: public)

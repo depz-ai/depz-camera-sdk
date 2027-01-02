@@ -98,7 +98,7 @@ namespace Depz.Camera.Sdk
         /// <summary>The SDK's log records (level, logger, message), at or above
         /// <see cref="LogLevel"/>; null: the SDK is silent. Called from any thread of the SDK,
         /// also while a context is released: it must be thread-safe and must not call into the
-        /// SDK; an exception it throws is dropped. logger is the reference's module path
+        /// SDK; an exception it throws is dropped. logger is the Python module path
         /// (contracts/sdk/log_events.json), message one English line for logs.</summary>
         public Action<LogLevel, string, string>? Log { get; init; }
 
@@ -203,7 +203,7 @@ namespace Depz.Camera.Sdk
             if (listCameras)
             {
                 try { cameras = ListCameras(); }
-                catch (DepzException) { cameras = null; }   // the list cannot be read: None, as the reference
+                catch (DepzException) { cameras = null; }   // the list cannot be read: None
             }
             return new SystemInfo(OsName(), Environment.OSVersion.Version.ToString(), MachineName(),
                 board.Length > 0 ? board : null,

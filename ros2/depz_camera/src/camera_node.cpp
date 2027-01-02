@@ -178,6 +178,17 @@ CameraNode::CameraNode(const rclcpp::NodeOptions & options, std::function<void(i
   if (config_.slam.on) {
     slam_ = start_slam(*this, config_, [this] {return supervisor_.connection();});
   }
+  if (config_.replay()) {
+    recording_services_ = std::make_unique<RecordingServices>(
+      *this, [this] {return supervisor_.connection();},
+      [this](const std::shared_ptr<Connection> & now, int64_t to_us) {
+        if (slam_) {
+          slam_->jump(now, to_us);
+        } else {
+          now->pipeline.replay_seek_us(to_us);
+        }
+      });
+  }
   supervisor_.start();
 }
 
@@ -351,6 +362,7 @@ void CameraNode::diagnose()
     }
   }
   if (slam_) {slam_->report(report);}
+  if (recording_services_) {recording_services_->report(report);}
   publish_status(report);
 }
 

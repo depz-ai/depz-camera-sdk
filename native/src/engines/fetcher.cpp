@@ -175,8 +175,7 @@ json read_json(const fs::path &p) {
   }
 }
 
-// An installed component's record (the reference's _read_record); null: missing or not a JSON
-// object, the component is not installed then.
+// An installed component's record; null: missing or not a JSON object, the component is not installed then.
 json read_record(const fs::path &dir) {
   std::ifstream in(dir / kComponentRecord);
   json rec;
@@ -432,8 +431,7 @@ std::string Fetcher::download(const ComponentFile &f, const std::string &downloa
       }
       if (fs::exists(part)) have = fs::file_size(part);
       // The wait before the next try, in slices: progress is asked between them, so a cancel is
-      // seen during the wait (aborted; the .part stays for the next install), as the reference's
-      // packs._wait.
+      // seen during the wait (aborted; the .part stays for the next install).
       const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(cfg_.retry_delays_ms[attempt]);
       for (auto now = std::chrono::steady_clock::now(); now < end; now = std::chrono::steady_clock::now()) {
         std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(kRetryWaitSlice, end - now));
@@ -591,8 +589,7 @@ void Fetcher::write_ref(const std::vector<std::string> &component_dirs) {
 
 namespace {
 
-// F-arm-pi5-01: a file's stamp - its size and modification time in ns since the Unix epoch (the
-// reference's os.stat st_size / st_mtime_ns, so that the record serves both).
+// F-arm-pi5-01: a file's stamp - its size and modification time in ns since the Unix epoch.
 bool file_stamp(const fs::path &p, uint64_t *size, int64_t *mtime_ns) {
 #if defined(_WIN32)
   WIN32_FILE_ATTRIBUTE_DATA a;
@@ -752,8 +749,8 @@ void record_verified(const fs::path &dir) {
 
 namespace {
 
-// F-arm-pi5-01 (the reference's packs.py place / _damaged_files): an installed component whose
-// file is not what its record says was unpacked (missing, cut short, replaced), or whose record is
+// F-arm-pi5-01: an installed component whose file is not what its record says was unpacked (missing, cut
+// short, replaced), or whose record is
 // missing or not readable, is removed, so the install makes it again; an intact one stays. Each
 // file hashed once per stamp (damaged_runtime_files).
 void remove_if_damaged(const fs::path &dir, const OnBytes &on_bytes) {

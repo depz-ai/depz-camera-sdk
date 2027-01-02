@@ -151,8 +151,8 @@ namespace Depz.Camera.Sdk.Tests
             return "none";
         });
 
-        // GPU 0's compute capability as the reference reads it from the NVIDIA driver (libcuda.so.1 /
-        // nvcuda.dll: cuInit, cuDeviceGet, cuDeviceGetAttribute 75 / 76): "sm_87"; "none" when no
+        // GPU 0's compute capability (libcuda.so.1 / nvcuda.dll: cuInit, cuDeviceGet, cuDeviceGetAttribute
+        // 75 / 76): "sm_87"; "none" when no
         // driver or GPU answers. The need gpu_arch:<arch> (README "needs"): the C ABI does not say it.
         static readonly Lazy<string> GpuArch = new Lazy<string>(ReadGpuArch);
 
@@ -598,7 +598,7 @@ namespace Depz.Camera.Sdk.Tests
                     ((MkvSource)on!).SeekRelativeUs(Convert.ToInt64(args["pts_us"], CultureInfo.InvariantCulture));
                     return null;
                 case "source.seek_frame":
-                    throw new Unmet("source.seek_frame: no public form in the reference either (Python seeks by time: seek_relative_us)");
+                    throw new Unmet("source.seek_frame: no public form in Python either (it seeks by time: seek_relative_us)");
                 case "source.set_loop":
                     ((MkvSource)on!).Loop = (bool)args["loop"]!;
                     return null;

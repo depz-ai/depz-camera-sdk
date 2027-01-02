@@ -3,9 +3,8 @@
 // A camera's Media Foundation media source on Windows (open), for its controls: the
 // source MFCreateDeviceSource makes on the video input's symbolic link (windows_enum's
 // device_path), as windows_mf's stream opens it, without a reader. It exposes
-// IAMCameraControl / IAMVideoProcAmp (and IKsControl) by QueryInterface, as the
-// reference's DirectShow filter does (platform/windows.py _open_camera_filter). A
-// controls source and a stream of the same camera may be open at once.
+// IAMCameraControl / IAMVideoProcAmp (and IKsControl) by QueryInterface.
+// A controls source and a stream of the same camera may be open at once.
 //
 // Internal: never installed.
 #pragma once

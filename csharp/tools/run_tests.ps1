@@ -56,7 +56,7 @@ if (-not $native) {
 Get-ChildItem $native
 
 # the cpu engine pack (onnx-cpu: onnxruntime) through the native SDK's own CLI, as a user installs
-# it (the shared engines directory, idempotent): EngineOptionsTests then runs the reference's
+# it (the shared engines directory, idempotent): EngineOptionsTests then runs the
 # onnx-cpu vectors. A pack that cannot be installed fails nothing here: the test's line
 # "engines not on this host: ..." names it.
 $cli = $env:DEPZ_CLI

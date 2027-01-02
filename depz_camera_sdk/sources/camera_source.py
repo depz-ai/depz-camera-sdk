@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A live camera as a source (the reference's ``CameraSource``) over
+"""A live camera as a source over
 ``depz_source_create_camera``. The library opens the device and times the frames;
 ``grab`` gives the camera's bytes as a :class:`RawFrame`, ``decode_to_bgr`` its picture."""
 from __future__ import annotations
@@ -33,7 +33,7 @@ __all__: list = []          # internal: the API is the package's __all__
 def _json_value(v: Any) -> Any:
     """A value of initial_controls as JSON: what the library reads with float() at open
     (a number, a bool, a text); another object as its float(), None when it has none (the
-    library then warns of it and skips it, as the reference's float() failing). A NaN or an
+    library then warns of it and skips it). A NaN or an
     infinity is no JSON: its text ("nan"), which the library reads as the number."""
     if v is None or isinstance(v, (bool, int, str)):
         return v
@@ -45,8 +45,8 @@ def _json_value(v: Any) -> Any:
 
 
 class _CameraControls:
-    """A live camera's control handle (the reference's ``CameraSource.camera_controls``:
-    ``get`` / ``set`` by canonical name) over ``depz_source_control_get / _set_number``."""
+    """A live camera's control handle
+ over ``depz_source_control_get / _set_number``."""
 
     def __init__(self, source: "_native.Source") -> None:
         self._source = source
@@ -62,7 +62,7 @@ class _CameraControls:
         return _native.source_control_set(self._source, str(name), float(value))
 
 
-_pump_logger = logging.getLogger("depz_camera_sdk.sources.base")   # the reference's PumpedSource._pump_logger
+_pump_logger = logging.getLogger("depz_camera_sdk.sources.base")
 
 
 def _raw_frame(frame: "_native.Frame") -> RawFrame:
@@ -79,7 +79,7 @@ _opened: "weakref.WeakSet[CameraSource]" = weakref.WeakSet()    # by open(), not
 
 def _close_the_opened() -> None:
     """A program that ends without closing its camera: the exposure settings the camera had go back
-    all the same (the reference's _finish_the_running)."""
+    all the same."""
     for source in list(_opened):
         try:
             source.close()
@@ -109,8 +109,7 @@ class CameraSource(FrameSource):
         self._camera_info = camera_info
         self._mode = mode if mode is not None else next(m for m in camera_info.modes if m.is_default)
         self._output_eye = tuple(output_eye) if output_eye is not None else None
-        # how often the library reads the timing controls back (the reference's
-        # _exposure_poll_ns; 0: only at the open)
+        # how often the library reads the timing controls back (0: only at the open)
         self._exposure_poll_ns = int(max(0.0, float(exposure_poll_s)) * 1e9)
         self._initial_controls: dict = dict(initial_controls or {})
         self._native: "Optional[_native.Source]" = None
@@ -152,10 +151,10 @@ class CameraSource(FrameSource):
         """The library's camera of this source and whether its base calibration is given
         by the program. The camera discovery resolved, when the CameraInfo is its (its
         base_calibration the very object resolved), else the camera attached now with its
-        serial, as the reference opens every camera by its serial (``camera_not_found``
+        serial (``camera_not_found``
         when it is not attached); then the CameraInfo's own base_calibration is the
         source's (``depz_source_set_base_calibration``), with the camera's correction store
-        while ``_base_record`` is set (the reference's ``correction_store_for``)."""
+        while ``_base_record`` is set."""
         from ..cameras import _resolved_camera
         from .. import _context
         info = self._camera_info
@@ -188,7 +187,7 @@ class CameraSource(FrameSource):
     def _opened(self, info: dict) -> None:
         """What an open tells: the source's info, and the eye layout a decode applies
         (eye_rotations_deg, eyes_swapped), the library's camera's: by its model and its firmware
-        (``depz_camera_info_t``; the reference's at open; no turn before)."""
+        (``depz_camera_info_t``; no turn before the open)."""
         self._set_eye_layout(self._camera_layout)
         self._info = _source_info(info)
 
@@ -329,7 +328,7 @@ class CameraSource(FrameSource):
 
     @property
     def is_mono(self) -> bool:
-        # the reference's FrameSource.is_mono: the mode's, or a mono base calibration
+        # the mode's, or a mono base calibration
         # (a live camera's active calibration is its base one)
         """True when the source delivers a single-eye frame (no SBS
         split). Live cameras read this from the active
@@ -402,7 +401,7 @@ class CameraSource(FrameSource):
             return SourceStats()
         return SourceStats(**_native.source_stats(self._native))
 
-    # ---- the pump: fan-out and its counters (the reference's PumpedSource) ----
+    # ---- the pump: fan-out and its counters ----
 
     def add_fanout(self, cb: Callable[[RawFrame], None]) -> bool:
         """Register a callback for every frame at full source rate, run on

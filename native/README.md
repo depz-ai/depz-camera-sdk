@@ -133,14 +133,14 @@ a camera streamed only with `DEPZ_TEST_CAMERA_SERIAL=<serial>`), `abi.recording`
 exports exactly its header's functions), `example.*`, `unit.*` (`unit.open`:
 the geometry, timing model, frame-info ring, camera catalog, DEPZ name rule,
 camera specifications, depth maths, classical matchers and disparity rules on
-small cases the reference generated, `tests/open_fixtures.inc`;
+small recorded cases, `tests/open_fixtures.inc`;
 `unit.classical`: the classical matchers and the disparity rules;
 `unit.opencv`: the OpenCV linked; `unit.capture`: the Linux capture and the
 sysfs listing on a tree of its own, a camera streamed only with
 `DEPZ_TEST_CAMERA=/dev/videoN,family,fourcc,width,height,fps,stereo`) and
 `parity.unit` (the harness's own cases, and that its list names every
-family), one `parity.<family>` per vector family (the reference's vectors,
-which are not published with this tree: "contracts not found: skipped"
+family), one `parity.<family>` per vector family (the recorded vectors, which
+are not published with this tree: "contracts not found: skipped"
 without them; `tests/run_parity.py` prints the report per family) and
 `dist.installed` (this build installed into a folder with a space in its name,
 the examples built against it through `find_package(depz)` and pkg-config, and

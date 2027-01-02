@@ -21,12 +21,14 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -46,6 +48,7 @@
 #include "slam_axes.hpp"
 #include "slam_library.hpp"
 #include "slam_pace.hpp"
+#include "slam_walk_log.hpp"
 #include "stream_report.hpp"
 
 namespace depz_ros2
@@ -61,6 +64,12 @@ namespace fs = std::filesystem;
 constexpr std::chrono::milliseconds kPoll(4);
 // The path and the map's points are sent at most this often.
 constexpr std::chrono::seconds kMapPeriod(1);
+// The recalibration's status is read this often, and slam/recalibrate measures this long at most.
+constexpr std::chrono::seconds kRecalibrationPeriod(1);
+constexpr int32_t kRecalibrateMs = 60000;
+constexpr const char * kCorrectionDue =
+  "slam: a correction of the calibration is due: slam/recalibrate takes it and begins a new walk "
+  "in the same map";
 constexpr double kPathStepM = 0.02;  // between two poses of slam/path
 // Two poses further apart than this have no speed between them.
 constexpr double kSpeedGapS = 0.5;
@@ -85,6 +94,34 @@ const char * state_name(depz_slam_state s)
     case DEPZ_SLAM_NO_DEPTH: return "NO_DEPTH";
     case DEPZ_SLAM_STOPPED: return "STOPPED";
     default: return "FAILED";
+  }
+}
+
+SlamWalkLog::Place place_of(depz_slam_state s)
+{
+  switch (s) {
+    case DEPZ_SLAM_LOOKING: return SlamWalkLog::Place::LOOKING;
+    case DEPZ_SLAM_TRACKING: return SlamWalkLog::Place::KNOWN;
+    case DEPZ_SLAM_LOST: return SlamWalkLog::Place::LOST;
+    case DEPZ_SLAM_NO_DEPTH: return SlamWalkLog::Place::NO_DEPTH;
+    default: return SlamWalkLog::Place::NONE;
+  }
+}
+
+// The correction of the calibration in force: pitch, roll, yaw and the move of the right eye.
+using Correction = std::array<double, 4>;
+
+Correction correction_of(const depz::RecalibrationStatus & s)
+{
+  return {s.correction_pitch, s.correction_roll, s.correction_yaw, s.correction_ty};
+}
+
+Correction correction_of(Connection & connection)
+{
+  try {
+    return correction_of(connection.pipeline.recalibration().status());
+  } catch (const depz::DepzError &) {  // the pipeline has just ended
+    return {};
   }
 }
 
@@ -126,16 +163,22 @@ public:
   ~SessionSlam() override;
 
   void frame_out(const depz::Frame & frame, const rclcpp::Time & stamp) override;
+  void jump(const std::shared_ptr<Connection> & connection, int64_t to_us) override;
   void report(StreamReport & out) const override;
 
 private:
   using Session = std::shared_ptr<depz_slam_session>;
+  using RequestId = std::shared_ptr<rmw_request_id_t>;
 
   // One session and what has been read of it.
   struct Walk
   {
     std::shared_ptr<Connection> connection;  // the session goes first: end_walk
     Session session;
+    std::string map;        // the file it began in; "": in an empty map
+    Correction correction{};  // of its calibration
+    bool due = false;       // another correction waits, or is in force already
+    bool said_due = false;
     int64_t pts_us = -1, path_version = -1, map_version = -1;
     int64_t path_read = 0;  // poses of the path taken into path_
     bool placed = false;    // the place in the map was known once: the poses are in the map's axes
@@ -147,7 +190,9 @@ private:
   Session open(const Connection & connection, const std::string & map) const;
   void begin(const std::shared_ptr<Connection> & connection);
   void away();
-  void end_walk();
+  void end_walk(const std::string & why);
+  void say_end(const std::string & why);
+  void say(const std::optional<SlamPace::News> & news) const;
   void failed(const std::string & why);
   bool find_eye();
   void place(const depz_slam_session_status_t & now);
@@ -159,10 +204,20 @@ private:
   void save(const Trigger::Request &, Trigger::Response & answer);
   void load(const Trigger::Request &, Trigger::Response & answer);
   void clear(const Trigger::Request &, Trigger::Response & answer);
-  std::shared_ptr<Connection> new_walk(const std::string & map);
+  std::shared_ptr<Connection> new_walk(std::string map, const std::string & why);
+  void empty_topics();
+  depz_status keep_map();
+  void hold_recalibration(Connection & connection, bool held);
+  bool follow_recalibration(const depz_slam_session_status_t & now);
+  void recalibrate(const RequestId & id);
+  void recalibrated();
+  void answer_recalibrate(bool success, const std::string & message);
+  void give_up_recalibrating(const std::string & why);
 
   rclcpp::Node & node_;
   const SlamConfig config_;
+  // the recalibration in a walk, and as it is without one
+  const depz::RecalibrationConfig held_, free_;
   const Frames frames_;
   const bool replay_;
   const std::function<std::shared_ptr<Connection>()> connection_;
@@ -175,6 +230,7 @@ private:
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr path_publisher_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr points_publisher_;
   rclcpp::Service<Trigger>::SharedPtr save_service_, load_service_, clear_service_;
+  rclcpp::Service<Trigger>::SharedPtr recalibrate_service_;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_;
   // slam_base_frame:= a frame the node does not place itself: asked of /tf
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
@@ -195,6 +251,13 @@ private:
   // loaded
   bool cleared_ = false;
   SlamPace pace_;
+  SlamWalkLog log_;
+  bool free_now_ = false;  // SLAM has stopped: the connection's recalibration corrects again
+  SteadyClock::time_point recalibration_at_{};
+  // slam/recalibrate is measuring: who asked, and whether it corrected
+  RequestId asked_;
+  std::shared_ptr<Connection> measuring_;
+  std::future<bool> measured_;
   bool path_changed_ = false, points_changed_ = false;
   SteadyClock::time_point sent_at_{};
   std::string error_;
@@ -205,6 +268,12 @@ private:
   bool running_ = true;
   std::thread thread_;  // last
 };
+
+depz::RecalibrationConfig without_slam(NodeConfig config)
+{
+  config.slam.on = false;
+  return recalibration_of(config);
+}
 
 std::string file_name(const rclcpp::Node & node)
 {
@@ -218,6 +287,8 @@ SessionSlam::SessionSlam(
   std::function<std::shared_ptr<Connection>()> connection)
 : node_(node),
   config_(config.slam),
+  held_(recalibration_of(config)),
+  free_(without_slam(config)),
   frames_(config.frames),
   replay_(config.replay()),
   connection_(std::move(connection)),
@@ -266,6 +337,10 @@ SessionSlam::SessionSlam(
     [this](const std::shared_ptr<Trigger::Request> asked, std::shared_ptr<Trigger::Response> out) {
       clear(*asked, *out);
     });
+  // answered when it is done: the measurement takes seconds, and the node's timers go on
+  recalibrate_service_ = node.create_service<Trigger>(
+    "slam/recalibrate",
+    [this](const RequestId id, const std::shared_ptr<Trigger::Request>) {recalibrate(id);});
   RCLCPP_INFO(
     node.get_logger(), "slam: on, %s -> %s -> %s%s", config_.map_frame.c_str(),
     config_.odom_frame.c_str(), base_frame_.c_str(), config_.publish_tf ? "" : ", not on /tf");
@@ -280,7 +355,8 @@ SessionSlam::~SessionSlam()
   }
   wake_.notify_all();
   thread_.join();
-  end_walk();
+  give_up_recalibrating("the node stops");
+  end_walk("the node stops");
   std::error_code none;
   fs::remove(kept_map_, none);
 }
@@ -338,6 +414,11 @@ void SessionSlam::step()
     if (walk_.connection) {away();}
     if (connection) {begin(connection);}
   }
+  if (measured_.valid() &&
+    measured_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+  {
+    recalibrated();
+  }
   if (!walk_.session) {return;}
   auto now = depz_slam_session_status_t{};
   now.struct_size = sizeof now;
@@ -345,14 +426,14 @@ void SessionSlam::step()
   last_ = now;
   const SteadyClock::time_point at = SteadyClock::now();
   pace_.take(now.frames_taken, now.frames_skipped, at);
-  if (const std::optional<SlamPace::News> news = pace_.news(at)) {
-    if (news->warning) {
-      RCLCPP_WARN(node_.get_logger(), "%s", news->text.c_str());
-    } else {
-      RCLCPP_INFO(node_.get_logger(), "%s", news->text.c_str());
-    }
-  }
+  say(pace_.news(at));
+  say(log_.take(place_of(now.state), at));
   if (now.state == DEPZ_SLAM_FAILED) {check(library_.check(walk_.session.get()));}
+  if (!connection) {say_end("the recording has ended");}
+  if (connection && at - recalibration_at_ >= kRecalibrationPeriod) {
+    recalibration_at_ = at;
+    if (!follow_recalibration(now)) {return;}
+  }
   if (!stamped_ || !find_eye()) {return;}
   if (now.pts_us != walk_.pts_us) {
     walk_.pts_us = now.pts_us;
@@ -387,8 +468,9 @@ SessionSlam::Session SessionSlam::open(
 // one, else a new one.
 void SessionSlam::begin(const std::shared_ptr<Connection> & connection)
 {
-  end_walk();
+  end_walk("the camera is there again");
   walk_.connection = connection;
+  free_now_ = false;
   start_ = base_in_odom_;
   std::string map = cleared_ ? "" : map_file();
   std::error_code none;
@@ -398,6 +480,8 @@ void SessionSlam::begin(const std::shared_ptr<Connection> & connection)
     map.clear();
   }
   try {
+    walk_.correction = correction_of(*connection);
+    walk_.map = map;
     walk_.session = open(*connection, map);
     if (!map.empty()) {
       RCLCPP_INFO(
@@ -419,32 +503,72 @@ void SessionSlam::begin(const std::shared_ptr<Connection> & connection)
 // given has only itself to save: the map stays the one it was.
 void SessionSlam::away()
 {
-  depz_status saved = DEPZ_OK;
   if (walk_.session && walk_.placed) {
-    saved = library_.save_map(walk_.session.get(), kept_map_.c_str());
+    if (const depz_status saved = keep_map(); saved != DEPZ_OK) {
+      RCLCPP_WARN(
+        node_.get_logger(), "slam: the map is not kept over the loss of the camera: %s",
+        depz::DepzError::last(saved).what());
+    }
   }
+  give_up_recalibrating("the camera went");
+  end_walk("the camera went");
+}
+
+// The walk's map into the file for the next one; not there when that fails.
+depz_status SessionSlam::keep_map()
+{
+  const depz_status saved = library_.save_map(walk_.session.get(), kept_map_.c_str());
   if (saved != DEPZ_OK) {
-    RCLCPP_WARN(
-      node_.get_logger(), "slam: the map is not kept over the loss of the camera: %s",
-      depz::DepzError::last(saved).what());
     std::error_code none;
     fs::remove(kept_map_, none);
   }
-  end_walk();
+  return saved;
 }
 
-void SessionSlam::end_walk()
+void SessionSlam::end_walk(const std::string & why)
 {
+  say_end(why);
   walk_.session.reset();
   walk_ = Walk{};
   pace_.begin();
+  log_.begin();
+}
+
+// The walk's end and its numbers, once.
+void SessionSlam::say_end(const std::string & why)
+{
+  if (!log_.running()) {return;}
+  double way_m = 0.0;
+  for (size_t k = 1; k < path_.poses.size(); k++) {
+    const auto & a = path_.poses[k - 1].pose.position, & b = path_.poses[k].pose.position;
+    way_m += tf2::Vector3(a.x, a.y, a.z).distance(tf2::Vector3(b.x, b.y, b.z));
+  }
+  RCLCPP_INFO(
+    node_.get_logger(), "%s", log_.end(
+      why, SteadyClock::now(), way_m, last_.frames_taken, last_.frames_skipped).c_str());
+}
+
+void SessionSlam::say(const std::optional<SlamPace::News> & news) const
+{
+  if (!news) {return;}
+  if (news->warning) {
+    RCLCPP_WARN(node_.get_logger(), "%s", news->text.c_str());
+  } else {
+    RCLCPP_INFO(node_.get_logger(), "%s", news->text.c_str());
+  }
 }
 
 // Said once; the next connection tries again.
 void SessionSlam::failed(const std::string & why)
 {
+  say_end("SLAM has stopped");
   walk_.session.reset();
   pace_.begin();
+  walk_.due = false;
+  try {
+    if (walk_.connection) {hold_recalibration(*walk_.connection, false);}
+  } catch (const depz::DepzError &) {  // the pipeline has ended
+  }
   last_ = depz_slam_session_status_t{};
   last_.state = DEPZ_SLAM_FAILED;
   if (error_ == why) {return;}
@@ -623,23 +747,47 @@ void SessionSlam::save(const Trigger::Request &, Trigger::Response & answer)
   RCLCPP_INFO(node_.get_logger(), "slam: save_map: %s", answer.message.c_str());
 }
 
-// A new walk in the map of a file, or in an empty one (""): the odometry goes on where it is. Under
-// m_. Throws DepzError, and then the walk that was goes on. None: the camera is away.
-std::shared_ptr<Connection> SessionSlam::new_walk(const std::string & map)
+// A new walk in the map of a file, or in an empty one (""): the odometry goes on where it is. why:
+// what ends the one that was. Under m_. Throws DepzError, and then the walk that was goes on. None:
+// the camera is away.
+std::shared_ptr<Connection> SessionSlam::new_walk(std::string map, const std::string & why)
 {
   const std::shared_ptr<Connection> connection = connection_();
   if (!connection) {return nullptr;}
-  Session session = open(*connection, map);
-  end_walk();
+  hold_recalibration(*connection, true);
+  // read before the session takes the calibration: a correction in between is then seen as another
+  const Correction correction = correction_of(*connection);
+  Session session;
+  try {
+    session = open(*connection, map);
+  } catch (const depz::DepzError &) {
+    if (!walk_.session) {hold_recalibration(*connection, false);}
+    throw;
+  }
+  end_walk(why);
   walk_.session = std::move(session);
   walk_.connection = connection;
+  walk_.map = map;
+  walk_.correction = correction;
   start_ = base_in_odom_;
   path_ = nav_msgs::msg::Path();
   error_.clear();
-  cleared_ = map.empty();
-  std::error_code none;
-  fs::remove(kept_map_, none);
+  if (map != kept_map_) {
+    std::error_code none;
+    fs::remove(kept_map_, none);
+  }
   return connection;
+}
+
+// The latched topics of a map that is gone: a program that comes later would get it from them.
+void SessionSlam::empty_topics()
+{
+  Header header;
+  header.stamp = node_.now();
+  header.frame_id = config_.map_frame;
+  path_.header = header;
+  path_publisher_->publish(path_);
+  points_publisher_->publish(cloud_of({}, header));
 }
 
 // A new walk in the file's map; the one that was goes on when the file cannot be used.
@@ -651,7 +799,8 @@ void SessionSlam::load(const Trigger::Request &, Trigger::Response & answer)
     answer.message = "no file: set the parameter slam_map_file";
   } else {
     try {
-      answer.success = new_walk(file) != nullptr;
+      answer.success = new_walk(file, "a map is loaded") != nullptr;
+      if (answer.success) {cleared_ = false;}
       answer.message = answer.success ?
         "loaded " + file + ", the camera looks for its place in it" : "the camera is away";
     } catch (const depz::DepzError & e) {
@@ -661,27 +810,160 @@ void SessionSlam::load(const Trigger::Request &, Trigger::Response & answer)
   RCLCPP_INFO(node_.get_logger(), "slam: load_map: %s", answer.message.c_str());
 }
 
-// An empty map from where the camera is. The latched topics are emptied too: a program that comes
-// later would get the old map from them.
+// An empty map from where the camera is.
 void SessionSlam::clear(const Trigger::Request &, Trigger::Response & answer)
 {
   std::lock_guard<std::mutex> hold(m_);
   try {
-    answer.success = new_walk("") != nullptr;
+    answer.success = new_walk("", "the map is cleared") != nullptr;
     answer.message = answer.success ? "the map is empty, a new one begins here" :
       "the camera is away";
   } catch (const depz::DepzError & e) {
     answer.message = e.what();
   }
   if (answer.success) {
-    Header header;
-    header.stamp = node_.now();
-    header.frame_id = config_.map_frame;
-    path_.header = header;
-    path_publisher_->publish(path_);
-    points_publisher_->publish(cloud_of({}, header));
+    cleared_ = true;
+    empty_topics();
   }
   RCLCPP_INFO(node_.get_logger(), "slam: clear_map: %s", answer.message.c_str());
+}
+
+// The recording stands while the new walk is made, so that no picture of the old place comes into
+// it. One that was paused stays so, with the picture there.
+void SessionSlam::jump(const std::shared_ptr<Connection> & connection, int64_t to_us)
+{
+  std::lock_guard<std::mutex> hold(m_);
+  if (!walk_.session) {  // SLAM has stopped
+    connection->pipeline.replay_seek_us(to_us);
+    return;
+  }
+  const bool was_paused = connection->source.replay_info().is_paused != 0;
+  connection->pipeline.replay_pause();
+  try {
+    const std::string map = walk_.map;
+    new_walk(map, "the recording jumps");
+    if (map.empty()) {empty_topics();}
+    connection->pipeline.replay_seek_us(to_us);
+  } catch (const std::exception &) {
+    if (!was_paused) {connection->pipeline.replay_resume();}
+    throw;
+  }
+  if (!was_paused) {connection->pipeline.replay_resume();}
+}
+
+// ---- the recalibration --------------------------------------------------------
+
+// A correction moves the picture under the map, so a walk keeps the calibration it began with: the
+// recalibration measures on and corrects nothing (held, as recalibration_of makes the pipeline).
+// Once SLAM has stopped it corrects again as without it.
+void SessionSlam::hold_recalibration(Connection & connection, bool held)
+{
+  if (held_.mode == DEPZ_RECAL_OFF || held != free_now_) {return;}
+  connection.pipeline.recalibration().configure(held ? held_ : free_);
+  free_now_ = !held;
+}
+
+// Whether a correction waits: measured and due, or in force already in place of the walk's own (one
+// of slam/recalibrate that did not hold up and was taken back). Before the first pose there is
+// nothing to lose yet: the walk begins again in the one in force (the camera's stored correction is
+// read while the pipeline starts). False: it did, and `now` is of the walk before.
+bool SessionSlam::follow_recalibration(const depz_slam_session_status_t & now)
+{
+  depz::RecalibrationStatus s;
+  try {
+    s = walk_.connection->pipeline.recalibration().status();
+  } catch (const depz::DepzError &) {  // the pipeline has just ended: no status this second
+    return true;
+  }
+  const bool other = correction_of(s) != walk_.correction;
+  if (other && now.path_count == 0) {
+    new_walk(walk_.map, "the calibration is corrected");
+    return false;
+  }
+  walk_.due = other || std::string(s.reason) == "correction_due";
+  if (walk_.due && !walk_.said_due) {
+    walk_.said_due = true;
+    RCLCPP_WARN(node_.get_logger(), "%s", kCorrectionDue);
+  }
+  return true;
+}
+
+// Measured on a thread of its own, recalibrated() goes on with it.
+void SessionSlam::recalibrate(const RequestId & id)
+{
+  std::lock_guard<std::mutex> hold(m_);
+  const auto refuse = [&](const std::string & why) {
+      Trigger::Response answer;
+      answer.message = why;
+      recalibrate_service_->send_response(*id, answer);
+      RCLCPP_INFO(node_.get_logger(), "slam: recalibrate: %s", why.c_str());
+    };
+  if (replay_) {return refuse("a recording is not recalibrated");}
+  if (held_.mode == DEPZ_RECAL_OFF) {return refuse("the parameter recalibration is off");}
+  if (!walk_.session) {return refuse("there is no walk: the camera is away or SLAM has stopped");}
+  if (asked_) {return refuse("it is being done already");}
+  asked_ = id;
+  measuring_ = walk_.connection;
+  measured_ = std::async(
+    std::launch::async, [connection = walk_.connection] {
+      return connection->pipeline.recalibration().trigger(kRecalibrateMs);
+    });
+}
+
+void SessionSlam::answer_recalibrate(bool success, const std::string & message)
+{
+  Trigger::Response answer;
+  answer.success = success;
+  answer.message = message;
+  try {
+    recalibrate_service_->send_response(*asked_, answer);
+  } catch (const std::exception & e) {  // who asked has gone, or the node is stopping
+    RCLCPP_DEBUG(node_.get_logger(), "slam: recalibrate: no answer sent: %s", e.what());
+  }
+  asked_.reset();
+  measuring_.reset();
+  RCLCPP_INFO(node_.get_logger(), "slam: recalibrate: %s", message.c_str());
+}
+
+// The measurement is done: with a correction a new walk begins in the same map, where the camera
+// has to find its place again.
+void SessionSlam::recalibrated()
+{
+  try {
+    measured_.get();
+    if (!walk_.session) {return answer_recalibrate(false, "SLAM has stopped meanwhile");}
+    const depz::RecalibrationStatus s = walk_.connection->pipeline.recalibration().status();
+    if (correction_of(s) == walk_.correction) {
+      const bool unseen = s.state == DEPZ_RECAL_STATE_NO_TEXTURE ||
+        s.state == DEPZ_RECAL_STATE_NOT_ENOUGH_DATA || s.state == DEPZ_RECAL_STATE_STARTING;
+      return answer_recalibrate(
+        !unseen, unseen ? "the pictures show too little to measure by, the walk goes on" :
+        "there is nothing to correct, the walk goes on");
+    }
+    // a walk that has not found its place has only itself to keep: it begins again in its own file
+    if (walk_.placed) {check(keep_map());}
+    const std::string map = walk_.placed ? kept_map_ : walk_.map;
+    if (!new_walk(map, "the calibration is corrected")) {
+      return answer_recalibrate(false, "the camera is away");
+    }
+    answer_recalibrate(
+      true, map.empty() ? "corrected, a new walk begins" :
+      "corrected, a new walk begins: the camera looks for its place in the map");
+  } catch (const std::exception & e) {
+    answer_recalibrate(false, std::string(e.what()) + "; the walk goes on");
+  }
+}
+
+// The pipeline goes: a measurement ends with it.
+void SessionSlam::give_up_recalibrating(const std::string & why)
+{
+  if (!asked_) {return;}
+  try {
+    measuring_->pipeline.stop();
+    measured_.get();
+  } catch (const std::exception &) {  // what it says of its end: nobody needs it
+  }
+  answer_recalibrate(false, why);
 }
 
 void SessionSlam::report(StreamReport & to) const
@@ -697,8 +979,12 @@ void SessionSlam::report(StreamReport & to) const
     "slam_skipped_share", pace_.share() ? number("%.0f", 100 * *pace_.share()) : "");
   out.emplace_back("slam_frame_ms", number("%.1f", last_.frame_ms));
   out.emplace_back("slam_nearest_m", number("%.2f", last_.nearest_m));
+  out.emplace_back(
+    "slam_recalibration", held_.mode == DEPZ_RECAL_OFF ? "off" : free_now_ ? "free" :
+    walk_.due ? "due" : "held");
   if (!error_.empty()) {out.emplace_back("slam_error", error_);}
   to.slam_trouble = pace_.trouble();
+  if (to.slam_trouble.empty() && walk_.due) {to.slam_trouble = kCorrectionDue;}
 }
 
 }  // namespace

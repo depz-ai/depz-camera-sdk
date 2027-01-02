@@ -71,8 +71,8 @@ std::string last_details() {
   return buf.c_str();
 }
 
-// The tests' context: the calibration web and this computer's copies off, as the reference's tests run
-// (the repository's conftest.py sets DEPZ_CALIBRATION_WEB=off unless DEPZ_TESTS_MAY_STORE=1): a
+// The tests' context: the calibration web and this computer's copies off (the repository's conftest.py sets
+// DEPZ_CALIBRATION_WEB=off unless DEPZ_TESTS_MAY_STORE=1): a
 // stand-in camera with a real camera's name must never reach the site. (Behind it, for every
 // other context: ctest's DEPZ_TEST_LOOPBACK_ONLY=1, CMakeLists.txt; the guard test below.)
 struct Context {
@@ -87,8 +87,8 @@ struct Context {
   ~Context() { depz_context_release(ctx); }
 };
 
-// The guard of the rule (the reference's conftest.py): every test runs with the site off -
-// DEPZ_CALIBRATION_WEB=off in its environment, which depz_config_from_env turns into no web
+// The guard of the rule: every test runs with the site off - DEPZ_CALIBRATION_WEB=off in its environment,
+// which depz_config_from_env turns into no web
 // (calibration_web off), and DEPZ_TEST_LOOPBACK_ONLY=1 - unless the tree was configured with
 // DEPZ_TESTS_MAY_STORE=1 (a run meant to reach the site).
 TEST_CASE("tests reach no site: the calibration web is off in every test's environment") {
@@ -210,7 +210,7 @@ struct CountingStage {
 
 TEST_CASE("version and API version") {
   // contracts/sdk/c_api.md section 3, the version pattern (the PEP 440 release version; the same
-  // pattern as every binding's test: the reference's test_c_api_contract.py checks this literal)
+  // pattern as every binding's test)
   CHECK(std::regex_match(std::string(depz_version()),
                          std::regex(R"(^\d+\.\d+\.\d+((a|b|rc)\d+)?(\.dev\d+)?(\+[a-z0-9]+(\.[a-z0-9]+)*)?$)")));
   // and it is the version this build was made with (CMake's DEPZ_VERSION: 0.0.0 for a developer
@@ -278,7 +278,7 @@ TEST_CASE("no C++ exception crosses the interface: texts that are not UTF-8") {
   depz_calibration *cal = nullptr;
   DEPZ_OWN_ANSWER(depz_calibration_from_json("{\"version\": \"\xff\"}", &cal));
   CHECK(cal == nullptr);
-  // a recording's path: a file that is not there is open's to say (the reference's constructor)
+  // a recording's path: a file that is not there is open's to say
   Context ctx;
   depz_source *src = nullptr;
   REQUIRE(depz_source_create_recording(ctx.ctx, bad, nullptr, &src) == DEPZ_OK);
@@ -300,7 +300,7 @@ TEST_CASE("the last error is the thread's") {
   CHECK(last_details() == "{\"after_ms\": 5}");
   depz_error_set(DEPZ_OK, nullptr, nullptr);
   CHECK(last_error().code == DEPZ_OK);
-  // a message left out: the code's meaning (errors.json), as the reference's DepzError(code)
+  // a message left out: the code's meaning (errors.json)
   depz_error_set(DEPZ_E_TIMEOUT, nullptr, nullptr);
   CHECK(std::string(last_error().message) == "an operation did not finish in time");
   CHECK(last_details() == "{}");
@@ -318,7 +318,7 @@ TEST_CASE("details are always a JSON object") {
   CHECK(last_details() == "{\"details\": \"[1, 2]\"}");
   depz_error_set(DEPZ_E_NOT_FOUND, "x", "{\"a\": 1");
   CHECK(last_details() == "{\"details\": \"{\\\"a\\\": 1\"}");
-  // NaN / Infinity are not JSON (the reference's details_json does the same)
+  // NaN / Infinity are not JSON
   depz_error_set(DEPZ_E_NOT_FOUND, "x", "{\"x\": NaN}");
   CHECK(last_details() == "{\"details\": \"{\\\"x\\\": NaN}\"}");
   // the fallback's string is ASCII (\u escapes, as Python's json.dumps)
@@ -329,7 +329,7 @@ TEST_CASE("details are always a JSON object") {
   depz_error_set(DEPZ_OK, nullptr, nullptr);
 }
 
-TEST_CASE("config from the environment: the reference's Settings.from_env") {
+TEST_CASE("config from the environment (Python: Settings.from_env)") {
   // The vectors are contracts/settings.json (the parity family "settings"); this is the
   // C side: only the fields of a set variable change, a refused mode changes nothing.
   setenv("DEPZ_CORRECTION_STORE", "off", 1);
@@ -503,7 +503,7 @@ TEST_CASE("inference config: the context copies it, versions and values are chec
   CHECK(depz_inference_configure(c.ctx, &cfg) == DEPZ_OK);
 }
 
-// The cache root: resolved when the context is made (the rules against the reference:
+// The cache root: resolved when the context is made (the rules against the vectors:
 // the parity family cache-dir).
 TEST_CASE("context: the cache root, chosen or the platform's") {
   depz_config_t cfg;
@@ -726,8 +726,7 @@ TEST_CASE("frames: images belong to the frame, which outlives its source") {
   depz_frame_release(nullptr);  // release accepts NULL
 }
 
-// B8: a mono source's raw stream is its whole picture as the left eye and no right, as the
-// reference's packet (pipeline.py: left_raw = bgr, right_raw = None; FramePacket.left).
+// B8: a mono source's raw stream is its whole picture as the left eye and no right (Python: FramePacket.left).
 TEST_CASE("frames: a mono source's raw stream is the whole picture as the left eye, no right") {
   Context c;
   CountingSource cs;
@@ -798,7 +797,7 @@ TEST_CASE("pipeline: stages in order, one run, the source is busy under it, rele
   depz_frame_info_t fi{};
   fi.struct_size = sizeof fi;
   depz_frame_info(f, &fi);
-  CHECK(fi.frame_number == 0);  // the reference's packets count from 0
+  CHECK(fi.frame_number == 0);  // packets count from 0
   CHECK(fi.sequence == -1);
   depz_image_t rect{};
   rect.struct_size = sizeof rect;
@@ -825,7 +824,7 @@ TEST_CASE("pipeline: stages in order, one run, the source is busy under it, rele
 }
 
 TEST_CASE("pipeline: a source whose grab fails ends the run - not running, last_error, stop still closes it") {
-  // the reference's worker crash: is_running false (its worker thread is gone), last_error the
+  // a worker that ended on an error: is_running false (its worker thread is gone), last_error the
   // failure, the source held until stop(), which releases it; a spent pipeline does not start
   Context c;
   CountingSource cs;
@@ -1582,12 +1581,12 @@ TEST_CASE("pipeline: pull - a stage runs while a stream it adds is on, one that 
   depz_source_release(src);
 }
 
-// depz_pipeline_info's model, variant and engine: the depth stage's (the reference's
+// depz_pipeline_info's model, variant and engine: the depth stage's (Python's
 // PipelineInfo, filled by DepthStage._pipeline_info from its Stage.info). The expected values
-// are the reference's, from a run of the reference SDK: a pipeline without a depth stage has
-// model "" and engine None; sgbm 360x640 (build_inference("sgbm", "360x640")) has model
+// are recorded ones: a pipeline without a depth stage has model "" and engine None; sgbm 360x640
+// (build_inference("sgbm", "360x640")) has model
 // "sgbm", model_label "SGBM (360x640)" and engine None (a classical matcher needs no engine),
-// the C ABI's "" for None. The reference's PipelineInfo has no variant (native only: the
+// the C ABI's "" for None. Python's PipelineInfo has no variant (native only: the
 // variant the model was built with).
 namespace {
 
@@ -1609,7 +1608,7 @@ depz_pipeline_info_t pipeline_info_of(depz_pipeline *p) {
 
 }  // namespace
 
-TEST_CASE("pipeline info: without a depth stage the model, its variant and engine are empty (the reference's)") {
+TEST_CASE("pipeline info: without a depth stage the model, its variant and engine are empty") {
   Context c;
   CountingSource cs;
   CountingStage a;
@@ -1620,10 +1619,10 @@ TEST_CASE("pipeline info: without a depth stage the model, its variant and engin
     depz_pipeline *p = nullptr;
     REQUIRE(depz_pipeline_create(src, stages, n, nullptr, &p) == DEPZ_OK);
     const depz_pipeline_info_t pi = pipeline_info_of(p);
-    CHECK(std::string(pi.model).empty());  // reference: model ""
+    CHECK(std::string(pi.model).empty());  // Python: model ""
     CHECK(std::string(pi.variant).empty());
-    CHECK(std::string(pi.engine).empty());  // reference: engine None
-    CHECK(std::string(pi.model_label).empty());  // reference: model_label ""
+    CHECK(std::string(pi.engine).empty());  // Python: engine None
+    CHECK(std::string(pi.model_label).empty());  // Python: model_label ""
     depz_pipeline_release(p);
   }
   depz_stage_release(stages[0]);
@@ -1648,10 +1647,10 @@ TEST_CASE("pipeline info: a program's own model names its slug, no variant and n
   depz_pipeline *p = nullptr;
   REQUIRE(depz_pipeline_create(src, &depth, 1, nullptr, &p) == DEPZ_OK);
   const depz_pipeline_info_t pi = pipeline_info_of(p);
-  CHECK(std::string(pi.model) == "own-stereo");  // the reference: the model's SLUG
+  CHECK(std::string(pi.model) == "own-stereo");  // Python: the model's SLUG
   CHECK(std::string(pi.variant).empty());
   CHECK(std::string(pi.engine).empty());  // no engine of the SDK's: None
-  CHECK(std::string(pi.model_label) == "own-stereo");  // the reference's InferenceBase.label: its SLUG
+  CHECK(std::string(pi.model_label) == "own-stereo");  // Python: InferenceBase.label, its SLUG
   const std::string text = stage_info_text(depth);
   CHECK(text.find("\"model\": \"own-stereo\"") != std::string::npos);
   depz_pipeline_release(p);
@@ -1659,9 +1658,9 @@ TEST_CASE("pipeline info: a program's own model names its slug, no variant and n
   depz_source_release(src);
 }
 
-TEST_CASE("pipeline info: a program's own model's engine and its own label (the reference's InferenceBase.label)") {
+TEST_CASE("pipeline info: a program's own model's engine and its own label (Python: InferenceBase.label)") {
   Context c;
-  // the reference: a NeuralInferenceBase on an engine "fake" is "<SLUG> on fake"; a model whose
+  // Python: a NeuralInferenceBase on an engine "fake" is "<SLUG> on fake"; a model whose
   // class overrides label is that label
   struct Case {
     const char *engine, *label, *want;
@@ -1715,7 +1714,7 @@ TEST_CASE("pipeline info: a program's own model's engine and its own label (the 
   depz_inference_release(inf);
 }
 
-TEST_CASE("pipeline info: sgbm 360x640 - the model, its variant and engine are the depth stage's and the reference's") {
+TEST_CASE("pipeline info: sgbm 360x640 - the model, its variant and engine are the depth stage's") {
   if (!DEPZ_TEST_WITH_PRIVATE) return;  // the matchers are the closed part's
   Context c;
   depz_inference *inf = nullptr;
@@ -1728,10 +1727,10 @@ TEST_CASE("pipeline info: sgbm 360x640 - the model, its variant and engine are t
   depz_pipeline *p = nullptr;
   REQUIRE(depz_pipeline_create(src, &depth, 1, nullptr, &p) == DEPZ_OK);
   const depz_pipeline_info_t pi = pipeline_info_of(p);
-  CHECK(std::string(pi.model) == "sgbm");       // the reference: PipelineInfo.model "sgbm"
+  CHECK(std::string(pi.model) == "sgbm");       // Python: PipelineInfo.model "sgbm"
   CHECK(std::string(pi.variant) == "360x640");  // the variant it was built with
-  CHECK(std::string(pi.engine).empty());        // the reference: engine None
-  CHECK(std::string(pi.model_label) == "SGBM (360x640)");  // the reference's model_label
+  CHECK(std::string(pi.engine).empty());        // Python: engine None
+  CHECK(std::string(pi.model_label) == "SGBM (360x640)");  // Python: model_label
   // the same as the depth stage's own info (Stage.info)
   const std::string text = stage_info_text(depth);
   INFO(text);
@@ -1744,7 +1743,7 @@ TEST_CASE("pipeline info: sgbm 360x640 - the model, its variant and engine are t
   depz_source_release(src);
 }
 
-// Photo mode (the reference's request_photo / wait_photo / photo_mode): the stages run only on
+// Photo mode (Python: request_photo / wait_photo / photo_mode): the stages run only on
 // the frame a request asks for, which is the photo (is_snapshot); the others go out as previews.
 TEST_CASE("pipeline: photo mode - previews, one photo per request, wait_photo drops previews") {
   Context c;
@@ -1784,8 +1783,8 @@ TEST_CASE("pipeline: photo mode - previews, one photo per request, wait_photo dr
   // two requests before the photo is taken: one photo. The worker holds no frame now (the 3 are
   // taken, the source gives none), so both requests are made before it decides on another frame;
   // with frames flowing, the worker may take the first request between the two calls, and the
-  // second then asks for a second photo, as in the reference (a request after the photo was
-  // taken is a new one) - that is what made this case fail on Windows' scheduler.
+  // second then asks for a second photo (a request after the photo was taken is a new one) - that is what
+  // made this case fail on Windows' scheduler.
   REQUIRE(depz_pipeline_request_photo(p) == DEPZ_OK);
   REQUIRE(depz_pipeline_request_photo(p) == DEPZ_OK);
   cs.n = 1 << 30;
@@ -1819,15 +1818,15 @@ TEST_CASE("pipeline: photo mode - previews, one photo per request, wait_photo dr
   CHECK(depz_pipeline_wait_photo(p, 150, &f) == DEPZ_E_TIMEOUT);
   REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
   CHECK(depz_pipeline_wait_photo(p, 100, &f) == DEPZ_E_INVALID_STATE);
-  CHECK(depz_pipeline_request_photo(p) == DEPZ_OK);  // the reference: no error when stopped
+  CHECK(depz_pipeline_request_photo(p) == DEPZ_OK);  // no error when stopped
   depz_pipeline_release(p);
   depz_stage_release(st);
   depz_source_release(src);
 }
 
 // get and wait_photo take from one queue: together they are the one consumer. Called at once
-// from two threads (a misuse) every frame still goes to exactly one of them, as the
-// reference's queue.Queue hands it out: the photo may go to get, and wait_photo then waits on.
+// from two threads (a misuse) every frame still goes to exactly one of them: the photo may go to get, and
+// wait_photo then waits on.
 TEST_CASE("pipeline: get and wait_photo at once - every frame to one of them, the photo once") {
   Context c;
   CountingSource cs;
@@ -1873,8 +1872,8 @@ TEST_CASE("pipeline: get and wait_photo at once - every frame to one of them, th
   depz_source_release(src);
 }
 
-// Before start (the reference applies a stopped pipeline's controls at once): a request makes
-// the first frame the photo; leaving photo mode withdraws it, coming back does not renew it; a
+// Before start: a request makes the first frame the photo; leaving photo mode withdraws it, coming back does
+// not renew it; a
 // pipeline without stages never takes a photo.
 TEST_CASE("pipeline: photo mode before start - the first frame, withdrawn by leaving, none without stages") {
   Context c;
@@ -2085,18 +2084,18 @@ TEST_CASE("decode: a program's source's bytes, as a grabbed frame's; what does n
   lay.eye_rotations_deg[0] = lay.eye_rotations_deg[1] = 0;
   std::tie(a, b) = left_px(lay);
   CHECK((a > 128 && b < 128));  // swapped without a turn
-  // one eye turned and the other not: refused (the reference's message)
+  // one eye turned and the other not: refused
   lay.eye_rotations_deg[0] = 90;
   CHECK(depz_decode_bgr(halves.data(), halves.size(), "YUYV", 4, 2, &lay, &f) == DEPZ_E_INVALID_ARGUMENT);
   CHECK(std::string(last_error().message) ==
         "eye rotations must be two of (0, 90, -90), both 0 or both turned, got (90, 0)");
-  // a short payload, a corrupt JPEG, empty bytes: a dropped frame (the reference's None)
+  // a short payload, a corrupt JPEG, empty bytes: a dropped frame (Python: None)
   CHECK(depz_decode_bgr(yuyv.data(), yuyv.size() - 1, "YUYV", 4, 2, nullptr, &f) == DEPZ_E_UNAVAILABLE);
   CHECK(f == nullptr);
   const char junk[] = "not a jpeg";
   CHECK(depz_decode_bgr(junk, sizeof junk, "MJPG", 0, 0, nullptr, &f) == DEPZ_E_UNAVAILABLE);
   CHECK(depz_decode_bgr(nullptr, 0, "MJPG", 0, 0, nullptr, &f) == DEPZ_E_UNAVAILABLE);
-  // every fourcc but YUYV is read as MJPEG, as the reference's decode_to_bgr
+  // every fourcc but YUYV is read as MJPEG
   CHECK(depz_decode_bgr(junk, sizeof junk, "H264", 0, 0, nullptr, &f) == DEPZ_E_UNAVAILABLE);
   // a rotation it does not know: refused for a picture, a dropped frame stays one
   o.eye_rotations_deg[0] = o.eye_rotations_deg[1] = 45;
@@ -2163,7 +2162,7 @@ TEST_CASE("engines: a registry of slugs") {
   CHECK(depz_engine_open("abi-test-engine", "m", &s) == DEPZ_E_INVALID_ARGUMENT);  // no such engine now
 }
 
-TEST_CASE("an own stereo model run without a right eye decides itself, as the reference's DepthInferenceBase.submit") {
+TEST_CASE("an own stereo model run without a right eye decides itself") {
   Context c;
   depz_model_vtable_t vt{};
   vt.struct_size = sizeof vt;
@@ -2228,8 +2227,8 @@ TEST_CASE("an own model: the depth stage needs two eyes for a stereo model") {
 
 // ---- an own model's asynchronous runs (depz_model_vtable_t submit / wait / complete / cancel) ----
 
-// A model whose runs stay in flight until the test lets them end (the reference's
-// _HeldEngine): every run ends with one complete or one cancel (counted per run).
+// A model whose runs stay in flight until the test lets them end: every run ends with one complete or one
+// cancel (counted per run).
 struct HeldModel {
   struct Run {
     int id;
@@ -2532,7 +2531,7 @@ TEST_CASE("the depth stage writes a model's NaN, infinity and negative values as
   depz_pipeline_config_t cfg;
   depz_pipeline_config_init(&cfg);
   cfg.output_drop_policy = DEPZ_DROP_BLOCK;
-  cfg.streams = DEPZ_STREAM_DISPARITY;  // a stage's default stream is depth (the reference's)
+  cfg.streams = DEPZ_STREAM_DISPARITY;  // a stage's default stream is depth
   REQUIRE(depz_pipeline_create(src, &depth, 1, &cfg, &p) == DEPZ_OK);
   depz_stage_release(depth);
   depz_source_release(src);
@@ -2574,7 +2573,7 @@ TEST_CASE("an inference's disparity facts: the catalog's for its slug, else the 
     return info.max_disparity_px;
   };
   // contracts/models.json: lite-any-stereo 188, c-fast-foundationstereo 320, sgbm none; a slug
-  // of the catalog takes the catalog's, whatever the model declares (the reference's _catalog_fact)
+  // of the catalog takes the catalog's, whatever the model declares
   CHECK(ceiling("lite-any-stereo", 0.0) == 188.0);
   CHECK(ceiling("c-fast-foundationstereo", 50.0) == 320.0);
   CHECK(ceiling("sgbm", 50.0) == 0.0);
@@ -2699,7 +2698,7 @@ TEST_CASE("depz.hpp: DepzError carries the code, message and details") {
     if (DEPZ_TEST_WITH_PRIVATE) {
       // the files cannot be fetched (download_failed), no engine for the model (unavailable), or
       // the host's last engine does not offer it (model_not_offered: the Rockchip NPU of an RK3588
-      // for a size not built for the board, in a build without MNN - the reference's first_usable
+      // for a size not built for the board, in a build without MNN - the first usable
       // raises the last engine's refusal as it is)
       CHECK((e.code() == depz::ErrorCode::DOWNLOAD_FAILED || e.code() == depz::ErrorCode::UNAVAILABLE ||
              e.code() == depz::ErrorCode::MODEL_NOT_OFFERED));
@@ -2764,7 +2763,7 @@ struct KnobStage {
     vt.struct_size = sizeof vt;
     vt.name = "knob";
     // depth: a stream the default config wants, so the stage runs (stages pull: one none of
-    // whose streams is on is never called, the reference's _stage_on)
+    // whose streams is on is never called)
     vt.streams = DEPZ_STREAM_DEPTH;
     vt.user = this;
     vt.process = [](void *u, depz_frame *) {
@@ -2845,7 +2844,7 @@ TEST_CASE("controls: the pipeline's own, live and stored") {
   CHECK(photo.has_value == 1);
   CHECK(photo.has_default == 1);
   CHECK(std::string(photo.auto_companion).empty());
-  CHECK(photo.updatable_by_auto == 1);  // the reference's Control default
+  CHECK(photo.updatable_by_auto == 1);  // the default
   CHECK(depz_control_set_text(p, DEPZ_SCOPE_PIPELINE, nullptr, "photo_mode", " Yes ") == DEPZ_OK);
   CHECK(control(p, DEPZ_SCOPE_PIPELINE, nullptr, "photo_mode").value == 1.0);
   CHECK(depz_control_set_text(p, DEPZ_SCOPE_PIPELINE, nullptr, "photo_mode", "maybe") == DEPZ_E_INVALID_ARGUMENT);
@@ -2940,7 +2939,7 @@ TEST_CASE("controls: the output drop policy is live, a blocked worker goes on wh
     depz_frame_info(f, &fi);
     depz_frame_release(f);
   } while (fi.frame_number < cs.n - 1 && std::chrono::steady_clock::now() < deadline);
-  CHECK(fi.frame_number == cs.n - 1);  // the newest (numbered from 0, as the reference), the others dropped
+  CHECK(fi.frame_number == cs.n - 1);  // the newest (numbered from 0), the others dropped
   REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
   depz_pipeline_release(p);
 }
@@ -2997,8 +2996,8 @@ TEST_CASE("controls: a program's stage through its vtable, the depth stage's own
   CHECK(depz_control_set_text(p, DEPZ_SCOPE_STAGE, "depth", "disparity_offset_px", "7") == DEPZ_OK);
   CHECK(std::string(control(p, DEPZ_SCOPE_STAGE, "depth", "mono_eye").value_text) == "left");
   CHECK(depz_control_set_text(p, DEPZ_SCOPE_STAGE, "depth", "mono_eye", "right") == DEPZ_OK);
-  // set_many on a stage: what the same sets one by one leave (and, as the reference's
-  // _control_submit_many, pins mono_eye: a replay stops following the recorded one; abi_recording
+  // set_many on a stage: what the same sets one by one leave (and it pins mono_eye: a replay stops
+  // following the recorded one; abi_recording
   // "a replay's mono model follows the recorded mono_eye ..."), the names not applied
   {
     char buf[256];
@@ -3060,7 +3059,7 @@ TEST_CASE("controls: a program's stage through its vtable, the depth stage's own
   CHECK(control(p, DEPZ_SCOPE_FILTER, "zclip", "enabled").value == 1);
   REQUIRE(depz_control_set_number(p, DEPZ_SCOPE_FILTER, "zclip", "enabled", 0) == DEPZ_OK);  // the frames below: as before
   {
-    // The values the reference stores (contracts/sdk filters vectors): lo + round((v - lo) / step)
+    // The values stored (contracts/sdk filters vectors): lo + round((v - lo) / step)
     // * step rounded as Python does (no fused multiply-add), in any locale of the process (a text
     // is read with "."). The controls are put back after.
     const char *names[][2] = {{"zclip", "min"}, {"zclip", "max"}, {"bbox", "x_min"}, {"bbox", "x_max"},
@@ -3100,7 +3099,7 @@ TEST_CASE("controls: a program's stage through its vtable, the depth stage's own
   CHECK(last_details() == "{\"filter\": \"no_such_filter\"}");
 
   // the frames carry the stage's offset; their eye is the canvas's: a stereo model's is the
-  // left one, whatever mono_eye says (the reference's test_a_stereo_model_ignores_mono_eye)
+  // left one, whatever mono_eye says
   REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
   depz_frame *f = nullptr;
   REQUIRE(depz_pipeline_get(p, 1000, &f) == DEPZ_OK);
@@ -3566,7 +3565,7 @@ static const char *kMonoCalibration =
 
 // A calibration from its JSON (closed: unavailable without the closed part) and what
 // is made of it: each change a new value, the one given unchanged. The numbers
-// against the reference: the parity family calibration-api.
+// against the vectors: the parity family calibration-api.
 TEST_CASE("calibration: from JSON, controls, rescaled, a canvas, rectify, depth") {
   depz_calibration *cal = nullptr;
   const depz_status s = depz_calibration_from_json(kMonoCalibration, &cal);
@@ -3785,8 +3784,8 @@ static void check_usable_camera(depz_camera *cam, const std::string &serial) {
 // A build with the closed part reads a DEPZ camera's calibration as it resolves
 // it - its flash record, through the camera's extension unit (requests to the
 // camera) - so there no camera is resolved without the leave of
-// DEPZ_TEST_CAMERA_SERIAL (the reference's hardware tests), and then only the
-// one it names (find, never the scan, which resolves every attached camera).
+// DEPZ_TEST_CAMERA_SERIAL, and then only the one it names (find, never the scan, which resolves every
+// attached camera).
 // Without the closed part the scan reads sysfs alone and runs on any machine
 // (none attached: an empty list). The hardware gate (hardware_gate.cmake) checks
 // that every test that reaches a camera says so.
@@ -4343,7 +4342,7 @@ TEST_CASE("cameras: the scan, the list, a refused camera's reason, a camera's mo
     depz_camera *cam = nullptr;
     const depz_status got = depz_camera_list_camera(list, i, &cam);
     if (st.state != DEPZ_CAMERA_USABLE) {
-      // the reason, as the reference's CameraStatus.code
+      // the reason (Python: CameraStatus.code)
       CHECK(st.code != DEPZ_OK);
       CHECK(got == st.code);
       CHECK(cam == nullptr);
@@ -4410,8 +4409,8 @@ TEST_CASE("cameras: a live camera's frames (DEPZ_TEST_CAMERA_SERIAL)") {
   depz_camera_release(cam);
 }
 
-// A live camera given a mono base calibration (depz_source_set_base_calibration; the
-// reference's CameraSource.is_mono): the source is mono, the picture the mode's size.
+// A live camera given a mono base calibration (depz_source_set_base_calibration; Python:
+// CameraSource.is_mono): the source is mono, the picture the mode's size.
 // Only when DEPZ_TEST_CAMERA_SERIAL names an attached usable stereo one; reads only.
 TEST_CASE("cameras: a mono base calibration makes a stereo camera's source mono (DEPZ_TEST_CAMERA_SERIAL)") {
   const char *serial = std::getenv("DEPZ_TEST_CAMERA_SERIAL");
@@ -4471,10 +4470,10 @@ TEST_CASE("cameras: a mono base calibration makes a stereo camera's source mono 
   depz_camera_release(cam);
 }
 
-// The values the reference stores (contracts/sdk filters vectors): lo + round((v - lo) / step)
+// The values stored (contracts/sdk filters vectors): lo + round((v - lo) / step)
 // * step rounded as Python does, in any locale of the process. A standalone filter has no text
 // controls; a text of DEPZ_SCOPE_FILTER is read with "." by the shared coercion (unit_controls).
-TEST_CASE("filters: a control stores the reference's value, in any locale") {
+TEST_CASE("filters: a control stores the contract's value, in any locale") {
   Context c;
   depz_filter *zclip = nullptr, *bbox = nullptr;
   REQUIRE(depz_filter_create(c.ctx, "zclip", &zclip) == DEPZ_OK);
@@ -4602,7 +4601,7 @@ struct FailsOn {
     vt.struct_size = sizeof vt;
     vt.name = "fails_on";
     // depth: a stream the default config wants, so the stage runs (stages pull: one none of
-    // whose streams is on is never called, the reference's _stage_on)
+    // whose streams is on is never called)
     vt.streams = DEPZ_STREAM_DEPTH;
     vt.user = this;
     vt.process = [](void *u, depz_frame *) {

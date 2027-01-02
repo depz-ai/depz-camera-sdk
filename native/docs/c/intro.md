@@ -66,7 +66,9 @@ the engine runtimes (`~/.local/share/depz/engines`; macOS `~/Library/Application
 Support/depz/engines`; Windows `%LOCALAPPDATA%\depz\engines`) and the downloaded models
 (`~/.cache/depz`; macOS `~/Library/Caches/depz`; Windows `%LOCALAPPDATA%\depz\Cache`).
 Delete those folders too when no other DEPZ program on the computer uses them (the viewer
-and the Python SDK share the models folder). The library writes no other files.
+and the Python SDK share the models folder). The cache folder also holds what the SDK computes once and reads at the next
+start: what an engine prepared for a model, and the view tables of wide-angle cameras (`view_tables`, at most 512 MB, the
+longest unused go first). It may be deleted at any time; the next start takes longer. The library writes no other files.
 
 ## Next
 

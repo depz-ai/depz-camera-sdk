@@ -169,16 +169,14 @@ class InferenceBase(ABC, ControlOwner):
         return native
 
 
-# The reference's classical matchers' labels (SgbmInference.label, StereoBMInference.label:
-# "<name> (<h>x<w>)"), by the catalog's slug.
+# The classical matchers' names in their labels ("<name> (<h>x<w>)"), by the catalog's slug.
 _CLASSICAL_LABELS = {"sgbm": "SGBM", "stereo-bm": "StereoBM"}
 
 
 class _NativeInference(InferenceBase):
     """A model of the catalog loaded by the native library (``depz_inference_create``): what
     :func:`~depz_camera_sdk_inference.build_inference` returns. Its facts are the instance's
-    (the catalog's record and ``depz_inference_info``), read as the reference's class
-    attributes are."""
+    (the catalog's record and ``depz_inference_info``)."""
 
     def __init__(self, native, model) -> None:
         info = native.info()
@@ -205,7 +203,7 @@ class _NativeInference(InferenceBase):
 
     @property
     def label(self) -> str:
-        # the reference's: a classical matcher's "SGBM (360x640)" (its class's name and size),
+        # a classical matcher's "SGBM (360x640)" (its class's name and size),
         # a network's "<slug> on <engine>"
         name = _CLASSICAL_LABELS.get(self.SLUG)
         if name is not None and self.INPUT_SIZE:
@@ -255,7 +253,7 @@ class _NativeInference(InferenceBase):
         self._native_inference.set_intrinsics(fx, fy, cx, cy)
 
     def shutdown(self, abandon: bool = False) -> None:
-        """Release the native model (the reference's: its engine's resources freed; a stopped
+        """Release the native model (its engine's resources freed; a stopped
         pipeline shuts its stages' models down). Its runs and engine end once no pipeline or
         stage holds it either; using it afterwards is ``DepzError`` ``invalid_state``."""
         if self._closed:

@@ -40,12 +40,12 @@ struct OrtCandidate {
   std::vector<std::string> serves;  // on this platform (Component::serves_on)
 };
 
-// The reference's reason for an onnx engine no installed ONNX Runtime build offers on this
-// host (registry._unavailable_reason: ONNX Runtime's providers lack it).
+// The reason for an onnx engine no installed ONNX Runtime build offers on this
+// host (ONNX Runtime's providers lack it).
 std::string ort_does_not_offer(const std::string &slug);
 // What ort_does_not_offer adds for a pip folder whose ONNX Runtime library replaced another
-// build's (the reference's registry.ort_distributions): " (installed by onnxruntime-directml over
-// onnxruntime-gpu)"; "" when no other onnxruntime* RECORD lists the file, or none owns it.
+// build's: " (installed by onnxruntime-directml over onnxruntime-gpu)"; "" when no other onnxruntime* RECORD
+// lists the file, or none owns it.
 std::string ort_replaced_note(const std::string &library);
 
 // The ONNX Runtime component that serves `slug` in this process: the loaded one
@@ -80,7 +80,7 @@ std::string mapped_library(const std::string &name, const std::string &root);
 // (paths under `root`). Windows: already loaded, the program's folder, System32
 // (LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, the plugins' search by name), then `library_path`'s absolute
 // folders (PATH: the onnx plugin's probe after the safe search, cuda_search.hpp path_search_dirs;
-// never the current folder). The reference's cuda_libs.library_file.
+// never the current folder).
 std::string library_file(const std::string &name, const std::string &root, const std::string &library_path);
 // The NVIDIA driver version of nvcuda.dll's file version: the last five digits of its third and
 // fourth fields ("32.0.15.7652" -> "576.52"); "" for anything else.
@@ -147,7 +147,7 @@ struct ComponentLocation {
 // The state of one engine of the packs (installed level, then usable).
 // EngineInfo.runtime_version's form: the leading numbers of a runtime's version, at most three
 // ("10.3.0.30" -> "10.3.0", "1.26.0.dev1" -> "1.26.0"); a text without a leading number as it is
-// (the reference's registry.runtime_version_form; contracts/engines/runtime_version_vectors.json).
+// (contracts/engines/runtime_version_vectors.json).
 // What the SDK decides by (untested, the runtime's minimum) keeps the full version.
 std::string runtime_version_form(const std::string &version);
 

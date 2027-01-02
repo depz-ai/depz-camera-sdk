@@ -71,7 +71,7 @@ class MkvReader {
   std::optional<int64_t> duration_us() const noexcept { return duration_us_; }
   // The segment's header (what comes before its first cluster) is cut off by the end of the
   // file: an element of it, or its last element's head, runs past the end. libavformat
-  // reads no container from such a file (the reference's recording_unsupported at open).
+  // reads no container from such a file.
   bool header_cut() const noexcept { return header_cut_; }
   // The first video track's index in tracks(), none without one.
   std::optional<size_t> video_track() const noexcept;

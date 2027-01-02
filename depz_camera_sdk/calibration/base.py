@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The calibration's base class and records (the reference's calibration.base)."""
+"""The calibration's base class and records."""
 from __future__ import annotations
 
 import enum
@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, ClassVar, Optional
 
-import numpy  # the text of EyeRectification's annotations: test_client_surface compares it with the reference's numpy.ndarray
+import numpy  # the text of EyeRectification's annotations: test_client_surface compares it, numpy.ndarray
 import numpy as np
 
 from .. import _native
@@ -24,7 +24,7 @@ __all__: list = []          # internal: the API is the package's __all__
 _BORDER_CONSTANT = 0
 _BORDER_REPLICATE = 1
 
-# a disparity at or below it is no match (the reference's; the library has its own, geometry/depth.hpp)
+# a disparity at or below it is no match (the library has the same, geometry/depth.hpp)
 DISPARITY_VALID_PX = 0.1
 
 
@@ -226,7 +226,7 @@ class Calibration(ABC, ControlOwner):
     _CANVAS_BORDER_MODE = _BORDER_CONSTANT
     _POLYMORPHIC_NAME: ClassVar[str] = ""
     _LENS_MODEL: ClassVar[Optional[LensModel]] = None
-    _SUPPORTS_VIEW: ClassVar[bool] = False   # a view window (the wide-angle models; the reference's flag)
+    _SUPPORTS_VIEW: ClassVar[bool] = False   # a view window (the wide-angle models)
     _LENS_MODELS: ClassVar["tuple[str, ...]"] = ()  # the lens_model values it reads (register_calibration)
 
     canvas_fit_mode = StrControl(
@@ -241,13 +241,13 @@ class Calibration(ABC, ControlOwner):
                                 f"canvas_fit_mode must be one of {_CANVAS_FIT_MODES}, "
                                 f"got {canvas_fit_mode!r}")
             self._store_control_raw("canvas_fit_mode", canvas_fit_mode)
-        # the reference's attribute: ``(width, height)`` of the eye the calibration is for
+        # ``(width, height)`` of the eye the calibration is for
         self.image_size: "Optional[tuple[int, int]]" = None
         self._native: "Optional[_native.Calibration]" = None
         self._info: dict = {}
         self._layout: "Optional[dict]" = None
         self._bufs: "list[Optional[np.ndarray]]" = [None, None]
-        self._read_only = False      # a packet's (FramePacket.calibration), as the reference's snapshot
+        self._read_only = False      # a packet's (FramePacket.calibration)
         self._picture_rows = None    # a packet's: its pixels -> the captured rows (pipeline/_point_time.py)
 
     # ── the native value ──────────────────────────────────────────────
@@ -255,7 +255,7 @@ class Calibration(ABC, ControlOwner):
     @classmethod
     def _of_native(cls, native: "_native.Calibration", *, read_only: bool = False) -> "Calibration":
         """The lens model's class over a calibration the library made; ``read_only``: a packet's,
-        which refuses every change (INVALID_STATE), as the reference's snapshot."""
+        which refuses every change (INVALID_STATE)."""
         if not isinstance(native, _native.Calibration):
             raise DepzError(ErrorCode.INVALID_ARGUMENT,
                             "a Calibration comes from the SDK (from_json, a camera, a pipeline), got "
@@ -278,19 +278,19 @@ class Calibration(ABC, ControlOwner):
         self._layout = native.canvas_layout()
         self._bufs = [None, None]
         index = type(self)._control_index
-        for d in native.controls():      # the values, where the reference keeps them
+        for d in native.controls():      # the values, as attributes
             if d["name"] in index:
                 self._store_control_raw(d["name"], d["value"])
 
     # ── pickling ──────────────────────────────────────────────────────
-    # The reference's Calibration pickles (a packet crosses a multiprocessing queue with its
+    # A Calibration pickles (a packet crosses a multiprocessing queue with its
     # calibration: the viewer's pipeline host, 0.6.1); the library's value is no Python object,
     # so it travels as what makes it again (_native_state) and is made again on arrival.
 
     def __getstate__(self) -> dict:
         state = self.__dict__.copy()
         native = state.pop("_native", None)
-        state["_bufs"] = [None, None]                    # scratch, as the reference's _packet_copy
+        state["_bufs"] = [None, None]                    # scratch
         state["_native_state"] = None if native is None else _native_state(native, self._layout)
         return state
 
@@ -307,9 +307,9 @@ class Calibration(ABC, ControlOwner):
             raise DepzError(ErrorCode.INVALID_STATE, f"{type(self).__name__} has no calibration loaded")
         return self._native
 
-    # The reference's hooks of its own geometry (the lens model's distortion block, the
-    # rectification): the library does both here. The concrete classes have them, as the
-    # reference's, so that only those can be made.
+    # The hooks of a geometry (the lens model's distortion block, the
+    # rectification): the library does both here. The concrete classes have them,
+    # so that only those can be made.
 
     @abstractmethod
     def _extract_distortion(self, cam: dict) -> np.ndarray:
@@ -377,8 +377,7 @@ class Calibration(ABC, ControlOwner):
 
     def _load(self, data: dict) -> None:
         """Load the calibration of a cereal-shaped dict into this object: the control
-        values the dict has, and this object's for those it has not (the reference's
-        ``_populate``)."""
+        values the dict has, and this object's for those it has not."""
         native = _native.Calibration.from_json(json.dumps(data))
         if type(self) is not Calibration and _class_of(native.info()["lens_model"]) is not type(self):
             raise DepzError(ErrorCode.CALIBRATION_MALFORMED, f"not a {type(self).__name__} calibration",
@@ -429,12 +428,12 @@ class Calibration(ABC, ControlOwner):
         calibration — no right-eye intrinsics, no baseline. Mono
         pipelines route depth from the inference instead of computing
         it via :meth:`disparity_to_depth`."""
-        return bool(self._info.get("is_stereo", False))   # not loaded: no right eye (the reference's)
+        return bool(self._info.get("is_stereo", False))   # not loaded: no right eye
 
     @property
     def baseline_m(self) -> float:
         """The distance between the rectified eyes (m); 0 for a mono calibration."""
-        return float(self._info.get("baseline_m", 0.0))   # the C ABI's; not loaded: 0 (the reference's)
+        return float(self._info.get("baseline_m", 0.0))   # the C ABI's; not loaded: 0
 
     @property
     def focal_native_px(self) -> float:
@@ -473,7 +472,7 @@ class Calibration(ABC, ControlOwner):
             if rectify_alpha is not None:
                 info = self._handle().with_control("rectify_alpha", float(rectify_alpha)).info()
             factor = info["range_factor_m"]
-        except Exception:  # noqa: BLE001 - the reference's: no usable geometry is None
+        except Exception:  # noqa: BLE001 - no usable geometry is None
             return None
         return None if factor is None else float(factor)
 
@@ -498,7 +497,7 @@ class Calibration(ABC, ControlOwner):
         A packet's calibration (:attr:`FramePacket.calibration`) is read-only:
         :class:`DepzError` INVALID_STATE."""
         self._check_mutable()
-        self._resolve_control(key)                       # not_found, as the reference's
+        self._resolve_control(key)                       # not_found
         if self._native is None:
             return ControlOwner.control_set(self, key, value)
         self._take(self._native.with_control(key, value))   # invalid_argument: unchanged
@@ -570,7 +569,7 @@ class Calibration(ABC, ControlOwner):
     def _view_geometry(self):
         """The view window of the canvas (:class:`~depz_camera_sdk.ViewGeometry`;
         ``depz_calibration_view``, its mask and outline), or ``None``: a pinhole
-        calibration, or no canvas yet. The reference's attribute."""
+        calibration, or no canvas yet."""
         if self._native is None or self._layout is None:
             return None
         from .view import ViewGeometry
@@ -620,8 +619,8 @@ class Calibration(ABC, ControlOwner):
     def _canvas_remap(self, raw_l: Optional[np.ndarray], raw_r: Optional[np.ndarray]
                       ) -> "tuple[Optional[np.ndarray], Optional[np.ndarray]]":
         """Each eye given rectified onto the canvas. The arrays returned are this
-        calibration's buffers, written again by the next call (the reference's
-        contract): copy them to keep them (:meth:`_canvas_remap_copy`)."""
+        calibration's buffers, written again by the next call:
+ copy them to keep them (:meth:`_canvas_remap_copy`)."""
         if self._layout is None:
             raise DepzError(ErrorCode.INVALID_STATE, "compute_canvas_remap not called yet")
         n = self._handle()

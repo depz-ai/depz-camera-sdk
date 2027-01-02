@@ -367,8 +367,7 @@ namespace Depz.Camera.Sdk
             return list;
         }
 
-        /// <summary>A new calibration with one control set (a number; a bool is 0 / 1), coerced as
-        /// the reference's control_set (clamped to [min, max], snapped to the step; rectify_alpha
+        /// <summary>A new calibration with one control set (a number; a bool is 0 / 1), coerced (clamped to [min, max], snapped to the step; rectify_alpha
         /// -1: OpenCV's automatic alpha) and the rectification made again. A name it has not:
         /// DepzException(NotFound); a value it does not take: DepzException(InvalidArgument). This
         /// calibration is not changed (a value). Python: Calibration.control_set.</summary>
@@ -433,7 +432,7 @@ namespace Depz.Camera.Sdk
         public static unsafe CameraModel? OfSku(string sku) =>
             Lookup(sku, (p, o) => NativeMethods.depz_camera_model_of_sku(p, o));
 
-        /// <summary>Its fields by their snake_case names, in the reference's order (baseline_m
+        /// <summary>Its fields by their snake_case names, in Python's order (baseline_m
         /// null for a mono model). Python: to_dict().</summary>
         public IReadOnlyDictionary<string, object?> ToDict() => new Dictionary<string, object?>
         {

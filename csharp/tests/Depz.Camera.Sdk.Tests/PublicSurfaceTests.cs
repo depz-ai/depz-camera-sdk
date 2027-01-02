@@ -11,8 +11,8 @@ using Xunit;
 
 namespace Depz.Camera.Sdk.Tests
 {
-    /// <summary>contracts/sdk/bindings/csharp_map.json maps the C# public surface name by name
-    /// to the reference's (contracts/sdk/public_surface.json): every public C# type and member
+    /// <summary>contracts/sdk/bindings/csharp_map.json maps the C# public surface name by name to
+    /// Python's (contracts/sdk/public_surface.json): every public C# type and member
     /// is in the map, every name the map gives exists on both sides, and a C#-only name says why
         /// (a C#-only type need not list its members; those it lists are checked).</summary>
     public class PublicSurfaceTests
@@ -120,8 +120,7 @@ namespace Depz.Camera.Sdk.Tests
                         }
                         else if (target is Dictionary<string, object?> f && f.ContainsKey("python_field"))
                         {
-                            // an instance field public_surface.json does not list (the reference's
-                            // test_public_surface.py checks that the class has it)
+                            // an instance field public_surface.json does not list
                             if (pyClass == null || f["python_field"] is not string fn || fn.Length == 0 || fn != fn.ToLowerInvariant())
                                 problems.Add($"{kv.Key}.{m}: python_field needs a Python class and a snake_case name");
                         }

@@ -3,8 +3,7 @@
 // Cameras (open): the attached devices (platform/), the DEPZ name rule (cameras/name_rule.hpp), the camera's
 // family spec (cameras/camera_specs.hpp). Reading a camera's calibration is
 // closed (its storage: native-private, through the camera_calibration hook) and
-// is part of resolving it, as in the reference (camera_info.resolve_camera): a
-// camera whose calibration the closed part cannot give is not usable, with its
+// is part of resolving it: a camera whose calibration the closed part cannot give is not usable, with its
 // reason. A build without the closed part has no calibration reader: there a
 // camera resolves by its identity alone, without a calibration.
 // Also the base module's table of closed entry points.
@@ -122,12 +121,12 @@ std::vector<Device> list_cameras(depz_context *ctx = nullptr, bool usbfs = false
 
 using Refusal = cam::Refusal;
 
-// The reference's resolve_camera (cameras/resolve.hpp): the open refusals, the
-// calibration (closed: the camera_calibration hook; without the closed part
+// Resolving a camera (cameras/resolve.hpp): the open refusals, the calibration (closed: the
+// camera_calibration hook; without the closed part
 // there is none), the family's spec.
-// The camera's write lock held shared for the reads of the camera (the reference's
-// camera_info._read_hold): never waits; held by a writer: the camera_busy refusal
-// (reason being_written), and nothing of the camera is read. A lock that cannot be
+// The camera's write lock held shared for the reads of the camera: never waits; held by a writer: the
+// camera_busy refusal (reason being_written), and nothing of the camera
+// is read. A lock that cannot be
 // used: read without it (logged).
 std::optional<Refusal> read_hold(depz_context *ctx, const Device &d, depz::platform::CameraLock &held) {
   const std::optional<std::string> key = depz::platform::camera_lock_key(d.usb_port, d.serial);
@@ -244,7 +243,7 @@ bool is_being_written(const std::string &details) {
 }
 
 // resolve, looked at again while the refusal is one the camera may get over as it
-// settles (a flash read the system refused for a moment; the reference's scan_cameras).
+// settles (a flash read the system refused for a moment).
 std::optional<Refusal> resolve_settled(depz_context *ctx, const Device &d, const WebUse &web, Ref<depz_camera> &out) {
   return depz::sources::settle<std::optional<Refusal>>(
       depz::sources::platform_find_retry(), [&] { return resolve(ctx, d, web, out, d.usb_hold); },
@@ -380,12 +379,12 @@ DEPZ_API depz_status depz_find_camera_with_options(depz_context *ctx, const char
     WebUse web;
     if (depz_status bad = read_options(*ctx, options, web)) return bad;
     // Looked for again while the camera settles after a close (Windows: it is away from the
-    // list, or its flash refused, for up to ~2 s; the reference's find_camera).
+    // list, or its flash refused, for up to ~2 s).
     struct Found {
       Ref<depz_camera> camera;
       std::optional<Refusal> refused;
     };
-    const auto look = [&] {  // the reference's _find_camera_once
+    const auto look = [&] {  // one look
       Found r;
       if (serial != nullptr) {
         const std::string_view want = trim(serial);

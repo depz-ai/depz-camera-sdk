@@ -247,7 +247,7 @@ typedef struct {
   int32_t is_stereo;
   /* appended: the camera's stored calibration (Python: CameraInfo.firmware,
    * calibration_number, calibration_scheme, calibration_crc, calibration_source).
-   * Not known (a build without the calibration part; the reference's camera record
+   * Not known (a build without the calibration part; a camera record
    * that came from a recording): has_* 0, calibration_crc "", calibration_source
    * DEPZ_CALIBRATION_SOURCE_NONE. */
   int32_t has_firmware;
@@ -294,7 +294,7 @@ DEPZ_API depz_status depz_camera_family_mode_at(const char *camera_family, size_
 /* A camera family's mode by its slug (Python: CameraSpec.get_mode): DEPZ_OK for
  * an offered one; DEPZ_E_MODE_NOT_OFFERED for one the firmware advertises that
  * the SDK does not offer (a crop of the sensor's picture, or squeezed
- * unevenly: the reference's message and details, *out filled with it all the
+ * unevenly: with its message and details, *out filled with it all the
  * same); DEPZ_E_NOT_FOUND for a slug the family has no mode of, or a family
  * there is none of. */
 DEPZ_API depz_status depz_camera_family_mode(const char *camera_family, const char *slug, depz_mode_t *out);

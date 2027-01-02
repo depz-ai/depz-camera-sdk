@@ -3,9 +3,8 @@
 // Model files: one file a model needs and how it gets into the cache - the
 // registry slug resolved to a URL, the download checked against its size and
 // SHA-256, the ZIP member extracted, the <file>.meta.json sidecar, a lock per
-// file across processes. The reference's inference/model_file.py and
-// inference/_download.py (open), on the native SDK's one HTTP stack
-// (net/http.hpp: file:// of ours, https through the system's libcurl).
+// file across processes (open), on the native SDK's one HTTP stack (net/http.hpp: file:// of ours, https
+// through the system's libcurl).
 // Internal.
 #pragma once
 
@@ -30,7 +29,7 @@ struct ModelFile {
 };
 
 // Where the records of a download go (a depz_log_level, a line): the caller's context
-// with the reference's logger (common/log.hpp: loggers::model_file). Empty: none.
+// with the logger loggers::model_file (common/log.hpp). Empty: none.
 using LogSink = std::function<void(int32_t level, const std::string &msg)>;
 
 // ModelFile.is_cached: the file is there and passes the cheap checks - its size is

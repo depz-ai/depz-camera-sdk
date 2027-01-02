@@ -154,7 +154,7 @@ namespace depz::parity {
 // The camera-family-modes family (contracts/cameras/family_modes.json): each family's
 // offered modes through the C ABI (depz_camera_family_modes_count / _at), field by field with
 // their geometry; the removed modes and some slugs through depz_camera_family_mode
-// (CameraSpec.get_mode): the mode, or the reference's refusal: its code and its details byte for byte.
+// (CameraSpec.get_mode): the mode, or the recorded refusal: its code and its details byte for byte.
 namespace {
 
 using ojson = nlohmann::ordered_json;
@@ -200,7 +200,7 @@ void check_lookup(Check &c, const std::string &family, const std::string &slug, 
   // the code and the details are the contract; the message is a log line and may differ
   // (it is not compared: depz_error_t.message also holds only 255 bytes)
   if (!w.contains("details")) return;
-  // the details as the reference's dict, in its order, written compactly: byte for byte
+  // the details, in its order, written compactly: byte for byte
   const std::string want = w.at("details").dump();
   c.equal(slug + " details", last_details(), want);
   // a removed mode's record carries the mode: *out is filled with it all the same; a slug
@@ -338,7 +338,7 @@ namespace depz::parity {
 
 namespace {
 
-// A number of the C struct as the reference's JSON has it: null for NaN (not bounded).
+// A number of the C struct: null for NaN (not bounded).
 json number_or_null(double v) { return std::isnan(v) ? json(nullptr) : json(v); }
 
 // The vector's value (a number, a word, null) against the C struct's.
@@ -354,7 +354,7 @@ bool same_value(const json &want, bool has, double number, const char *text, boo
 
 // The camera-family-controls family (contracts/cameras/family_controls.json): each family's
 // controls on this system ("win32", "linux", "darwin") through the C ABI
-// (depz_camera_family_controls_count / _at / _enum_member), every field of the reference's
+// (depz_camera_family_controls_count / _at / _enum_member), every field of the recorded
 // Control.to_dict.
 Result run_camera_family_controls(const std::filesystem::path &contracts) {
   Result r;

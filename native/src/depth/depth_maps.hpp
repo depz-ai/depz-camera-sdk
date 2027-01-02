@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The depth stage's map step (open: the reference's depz_camera_sdk_depth/postprocess.py,
-// Postprocessor.process after the inference's postprocess): what the stage makes of a model's
-// map of the canvas's valid region, and which maps the frame gets.
+// The depth stage's map step (open), after the inference's postprocess: what the stage makes of a model's
+// map of the canvas's valid region, and
+// which maps the frame gets.
 //
 //   the map made finite and positive or 0 (porting.md N6a);
 //   a stereo model: the layout's offset added back, the disparity filters, then - when depth

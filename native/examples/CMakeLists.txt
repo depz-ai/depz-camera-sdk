@@ -100,8 +100,8 @@ if(DEPZ_BUILD_TESTS AND DEPZ_WITH_PRIVATE AND EXISTS "${DEPZ_CONTRACTS_DIR}/reco
     PASS_REGULAR_EXPRESSION "recalibration off\n(.|\n)*replayed [1-9][0-9]* frames; the copy holds [1-9]")
 endif()
 
-# contracts/sdk/examples/depth_frames.c: the C form of the reference's
-# end-to-end example. It compiles against the headers and runs until the
+# contracts/sdk/examples/depth_frames.c: the end-to-end example in C. It compiles against the headers and
+# runs until the
 # first call that is not there yet in this build (no camera found, not
 # implemented, or a closed part this build does not have). It scans the
 # attached cameras: without the closed part that reads sysfs only; with it,

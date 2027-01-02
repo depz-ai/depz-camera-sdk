@@ -27,8 +27,7 @@ def context() -> "_context.Address":
 
 def context_at_cache_root() -> "_context.Address":
     """The address of a context whose cache root is the SDK's now
-    (:func:`depz_camera_sdk.cache_dir.get_cache_dir`, read at the call as the reference's
-    engine caches read it). The context of the settings in force when its root is that one;
+    (:func:`depz_camera_sdk.cache_dir.get_cache_dir`, read at the call). The context of the settings in force when its root is that one;
     else one made for the call."""
     import os
     from pathlib import Path

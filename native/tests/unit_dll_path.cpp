@@ -2,8 +2,7 @@
 //
 // put_folder_on_path (engines/dll_path.hpp): on Windows a preloaded library's folder goes onto this
 // process's PATH once, ahead of the rest, and nothing else of PATH changes (cuDNN loads its
-// sub-libraries by name; the reference's cuda_runtime.py prepends the same folders). Elsewhere
-// PATH is left exactly as it was.
+// sub-libraries by name). Elsewhere PATH is left exactly as it was.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 

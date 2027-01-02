@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Depz.Camera.Sdk.Tests
 {
-    /// <summary>Parity with the reference (family filters, contracts/filters/vectors.json): the
+    /// <summary>Parity with the recorded answers (family filters, contracts/filters/vectors.json): the
     /// standard filters standalone through the C# binding (Filter over depz_filter_*), as the Rust
     /// binding's tests/filters.rs runs them: their facts, the control sequences, and the runs bit for
     /// bit (a NaN matches any NaN) inside a wider buffer whose padding must stay.</summary>

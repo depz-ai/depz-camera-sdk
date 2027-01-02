@@ -22,6 +22,9 @@
 //   camera has not found its place in it; cleared, the file stays
 //   too many pictures left out: the share, a warning in /diagnostics and in the log, and its end
 //   a camera that goes and comes back goes on in the odom frame where it was
+//   the log says when the place is lost and found and when the walk is over
+//   the calibration is held in a walk; a correction that is due is said and taken by the service
+// And a recording's services, with SLAM and without: paused it is not lost, and it jumps.
 #include <gtest/gtest.h>
 #include <tf2/LinearMath/Matrix3x3.h>
 #include <tf2/LinearMath/Quaternion.h>
@@ -48,6 +51,9 @@
 #include <nav_msgs/msg/path.hpp>
 #include <rcl_interfaces/msg/log.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <rosbag2_interfaces/srv/pause.hpp>
+#include <rosbag2_interfaces/srv/resume.hpp>
+#include <rosbag2_interfaces/srv/seek.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <std_srvs/srv/trigger.hpp>
@@ -58,6 +64,7 @@
 #include "probe.hpp"
 #include "slam_axes.hpp"
 #include "slam_pace.hpp"
+#include "slam_walk_log.hpp"
 #include "stream_report.hpp"
 
 #ifndef DEPZ_SLAM_STAND_IN
@@ -71,6 +78,9 @@ using diagnostic_msgs::msg::DiagnosticArray;
 using geometry_msgs::msg::PoseStamped;
 using nav_msgs::msg::Odometry;
 using nav_msgs::msg::Path;
+using rosbag2_interfaces::srv::Pause;
+using rosbag2_interfaces::srv::Resume;
+using rosbag2_interfaces::srv::Seek;
 using sensor_msgs::msg::PointCloud2;
 using std_srvs::srv::Trigger;
 using tf2_msgs::msg::TFMessage;
@@ -141,6 +151,8 @@ protected:
           values_[pair.key] = pair.value;
         }
       });
+    probe_->listen<rcl_interfaces::msg::Log>(
+      "/rosout", 100, [this](const rcl_interfaces::msg::Log & m) {log_.push_back(m.msg);});
     executor_->add_node(probe_);
   }
 
@@ -173,21 +185,55 @@ protected:
     return true;
   }
 
-  Trigger::Response call(const std::string & service)
+  template<class Service = Trigger>
+  typename Service::Response call(
+    const std::string & service,
+    const typename Service::Request & request = typename Service::Request())
   {
-    const auto client = probe_->create_client<Trigger>(topic(service));
+    const auto client = probe_->create_client<Service>(topic(service));
     if (!client->wait_for_service(std::chrono::seconds(10))) {
       ADD_FAILURE() << "no service " << service;
-      return Trigger::Response();
+      return typename Service::Response();
     }
-    auto answer = client->async_send_request(std::make_shared<Trigger::Request>());
-    if (executor_->spin_until_future_complete(answer, std::chrono::seconds(10)) !=
+    auto answer =
+      client->async_send_request(std::make_shared<typename Service::Request>(request));
+    if (executor_->spin_until_future_complete(answer, std::chrono::seconds(30)) !=
       rclcpp::FutureReturnCode::SUCCESS)
     {
       ADD_FAILURE() << service << " does not answer";
-      return Trigger::Response();
+      return typename Service::Response();
     }
     return *answer.get();
+  }
+
+  bool seek(double seconds)
+  {
+    Seek::Request to;
+    to.time.sec = static_cast<int32_t>(std::floor(seconds));
+    to.time.nanosec = static_cast<uint32_t>(std::lround(1e9 * (seconds - to.time.sec)));
+    return call<Seek>("recording/seek", to).success;
+  }
+
+  // The lines of the log that begin so.
+  std::vector<std::string> said(const std::string & begin) const
+  {
+    std::vector<std::string> lines;
+    for (const std::string & line : log_) {
+      if (line.rfind(begin, 0) == 0) {lines.push_back(line);}
+    }
+    return lines;
+  }
+
+  // The odometry has made no step longer than `most` metres.
+  void expect_no_jump(double most)
+  {
+    const auto & base = edges_[{"odom", "depz_link"}];
+    for (size_t k = 1; k < base.size(); k++) {
+      EXPECT_LT(
+        std::hypot(
+          base[k].translation.x - base[k - 1].translation.x,
+          base[k].translation.y - base[k - 1].translation.y), most) << k;
+    }
   }
 
   std::string map_file(const std::string & text)
@@ -210,6 +256,7 @@ protected:
   std::shared_ptr<depz_ros2::CameraNode> node_;
   std::unique_ptr<rclcpp::executors::SingleThreadedExecutor> executor_;
   std::vector<Odometry> odometry_;
+  std::vector<std::string> log_;
   std::map<std::pair<std::string, std::string>, std::vector<geometry_msgs::msg::Transform>> edges_;
   // of the last /diagnostics
   std::map<std::string, std::string> values_;
@@ -553,11 +600,6 @@ TEST_F(SlamNode, without_depth_it_says_so_and_goes_on_by_itself) {
 TEST_F(SlamNode, a_computer_that_cannot_keep_up_is_told) {
   NEEDS_A_LIBRARY();
   listen();
-  std::vector<std::string> log;
-  probe_->listen<rcl_interfaces::msg::Log>(
-    "/rosout", 100, [&](const rcl_interfaces::msg::Log & m) {
-      if (m.msg.rfind("slam: the computer", 0) == 0) {log.push_back(m.msg);}
-    });
   run_node(slam({rclcpp::Parameter("slam_map_file", map_file("map on a slow computer"))}));
   const auto warned = [&] {
       return level_ == diagnostic_msgs::msg::DiagnosticStatus::WARN &&
@@ -571,6 +613,7 @@ TEST_F(SlamNode, a_computer_that_cannot_keep_up_is_told) {
   EXPECT_EQ(level_, diagnostic_msgs::msg::DiagnosticStatus::OK) << message_;
   EXPECT_EQ(values_["slam_frames_skipped"], "90");
   EXPECT_EQ(values_["slam_frames_at_start"], "3");
+  const std::vector<std::string> log = said("slam: the computer");
   ASSERT_GE(log.size(), 2u);
   EXPECT_NE(log.front().find("cannot keep up"), std::string::npos) << log.front();
   EXPECT_EQ(log.back(), "slam: the computer keeps up again");
@@ -605,13 +648,170 @@ TEST_F(SlamNode, a_camera_that_comes_back_goes_on_where_it_was) {
   const auto back = [&] {return values_["reconnects"] != "" && values_["reconnects"] != "0";};
   const bool went_on = spin_until(60, [&] {return back() && far();});
   ASSERT_TRUE(went_on) << "the odometry did not go on past the 30 frames of one connection";
-  const auto & base = edges_[kOdomBase];
-  for (size_t k = 1; k < base.size(); k++) {
-    EXPECT_LT(
-      std::hypot(
-        base[k].translation.x - base[k - 1].translation.x,
-        base[k].translation.y - base[k - 1].translation.y), 0.15);
+  expect_no_jump(0.15);
+  EXPECT_FALSE(said("slam: the walk is over (the camera went): ").empty());
+}
+
+TEST(SlamWalkLog, says_the_place_lost_and_found_and_the_end_once) {
+  using depz_ros2::SlamWalkLog;
+  using Place = SlamWalkLog::Place;
+  SlamWalkLog walk;
+  const auto at = [](double s) {
+      return SlamWalkLog::Time{} + std::chrono::milliseconds(std::lround(1000 * s));
+    };
+  std::vector<std::string> lines;
+  const auto take = [&](Place place, double s) {
+      if (const auto news = walk.take(place, at(s))) {
+        lines.push_back((news->warning ? "W " : "I ") + news->text);
+      }
+    };
+  take(Place::NONE, 0);
+  EXPECT_EQ(walk.end("x", at(0), 0, 0, 0), "") << "it has not begun";
+  take(Place::LOOKING, 1);
+  take(Place::KNOWN, 4.2);
+  take(Place::LOST, 10);
+  take(Place::KNOWN, 10.4);
+  EXPECT_EQ(lines, std::vector<std::string>{"I slam: the place in the map is found after 3.2 s"}) <<
+    "a jolt of less than half a second is no news";
+  lines.clear();
+  for (double s = 20; s < 30; s += 0.1) {
+    take(s < 23 ? Place::LOST : Place::NO_DEPTH, s);
   }
+  take(Place::KNOWN, 30.5);
+  EXPECT_EQ(
+    lines, (std::vector<std::string>{
+      "W slam: the place is lost: too few points of the picture agree",
+      "W slam: the place is lost: the two eyes find no common points, there is no depth",
+      "I slam: the place is found again after 10.5 s"}));
+  EXPECT_EQ(
+    walk.end("the map is cleared", at(61), 12.34, 1800, 7),
+    "slam: the walk is over (the map is cleared): 60 s, 12.3 m, 1800 frames, 7 left out, "
+    "the place lost 1 time");
+  EXPECT_EQ(walk.end("again", at(62), 0, 0, 0), "");
+}
+
+TEST_F(SlamNode, the_log_says_lost_found_and_over) {
+  NEEDS_A_LIBRARY();
+  listen();
+  run_node(slam({rclcpp::Parameter("slam_map_file", map_file("map with a dark corner"))}));
+  ASSERT_TRUE(
+    spin_until(60, [&] {return !said("slam: the place is found again after ").empty();}));
+  EXPECT_EQ(said("slam: the place is lost: too few points").size(), 1u);
+  EXPECT_TRUE(said("slam: the walk is over").empty());
+  EXPECT_TRUE(call("slam/clear_map").success);
+  ASSERT_TRUE(spin_until(5, [&] {return !said("slam: the walk is over").empty();}));
+  const std::string end = said("slam: the walk is over").front();
+  EXPECT_EQ(end.rfind("slam: the walk is over (the map is cleared): ", 0), 0u) << end;
+  EXPECT_NE(end.find("the place lost 1 time"), std::string::npos) << end;
+}
+
+// A camera whose calibration is off by some rows: in a walk that is said and not corrected, until
+// somebody asks for it.
+TEST_F(SlamNode, a_correction_waits_for_the_service) {
+  NEEDS_A_LIBRARY();
+  std::filesystem::path pictures = __FILE__;
+  for (int up = 0; up < 5; up++) {
+    pictures = pictures.parent_path();
+  }
+  pictures = pictures / "tools" / "ui_smoke" / "recal_stereo.mkv";
+  if (!std::filesystem::is_regular_file(pictures)) {GTEST_SKIP() << "no " << pictures;}
+  const std::filesystem::path camera = folder_ / "stand_in.json";
+  std::ofstream(camera) << "{\"recording\": \"" << pictures.string() << "\"}\n";
+  setenv("DEPZ_TEST_STAND_IN_CAMERA", camera.c_str(), 1);
+  listen();
+  run_node(slam(), false);
+  ASSERT_TRUE(spin_until(60, [&] {return values_["slam_recalibration"] == "due";})) <<
+    values_["recalibration_state"] << " " << values_["recalibration_reason"];
+  EXPECT_EQ(level_, diagnostic_msgs::msg::DiagnosticStatus::WARN);
+  EXPECT_EQ(message_.rfind("slam: a correction of the calibration is due", 0), 0u) << message_;
+  // nobody asked: the walk goes on as it is, and it is said once
+  const size_t poses = odometry_.size();
+  EXPECT_FALSE(spin_until(4, [&] {return values_["recalibration_corrections"] != "0";}));
+  EXPECT_GT(odometry_.size(), poses + 20);
+  EXPECT_EQ(said("slam: a correction of the calibration is due").size(), 1u);
+  EXPECT_TRUE(said("slam: the walk is over").empty());
+
+  const auto before = edges_[kOdomBase].back().translation;
+  const auto answer = call("slam/recalibrate");
+  EXPECT_TRUE(answer.success) << answer.message;
+  EXPECT_EQ(answer.message.rfind("corrected, a new walk begins", 0), 0u) << answer.message;
+  ASSERT_TRUE(
+    spin_until(
+      20, [&] {
+        const bool held = values_["slam_recalibration"] == "held";
+        return held && values_["recalibration_corrections"] == "1";
+      }));
+  EXPECT_EQ(level_, diagnostic_msgs::msg::DiagnosticStatus::OK) << message_;
+  EXPECT_EQ(said("slam: the walk is over (the calibration is corrected): ").size(), 1u);
+  const auto goes_on = [&] {
+      const auto & now = edges_[kOdomBase].back().translation;
+      return std::hypot(now.x - before.x, now.y - before.y) > 0.2;
+    };
+  EXPECT_TRUE(spin_until(20, goes_on));
+  expect_no_jump(0.3);
+
+  const auto again = call("slam/recalibrate");
+  EXPECT_TRUE(again.success) << again.message;
+  EXPECT_EQ(again.message, "there is nothing to correct, the walk goes on");
+  EXPECT_EQ(said("slam: the walk is over").size(), 1u);
+}
+
+TEST_F(SlamNode, a_recording_is_not_recalibrated) {
+  NEEDS_A_LIBRARY();
+  listen();
+  run_node(slam());
+  ASSERT_TRUE(spin_until(60, [&] {return !odometry_.empty();}));
+  EXPECT_FALSE(call("slam/recalibrate").success);
+  EXPECT_TRUE(spin_until(5, [&] {return values_["slam_recalibration"] == "off";}));
+}
+
+TEST_F(SlamNode, a_recording_is_paused_and_jumps) {
+  listen();
+  size_t pictures = 0;
+  probe_->listen<sensor_msgs::msg::Image>(
+    topic("left/image_rect"), 100, [&](const sensor_msgs::msg::Image &) {pictures++;});
+  run_node({rclcpp::Parameter("stall_timeout_s", 1.0)});
+  ASSERT_TRUE(spin_until(60, [&] {return pictures > 5 && values_["recording"] == "playing";}));
+  call<Pause>("recording/pause");
+  ASSERT_TRUE(spin_until(5, [&] {return values_["recording"] == "paused";}));
+  pictures = 0;
+  EXPECT_FALSE(spin_until(4, [&] {return pictures > 0;}));
+  EXPECT_EQ(values_["state"], "STREAMING");
+  EXPECT_EQ(message_, "the recording is paused");
+  EXPECT_EQ(level_, diagnostic_msgs::msg::DiagnosticStatus::OK);
+
+  // it stays paused where it jumps to, with the picture there
+  ASSERT_EQ(values_["recording_frames"], "6");
+  EXPECT_TRUE(seek(0.0));
+  EXPECT_TRUE(spin_until(5, [&] {return values_["recording_frame"] == "1";}));
+  EXPECT_TRUE(seek(std::stod(values_["recording_length_s"])));
+  EXPECT_TRUE(spin_until(5, [&] {return values_["recording_frame"] == "6";}));
+  EXPECT_EQ(pictures, 2u);
+  EXPECT_EQ(values_["recording"], "paused");
+  EXPECT_FALSE(seek(1000));
+  EXPECT_FALSE(seek(-1));
+
+  call<Resume>("recording/resume");
+  EXPECT_TRUE(spin_until(10, [&] {return pictures > 10;}));
+  EXPECT_TRUE(spin_until(5, [&] {return values_["recording"] == "playing";}));
+}
+
+TEST_F(SlamNode, a_jump_of_the_recording_begins_a_new_walk) {
+  NEEDS_A_LIBRARY();
+  listen();
+  const std::string file = map_file("map to look for");
+  run_node(slam({rclcpp::Parameter("slam_map_file", file)}));
+  ASSERT_TRUE(spin_until(60, [&] {return !edges_[kMapOdom].empty();}));
+  const double before = edges_[kOdomBase].back().translation.x;
+  EXPECT_TRUE(seek(0.0));
+  EXPECT_TRUE(
+    spin_until(5, [&] {return !said("slam: the walk is over (the recording jumps): ").empty();}));
+  // in the same saved map, where the place is looked for again; the odometry goes on
+  EXPECT_TRUE(spin_until(5, [&] {return values_["slam"] == "LOOKING";}));
+  EXPECT_TRUE(spin_until(30, [&] {return values_["slam"] == "TRACKING";}));
+  EXPECT_GT(edges_[kOdomBase].back().translation.x, before);
+  expect_no_jump(0.15);
+  EXPECT_EQ(text_of(file), "map to look for");
 }
 
 }  // namespace

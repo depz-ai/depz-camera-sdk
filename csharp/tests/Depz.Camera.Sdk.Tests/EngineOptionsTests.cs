@@ -10,8 +10,8 @@ using Xunit.Abstractions;
 namespace Depz.Camera.Sdk.Tests
 {
     /// <summary>EngineOptions (Python: build_inference's engine_options) through
-    /// depz_inference_create_with_options: the reference's vectors
-    /// (contracts/models/engine_options.json) for the engines every pod has - a classical
+    /// depz_inference_create_with_options: the vectors (contracts/models/engine_options.json) for the
+    /// engines every pod has - a classical
     /// matcher (no engine) and onnx-cpu where the host has it - and what the binding checks
     /// itself.</summary>
     public class EngineOptionsTests
@@ -100,7 +100,7 @@ namespace Depz.Camera.Sdk.Tests
                 Assert.Equal(c.GetProperty("code").GetString(), error!.Code.Value());
                 using var details = JsonDocument.Parse(error.DetailsJson);
                 Assert.True(SameJson(c.GetProperty("details"), details.RootElement),
-                    $"{what}: details {error.DetailsJson}, the reference's {c.GetProperty("details").GetRawText()}");
+                    $"{what}: details {error.DetailsJson}, expected {c.GetProperty("details").GetRawText()}");
             }
             _out.WriteLine($"{ran} vectors ran; engines not on this host: {string.Join(", ", absent)}");
             // the classical matcher's vectors always run; onnx-cpu's where the host has it

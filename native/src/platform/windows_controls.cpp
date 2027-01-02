@@ -2,9 +2,8 @@
 //
 // A camera's controls on Windows (open): DshowControls (dshow_controls.hpp, the rules)
 // over the IAMVideoProcAmp / IAMCameraControl / IKsControl of the camera's Media Foundation media
-// source (windows_media_source.hpp), as the reference's _WindowsCameraControls over its
-// DirectShow filter. The source stays open as long as the handle: a stream of the same
-// camera may be open beside it.
+// source (windows_media_source.hpp).
+// The source stays open as long as the handle: a stream of the same camera may be open beside it.
 #include "platform/windows_controls.hpp"
 
 #if defined(_WIN32)

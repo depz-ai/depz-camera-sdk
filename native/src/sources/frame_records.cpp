@@ -13,7 +13,7 @@ namespace depz::sources {
 namespace fi = depz::cameras::frame_info;
 
 namespace {
-constexpr size_t kWaitingMax = 64;  // the reference's deque(maxlen=64)
+constexpr size_t kWaitingMax = 64;
 }
 
 FrameRecordPoller::FrameRecordPoller(std::unique_ptr<FrameRecords> records, const timing::FrameRecordConfig &config,

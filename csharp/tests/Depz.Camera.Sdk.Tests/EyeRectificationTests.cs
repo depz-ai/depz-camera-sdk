@@ -9,7 +9,7 @@ using Xunit;
 namespace Depz.Camera.Sdk.Tests
 {
     /// <summary>Calibration.EyeRectification (depz_calibration_eye_rectification) and FramePacket.Calibration
-    /// (depz_frame_calibration) against the reference's vectors: the "eyes" of every calibration of
+    /// (depz_frame_calibration) against the recorded vectors: the "eyes" of every calibration of
     /// contracts/calibration/api_vectors.json (the numbers or the refusal, the lens checked before the
     /// eye) and the packets of contracts/sdk/frame_calibration_vectors.json
     /// (tools/native/make_frame_calibration_vectors.py), as the client's test_eye_rectification.py and
@@ -26,9 +26,9 @@ namespace Depz.Camera.Sdk.Tests
 
         static void SameNumbers(double[] got, JsonElement want, double tol, string where)
         {
-            Assert.True(got.Length == want.GetArrayLength(), $"{where}: {got.Length} numbers, the reference {want.GetArrayLength()}");
+            Assert.True(got.Length == want.GetArrayLength(), $"{where}: {got.Length} numbers, expected {want.GetArrayLength()}");
             for (var i = 0; i < got.Length; i++)
-                Assert.True(Near(got[i], want[i].GetDouble(), tol), $"{where}[{i}]: {got[i]}, the reference {want[i].GetDouble()}");
+                Assert.True(Near(got[i], want[i].GetDouble(), tol), $"{where}[{i}]: {got[i]}, expected {want[i].GetDouble()}");
         }
 
         // the name a vector gives an eye -> the eye; "neither" is a value that is none of the three
@@ -52,7 +52,7 @@ namespace Depz.Camera.Sdk.Tests
                 if (e.Value.TryGetProperty("refused", out var refused))
                 {
                     var ex = Assert.Throws<DepzException>(() => cal.EyeRectification(EyeOf(e.Name)));
-                    Assert.True(refused.GetString() == ex.Code.Value(), $"{at}: {ex.Code.Value()}, the reference {refused.GetString()}");
+                    Assert.True(refused.GetString() == ex.Code.Value(), $"{at}: {ex.Code.Value()}, expected {refused.GetString()}");
                 }
                 else SameEye(cal.EyeRectification(EyeOf(e.Name)), e.Value, tol, at);
             }

@@ -25,7 +25,7 @@ public enum RegionStatus: Sendable, Equatable, Hashable {
         }
     }
 
-    /// The reference's name: "supported", "no_smaller_size", "no_input_size".
+    /// Its name: "supported", "no_smaller_size", "no_input_size".
     public var name: String {
         switch self {
         case .supported: return "supported"

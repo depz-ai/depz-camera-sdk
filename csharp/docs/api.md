@@ -496,7 +496,7 @@ The calibration in force now (with its correction): a snapshot.
 public void SetCalibration(Calibration calibration)
 ```
 
-Puts a whole calibration in force (Python: set_calibration): from then on it is what recalibration corrects, starting from no correction; a pipeline not running takes it at once. A running one: DepzException timeout / invalid_state as the reference's.
+Puts a whole calibration in force (Python: set_calibration): from then on it is what recalibration corrects, starting from no correction; a pipeline not running takes it at once. A running one: DepzException timeout / invalid_state.
 
 #### Pipeline.ApplyCorrection
 
@@ -3736,7 +3736,7 @@ The calibration's controls with their values in it: canvas_fit_mode, and rectify
 public unsafe Calibration WithControl(string name, double value)
 ```
 
-A new calibration with one control set (a number; a bool is 0 / 1), coerced as the reference's control_set (clamped to [min, max], snapped to the step; rectify_alpha -1: OpenCV's automatic alpha) and the rectification made again. A name it has not: DepzException(NotFound); a value it does not take: DepzException(InvalidArgument). This calibration is not changed (a value). Python: Calibration.control_set.
+A new calibration with one control set (a number; a bool is 0 / 1), coerced (clamped to [min, max], snapped to the step; rectify_alpha -1: OpenCV's automatic alpha) and the rectification made again. A name it has not: DepzException(NotFound); a value it does not take: DepzException(InvalidArgument). This calibration is not changed (a value). Python: Calibration.control_set.
 
 #### Calibration.WithControl
 
@@ -3808,7 +3808,7 @@ The model of a catalog sku, of today or a former one; null: none. Python: depz_c
 public IReadOnlyDictionary<string, object?> ToDict()
 ```
 
-Its fields by their snake_case names, in the reference's order (baseline_m null for a mono model). Python: to_dict().
+Its fields by their snake_case names, in Python's order (baseline_m null for a mono model). Python: to_dict().
 
 ## Controls
 
@@ -4886,7 +4886,7 @@ How the SDK's own progress line is shown (DEPZ_PROGRESS).
 public Action<LogLevel, string, string>? Log { get; init; }
 ```
 
-The SDK's log records (level, logger, message), at or above `LogLevel`; null: the SDK is silent. Called from any thread of the SDK, also while a context is released: it must be thread-safe and must not call into the SDK; an exception it throws is dropped. logger is the reference's module path (contracts/sdk/log_events.json), message one English line for logs.
+The SDK's log records (level, logger, message), at or above `LogLevel`; null: the SDK is silent. Called from any thread of the SDK, also while a context is released: it must be thread-safe and must not call into the SDK; an exception it throws is dropped. logger is the Python module path (contracts/sdk/log_events.json), message one English line for logs.
 
 #### Settings.LogLevel *(property)*
 
@@ -5125,7 +5125,7 @@ The one exception of the SDK (Python: DepzError): a `ErrorCode`, a short English
 public DepzException(ErrorCode code, string? message = null, IDictionary<string, object?>? details = null)
 ```
 
-No message: the code's meaning (errors.json), as the reference.
+No message: the code's meaning (errors.json).
 
 #### DepzException.Code *(property)*
 

@@ -15,7 +15,7 @@ public struct DepzError: Error, Sendable, Equatable, CustomStringConvertible {
     /// What the code needs said (a serial, a path, ...); empty when nothing.
     public let details: [String: JSONValue]
 
-    /// An error with a message (empty: the code's meaning, as the reference) and details.
+    /// An error with a message (empty: the code's meaning) and details.
     public init(_ code: ErrorCode, _ message: String = "", details: [String: JSONValue] = [:]) {
         self.code = code
         self.message = message.isEmpty ? code.meaning : message

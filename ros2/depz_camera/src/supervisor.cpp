@@ -51,7 +51,17 @@ bool comes_back(depz::ErrorCode code, bool streamed)
   }
 }
 
+// A recording may be silent for longer than a camera: it waits for SLAM's first answer, 30 s at
+// most (depz/slam.h, frames_at_start).
+constexpr double kRecordingSilenceS = 40.0;
+
 int64_t steady_ns() {return std::chrono::steady_clock::now().time_since_epoch().count();}
+
+bool paused(const depz::Source & recording)
+{
+  const depz_replay_info_t file = recording.replay_info();
+  return file.is_paused && !file.at_eof;
+}
 
 }  // namespace
 
@@ -180,7 +190,7 @@ std::shared_ptr<Connection> Supervisor::connect()
 }
 
 // Frames out as they come. Returns when the node stops; throws what ended the camera (a silent one:
-// NO_FRAMES).
+// NO_FRAMES, or USB_BANDWIDTH).
 void Supervisor::stream(Connection & now)
 {
   const int32_t poll_ms =
@@ -193,11 +203,22 @@ void Supervisor::stream(Connection & now)
       publish(f);
     } catch (const depz::DepzError & e) {
       if (e.code() != depz::ErrorCode::TIMEOUT) {throw;}
+      if (replay_ && paused(now.source)) {
+        last_frame_ns_ = steady_ns();  // held by recording/pause: not silent
+        continue;
+      }
       const double silent = silence();
-      if (silent <= reliability_.stall_timeout_s) {continue;}
+      const double stall = replay_ ? std::max(kRecordingSilenceS, reliability_.stall_timeout_s) :
+        reliability_.stall_timeout_s;
+      if (silent <= stall) {continue;}
       const std::string why = std::string(from_ros_ ? "no pair" : "no frame") + " for " + number(
         "%.1f", silent) + " s";
-      if (!from_ros_) {throw depz::DepzError(depz::ErrorCode::NO_FRAMES, why);}
+      if (!from_ros_) {
+        // the SDK knows more where the USB bus is the reason: it names who shares it
+        const auto known = now.pipeline.last_error();
+        if (known && known->code() == depz::ErrorCode::USB_BANDWIDTH) {throw *known;}
+        throw depz::DepzError(depz::ErrorCode::NO_FRAMES, why);
+      }
       lost(why);  // a topic that is quiet: nothing to rebuild, the pipeline waits for it
     }
   }

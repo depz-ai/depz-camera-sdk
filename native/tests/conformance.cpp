@@ -236,9 +236,9 @@ std::string gpu_model() {
   return "none";
 }
 
-// GPU 0's compute capability as the reference reads it from the NVIDIA driver (libcuda.so.1 /
-// nvcuda.dll: cuInit, cuDeviceGet, cuDeviceGetAttribute 75 / 76): "sm_87"; "none" when no driver or
-// GPU answers. The need gpu_arch:<arch> (README "needs"): the C ABI does not say it.
+// GPU 0's compute capability (libcuda.so.1 / nvcuda.dll: cuInit, cuDeviceGet, cuDeviceGetAttribute 75 / 76):
+// "sm_87"; "none" when no driver or GPU answers. The need gpu_arch:<arch> (README "needs"): the C ABI does
+// not say it.
 std::string gpu_arch() {
   using init_fn = int (*)(unsigned);
   using get_fn = int (*)(int *, int);
@@ -456,7 +456,7 @@ json decode(const json &v, Scratch &tmp) {
   return v;
 }
 
-// expect "close": numbers within the tolerance, everything else exactly (the reference's close()).
+// expect "close": numbers within the tolerance, everything else exactly.
 void close_to(const json &got, const json &want, const json &tol, const std::string &path,
               std::vector<std::string> &bad) {
   if (want.is_object() && got.is_object()) {
@@ -604,7 +604,7 @@ Array copy_image(const depz_image_t &im) {
 }
 
 // The valid region of the canvas (the manifest's canvas_layout) when the candidate is the
-// whole canvas and the reference its valid region.
+// whole canvas and the recorded answer its valid region.
 Array crop(const Array &a, const Array &ref, const json &cs) {
   if (a.shape == ref.shape || !cs.contains("canvas_layout") || !cs.at("canvas_layout").is_object() ||
       a.shape.size() < 2 || ref.shape.size() != a.shape.size())
@@ -625,11 +625,11 @@ Array crop(const Array &a, const Array &ref, const json &cs) {
 }
 
 std::string compare_array(const std::string &stage, const Array &ref, const Array &got, const json &tol) {
-  if (ref.f32 != got.f32 || ref.shape != got.shape) return got.describe() + ", the reference is " + ref.describe();
+  if (ref.f32 != got.f32 || ref.shape != got.shape) return got.describe() + ", expected " + ref.describe();
   for (const Array *a : {&got, &ref})
     for (double x : a->v)
       if (!std::isfinite(x) && !(stage == "disparity" && std::isnan(x)))
-        return std::string(a == &got ? "the candidate" : "the reference") + " has a non-finite value";
+        return std::string(a == &got ? "the candidate" : "the recorded answer") + " has a non-finite value";
   const int64_t ch = ref.shape.size() == 3 ? ref.shape[2] : 1;
   const size_t px = ref.v.size() / size_t(ch);
   const bool masked = stage != "raw" && stage != "rectified";
@@ -876,7 +876,7 @@ void golden_run(const std::string &name) {
       continue;
     }
     if (!ref.count(k)) {
-      problems.push_back(k + ": not in the reference");
+      problems.push_back(k + ": not in the recorded answer");
       continue;
     }
     const size_t a = k.find('_'), b = k.find('_', a + 1);

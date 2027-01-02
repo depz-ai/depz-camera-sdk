@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // A UVC camera over a USB device's endpoint 0 and its streaming endpoint: what the
-// kernel's uvcvideo does for the V4L2 backend, done by the SDK itself. The port of the
-// reference's depz_camera_sdk/platform/uvc_usb.py without its system calls (those are
+// kernel's uvcvideo does for the V4L2 backend, done by the SDK itself, without system calls (those are
 // platform/usbfs.hpp's): the descriptors, probe and commit, the alternate setting a
 // mode needs, payloads into frames (and their header records, as the V4L2 metadata
 // node gives them), the controls' requests, and the errors of a USB call. Pinned by
@@ -45,13 +44,13 @@ inline constexpr int UVC_URBS = 5;            // in flight per stream at least (
 // The bus time a stream's URBs cover: a reader that stops for no longer than this loses nothing. uvcvideo
 // can do with 20 ms, it reads in the interrupt; a program's thread may wait longer for its turn.
 inline constexpr int64_t QUEUE_NS = 150'000'000;
-// an iso URB's buffer: allocated by the kernel at every submit, in one piece (the reference's URB_MAX_BYTES)
+// an iso URB's buffer: allocated by the kernel at every submit, in one piece
 inline constexpr int URB_MAX_BYTES = 32 * 1024;
 inline constexpr int UVC_MAX_PACKETS = 32;    // iso packets per URB
 inline constexpr size_t MAX_QUEUED_FRAMES = 32;  // frames waiting for the program
 inline constexpr size_t CLOCK_RECORDS = 64;   // header records kept for the camera clock
 
-// A failure of the system's USB call: its errno (the reference's OSError).
+// A failure of the system's USB call: its errno.
 struct UsbOsError : std::runtime_error {
   UsbOsError(int e, const std::string &what) : std::runtime_error(what), err(e) {}
   int err;

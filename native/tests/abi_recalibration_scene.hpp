@@ -3,8 +3,7 @@
 // The scene of the recalibration's C-ABI tests (abi_recalibration.cpp, and the test build's
 // abi_recalibration_hooks.cpp): a program's own live camera whose right eye sits ROWS_OFF
 // rows lower than its calibration says, its calibration its own, a pipeline on it, and the
-// status, history and calibration read back through depz_* calls. The reference's
-// tests/test_recalibration_controller.py (_scene, _sbs_jpeg, _PublicCamera, _pipeline).
+// status, history and calibration read back through depz_* calls.
 #pragma once
 
 #include <doctest/doctest.h>
@@ -109,8 +108,8 @@ inline depz_calibration *calibration_of(const json &j) {
   return c;
 }
 
-// A textured left eye with corners all over it (the reference's _scene: blurred noise and
-// rectangles; here a fixed LCG, so every run sees the same picture).
+// A textured left eye with corners all over it (blurred noise and rectangles; here a fixed LCG, so every run
+// sees the same picture).
 inline std::vector<uint8_t> scene() {
   std::vector<double> img(static_cast<size_t>(EYE_W) * EYE_H);
   uint64_t s = 0x9E3779B97F4A7C15ull;
@@ -153,7 +152,7 @@ inline int reflect(int v, int n) {  // cv2.BORDER_REFLECT: fedcba|abcdefgh|hgfed
 }
 
 // Both eyes side by side, BGR8: the right eye is the left one DISPARITY px to the left and
-// rows_off rows lower (the reference's warpAffine [[1, 0, -DISPARITY], [0, 1, rows_off]]).
+// rows_off rows lower.
 inline std::vector<uint8_t> side_by_side(int rows_off) {
   static const std::vector<uint8_t> left = scene();  // drawn once: half a second in a sanitizer build
   std::vector<uint8_t> out(static_cast<size_t>(EYE_W) * 2 * EYE_H * 3);
@@ -169,8 +168,8 @@ inline std::vector<uint8_t> side_by_side(int rows_off) {
   return out;
 }
 
-// The live camera: the same picture 30 times a second, and its calibration (as the
-// reference's _PublicCamera: a FrameSource of the program's own with its calibration).
+// The live camera: the same picture 30 times a second, and its calibration (a source of the program's own
+// with its calibration).
 // stalled: no frame comes (grab waits its time out and says DEPZ_E_TIMEOUT).
 struct Camera {
   std::vector<uint8_t> pixels;
@@ -295,8 +294,8 @@ inline json right_rotation(const json &cal) {
   return nullptr;
 }
 
-// A stage that asks for the whole frame or a region of it (the reference's region_stage),
-// optionally holding the worker for hold_ms on each frame (a slow depth model).
+// A stage that asks for the whole frame or a region of it, optionally holding the worker for hold_ms on each
+// frame (a slow depth model).
 struct StageState {
   bool region = false;
   int hold_ms = 0;

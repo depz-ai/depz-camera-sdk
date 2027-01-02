@@ -30,6 +30,7 @@
 
 #include "cameras/frame_block.hpp"
 #include "common/abi.hpp"
+#include "platform/usb_bus.hpp"
 #include "recording/recorder.hpp"
 #include "sources/command_clock.hpp"
 #include "sources/frame_records.hpp"
@@ -123,13 +124,15 @@ struct CaptureOptions {
   // Where the capture's records go (common/log.hpp; the camera source's logger):
   // level, message. Empty: none. Called from open() and from the pump thread.
   std::function<void(depz_log_level, const std::string &)> log;
+  // Who shares the camera's USB bus: the system's (platform::usb_bus_load) unless given (tests).
+  std::function<std::optional<platform::BusLoad>(const std::string &node)> bus_load;
   // The clocks (tests: a stand-in camera's fixed ones): the host clock (ns) and UTC
   // minus it. Empty: the system's (host_clock_ns, utc_offset_ns below).
   std::function<int64_t()> host_clock_ns, utc_offset_ns;
 };
 
-// How an open is tried again (Windows; the reference's open_stream retry). A camera that
-// was just closed can stop its next stream right after it opened and then leave the USB
+// How an open is tried again (Windows). A camera that was just closed can stop its next stream right after
+// it opened and then leave the USB
 // bus for about 2 s (a real Varius on Windows 11: every other open; FFmpeg shows it as
 // EIO, Media Foundation as a stream that stops before its first frame; the camera is
 // surprise-removed from the bus, with any Media Foundation client): such an open, an open
@@ -145,12 +148,11 @@ struct OpenRetry {
 
 // The system's rule: Windows 0.25, 0.5, 1.0, 1.25 and 2.0 s (5.0 s in all); elsewhere none.
 OpenRetry platform_open_retry();
-// find_camera's and scan_cameras' settle (the reference's SETTLE_PAUSES for find and
-// scan): the same table on Windows and macOS; elsewhere none.
+// find_camera's and scan_cameras' settle: the same table on Windows and macOS; elsewhere none.
 OpenRetry platform_find_retry();
 
-// A refusal the camera may get over while it settles after a close (the reference's
-// rule): camera_not_found, or io_error whose details' reason is flash_read_failed.
+// A refusal the camera may get over while it settles after a close: camera_not_found, or io_error whose
+// details' reason is flash_read_failed.
 bool settling_refusal(int code, const std::string &details_json);
 
 // attempt() run again after each of retry.pauses_ms while settling(its result); the
@@ -166,12 +168,26 @@ R settle(const OpenRetry &retry, Attempt &&attempt, Settling &&settling) {
   }
 }
 
-// A stream can start without the header in front of its JPEGs, for its whole length (the reference:
-// HEADERLESS_FRAMES): so many frames in a row, the stream's first, without a JPEG's start mark say
+// A stream can start without the header in front of its JPEGs, for its whole length:
+// so many frames in a row, the stream's first, without a JPEG's start mark say
 // so (one alone is a damaged frame), and the stream is stopped and started again so many times
 // before it is left as it is.
 inline constexpr int kHeaderlessFrames = 3;
 inline constexpr int kHeaderlessRestarts = 3;
+
+// A stream whose every picture the system flags as damaged, for so many of them in a row and so long: the
+// capture then looks who shares the USB bus, and looks again after as long.
+inline constexpr int64_t kDamagedFrames = 10, kDamagedNs = 1000000000;
+
+struct Damage {
+  int64_t frames = 0;                         // damaged in a row
+  std::optional<platform::BusLoad> bus;       // where the system tells it
+  bool starved() const { return bus && bus->over(); }  // the bus is the reason, not perhaps the cable
+  // What to tell of it, to follow "the camera ...": a clause without a full stop.
+  std::string words() const;
+  // starved: the error, usb_bandwidth.
+  depz::detail::DepzError error(const std::string &serial, const std::string &node, const std::string &mode) const;
+};
 
 class CameraCapture;
 struct ExposureControl;  // exposure_control.hpp
@@ -197,8 +213,7 @@ std::unique_ptr<CameraCapture> open_capture(const std::function<CaptureOptions()
 // camera_not_found is raised (the camera is not the one asked for, or it is away: the
 // open fails, or open_capture tries again); any other DepzError gives none (the stream
 // runs without controls, the correction then not kept in the camera). failed: told of
-// that failure's message (the reference warns of it: the stream's controls, the exposure's
-// read-back among them, are not there).
+// that failure's message.
 template <class Open>
 auto controls_or_none(Open &&open, const std::function<void(const std::string &)> &failed = {})
     -> decltype(open()) {
@@ -258,8 +273,8 @@ class CameraCapture {
   bool is_open() const noexcept { return pump_.joinable(); }
   // While open_capture still owns this capture's open (its first frame awaited, the
   // controls beside it opened): a stop of the stream then is that try's failure, told
-  // by the open (tried again or raised), so the pump logs it as a warning, as the
-  // reference's failed open attempt; once the open returned, a stop is an error.
+  // by the open (tried again or raised), so the pump logs it as a warning;
+  // once the open returned, a stop is an error.
   void set_opening(bool opening) noexcept { opening_.store(opening); }
   // The open is done with the controls (CaptureOptions::hold_command_clock): the clock from the next frame on.
   void release_command_clock() noexcept { command_clock_held_.store(false); }
@@ -299,6 +314,9 @@ class CameraCapture {
   // frames lost in this stream (the frame timer's gaps in the camera's sequence, and JPEGs
   // with a part missing: cut_, damaged_).
   std::array<int64_t, 3> recording_stats() const;
+  // While the stream gives nothing but damaged pictures (kDamagedFrames, kDamagedNs), what is known of it; its
+  // next whole picture ends it. The stream stays open: the neighbour may stop.
+  std::optional<Damage> damage() const;
   // Pictures with the calibration strip left out at this stream's start (they count as read, not as
   // lost), and all since the source was made.
   std::array<int64_t, 2> skipped_at_start() const;
@@ -396,6 +414,10 @@ class CameraCapture {
   std::atomic<bool> command_clock_held_{false};
   void log_stop(const char *what);
   void note_cut(const recording::RecFrame &raw, int64_t arrival_ns);
+  void note_damaged(int64_t arrival_ns);
+  std::optional<platform::BusLoad> bus_load() const;
+  int64_t damaged_in_a_row_ = 0, damaged_since_ns_ = 0, damage_judged_ns_ = 0;  // the pump's
+  std::optional<Damage> damage_;                                                // under mu_
   std::thread pump_;
 };
 #undef DEPZ_PLATFORM_FIELD

@@ -93,6 +93,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
   const [problem, setProblem] = useState<DepzError | null>(() => {
     try { checkPlatform(); return null; } catch (e) { return e as DepzError; }
   });
+  const [ofRecording, setOfRecording] = useState(false); // the problem is a recording's
   const [refused] = useState(problem !== null); // this browser: nothing below works
   const [pipeline, setPipeline] = useState<Pipeline | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -126,16 +127,21 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
     return () => { gone.current = true; stop.current?.abort(); current.current?.close(); };
   }, []);
 
+  // Refused when the page opened (Chrome refuses WebGL for about a second when its graphics process restarts), and a
+  // model runs on it now. Not asked again: a new context beside a running model can end that process once more.
+  useEffect(() => { if (runsOn) setNo((now) => (now[runsOn] ? { ...now, [runsOn]: null } : now)); }, [runsOn]);
+
   const told = useCallback((e: ProgressEvent) => {
     if (e.step === "picture") setWaiting(progressText(e));
     else setBusy((now) => (now === null ? null : progressText(e) ?? now));
   }, []);
 
-  const failed = useCallback((x: unknown) => {
+  const failed = useCallback((x: unknown, recording = false) => {
     if (x instanceof DepzError && x.code === ErrorCode.Aborted) return; // the person stopped it
     const e = x instanceof DepzError ? x : new DepzError(ErrorCode.Internal, String(x));
     console.warn(String(e), e.details);
     setProblem(e);
+    setOfRecording(recording);
   }, []);
 
   const show = useCallback((f: FramePacket) => {
@@ -192,7 +198,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
     }
   };
 
-  const start = useCallback(async (what: string, open: (o: PipelineOptions) => Promise<Pipeline>) => {
+  const start = useCallback(async (what: string, open: (o: PipelineOptions) => Promise<Pipeline>, recorded = false) => {
     close();
     setProblem(null);
     setBusy(what);
@@ -202,12 +208,12 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
       if (gone.current) { p.close(); return; } // the page left this viewer meanwhile: the camera is let go
       current.current = p;
       p.onFrame = show;
-      p.onEnd = (e) => { if (e) { failed(e); close(); } else setPaused(true); };
+      p.onEnd = (e) => { if (e) { failed(e, recorded); close(); } else setPaused(true); };
       setPipeline(p);
       follow(p);
       if (p instanceof RecordingPipeline) { setPaused(false); p.play(); }
     } catch (e) {
-      failed(e);
+      failed(e, recorded);
     } finally {
       setBusy(null);
     }
@@ -243,7 +249,7 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
       if (current.current === p) anew(); // pictures of the former one may have come meanwhile
     } catch (x) {
       if (current.current !== p) return; // closed meanwhile: nothing failed
-      failed(x);
+      failed(x, p instanceof RecordingPipeline);
       setMethod(was[0]);
       setEngine(was[1]);
     } finally {
@@ -277,14 +283,14 @@ export function CameraViewer({ appUrl, androidAppUrl = appUrl, reminder, iphone,
         <input ref={file} type="file" accept=".mkv" hidden data-testid="recording" onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
-          if (f) void start("Opening the recording", (o) => openRecording(f, { ...o, loop: true }));
+          if (f) void start("Opening the recording", (o) => openRecording(f, { ...o, loop: true }), true);
         }} />
         {pipeline && <span className="depzv-chip"><i className="depzv-dot" />{answer?.modelName ?? recording?.recording.name ?? camera?.camera.label}</span>}
         {pipeline && <button type="button" onClick={close}>Close</button>}
         <span className="depzv-private">Pictures stay on this device</span>
       </header>
       <p className="depzv-reminder">{reminder ?? <>A browser is slower than the application and shows fewer frames. <a href={appUrl}>Install the DEPZ viewer</a> for full speed, recording and calibration.</>}</p>
-      {problem && <p className="depzv-problem" role="alert">{textOf(problem)}{problem.details.reason === "android_browser" && <> <a href={androidAppUrl}>Get the app</a></>}</p>}
+      {problem && <p className="depzv-problem" role="alert">{textOf(problem, ofRecording)}{problem.details.reason === "android_browser" && <> <a href={androidAppUrl}>Get the app</a></>}</p>}
       {camera && !camera.calibration && <p className="depzv-problem" role="alert">No calibration was found for this camera, so there is no depth. Check the internet connection, then connect again.</p>}
       {busy && <div className="depzv-busy"><span role="status">{busy}…</span> <button type="button" onClick={() => stop.current?.abort()}>Cancel</button></div>}
       {waiting && busy === null && <p className="depzv-busy" data-testid="waiting">{waiting}…</p>}

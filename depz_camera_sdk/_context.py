@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The native context (``depz_context``) of the settings in force.
 
-The reference has no context object: its objects read :func:`current_settings`
-when they are made. The binding does the same: a source or pipeline made now
+The public interface has no context object: a source or pipeline made now
 gets the context of the settings in force now (one per :class:`Settings`
 record, made on first use, with the settings as plain values in
 ``depz_config_t``); one made earlier keeps its own.
@@ -23,8 +22,8 @@ _lock = threading.Lock()
 _made: "tuple[Settings, _native.Context] | None" = None
 
 # The library's log records (c_api.md section 7, "Logs") go to Python logging under the
-# reference's logger names; every level is handed over (the library logs no record per
-# frame) and the host's logging configuration filters them as it filters the reference's.
+# SDK's logger names; every level is handed over (the library logs no record per
+# frame) and the host's logging configuration filters them.
 _LOG_ALL = 10  # DEPZ_LOG_DEBUG
 
 

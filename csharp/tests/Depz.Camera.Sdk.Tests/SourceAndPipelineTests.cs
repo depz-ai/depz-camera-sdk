@@ -106,7 +106,7 @@ namespace Depz.Camera.Sdk.Tests
             Assert.Equal(PixelFormat.Bgr8, p.Right!.Format);
             Assert.Null(p.Depth);
             Assert.Null(p.Disparity);
-            Assert.Equal(Enumerable.Range(0, 24).Select(i => (long)i), packets.Select(q => q.FrameNumber));   // from 0, as the reference
+            Assert.Equal(Enumerable.Range(0, 24).Select(i => (long)i), packets.Select(q => q.FrameNumber));   // from 0
             var m = pipe.Metrics();
             Assert.Equal((0L, 0L), (m.CameraDrops, m.OutputDrops));
             pipe.Stop();

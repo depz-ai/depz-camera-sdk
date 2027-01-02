@@ -99,8 +99,8 @@ class CameraScope {
   // a replay's while it is open and of a known family.
   std::vector<depz_control_t> list() const;
   // The size of list() without reading any value, and its entry i reading only that
-  // control (a C caller walks count / at: one device read per control, as the reference's
-  // one list, not a whole list per entry). at: nullopt past the end.
+  // control (a C caller walks count / at: one device read per control, not a whole list per entry). at:
+  // nullopt past the end.
   size_t count() const;
   std::optional<depz_control_t> at(size_t i) const;
   // Pipeline._camera_control_get: the device's value; a replay's recorded one.
@@ -138,10 +138,9 @@ std::vector<std::pair<std::string, recording::ojson>> writes_of(const std::vecto
                                                                 const recording::ojson &values);
 
 // CameraSource.open's initial controls (camera_source.py, after open_controls): each
-// {name: value}, the automatic switches first, the rest in the order given, as the reference's
-//   self._controls.set(_name, float(_value))
-// inside try / except Exception: _LOGGER.warning("initial control %r=%r failed
-// (non-fatal)"). float() of the value (a number, a bool, a text Python reads as a
+// {name: value}, the automatic switches first, the rest in the order given:
+// _LOGGER.warning("initial control %r=%r failed (non-fatal)"). float() of the value (a number, a bool, a
+// text Python reads as a
 // float), then the handle's int(): what fails is warned of and skipped; a write the
 // camera refuses (set gives false) is warned of too;
 // each write goes through set_observed. A limit of the SDK's automatic exposure goes to

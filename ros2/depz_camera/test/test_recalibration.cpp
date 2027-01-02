@@ -124,6 +124,13 @@ TEST(RecalibrationOf, a_camera_is_corrected_and_stored_as_the_parameters_say) {
     EXPECT_EQ(static_cast<int>(r.mode), c.mode) << c.recalibration;
     EXPECT_EQ(static_cast<int>(r.persist), c.persist) << c.recalibration;
     EXPECT_EQ(static_cast<int>(r.web_copy), c.web) << c.recalibration;
+    // in a walk of SLAM it is measured and waits for slam/recalibrate
+    config.slam.on = true;
+    const auto held = depz_ros2::recalibration_of(config);
+    EXPECT_EQ(
+      static_cast<int>(held.mode), c.mode == DEPZ_RECAL_OFF ? DEPZ_RECAL_OFF : DEPZ_RECAL_MANUAL);
+    EXPECT_EQ(static_cast<int>(held.persist), c.persist) << c.recalibration;
+    config.slam.on = false;
     config.recording = "a.mkv";
     EXPECT_EQ(static_cast<int>(depz_ros2::recalibration_of(config).mode), DEPZ_RECAL_OFF);
     config.recording.clear();

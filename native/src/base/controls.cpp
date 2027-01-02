@@ -238,7 +238,7 @@ void note_recording(depz_pipeline *p) {
 }
 
 // A running pipeline's worker applies a scope's change between frames (Python:
-// Pipeline._control_submit / _control_submit_many through _submit): the reference's command
+// Pipeline._control_submit / _control_submit_many through _submit): the command
 // and its timeout; `check` whether the caller checks the value first (the pipeline's and a
 // stage's controls). The camera's scope is written at once (not a worker command).
 struct Route {
@@ -471,7 +471,7 @@ void put_in(depz_pipeline *p, depz_scope sc, const char *slug, std::string_view 
 
 // set(name, value) of a scope but the camera's: on a running pipeline's worker, else here.
 // The scope is looked up here first (not_found before anything is queued), and checked
-// when the reference checks it.
+// when the scope wants it.
 template <class Value>
 depz_status scope_set(depz_pipeline *p, depz_scope sc, const char *slug, const char *name, const Value &value) {
   if (const depz_status s = scope_args(p, sc); s != DEPZ_OK) return s;
@@ -489,7 +489,7 @@ depz_status scope_set(depz_pipeline *p, depz_scope sc, const char *slug, const c
       return DEPZ_OK;
     }
     const depz::view::Request before = sc == DEPZ_SCOPE_VIEW ? view_now(p) : depz::view::Request{};
-    if (!running) {  // no worker to race with: here (the reference's _exec_command)
+    if (!running) {  // no worker to race with: here
       put_in(p, sc, slug, name, value);
       rebuilt_if_stopped(p, sc, before);  // the scope (and its ctlmu) released
       return DEPZ_OK;

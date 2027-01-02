@@ -65,7 +65,7 @@ DEPZ_API depz_status depz_recording_start(depz_pipeline *p, const char *path,
 /* Finishes the file. out may be NULL. Not recording: DEPZ_E_INVALID_STATE. */
 DEPZ_API depz_status depz_recording_stop(depz_pipeline *p, depz_recording_result_t *out);
 /* Stop writing frames, keeping the file open, and write them again. Nothing
- * being recorded: DEPZ_OK, nothing done (as the reference). */
+ * being recorded: DEPZ_OK, nothing done. */
 DEPZ_API depz_status depz_recording_pause(depz_pipeline *p);
 DEPZ_API depz_status depz_recording_resume(depz_pipeline *p);
 DEPZ_API depz_status depz_recording_status(depz_pipeline *p, depz_recording_status_t *out);

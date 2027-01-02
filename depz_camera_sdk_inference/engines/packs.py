@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Engine packs (the reference's ``engines.packs``) over ``depz_engines_install`` /
+"""Engine packs over ``depz_engines_install`` /
 ``depz_engines_install_from`` / ``_list`` / ``_verify`` / ``_prune``: the vendor runtimes, installed once per machine into the shared
 engines folder every DEPZ SDK searches."""
 from __future__ import annotations
@@ -23,7 +23,7 @@ from .. import _native
 def _engines_folder_packs() -> "frozenset[str]":
     """The packs whose engines' runtime is a library loaded from the engines folder
     (``engines.json`` ``python_runtimes`` with a ``library``: RKNN2): no pip extra installs
-    them, :func:`install_engines` does (the reference's ``install_command``)."""
+    them, :func:`install_engines` does."""
     from .._model_base import ENGINES
     kinds = {k for k, r in ENGINES["python_runtimes"].items() if "library" in r}
 

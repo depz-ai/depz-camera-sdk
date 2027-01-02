@@ -17,7 +17,8 @@
 // began and turned n/100 rad to the left; from frame kCorrected on the map has moved the walk
 // half a metre to the left (a recognised place). A map file is "map", or "map to look for": the
 // camera then finds its place in it at frame kFound. "map in the dark": no depth until frame kLit.
-// "map on a slow computer": every other picture is left out until kFast. Anything else is no map.
+// "map on a slow computer": every other picture is left out until kFast. "map with a dark corner":
+// the place is lost from frame kLost to kFoundAgain. Anything else is no map.
 #include <depz/slam.h>
 
 #include <algorithm>
@@ -32,6 +33,7 @@ namespace
 {
 
 constexpr int64_t kCorrected = 10, kFound = 20, kLit = 90, kFast = 90;
+constexpr int64_t kLost = 30, kFoundAgain = 90;
 
 }  // namespace
 
@@ -40,7 +42,7 @@ struct depz_slam_session
   std::mutex m;
   depz_source * source = nullptr;
   std::vector<int64_t> pts_us, time_ns;
-  bool looks = false, dark = false, slow = false;
+  bool looks = false, dark = false, slow = false, corner = false;
 };
 
 namespace
@@ -81,7 +83,7 @@ extern "C" {
 depz_status depz_slam_session_create(
   depz_source * source, const depz_slam_session_options_t * opt, depz_slam_session ** out)
 {
-  bool looks = false, dark = false, slow = false;
+  bool looks = false, dark = false, slow = false, corner = false;
   if (opt && opt->map_path) {
     std::ifstream file(opt->map_path);
     std::string text;
@@ -89,7 +91,8 @@ depz_status depz_slam_session_create(
     looks = text == "map to look for";
     dark = text == "map in the dark";
     slow = text == "map on a slow computer";
-    if (text != "map" && !looks && !dark && !slow) {
+    corner = text == "map with a dark corner";
+    if (text != "map" && !looks && !dark && !slow && !corner) {
       depz_error_set(DEPZ_E_INVALID_DATA, "this is no map", nullptr);
       return DEPZ_E_INVALID_DATA;
     }
@@ -99,6 +102,7 @@ depz_status depz_slam_session_create(
   session->looks = looks;
   session->dark = dark;
   session->slow = slow;
+  session->corner = corner;
   *out = session;
   int32_t fans_out = 0;
   return depz_source_add_fanout(source, on_frame, session, &fans_out);
@@ -123,6 +127,7 @@ depz_status depz_slam_session_status(
   out->time_ns = n ? s.time_ns.back() : 0;
   out->state = n == 0 ? DEPZ_SLAM_WAITING : looking(s) ? DEPZ_SLAM_LOOKING : DEPZ_SLAM_TRACKING;
   if (n > 0 && s.dark && n <= kLit) {out->state = DEPZ_SLAM_NO_DEPTH;}
+  if (s.corner && n > kLost && n <= kFoundAgain) {out->state = DEPZ_SLAM_LOST;}
   out->nearest_m = n ? 0.25 : 0.0;
   pose(std::max<int64_t>(n - 1, 0), n > kCorrected, out->camera_from_world);
   out->path_count = out->frames_taken = n;

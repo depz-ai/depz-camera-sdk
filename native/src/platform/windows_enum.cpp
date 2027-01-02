@@ -266,7 +266,7 @@ NamedCaptureFacts listing_facts() {
   try {
     usb = depz_usb_devices();
   } catch (const detail::DepzError &) {
-    usb.clear();  // the reference fails open: the names alone
+    usb.clear();  // the names alone then decide
   }
   return listing_facts(inputs, usb);
 }
@@ -415,7 +415,7 @@ std::optional<std::u16string> devnode_property(DEVINST inst, const DEVPROPKEY &k
   return u16(buf.data(), size / 2);
 }
 
-// The USB device's port (windows_port: the reference's depz_camera_metadata_codec._camlock.windows_port); none
+// The USB device's port (the same as depz_camera_metadata_codec._camlock.windows_port); none
 // when its node cannot be found.
 std::optional<std::string> usb_port_of(const std::string &device_id) {
   const std::u16string id16 = utf16_of(device_id);

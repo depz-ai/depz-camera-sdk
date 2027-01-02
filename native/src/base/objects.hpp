@@ -164,6 +164,14 @@ struct FamilyData;
 struct ModeData;
 }
 
+// A failure kept for another thread: the C error of the call that failed.
+struct StoredError {
+  depz_status code = DEPZ_OK;
+  std::string message, details = "{}";
+  // The calling thread's last error (after a call returned code).
+  static StoredError of_thread(depz_status code);
+  depz_status raise() const noexcept;  // fail() with it on this thread
+};
 
 struct depz_source : depz::detail::Object {
   enum class Kind { custom, recording, camera };
@@ -175,7 +183,7 @@ struct depz_source : depz::detail::Object {
   // fair, and a pipeline's worker that grabs in a loop could keep it from the lock).
   std::atomic<int> lock_waiters{0};
   std::atomic<bool> is_open{false};  // written under `mutex`; read by any thread
-  bool was_opened = false;  // a camera closed after an open: its grab is the reference's reopen gap
+  bool was_opened = false;  // a camera closed after an open: its grab is in the reopen gap
   depz_source_info_t info{};  // written by an open, under `mutex` and capture_mu
   int64_t grabs = 0;
   // A camera whose stream has no JPEG headers (CameraCapture::take_headerless): started again by the
@@ -240,6 +248,13 @@ struct depz_source : depz::detail::Object {
   // A recording's providers, through whichever capture is open now (none / zeros
   // without one): CameraSource.t0_monotonic_ns, t0_utc_ns, stats().
   std::optional<int64_t> capture_t0_monotonic_ns() const;
+  // While the camera gives only damaged pictures: the clause to follow "the camera ...", and the error when its
+  // USB bus is the reason (usb_bandwidth). Nothing while it gives pictures.
+  struct CaptureDamage {
+    std::string words;
+    std::optional<StoredError> starved;
+  };
+  std::optional<CaptureDamage> capture_damage() const;
   std::optional<int64_t> capture_t0_utc_ns() const;
   std::array<int64_t, 3> capture_recording_stats() const;
   int64_t capture_skipped_at_start() const;  // the current stream's pictures with the calibration strip
@@ -278,11 +293,10 @@ struct depz_source : depz::detail::Object {
   void set_own_recording(bool on);
   // Kind::custom: the source's calibration (Python: FrameSource.active_calibration), asked
   // after every open that succeeded and after every grab that gave a frame, on that call's
-  // thread (the reference's pipeline reads it per frame: _sync_calibration_to_source) (the
-  // vtable's calibration): DEPZ_OK with a new one: in force from then on; DEPZ_OK with none
+  // thread (the vtable's calibration): DEPZ_OK with a new one: in force from then on; DEPZ_OK with none
   // or DEPZ_E_NOT_FOUND: unchanged (none until one came); another status fails that open
   // or grab. Under own_mu: own_cal_base the first one it gave (the source's base, as a
-  // camera's or a replay's: the reference's pipeline takes it at its making), own_cal_active
+  // camera's or a replay's: taken when the pipeline is made), own_cal_active
   // the latest (as a replay's active_calibration).
   std::function<depz_status(std::shared_ptr<const depz::geometry::Calibration> &)> own_calibration;
   std::shared_ptr<const depz::geometry::Calibration> own_cal_base, own_cal_active;
@@ -403,23 +417,14 @@ struct depz_stage : depz::detail::Object {
   ~depz_stage() override;
 };
 
-// A failure kept for another thread: the C error of the call that failed.
-struct StoredError {
-  depz_status code = DEPZ_OK;
-  std::string message, details = "{}";
-  // The calling thread's last error (after a call returned code).
-  static StoredError of_thread(depz_status code);
-  depz_status raise() const noexcept;  // fail() with it on this thread
-};
-
 // The pipeline's figures (Python: PipelineMetrics), kept by the worker.
 struct PipelineMetrics {
-  // A paused replay's metrics hold still (the reference's MetricsCollector.set_frozen: the
-  // values at the pause, no decay); playing again starts them from zero (its reset()).
+  // A paused replay's metrics hold still (the values at the pause, no decay); playing again starts them from
+  // zero.
   bool frozen = false;
   depz_pipeline_metrics_t snapshot{};
   int64_t camera_drops_base = 0;  // the source's drop count at the last reset (camera_drops from there)
-  // the rates (the reference's _RollingCounter each): read lazily, a read rolls them on
+  // the rates: read lazily, a read rolls them on
   mutable depz::base::RateCounter camera_rate{depz::base::monotonic_s()},
       inference_rate{depz::base::monotonic_s()}, camera_drops_rate{depz::base::monotonic_s()},
       output_drops_rate{depz::base::monotonic_s()};
@@ -442,7 +447,7 @@ struct depz_pipeline : depz::detail::Object {
   bool has_roi = false;
   std::mutex mutex;  // state, start and stop
   // The stages' controls and their process() exclude each other: a control a stage owns
-  // changes between frames (the reference's worker applies them between frames).
+  // changes between frames.
   std::mutex ctlmu;
   // A control the canvas depends on changed (disparity_offset_px, mono_eye: the depth
   // stage's); the worker builds the canvas again before the next frame. Under ctlmu.
@@ -465,7 +470,7 @@ struct depz_pipeline : depz::detail::Object {
   int32_t followed_mono_eye = -1;
   // The depth stage's canvas-shaping controls the canvas in force was built with (the last
   // build that succeeded): a build with other values that fails puts these back and builds
-  // the canvas in force again (the reference's _change_stage undo). Under ctlmu.
+  // the canvas in force again. Under ctlmu.
   bool has_built_stage_controls = false;
   depz_eye built_mono_eye = DEPZ_EYE_DEFAULT;
   int32_t built_disparity_offset_px = 0;
@@ -512,11 +517,11 @@ struct depz_pipeline : depz::detail::Object {
   static constexpr double kStopRunsDrainS = 60.0;
   // A finite source at its end and every frame taken out (under qmu): get gives
   // DEPZ_E_END_OF_STREAM while it holds; the worker stays and waits for frames
-  // again (the reference's worker: a seek or a step brings them back).
+  // again.
   bool at_eof = false;
   // A live source the pipeline has given up on (under qmu): no frame for no_frames_after_s,
-  // also after the worker reopened it (kNoFramesCameraResets). A get with no limit gives
-  // DEPZ_E_NO_FRAMES while it holds; the next frame clears it (Python: _stall_given_up).
+  // also after the worker reopened it (kNoFramesCameraResets), or too little room on its USB bus. A get with no
+  // limit gives DEPZ_E_NO_FRAMES or DEPZ_E_USB_BANDWIDTH while it holds; the next frame clears it (Python: _stall_given_up).
   bool stall_given_up = false;
   StoredError stall_error;   // what that get gives (under qmu)
   // How often the worker reopens a live source that delivers no frames before it gives up
@@ -524,8 +529,8 @@ struct depz_pipeline : depz::detail::Object {
   static constexpr int kNoFramesCameraResets = 1;
   StoredError end;           // why the worker ended (under qmu); DEPZ_OK: stopped
   // Photo mode: a photo asked for (depz_pipeline_request_photo) and not taken yet; the next
-  // frame the stages run on is the photo. Cleared by it and by leaving photo mode (the
-  // reference's _snapshot_pending). Under qmu, as config.photo_mode.
+  // frame the stages run on is the photo. Cleared by it and by leaving photo mode.
+  // Under qmu, as config.photo_mode.
   bool photo_pending = false;
   int64_t frames = 0;        // the worker's counter
   // DEPZ_PROGRESS_STEP_PICTURE, told by the gets until the first frame: `first_picture` is false from then
@@ -534,8 +539,8 @@ struct depz_pipeline : depz::detail::Object {
   bool picture_begun = false, picture_over = false;
   double picture_began = 0, picture_told = 0;
   // Commands the worker runs between two frames (Python's _submit: a replay's seek and
-  // step, ...). Under qmu; the caller waits for done, at most its timeout (the reference's
-  // _CMD_TIMEOUT_FAST_S / _SLOW_S: kCommandTimeoutFastS / SlowS), then withdraws it.
+  // step, ...). Under qmu; the caller waits for done, at most its timeout,
+  // then withdraws it.
   struct Command {
     std::function<void()> run;  // throws DepzError on failure
     bool drops_queue = false;   // a seek: the frame in hand and the queue are from before it
@@ -635,7 +640,7 @@ struct depz_pipeline : depz::detail::Object {
   std::shared_ptr<const depz::geometry::Calibration> last_source_cal;
   // Under calmu: in_force as the last adoption made it when that took the source's
   // calibration whole ("all", recalibration off): a recording started on it writes the
-  // replay's packet as it was read (the reference's _to_dict() gives that back).
+  // replay's packet as it was read.
   std::shared_ptr<const depz::geometry::Calibration> adopted_whole;
   int64_t adopted_index = -1;  // under calmu: that packet's index in the replay's track (-1: the base)
   // Under calmu: in_force's correction against the source's calibration ({pitch, roll,
@@ -681,7 +686,7 @@ struct depz_pipeline : depz::detail::Object {
   std::function<void()> after_adoption;
 #endif
   // depz_pipeline_stop called while start runs (start holds mutex and joins its
-  // warmup thread itself): start then fails with aborted, as the reference's _join_warmup
+  // warmup thread itself): start then fails with aborted
   std::atomic<bool> stop_requested{false};
   // depz_pipeline_reset_camera_source closed the source and has not opened it again
   // yet (or could not): the worker's grab then gives nothing, not a failure.
@@ -719,11 +724,11 @@ struct depz_pipeline : depz::detail::Object {
 };
 
 namespace depz::detail {
-// The pipeline's calibration as the reference's active_calibration: its own (in_force:
-// recalibration's corrections, the user's, the source's adopted), else the source's base,
+// The pipeline's calibration: its own (in_force: recalibration's corrections, the user's, the source's
+// adopted), else the source's base,
 // with the pipeline's calibration controls applied. None: the source has none.
 std::shared_ptr<const depz::geometry::Calibration> pipeline_calibration(depz_pipeline *p);
-// The reference's active_calibration: pipeline_calibration with the canvas on it once a frame
+// The active calibration: pipeline_calibration with the canvas on it once a frame
 // was placed from that one (what depz_pipeline_calibration gives); none: no calibration.
 std::shared_ptr<const depz::geometry::Calibration> pipeline_active_calibration(depz_pipeline *p);
 // depz_pipeline_info's calibration fields, the active calibration's: its control
@@ -742,12 +747,12 @@ void pipeline_active_calibration_fields(depz_pipeline *p, std::string &fit_mode,
 // true: nothing adopted, a seek or a step ran meanwhile and the frame is from before it.
 bool sync_calibration_to_source(depz_pipeline *p, bool placing = false,
                                 const depz::recording::ReplayEpoch *at = nullptr);
-// The reference's Pipeline._base_calibration: the source's base calibration through its
+// The pipeline's base calibration: the source's base calibration through its
 // JSON (a copy of the pipeline's own); none: the source has none.
 std::shared_ptr<const depz::geometry::Calibration> pipeline_base_calibration(depz_pipeline *p);
 // Changes the calibration between two frames: on the worker of a running pipeline (and waits
-// for it), at once on the caller's thread otherwise (the reference's _submit without
-// needs_worker). All or nothing (Python: _change_calibration): `change` throws DepzError on
+// for it), at once on the caller's thread otherwise.
+// All or nothing (Python: _change_calibration): `change` throws DepzError on
 // failure; then the geometry is rebuilt, and one it refuses is followed by `undo` and the old
 // geometry, its error returned; `done` runs once the change stands.
 depz_status run_between_frames(depz_pipeline *p, const std::function<void()> &change,
@@ -771,8 +776,7 @@ struct depz_recal_samples : depz::detail::Object {
 struct depz_calibration : depz::detail::Object {
   std::shared_ptr<const depz::geometry::Calibration> cal;
   // A camera's base calibration: what the closed part read it as (the
-  // reference's CameraInfo._base_record; the correction store is built on it);
-  // none for any other calibration.
+  // correction store is built on it); none for any other calibration.
   std::shared_ptr<const depz::closed::CameraRecord> record;
 };
 
@@ -862,16 +866,16 @@ struct depz_camera_list : depz::detail::Object {
 // usbfs: as the usbfs backend lists them (a camera of that backend: depz_camera.usbfs).
 std::vector<depz::sources::ListedCamera> attached_camera_handles(bool usbfs);
 
-// A control handle of the camera's own, no stream (the reference's backend.open_controls(
-// info._os_id, info.serial): stored_correction's read): the camera found again by its serial
-// as a source's open finds it; the stand-in camera's own handle. Throws DepzError
+// A control handle of the camera's own, no stream: the camera found again by its serial as a source's open
+// finds it; the stand-in camera's own handle. Throws
+// DepzError
 // camera_not_found when the camera is gone, and the platform's open_camera_controls errors;
 // nullptr: a camera without controls (the stand-in's "controls": false). src/base/sources.cpp.
 std::shared_ptr<depz::platform::CameraControls> open_own_camera_controls(const depz_camera &c);
 
 namespace depz::base {
 // Runs fn on p's worker between two frames as Python's Pipeline._submit (pipeline.cpp):
-// command is the reference's command class (SeekCommand, SetScopedControlCommand, ...),
+// command is the command's name (SeekCommand, SetScopedControlCommand, ...),
 // timeout_s its timeout (depz_pipeline::kCommandTimeoutFastS / SlowS). A pipeline that
 // does not run: DEPZ_E_INVALID_STATE "pipeline is not running" (the caller decides whether
 // to apply on its own thread instead). On the worker itself: fn at once.
@@ -882,10 +886,8 @@ depz_status run_on_worker(depz_pipeline *p, const char *command, double timeout_
 depz_status run_on_worker_from_own_thread(depz_pipeline *p, const char *command, double timeout_s,
                                           std::function<void()> fn);
 // A calibration change made between frames (a calibration control, a correction,
-// set_calibration): the frames in flight dropped and the canvas rebuilt at once, as the
-// reference's handlers (_handle_set_calibration_control, _patch_calibration:
-// _drain_inflight_for_rebuild, then _rebuild_calibration_geometry), so the calibration and
-// depz_pipeline_info read right after the call have its layout. On the worker, or on a
+// set_calibration): the frames in flight dropped and the canvas rebuilt at once,
+// so the calibration and depz_pipeline_info read right after the call have its layout. On the worker, or on a
 // pipeline whose worker does not run; nothing before the canvas's first build.
 depz_status rebuild_geometry(depz_pipeline *p);
 // run_commands' mark of "between two frames" (depz_pipeline::running_commands), for its

@@ -2,11 +2,11 @@
 """The pipeline: ``source`` -> decode -> rectify -> stages -> :class:`FramePacket`,
 over ``depz_pipeline_*``.
 
-The reference's interface: construction does no I/O, ``start()`` opens the source,
+Construction does no I/O, ``start()`` opens the source,
 ``get(timeout)`` gives a :class:`FramePacket` or ``None`` (nothing in time; or the end
 of a recording that does not loop, then :attr:`Replay.at_eof`), ``stop()`` is
 idempotent, one ``start()`` per instance. Images are read-only NumPy views of the
-native frame (zero copy). The records are the reference's own (``types.py``).
+native frame (zero copy). The records are in ``types.py``.
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ _STREAM_BITS = {Stream.RAW: _native.STREAM_RAW, Stream.RECTIFIED: _native.STREAM
                 Stream.CLOUD: _native.STREAM_CLOUD}
 
 
-# What each stream needs (the reference's _STREAM_DEPS, transitive; its order).
+# What each stream needs (transitive, in order).
 _STREAM_NEEDS = {Stream.RAW: (), Stream.RECTIFIED: (), Stream.DISPARITY: (),
                  Stream.DEPTH: (Stream.DISPARITY,), Stream.CLOUD: (Stream.DISPARITY, Stream.DEPTH)}
 
@@ -58,7 +58,7 @@ def _streams_of(bits: int) -> "frozenset[Stream]":
 
 _PROFILE = {RecalibrationProfile.NORMAL: 1, RecalibrationProfile.LIGHT: 2}
 # PipelineConfig.output_drop_policy -> depz_drop_policy (None: DEPZ_DROP_SOURCE_DEFAULT, the
-# native SDK resolves it from the source as the reference does)
+# native SDK resolves it from the source)
 _DROP_POLICY = {"drop_oldest": 0, "block": 1, None: 2}
 
 
@@ -139,8 +139,8 @@ class Pipeline:
             raise DepzError(ErrorCode.INVALID_ARGUMENT, "config must be a PipelineConfig or None")
         self._source = source
         self._config = config
-        # bound once the pipeline has its source and config, as the reference: a stage's
-        # _bind may read them (DepthStage._bind: pipeline.source)
+        # bound once the pipeline has its source and config: a stage's _bind may read them (DepthStage._bind:
+        # pipeline.source)
         self._stages: "tuple[Stage, ...]" = _extensions.bind_stages(self, stages)
         # The streams a frame wants (StageFrame.wanted): the native pipeline's, kept
         # here so a stage's callback never asks the library for them.
@@ -148,16 +148,15 @@ class Pipeline:
         self._native: "Optional[_native.Pipeline]" = None
         self._started = False
         self._stopped = False
-        # the source's SourceInfo as of its open (the reference's _info): read at start, again
-        # while it runs (a reopen), kept after stop (the closed source has none to give)
+        # the source's SourceInfo as of its open: read at start, again while it runs (a reopen), kept after
+        # stop (the closed source has none to give)
         self._source_info_now: Optional[SourceInfo] = None
         self._recording = Recording(self)
         self._replay = Replay(self) if getattr(source, "is_seekable", False) else None
         self._recal = Recalibration(self, config.recalibration if config.recalibration is not None
                                     else current_settings().recalibration_config(
                                         live=bool(source.is_live)))
-        # Made now, as the reference checks at construction: a recording that
-        # cannot be read (not_found, ...) or carries no calibration
+        # Made now: a recording that cannot be read (not_found, ...) or carries no calibration
         # (no_calibration) is refused here.
         self._handle()
 
@@ -180,8 +179,8 @@ class Pipeline:
 
     def _take_source_controls(self, source: "_native.Source") -> None:
         """The controls the program changed on the source's calibration object before it made this
-        pipeline (``source.base_calibration.control_set("rectify_alpha", -1)``): the reference's
-        pipeline starts from a copy of that object. The library reads the source's calibration
+        pipeline (``source.base_calibration.control_set("rectify_alpha", -1)``): a
+        pipeline starts from that object's values. The library reads the source's calibration
         itself and knows nothing of the object, so what differs is set on the pipeline."""
         given, own = self._source.active_calibration, _native.source_base_calibration(source)
         if own is None or getattr(given, "_native", None) is None:
@@ -193,7 +192,7 @@ class Pipeline:
             self.controls("calibration").set_many(changed)
 
     def _streams_asked(self) -> "frozenset[Stream]":
-        """``PipelineConfig.streams``; ``None`` (the reference from R10-5): the depth with
+        """``PipelineConfig.streams``; ``None``: the depth with
         stages, the rectified eyes without."""
         streams = getattr(self._config, "streams", None)
         if streams is not None:
@@ -221,8 +220,7 @@ class Pipeline:
         second start() raises ``DepzError`` (``invalid_state``); build a new pipeline."""
         handle = self._handle()
         if self._started:
-            # the refusals are the library's (the reference's: already running, a worker stop()
-            # gave up on still alive, a stopped pipeline cannot be started again)
+            # the refusals are the library's
             handle.start()
             raise DepzError(ErrorCode.INVALID_STATE, "a stopped pipeline cannot be started again")
         _extensions.before_start(self)
@@ -344,7 +342,7 @@ class Pipeline:
         try:
             frame, _ = self._native.wait_photo(_timeout_ms(timeout))
         except DepzError as e:
-            if e.code is ErrorCode.INVALID_STATE:   # stopped while waiting: the reference's None
+            if e.code is ErrorCode.INVALID_STATE:   # stopped while waiting: None
                 return None
             raise
         return None if frame is None else _packet(frame, self._source)
@@ -417,7 +415,7 @@ class Pipeline:
         if e is None:
             return None
         # detail: the traceback of what a program's own callback raised (the source's grab
-        # that ended the run, a stage's failure), as the reference's; None otherwise
+        # that ended the run, a stage's failure); None otherwise
         kept = _extensions.raised(e[0], e[1])
         return ErrorInfo(code=_BY_NUMBER.get(e[0], ErrorCode.INTERNAL), message=e[1],
                          detail=kept[1] if kept is not None else None)
@@ -500,7 +498,7 @@ class Pipeline:
         for s in _STREAM_NEEDS[name]:
             want |= _STREAM_BITS[s]
         if not enabled:
-            # The reference's _apply_stream_enabled: off is refused while a stream that is on
+            # Off is refused while a stream that is on
             # needs this one, whether or not this one is on itself (the C call takes the whole
             # set, in which a stream's needs are implied: the per-stream rule is here).
             downstream = [s for s, needs in _STREAM_NEEDS.items()
@@ -516,7 +514,7 @@ class Pipeline:
             by = e.details.get("depended_on_by")
             if e.code is not ErrorCode.INVALID_ARGUMENT or not isinstance(by, int):
                 raise
-            # the reference's words, its streams in its order (raw ... cloud)
+            # the streams in their order (raw ... cloud)
             return False, "depended on by: " + ", ".join(
                 s.value for s, b in _STREAM_BITS.items() if by & b)
         self._wanted = _streams_of(self._native.info()["streams"])

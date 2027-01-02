@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The recalibration's view thumbnail: an 8-bit gray image (the left eye) resampled
-// to 32 x 18 with cv::resize INTER_AREA, as the reference makes it
-// (Tracker._note_view: cv2.resize(left, _THUMB, interpolation=cv2.INTER_AREA)).
+// to 32 x 18 with cv::resize INTER_AREA.
 // Pixel resampling is OpenCV's in every implementation (porting.md); the
 // recalibration's tracker (closed, N4) takes this function as its Thumbnailer.
 // Parity: contracts/imaging/view_thumbnail.json (family view-thumbnail), exact.

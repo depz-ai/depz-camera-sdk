@@ -2,7 +2,7 @@
 // What a person reads when something does not work, by the error's code.
 import type { RecalibrationStatus } from "../core.ts";
 import type { EngineName } from "../engine.ts";
-import { type DepzError, errorCodeName } from "../errors.ts";
+import { type DepzError, ErrorCode, errorCodeName } from "../errors.ts";
 import { IPHONE_TEXT } from "../platform.ts";
 import type { ProgressEvent } from "../progress.ts";
 
@@ -26,7 +26,7 @@ const BY_CODE: Record<string, string> = {
   camera_busy: "The camera did not open. Close other programs and pages that use it, then connect again.",
   camera_not_found: "No DEPZ camera is connected. Plug it in, then connect again.",
   mode_not_offered: "This browser does not offer this resolution. Choose another one.",
-  capture_stopped: "The camera was unplugged or stopped.",
+  capture_stopped: "The camera was unplugged or stopped. Plug it in, then connect again. If it does not open again, load the page again.",
   no_frames: "The camera sends no pictures. Plug it in again.",
   legacy_camera: "This camera needs a firmware update first. Do it in a DEPZ Camera program (Viewer or SLAM) on a computer.",
   no_calibration: "No calibration was found for this camera.",
@@ -39,7 +39,9 @@ const BY_CODE: Record<string, string> = {
   model_not_offered: "Accept the model's licence first.",
 };
 
-export function textOf(e: DepzError): string {
+/** `recording`: of a recording that was played or opened, not of a camera. */
+export function textOf(e: DepzError, recording = false): string {
+  if (recording && e.code === ErrorCode.EngineDeviceLost) return "The graphics card stopped answering. Open the recording again.";
   return BY_REASON[String(e.details.reason)] ?? BY_CODE[errorCodeName(e.code)] ?? "Something went wrong. Reload the page and try again.";
 }
 

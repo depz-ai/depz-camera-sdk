@@ -161,8 +161,8 @@ TEST_CASE("the clock sync maps the camera clock to the host's") {
   CHECK(s.ticks_to_ns(1'000'000) == 1'000'000'000);
 }
 
-// ── branches the coverage run found untested (t/coverage-risky; the reference's tests:
-// test_frame_timing.py) ─────────────────────────────────────────────────────
+// ── branches the coverage run found untested (t/coverage-risky)
+// ─────────────────────────────────────────────────────
 
 TEST_CASE("the clock sync starts over when the host time goes back or a sample is early") {
   timing::ClockSync s = timing::new_clock_sync(1'000'000);  // 1 MHz; 40 ms frames, 60 = 2.4 s
@@ -284,8 +284,7 @@ TEST_CASE("only the last 256 frame records are used, and cleared records none") 
   CHECK_FALSE(t.last_frame_record().has_value());
 }
 
-// ── the Varius' exposure by the firmware's arithmetic, the write latencies (measured with a light;
-// the reference's tests: test_varius_anti_banding.py) ─────────────
+// ── the Varius' exposure by the firmware's arithmetic, the write latencies (measured with a light) ─────────────
 
 TEST_CASE("a Varius' manual exposure is the firmware's rows, in every mode") {
   const auto exposure = [](int64_t p, double value, int64_t filter) {
@@ -381,7 +380,7 @@ TEST_CASE("a slower Varius mode reads out slower: row time, offset, next_pts sca
   CHECK(t.model()->row_time_ns == doctest::Approx(3 * 41'556.0).epsilon(1e-3));
 }
 
-// ── the clock of a real stream (the reference's tests: test_frame_timing.py; 48 MHz, a u32 that wraps every 89.5 s) ──
+// ── the clock of a real stream (48 MHz, a u32 that wraps every 89.5 s) ──
 
 namespace {
 constexpr int64_t kHz48 = 48'000'000, kP30 = 33'333'333;
@@ -540,8 +539,7 @@ TEST_CASE("an exposure without any limit is the contract's 0 +- 0; a reference t
                                     timing::Platform::linux));
 }
 
-TEST_CASE("controls noted from one thread while another times the frames") {
-  // the reference: test_controls_and_frames_do_not_interleave; here for ThreadSanitizer, and that no frame is
+TEST_CASE("controls noted from one thread while another times the frames") {  // for ThreadSanitizer, and that no frame is
   // sure of an exposure nobody wrote (writes so close together leave it in doubt between the two)
   constexpr int64_t p = 34'073'200;
   timing::FrameTimer t("odin", "MJPG", 1080, false, p, timing::Platform::linux, "linux_monotonic");

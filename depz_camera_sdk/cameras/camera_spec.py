@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The camera families' specifications (the reference's ``cameras.camera_spec``) over
+"""The camera families' specifications over
 ``depz_camera_family_modes_count`` / ``_at``: each family's offered capture modes, without
 a camera, and its controls (``depz_camera_family_controls_count`` / ``_at`` /
 ``_enum_member``).
-The modes the firmware advertises but the SDK does not offer (the reference's
-``removed_modes``) come from ``depz_camera_family_mode``: ``get_mode`` gives
+The modes the firmware advertises but the SDK does not offer
+ come from ``depz_camera_family_mode``: ``get_mode`` gives
 ``mode_not_offered`` for them, ``not_found`` for an unknown slug."""
 from __future__ import annotations
 
@@ -16,9 +16,9 @@ from .._controls import Control
 from ..errors import DepzError, ErrorCode
 from ._modes import MODE_KINDS, OFFERED_KINDS, CaptureMode, ModeGeometry
 
-__all__: list = []          # internal, as the reference's
+__all__: list = []          # internal
 
-_ = (MODE_KINDS, OFFERED_KINDS, ModeGeometry)   # the reference's names, here too
+_ = (MODE_KINDS, OFFERED_KINDS, ModeGeometry)   # the names, here too
 
 
 def _mode(d: dict) -> CaptureMode:
@@ -63,7 +63,7 @@ class CameraSpec:
     def get_mode(self, slug: str) -> CaptureMode:
         """The offered mode of this slug; :class:`DepzError` ``mode_not_offered`` for a mode
         the firmware advertises but the SDK does not offer (``depz_camera_family_mode``),
-        ``not_found`` (details ``mode``, ``camera_family``, as the reference) if no mode matches."""
+        ``not_found`` (details ``mode``, ``camera_family``) if no mode matches."""
         for m in self.modes:
             if m.slug == slug:
                 return m

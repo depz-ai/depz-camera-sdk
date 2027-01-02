@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Model files: one file an inference variant needs (the reference's
-``depz_camera_sdk_inference.model_file.ModelFile``: the same fields and the same cache
-check).
+"""Model files: one file an inference variant needs.
 
 How the binding differs: a catalog model's files are downloaded by the native library
 (:func:`~depz_camera_sdk_inference.download_model`, ``depz_model_download``), so
@@ -18,7 +16,7 @@ from depz_camera_sdk.errors import DepzError, ErrorCode
 
 __all__ = ["ModelFile"]
 
-_DOWNLOAD_TIMEOUT_S = 30.0       # the reference's _download.DEFAULT_TIMEOUT_S
+_DOWNLOAD_TIMEOUT_S = 30.0
 
 
 def _meta_path(target: Path) -> Path:

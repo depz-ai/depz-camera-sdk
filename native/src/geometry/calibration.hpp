@@ -37,9 +37,9 @@ struct Geometry;
 
 namespace depz::geometry {
 
-// A failure of the geometry code: the C API's status and a message (the
-// reference's DepzError; calibration_malformed for a JSON it does not read,
-// invalid_argument for a refused size or update, invalid_state, unavailable).
+// A failure of the geometry code: the C API's status and a message (calibration_malformed for a JSON it does
+// not read, invalid_argument for a refused size or update,
+// invalid_state, unavailable).
 class DEPZ_EXCEPTION_VISIBLE Error : public std::runtime_error {
  public:
   Error(depz_status code, const std::string &message) : std::runtime_error(message), code_(code) {}
@@ -121,7 +121,7 @@ class Calibration {
   virtual void adapt_to_resolution(int32_t eye_w, int32_t eye_h) = 0;
   // A full-state or partial update (sdk_json.md section 6), as JSON.
   virtual void apply_update(std::string_view json) = 0;
-  // The runtime controls, in the reference's order (canvas_fit_mode first).
+  // The runtime controls, in their order (canvas_fit_mode first).
   virtual std::vector<ControlInfo> control_list() const = 0;
   // Python control_set: a number coerced (clamped, snapped; rectify_alpha -1 kept), or a
   // member of an enum of words; the rectification is made again (the canvas goes).
@@ -178,7 +178,7 @@ class Calibration {
   virtual const FixedMap *map(Eye eye) const = 0;  // null: no such eye or no canvas yet
   virtual Border border() const = 0;
   // Disparity (canvas px) -> depth (pinhole: z; a view window: its depth kind, z on
-  // a plane, else the range), metres, float32 arithmetic as the reference's; w x h, row major.
+  // a plane, else the range), metres, float32 arithmetic; w x h, row major.
   virtual void disparity_to_depth(const float *disparity, int32_t w, int32_t h, float *depth) const = 0;
   // Depth -> points (w x h x 3) in the rectified frame of the canvas eye.
   virtual void depth_to_point_cloud(const float *depth, int32_t w, int32_t h, float *points) const = 0;

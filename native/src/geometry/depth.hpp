@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Depth from disparity and the point cloud (open): the
-// arithmetic of the reference's Calibration.disparity_to_depth /
-// depth_to_point_cloud (calibration/base.py: a pinhole canvas; calibration/
+// arithmetic of Calibration.disparity_to_depth / depth_to_point_cloud (calibration/base.py: a pinhole
+// canvas; calibration/
 // wide_angle.py: a wide-angle camera's view window, view.hpp), which the depth stage's postprocess.py runs.
 // float32 as NumPy computes it (NEP 50: a Python float against a float32 array
 // is a float32). All maps are w x h, row major; points are w x h x 3.

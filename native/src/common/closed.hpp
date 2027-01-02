@@ -67,13 +67,13 @@ struct RecalSession {
   // measurement with px_basis, the canvas size [w, h], each a JSON object; none when
   // recalibration is unavailable (a mono camera). Any thread.
   virtual std::optional<std::pair<std::string, std::string>> recording_record() const = 0;
-  // After every build of the canvas (the reference's _publish_model_geometry): the focal
-  // length of the depth model's input, pixels (the canvas projection's fx; not called on a
+  // After every build of the canvas: the focal length of the depth model's input, pixels (the canvas
+  // projection's fx; not called on a
   // wide-angle calibration's view window). Recalibration reports in its pixels.
   virtual void set_model_geometry(double focal_px) = 0;
   // Recalibration is on (available, its mode not off): it owns the stereo geometry, so a
-  // replay's calibration packet is adopted without its cameras block (the reference's
-  // _sync_calibration_to_source). Any thread.
+  // replay's calibration packet is adopted without its cameras block.
+  // Any thread.
   virtual bool owns_geometry() const = 0;
 };
 

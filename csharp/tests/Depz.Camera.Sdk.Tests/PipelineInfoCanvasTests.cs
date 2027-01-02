@@ -18,7 +18,7 @@ namespace Depz.Camera.Sdk.Tests
                 new PipelineConfig { Streams = Streams.Rectified | Streams.Disparity, OutputDropPolicy = DropPolicy.Block });
             var before = p.Info;
             Assert.Null(before.CanvasIntrinsics);                 // no frame placed yet
-            Assert.Equal((360, 640), before.InputSize);           // (height, width), the reference's order
+            Assert.Equal((360, 640), before.InputSize);           // (height, width)
             Assert.Equal((before.InputHeight, before.InputWidth), before.InputSize);
 
             var cal = p.Controls(ControlScope.Calibration);

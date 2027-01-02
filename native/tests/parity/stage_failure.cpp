@@ -2,12 +2,12 @@
 //
 // The family `stage-failure` (contracts/sdk/stage_failure_vectors.json,
 // tools/native/make_stage_failure_vectors.py): the pipeline's rule for a stage that fails
-// (contracts/sdk/pipeline.md, rule 8) as the reference's Pipeline keeps it. Each case: a
-// finite source of `frames` frames (a program's own, through depz_source_create_custom; its
-// grab ends with DEPZ_E_END_OF_STREAM), one stage that fails with the case's code and "boom"
+// (contracts/sdk/pipeline.md, rule 8). Each case: a finite source of `frames` frames (a program's own,
+// through depz_source_create_custom; its grab ends with DEPZ_E_END_OF_STREAM), one stage that fails with the
+// case's code and "boom"
 // on the frames `fail_on`, depz_pipeline_get until it stops giving frames. Compared: the
 // frame numbers of the frames given, what ended the loop (END_OF_STREAM, the pipeline still
-// running), depz_pipeline_last_error then. A C stage is synchronous: the reference's
+// running), depz_pipeline_last_error then. A C stage is synchronous: Python's
 // failures in an asynchronous stage's finish are its failures in process here.
 #include <depz/depz.h>
 
@@ -128,7 +128,7 @@ Result run_stage_failure(const fs::path &contracts) {
         depz_frame_release(f);
       }
       c.equal("delivered", delivered.dump(), cs.at("delivered").dump());
-      // the reference's get() gives None at the end of the stream, the pipeline still running
+      // Python's get() gives None at the end of the stream, the pipeline still running
       c.equal("end", std::string(depz_status_name(s)), std::string("end_of_stream"));
       depz_error_t e{};
       e.struct_size = sizeof e;

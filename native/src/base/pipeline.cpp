@@ -88,7 +88,7 @@ constexpr double kEngineStallLatencyFactor = 20;
 constexpr double kRunTimeEma = 0.2;
 
 // The type a stage's failure has in last_error's "<Type>: <message>" (pipeline.md rule 8): a
-// C stage's failure is the reference's DepzError; a binding's stage names its language's
+// C stage's failure is DepzError; a binding's stage names its language's
 // exception in the details' "exception_type" (depz_stage_vtable_t.process), which is taken
 // out of the details.
 std::string stage_failure_type(StoredError &e) {
@@ -113,15 +113,15 @@ void roi_init(depz_roi_t *r) {
   r->w = r->h = 1.0;
 }
 
-// The reference's InferenceRoi rule (common/inference_roi.hpp), no details.
+// The rule of a region (common/inference_roi.hpp), no details.
 depz_status check_roi(const depz_roi_t &r) {
   if (const auto m = depz::roi::refusal(r.x, r.y, r.w, r.h, r.frame_width))
     return fail(DEPZ_E_INVALID_ARGUMENT, m->c_str());
   return DEPZ_OK;
 }
 
-// The reference's PipelineConfig: no_frames_after_s "positive or None"; in C a negative value
-// is None (never reported), so 0 (-0.0 too) and NaN are what is refused. Vectors:
+// no_frames_after_s is positive or none; in C a negative value is None (never reported), so 0 (-0.0 too) and
+// NaN are what is refused. Vectors:
 // contracts/sdk/pipeline_config_vectors.json "no_frames_after_s".
 depz_status check_no_frames_after_s(double s) {
   if (s < 0 || s > 0) return DEPZ_OK;
@@ -162,17 +162,15 @@ depz_pipeline_metrics_t live_metrics(const depz_pipeline *, const PipelineMetric
   return v;
 }
 
-// The metrics follow the replay's pause, as the reference's worker does each turn
-// (pipeline.py _worker_loop_inner: set_frozen(source.is_paused), reset() on the
-// paused -> playing edge): pausing keeps the values of that moment (no decay while
-// paused), playing again starts every counter, rate and timing from zero. Whoever sees
+// The metrics follow the replay's pause: pausing keeps the values of that moment (no decay while paused),
+// playing again starts every counter, rate
+// and timing from zero. Whoever sees
 // the change first makes it (the worker each turn, depz_replay_pause / resume at once,
 // a reader); the pause is read under mmu, so a stale look cannot freeze a fresh start.
-// Not on a seek (the reference's neither). A source that is not a replay never pauses.
-// The reference's MetricsCollector.reset (under mmu): every counter, rate and timing from zero.
+// Not on a seek. A source that is not a replay never pauses.
+// The metrics' reset (under mmu): every counter, rate and timing from zero.
 // The marks of what the source counted stay where they are (only what it counts from now on is
-// noted), its drop count restarts here; the frames in flight stay as they are (the reference's
-// reset leaves inference_in_flight).
+// noted), its drop count restarts here; the frames in flight stay as they are.
 void reset_metrics(PipelineMetrics &m, const std::optional<std::array<int64_t, 3>> &counted) {
   const int64_t grabbed = std::max(m.source_grabbed, counted ? (*counted)[0] : 0);
   const int64_t dropped = std::max(m.source_dropped, counted ? (*counted)[1] : 0);
@@ -204,7 +202,7 @@ void sync_paused(depz_pipeline *p, int64_t now) {
 
 // What the source counted since the worker last looked (a replay's frames read
 // and dropped by drop-to-latest): camera_fps counts every frame the source read,
-// camera_drops_per_s the frames it dropped (the reference's pump counters).
+// camera_drops_per_s the frames it dropped.
 void note_source_counts(depz_pipeline *p, int64_t now) {
   sync_paused(p, now);
   const auto counted = p->source->counts();
@@ -297,8 +295,8 @@ std::optional<depz::controls::Scopes::PipelineFields> pipeline_fields(depz_pipel
 }
 
 // The source's eyes as the pipeline sees them before its canvas is built: the open source's
-// info; before the open, what is known without opening it (the reference's FrameSource.is_mono
-// at the pipeline's making: a recording's calibration, a camera's mode and base calibration; a
+// info; before the open, what is known without opening it (at the pipeline's making: a recording's
+// calibration, a camera's mode and base calibration; a
 // program's own source: its calibration once taken, else two eyes). Under p->mutex (start
 // opens the source under it).
 bool source_has_two_eyes(const depz_source &s) {
@@ -309,8 +307,8 @@ bool source_has_two_eyes(const depz_source &s) {
   return !s.own_cal_active || s.own_cal_active->is_stereo();
 }
 
-// PipelineInfo.mono_eye_applies (the reference's DepthStage._mono_model_on_stereo): an SDK
-// stage runs a mono model (it asks for one eye) on a source with two eyes; on a one-eye source
+// PipelineInfo.mono_eye_applies: an SDK stage runs a mono model (it asks for one eye) on a source with two
+// eyes; on a one-eye source
 // mono_eye is ignored. What the last canvas build found; before the first build, the stages'
 // requests and the source's eyes as known then.
 bool mono_eye_applies(depz_pipeline *p) {
@@ -328,8 +326,8 @@ bool mono_eye_applies(depz_pipeline *p) {
   return one_eye_stage && source_has_two_eyes(*p->source.get());
 }
 
-// PipelineInfo.input_size before the first canvas is built (the reference's _canvas_size): a
-// stage's request, else the configuration's canvas size, else one eye as the open source
+// PipelineInfo.input_size before the first canvas is built: a stage's request, else the configuration's
+// canvas size, else one eye as the open source
 // delivers it, else (the source not open yet) the active calibration's image size. Under
 // p->mutex; false when none of them is known (a program's own source without a calibration).
 bool canvas_size_before_build(depz_pipeline *p, int32_t &w, int32_t &h) {
@@ -390,8 +388,7 @@ depz_status prepare_stages(depz_pipeline *p) {
 // published intrinsics and model geometry, the stages' prepare when their geometry
 // changed). Under ctlmu (the caller's), the frames in flight already dropped or finished.
 // The frame path's (a new calibration at a frame) and depz::base::rebuild_geometry's (a
-// calibration control, a correction, set_calibration: rebuilt before the call returns, as
-// the reference's command handlers do).
+// calibration control, a correction, set_calibration: rebuilt before the call returns).
 // A canvas was built and the stages prepared for it: what it was built with (the values a
 // failed rebuild puts back, build_canvas_locked) and what PipelineInfo.mono_eye_applies says.
 void note_built(depz_pipeline *p) {
@@ -404,8 +401,7 @@ void note_built(depz_pipeline *p) {
 depz_status build_canvas_once(depz_pipeline *p, std::shared_ptr<const depz::geometry::Calibration> cal) {
   p->canvas_dirty = false;
   // Another calibration object (a replay's packet, recalibration's restored correction):
-  // the canvas again; the stages are prepared again only when what they get changed (the
-  // reference's epoch of the same calibration: no rebuild).
+  // the canvas again; the stages are prepared again only when what they get changed.
   const depz_stage_geometry_t before = p->canvas->geometry();
   const int32_t mono_eye_before = p->recorded_mono_eye.load();
   p->canvas->build(p, std::move(cal));
@@ -423,8 +419,8 @@ depz_status build_canvas_once(depz_pipeline *p, std::shared_ptr<const depz::geom
   return DEPZ_OK;
 }
 
-// build_canvas_once, and the reference's _change_stage undo: a build with other values of the
-// depth stage's canvas-shaping controls (mono_eye, disparity_offset_px: a set, a replay's
+// build_canvas_once with a way back: a build with other values of the depth stage's canvas-shaping controls
+// (mono_eye, disparity_offset_px: a set, a replay's
 // recorded eye) that fails - the canvas refuses them, or a stage's prepare refuses the new
 // geometry - puts the values the canvas in force was built with back and builds it again; the
 // failure is still this build's (the frame is dropped with it). A replay's recorded eye that
@@ -483,8 +479,8 @@ bool run_commands(depz_pipeline *p) {
 }
 
 // The worker: until stop or a failure of the source. At the end of a finite
-// source it stays (the reference's worker keeps running: is_running holds, and a
-// seek or a step brings frames again); get gives DEPZ_E_END_OF_STREAM meanwhile.
+// source it stays (is_running holds, and a seek or a step brings frames again); get gives
+// DEPZ_E_END_OF_STREAM meanwhile.
 namespace L = depz::detail::loggers;
 
 // A worker's record (the pipeline's logger).
@@ -492,9 +488,8 @@ void plog(const depz_pipeline *p, depz_log_level level, const std::string &msg) 
   depz::detail::log(p->source->ctx.get(), level, L::pipeline, msg);
 }
 
-// A lens model that turns back inside the image is told once, at the pipeline's start (the
-// reference's calibrations tell it whenever they are made; a calibration made here has no
-// context, so no log handler). A mono pinhole one: nothing, as there.
+// A lens model that turns back inside the image is told once, at the pipeline's start (a
+// calibration made here has no context, so no log handler). A mono pinhole one: nothing.
 void note_folded_lens(const depz_pipeline *p, const depz::geometry::Calibration &cal) {
   const double reach = cal.distortion_reach();
   const bool wide_angle = cal.supports_view();
@@ -576,8 +571,8 @@ struct Worker {
   explicit Worker(depz_pipeline *pipeline) : p(pipeline) {}
   depz_pipeline *p;
   bool first_logged = false;
-  int64_t stage_log_ns = 0, stage_log_skipped = 0;  // the reference's THROTTLE: a line per 10 s
-  bool stage_error = false;  // last_error is a stage's failure (the reference's _stage_error)
+  int64_t stage_log_ns = 0, stage_log_skipped = 0;  // a line per 10 s
+  bool stage_error = false;  // last_error is a stage's failure
   // The measured time of a stage's run (seconds, smoothed; < 0: none), the warmup's until a
   // frame's run has finished (Python: _run_time_s, _run_measured).
   double run_time_s = -1;
@@ -672,7 +667,7 @@ struct Worker {
 
   // pipeline.md rule 8 (_stage_failed): the frame is dropped, the pipeline goes on;
   // aborted (the stop path) quietly, else last_error "<Type>: <message>" (a C stage's
-  // failure is the reference's DepzError) until a frame gets through its stages.
+  // failure is DepzError) until a frame gets through its stages.
   void stage_failed(const depz_stage &st, depz_status s) {
     if (s == DEPZ_E_ABORTED) return;
     StoredError e = StoredError::of_thread(s);
@@ -698,8 +693,8 @@ struct Worker {
   bool run_stages(depz_pipeline::InFlight &e, size_t start) {
     for (size_t i = start; i < p->stages.size(); i++) {
       depz_stage &st = *p->stages[i].get();
-      // Pull (the reference's _stage_on): a stage runs when a stream it adds is wanted; one
-      // that adds none is never called. A failing stage drops only this frame (R10-6).
+      // Pull: a stage runs when a stream it adds is wanted; one that adds none is never called. A failing
+      // stage drops only this frame (R10-6).
       if ((st.vt.streams & e.frame->wanted) == 0) continue;
       std::unique_ptr<depz::base::StagePending> pending;
       const depz_status s =
@@ -722,7 +717,7 @@ struct Worker {
     if (stage_error) {  // a frame went through again
       stage_error = false;
       std::lock_guard<std::mutex> lock(p->emu);
-      if (p->last.code != DEPZ_E_NO_FRAMES) p->last = StoredError{};
+      if (p->last.code != DEPZ_E_NO_FRAMES && p->last.code != DEPZ_E_USB_BANDWIDTH) p->last = StoredError{};
     }
     return true;
   }
@@ -915,7 +910,15 @@ void run_worker(depz_pipeline *p) {
   int stall_resets = 0;  // the automatic reopens in this stall (Python: _stall_resets)
   int headerless_restarts = 0;  // of a stream without JPEG headers, in a row (Python: _headerless_restarts)
   bool given_up = false;
+  bool starved = false;  // given up because of the USB bus (usb_bandwidth)
   StoredError end;
+  const auto give_up = [p](StoredError e) {
+    set_last(p, e);
+    std::lock_guard<std::mutex> lock(p->qmu);
+    p->stall_given_up = true;
+    p->stall_error = std::move(e);
+    p->qcv.notify_all();  // a get with no limit gives it now
+  };
   // Python: _auto_reopen. False: the reopen failed, the worker ends with its error.
   auto auto_reopen = [&]() -> bool {
     // depz_pipeline_reset_camera_source in short waits: the reopen runs on its own
@@ -938,11 +941,7 @@ void run_worker(depz_pipeline *p) {
                       "{\"seconds\": " + depz::cnum::printf_double("%f", no_frames_after_s) +
                           ", \"camera_resets\": " + std::to_string(stall_resets) + "}"};
         plog(p, DEPZ_LOG_WARNING, "the camera's automatic reopen has not finished: given up");
-        set_last(p, e);
-        std::lock_guard<std::mutex> lock(p->qmu);
-        p->stall_given_up = true;
-        p->stall_error = std::move(e);
-        p->qcv.notify_all();
+        give_up(std::move(e));
       }
     }
     if (r != DEPZ_OK && r != DEPZ_E_TIMEOUT) {
@@ -953,6 +952,7 @@ void run_worker(depz_pipeline *p) {
       return false;
     }
     last_frame_ns = now_ns();
+    starved = false;
     given_up = reopen_given_up;  // (cleared with the get's state by the next frame)
     return true;
   };
@@ -964,8 +964,8 @@ void run_worker(depz_pipeline *p) {
   while (!p->stopping.load()) {
     run_commands(p);
     depz_frame *raw = nullptr;
-    // the reference's worker_loop: from before grab() (the wait for the frame is in it) to the
-    // frame's end (pipeline.py: t0 = time.monotonic_ns() before self._source.grab)
+    // the worker's turn: from before grab() (the wait for the frame is in it) to the
+    // frame's end
     if (!same_wait) t0 = now_ns();
     same_wait = !p->in_flight.empty();
     if (const int64_t hold = take_late && same_wait ? w.hold_ms() : 0; hold > 0) {
@@ -989,12 +989,11 @@ void run_worker(depz_pipeline *p) {
     w.take.look(w.take_now());
     const uint64_t resets = p->source_resets.load();
     // A reset under way: no grab (it would hold the source's lock the reset's close
-    // waits for); nothing grabbed, as the reference's grab() during the reopen gap. The
-    // flag read once: the reset may end before the check below.
+    // waits for); nothing grabbed. The flag read once: the reset may end before the check below.
     const bool in_reset = p->source_reset.load();
     depz_status s = in_reset ? DEPZ_E_INVALID_STATE : src->grab_frame(same_wait ? kResultWaitMs : kGrabSliceMs, false, &raw);
     // Decoded here, on this thread. One that does not decode is no frame: skipped with a warning (below),
-    // after a recording this thread feeds got it, as the reference's feed_worker_rate.
+    // after a recording this thread feeds got it.
     std::optional<int64_t> undecoded;
     if (s == DEPZ_OK) {
       s = guarded([&]() -> depz_status {
@@ -1054,6 +1053,17 @@ void run_worker(depz_pipeline *p) {
         if (!auto_reopen()) break;
         continue;
       }
+      const std::optional<depz_source::CaptureDamage> damage =
+          live && !in_reset ? src->capture_damage() : std::nullopt;
+      if (damage && damage->starved && !starved) {
+        // The camera's USB bus carries too little for all on it: no reopen cures that, so it is told at once.
+        // The stream stays open: when the other one stops, the pictures come.
+        starved = given_up = no_frames_reported = true;
+        plog(p, DEPZ_LOG_WARNING, "given up: " + damage->starved->message);
+        give_up(*damage->starved);
+      }
+      // what the camera does send says more than that nothing came
+      const std::string sends = damage ? "; it " + damage->words : "";
       if (live && no_frames_after_s >= 0 && !given_up && idle_s >= no_frames_after_s) {
         const std::string seconds = depz::cnum::printf_double("%f", no_frames_after_s);
         no_frames_reported = true;
@@ -1065,7 +1075,7 @@ void run_worker(depz_pipeline *p) {
                    std::to_string(depz_pipeline::kNoFramesCameraResets) + ")");
           set_last(p, StoredError{DEPZ_E_NO_FRAMES,
                                   "the camera has delivered no frame for " + depz::cnum::printf_double("%.0f", idle_s) +
-                                      " s (the stream is open): the pipeline reopens it",
+                                      " s (the stream is open): the pipeline reopens it" + sends,
                                   "{\"seconds\": " + seconds + "}"});
           if (!auto_reopen()) break;
           continue;
@@ -1073,19 +1083,13 @@ void run_worker(depz_pipeline *p) {
         given_up = true;
         StoredError e{DEPZ_E_NO_FRAMES,
                       "the camera has delivered no frame for " + depz::cnum::printf_double("%.0f", idle_s) +
-                          " s, also after the pipeline reopened it " + std::to_string(stall_resets) +
-                          " time(s): stop and start again, or replug the camera",
+                          " s, also after the pipeline reopened it " + std::to_string(stall_resets) + " time(s)" +
+                          (damage ? sends : ": stop and start again, or replug the camera"),
                       "{\"seconds\": " + seconds + ", \"camera_resets\": " + std::to_string(stall_resets) + "}"};
         plog(p, DEPZ_LOG_WARNING,
              "no frames from the source for " + depz::cnum::printf_double("%.1f", idle_s) + " s after " +
-                 std::to_string(stall_resets) + " automatic reset(s): given up");
-        set_last(p, e);
-        {
-          std::lock_guard<std::mutex> lock(p->qmu);
-          p->stall_given_up = true;
-          p->stall_error = std::move(e);
-          p->qcv.notify_all();  // a get with no limit gives it now
-        }
+                 std::to_string(stall_resets) + " automatic reset(s): given up" + sends);
+        give_up(std::move(e));
       }
       continue;
     }
@@ -1110,22 +1114,22 @@ void run_worker(depz_pipeline *p) {
       p->stall_given_up = false;
     }
     stall_resets = headerless_restarts = 0;
-    given_up = false;
+    given_up = starved = false;
     if (no_frames_reported) {
       no_frames_reported = false;
       plog(p, DEPZ_LOG_INFO, "frames again after a stall");
       std::lock_guard<std::mutex> lock(p->emu);
-      if (p->last.code == DEPZ_E_NO_FRAMES) p->last = StoredError{};
+      if (p->last.code == DEPZ_E_NO_FRAMES || p->last.code == DEPZ_E_USB_BANDWIDTH) p->last = StoredError{};
     }
     // the stages' controls (and the depth stage's offset and eye below) change between frames
     std::unique_lock<std::mutex> controls_lock(p->ctlmu);
-    f->info.frame_number = p->frames++;  // from 0, as the reference's _frame_number
+    f->info.frame_number = p->frames++;  // from 0
     f->info.sequence = -1;
     f->info.right_shift_px = p->config.disparity_offset_px;
     if (p->recal_session) p->recal_session->offer(*f.get());  // the raw frame; never blocks
     depz::base::follow_recorded_pipeline(p, *f.get());  // a replay: the recorded mono_eye, unless chosen
     int64_t rectify_us = 0;
-    bool rectified = false;  // step 5 ran (its latency is noted, clamped to >= 1 us as the reference's)
+    bool rectified = false;  // step 5 ran (its latency is noted, clamped to >= 1 us)
     bool layout_changed = false;  // the source's calibration changed its eye layout (step 5's sync)
     bool moved = false;           // a seek or a step ran in that sync: this frame is from before it
     bool ok = true;
@@ -1179,8 +1183,8 @@ void run_worker(depz_pipeline *p) {
         if (const depz_status bs = build_canvas_locked(p, std::move(cal)); bs != DEPZ_OK) return bs;
       }
       f->wanted = p->streams.load();
-      // the reference's rectify latency: every frame's remap onto the canvas, with stages
-      // or without (pipeline.py: add_latency("rectify") around _canvas_remap)
+      // the rectify latency: every frame's remap onto the canvas, with stages
+      // or without
       rectify_us = p->canvas->rectify(*f.get(), (f->wanted & DEPZ_STREAM_RECTIFIED) != 0);
       rectified = true;
       note_region(*f.get(), p->canvas->geometry());
@@ -1203,11 +1207,11 @@ void run_worker(depz_pipeline *p) {
       w.stage_error = true;
       ok = false;
     }
-    // Step 6: the stages, or bypass - no stage adds a stream this frame wants (pull, the
-    // reference's _any_stage_on), or photo mode without a photo asked for: the frame goes out
-    // with its images only (the live preview). In photo mode the frame the stages run on is
+    // Step 6: the stages, or bypass - no stage adds a stream this frame wants (pull),
+    // or photo mode without a photo asked for: the frame goes out with its images only (the live preview).
+    // In photo mode the frame the stages run on is
     // the photo (is_snapshot; depz_pipeline_wait_photo finds it) and the request is used up
-    // at submit, as the reference's.
+    // at submit.
     bool run_stages = false;
     for (auto &st : p->stages) run_stages = run_stages || (st->vt.streams & f->wanted) != 0;
     if (ok && run_stages) {
@@ -1239,16 +1243,15 @@ void run_worker(depz_pipeline *p) {
     }
     depz::base::Canvas::clear_views(*e.frame.get());  // the canvases are the stages' inside process only
     const int64_t t2 = now_ns();
-    // bypass: out at once, past the frames in flight (the reference's _push_packet in step 6)
+    // bypass: out at once, past the frames in flight
     const bool done_now = ok && (!run_stages || (!e.pending && p->in_flight.empty()));
     {
       std::lock_guard<std::mutex> lock(p->mmu);
       if (!counted) p->metrics.camera_rate.tick();  // a program's source: each frame it gave
-      // every frame's decode (the reference's add_latency("decode") after decode_to_bgr, also
-      // of a program's source that gives decoded frames: clamped to >= 1 us)
+      // every frame's decode
       p->metrics.decode_us.add(e.frame->decode_us());
       if (rectified) p->metrics.rectify_us.add(rectify_us);
-      // the inference (the reference's): submit to done, only when stages ran and the frame
+      // the inference: submit to done, only when stages ran and the frame
       // did not fail; a bypassed frame or a pipeline without stages notes nothing
       if (done_now && run_stages) p->metrics.stages_us.add((t2 - e.submit_ns) / 1000);
     }
@@ -1318,8 +1321,8 @@ std::string seconds_1(double s) {  // Python's f"{s:.1f}"
 // needs_worker; not running: DEPZ_E_INVALID_STATE). A command the worker has not taken
 // within timeout_s is withdrawn (never applied later): DEPZ_E_TIMEOUT; one it took at the
 // last moment keeps its outcome, DEPZ_E_TIMEOUT "still executing" only after another
-// timeout_s; a worker that ended first: DEPZ_E_INVALID_STATE, withdrawn. The reference's
-// messages and details ({"command", "timeout_s"}).
+// timeout_s; a worker that ended first: DEPZ_E_INVALID_STATE, withdrawn. Details:
+// {"command", "timeout_s"}.
 // own_thread: called on a thread the pipeline runs itself (the recalibration's), which a stop
 // joins while it holds p->mutex: the state is read from the worker's own flags under qmu, never
 // under p->mutex (that wait was a deadlock with depz_pipeline_stop: F-m2-hang-01).
@@ -1554,7 +1557,7 @@ void release_pipeline(depz_pipeline *p) {
   depz::detail::release(p);
 }
 
-// _STREAM_DEPS of the reference: depth needs disparity, the cloud depth and disparity.
+// What a stream needs: depth needs disparity, the cloud depth and disparity.
 uint32_t stream_deps(uint32_t bit) {
   switch (bit) {
     case DEPZ_STREAM_DEPTH: return DEPZ_STREAM_DISPARITY;
@@ -1565,13 +1568,12 @@ uint32_t stream_deps(uint32_t bit) {
 constexpr uint32_t kAllStreams =
     DEPZ_STREAM_RAW | DEPZ_STREAM_RECTIFIED | DEPZ_STREAM_DISPARITY | DEPZ_STREAM_DEPTH | DEPZ_STREAM_CLOUD;
 
-// What the reference refuses where the records are made, in its order, with its messages and
-// no details (contracts/sdk/pipeline_config_vectors.json): the region (InferenceRoi, made
+// What is refused when the pipeline is made, in this order, with no details
+// (contracts/sdk/pipeline_config_vectors.json): the region (InferenceRoi, made
 // first), PipelineConfig.__post_init__ (streams, max_output_queue, pipeline_depth,
 // output_drop_policy, photo_mode, no_frames_after_s, canvas_size), then the options of the
 // depth stage the C config carries (DepthStage: mono_eye, disparity_offset_px). A C value is
-// refused as the reference refuses that number (a bit set or an enum value out of range); the
-// C encodings of None (pipeline_depth 0, a 0 x 0 canvas, the *_DEFAULT values) are taken.
+// refused; the C encodings of None (pipeline_depth 0, a 0 x 0 canvas, the *_DEFAULT values) are taken.
 depz_status check_config(const depz_pipeline_config_t &c) {
   const auto refuse = [](const std::string &m) { return fail(DEPZ_E_INVALID_ARGUMENT, m.c_str()); };
   if (c.roi != nullptr) {
@@ -1960,8 +1962,7 @@ depz_status open_and_prepare(depz_pipeline *p, depz::progress::Teller &tell) {
         break;
       }
   if (s == DEPZ_OK && p->source->kind == depz_source::Kind::custom) {
-    // A program's own source gives its calibration at its open (the reference's pipeline
-    // has it from the FrameSource at its making): recalibration is made again on it, its
+    // A program's own source gives its calibration at its open: recalibration is made again on it, its
     // configuration (p->recal) kept. No worker runs yet.
     if (const auto *h = depz::closed::base_hooks(); h != nullptr && h->recal_session != nullptr)
       p->recal_session.reset(h->recal_session(p));
@@ -2020,12 +2021,10 @@ DEPZ_API depz_status depz_pipeline_create(depz_source *s, depz_stage *const *sta
     }
     depz_pipeline_config_t c = depz::detail::read_in(cfg, depz_pipeline_config_init);
     if (const depz_status bad = check_config(c)) return bad;
-    // A recording whose camera record carries no base calibration cannot be rectified
-    // (the reference's Pipeline: DepzError no_calibration, {"source"}).
+    // A recording whose camera record carries no base calibration cannot be rectified.
     if (s->replay) {
       const auto &record = s->replay->camera_record();
-      // a file that cannot be opened says so first, not as a missing calibration (the reference's
-      // Pipeline asks MkvSource._check_readable)
+      // a file that cannot be opened says so first, not as a missing calibration
       if (!record) s->replay->check_readable();
       if (!record || !record->contains("base_calibration") || !(*record)["base_calibration"].is_object())
         return fail(DEPZ_E_NO_CALIBRATION,
@@ -2033,9 +2032,8 @@ DEPZ_API depz_status depz_pipeline_create(depz_source *s, depz_stage *const *sta
                     "info), so it cannot be rectified",
                     "{\"source\": \"MkvSource\"}");
     }
-    // A program's own source: its calibration is asked now, as the reference's Pipeline
-    // reads FrameSource.active_calibration when it is made (pipeline.py:303), so that the
-    // recalibration, the canvas and the calibration getters have it before start. Not while
+    // A program's own source: its calibration is asked now, so that the recalibration, the canvas and the
+    // calibration getters have it before start. Not while
     // another pipeline runs on the source (its calibration is then known, and the callback
     // never runs beside the source's grab).
     if (s->kind == depz_source::Kind::custom && !s->owned_by_pipeline.load())
@@ -2054,7 +2052,7 @@ DEPZ_API depz_status depz_pipeline_create(depz_source *s, depz_stage *const *sta
       p->has_roi = true;
       p->config.roi = &p->roi;
     }
-    // as given (the reference's _stream_enabled); 0: depth with stages, rectified without (R10-5)
+    // as given; 0: depth with stages, rectified without (R10-5)
     if (c.streams == 0) p->config.streams = n_stages > 0 ? DEPZ_STREAM_DEPTH : DEPZ_STREAM_RECTIFIED;
     p->streams = p->config.streams;
     // The frames in flight (PipelineConfig.pipeline_depth): as given, else one more than the
@@ -2064,7 +2062,7 @@ DEPZ_API depz_status depz_pipeline_create(depz_source *s, depz_stage *const *sta
       p->pipeline_depth = c.pipeline_depth;
     } else {
       int32_t runs = 1;
-      for (const auto &st : p->stages) {  // the reference reads every stage's info()["parallel_runs"]
+      for (const auto &st : p->stages) {  // the largest of the stages
         if (st->async != nullptr) runs = std::max(runs, st->async->parallel_runs());
         runs = std::max(runs, st->vt.parallel_runs);
       }
@@ -2072,12 +2070,11 @@ DEPZ_API depz_status depz_pipeline_create(depz_source *s, depz_stage *const *sta
     }
     // No policy named (the config's default): the source's. An every-frame replay blocks,
     // so a consumer slower than the worker loses no frame; a camera and a realtime replay
-    // drop the oldest (the reference's default_output_drop_policy). A named policy is kept.
+    // drop the oldest. A named policy is kept.
     if (c.output_drop_policy == DEPZ_DROP_SOURCE_DEFAULT)
       p->config.output_drop_policy =
           p->source->replay && p->source->replay_mode == DEPZ_REPLAY_EVERY_FRAME ? DEPZ_DROP_BLOCK : DEPZ_DROP_OLDEST;
-    // Recalibration, with the pipeline (the reference's Recalibration(pipeline)): none
-    // without the closed part, which then answers unavailable.
+    // Recalibration, with the pipeline: none without the closed part, which then answers unavailable.
     if (const auto *h = depz::closed::base_hooks(); h != nullptr && h->recal_session != nullptr)
       p->recal_session.reset(h->recal_session(p));
     if (const auto *h = depz::closed::base_hooks(); h != nullptr && h->eyes_watch != nullptr && pipeline_fields(p))
@@ -2145,8 +2142,8 @@ DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_event_f
                " ms=" + std::to_string((now_ns() - p->started_ns) / 1'000'000));
     }
     {
-      // The rates count from the worker's start (the reference's start(): _metrics.reset()):
-      // the time between the pipeline's creation and its start is not in camera_fps.
+      // The rates count from the worker's start: the time between the pipeline's creation and its start is
+      // not in camera_fps.
       const auto counted = p->source->counts();
       std::lock_guard<std::mutex> mlock(p->mmu);
       reset_metrics(p->metrics, counted);
@@ -2292,10 +2289,10 @@ DEPZ_API depz_status depz_pipeline_get(depz_pipeline *p, int32_t timeout_ms, dep
   });
 }
 
-// Python: Pipeline.request_photo. The reference's worker command (_handle_trigger_snapshot) sets
-// the request between two frames, and so does this flag: the worker reads it, under qmu, when it
-// decides whether a frame runs the stages. A boolean: requests before the photo is taken ask for
-// one. Not running: the request waits for the first frame (the reference sets it directly).
+// Python: Pipeline.request_photo. Takes effect between two frames: the worker reads the flag, under qmu,
+// when it decides whether a frame runs the stages. A boolean: requests
+// before the photo is taken ask for
+// one. Not running: the request waits for the first frame.
 DEPZ_API depz_status depz_pipeline_request_photo(depz_pipeline *p) {
   return guarded([&]() -> depz_status {
     if (p == nullptr) return depz::detail::null_argument("p");
@@ -2306,8 +2303,8 @@ DEPZ_API depz_status depz_pipeline_request_photo(depz_pipeline *p) {
 }
 
 // Python: Pipeline.wait_photo - depz_pipeline_get until a frame with is_snapshot, the preview
-// frames before it dropped. The time left is the reference's: none left (also a timeout of 0)
-// gives DEPZ_E_TIMEOUT before another frame is taken.
+// frames before it dropped. No time left (also a timeout of 0) gives DEPZ_E_TIMEOUT before another frame is
+// taken.
 DEPZ_API depz_status depz_pipeline_wait_photo(depz_pipeline *p, int32_t timeout_ms, depz_frame **out) {
   return guarded([&]() -> depz_status {
     if (out == nullptr) return depz::detail::null_argument("out");
@@ -2560,8 +2557,8 @@ DEPZ_API depz_status depz_pipeline_info(depz_pipeline *p, depz_pipeline_info_t *
     std::lock_guard<std::mutex> lock(p->mutex);
     depz_pipeline_info_t v{};
     v.struct_size = sizeof v;
-    // the reference's is_running (its worker thread alive): not after a failure of the
-    // source ended the worker, though stop() must still release the source
+    // whether its worker thread is alive: not after a failure of the source ended the worker, though stop()
+    // must still release the source
     bool worker_done = false, worker_detached_running = false;
     {
       std::lock_guard<std::mutex> qlock(p->qmu);
@@ -2752,7 +2749,7 @@ DEPZ_API depz_status depz_replay_seek_frame(depz_pipeline *p, int64_t frame) {
     depz::recording::Replay *r = nullptr;
     if (depz_status bad = replay_of(p, &r)) return bad;
     const auto count = static_cast<int64_t>(r->frame_count());
-    if (frame < 0 || frame >= count)  // the reference's ValueError, before the worker
+    if (frame < 0 || frame >= count)  // refused here, before the worker
       return fail(DEPZ_E_INVALID_ARGUMENT, "the frame is outside the recording",
                   "{\"frame\": " + std::to_string(frame) + ", \"frame_count\": " + std::to_string(count) + "}");
     return submit(

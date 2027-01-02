@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-""":func:`make_engine`: a model file on one of the SDK's engines, as the reference's
-(``engines/registry.py``), over the native library's engine sessions
+""":func:`make_engine`: a model file on one of the SDK's engines, over the native library's engine sessions
 (``depz_engine_open_with_options``): an :class:`InferenceEngine` whose runs go to its own pool,
 one native slot per run in flight. A model whose outputs have a dimension only the run knows (a
 data-dependent one; or an engine that learns every output's shape at a run, mnn) runs with
@@ -30,13 +29,13 @@ def _kind_entry(kind: str) -> "Optional[dict]":
 
 
 def _accepted(entry: dict) -> "frozenset[str]":
-    """The options a kind's engine takes (the reference's ``OPTIONS``): engines.json's
+    """The options a kind's engine takes: engines.json's
     ``options`` and ``make_engine_options``."""
     return frozenset(entry.get("options") or {}) | frozenset(entry.get("make_engine_options") or ())
 
 
 def _canonical(kind: str, tail: str, slug: str) -> str:
-    """The reference's ``_construct``: the tail normalized per kind, an unknown kind or device
+    """The tail normalized per kind, an unknown kind or device
     refused (``invalid_argument``)."""
     entry = _kind_entry(kind)
     if entry is None:
@@ -59,8 +58,7 @@ def _canonical(kind: str, tail: str, slug: str) -> str:
 
 
 def _value_ok(spec: dict, value) -> bool:
-    """An engine option's value against its engines.json spec (the reference's
-    ``_check_option_value``)."""
+    """An engine option's value against its engines.json spec."""
     kind = spec.get("type")
     if kind == "int":
         return (isinstance(value, int) and not isinstance(value, bool)
@@ -78,7 +76,7 @@ def _value_ok(spec: dict, value) -> bool:
 
 
 def _check_options(kind: str, canonical: str, entry: dict, kwargs: dict) -> None:
-    """The reference's ``_check_engine_options``: an option the kind does not take is
+    """An option the kind does not take is
     ``invalid_argument`` naming it and listing the ones that apply; an engine option's value
     (engines.json ``options`` of the kind; None: the engine's default) is checked as
     build_inference's, ``invalid_argument`` ``{engine, option}``."""
@@ -98,14 +96,14 @@ def _check_options(kind: str, canonical: str, entry: dict, kwargs: dict) -> None
 
 
 def _options_json(kind: str, entry: dict, kwargs: dict) -> str:
-    """The options the native engine takes, as its JSON object: the reference-only ones
+    """The options the native engine takes, as its JSON object: the ones it does not know
     (engines.json ``reference_only``: a cache the native engine does not keep) are left out;
     the engines that keep a compile cache get the SDK's cache root when no ``cache_dir`` is
-    given, as the reference's (:func:`depz_camera_sdk.get_cache_dir`); TensorRT without
+    given (:func:`depz_camera_sdk.get_cache_dir`); TensorRT without
     ``builder_optimization_level`` the settings' ``tensorrt_opt_level``."""
     out = {k: v for k, v in kwargs.items() if k not in set(entry.get("reference_only") or ())}
     if kind == "tensorrt" and out.get("builder_optimization_level") is None:
-        # the reference's resolve_opt_level(None): the settings' level (DEPZ_TENSORRT_OPT_LEVEL, 1)
+        # None: the settings' level (DEPZ_TENSORRT_OPT_LEVEL, 1)
         from .._settings import current_inference_settings
         out["builder_optimization_level"] = int(current_inference_settings().tensorrt_opt_level)
     if "cache_dir" in _accepted(entry) and "cache_dir" not in set(entry.get("reference_only") or ()):
@@ -176,7 +174,7 @@ class _SessionEngine(PooledEngine):
                 outs = [np.empty(shape, dtype=t) for t, shape in self._outputs]
                 self._session.run(slot, ins, outs)
         except DepzError as e:
-            # The reference's failed run names its engine (engine slug, device or provider).
+            # A failed run names its engine (engine slug, device or provider).
             if "engine" in (e.details or {}):
                 raise
             _, device = parse_engine_slug(self.slug)

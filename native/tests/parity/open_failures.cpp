@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// camera-resolve's open_failures (contracts/cameras/resolve.json; the reference's
+// camera-resolve's open_failures (contracts/cameras/resolve.json; Python's
 // PlatformBackend.open_stream and explain_open_error, tools/camera_listing/
 // make_resolve_vectors.py): what a capture stream's refused open raises, against the
 // native refusals each system's open throws - errno_open_refusal (Linux's V4L2 open)
-// and windows_open_refusal / windows_busy_refusal / video_input_at (Windows' Media
+// and windows_open_refusal / windows_last_refusal / video_input_at (Windows' Media
 // Foundation open). The camera's mode is the generator's: varius' first mode.
 //
 // The capture library differs: FFmpeg's error (an errno, a text, Windows' winerror and
-// DirectShow's filter) is what the reference reads; native reads the system's own
+// DirectShow's filter) is what the vectors were recorded with; native reads the system's own
 // (V4L2's errno, Media Foundation's HRESULT). A vector is put to native as the system
 // would give it: the errno as it is; on Windows the HRESULT FFmpeg's text or winerror
 // carries, E_ACCESSDENIED for an access refused (the text, or the filter's bind denied),
 // and Media Foundation's generic start failure for the rest. Compared: the code, the
 // message up to its last parenthesis (the library's own words: contracts/cameras/
-// resolve.json's about), the details (an hresult the reference could not read, null,
-// is any number natively). Not compared (counted as skipped, with why): what native
+// resolve.json's about), the details (an hresult not read then, null, is any number natively). Not compared
+// (counted as skipped, with why): what native
 // never sees - FFmpeg's errors without an errno on Linux, an errno without an HRESULT
 // on Windows. On macOS AVFoundation gives no errno at all: native's open says "did not open"
 // as FFmpeg's I/O error does (avf::open_refusal, errno 5), so that vector is compared; of a
@@ -78,11 +78,11 @@ DepzError windows_open(const std::string &os_id, const json &failure, std::strin
   } else if (text.find("Access is denied") != std::string::npos || failure.at("dshow").at("bind") == "denied") {
     hr = depz::platform::win::kEAccessDenied;
   } else {
-    hr = depz::platform::win::kHwMftFailedStartStreaming;  // the reference read none
+    hr = depz::platform::win::kHwMftFailedStartStreaming;  // the vectors have none
     stand_in = "hresult";
   }
   if (auto refusal = depz::platform::win::windows_open_refusal(os_id, hr, "MFCreateDeviceSource")) return *refusal;
-  return depz::platform::win::windows_busy_refusal(os_id, hr, "MFCreateDeviceSource", 3);
+  return depz::platform::win::windows_last_refusal(os_id, hr, "MFCreateDeviceSource", 3);
 }
 
 }  // namespace

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The settings from the environment: the reference's Settings.from_env
-// (depz_camera_sdk/_settings.py; contracts/settings.json "settings", its from_env
-// vectors) on depz_config_t, and InferenceSettings.from_env
+// The settings from the environment (contracts/settings.json "settings", its from_env vectors) on
+// depz_config_t, and InferenceSettings.from_env
 // (depz_camera_sdk_inference/_settings.py; "inference_settings", the
 // inference_from_env vectors) on depz_inference_config_t. Internal:
 // depz_config_from_env (libdepz) and depz_inference_config_from_env
@@ -79,8 +78,8 @@ inline bool py_int(std::string_view text, int64_t &out) noexcept {
   return true;
 }
 
-// Settings.calibration_web_url's check (the reference's _web_address): http(s)://host[:port][/path],
-// nothing after it. text: without whitespace around.
+// Settings.calibration_web_url's check: http(s)://host[:port][/path], nothing after it. text: without
+// whitespace around.
 inline bool is_web_address(std::string_view text) {
   for (const char c : text)
     if (static_cast<unsigned char>(c) <= ' ' || c == '\x7f' || c == '?' || c == '#' || c == '\\') return false;
@@ -156,7 +155,7 @@ inline depz_status refuse_web_timeout(const std::string &given) {
 // Settings.from_env: the fields of c whose variable is set are overwritten; c's
 // strings point into the environment or into this thread's storage (valid until
 // the next call on this thread). A DEPZ_RECALIBRATION that names no mode is
-// invalid_argument (the reference's ValueError), and c is left as it was.
+// invalid_argument, and c is left as it was.
 template <class GetEnv>
 depz_status from_env(depz_config_t &c, GetEnv getenv) {
   thread_local std::string web;
@@ -221,7 +220,7 @@ depz_status from_env(depz_config_t &c, GetEnv getenv) {
     out.recalibration_held_terms = (DEPZ_TERM_PITCH | DEPZ_TERM_ROLL | DEPZ_TERM_YAW | DEPZ_TERM_TY) & ~allowed;
   }
   if (const char *v = getenv("DEPZ_LINUX_BACKEND")) {
-    // any letter case; empty: unchanged (the reference's from_env sets it only when given)
+    // any letter case; empty: unchanged
     const std::string backend = lower(strip(v));
     if (backend == "v4l2") out.linux_backend = DEPZ_LINUX_BACKEND_V4L2;
     else if (backend == "usbfs") out.linux_backend = DEPZ_LINUX_BACKEND_USBFS;

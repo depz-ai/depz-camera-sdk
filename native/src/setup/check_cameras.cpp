@@ -23,11 +23,16 @@
 #include <unistd.h>
 #endif
 
+#include "cameras/camera_models.hpp"
 #include "cameras/name_rule.hpp"
 #include "cameras/test_machine.hpp"
 #include "common/abi.hpp"
 #include "common/context.hpp"
 #include "common/u8path.hpp"
+#if defined(__linux__)
+#include "platform/linux_enum.hpp"
+#include "platform/usb_bus.hpp"
+#endif
 
 namespace depz::setup {
 
@@ -232,6 +237,27 @@ void check_rule(Report &report) {
 }
 #endif
 
+#if defined(__linux__)
+// Stereo cameras that share one USB 2 bus: each reserves half of it and a little more in every mode
+// (3060 of 6000 bytes), so only one of them gives pictures at a time.
+void check_bus(const std::vector<Attached> &attached, Report &report) {
+  const char *test_sys = u8::getenv("DEPZ_TEST_SYSFS_ROOT");
+  const std::string sys = test_sys != nullptr && *test_sys != '\0' ? test_sys : cameras::machine_path("/sys");
+  std::map<std::string, std::vector<std::string>> on_link;
+  for (const Attached &c : attached) {
+    const cameras::CameraModel *model = cameras::camera_model_of_serial(c.serial);
+    if (model == nullptr || model->mono) continue;
+    if (const auto dir = platform::usb_device_dir(c.device, sys))
+      on_link[platform::usb_link_of(fs::path(*dir).filename().string())].push_back(c.serial);
+  }
+  for (const auto &[link, serials] : on_link)
+    if (serials.size() > 1)
+      report.add(DEPZ_CHECK_WARN, "camera_bus", "shared",
+                 joined(serials) + " share one USB bus (port " + link + "), which carries the pictures of one stereo camera at a time",
+                 platform::usb_bus_advice());
+}
+#endif
+
 // ---- what each camera is ---------------------------------------------------------------
 
 struct Scanned {
@@ -397,6 +423,9 @@ void check_cameras(depz_context *ctx, bool scan, Report &report) {
   }
 #if defined(__linux__) && !defined(__ANDROID__)
   check_rule(report);
+#endif
+#if defined(__linux__)
+  check_bus(attached, report);
 #endif
   if (!scan || attached.empty()) return;
   const std::shared_ptr<Scan> box = scan_cameras(ctx);

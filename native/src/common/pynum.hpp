@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The reference's arithmetic, where Python's differs from C++'s: integer floor
-// division and modulo, round() (halves to even), the true division of two
-// integers (correctly rounded, also beyond 2^53), round(x, n). The ports of the
-// reference's integer-heavy code (frame timing) use these to give the same
-// numbers as the vectors, not only close ones.
+// Python's arithmetic, where it differs from C++'s: integer floor division and modulo, round() (halves to
+// even), the true division of two
+// integers (correctly rounded, also beyond 2^53), round(x, n). The integer-heavy code (frame timing) uses
+// these to give the same numbers as the vectors, not only close ones.
 //
 // Internal: never installed.
 #pragma once

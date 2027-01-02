@@ -9,7 +9,7 @@ namespace Depz.Camera.Sdk.Tests
 {
     /// <summary>A camera's stored correction without a pipeline (DepzSdk.CameraCalibration,
     /// StoredCorrection, ClearCorrection; Python: camera_calibration, stored_correction,
-    /// clear_correction) against the reference's vectors (contracts/recalibration/
+    /// clear_correction) against the recorded vectors (contracts/recalibration/
     /// stored_correction_vectors.json), on the native SDK's stand-in camera (TESTS ONLY): its storage
     /// controls ("ptz"), its base record and what its flash holds ("storage") from the vectors. Run by
     /// tools/run_tests.sh in a process of its own started with DEPZ_TEST_STAND_IN_CAMERA naming a file

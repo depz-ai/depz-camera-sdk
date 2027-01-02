@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// App-provided USB cameras and camera events (app_devices.hpp; the reference's
-// cameras/app_devices.py).
+// App-provided USB cameras and camera events (app_devices.hpp).
 #include "platform/app_devices.hpp"
 
 #ifndef DEPZ_USBFS_TEST_SEAM

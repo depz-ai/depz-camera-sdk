@@ -139,8 +139,8 @@ void Recorder::start() {
     if (running_) throw DepzError(DEPZ_E_INVALID_STATE, "recorder already running");
     if (thread_.joinable()) throw DepzError(DEPZ_E_INVALID_STATE, "a recorder records once");
   }
-  // The file is created here (the reference's start()): a folder that cannot be
-  // written fails now with io_error {"path", "errno"}, not frame by frame later.
+  // The file is created here: a folder that cannot be written fails now with io_error {"path", "errno"}, not
+  // frame by frame later.
   const std::filesystem::path parent = u8::path(o_.path).parent_path();
   if (!parent.empty()) {
     std::error_code ec;
@@ -479,7 +479,7 @@ void Recorder::write_recalibration(int64_t rel) {
   try {
     got = o_.recalibration();
   } catch (const std::exception &) {
-    return;  // the reference logs it
+    return;
   }
   if (!got) return;
   const ojson &config = got->first;

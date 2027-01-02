@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Frame timing (the reference's ``depz_camera_sdk.timing``): the host clock every
+"""Frame timing: the host clock every
 :class:`~depz_camera_sdk.FrameTiming` is on - the native library's
 (``depz_host_clock_ns``) - and UTC."""
 from __future__ import annotations
@@ -24,8 +24,7 @@ def host_clock_ns() -> int:
 
 def utc_offset_ns(samples: int = 3) -> int:
     """UTC (Unix epoch ns) minus the host clock, now: ``utc = host + offset``. The wall
-    clock read between two host-clock reads, the tightest of ``samples`` tries (the
-    reference's)."""
+    clock read between two host-clock reads, the tightest of ``samples`` tries."""
     best = None
     for _ in range(max(1, samples)):
         a = _native.host_clock_ns()

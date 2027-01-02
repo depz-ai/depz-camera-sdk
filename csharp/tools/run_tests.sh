@@ -50,7 +50,7 @@ ls -la "$native"
 
 # the cpu engine pack (onnx-cpu: onnxruntime) through the native SDK's own CLI, as a user
 # installs it (into the shared engines directory, idempotent): EngineOptionsTests then runs the
-# reference's onnx-cpu vectors. A pack that cannot be installed fails nothing here: the test's
+# onnx-cpu vectors. A pack that cannot be installed fails nothing here: the test's
 # line "engines not on this host: ..." names it.
 cli="${DEPZ_CLI:-}"
 if [ -z "$cli" ] && [ -x "$build/depz" ]; then cli="$build/depz"; fi

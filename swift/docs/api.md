@@ -212,7 +212,7 @@ The defaults: the settings' mode, the correction kept in the camera with a web c
 public struct PipelineConfig: Sendable, Equatable
 ```
 
-How a pipeline runs (Python: PipelineConfig). The defaults are the C ABI's. A value the reference refuses is refused by the native SDK when the pipeline is made (`invalid_argument`, the reference's message).
+How a pipeline runs (Python: PipelineConfig). The defaults are the C ABI's. A wrong value is refused by the native SDK when the pipeline is made (`invalid_argument`).
 
 #### PipelineConfig.streams *(property)*
 
@@ -316,7 +316,7 @@ The eye a mono model sees; nil: left (a recording: the eye it recorded).
 public static var defaultEngineStallAfterS: Double { get }
 ```
 
-The C config's default engineStallAfterS (30 s; the reference's ENGINE_STALL_AFTER_S).
+The C config's default engineStallAfterS (30 s).
 
 #### PipelineConfig.init *(initializer)*
 
@@ -2726,7 +2726,7 @@ Width of the whole frame at the model's scale, px.
 public init(x: Double, y: Double, w: Double, h: Double, frameWidth: Int32)
 ```
 
-A region; the native SDK refuses one the reference refuses (not finite, w or h not above 0, outside the frame, frameWidth below 32) when a pipeline is made with it: `invalid_argument` with the reference's message.
+A region; the native SDK refuses a wrong one (not finite, w or h not above 0, outside the frame, frameWidth below 32) when a pipeline is made with it: `invalid_argument` .
 
 #### InferenceRoi.pixelRect
 
@@ -3955,7 +3955,7 @@ public func settingControl(_ name: String, to value: Double) throws(DepzError) -
 public func settingControl(_ name: String, to value: String) throws(DepzError) -> Calibration
 ```
 
-A new calibration with one control set, coerced as the reference's control_set (Python: Calibration.control_set; this one is not changed). An unknown control: `not_found`.
+A new calibration with one control set, coerced (Python: Calibration.control_set; this one is not changed). An unknown control: `not_found`.
 
 The same for a control given as text (an enum of words; a number given as text is read as a number, a text that is no number for a number: `invalid_argument`).
 
@@ -4761,7 +4761,7 @@ What the code needs said (a serial, a path, ...); empty when nothing.
 public init(_ code: ErrorCode, _ message: String = "", details: [String: JSONValue] = [:])
 ```
 
-An error with a message (empty: the code's meaning, as the reference) and details.
+An error with a message (empty: the code's meaning) and details.
 
 #### DepzError.detailsJSON *(property)*
 
@@ -5852,7 +5852,7 @@ The value of the control of name (Python: Filter.control_get); a bool: 0 / 1.
 public func controlSet(_ name: String, _ value: Double) throws(DepzError) -> ControlValue?
 ```
 
-Sets a control, coerced as the reference coerces it (clamped, snapped, an int rounded; a bool: nonzero true) (Python: Filter.control_set); the value stored. A value the coercion refuses (NaN to an int): `invalid_argument`, the value in force kept.
+Sets a control, coerced (clamped, snapped, an int rounded; a bool: nonzero true) (Python: Filter.control_set); the value stored. A value the coercion refuses (NaN to an int): `invalid_argument`, the value in force kept.
 
 #### Filter.controlsToDict
 
@@ -7645,7 +7645,7 @@ What a region plan made of the rectangle (Python: RegionStatus; contracts/region
 public var name: String { get }
 ```
 
-The reference's name: "supported", "no_smaller_size", "no_input_size".
+Its name: "supported", "no_smaller_size", "no_input_size".
 
 ### RegionPlan
 
@@ -8201,7 +8201,7 @@ Both eyes only: the right eye's window this many px to the left.
 public init(width: Int32, height: Int32, eyes: Set<Eye> = [.left, .right], region: InferenceRoi? = nil, rightShiftPx: Int32 = 0) throws(DepzError)
 ```
 
-A request; refused as the reference refuses it (`invalid_argument`): a side below 1, no eye or an unknown one, a negative shift, a shift without both eyes.
+A request; refused (`invalid_argument`): a side below 1, no eye or an unknown one, a negative shift, a shift without both eyes.
 
 #### CanvasRequest.eye *(property)*
 

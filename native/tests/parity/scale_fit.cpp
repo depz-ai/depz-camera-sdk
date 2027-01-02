@@ -2,7 +2,7 @@
 //
 // The family `scale-fit` (contracts/neural-depth/scale_fit_vectors.json,
 // tools/native/make_scale_fit_vectors.py): the depth-scale fit of a monocular model
-// (depth/scale_fit.hpp, what depz_depth_stage_fit_scale runs) against the reference's
+// (depth/scale_fit.hpp, what depz_depth_stage_fit_scale runs) against the recorded
 // depz_camera_sdk_depth.scale_fit (depth_at_points, then fit_scale): the fitted depth_scale /
 // depth_offset (a relative tolerance of 1e-9, an absolute one of 1e-12), or the refusal's code,
 // details.reason and details. A point that is not three numbers cannot be written in C
@@ -82,13 +82,13 @@ Result run_scale_fit(const std::filesystem::path &contracts) {
           output_of(output), samples, cs.at("depth_scale").get<double>(), cs.at("depth_offset").get<double>(),
           cs.at("scale_range").at(0).get<double>(), cs.at("scale_range").at(1).get<double>(),
           cs.at("offset_range").at(0).get<double>(), cs.at("offset_range").at(1).get<double>());
-      if (!c.truth("the reference refuses: " + expect.dump(), !expect.contains("error"))) continue;
-      c.truth("depth_scale " + std::to_string(s) + ", the reference " + expect.at("depth_scale").dump(),
+      if (!c.truth("expected to be refused: " + expect.dump(), !expect.contains("error"))) continue;
+      c.truth("depth_scale " + std::to_string(s) + ", expected " + expect.at("depth_scale").dump(),
               near(s, expect.at("depth_scale").get<double>()));
-      c.truth("depth_offset " + std::to_string(o) + ", the reference " + expect.at("depth_offset").dump(),
+      c.truth("depth_offset " + std::to_string(o) + ", expected " + expect.at("depth_offset").dump(),
               near(o, expect.at("depth_offset").get<double>()));
     } catch (const depz::detail::DepzError &e) {
-      if (!c.truth(std::string("refused (") + e.what() + "), the reference fits: " + expect.dump(),
+      if (!c.truth(std::string("refused (") + e.what() + "), expected a fit: " + expect.dump(),
                    expect.contains("error")))
         continue;
       const json &want = expect.at("error");
@@ -97,7 +97,7 @@ Result run_scale_fit(const std::filesystem::path &contracts) {
       if (!c.truth("details are a JSON object: " + e.details(), got.is_object())) continue;
       c.equal("reason", got.value("reason", std::string()), want.at("reason").get<std::string>());
       got.erase("reason");
-      c.truth("details " + got.dump() + ", the reference " + want.at("details").dump(),
+      c.truth("details " + got.dump() + ", expected " + want.at("details").dump(),
               same_details(got, want.at("details")));
     }
   }

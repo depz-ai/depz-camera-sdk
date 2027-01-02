@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Depz.Camera.Sdk.Tests
 {
-    /// <summary>ControlSet.SetMany (the reference's scope_many; depz_controls_set_many_json): one call,
+    /// <summary>ControlSet.SetMany (Python: scope_many; depz_controls_set_many_json): one call,
     /// one step of a running pipeline (a packet shows all of its values or none), the names not applied
     /// given back, every control written once.</summary>
     public class SetManyTests
@@ -53,7 +53,7 @@ namespace Depz.Camera.Sdk.Tests
         }
 
         /// <summary>The first frame (of 200) whose picture is the one of <paramref name="want"/> for its
-        /// recording frame (as the reference's view test waits: a frame between the values is skipped).</summary>
+        /// recording frame (a frame between the values is skipped).</summary>
         static bool Reaches(Pipeline p, Dictionary<long, string> want)
         {
             for (var i = 0; i < 200; i++)
@@ -92,8 +92,8 @@ namespace Depz.Camera.Sdk.Tests
         }
 
         /// <summary>The rectification's view changed by SetMany on a running depth pipeline is applied in
-        /// one step (the reference's scope_many, depz_controls_set_many_json): the packets' canvas
-        /// intrinsics go from the old view straight to the new one, never through the view one of the two
+        /// one step: the packets' canvas intrinsics go from the old view straight to the new one, never
+        /// through the view one of the two
         /// controls alone gives, which a control-by-control Set shows (Swift setManyChangesTheViewInOneStep).</summary>
         [Fact]
         public void A_view_SetMany_changes_the_view_in_one_step()

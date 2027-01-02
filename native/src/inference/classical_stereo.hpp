@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The classical stereo matchers (open): the reference's SgbmInference ("sgbm",
-// inference/inferences/sgbm.py) and StereoBMInference ("stereo-bm",
+// The classical stereo matchers (open): SgbmInference ("sgbm", inference/inferences/sgbm.py) and
+// StereoBMInference ("stereo-bm",
 // stereo_bm.py) on their common base ClassicStereoInferenceBase
 // (inference/base.py). The matching itself is OpenCV's cv::StereoSGBM /
 // cv::StereoBM (calib3d), never reimplemented (contracts/sdk/porting.md); what is
@@ -12,8 +12,7 @@
 // valid region).
 // Parity: contracts/imaging/classical_depth.json (family classical-depth), exact.
 //
-// Internal C++, not the C ABI: the pipeline's wiring (the depth stage, the
-// inference's controls) comes after the reference's Stage (porting.md, N6a).
+// Internal C++, not the C ABI.
 #pragma once
 
 #include <cstdint>
@@ -52,14 +51,13 @@ struct MatcherParams {
 };
 
 // A matcher on a fixed canvas: SgbmInference / StereoBMInference(canvas_size).
-// One object per stream, used from one thread at a time (as the reference's,
-// which the pipeline's worker alone calls). The OpenCV matcher, the gray
-// pictures and the int16 output are kept and reused from call to call; the
-// matcher is made at the first compute and made anew at each control change
-// (as the reference's _rebuild_matcher).
+// One object per stream, used from one thread at a time (the pipeline's worker alone calls it). The OpenCV
+// matcher, the gray pictures and the int16 output are kept
+// and reused from call to call; the
+// matcher is made at the first compute and made anew at each control change.
 class Matcher {
  public:
-  // canvas_h, canvas_w > 0, else DepzError invalid_argument (the reference's ValueError).
+  // canvas_h, canvas_w > 0, else DepzError invalid_argument.
   Matcher(Kind kind, int32_t canvas_h, int32_t canvas_w);
   ~Matcher();
   Matcher(const Matcher &) = delete;
@@ -74,8 +72,8 @@ class Matcher {
   // The value in force of a control (DepzError not_found for an unknown name).
   int32_t control(std::string_view name) const;
   // control_set: coerce (above), store, make the new matcher. Returns the value
-  // stored. Unknown name: DepzError not_found (the reference's KeyError); a value
-  // OpenCV refuses at making the matcher: DepzError invalid_argument with the
+  // stored. Unknown name: DepzError not_found; a value OpenCV refuses at making the matcher: DepzError
+  // invalid_argument with the
   // previous value and matcher kept (R9-02).
   int32_t control_set(std::string_view name, double value);
   // Every control back to its default.
@@ -89,7 +87,7 @@ class Matcher {
   // region.valid_w floats, out_stride_bytes apart. DepzError invalid_argument for
   // pictures of another size or a region outside the canvas; DepzError
   // invalid_argument with details {"opencv": ...} where OpenCV refuses the
-  // parameters for this picture (the reference's cv2.error).
+  // parameters for this picture.
   void compute(const BgrView &left, const BgrView &right, const ValidRegion &region, float *out,
                int64_t out_stride_bytes);
 
@@ -102,8 +100,7 @@ class Matcher {
 
   // Unit tests only (tests/unit_classical.cpp defines MatcherTestAccess; nothing else
   // does): makes the matcher in place of make_matcher, to reach control_set's rollback,
-  // which OpenCV's create never takes for a coerced value (the reference's test patches
-  // cv2.StereoSGBM_create the same way).
+  // which OpenCV's create never takes for a coerced value.
   friend struct MatcherTestAccess;
   cv::Ptr<cv::StereoMatcher> (*factory_for_tests_)(const Matcher &) = nullptr;
 

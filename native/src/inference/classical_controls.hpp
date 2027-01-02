@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The classical matchers' controls (open): the declarations of the reference's
-// SgbmInference ("sgbm", inference/inferences/sgbm.py) and StereoBMInference
+// The classical matchers' controls (open): the declarations of SgbmInference ("sgbm",
+// inference/inferences/sgbm.py) and StereoBMInference
 // ("stereo-bm", stereo_bm.py), and ControlOwner._coerce on them. Apart from the
 // matchers themselves (classical_stereo.hpp) so that what declares an inference's
 // controls (libdepz_inference: depz_inference_controls_*) needs no OpenCV.
@@ -27,7 +27,7 @@ struct EnumMember {
   const char *label;
 };
 
-// One control of a matcher: the reference's IntControl (type "int" or "enum").
+// One control of a matcher (type "int" or "enum").
 struct ControlSpec {
   const char *name;
   const char *type;   // "int" or "enum"
@@ -38,10 +38,10 @@ struct ControlSpec {
   std::span<const EnumMember> members;  // an enum's, in order; empty for an int
 };
 
-// The reference's slug ("sgbm", "stereo-bm") and LABEL.
+// The slug ("sgbm", "stereo-bm") and the label.
 const char *slug(Kind kind) noexcept;
 const char *label(Kind kind) noexcept;
-// Its controls, in the reference's order (ControlOwner.controls()).
+// Its controls, in their order (ControlOwner.controls()).
 std::span<const ControlSpec> controls(Kind kind) noexcept;
 // The control named name, or nullptr.
 const ControlSpec *find_control(Kind kind, std::string_view name) noexcept;
@@ -50,7 +50,7 @@ const ControlSpec *find_control(Kind kind, std::string_view name) noexcept;
 // [min, max] (NaN gives min, as Python's max(min, v)), snapped to the step grid
 // from min (Python's round, halves to even; clamped to max again) and rounded
 // to an int; an enum's value must equal one of its members. Throws DepzError
-// invalid_argument where the reference raises ValueError (not a member).
+// invalid_argument for a value that is not a member.
 int32_t coerce(const ControlSpec &control, double value);
 // The declaration as the shared controls see it (common/controls.hpp).
 controls::ControlDef definition(const ControlSpec &control);

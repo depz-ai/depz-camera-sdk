@@ -4,8 +4,8 @@
  *
  * Over depz/depz.h, depz/inference.h and depz/depth.h: RAII handles (a handle
  * releases its reference when it goes), failures as one exception type,
- * DepzError(code, message, details), with ErrorCode - the reference's model
- * (Python depz_camera_sdk.DepzError, ErrorCode; c_api.md section 6) - and
+ * DepzError(code, message, details), with ErrorCode
+ * (Python: depz_camera_sdk.DepzError, ErrorCode; c_api.md section 6), and
  * base classes for the extensions (Python: FrameSource, Stage,
  * InferenceEngine, DepthInferenceBase; c_api.md section 12).
  *
@@ -347,7 +347,7 @@ class Handle {
 
 }  // namespace detail
 
-/* ---- the records: the C structs under the reference's names ---------------- */
+/* ---- the records: the C structs under Python's names --------------------- */
 /* (contracts/sdk/bindings/cpp_map.json: each alias's Python class) */
 using CaptureMode = depz_mode_t;
 using SourceInfo = depz_source_info_t;
@@ -797,7 +797,7 @@ inline std::vector<CaptureMode> camera_family_modes(const std::string &camera_fa
 }
 
 /* A camera family's mode by its slug: an offered one; one the firmware advertises that the
- * SDK does not offer: DepzError(MODE_NOT_OFFERED) (the reference's message and details); a
+ * SDK does not offer: DepzError(MODE_NOT_OFFERED) (with its message and details); a
  * slug or a family there is none of: DepzError(NOT_FOUND). Python: CameraSpec.get_mode. */
 inline CaptureMode camera_family_mode(const std::string &camera_family, const std::string &slug) {
   auto v = detail::record<CaptureMode>();

@@ -3,8 +3,8 @@
 // The family `pipeline-corrections` (contracts/sdk/pipeline_correction_vectors.json,
 // tools/native/make_pipeline_correction_vectors.py): the user's calibration and correction on
 // a pipeline (depz_pipeline_set_calibration / depz_pipeline_apply_correction; Python:
-// Pipeline.set_calibration / apply_correction) as the reference's Pipeline applies them on a
-// replay. Each case: the recording (every frame, no pacing, looping with "loop"), the case's
+// Pipeline.set_calibration / apply_correction).
+// Each case: the recording (every frame, no pacing, looping with "loop"), the case's
 // replay_calibration_mode (default: the pipeline's, "all"), no stage, its steps in order (a
 // correction, a calibration from its JSON, a calibration control, a start to the end of the
 // recording, frames taken across a loop's wrap, a seek to a frame of the paused replay);

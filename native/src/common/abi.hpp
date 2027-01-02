@@ -35,7 +35,7 @@ namespace depz::detail {
 // ---- failures ------------------------------------------------------------------
 
 // A failure inside the library with the C API's status, a message and its details
-// (a JSON object): the reference's DepzError(code, message, details). guarded()
+// (a JSON object): Python's DepzError(code, message, details). guarded()
 // turns it into the thread's last error.
 class DEPZ_EXCEPTION_VISIBLE DepzError : public std::runtime_error {
  public:

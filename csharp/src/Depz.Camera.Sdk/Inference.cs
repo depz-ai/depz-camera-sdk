@@ -979,8 +979,8 @@ namespace Depz.Camera.Sdk
                     for (var i = 0; i < o.CpuList.Count; i++) cfg->cpu_list[i] = o.CpuList[i];
                     cfg->cpu_list_count = o.CpuList.Count;
                 }
-                // the C ABI's 0 is "the default" (null here): a 0 or less given is the reference's
-                // wrong value, refused here as there (details: engine, option)
+                // the C ABI's 0 is "the default" (null here): a 0 or less given is a wrong value, refused
+                // here (details: engine, option)
                 cfg->num_threads = AtLeastOne(o.NumThreads, "num_threads", engine);
                 cfg->max_concurrent_runs = AtLeastOne(o.MaxConcurrentRuns, "max_concurrent_runs", engine);
                 if (o.Extras != null && o.Extras.Count > 0)

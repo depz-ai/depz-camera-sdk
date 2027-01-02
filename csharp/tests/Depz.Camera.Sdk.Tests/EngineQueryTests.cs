@@ -10,8 +10,8 @@ using Xunit.Abstractions;
 
 namespace Depz.Camera.Sdk.Tests
 {
-    /// <summary>The engines area against the reference: the engine-info vectors
-    /// (contracts/engine-info/vectors.json, the cpu group), list_engines' scopes, the engine
+    /// <summary>The engines area: the engine-info vectors (contracts/engine-info/vectors.json, the cpu
+    /// group), list_engines' scopes, the engine
     /// caches (status, clear and its refusals), the cache root, the catalog's licence and the
     /// engines' class, region limits (engines.json), an inference's controls and first run, a
     /// session's bound slots, the current inference settings and the engine packs' list.</summary>
@@ -73,7 +73,7 @@ namespace Depz.Camera.Sdk.Tests
                 if (!here.Contains(engine)) { absent.Add(engine); continue; }
                 using var s = ModelSession.Open(engine, Repo.Path_(c.GetProperty("model_file").GetString()!.Split('/')),
                     Options(c.GetProperty("options")));
-                Assert.True(expected == s.EngineInfo(), $"{name}: {s.EngineInfo()}, the reference's {expected}");
+                Assert.True(expected == s.EngineInfo(), $"{name}: {s.EngineInfo()}, expected {expected}");
                 ran++;
             }
             _out.WriteLine($"{ran} cases ran; engines not on this host: {string.Join(", ", absent)}");
@@ -261,7 +261,7 @@ namespace Depz.Camera.Sdk.Tests
                 Assert.False(cpu.Installed);   // an empty folder
                 Assert.All(cpu.Components, c => Assert.False(string.IsNullOrEmpty(c.Name)));
                 // an empty folder: verify hashes only what ships with the SDK (the bundled libMNN
-                // on aarch64), as the reference does
+                // on aarch64)
                 var bundled = packs.Packs.SelectMany(p => p.Components)
                     .Where(c => c.Source == "bundled" && c.Installed).Select(c => c.Name).Distinct().Count();
                 Assert.Equal(bundled, DepzInference.VerifyEngines(o));

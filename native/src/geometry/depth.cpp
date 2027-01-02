@@ -46,7 +46,7 @@ void view_disparity_to_depth(const float *disp, int32_t w, int32_t h, const view
       const size_t i = at(u, v, w);
       const float d = disp[i];
       float r = 0.0f;
-      if (sphere) {  // in double, as the reference (float32 sin / cos differ between machines)
+      if (sphere) {  // in double: float32 sin / cos differ between machines
         const double dth = static_cast<double>(d) * win.pitch;
         r = static_cast<float>(static_cast<double>(b) * std::cos(static_cast<double>(cols[static_cast<size_t>(u)]) - dth) /
                                std::sin(dth));

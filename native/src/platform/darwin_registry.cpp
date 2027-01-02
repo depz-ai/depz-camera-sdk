@@ -3,7 +3,7 @@
 // macOS: the USB devices of the IORegistry (IOUSBHostDevice nodes) with the
 // properties the listing reads, opening none (Python: darwin._usb_devices and
 // _iokit_str_prop / _iokit_int_prop). Which of them count is avf_rules'
-// (depz_usb_devices). A failure of IOKit: no devices (the reference fails open).
+// (depz_usb_devices). A failure of IOKit: no devices.
 //
 // Internal; macOS only.
 #include "platform/darwin_registry.hpp"
@@ -46,8 +46,7 @@ std::optional<std::string> str_prop(io_service_t svc, const char *key) {
   return std::string(buf.data());
 }
 
-// A number property as a signed 32-bit number (kCFNumberSInt32Type, as the
-// reference reads it); none when absent or not a number.
+// A number property as a signed 32-bit number (kCFNumberSInt32Type); none when absent or not a number.
 std::optional<int64_t> int_prop(io_service_t svc, const char *key) {
   Property p(svc, key);
   if (p.ref == nullptr || CFGetTypeID(p.ref) != CFNumberGetTypeID()) return std::nullopt;
@@ -63,7 +62,7 @@ std::vector<avf::RegistryDevice> registry_usb_devices() {
   CFMutableDictionaryRef matching = IOServiceMatching("IOUSBHostDevice");
   if (matching == nullptr) return out;
   io_iterator_t it = 0;
-  // (the default main port, 0, as the reference passes it; the call consumes the dictionary)
+  // (the default main port, 0; the call consumes the dictionary)
   if (IOServiceGetMatchingServices(MACH_PORT_NULL, matching, &it) != KERN_SUCCESS) return out;
   while (io_service_t svc = IOIteratorNext(it)) {
     avf::RegistryDevice d;

@@ -21,7 +21,7 @@ class OpenCVBasicCalibration(Calibration):
     _CANVAS_BORDER_MODE = _BORDER_REPLICATE
 
     # cv2.stereoRectify takes -1 (auto) or [0, 1]: -1 is a sentinel the descriptor's range
-    # leaves out; the constructor and control_set keep it (the reference's).
+    # leaves out; the constructor and control_set keep it.
     rectify_alpha = FloatControl(default=0.0, label="Rectify alpha",
                                  min=0.0, max=1.0, step=0.01)
 

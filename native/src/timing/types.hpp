@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The records of frame timing (contracts/camera-timing/FORMAT.md), as the
-// reference has them: FrameTiming (depz_camera_sdk.sources.types), the model
-// of one capture (timing.exposure_model.TimingModel: its numbers and the
+// The records of frame timing (contracts/camera-timing/FORMAT.md): FrameTiming
+// (depz_camera_sdk.sources.types), the model of one capture (timing.exposure_model.TimingModel:
+// its numbers and the
 // family's exposure rules) and a camera's own
 // record of a frame (CameraFrameRecord).
 //

@@ -4,8 +4,7 @@
  *
  * This header is a contract: declarations only. The native SDK
  * (depz-camera-sdk-native, include/depz/depz.h: a copy written by
- * scripts/export_contracts.py) implements it; the reference SDK (Python,
- * depz_camera_sdk) defines the behaviour. contracts/sdk/c_api.md states the
+ * scripts/export_contracts.py) implements it. contracts/sdk/c_api.md states the
  * rules this header follows: naming, ABI and versions, ownership, threads,
  * errors, configuration, defaults, extensions.
  *

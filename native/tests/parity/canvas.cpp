@@ -2,7 +2,7 @@
 //
 // The family `canvas` (contracts/sdk/canvas_vectors.json, tools/native/make_canvas_vectors.py):
 // the pipeline's canvas (contracts/sdk/pipeline.md rule 2) and the delivered images'
-// intrinsics as the reference's Pipeline makes them on a replay of the contract's recording.
+// intrinsics.
 // Each case: the recording (every frame, no pacing), the rectified stream on, no stage (the
 // canvas: canvas_width / canvas_height, else the eye's size) or one stage asking for the case's
 // canvas through the vtable's requested_canvas. Compared: the geometry the stage was prepared

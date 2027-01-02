@@ -57,7 +57,7 @@ depz_status pack_engine_info(const depz::engines::EngineState &s, depz_engine_in
   depz::detail::copy_message(info.unavailable_reason, info.available ? std::string() : s.reason);
   if (depz_status bad = depz::detail::copy_text(info.runtime_version, s.runtime_version, "runtime_version")) return bad;
   info.untested = s.untested ? 1 : 0;
-  // a TensorRT engine its slug's precision, any other its kind's (the reference's _precisions)
+  // a TensorRT engine its slug's precision, any other its kind's
   if (depz_status bad = depz::detail::copy_text(info.precisions, m.precisions_of(s.kind, s.slug), "precisions"))
     return bad;
   std::string opts;  // engines.json options of its kind (EngineInfo.options): "cpus,num_threads" for mnn
@@ -86,7 +86,7 @@ depz_status program_engine_info(const DepzEngine &e, depz_engine_info_t &info) {
   if (depz_status bad = depz::detail::copy_text(info.precisions, e.precisions, "precisions")) return bad;
   info.explicit_only = 0;
   info.hidden = 0;  // a program's engine is offered
-  // the contract's class of its slug: "cpu" unless it names it (the reference's classify_engine)
+  // the contract's class of its slug: "cpu" unless it names it
   info.engine_class = depz::engines::Loader::process().manifest().class_of(e.slug);
   info.installed = 1;
   info.usable = info.available;
@@ -303,8 +303,8 @@ DEPZ_INFERENCE_API depz_status depz_engine_open_with_options(const char *engine,
       return fail(DEPZ_E_INVALID_ARGUMENT, "options_json is not a JSON object");
     std::shared_ptr<DepzEngine> e = find_program_engine(engine);
     if (!e && depz::engines::Loader::process().is_sdk_engine(engine)) e = depz::engines::Loader::process().engine(engine);
-    // an unknown slug is the caller's argument (the reference's make_engine: invalid_argument;
-    // contracts/sdk/error_cases.json make_engine_unknown)
+    // an unknown slug is the caller's argument (invalid_argument; contracts/sdk/error_cases.json
+    // make_engine_unknown)
     if (!e)
       return fail(DEPZ_E_INVALID_ARGUMENT, "no engine of this slug", "{\"engine\": " + depz::detail::json_string(engine) + "}");
     if (e->vt.is_available && !e->vt.is_available(e->vt.user))

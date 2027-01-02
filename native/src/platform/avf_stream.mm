@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // macOS: a camera's capture stream through AVFoundation: see avf_stream.hpp.
-// FFmpeg 8.1's libavdevice/avfoundation.m, step by step where the reference
+// FFmpeg 8.1's libavdevice/avfoundation.m, step by step where the capture
 // depends on it (getDevicesWithMediaType, avf_read_header, add_video_device,
 // configure_video_device, get_video_config, avf_read_packet); the choices are
 // avf_rules'. Compiled with ARC.
@@ -86,7 +86,6 @@ std::string describe(NSError *e) {
 // its start. So a listing asked on the main thread runs the loop's waiting work first, without
 // waiting for more. Not where the loop runs anyway (an app, or this call came from the loop
 // itself): its work must not run inside this call. On another thread nothing can be done here.
-// (depz_camera_tools.runloop, for the reference.)
 void deliver_device_changes() {
 #if !TARGET_OS_IPHONE  // (an app's main loop always runs)
   if (!NSThread.isMainThread) return;

@@ -30,7 +30,7 @@ class WideAngleCalibration(Calibration):
         window, the whole field), canvas-sized (``depz_calibration_with_canvas`` with the
         ``view_*`` options; :attr:`_view_geometry` then says what it is). A region of
         interest is a rectangle of that window's rectified image (the window solved at the
-        frame's size, then cropped to the region), as the reference's."""
+        frame's size, then cropped to the region)."""
         self._check_mutable()
         roi = InferenceRoi.from_dict(roi)
         r = None if roi is None else (roi.x, roi.y, roi.w, roi.h, roi.frame_width)

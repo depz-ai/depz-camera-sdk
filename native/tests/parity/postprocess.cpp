@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The family `postprocess` (contracts/filters/postprocess.json, tools/native/make_postprocess_vectors.py):
-// the depth stage's map step (depth/depth_maps.hpp, the function the stage runs) against the
-// reference's Postprocessor.process with default_filter_chain(): for a stereo and a monocular
+// the depth stage's map step (depth/depth_maps.hpp, the function the stage runs) against the recorded maps
+// with the default filters: for a stereo and a monocular
 // model, every requested-streams combination - which of disparity, depth and the cloud the frame
 // gets - and the values after the filters of each domain, in the domains' order. Bit for bit (a
 // NaN matches any NaN). The canvas is the vectors' analytic one; the filters are depz_filter_*
@@ -57,10 +57,10 @@ using FilterPtr = std::unique_ptr<depz_filter, FilterDeleter>;
 // One map against the vectors' (null: the frame must not have it).
 void compare(Check &c, const std::string &what, bool made, const std::vector<float> &got, const json &want) {
   if (want.is_null()) {
-    c.truth(what + ": made, the reference gives none", !made);
+    c.truth(what + ": made, expected none", !made);
     return;
   }
-  if (!c.truth(what + ": not made, the reference gives one", made)) return;
+  if (!c.truth(what + ": not made, expected one", made)) return;
   const std::vector<float> w = floats_of(want.get<std::string>());
   if (!c.equal(what + " size", got.size(), w.size())) return;
   size_t bad = 0, first = 0;

@@ -220,6 +220,6 @@ try {
 | `model_not_offered` | the licence of "accurate" was not accepted |
 | `aborted` | the call was cancelled by its `signal`, or the pipeline was closed meanwhile |
 | `download_failed` | the model did not load: no network, or the file is not the right one |
-| `capture_stopped`, `no_frames` | the camera was unplugged, or sends nothing |
+| `capture_stopped`, `no_frames` | the camera was unplugged, or sends nothing. Plug it in and open it again. If it does not open again, load the page again: a browser can keep waiting for the camera that was unplugged |
 
 `errorCodeName(code)` gives the name in the table.

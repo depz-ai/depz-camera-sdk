@@ -2,9 +2,8 @@
 //
 // DEPZ cameras through usbfs: the USB device itself (/dev/bus/usb/BBB/DDD, or a descriptor
 // of one a program holds - an Android app's UsbDeviceConnection), with the SDK's own UVC
-// layer (platform/uvc_usb) in place of uvcvideo and V4L2. The port of the reference's
-// platform/usbfs.py (the kernel's ioctls: no libusb) and platform/linux_usbfs.py (the
-// backend); the design is packages/depz-camera-sdk-android/docs/p4-usb-fd-design.md.
+// layer (platform/uvc_usb) in place of uvcvideo and V4L2, by the kernel's
+// ioctls (no libusb); the design is packages/depz-camera-sdk-android/docs/p4-usb-fd-design.md.
 //
 // A camera's os_id is its usbfs node ("/dev/bus/usb/001/002"): open_capture_stream,
 // open_frame_clock and open_camera_controls send such an os_id here. A camera from a
@@ -65,9 +64,9 @@ std::optional<std::string> sysfs_device_dir(int fd);
 namespace testing {
 
 // TESTS ONLY (tests/abi_app_cameras.cpp, a program that links libdepz's code itself): a
-// stand-in for the USB device behind a descriptor that is no usbfs node, as the reference's
-// tests hand add_usb_device a fake transport (tools/usbfs/fake.py). Its code is in a build of
-// the tests alone (DEPZ_USBFS_TEST_SEAM, on with DEPZ_BUILD_TESTS; its mark "usbfs test seam: "
+// stand-in for the USB device behind a descriptor that is no usbfs node.
+// Its code is in a build of the tests alone (DEPZ_USBFS_TEST_SEAM, on with DEPZ_BUILD_TESTS; its mark "usbfs
+// test seam: "
 // is what tools/native/make_dist.py verify refuses in a shipped library): elsewhere set_lookup
 // is not defined and every descriptor goes to the kernel.
 class Device {

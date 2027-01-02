@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The attached DEPZ cameras from each system's raw facts (camera_listing.hpp):
-// the reference's platform.base.match_usb_device and the list_cameras of
-// platform.linux / .windows / .darwin, which contracts/cameras/listing.json
-// pins (parity family camera-listing).
+// the match of a capture device with its USB device and the lists of Linux, Windows and macOS, which
+// contracts/cameras/listing.json pins (parity family camera-listing).
 #include "camera_listing.hpp"
 
 #include "platform/camera_link.hpp"
@@ -90,7 +89,7 @@ std::optional<ListedCamera> identify_named(const std::string &reported, const st
   UsbDescriptor d = match_usb_device(reported, usb).value_or(UsbDescriptor{reported, {}, {}, {}, {}});
   const std::string label = d.name && !d.name->empty() ? *d.name : reported;
   auto c = identify(std::nullopt, label, d.usb_serial, d.vid, d.pid);
-  if (c) c->usb_port = d.usb_port;  // the write lock's key, as the reference's VideoDeviceInfo.usb_port
+  if (c) c->usb_port = d.usb_port;  // the write lock's key
   return c;
 }
 
@@ -150,7 +149,7 @@ std::vector<ListedCamera> list_windows(const NamedCaptureFacts &facts) {
     seen.push_back(name);
     auto c = identify_named(name, facts.usb_devices);
     if (!c) continue;
-    // the reference's _encode_os_id: ffmpeg's dshow input binds on the name as it is
+    // FFmpeg's dshow input binds on the name as it is
     c->os_id = std::to_string(position) + "\x1f" + std::to_string(name_index) + "\x1f" + name;
     c->device = name;
     out.push_back(std::move(*c));

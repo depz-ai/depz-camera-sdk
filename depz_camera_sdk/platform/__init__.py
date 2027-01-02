@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The system's camera listing for the vendored ``system`` module (the reference's
-``depz_camera_sdk.platform.current_backend``, its listing part only), over
+"""The system's camera listing for the vendored ``system`` module,
+ over
 ``depz_list_cameras``: the attached DEPZ cameras, none opened or read. Internal: a program
 reaches cameras through ``scan_cameras`` / ``find_camera`` / ``CameraSource``, and the list
 through ``system_info(list_cameras=True)``."""
@@ -15,7 +15,7 @@ __all__: list = []
 
 @dataclass(frozen=True, slots=True)
 class VideoDeviceInfo:
-    """One listed DEPZ camera (the reference's ``VideoDeviceInfo``, its listing fields)."""
+    """One listed DEPZ camera."""
 
     os_id: str
     name: str

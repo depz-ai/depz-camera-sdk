@@ -146,7 +146,9 @@ DEPZ_API depz_status depz_pipeline_start(depz_pipeline *p, depz_progress_event_f
  * reopen (or the reopen not finished in that time: a camera that sends
  * nothing can block its open), the pipeline gives up on it: with no limit
  * (-1) DEPZ_E_NO_FRAMES (details "seconds", "camera_resets") instead of
- * waiting for ever, until a frame comes again; with a limit DEPZ_E_TIMEOUT as before. One consumer only
+ * waiting for ever, until a frame comes again; with a limit DEPZ_E_TIMEOUT as before. A camera whose
+ * USB bus cannot carry it (only damaged pictures come): DEPZ_E_USB_BANDWIDTH at once, without a
+ * reopen, until a frame comes again. One consumer only
  * (with depz_pipeline_wait_photo: see there). Python: get(). */
 DEPZ_API depz_status depz_pipeline_get(depz_pipeline *p, int32_t timeout_ms, depz_frame **out);
 
@@ -183,7 +185,7 @@ DEPZ_API depz_status depz_pipeline_wait_photo(depz_pipeline *p, int32_t timeout_
  * wait returns). A web copy of a correction not sent yet stays in memory
  * (depth 1) and is caught up from the camera at the next start. Frames still
  * held stay valid. The SDK's threads are joined, not left to end later; the
- * exceptions, as in the reference: a worker wedged in its source's grab (a
+ * exceptions: a worker wedged in its source's grab (a
  * camera that never returns a frame) or waiting for an engine's run is given
  * up after 5 s - stop returns (a warning), the worker keeps the library loaded
  * and ends on its own (the source closed when the grab comes back, the run
@@ -218,7 +220,7 @@ DEPZ_API void depz_pipeline_release(depz_pipeline *p);
  * DEPZ_E_CAMERA_PERMISSION_DENIED, DEPZ_E_USB_BANDWIDTH (the source stays
  * closed, the worker runs without frames: no_frames). Before start, after
  * stop or on a source that is not live (a replay): DEPZ_OK with reopened 0,
- * nothing touched, as in the reference. Blocks up to timeout_ms (-1: no
+ * nothing touched. Blocks up to timeout_ms (-1: no
  * limit); then DEPZ_E_TIMEOUT, the reopen going on (its end is the source's
  * state: frames again, or none). A call while a reset is under way (also one
  * past its limit) starts no second close and reopen: it waits, within its
@@ -232,7 +234,7 @@ DEPZ_API void depz_pipeline_release(depz_pipeline *p);
  * (no limit). */
 DEPZ_API depz_status depz_pipeline_reset_camera_source(depz_pipeline *p, int32_t timeout_ms, int32_t *reopened);
 
-/* The last problem of a running pipeline (no_frames, capture_stopped, ...):
+/* The last problem of a running pipeline (no_frames, usb_bandwidth, capture_stopped, ...):
  * out->code DEPZ_OK when none. Python: last_error. */
 DEPZ_API depz_status depz_pipeline_last_error(depz_pipeline *p, depz_error_t *out);
 
@@ -264,8 +266,7 @@ typedef struct {
   uint32_t struct_size;
   int32_t is_running;
   char model[48];                /* model slug */
-  char variant[48];              /* native only: the variant the model was built with (the
-                                    reference's PipelineInfo has no variant yet) */
+  char variant[48];              /* the variant the model was built with */
   char engine[48];               /* the engine it runs on */
   int32_t input_width, input_height;  /* the depth model's input, else the canvas's; before the
                                     first canvas, the size it will have: a stage's request, the

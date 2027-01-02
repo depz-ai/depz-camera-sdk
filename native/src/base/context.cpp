@@ -134,7 +134,7 @@ DEPZ_API depz_status depz_context_cache_dir(const depz_context *ctx, char *buf, 
 
 DEPZ_API int64_t depz_host_clock_ns(void) {
   return depz::detail::guarded_or<int64_t>(int64_t{0}, [&]() -> int64_t {
-    // The reference's host_clock_ns() (timing/host_clock.cpp).
+    // timing/host_clock.cpp
     return depz::timing::host_clock_ns();
   });
 }

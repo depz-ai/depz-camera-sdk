@@ -108,8 +108,7 @@ std::optional<rec::ojson> calibration_packet(depz_pipeline *p, depz_source &s) {
   const rec::Replay &r = *s.replay;
   // The pipeline's own calibration (Python: _calibration_packet("start") of
   // active_calibration). While it is the base, or a replay's packet adopted whole, and no
-  // control of the calibration was set: the JSON it was read from, as the reference's
-  // _to_dict() gives it back (exact).
+  // control of the calibration was set: the JSON it was read from.
   bool as_read = false;
   int64_t idx = -1;
   std::optional<std::array<double, 4>> correction;
@@ -212,7 +211,7 @@ void replay_options(depz_pipeline *p, depz_source &src, rec::RecorderOptions &o)
 // Windows' retry): a new CameraCapture each time, so the providers ask the source for
 // whichever is open (never a CameraCapture*: it would dangle), pts_us and the counters go
 // on, and the source gives its fan-out to each new capture (open_camera). The size, the
-// mode and the format are the same device's after a reopen: taken once, as the reference.
+// mode and the format are the same device's after a reopen: taken once.
 void camera_options(depz_pipeline *p, depz_source &src, rec::RecorderOptions &o) {
   depz_source *sp = &src;
   {
@@ -353,7 +352,7 @@ std::shared_ptr<const depz::geometry::Calibration> take_frame(depz_pipeline *p, 
   if (p->recorder && !p->fans_out && f.has_payload) feed_locked(p, rec_frame(f));
   if (f.payload_status != DEPZ_OK) {
     // A program's source gave no bytes for this frame: not recorded; the recording stops
-    // with that failure (the reference's writer error), and last_error tells it.
+    // with that failure, and last_error tells it.
     if (p->recorder) p->recorder->fail(f.payload_status, f.payload_message);
     std::lock_guard<std::mutex> elock(p->emu);
     p->last = StoredError{f.payload_status, "DepzError: " + f.payload_message, f.payload_details};
@@ -469,7 +468,7 @@ DEPZ_API depz_status depz_recording_pause(depz_pipeline *p) {
   return guarded([&]() -> depz_status {
     if (p == nullptr) return depz::detail::null_argument("p");
     std::lock_guard<std::mutex> lock(p->rmu);
-    if (p->recorder) p->recorder->pause();  // nothing recorded: nothing to do (the reference)
+    if (p->recorder) p->recorder->pause();  // nothing recorded: nothing to do
     return DEPZ_OK;
   });
 }
@@ -526,8 +525,8 @@ DEPZ_API depz_status depz_recording_capture_still(depz_pipeline *p, const char *
       if (p->recorder && p->recorder->is_running()) return fail(DEPZ_E_INVALID_STATE, "recording already in progress");
       p->still = taken;
     }
-    // taken off at every end, an exception of start or stop too (the reference's finally): left
-    // set, the next recording would keep one frame only
+    // taken off at every end, an exception of start or stop too: left set, the next recording would keep one
+    // frame only
     struct Disarm {
       depz_pipeline *p;
       ~Disarm() {
@@ -565,7 +564,7 @@ DEPZ_API depz_status depz_source_recording_tracks_json(const depz_source *s, cha
   return guarded([&]() -> depz_status {
     if (s == nullptr) return depz::detail::null_argument("s");
     if (!s->replay) return fail(DEPZ_E_INVALID_ARGUMENT, "the source is not a recording");
-    // (before the first open there are none: {}; a close keeps them, as the reference)
+    // (before the first open there are none: {}; a close keeps them)
     return depz::detail::write_text(rec::recording_json(s->replay->tracks_json()), buf, cap, needed);
   });
 }

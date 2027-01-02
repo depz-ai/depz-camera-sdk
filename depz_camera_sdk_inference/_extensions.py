@@ -3,18 +3,18 @@
 own-model callbacks call (``_native.inference_custom``, ``src/native/extensions.cpp``;
 ``depz_inference_create_custom``). The native depth stage then runs it as a catalog model.
 
-The model is the reference's interface: a :class:`~depz_camera_sdk_depth.DepthInferenceBase`
+The model is a :class:`~depz_camera_sdk_depth.DepthInferenceBase`
 (or any ``InferenceBase``) subclass with ``input_size``, ``MONO``, ``OUTPUTS_DEPTH``,
 ``warmup``, ``set_intrinsics``, ``submit`` -> a future, ``postprocess`` and ``engine_info``.
-The pipeline runs it as the reference's worker does, with frames in flight (the C vtable's
+The pipeline runs it with frames in flight (the C vtable's
 asynchronous runs): ``submit`` on the canvases gives the run (its future), the library's run
 thread waits for the future and then calls ``postprocess`` on its result with the canvas's
 layout (the whole canvas: the native depth stage takes the valid region itself), in submit
 order; a dropped frame drops its future. The model's ``parallel_runs`` is the inference's
-``max_concurrent_runs``: a pipeline without ``pipeline_depth`` keeps one more frame in flight,
-as the reference. A native ``infer`` (``depz_inference_infer``) is the same pair at once.
+``max_concurrent_runs``: a pipeline without ``pipeline_depth`` keeps one more frame in flight.
+A native ``infer`` (``depz_inference_infer``) is the same pair at once.
 
-Differences from the reference:
+What to know:
 
 - The canvases ``submit`` gets are read-only views of the library's copies, valid until the
   run's future has been used (its ``postprocess``) or dropped. A model that keeps one longer
@@ -27,7 +27,7 @@ Differences from the reference:
   made; the library coerces a value to the declaration, then calls ``control_set``. A
   model reads them in ``postprocess`` (after its ``submit``): the adapter tells the library
   the ``depth_scale`` / ``depth_offset`` each map was made with (``complete_with_scale``),
-  so the fit can use every depth a packet carries, as the reference's. For that a set waits
+  so the fit can use every depth a packet carries. For that a set waits
   for a running ``postprocess`` (:class:`_ControlsLock`).
 
 Lifetimes. The model holds its native inference (``InferenceBase._depz_native_inference``
@@ -59,8 +59,8 @@ def _layout(h: int, w: int) -> CanvasLayout:
 
 
 class _ControlsLock:
-    """A model's controls and its ``postprocess``, one at a time (the reference's worker does
-    both). The wait has an end: a ``postprocess`` that itself asks the pipeline for a control
+    """A model's controls and its ``postprocess``, one at a time.
+ The wait has an end: a ``postprocess`` that itself asks the pipeline for a control
     waits for the setter, which would wait for it here; the set then goes on, and the adapter
     sees that the scale changed under it."""
 
@@ -114,7 +114,7 @@ class _ModelAdapter:
     # ── the asynchronous runs (the pipeline's path): a run is (future, canvas height, width) ──
 
     def submit(self, left: np.ndarray, right):
-        # as the reference's depth stage: the right canvas, None for a mono model
+        # the right canvas, None for a mono model
         future = self._model.submit(left, None if self._mono else right)
         return (future, left.shape[0], left.shape[1])
 
@@ -156,7 +156,7 @@ class _ModelAdapter:
 
     @staticmethod
     def cancel(run) -> None:
-        """The frame was dropped: its future is dropped, as the reference's worker does."""
+        """The frame was dropped: its future is dropped."""
 
     # ── the controls (the model's ControlOwner; the C vtable's control_*) ──
 
@@ -216,8 +216,8 @@ def _depth_output(model) -> int:
 
 
 def _ceiling(model) -> float:
-    """The model's disparity ceiling for the native depth stage (the reference's
-    ``max_disparity_px``: the catalog's for a slug of the catalog, else the model's own;
+    """The model's disparity ceiling for the native depth stage
+    (``max_disparity_px``: the catalog's for a slug of the catalog, else the model's own;
     ``None``: 0, no ceiling)."""
     value = getattr(model, "max_disparity_px", None)
     return float(value) if value is not None else 0.0
@@ -228,7 +228,7 @@ def native_inference(model, *, variant: str = "", engine: str = "") -> "_native.
     what the native depth stage runs; the caller keeps ``model`` alive (the adapter holds it
     weakly). ``variant`` / ``engine``: for information (``info()``, and the pipeline's
     ``depz_pipeline_info``: its engine and model_label); without ``engine``, the model's own
-    ``engine_slug`` (a model on an engine, NeuralInferenceBase: the reference's label
+    ``engine_slug`` (a model on an engine, NeuralInferenceBase: the label
     "<slug> on <engine>")."""
     if not engine:
         try:
@@ -239,7 +239,7 @@ def native_inference(model, *, variant: str = "", engine: str = "") -> "_native.
     h, w = model.input_size
     slug = getattr(model, "SLUG", "") or type(model).__name__
     try:
-        label = model.label           # the reference's PipelineInfo.model_label: the model's own
+        label = model.label           # PipelineInfo.model_label: the model's own
     except Exception:
         label = ""
     return _native.inference_custom(
@@ -259,7 +259,7 @@ def _parallel_runs(model) -> int:
 def own_model_infos(native_slugs) -> list:
     """The :class:`ModelInfo` of every registered model the native catalog does not list
     (a program's own, :func:`register_inference`), for ``list_models`` to merge with the
-    catalog's (the reference lists both, sorted by slug)."""
+    catalog's."""
     from .registry import _registered, model_info
     known = set(native_slugs)
     return [model_info(cls) for cls in _registered() if cls.SLUG not in known]

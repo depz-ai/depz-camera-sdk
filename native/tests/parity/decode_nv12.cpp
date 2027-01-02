@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The family `decode-nv12` (contracts/imaging/decode_nv12.json): macOS's NV12 frames
-// (the MJPEG the system decoded) as the reference decodes them. For each payload,
-// eye layout and reduce: the gray (FrameSource.decode_to_gray: the Y plane) and, at
-// reduce 1, the BGR (decode_to_bgr: COLOR_YUV2BGR_NV12) - size, sha256 of the rows
+// (the MJPEG the system decoded). For each payload, eye layout and reduce: the gray
+// (FrameSource.decode_to_gray: the Y plane) and, at reduce 1, the BGR (decode_to_bgr: COLOR_YUV2BGR_NV12) -
+// size, sha256 of the rows
 // (exact) and mean - and, with no turn and no swap, the recorder's frame (nv12_to_jpeg) decoded
 // again, its mean within mean_tolerance; the image buffer's slack cut by the trim
 // (trim_to_nv12_size); payloads that decode to nothing (short, empty, odd sizes);

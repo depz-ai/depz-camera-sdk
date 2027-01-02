@@ -79,7 +79,7 @@ std::unique_ptr<MediaSource> open_media_source(const std::string &os_id) {
       if (auto refusal = windows_open_refusal(os_id, static_cast<uint32_t>(e.hr), e.what)) throw *refusal;
     }
   }
-  throw windows_busy_refusal(os_id, static_cast<uint32_t>(last.hr), last.what, kAttempts);
+  throw windows_last_refusal(os_id, static_cast<uint32_t>(last.hr), last.what, kAttempts);
 }
 
 }  // namespace depz::platform::win

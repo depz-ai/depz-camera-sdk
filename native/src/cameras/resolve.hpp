@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Resolving a listed camera (the reference's camera_info.resolve_camera), the
-// open parts, in their order: the refusals of the device itself (refuse_unusable
+// Resolving a listed camera, the open parts, in their order: the refusals of the device itself
+// (refuse_unusable
 // and the scheme it names), then, after the calibration (closed: the
 // camera_calibration hook, depz::cal::camera_base_calibration), the model and
 // its family's spec. src/base/cameras.cpp runs them for depz_scan_cameras /
@@ -44,13 +44,13 @@ struct Resolved {
 // The calibration step: none, or its refusal.
 using ReadCalibration = std::function<std::optional<Refusal>()>;
 
-// The refusals of the device itself, by its identity alone (the reference's refuse_unusable):
-// old firmware (legacy_camera), another DEPZ form (unrecognised_camera), a serial that is not
+// The refusals of the device itself, by its identity alone: old firmware (legacy_camera), another DEPZ form
+// (unrecognised_camera), a serial that is not
 // valid or another product id than its variant's (invalid_serial); none for a camera of today.
 std::optional<Refusal> refuse_identity(const DeviceFacts &d);
 
-// refuse_unusable + resolve_camera of the reference, in its order: old firmware,
-// another DEPZ form, a serial that is not valid, a scheme the SDK cannot read,
+// The refusals, in this order: old firmware, another DEPZ form, a serial that is not valid, a scheme the SDK
+// cannot read,
 // the calibration (read_calibration; a build without the closed part has none:
 // pass an empty function), the family's spec.
 std::optional<Refusal> resolve_device(const DeviceFacts &d, const ReadCalibration &read_calibration, Resolved &out);

@@ -127,7 +127,7 @@ Result run_lens_models(const std::filesystem::path &contracts) {
     }
   }
   {
-    // Kannala-Brandt past 90 degrees and past theta_max (kb4_vectors.json, the reference's kb4_model)
+    // Kannala-Brandt past 90 degrees and past theta_max (kb4_vectors.json)
     const json v = load(root / "kb4_vectors.json");
     const double tpx = v["tolerance_px"], trad = v["tolerance_rad"];
     for (const json &m : v["models"]) {
@@ -150,7 +150,7 @@ Result run_lens_models(const std::filesystem::path &contracts) {
     }
   }
   {
-    // a steep real splined lens (splined_steep_vectors.json, the reference's damped Newton)
+    // a steep real splined lens (splined_steep_vectors.json)
     const json v = load(root / "splined_steep_vectors.json");
     const double trad = v["tolerance_rad"].get<double>();
     const lens::SplinedLens l = lens::splined_lens_from_name(v["lensmodel"].get<std::string>());

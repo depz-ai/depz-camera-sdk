@@ -6,8 +6,7 @@
 // timing/exposure_model.hpp; a family without one is timed by its frames'
 // arrival (section 6) and its exposure is unknown (half the period).
 //
-// Thread-safe as the reference's: frame() from the capture thread,
-// note_control() from any thread that wrote or read a control,
+// Thread-safe: frame() from the capture thread, note_control() from any thread that wrote or read a control,
 // note_frame_record() from the thread that reads the camera's records.
 //
 // Internal: never installed.

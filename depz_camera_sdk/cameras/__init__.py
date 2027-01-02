@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Camera discovery (the reference's ``depz_camera_sdk.cameras``) over
+"""Camera discovery over
 ``depz_scan_cameras`` / ``depz_find_camera`` / ``depz_camera_*``.
 
 :func:`scan_cameras` gives every attached camera with what it can be used for
@@ -97,7 +97,7 @@ def _capture_mode(d: dict) -> CaptureMode:
 
 # The library's resolved camera of each base calibration find_camera / scan_cameras made,
 # by the calibration object (weakly: an entry goes with its calibration; the camera holds
-# nothing of it). CameraInfo is the reference's frozen, slotted record of its own fields
+# nothing of it). CameraInfo is a frozen, slotted record of its own fields
 # alone, so the camera is not one of them: a CameraInfo whose base_calibration is such an
 # object is that camera's, any other (built by hand, from a recording's record, or given
 # another calibration) is opened by its serial with its own calibration (CameraSource).
@@ -155,7 +155,7 @@ class CameraInfo:
     def _of(cls, cam: "_native.Camera") -> "CameraInfo":
         i = cam.info()
         source = _SOURCES.get(i["calibration_source"])
-        # what the reference's _base_record gives the properties (the rest of it stays in the
+        # what _base_record gives the properties (the rest of it stays in the
         # library: the correction store's)
         record = {"firmware": i["firmware"], "number": i["calibration_number"],
                   "format": i["calibration_scheme"], "crc": i["calibration_crc"],
@@ -218,8 +218,8 @@ class CameraInfo:
         from .camera_spec import camera_family_controls
         return camera_family_controls(self.camera_family)
 
-    # The stored calibration's facts (depz_camera_info_t), as the reference reads its
-    # _base_record: None for a camera record that came from a recording or was built by hand.
+    # The stored calibration's facts (depz_camera_info_t): None for a camera record that came from a
+    # recording or was built by hand.
     @property
     def calibration_number(self) -> Optional[int]:
         """The number of the camera's calibration (1 for the factory one,
@@ -394,7 +394,7 @@ def find_camera(serial: Optional[str] = None, web: bool = True, *, usb_fd: Optio
     ``camera_not_found`` when the device is gone."""
     if usb_fd is not None:
         import sys
-        if sys.platform not in ("linux", "android"):  # the reference's refusal, before the arguments
+        if sys.platform not in ("linux", "android"):  # refused before the arguments are read
             raise DepzError(ErrorCode.UNSUPPORTED_PLATFORM,
                             f"a camera from a usbfs descriptor is Linux's (and Android's), not {sys.platform}'s",
                             {"platform": sys.platform})
@@ -561,7 +561,7 @@ def camera_family_modes(camera_family: str) -> "tuple[CaptureMode, ...]":
     return spec.modes if spec is not None else ()
 
 
-# the reference's name, the same function (last: camera_spec builds its specs with _capture_mode)
+# the public name, the same function (last: camera_spec builds its specs with _capture_mode)
 from .camera_spec import camera_family_controls  # noqa: E402
 
 

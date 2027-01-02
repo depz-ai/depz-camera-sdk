@@ -86,8 +86,8 @@ struct Component {
   // Or: the text before the version in the library's bytes ("librknnrt version: "), for a
   // runtime with no ELF version definition. Read from the file; nothing is loaded.
   std::string version_marker;
-  // An environment variable naming the library file to use instead of any search (the
-  // reference's DEPZ_RKNN_RUNTIME); ignored in a privileged process, as DEPZ_ENGINE_PATH.
+  // An environment variable naming the library file to use instead of any search
+  // (DEPZ_RKNN_RUNTIME); ignored in a privileged process, as DEPZ_ENGINE_PATH.
   std::string override_env;
   std::string licence_id, licence_url;
   bool licence_acceptance = false;
@@ -190,15 +190,14 @@ struct Manifest {
   // The pack that serves an engine slug, or nullptr. A device number after the
   // engine's slug ("openvino-GPU.1") is the engine's ("openvino-GPU").
   const Pack *pack_of_engine(const std::string &slug) const;
-  // engines.json explicit_only / hidden, of a slug or its engine ("openvino-GPU.1": "openvino-GPU"),
-  // as the reference's describe_engines (EngineInfo.explicit_only, .hidden).
+  // engines.json explicit_only / hidden, of a slug or its engine ("openvino-GPU.1": "openvino-GPU").
   bool is_explicit_only(const std::string &slug) const;
   bool is_hidden(const std::string &slug) const;
   // engines.json engine_class of a slug's engine, as its frozen id (depz_engine_class_t);
-  // an engine it does not name is "cpu" (the reference's classify_engine).
+  // an engine it does not name is "cpu".
   int32_t class_of(const std::string &slug) const;
-  // What an engine computes in (EngineInfo.precisions), comma-separated, as the reference's
-  // registry._precisions: a TensorRT engine its slug's own precision ("tensorrt-fp16": "fp16"),
+  // What an engine computes in (EngineInfo.precisions), comma-separated:
+  // a TensorRT engine its slug's own precision ("tensorrt-fp16": "fp16"),
   // an engine with precisions of its own (engines.json provider_options: onnx-coreml-npu) those,
   // any other engine its kind's (engines.json engines[].precisions: onnx "fp32,tf32").
   std::string precisions_of(const std::string &kind, const std::string &slug) const;

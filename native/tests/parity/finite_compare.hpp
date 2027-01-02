@@ -12,7 +12,7 @@
 //   class (both NaN, or the same infinity), compared by class, never through the
 //   inequality.
 //
-// The reference's tooling has the same rule in tools/finite_compare.py.
+// The Python tools have the same rule in tools/finite_compare.py.
 #pragma once
 
 #include <cmath>

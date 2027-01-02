@@ -11,7 +11,7 @@ namespace Depz.Camera.Sdk
     /// said, a serial, a path...). There are no subclasses: switch on <see cref="Code"/>.</summary>
     public sealed class DepzException : Exception
     {
-        /// <summary>No message: the code's meaning (errors.json), as the reference.</summary>
+        /// <summary>No message: the code's meaning (errors.json).</summary>
         public DepzException(ErrorCode code, string? message = null, IDictionary<string, object?>? details = null)
             : base(string.IsNullOrEmpty(message) ? code.Meaning() : message)
         {
@@ -32,8 +32,8 @@ namespace Depz.Camera.Sdk
         public string DetailsJson => Json.Write(Details);
 
         /// <summary>The code a user callback's own exception (not a DepzException) is given where
-        /// it crosses into the library; internal, as the reference's boundary mappings are (its
-        /// public error_code() is gone: every public call raises only DepzException).</summary>
+        /// it crosses into the library; internal.
+        /// </summary>
         internal static ErrorCode BoundaryCodeOf(Exception exception)
         {
             switch (exception)

@@ -39,6 +39,18 @@ ros2 launch depz_camera depz_cameras.launch.py cameras:=demo=clip.mkv
 ros2 run depz_camera camera_node --ros-args -r __ns:=/demo -p recording:=clip.mkv -p loop:=false    # once, then the node ends
 ```
 
+It can be paused, and it jumps to a time from its beginning. The services have the types of `ros2 bag play`:
+
+```bash
+ros2 service call /demo/recording/pause rosbag2_interfaces/srv/Pause
+ros2 service call /demo/recording/seek rosbag2_interfaces/srv/Seek "{time: {sec: 12, nanosec: 500000000}}"
+ros2 service call /demo/recording/resume rosbag2_interfaces/srv/Resume
+```
+
+A paused recording that jumps stays paused and sends the one picture there. `recording/seek` answers `success: false` for a time the recording does not have; the log says why.
+With `slam:=true` a jump begins a new walk, in the saved map when the walk before began in one, else in an empty map.
+`/diagnostics` has `recording` (`playing`, `paused`), `recording_frame`, `recording_frames` and `recording_length_s`.
+
 ### SLAM
 
 The rectified pair with short exposures and no depth; a stereo SLAM program reads `left/image_rect`, `right/image_rect` and the two

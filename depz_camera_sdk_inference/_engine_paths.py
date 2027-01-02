@@ -8,13 +8,10 @@ wheel's library folder with ``depz_engine_add_search_path``, and finds the pinne
 changed and the shared engines directory is not added (it could shadow pip's pinned
 versions).
 
-The reference's base pre-loads the -bundled CUDA wheels in Python (cuda_runtime.py: Linux
-``onnxruntime.preload_dlls``, Windows WinDLL + PATH) because its engines run ONNX Runtime and
-TensorRT in Python. The client does not, on purpose: nothing is pre-loaded for the engines in
-Python here; the native loader, given these folders, pre-loads each pack component's libraries by
+Nothing is pre-loaded for the engines in Python, on purpose: the native loader, given these folders, pre-loads each pack component's libraries by
 absolute path before the runtime (and on Windows puts their folders on the process's PATH:
-engines/dll_path.hpp), which is what the reference's pre-load achieves. The CUDA check of
-``host_info(check_cuda_libs=True)`` (cuda_libs.missing_runtime_libs, the reference's) loads its
+engines/dll_path.hpp). The CUDA check of
+``host_info(check_cuda_libs=True)`` (cuda_libs.missing_runtime_libs) loads its
 probe libraries (cuBLAS-Lt, cuDNN) from the same wheel folders by absolute path: the same files
 the native loader is given, so no second copy.
 
@@ -58,7 +55,7 @@ def _package_dirs(name: str) -> list[Path]:
 
 # The environment's own copy of a runtime the installer puts beside it, not a wheel:
 # ``<environment>/lib/librknnrt.so`` (installer --rknn-runtime download / its kept copy;
-# rknn_engine.runtime_path's rule, the reference's). Given to the loader as a search folder
+# rknn_engine.runtime_path's rule). Given to the loader as a search folder
 # only when the file is there, before the system's paths (a board image without
 # /usr/lib/librknnrt.so: Armbian, Radxa's ROCK 5C / 4D, 2026-12-13).
 ENVIRONMENT_RUNTIMES: tuple[str, ...] = ("librknnrt.so",)

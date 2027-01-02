@@ -29,8 +29,7 @@ using json = nlohmann::json;
 
 struct Result {
   size_t passed = 0, failed = 0;  // vectors (the items the family counts)
-  // Vectors of the family that this port does not run on purpose (the reference's
-  // writers, which are tools and never ported), with why: counted, not failed.
+  // Vectors of the family that this port does not run on purpose, with why: counted, not failed.
   size_t not_ported = 0;
   // Vectors this run cannot compare here, with why in the notes: a device or a
   // vendor file this machine lacks (an engine family's GPU / NPU runs, its wheel
@@ -105,7 +104,7 @@ class Check {
 
   // |got - want| <= tol (abs) or tol * max(1, |want|) (rel), both finite (finite_compare.hpp).
   // A non-finite `want` is the contract's own: a JSON number is finite, so the runner decoded it
-  // from the contract's explicit encoding (estimator_vectors: "null where the reference has NaN");
+  // from the contract's explicit encoding (estimator_vectors: null where the answer is NaN);
   // there `got` must be the same non-finite class (both NaN, the same infinity). Any other
   // non-finite value, a `got` against a finite `want` above all, is a mismatch.
   bool close(const std::string &what, double got, double want, double tol, bool rel = false,

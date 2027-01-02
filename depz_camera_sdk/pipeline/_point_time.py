@@ -5,7 +5,7 @@
 
 A packet can outlive or leave its frame: pickled to another process, or changed by the program
 (``dataclasses.replace``, another disparity). The library has no such frame, so there the
-reference's own rule (``timing/point_time.py``, a copy) answers over the library's canvas maps."""
+same rule in Python (``timing/point_time.py``) answers over the library's canvas maps."""
 from __future__ import annotations
 
 import weakref

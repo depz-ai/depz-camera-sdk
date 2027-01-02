@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // macOS capture's rules without the system (src/platform/avf_rules): FFmpeg's
-// avfoundation demuxer as the reference's DarwinBackend runs it (FFmpeg 8.1,
-// libavdevice/avfoundation.m), checked on every system.
+// avfoundation demuxer (FFmpeg 8.1, libavdevice/avfoundation.m), checked on every system.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
@@ -326,7 +325,7 @@ TEST_CASE("the macOS listing: AVFoundation's devices and the IORegistry's, fed i
   CHECK(listed[1].os_id == "2:none");
   CHECK(listed[1].name == "DEPZ Varius v2.1");
   CHECK(listed[1].pid == std::optional<std::string>("acb8"));
-  // the IORegistry unreadable: the names alone decide (the reference fails open)
+  // the IORegistry unreadable: the names alone decide
   const auto by_name = depz::platform::list_macos(depz::platform::macos_listing_facts(devices, {}));
   REQUIRE(by_name.size() == 2);
   CHECK(by_name[0].serial == "RRX6L1PSJ4");

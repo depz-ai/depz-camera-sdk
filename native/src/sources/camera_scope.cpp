@@ -46,7 +46,7 @@ depz_control_t bare(const std::string &name, std::optional<double> value) {
   return o;
 }
 
-// Python's repr() of the value a program gave (the reference's warning: %r).
+// Python's repr() of the value a program gave.
 std::string value_repr(const ojson &v) {
   if (v.is_string()) return depz::py::str_repr(v.get<std::string>());
   if (v.is_boolean()) return v.get<bool>() ? "True" : "False";
@@ -405,15 +405,15 @@ void apply_initial_controls(platform::CameraControls &handle, ExposureSettings *
     auto failed = [&] {
       if (warn) warn("initial control " + depz::py::str_repr(name) + "=" + value_repr(given) + " failed (non-fatal)");
     };
-    // the public paths' refusal of a storage control (CameraScope::set), as the reference's
-    // control handle raises it: warned of and skipped
+    // the public paths' refusal of a storage control (CameraScope::set):
+    // warned of and skipped
     if (is_storage_control(name)) {
       failed();
       continue;
     }
     const std::optional<double> v = py_float(given);
     // float() refused it, or the handle's int() cannot (nan, inf), or no integer the
-    // control carries (the reference's struct.pack of a 32-bit value)
+    // control carries
     if (!v || !std::isfinite(*v) || std::fabs(*v) >= 9.2e18) {
       failed();
       continue;

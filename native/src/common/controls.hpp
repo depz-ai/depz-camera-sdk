@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// A control's declaration and the coercion of a value to it: the reference's
-// Control (_controls.py) and ControlOwner._coerce, the one copy every native
-// owner of controls uses (the pipeline's own, a stage's, a model's, a filter's).
+// A control's declaration and the coercion of a value to it, the one copy every native owner of controls
+// uses (the pipeline's own, a stage's, a model's, a filter's).
 // Parity: contracts/controls.json "coercion" (family controls), exact.
 //
 // Internal: never installed.
@@ -52,8 +51,7 @@ struct Member {
   std::string label;
 };
 
-// The reference's Control: what the value is, its range and grid (NaN when
-// open), its members (a menu), its default.
+// A control: what the value is, its range and grid (NaN when open), its members (a menu), its default.
 struct ControlDef {
   std::string name;
   std::string label;
@@ -71,8 +69,8 @@ struct ControlDef {
 
 // ControlOwner._coerce of a number (depz_control_set_number) and of a text
 // (depz_control_set_text): the value stored. Throws detail::DepzError with the
-// code the reference's exception maps to (errors.error_code): invalid_argument
-// (ValueError: a text that is no number, not a member, NaN to an int) or internal
+// code of Python's exception (errors.error_code): invalid_argument (ValueError: a text that is no number,
+// not a member, NaN to an int) or internal
 // (OverflowError: an infinity to an int).
 Value coerce(const ControlDef &c, double value);
 Value coerce(const ControlDef &c, std::string_view value);
@@ -91,15 +89,14 @@ bool fill_member(const ControlDef &c, size_t i, depz_enum_member_t *out);
 // The control of that name, or nullptr.
 const ControlDef *find(std::span<const ControlDef> defs, std::string_view name);
 
-// The reference's ControlOwner: an object with controls (the pipeline's own, a stage, an
-// inference, a filter, the calibration). The dispatch of depz_controls_* (base/controls.cpp)
+// An object with controls (the pipeline's own, a stage, an inference, a filter, the calibration). The
+// dispatch of depz_controls_* (base/controls.cpp)
 // reaches every scope through this; an owner gives its declarations and stores a coerced
-// value, side effects included (control_set overrides in the reference: a matcher
-// rebuilt, an invariant such as ZClip's max > min applied).
+// value, side effects included (a matcher rebuilt, an invariant such as ZClip's max > min applied).
 class Owner {
  public:
   virtual ~Owner() = default;
-  // The declarations, in the reference's order (the span outlives the owner's next call).
+  // The declarations, in their order (the span outlives the owner's next call).
   virtual std::span<const ControlDef> definitions() const = 0;
   // control_get: the current value (none: Python None).
   virtual std::optional<Value> get(const ControlDef &c) const = 0;
@@ -113,8 +110,8 @@ class Owner {
   const ControlDef &resolve(std::string_view name) const;
   // control_set of a number / a text: resolve, coerce, store; returns the value stored
   // (get() after the store: an invariant's correction shows). A read-only control is
-  // DEPZ_E_INVALID_ARGUMENT. Virtual as the reference's control_set overrides: an owner
-  // that takes a value before the coercion (OpenCVBasicCalibration's rectify_alpha -1,
+  // DEPZ_E_INVALID_ARGUMENT. Virtual: an owner that takes a value before the coercion
+  // (OpenCVBasicCalibration's rectify_alpha -1,
   // "auto") overrides it, keeps that value with store(), and calls Owner::set otherwise.
   virtual std::optional<Value> set(std::string_view name, double value);
   virtual std::optional<Value> set(std::string_view name, std::string_view value);

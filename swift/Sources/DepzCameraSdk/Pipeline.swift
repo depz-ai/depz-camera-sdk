@@ -72,9 +72,8 @@ public struct RecalibrationConfig: Sendable, Equatable {
     }
 }
 
-/// How a pipeline runs (Python: PipelineConfig). The defaults are the C ABI's. A value the
-/// reference refuses is refused by the native SDK when the pipeline is made (`invalid_argument`,
-/// the reference's message).
+/// How a pipeline runs (Python: PipelineConfig). The defaults are the C ABI's. A wrong value
+/// is refused by the native SDK when the pipeline is made (`invalid_argument`).
 public struct PipelineConfig: Sendable, Equatable {
     /// nil: depth with stages, rectified without.
     public var streams: Streams?
@@ -102,7 +101,7 @@ public struct PipelineConfig: Sendable, Equatable {
     /// The eye a mono model sees; nil: left (a recording: the eye it recorded).
     public var monoEye: Eye?
 
-    /// The C config's default engineStallAfterS (30 s; the reference's ENGINE_STALL_AFTER_S).
+    /// The C config's default engineStallAfterS (30 s).
     public static var defaultEngineStallAfterS: Double {
         var c = depz_pipeline_config_t()
         depz_pipeline_config_init(&c)
@@ -541,7 +540,7 @@ public final class Pipeline {
             throw DepzError(.invalidArgument, "unknown stream", details: ["stream": .int(Int64(stream.rawValue))])
         }
         let now = try info().streams
-        // what each stream needs (the reference's _STREAM_DEPS)
+        // what each stream needs
         let needs: [(stream: Streams, on: Streams)] = [(.depth, [.disparity]), (.cloud, [.disparity, .depth])]
         var want = now.union(stream).union(needs.first { $0.stream == stream }?.on ?? [])
         if !enabled {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Decoding through OpenCV, as the reference: see decode.hpp.
+// Decoding through OpenCV: see decode.hpp.
 #include "sources/decode.hpp"
 #include "sources/picture_mark.hpp"
 

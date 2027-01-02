@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A native failure as the reference's :class:`~depz_camera_sdk.errors.DepzError`.
+"""A native failure as a :class:`~depz_camera_sdk.errors.DepzError`.
 
 ``_native``'s exception translator calls :func:`_from_native` with the C ABI's status
-value, message and details (a JSON object's text). ``errors.py`` is the reference's
-own module (vendored).
+value, message and details (a JSON object's text). ``errors.py`` has the
+class and the codes.
 """
 from __future__ import annotations
 
@@ -31,8 +31,8 @@ def _pip_route(pack: str) -> str:
 
 # The packs whose runtime is a library the SDK loads from the engines folder, not a Python
 # package (engines.json python_runtimes with a "library": RKNN2). No pip extra brings them: their
-# route is install_engines([pack]), as the reference's install_command says. The inference
-# package, which has the catalog, tells them (:func:`_set_engines_folder_packs`).
+# route is install_engines([pack]). The inference package, which has the catalog, tells them
+# (:func:`_set_engines_folder_packs`).
 _ENGINES_FOLDER_PACKS: "frozenset[str]" = frozenset()
 
 
@@ -44,7 +44,7 @@ def _set_engines_folder_packs(packs) -> None:
 def _install_route(pack: str) -> str:
     """How a user of this distribution installs an engine pack: ``install_engines([pack])``
     (``depz_camera_sdk_inference``) for a pack loaded from the engines folder, else its pip
-    extra (the reference's ``install_command``)."""
+    extra."""
     if pack in _ENGINES_FOLDER_PACKS:
         return f"install_engines([{pack!r}])"
     return _pip_route(pack)
@@ -53,8 +53,8 @@ def _install_route(pack: str) -> str:
 def _python_install_route(message: str, details: dict) -> str:
     """The native install command renamed to this package's: the pack the native SDK chose,
     as its pip extra or its ``install_engines`` call (:func:`_install_route`), in details
-    "install" and in the message (the reference's words: contracts/sdk/porting.md, "No engine
-    installed names the fix")."""
+    "install" and in the message (contracts/sdk/porting.md, "No engine installed names
+    the fix")."""
     native = details.get("install")
     pack = native[len(_NATIVE_INSTALL):] if isinstance(native, str) and native.startswith(_NATIVE_INSTALL) else ""
     if not pack or any(c.isspace() for c in pack):

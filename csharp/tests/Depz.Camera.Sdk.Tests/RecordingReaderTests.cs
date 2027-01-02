@@ -38,7 +38,7 @@ namespace Depz.Camera.Sdk.Tests
                 if (src.FrameCount != r.GetProperty("frame_count").GetInt64()) bad.Add($"{file}: frame count {src.FrameCount}");
                 if (src.DurationUs != r.GetProperty("duration_us").GetInt64()) bad.Add($"{file}: duration {src.DurationUs}");
                 var fps = r.GetProperty("fps_measured").GetDouble();
-                if (src.FpsMeasured is not double m || Math.Abs(m - fps) > 1e-9 * fps) bad.Add($"{file}: measured rate {src.FpsMeasured}, the reference's {fps}");
+                if (src.FpsMeasured is not double m || Math.Abs(m - fps) > 1e-9 * fps) bad.Add($"{file}: measured rate {src.FpsMeasured}, expected {fps}");
                 if (src.FpsTarget != r.GetProperty("fps_target").GetDouble()) bad.Add($"{file}: target rate {src.FpsTarget}");
                 if (src.T0MonotonicNs != r.GetProperty("t0_monotonic_ns").GetInt64()) bad.Add($"{file}: t0 monotonic {src.T0MonotonicNs}");
                 if (src.T0UtcNs != r.GetProperty("t0_utc_ns").GetInt64()) bad.Add($"{file}: t0 utc {src.T0UtcNs}");
@@ -49,8 +49,7 @@ namespace Depz.Camera.Sdk.Tests
             Assert.Equal(4, n);
         }
 
-        /// <summary>RawFrame.DeviceTime and FrameRecord of every frame of every recording of the vectors,
-        /// as the reference reader gives them (Python: RawFrame.device_time, frame_record): tiny_stereo's
+        /// <summary>RawFrame.DeviceTime and FrameRecord of every frame of every recording of the vectors (Python: RawFrame.device_time, frame_record): tiny_stereo's
         /// device times (a PTS past 2^31 among them), tiny_mono's camera records (one frame without).</summary>
         [Fact]
         public void Every_frame_of_the_vectors_has_the_reference_readers_device_time_and_frame_record()
@@ -75,7 +74,7 @@ namespace Depz.Camera.Sdk.Tests
                     var dt = want.GetProperty("device_time");
                     if (dt.ValueKind == JsonValueKind.Null)
                     {
-                        if (got.DeviceTime != null) bad.Add($"{at}: a device time the reference has not ({got.DeviceTime})");
+                        if (got.DeviceTime != null) bad.Add($"{at}: a device time the vectors have not ({got.DeviceTime})");
                     }
                     else
                     {
@@ -83,19 +82,19 @@ namespace Depz.Camera.Sdk.Tests
                         var w = new UvcFrameTime(dt.GetProperty("sequence").GetInt64(), dt.GetProperty("buffer_ns").GetInt64(),
                             dt.GetProperty("headers").GetInt64(), dt.GetProperty("complete").GetBoolean(), Opt(dt, "pts"),
                             Opt(dt, "first_data_stc"), Opt(dt, "eof_stc"), Opt(dt, "sync_stc"), Opt(dt, "sync_host_ns"));
-                        if (got.DeviceTime != w) bad.Add($"{at}: device time {got.DeviceTime}, the reference's {w}");
+                        if (got.DeviceTime != w) bad.Add($"{at}: device time {got.DeviceTime}, expected {w}");
                     }
                     var fr = want.GetProperty("frame_record");
                     if (fr.ValueKind == JsonValueKind.Null)
                     {
-                        if (got.FrameRecord != null) bad.Add($"{at}: a frame record the reference has not ({got.FrameRecord})");
+                        if (got.FrameRecord != null) bad.Add($"{at}: a frame record the vectors have not ({got.FrameRecord})");
                     }
                     else
                     {
                         records++;
                         var w = new CameraFrameRecord(fr.GetProperty("frame").GetInt64(), fr.GetProperty("counter").GetInt64(),
                             fr.GetProperty("exposure_lines").GetInt64(), fr.GetProperty("frame_length_lines").GetInt64());
-                        if (got.FrameRecord != w) bad.Add($"{at}: frame record {got.FrameRecord}, the reference's {w}");
+                        if (got.FrameRecord != w) bad.Add($"{at}: frame record {got.FrameRecord}, expected {w}");
                     }
                 }
                 src.Close();

@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Online recalibration through the C ABI, as the reference's
-// tests/test_recalibration_controller.py runs it: a live program's own camera
-// (depz_source_create_custom) whose right eye sits ROWS_OFF rows lower than its
-// calibration says, the calibration its own (the source's calibration callback, as the
-// reference's FrameSource gives one), driven only by depz_* calls.
+// Online recalibration through the C ABI: a live program's own camera (depz_source_create_custom) whose
+// right eye sits ROWS_OFF rows lower than its calibration says, the calibration its own (the source's
+// calibration callback)
+// driven only by depz_* calls.
 // No correction store: a program's source has no camera controls (storage "none").
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "abi_recalibration_scene.hpp"
@@ -27,8 +26,7 @@
 std::vector<depz_recal_sample_t> wrapped_samples(depz_pipeline *p);
 std::vector<depz_recal_event_t> wrapped_history(depz_pipeline *p);
 
-// The base everything below stands on (the reference's public twin
-// test_continuous_mode_aligns_the_eyes_of_a_programs_camera).
+// The base everything below stands on.
 TEST_CASE("continuous mode aligns the eyes of a program's camera") {
   Context c;
   depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_CONTINUOUS);
@@ -204,9 +202,8 @@ static depz_source *small_camera_source(depz_context *ctx, int rows_off) {
 }
 
 // test_a_frame_too_small_is_not_measured_on, on a program's camera (no correction store): eyes
-// of 320 px. A frame whose eyes are smaller than 640 px (the reference's
-// recalibration.MEASURE_EYE_WIDTH) is not measured on: nothing is corrected - not on a trigger
-// either - and the status says why (reason "low_resolution", state not_enough_data).
+// of 320 px. A frame whose eyes are smaller than 640 px is not measured on: nothing is corrected - not on a
+// trigger either - and the status says why (reason "low_resolution", state not_enough_data).
 TEST_CASE("a frame too small is not measured on") {
   Context c;
   depz_source *s = small_camera_source(c.ctx, ROWS_OFF);
@@ -528,7 +525,7 @@ TEST_CASE("stopping the pipeline fails a trigger in flight") {
   Context c;
   Camera *cam = nullptr;
   // nothing to fix: a trigger needs several measurements, so it cannot finish on the frame
-  // already handed over (the reference replaces _next_frame instead)
+  // already handed over
   depz_pipeline *p = pipeline(c.ctx, DEPZ_RECAL_MANUAL, 0, nullptr, 0, &cam);
   REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
   CHECK(reached([&] { return status(p).measurements >= 1; }));
@@ -545,8 +542,7 @@ TEST_CASE("stopping the pipeline fails a trigger in flight") {
   depz_pipeline_release(p);
 }
 
-// TODO(n/live-rec-source handed over): apply_correction on a program's own source (the
-// reference's test_apply_correction_*: the correction on the source's own calibration),
+// TODO(n/live-rec-source handed over): apply_correction on a program's own source,
 // once L1's source-calibration callback is in this branch's base.
 
 // TESTS ONLY: the stand-in camera of DEPZ_TEST_STAND_IN_CAMERA (src/platform/stand_in_camera.hpp,
@@ -627,7 +623,7 @@ TEST_CASE("the test-only stand-in camera: inert unless set, a bad file refused, 
     REQUIRE(listed(ctx, &serials) == DEPZ_OK);
     CHECK(serials == "ANSTANDIN0;");
     {  // depz_source_grab of the camera: never opened invalid_state; closed after an open no frame
-       // (DEPZ_E_TIMEOUT: the reference's reopen gap, CameraSource.grab -> None)
+       // (DEPZ_E_TIMEOUT: the reopen gap; Python: CameraSource.grab gives None)
       depz_camera *cam = nullptr;
       REQUIRE(depz_find_camera(ctx, "ANSTANDIN0", &cam) == DEPZ_OK);
       depz_source *src = nullptr;
@@ -697,8 +693,8 @@ TEST_CASE("the test-only stand-in camera: inert unless set, a bad file refused, 
         depz_camera_list_release(l);
       };
 #if !defined(_WIN32)
-      // another program's lock, taken as the reference's depz_camera_metadata_codec._camlock takes it: flock on
-      // <folder>/serial-ANSTANDIN0.lock (the key rule: contracts/sdk/camera_lock_keys.json)
+      // another program's lock, taken: flock on <folder>/serial-ANSTANDIN0.lock (the key rule:
+      // contracts/sdk/camera_lock_keys.json)
       fs::create_directories(locks);
       const std::string file = (locks / "serial-ANSTANDIN0.lock").string();
       auto lock_file = [&](int how) {

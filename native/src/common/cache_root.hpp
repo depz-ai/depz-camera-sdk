@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The SDK's cache root (models, the engines' caches), resolved as the reference
-// does (depz_camera_sdk.cache_dir.get_cache_dir with configure()'s rule for the
-// chosen folder):
+// The SDK's cache root (models, the engines' caches), in this order:
 //
 //   - a chosen folder (depz_config_t.cache_dir; Python Settings.cache_dir):
 //     os.path.abspath(os.path.expanduser(folder));
@@ -228,7 +226,7 @@ inline std::string chosen_root(const Inputs &in, const std::string &folder) {
 
 }  // namespace detail
 
-// The cache root; nullopt where the reference raises (no home it can find).
+// The cache root; nullopt when there is no home it can find.
 inline std::optional<std::string> resolve_cache_root(const Inputs &in) {
   using namespace detail;
   if (in.cache_dir && !in.cache_dir->empty()) return chosen_root(in, *in.cache_dir);
@@ -299,9 +297,9 @@ inline std::string data_root_now(const char *data_dir) {
   return resolve_data_root(in).value_or("");
 }
 
-// The root the closed view tables (no context of their own) keep their disk cache in: the reference's
-// get_cache_dir() is one per process (configure()), here the root of the context made last; before any
-// context, this process's default. "" where there is no root (no home folder): no disk cache.
+// The root the closed view tables (no context of their own) keep their disk cache in:
+// the root of the context made last; before any context, this process's default. "" where there is no root
+// (no home folder): no disk cache.
 inline std::string process_root(const std::string *set = nullptr) {
   static std::mutex mu;
   static std::optional<std::string> root;

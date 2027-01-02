@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The standard filters (the reference's depz_camera_sdk_depth.filters): one class per
-// filter, the chain default_filter_chain() gives, in its order. Each works on the map of
-// its domain in place (a dropped value becomes 0; a point 0, 0, 0) and computes what the
-// reference's numpy code computes, value for value (float32 where numpy is float32, the
-// comparisons against a control in float32 as NumPy 2 casts a Python float, the statistics
+// The standard filters: one class per filter, the chain default_filter_chain() gives, in its order. Each
+// works on the map of
+// its domain in place (a dropped value becomes 0; a point 0, 0, 0) and computes what
+// NumPy computes, value for value (float32 where numpy is float32, the comparisons against a control in
+// float32 as NumPy 2 casts a Python float, the statistics
 // of stat_outlier in float64 with numpy's pairwise sums). Built with -ffp-contract=off.
 //
 // The controls: a filter is given values already coerced (ControlOwner._coerce) and keeps
 // its own rules in set (zclip's and bbox's max above min, temporal_ema forgetting its frame
-// when turned off), as the reference's control_set overrides.
+// when turned off).
 #pragma once
 
 #include <cstdint>
@@ -25,8 +25,7 @@ namespace depz::filters {
 enum class Domain { disparity, depth, point_cloud };
 const char *domain_name(Domain d) noexcept;  // "disparity", "depth", "point_cloud"
 
-// One control (the reference's BoolControl / IntControl / FloatControl): min, max and
-// step NaN for a bool.
+// One control: min, max and step NaN for a bool.
 struct ControlDef {
   const char *name;
   const char *type;  // "bool", "int", "float"
@@ -52,13 +51,13 @@ class Filter {
   virtual const char *slug() const noexcept = 0;   // SLUG
   virtual const char *label() const noexcept = 0;  // LABEL
   virtual Domain domain() const noexcept = 0;      // OPERATES_ON
-  // controls(), in the reference's order; the first is "enabled".
+  // controls(), in the order they are listed; the first is "enabled".
   std::span<const ControlDef> controls() const noexcept { return defs_; }
   const ControlDef *find(std::string_view name) const noexcept;
   // control_get; an unknown name: DepzError not_found.
   double get(std::string_view name) const;
   // control_set of a coerced value: stores it, applies the filter's rules and returns the
-  // value the reference's control_set returns. An unknown name: DepzError not_found.
+  // value then in force. An unknown name: DepzError not_found.
   virtual double set(std::string_view name, double coerced);
   virtual void set_context(const Context &) {}
   virtual void reset() {}

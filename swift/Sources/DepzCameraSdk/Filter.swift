@@ -136,8 +136,8 @@ public final class Filter {
     /// The value of the control of name (Python: Filter.control_get); a bool: 0 / 1.
     public func controlGet(_ name: String) throws(DepzError) -> ControlValue? { try control(name).value }
 
-    /// Sets a control, coerced as the reference coerces it (clamped, snapped, an int rounded; a
-    /// bool: nonzero true) (Python: Filter.control_set); the value stored. A value the coercion
+    /// Sets a control, coerced (clamped, snapped, an int rounded; a bool: nonzero true) (Python:
+    /// Filter.control_set); the value stored. A value the coercion
     /// refuses (NaN to an int): `invalid_argument`, the value in force kept.
     @discardableResult
     public func controlSet(_ name: String, _ value: Double) throws(DepzError) -> ControlValue? {

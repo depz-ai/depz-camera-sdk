@@ -22,7 +22,7 @@ namespace Depz.Camera.Sdk.Interop
         }
 
         /// <summary>Details as the binding keeps them: a JSON object; anything else is
-        /// kept under "details" (as the reference's _from_native).</summary>
+        /// kept under "details".</summary>
         public static Dictionary<string, object?> ParseDetails(string text)
         {
             if (string.IsNullOrEmpty(text)) return new Dictionary<string, object?>();

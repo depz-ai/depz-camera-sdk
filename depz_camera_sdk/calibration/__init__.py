@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Stereo and mono calibrations (the reference's ``depz_camera_sdk.calibration``)
+"""Stereo and mono calibrations
 over the C ABI's ``depz_calibration_*`` calls.
 
 A :class:`Calibration` is read from the SDK calibration JSON
@@ -12,7 +12,7 @@ of a pinhole model) are set with ``control_set``; it rectifies onto a model's ca
 into depth and points.
 
 The native calibration is a value: a change makes a new one, which this object
-takes in place of the old (the reference's objects change in place).
+takes in place of the old.
 """
 from .base import (
     Calibration,

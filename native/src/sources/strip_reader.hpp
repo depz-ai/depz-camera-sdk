@@ -50,7 +50,7 @@ enum class StripResult {
   kNone,        // no strip, and the pictures were clean long enough to say so
   kUnfinished,  // no strip, and too few clean pictures
 };
-const char *strip_result_name(StripResult r) noexcept;  // the reference's word; "" for kReading
+const char *strip_result_name(StripResult r) noexcept;  // its word; "" for kReading
 
 // The calibration out of one stream's first pictures. A new one for every stream.
 class StripReader {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The host clock, ns: the reference's host_clock_ns() (time.perf_counter_ns /
-// time.monotonic_ns): CLOCK_MONOTONIC on Linux, QueryPerformanceCounter on Windows,
+// The host clock, ns (Python: time.perf_counter_ns / time.monotonic_ns): CLOCK_MONOTONIC on Linux,
+// QueryPerformanceCounter on Windows,
 // mach_absolute_time on macOS (contracts/camera-timing/timing.json). One
 // implementation for depz_host_clock_ns and the capture's arrival times.
 //

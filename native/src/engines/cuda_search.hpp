@@ -3,8 +3,8 @@
 // Where a CUDA line's runtime libraries are looked for, and the reason when they are not there:
 // the rules the onnx plugin's build applies (engines/onnx/cuda_lines.hpp: its probe loads from
 // PATH's absolute folders) and the loader's describe applies from files (loader.cpp
-// library_file), so both find the same libraries and say the same words. The reference's
-// cuda_libs.path_search_dirs / unlisted_install_dirs / missing_runtime_message. All text UTF-8.
+// library_file), so both find the same libraries and say the same words.
+// All text UTF-8.
 #pragma once
 
 #include <algorithm>
@@ -22,7 +22,7 @@ namespace depz::engines {
 namespace detail {
 
 // A folder's text for "is it on PATH?": normalised, no trailing separator, ASCII lower case on
-// Windows (the reference's os.path.normcase(os.path.normpath(...))). UTF-8 in and out.
+// Windows. UTF-8 in and out.
 inline std::string path_key(const std::filesystem::path &p) {
   std::string s = depz::u8::str(p.lexically_normal().make_preferred());
   while (s.size() > 1 && (s.back() == '/' || s.back() == '\\')) s.pop_back();
@@ -45,7 +45,7 @@ inline std::vector<std::filesystem::path> children_starting(const std::filesyste
 }  // namespace detail
 
 // Whether a PATH entry names a folder by itself: Windows, a drive and its root (C:\, C:/) or a
-// UNC share (\\server\share); elsewhere, from '/'. The reference's cuda_libs._absolute_dir.
+// UNC share (\\server\share); elsewhere, from '/'.
 inline bool absolute_dir(const std::string &entry, bool windows) {
   if (windows) {
     const auto c = static_cast<unsigned char>(entry.empty() ? 0 : entry[0]);
@@ -58,7 +58,7 @@ inline bool absolute_dir(const std::string &entry, bool windows) {
 // The folders of a PATH text (UTF-8) the CUDA probe looks in, in order: its absolute entries
 // (surrounding blanks and double quotes dropped). An empty, "." or other relative entry names the
 // current folder of whatever program the SDK is in, where anyone may have put a DLL: never
-// searched. The reference's cuda_libs.path_search_dirs.
+// searched.
 inline std::vector<std::string> path_search_dirs(const std::string &path, char sep, bool windows) {
   std::vector<std::string> out;
   for (size_t start = 0; start <= path.size();) {
@@ -77,8 +77,8 @@ inline std::vector<std::string> path_search_dirs(const std::string &path, char s
 // hold one of `missing` but are not among `path`'s searched folders (path_search_dirs; PATH's text,
 // `sep` between folders): an install the libraries' search does not see (cuDNN's installer adds no
 // folder to PATH). The places: NVIDIA GPU Computing Toolkit/CUDA/v<major>.*/bin[/x64] and
-// NVIDIA/CUDNN/v9.*/bin/<major>.*[/x64]; sorted by their text. All text UTF-8. The reference's
-// cuda_libs.unlisted_install_dirs (asked on Windows only, by the onnx plugin and the loader's describe).
+// NVIDIA/CUDNN/v9.*/bin/<major>.*[/x64]; sorted by their text. All text UTF-8.
+// (Asked on Windows only, by the onnx plugin and the loader's describe.)
 inline std::vector<std::string> unlisted_install_dirs(int major, const std::vector<std::string> &missing,
                                                       const std::string &program_files, const std::string &path,
                                                       char sep, bool windows) {
@@ -114,8 +114,7 @@ inline std::vector<std::string> unlisted_install_dirs(int major, const std::vect
 
 // onnx-cuda's unavailable reason when the line's libraries do not load: what is missing, the
 // engine pack that brings them (`install`: depz engines install cudaNN-bundled), NVIDIA's own
-// installers as the other way, and the installed folders the search does not see. The
-// reference's cuda_libs.missing_runtime_message, word for word.
+// installers as the other way, and the installed folders the search does not see.
 inline std::string missing_runtime_message(int major, const std::vector<std::string> &missing, bool windows,
                                            const std::string &install, const std::vector<std::string> &unlisted) {
   const std::string m = std::to_string(major);

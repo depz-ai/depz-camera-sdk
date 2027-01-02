@@ -84,7 +84,7 @@ std::string resolve_camera_os_id(const std::string &serial, const std::string &b
   try {
     devices = list();
   } catch (const std::exception &) {
-    // (the reference logs a warning here; the native SDK has no log path yet: porting.md)
+    // no log here
     return bound;
   }
   if (const ListedCamera *d = listed_as(serial, devices)) return d->os_id;
@@ -125,8 +125,13 @@ void CameraCapture::open() {
     nlohmann::ordered_json details = nlohmann::ordered_json::parse(e.details(), nullptr, false);
     if (!details.is_object()) details = nlohmann::ordered_json::object();
     details["serial"] = o_.serial;
-    throw DepzError(e.code(), "camera " + (o_.serial.empty() ? o_.node : o_.serial) + ": " + e.what(),
-                    details.dump());
+    std::string why = e.what();
+    if (e.code() == DEPZ_E_USB_BANDWIDTH)  // the system says it does not fit: who is there already
+      if (const std::optional<platform::BusLoad> bus = bus_load(); bus && !bus->others.empty()) {
+        why += ": " + bus->names(false) + (bus->others.size() == 1 ? " uses" : " use") + " the same USB bus";
+        details["shares_bus_with"] = nlohmann::ordered_json::parse(bus->others_json());
+      }
+    throw DepzError(e.code(), "camera " + (o_.serial.empty() ? o_.node : o_.serial) + ": " + why, details.dump());
   }
   capture_w_ = stream_->width();
   capture_h_ = stream_->height();
@@ -189,6 +194,8 @@ void CameraCapture::open() {
     clock_open_ = clock_ != nullptr;
     grabbed_ = dropped_ = without_time_ = 0;
     headerless_ = false;
+    damage_.reset();
+    damaged_in_a_row_ = damage_judged_ns_ = 0;
     right_eye_ = RightEyeCheck::Verdict::open;
   }
   sequence_ = o_.frames_read_before - o_.frames_skipped_before;  // the frames' sequence goes on across a reopen
@@ -217,7 +224,7 @@ RightEyeCheck::Verdict CameraCapture::right_eye(int32_t timeout_ms) {
 }
 
 namespace {
-// The settle pauses of both stacks (the reference's SETTLE_PAUSES): 5.0 s in all.
+// The settle pauses of both stacks: 5.0 s in all.
 // (Windows: the open and the find; macOS: the find; [[maybe_unused]] elsewhere, where Clang warns of an unused constant)
 [[maybe_unused]] constexpr int kSettlePausesMs[] = {250, 500, 1000, 1250, 2000};
 }  // namespace
@@ -316,10 +323,9 @@ std::unique_ptr<CameraCapture> open_capture(const std::function<CaptureOptions()
     } catch (const DepzError &e) {
       if (e.code() != DEPZ_E_CAMERA_NOT_FOUND || attempt >= retry.pauses_ms.size()) throw;
       const int ms = retry.pauses_ms[attempt];
-      // INFO, as the reference's "camera ... not found (...); looking again in ... s" (CameraSource.open's
+      // INFO, "camera ... not found (...); looking again in ... s" (CameraSource.open's
       // settle loop): a camera that settles after a close is looked for again; the failed try itself
-      // was already a warning (the pump's "stream stopped while it opened", the reference's "camera
-      // open attempt N/3 failed").
+      // was already a warning (the pump's "stream stopped while it opened").
       if (log)
         log(DEPZ_LOG_INFO, std::string("camera open: ") + e.what() + "; tried again in " + std::to_string(ms) + " ms");
       if (retry.pause) retry.pause(ms);
@@ -496,7 +502,14 @@ void CameraCapture::pump() {
       std::optional<platform::StreamFrame> f = stream_->next(100);
       if (!f) continue;
       const int64_t arrival_ns = now_ns();
-      if (f->payload.empty()) continue;
+      if (f->payload.empty()) {
+        if (f->error) note_damaged(arrival_ns);
+        continue;
+      }
+      if (std::exchange(damaged_in_a_row_, 0) > 0) {
+        std::lock_guard<std::mutex> lock(mu_);
+        damage_.reset();
+      }
       if (!f->ts_ns) {
         // Nothing to place the frame in time: skipped, counted (packets_without_time).
         std::lock_guard<std::mutex> lock(mu_);
@@ -601,17 +614,61 @@ void CameraCapture::note_cut(const recording::RecFrame &raw, int64_t arrival_ns)
     std::lock_guard<std::mutex> lock(mu_);
     cut_++;
   }
-  // at most a line in 10 s (the reference's THROTTLE)
+  // at most a line in 10 s
   if (!o_.log || (cut_logged_ns_ && arrival_ns - *cut_logged_ns_ < kCutLogNs)) return;
   cut_logged_ns_ = arrival_ns;
   o_.log(DEPZ_LOG_WARNING, "frame " + std::to_string(raw.sequence) + " dropped: a part of its JPEG is missing (" +
                                std::to_string(raw.payload.size()) + " bytes; frames_lost counts it)");
 }
 
+std::optional<platform::BusLoad> CameraCapture::bus_load() const {
+  return o_.bus_load ? o_.bus_load(o_.node) : platform::usb_bus_load(o_.node);
+}
+
+std::optional<Damage> CameraCapture::damage() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return damage_;
+}
+
+void CameraCapture::note_damaged(int64_t arrival_ns) {
+  if (damaged_in_a_row_++ == 0) damaged_since_ns_ = damage_judged_ns_ = arrival_ns;
+  if (damaged_in_a_row_ < kDamagedFrames || arrival_ns - damage_judged_ns_ < kDamagedNs) return;
+  damage_judged_ns_ = arrival_ns;
+  Damage d{damaged_in_a_row_, bus_load()};
+  bool first = false;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    first = !damage_;
+    damage_ = d;
+  }
+  if (first && o_.log)
+    o_.log(DEPZ_LOG_WARNING, "camera " + (o_.serial.empty() ? o_.node : o_.serial) + " " + d.words());
+}
+
+std::string Damage::words() const {
+  const std::string what = "sends only damaged pictures (" + std::to_string(frames) + " in a row): ";
+  if (starved())
+    return what + "it shares its USB bus with " + bus->names(true) + ", and together they need more than the bus carries (" +
+           std::to_string(bus->link_bytes()) + " of " + std::to_string(platform::kUsbBusCarries) +
+           " bytes at a time). What helps: " + platform::usb_bus_advice();
+  if (bus && !bus->others.empty())
+    return what + "a bad cable or plug, or too little room on the USB bus, which it shares with " + bus->names(false) +
+           ". Try another cable, and try without the other";
+  return what + "try another cable, then another USB port";
+}
+
+DepzError Damage::error(const std::string &serial, const std::string &node, const std::string &mode) const {
+  nlohmann::ordered_json details{{"os_id", node}, {"mode", mode}, {"serial", serial}};
+  details["bytes_needed"] = bus->link_bytes();
+  details["bytes_available"] = platform::kUsbBusCarries;
+  details["shares_bus_with"] = nlohmann::ordered_json::parse(bus->others_json());
+  return DepzError(DEPZ_E_USB_BANDWIDTH, "camera " + (serial.empty() ? node : serial) + " " + words(), details.dump());
+}
+
 void CameraCapture::log_stop(const char *what) {
   if (!o_.log) return;
   // during the open (set_opening): that try's failure, which open_capture tells (tried again
-  // while the camera settles, or raised): a warning, as the reference's failed open attempt
+  // while the camera settles, or raised): a warning
   if (opening_.load()) o_.log(DEPZ_LOG_WARNING, std::string("camera stream stopped while it opened: ") + what);
   else o_.log(DEPZ_LOG_ERROR, std::string("camera pump thread crashed: ") + what);
 }
@@ -676,8 +733,7 @@ std::function<void()> CameraCapture::note_write(std::string_view name, double va
 }
 
 namespace {
-// One control as it reads now; none when it cannot be read (the reference's get() of None,
-// or its exception: the control is skipped).
+// One control as it reads now; none when it cannot be read.
 std::optional<std::optional<double>> read_control(platform::CameraControls &c, std::string_view name) {
   try {
     const std::optional<int64_t> v = c.get(std::string(name));
@@ -690,7 +746,7 @@ std::optional<std::optional<double>> read_control(platform::CameraControls &c, s
 
 std::unique_ptr<FrameRecords> CameraCapture::open_records() {
   if (!o_.open_frame_records) return nullptr;
-  // the mode's model (the reference: timing_model of the mode's fourcc and height)
+  // the mode's model
   std::string fourcc = o_.fourcc;
   for (char &c : fourcc)
     if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');

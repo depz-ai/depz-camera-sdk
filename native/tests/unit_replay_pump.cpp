@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The realtime replay's pump and a pause that lands while it makes a frame: the
-// reference's tests/test_mkv_source_edges.py::test_a_pause_while_the_pump_makes_a_frame_holds_that_frame,
-// on the native Replay. A pause() after the pump's pause check, while it turns the packet
+// The realtime replay's pump and a pause that lands while it makes a frame. A pause() after the pump's
+// pause check, while it turns the packet
 // into a frame, must not let that frame into the slot pause() emptied: it is held until
 // resume(), then it is the first frame out. The pause is made inside that window
-// deterministically, through the Replay's unit-test seam (set_test_frame_made), as the
-// reference's test wraps its pump's _packet_to_raw / _dispatch_frame.
+// deterministically, through the Replay's unit-test seam (set_test_frame_made).
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
@@ -74,7 +72,7 @@ TEST_CASE("a pause while the pump makes a frame holds that frame: after resume i
       paused_in_window = true;
     }
   });
-  REQUIRE(r.set_fanout([&](const ReplayFrame &f) {  // what reaches the slot (the reference's _dispatch_frame)
+  REQUIRE(r.set_fanout([&](const ReplayFrame &f) {  // what reaches the slot
     std::lock_guard<std::mutex> lock(m);
     dispatched.push_back(f.source_frame_idx);
   }));
@@ -101,8 +99,8 @@ TEST_CASE("a pause while the pump makes a frame holds that frame: after resume i
 }
 
 TEST_CASE("the pump counts every frame and each one nobody took before the next came as dropped") {
-  // The reference's MkvSource.get_pump_stats() (its _dispatch_frame: a full slot is a drop):
-  // a realtime replay nobody reads, to its end - every frame read, all but the last dropped.
+  // The pump's counts (a full slot is a drop): a realtime replay nobody reads, to its end - every frame
+  // read, all but the last dropped.
   ReplayOptions o;
   o.realtime = true;
   o.loop = false;
@@ -119,8 +117,8 @@ TEST_CASE("the pump counts every frame and each one nobody took before the next 
 }
 
 TEST_CASE("a slot drained before each next frame drops none") {
-  // The reference's test_mkv_pump_no_drops_when_consumer_keeps_up, without a clock: through
-  // the seam, the frame before each new one is taken out of the slot (the pump has put it
+  // No drops when the reader keeps up, without a clock: through the seam, the frame before each new one is
+  // taken out of the slot (the pump has put it
   // there; the new one is made but not yet in it), so no frame finds the slot full.
   ReplayOptions o;
   o.realtime = true;
@@ -202,8 +200,8 @@ TEST_CASE("a realtime replay whose file is cut while it plays: grab gives the er
 }
 
 TEST_CASE("a paced replay woken late keeps the recorded gap to the next frame") {
-  // The reference's test_mkv_source_edges.py::test_a_paced_replay_woken_late_keeps_the_recorded_gap_to_the_next_frame:
-  // pacing is a ceiling, never a burst - a frame whose wait wakes late is the new anchor, so
+  // A paced replay woken late keeps the recorded gap to the next frame: pacing is a ceiling, never a burst -
+  // a frame whose wait wakes late is the new anchor, so
   // the next frame still comes its recorded gap after it (on the old anchor it was due at
   // once, back to back with the late one, and drop-to-latest took the late one from a reader
   // that keeps up). On a fake clock through the Replay's seam: a sleep advances it at once,
@@ -249,7 +247,7 @@ TEST_CASE("a paced replay woken late keeps the recorded gap to the next frame") 
 }
 
 TEST_CASE("a paced replay whose frame is made late keeps the recorded gap to the next frame") {
-  // The reference's test_mkv_source_edges.py::test_a_paced_replay_woken_late_keeps_the_recorded_gap_to_the_next_frame[the_making]:
+  // A paced replay late in making a frame keeps the recorded gap to the next one:
   // the wait ends on time, then making the frame takes long (reading it, the fan-out's
   // callback waiting for the GIL, a descheduled thread). The frame that goes out late is the
   // new anchor (Replay::paced_out_locked); anchored when the wait ended, the next frame was
@@ -392,7 +390,7 @@ TEST_CASE("the pacing's sleep on Windows does not wait for the timer tick") {
 #endif
 
 TEST_CASE("a seek at the moment a replay ends is not lost") {
-  // the reference: test_replay_fixture.py test_a_seek_while_the_end_is_noticed_is_not_lost
+  // a seek while the end is noticed is not lost
   ReplayOptions o;
   o.realtime = true;
   o.loop = false;
@@ -459,4 +457,120 @@ TEST_CASE("a seek at the moment a replay ends is not lost") {
   }
   CHECK(lost == 0);
   r.close();
+}
+
+namespace {
+
+// A paced replay that is held at its first frame, by the fan-out callback as a SLAM session does it.
+struct Held {
+  static constexpr int64_t kSecond = 1000000000;
+  std::mutex m;
+  int64_t now = 1000 * kSecond;             // the pacing clock: a sleep advances it at once
+  std::vector<std::pair<int64_t, int64_t>> out;  // (source_frame_idx, the clock when it went out)
+  std::vector<std::string> said;
+  int first_holds = 1;
+  std::chrono::milliseconds limit{60000};
+  Replay r;
+
+  Held() : r(recording("tiny_stereo.mkv"), options(), [this](int, const std::string &what) {
+    std::lock_guard<std::mutex> lock(m);
+    said.push_back(what);
+  }) {
+    r.set_test_clock(
+        [this] {
+          std::lock_guard<std::mutex> lock(m);
+          return now;
+        },
+        [this](int64_t ns) {
+          std::lock_guard<std::mutex> lock(m);
+          now += ns;
+        });
+    REQUIRE(r.set_fanout([this](const ReplayFrame &f) {
+      std::lock_guard<std::mutex> lock(m);
+      if (out.empty())
+        for (int k = 0; k < first_holds; k++) r.hold(limit);
+      out.emplace_back(f.source_frame_idx, now);
+    }));
+  }
+  static ReplayOptions options() {
+    ReplayOptions o;
+    o.realtime = true;
+    o.loop = false;
+    o.pace = true;
+    return o;
+  }
+  size_t count() {
+    std::lock_guard<std::mutex> lock(m);
+    return out.size();
+  }
+  void stays(size_t n) {  // nothing more comes
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    CHECK(count() == n);
+  }
+};
+
+}  // namespace
+
+TEST_CASE("a held replay stands at the frame it is at, and goes on at the recorded pace") {
+  Held h;
+  h.first_holds = 2;
+  h.r.open();
+  REQUIRE(within(5000, [&] { return h.count() == 1; }));
+  h.stays(1);
+  CHECK_FALSE(h.r.is_paused());  // it is no pause
+  CHECK_FALSE(h.r.at_eof());
+  {
+    std::lock_guard<std::mutex> lock(h.m);
+    h.now += 5 * Held::kSecond;  // five seconds held
+  }
+  h.r.release();
+  h.stays(1);  // the other one still holds it
+  h.r.release();
+  REQUIRE(within(10000, [&] { return h.r.at_eof(); }));
+  const size_t all = h.r.frame_pts().size();
+  h.r.close();
+  REQUIRE(h.out.size() == all);
+  for (size_t k = 0; k < all; k++) CHECK(h.out[k].first == int64_t(k));
+  for (size_t k = 2; k < all; k++) CHECK(h.out[k].second - h.out[k - 1].second >= 32000000);  // no burst
+  CHECK(h.said.empty());
+}
+
+TEST_CASE("a pause and a hold do not end each other") {
+  Held h;
+  h.r.open();
+  REQUIRE(within(5000, [&] { return h.count() == 1; }));
+  h.r.pause();
+  h.r.resume();
+  h.stays(1);  // a resume ends the pause only
+  h.r.pause();
+  h.r.release();
+  h.stays(1);  // a release ends the hold only
+  CHECK(h.r.is_paused());
+  h.r.resume();
+  CHECK(within(10000, [&] { return h.r.at_eof(); }));
+  h.r.close();
+}
+
+TEST_CASE("a held replay shows the frame a seek lands on, and closes") {
+  Held h;
+  h.r.open();
+  REQUIRE(within(5000, [&] { return h.count() == 1; }));
+  h.r.seek_relative_us(100000);
+  REQUIRE(within(5000, [&] { return h.count() == 2; }));
+  CHECK(h.out[1].first == 3);
+  h.stays(2);
+  h.r.close();
+  h.r.release();  // late: nothing to hold any more
+}
+
+TEST_CASE("a hold that nobody releases ends at its limit, and the log says so once") {
+  Held h;
+  h.limit = std::chrono::milliseconds(300);
+  h.r.open();
+  REQUIRE(within(10000, [&] { return h.r.at_eof(); }));
+  h.r.close();
+  CHECK(h.out.size() == h.r.frame_pts().size());
+  REQUIRE(h.said.size() == 1);
+  CHECK(h.said[0].find("plays on") != std::string::npos);
+  h.r.release();
 }

@@ -70,7 +70,7 @@ DEPZ_API depz_status depz_source_active_calibration(const depz_source *s, depz_c
 
 /* Replay control of a recording source (Python: MkvSource.pause, resume,
  * seek_relative_us, step_one_forward / step_one_backward, the loop setter).
- * The rules (the reference's, contracts/sdk/porting.md "N8b"):
+ * The rules (contracts/sdk/porting.md "N8b"):
  *  - pause: no frame is handed out until resume; a realtime replay drops the
  *    frame waiting in its slot. A paused grab gives DEPZ_E_TIMEOUT (after at
  *    most 50 ms for an every-frame replay). Before open too: the source, or a

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The metrics family (contracts/sdk/metrics_vectors.json, made by
-// tools/native/make_metrics_vectors.py from the reference's _RollingCounter and
+// tools/native/make_metrics_vectors.py from Python's rolling counter and
 // _LatencyRing): the pipeline metrics' rates (depz::base::RateCounter,
 // src/base/metrics_window.hpp) on the same timelines, read for read, and its p50 / p95
 // timings (depz::base::LatencyRing), step for step.

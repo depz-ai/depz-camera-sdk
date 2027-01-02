@@ -245,7 +245,7 @@ typedef struct {
   double nearest_m;          /* nearer than this the two eyes of this camera find no distance; 0: no frame yet */
   int64_t frames_at_start;   /* passed while the session was starting, before its first answer (it makes its
                                 tables then, up to some seconds): not in frames_skipped, no sign of a slow
-                                computer */
+                                computer. 0 for a recording: it waits for that answer, 30 s at most */
 } depz_slam_session_status_t;
 DEPZ_SLAM_API depz_status depz_slam_session_status(const depz_slam_session *session,
                                                    depz_slam_session_status_t *out);

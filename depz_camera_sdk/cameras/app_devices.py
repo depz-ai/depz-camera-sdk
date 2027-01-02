@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""App-provided USB cameras and camera events (the reference's
-``depz_camera_sdk.cameras.app_devices``) over ``depz_usb_device_add`` /
+"""App-provided USB cameras and camera events
+ over ``depz_usb_device_add`` /
 ``depz_usb_device_remove`` / ``depz_camera_event_wait``
 (``docs/architecture/app-usb-cameras.md``).
 
@@ -86,7 +86,7 @@ def add_usb_device(usb_fd: int) -> AttachedCamera:
     a valid one), ``camera_permission_denied`` (the descriptor gives no access),
     ``camera_not_found`` (the device is gone), ``unsupported_platform`` (not Linux
     or Android)."""
-    if sys.platform not in ("linux", "android"):  # the reference's refusal, before the arguments
+    if sys.platform not in ("linux", "android"):  # refused before the arguments are read
         raise DepzError(ErrorCode.UNSUPPORTED_PLATFORM,
                         f"add_usb_device is Linux's and Android's (usbfs), not {sys.platform}'s",
                         {"platform": sys.platform})

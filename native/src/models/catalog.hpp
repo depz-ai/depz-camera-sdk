@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The model catalog (open data: contracts/models.json, generated into catalog.inc by
-// scripts/export_contracts.py): what the reference's list_models() gives (ModelInfo,
-// ModelVariantInfo), sorted by slug. Process-wide, never changed. Internal.
+// scripts/export_contracts.py): what list_models() gives (ModelInfo, ModelVariantInfo), sorted by slug.
+// Process-wide, never changed. Internal.
 #pragma once
 
 #include <depz/inference.h>
@@ -20,7 +20,7 @@ struct CatalogModel {
 class Catalog {
  public:
   static Catalog &instance();
-  // Every model, sorted by slug (the reference's _registered()).
+  // Every model, sorted by slug.
   std::vector<CatalogModel> list() const;
   // nullptr when no model has the slug.
   const CatalogModel *find(const std::string &slug) const;

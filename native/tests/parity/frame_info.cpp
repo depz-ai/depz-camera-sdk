@@ -44,7 +44,7 @@ struct Snapshot {
 
 Snapshot snapshot(const json &j) { return {j["head"].get<int32_t>(), unhex(j["ring_hex"].get<std::string>())}; }
 
-// live: the reference's stream (make_frame_info_vectors.py live()) replayed through the native
+// live: a recorded stream (make_frame_info_vectors.py live()) replayed through the native
 // FrameRecordPoller and FrameTimer wired as the camera capture's make_record_poller wires them.
 void run_live(Result &r, const json &l) {
   Check c(r, "live");

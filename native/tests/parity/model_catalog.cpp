@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The model-catalog family (contracts/model-catalog/vectors.json, tools/native/
-// make_model_catalog_vectors.py): the reference's list_models() against depz_model_count /
+// make_model_catalog_vectors.py): the recorded list_models() against depz_model_count /
 // depz_model_at / depz_model_variant_at (the public C API; models/catalog.cpp): the order and
 // every field of every model and variant. C has "" for a text's None, 0 for a number's,
 // input_width = input_height = 0 for an input_size of None.

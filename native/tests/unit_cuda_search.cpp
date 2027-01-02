@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Where a CUDA line's libraries are looked for and the reason when they are not there
-// (engines/cuda_search.hpp; the reference's cuda_libs.path_search_dirs / unlisted_install_dirs /
-// missing_runtime_message): the onnx plugin's build and the loader's describe share them. On
+// (engines/cuda_search.hpp): the onnx plugin's build and the loader's describe share them. On
 // Windows, the loader's library_file finds a library in PATH's absolute folders as the build's
 // probe loads it from there, never from a relative entry (F-win-26). Every system.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
@@ -53,7 +52,7 @@ fs::path unique_temp(const char *stem) {
 
 TEST_CASE("cuda search: the PATH folders searched are absolute ones only") {
   // F-libdisc-08 review: an empty, "." or relative entry names the current folder of the program
-  // the SDK is in; a DLL put there must never load (the reference's path_search_dirs).
+  // the SDK is in; a DLL put there must never load.
   const std::string win = ".;;bin;C:\\CUDA\\bin\\x64; \"D:/cudnn/x64\" ;\\\\srv\\share\\x;\\no-drive;C:rel;c:\\";
   CHECK(depz::engines::path_search_dirs(win, ';', true) ==
         std::vector<std::string>{"C:\\CUDA\\bin\\x64", "D:/cudnn/x64", "\\\\srv\\share\\x", "c:\\"});
@@ -61,7 +60,7 @@ TEST_CASE("cuda search: the PATH folders searched are absolute ones only") {
         std::vector<std::string>{"/usr/lib", "/opt/x"});
 }
 
-TEST_CASE("cuda search: NVIDIA's installers' folders not on PATH (the reference's unlisted_install_dirs)") {
+TEST_CASE("cuda search: NVIDIA's installers' folders not on PATH") {
   const fs::path base = unique_temp("depz-unlisted-");
   // a Program Files folder outside every ANSI code page (UTF-8 in, UTF-8 out)
   const fs::path pf = base / depz::u8::path("Program Files \xC3\x9Cn\xC3\xAF \xD0\x9F\xD1\x80\xD0\xBE\xD0\xB3");
@@ -90,7 +89,7 @@ TEST_CASE("cuda search: NVIDIA's installers' folders not on PATH (the reference'
   fs::remove_all(base, ec);
 }
 
-TEST_CASE("cuda search: the missing libraries' reason (the reference's missing_runtime_message)") {
+TEST_CASE("cuda search: the missing libraries' reason") {
   const std::string install = "depz engines install cuda13-bundled";
   CHECK(depz::engines::missing_runtime_message(13, {"cublasLt64_13.dll", "cudnn64_9.dll"}, true, install, {}) ==
         "CUDA 13 runtime libraries not loadable: cublasLt64_13.dll, cudnn64_9.dll; install them with depz engines "

@@ -1414,7 +1414,7 @@ TEST_CASE("sources: stats, get_pump_stats, t0_*, fan-out, payload, decode_to_bgr
     }
     CHECK(code_of([&] { (void)s.decode_to_gray(data, size, 3); }) == depz::ErrorCode::INVALID_ARGUMENT);
     const char junk[] = "not a picture";
-    CHECK(!s.decode_to_bgr(junk, sizeof junk));             // the reference's None
+    CHECK(!s.decode_to_bgr(junk, sizeof junk));             // Python: None
     CHECK(!s.decode_to_gray(junk, sizeof junk).has_value());
     // the free decode of a program's source: the same picture from the same bytes, fourcc and size
     const depz::Frame own_decode = depz::decode_bgr(data, size, si.fourcc, si.width, si.height, {0, 0}, false,
@@ -1466,8 +1466,8 @@ TEST_CASE("sources: stats, get_pump_stats, t0_*, fan-out, payload, decode_to_bgr
   }
 }
 
-// Frame::device_time / frame_record of every frame of every recording of the vectors, as the
-// reference reader gives them (Python: RawFrame.device_time, frame_record; contracts/recording/
+// Frame::device_time / frame_record of every frame of every recording of the vectors (Python:
+// RawFrame.device_time, frame_record; contracts/recording/
 // vectors.json reader.frames): tiny_stereo's device times (a PTS past 2^31 among them),
 // tiny_mono's camera records (one frame without); Source::frame_records_active false for each.
 TEST_CASE("sources: a grabbed frame's device_time and frame_record, frame_records_active (recording vectors)") {

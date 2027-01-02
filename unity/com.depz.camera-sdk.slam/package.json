@@ -1,6 +1,6 @@
 {
   "name": "com.depz.camera-sdk.slam",
-  "version": "0.9.10",
+  "version": "0.10.0",
   "displayName": "DEPZ Camera SDK SLAM",
   "description": "SLAM for DEPZ stereo cameras in Unity: where the camera is, the path it took and a map of the place, live or from a recording. An optional part of com.depz.camera-sdk, of exactly the same version. Windows x64, Linux x64, macOS on Apple Silicon and Android on ARM64.",
   "unity": "2021.3",
@@ -14,7 +14,7 @@
     "camera"
   ],
   "dependencies": {
-    "com.depz.camera-sdk": "0.9.10",
+    "com.depz.camera-sdk": "0.10.0",
     "com.unity.modules.imgui": "1.0.0"
   },
   "author": {

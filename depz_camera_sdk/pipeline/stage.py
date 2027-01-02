@@ -110,7 +110,7 @@ class StageGeometry:
     is_stereo: bool
     """The source delivers two eyes."""
     is_rectified: bool
-    """The canvases are rectified (always, in the reference)."""
+    """The canvases are rectified (always)."""
     eye: str
     """The eye the intrinsics, depth and point cloud are in: ``"left"``, or
     ``"right"`` when a stage asked for that eye alone."""

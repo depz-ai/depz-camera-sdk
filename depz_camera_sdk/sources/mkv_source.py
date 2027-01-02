@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """A recording as a source (:class:`MkvSource`) over ``depz_source_*``.
 
-The reference's interface: ``open()`` gives a :class:`SourceInfo`, ``grab(timeout)``
+``open()`` gives a :class:`SourceInfo`, ``grab(timeout)``
 a :class:`RawFrame` or ``None`` (nothing in time, or the end of a recording that does
 not loop: then :attr:`MkvSource.at_eof`), ``close()`` is idempotent. The C ABI's
 ``end_of_stream`` (37) is that ``None``, never an exception.
@@ -40,7 +40,7 @@ _REPLAY_MODES = ("realtime", "every_frame")
 
 
 def _frame_record(d: "Optional[dict]") -> "Optional[CameraFrameRecord]":
-    """The binding's frame record (``depz_frame_info_t.frame_record``) as the reference's type."""
+    """The binding's frame record (``depz_frame_info_t.frame_record``) as a :class:`CameraFrameRecord`."""
     return None if d is None else CameraFrameRecord(**d)
 
 
@@ -105,7 +105,7 @@ class MkvSource(PumpedSource, FrameSource):
         self._fanout: "list[tuple[Callable[[RawFrame], None], Callable]]" = []
         self._base: "Optional[Calibration]" = None   # read once (the file's camera.json)
         self._base_read = False
-        # The reference's pre-load: the native source reads the file's header (and closes it).
+        # Read before the open: the native source reads the file's header (and closes it).
         # It refuses a recording of another schema or a Matroska file without the schema tag;
         # a file that is not there, cannot be read or holds no container is made, and open()
         # says why (depz_source_create_recording, c_api.md section 9a).
@@ -173,7 +173,7 @@ class MkvSource(PumpedSource, FrameSource):
             self._grabbed = None
             self._native.close()
 
-    # ---- what the reference's FrameSource says about itself ----
+    # ---- what a FrameSource says about itself ----
 
     @property
     def is_live(self) -> bool:
@@ -207,7 +207,7 @@ class MkvSource(PumpedSource, FrameSource):
         """Number of video frames in the recording — exact, from the
         packet index built by :meth:`open`. 0 before ``open()`` and when
         the source was created with ``build_frame_index=False``."""
-        r = self._replay()      # the last open's, also after close() (the reference's)
+        r = self._replay()      # the last open's, also after close()
         return int(r["frame_count"]) if r is not None else 0
 
     @property
@@ -236,11 +236,11 @@ class MkvSource(PumpedSource, FrameSource):
         recording's ``camera.json`` attachment — frozen for the
         lifetime of this source."""
         if self._base_read:
-            return self._base       # one object, as the reference's (active_calibration is it before open)
+            return self._base       # one object (active_calibration is it before open)
         try:
             h = self._handle()
         except DepzError:
-            return None             # the reference's pre-load: open() says why
+            return None             # open() says why
         c = _native.source_base_calibration(h)
         self._base = None if c is None else Calibration._of_native(c)
         self._base_read = True
@@ -261,7 +261,7 @@ class MkvSource(PumpedSource, FrameSource):
         the step methods — consumers read it after those calls."""
         r = self._replay()
         if r is None or r["current_frame"] < 0:
-            return self.base_calibration    # the reference's and the C ABI's: the base before
+            return self.base_calibration    # as the C ABI's: the base before
         c = _native.source_active_calibration(self._native)
         return None if c is None else Calibration._of_native(c)
 
@@ -310,7 +310,7 @@ class MkvSource(PumpedSource, FrameSource):
         try:
             h = self._handle()
         except DepzError:
-            return False            # the reference's pre-load: open() says why
+            return False            # open() says why
         return bool(_native.source_replay_info(h)["is_mono"])
 
     @property
@@ -478,8 +478,7 @@ class MkvSource(PumpedSource, FrameSource):
         return int(grabbed), int(dropped)
 
 def _schema_logged(call):
-    """``call()``; a recording of schema 3 refused by the library is logged as the reference's
-    ``_check_recording_schema`` logs it (a WARNING of ``depz_camera_sdk.sources.recording_schema``,
+    """``call()``; a recording of schema 3 refused by the library is logged (a WARNING of ``depz_camera_sdk.sources.recording_schema``,
     the error's text) before the ``recording_needs_migration`` error goes on."""
     try:
         return call()

@@ -27,12 +27,10 @@ DEPZ_API depz_status depz_source_create_camera(depz_camera *c, const char *mode_
  * capture's is scaled to it, as every calibration is, never refused. cal NULL: the
  * camera's own again, with its correction store (has_correction_store is then ignored).
  * has_correction_store (0 or 1): 1 keeps the camera's correction store (recalibration
- * reads and writes the camera's stored correction), as the reference does while
- * CameraInfo._base_record is set; 0: none, as the reference's for a CameraInfo built
- * by hand (_base_record None). Give 1 only when cal is the camera's own calibration (an
+ * reads and writes the camera's stored correction); 0: none. Give 1 only when cal is the camera's own calibration (an
  * equal copy): with another, the corrections stored to the camera would be relative to
  * the wrong base.
- * As the reference's CameraSource.is_mono: a mono calibration makes the source of a
+ * As Python's CameraSource.is_mono: a mono calibration makes the source of a
  * stereo camera mono (depz_source_info_t.is_stereo 0: the picture as it comes is the one
  * eye; its size stays the mode's); a stereo calibration on a mono camera leaves it mono
  * (its left eye is the one used). A source that is not a live camera, or has_correction_store not 0 or 1:
@@ -102,7 +100,7 @@ typedef struct {
   char clock_domain[32];
   /* Appended (struct_size): the payload's format, known at open (Python:
      FrameSource.fourcc): "MJPG" / "YUYV" (a program's own source may give any
-     case; the library upper-cases it, as the reference's source.fourcc.upper());
+     case; the library upper-cases it);
      "" = no payload. NUL-terminated, at most 7 characters: an unterminated
      array or characters other than letters and digits fail the open with
      DEPZ_E_INVALID_DATA {"fourcc"}; a well-formed format a recording does not
@@ -126,8 +124,8 @@ DEPZ_API depz_status depz_source_info(const depz_source *s, depz_source_info_t *
  * Filled by a program's own source (its vtable's t0 callback): the library
  * sets struct_size and has_* = 0 before the call; the source sets has_* = 1
  * for what it knows and writes only fields within out->struct_size. The
- * values are constant while the source is open (its pts_us = 0 does not move;
- * the reference keeps t0_monotonic_ns across a reopen). */
+ * values are constant while the source is open (its pts_us = 0 does not move,
+ * also not across a reopen). */
 typedef struct {
   uint32_t struct_size;
   int32_t has_t0_monotonic;   /* 0: none (the field is 0) */
@@ -157,7 +155,7 @@ typedef struct {
                                     no sequence */
 } depz_source_stats_t;
 /* The source's counters now. All zero for a recording and a program's own
- * source (the reference counts nothing there), and for a camera never opened. */
+ * source, and for a camera never opened. */
 DEPZ_API depz_status depz_source_stats(const depz_source *s, depz_source_stats_t *out);
 
 /* Frames the source's own capture thread (its pump) read and dropped
@@ -166,7 +164,7 @@ DEPZ_API depz_status depz_source_stats(const depz_source *s, depz_source_stats_t
  * counts whether open or not (none read: 0 and 0); one without (an every-frame
  * recording, a program's own source) gives 1 and 0 per call, so that a
  * consumer's per-frame metrics still tick. A pipeline running on the source is
- * its reader (it reads it every frame for its metrics, as the reference's): a
+ * its reader (it reads it every frame for its metrics): a
  * program's call then takes counts from the pipeline's metrics. */
 DEPZ_API depz_status depz_source_pump_stats(depz_source *s, int64_t *grabbed, int64_t *dropped);
 
@@ -174,7 +172,7 @@ DEPZ_API depz_status depz_source_pump_stats(depz_source *s, int64_t *grabbed, in
  * none of either until its first frame (the UTC one is taken again at the
  * first frame after each open). A recording: has_* 1 always, with 0
  * before open and when the tag is missing (a malformed file: FORMAT.md
- * requires T0_HOST_NS), as the reference's MkvSource gives ints. A program's
+ * requires T0_HOST_NS). A program's
  * own source: what its vtable's t0 callback gave once a recording asked it
  * (each has_* as it said), none before and without the callback. */
 DEPZ_API depz_status depz_source_anchors(const depz_source *s, depz_source_anchors_t *out);
@@ -220,15 +218,13 @@ DEPZ_API depz_status depz_source_remove_fanout(depz_source *s, depz_source_fanou
  * in place (a Varius V: 90 degrees, so each eye's width and height swap; the
  * eyes stay side by side).
  * Before open: a recording (its size comes from the file at open):
- * DEPZ_E_INVALID_STATE for a raw fourcc (the reference's FrameSource raises
- * invalid_state, sources/base.py decode_to_bgr); MJPEG needs no size and
+ * DEPZ_E_INVALID_STATE for a raw fourcc; MJPEG needs no size and
  * decodes. A camera never opened, or closed: no capture size and no output
- * size (the reference's _release_device clears them, camera_source.py:771):
- * raw bytes give DEPZ_E_UNAVAILABLE (the reference's None: decode_raw at 0 x 0,
- * camera_source.py:889), MJPEG decodes at its own size, not scaled, turned once
+ * size:
+ * raw bytes give DEPZ_E_UNAVAILABLE, MJPEG decodes at its own size, not scaled, turned once
  * the camera was opened (its eye rotation is taken at the first open).
  * Bytes that do not decode (a short raw payload, a damaged JPEG):
- * DEPZ_E_UNAVAILABLE, the reference's None (a dropped frame). A program's own
+ * DEPZ_E_UNAVAILABLE, Python's None (a dropped frame). A program's own
  * source has no bytes: DEPZ_E_UNAVAILABLE. s NULL, out NULL, data NULL with
  * size > 0: DEPZ_E_INVALID_ARGUMENT.
  * Threads: any thread, at the same time as the source's grab and fan-out (a
@@ -246,7 +242,7 @@ DEPZ_API depz_status depz_source_decode_bgr(const depz_source *s, const void *da
                                             depz_frame **out);
 /* Grayscale of the whole frame at the CAPTURE size divided by reduce (1, 2, 4
  * or 8; another: DEPZ_E_INVALID_ARGUMENT), never the output eye size, then
- * turned as above. The rounding differs by fourcc, as the reference's: a JPEG
+ * turned as above. The rounding differs by fourcc: a JPEG
  * is reduced while decoded and rounds up (IMREAD_REDUCED_GRAYSCALE_n: ceil(w /
  * reduce)); raw bytes give their luma box-averaged (INTER_AREA) to floor(w /
  * reduce) x floor(h / reduce). Rows packed (*width bytes each) into buf.

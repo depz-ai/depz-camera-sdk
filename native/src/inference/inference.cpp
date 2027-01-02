@@ -337,8 +337,8 @@ class OwnControls final : public ctl::Owner {
 
 // Outside extern "C": a function with C linkage cannot return a C++ class (MSVC C4190, an
 // error with /WX: the release's Windows build).
-// The display name by the reference's rules: a classical matcher "SGBM (360x640)" / "StereoBM
-// (360x640)" (its input, h x w: depz_camera_sdk_depth.models.sgbm / stereo_bm), a model on an
+// The display name: a classical matcher "SGBM (360x640)" / "StereoBM (360x640)" (its input, h x w:
+// depz_camera_sdk_depth.models.sgbm / stereo_bm), a model on an
 // engine "<slug> on <engine>" (models.base NeuralInferenceBase.label), else its slug
 // (InferenceBase.label); an own model's vtable label first.
 std::string label_of(const depz_inference &inf) {
@@ -425,7 +425,7 @@ DEPZ_INFERENCE_API depz_status depz_inference_create_custom(depz_context *ctx, c
     inf->ctx = depz::detail::Ref<depz_context>::share(ctx);
     inf->depth_output = v.depth_output;
     inf->metric_needs_intrinsics = v.metric_needs_intrinsics != 0;
-    // the catalog's fact for a slug it has (the reference's _catalog_fact), else the model's
+    // the catalog's fact for a slug it has, else the model's
     if (const auto *family = depz::models::Catalog::instance().find(inf->slug))
       inf->depth_output = family->info.depth_output;
     inf->own_controls = std::move(controls);
@@ -472,7 +472,7 @@ DEPZ_INFERENCE_API depz_status depz_inference_info(const depz_inference *inf, de
     v.mono = inf->vt.mono ? 1 : 0;
     v.outputs_depth = inf->vt.outputs_depth ? 1 : 0;
     v.max_concurrent_runs = inf->vt.max_concurrent_runs > 0 ? inf->vt.max_concurrent_runs : 1;
-    // The catalog's fact for a slug it has, else the own model's (the reference's _catalog_fact).
+    // The catalog's fact for a slug it has, else the own model's.
     const auto *family = depz::models::Catalog::instance().find(inf->slug);
     v.max_disparity_px = family ? family->info.max_disparity_px : inf->vt.max_disparity_px;
     v.disparity_offset_verified = family ? family->info.disparity_offset_verified : 0;  // an own model: 0

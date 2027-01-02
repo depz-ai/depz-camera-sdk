@@ -359,7 +359,7 @@ class Parse {
 MkvReader::MkvReader(const std::string &path) : path_(path) {
   errno = 0;
   f_ = u8::fopen(path, "rb");  // _wfopen sets errno as fopen does
-  // No such file: not_found, the code the reference's error_code gives its FileNotFoundError.
+  // No such file: not_found (Python's FileNotFoundError).
   if (f_ == nullptr && errno == ENOENT)
     throw DepzError(DEPZ_E_NOT_FOUND, path + ": no such file", "{\"path\": " + json_string(path) + "}");
   if (f_ == nullptr) io_error(path, "cannot open the file");
@@ -451,7 +451,7 @@ std::string void_element(uint64_t n) {
   return id_bytes(kVoid) + size_bytes(n - 9, 8) + std::string(n - 9, '\0');
 }
 
-constexpr uint64_t kClusterBytes = 2 * 1024 * 1024;  // libavformat's cluster_size_limit of the reference
+constexpr uint64_t kClusterBytes = 2 * 1024 * 1024;  // libavformat's cluster_size_limit
 constexpr int64_t kClusterMs = 1000;                  // and cluster_time_limit
 constexpr uint64_t kSeekHeadBytes = 160;              // the SeekHead reserved after the segment's start
 
@@ -624,8 +624,8 @@ void MkvWriter::flush_cluster() {
   cue_pending_ = false;
   cluster_.clear();
   cluster_time_ = -1;
-  // Through to the system at once (the reference's flush_packets): a process killed
-  // without close() leaves a file that reads up to about its last second.
+  // Through to the system at once: a process killed without close() leaves a file that reads up to about its
+  // last second.
   if (std::fflush(f_) != 0) {
     const int err = errno;
     std::clearerr(f_);

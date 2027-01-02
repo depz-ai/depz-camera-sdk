@@ -49,7 +49,7 @@ namespace depz::engines {
 // ---- one ONNX Runtime per process ------------------------------------------------
 
 std::string runtime_version_form(const std::string &version) {
-  // the reference's registry.runtime_version_form: \d+(\.\d+){0,2} at the start, spaces around ignored
+  // \d+(\.\d+){0,2} at the start, spaces around ignored
   const size_t first = version.find_first_not_of(" \t\r\n");
   if (first == std::string::npos) return version;
   std::string out;
@@ -78,7 +78,7 @@ std::string ort_replaced_note(const std::string &library) {
   std::vector<std::string> replaced;
   const std::string owner = pip_distribution_of(library, nullptr, "onnxruntime", &replaced);
   if (owner.empty() || replaced.empty()) return "";
-  // the names as the reference gives them (PEP 503, '-'): onnxruntime_directml -> onnxruntime-directml
+  // the names with '-' (PEP 503): onnxruntime_directml -> onnxruntime-directml
   auto dashed = [](std::string n) {
     std::replace(n.begin(), n.end(), '_', '-');
     return n;
@@ -93,8 +93,8 @@ std::string resolve_ort_flavour(const std::vector<OrtCandidate> &installed, cons
   auto serves = [&](const OrtCandidate &c) { return std::find(c.serves.begin(), c.serves.end(), slug) != c.serves.end(); };
   if (why) *why = "";
   if (installed.empty()) return "";  // the caller says "engine pack not installed"
-  // No installed build offers it here (CoreML off macOS, CUDA with only the CPU build): the
-  // reference's answer, whatever is loaded.
+  // No installed build offers it here (CoreML off macOS, CUDA with only the CPU build): this
+  // answer, whatever is loaded.
   if (std::none_of(installed.begin(), installed.end(), serves)) {
     if (why) *why = ort_does_not_offer(slug);
     return "";
@@ -238,8 +238,8 @@ bool whole(const ComponentLocation &l, ComponentLocation &into) {
 // the hash of the file there now, its name as the wheel names it ("onnxruntime_gpu"); "" when
 // no RECORD says (no dist-info, no hash, a file changed since). Two ONNX Runtime wheels share the
 // folder onnxruntime/capi: one installed over the other leaves the first one's provider libraries
-// beside the second's core library, which decides the build (its providers, the reference's
-// get_available_providers). The file's hash is computed once per path, size and time.
+// beside the second's core library, which decides the build (its providers). The file's hash is computed
+// once per path, size and time.
 std::string canonical_distribution_name(const std::string &name) {
   // PEP 503 / packaging.utils.canonicalize_name, with '_' as the one separator (dist-info and
   // wheel file names escape '-' to '_'): lower case, every run of '-', '_', '.' one '_'
@@ -556,7 +556,7 @@ ComponentLocation Loader::find_component(const Component &c) const {
     return true;
   };
   // A single file the process names (DEPZ_RKNN_RUNTIME), or the folder holding the row's library
-  // (DEPZ_LITERT_ACCELERATOR): that one, or nothing (the reference's rule).
+  // (DEPZ_LITERT_ACCELERATOR): that one, or nothing.
   if (std::string file = override_file(c); !file.empty()) {
     ComponentLocation l;
     std::error_code ec;
@@ -687,8 +687,8 @@ ComponentLocation Loader::find_component(const Component &c) const {
           l.preload.push_back(u8::str(pp));
         }
         // An ONNX Runtime build is the one whose files are all here: every build's wheel holds
-        // libonnxruntime, only the CUDA builds' their provider libraries (the reference asks
-        // ONNX Runtime for its providers; a CPU wheel's folder is not the CUDA build).
+        // libonnxruntime, only the CUDA builds' their provider libraries (a CPU wheel's folder is not the
+        // CUDA build).
         if (complete && !c.ort_flavour.empty()) complete = holds_all_files(u8::path(dir), *pf, token, here);
         // ... and whose core library is that build's: the wheel whose RECORD has its hash (a CPU
         // wheel installed over a GPU one leaves the GPU one's provider libraries beside the CPU
@@ -865,8 +865,7 @@ EngineState Loader::describe_locked(const std::string &slug, const Pack *&pack, 
     comp = nullptr;
     if (m_.unpacked_reason(slug) != nullptr) {
       // Left out on purpose (native_unpacked): the contract's reason, the packs it names those of
-      // this platform; installed when its runtime is (an ONNX Runtime, as the reference's
-      // describe_engines says).
+      // this platform; installed when its runtime is (an ONNX Runtime).
       s.kind = slug.substr(0, slug.find('-'));
       s.reason = m_.unpacked_reason_on(slug, platform_);
       s.details = {{"engine", slug}, {"native_unpacked", true}};
@@ -899,8 +898,8 @@ EngineState Loader::describe_locked(const std::string &slug, const Pack *&pack, 
     return a->components.size() > b->components.size();
   });
   // An engine the SDK offers on no pack of this platform (engines.json engine_platform_unoffered:
-  // onnx-cuda on linux-aarch64), not available here: the contract's reason, as the reference's
-  // describe_engines, instead of the pack's ("the cuda12 engine pack does not exist for ...");
+  // onnx-cuda on linux-aarch64), not available here: the contract's reason,
+  // instead of the pack's ("the cuda12 engine pack does not exist for ...");
   // no install hint. One that runs (reason empty) is never refused by it.
   const std::string *unoffered = here(order.front()) ? nullptr : m_.platform_unoffered_reason(slug, platform_);
   auto say_unoffered = [&](EngineState &s) {
@@ -1045,7 +1044,7 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
         const ComponentLocation own = why.empty() ? find_component(*c) : ComponentLocation{};
         // A pack whose ONNX Runtime build has no file for this platform (the CUDA builds on
         // linux-aarch64, a Jetson) says so first: that, not the build another engine loaded,
-        // is why its engine cannot run here (the reference: ONNX Runtime does not offer it).
+        // is why its engine cannot run here.
         if (own.dir.empty() && !own.damaged_file.empty()) {
           damaged(*c, own);
         } else if (const ComponentFile *row = c->for_platform(platform_); why.empty() && row != nullptr && row->bundled()) {
@@ -1054,8 +1053,8 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
           s.details["bundled"] = find_component(*c).bundled_missing;
         } else if (c->for_platform(platform_) == nullptr) {
           // A CUDA pack (linux-x86_64, windows-amd64 only): the engines, not the one pack, are
-          // not offered here (the reference's registry._cuda_not_offered_here). A platform with
-          // an engine_platform_unoffered row says the contract's reason instead (say_unoffered).
+          // not offered here. A platform with an engine_platform_unoffered row says the contract's reason
+          // instead (say_unoffered).
           s.reason = pack->cuda > 0 ? "CUDA engines are not offered on " + platform_
                                     : "the " + pack->name + " engine pack does not exist for " + platform_;
           s.details["component"] = cn;
@@ -1086,7 +1085,7 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
                    why.empty() && std::find(offered_here.begin(), offered_here.end(), slug) == offered_here.end()) {
           // No ONNX Runtime installed, and this pack's build for this platform would not offer
           // the engine either (onnx-coreml off macOS): installing the pack would not help. The
-          // reference's words for an engine whose runtime is not installed, no install hint.
+          // words for an engine whose runtime is not installed, no install hint.
           s.reason = "ONNX Runtime is not installed";
           s.details["component"] = cn;
           s.details["offered_here"] = false;
@@ -1096,10 +1095,10 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
           s.details["install"] = "depz engines install " + pack->name;
           s.details["searched"] = search_dirs();
         } else if (why == ort_does_not_offer(slug)) {
-          // ONNX Runtime is installed, its build here has no provider for the engine (the
-          // reference: installed, not available; its providers lack it). A pip folder whose
-          // build replaced another's files (onnxruntime-directml over onnxruntime-gpu): the
-          // reason names both, as the reference does.
+          // ONNX Runtime is installed, its build here has no provider for the engine
+          // (installed, not available). A pip folder whose build replaced another's files
+          // (onnxruntime-directml over onnxruntime-gpu): the
+          // reason names both.
           s.installed = true;
           s.details["component"] = cn;
           const std::vector<OrtCandidate> orts = installed_orts_locked();
@@ -1227,7 +1226,7 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
     return s;
   }
   // An engine that needs a newer runtime than the one found (engines.json engine_runtime_min:
-  // onnx-coreml below ONNX Runtime 1.24 runs part of a model on the CPU), the reference's words.
+  // onnx-coreml below ONNX Runtime 1.24 runs part of a model on the CPU).
   if (const auto need = m_.runtime_min.find(engine_base_slug(slug));
       need != m_.runtime_min.end() && !loc.version.empty() && compare_versions(loc.version, need->second.version) < 0) {
     s.reason = std::string(comp->kind == "onnx" ? "ONNX Runtime " : comp->kind + " ") + loc.version + " " + need->second.reason;
@@ -1298,7 +1297,7 @@ EngineState Loader::describe_pack_locked(const std::string &slug, const Pack *pa
         for (const auto &lib : libs->second)
           if (library_file(lib, cfg_.host_root, ld_path).empty()) missing.push_back(lib);
       if (!missing.empty()) {
-        // the build's words (the onnx plugin's cuda_usable, the reference's missing_runtime_message):
+        // the build's words (the onnx plugin's cuda_usable, missing_runtime_message):
         // what brings them, NVIDIA's installers, and (Windows) their folders PATH does not list
         const std::string install = "depz engines install cuda" + std::to_string(cuda) + "-bundled";
         std::vector<std::string> unlisted;

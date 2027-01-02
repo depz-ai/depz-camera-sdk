@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Depz.Camera.Sdk.Tests
 {
-    /// <summary>Settings.FromEnv over contracts/settings.json from_env (the reference's vectors): the
+    /// <summary>Settings.FromEnv over contracts/settings.json from_env: the
     /// fields with "c": true compared, a refusal's code. The process's environment is never changed
     /// from managed code on Linux and macOS (libc setenv/getenv from .NET crashed the test host: the
     /// runtime keeps its own copy of the block): there tools/run_tests.sh starts one process per vector
@@ -44,7 +44,7 @@ namespace Depz.Camera.Sdk.Tests
                 var name = f.GetProperty("field").GetString()!;
                 var want = c.GetProperty("settings").GetProperty(name).GetRawText();
                 var have = got.TryGetPropertyValue(name, out var v) ? (v?.ToJsonString() ?? "null") : "<missing>";
-                if (Canon(want) != Canon(have)) problems.Add($"{what}: {name} {have}, the reference {want}");
+                if (Canon(want) != Canon(have)) problems.Add($"{what}: {name} {have}, expected {want}");
             }
             return problems;
         }

@@ -130,7 +130,7 @@ def model_support(family: str, variant: "Optional[str]", engine: str,
     d = _native.model_support(_calls.context(), family, variant, engine, in_w, in_h)
     ok, code, reason = d["ok"], d["code"], d["reason"]
     warning = None
-    if window is not None and family and code != "unknown_engine":        # the contract's window_limits (advisory), as the reference
+    if window is not None and family and code != "unknown_engine":        # the contract's window_limits (advisory)
         lim = next((e for e in _model_base.COMPAT.get("window_limits", ()) if e["family"] == family), None)
         h_fov = float(window[1])
         if lim is not None and str(window[0]) == lim["projection"] and h_fov > float(lim["max_h_fov_deg"]):
@@ -178,7 +178,7 @@ def clear_engine_caches(kinds: "tuple[str, ...] | list[str] | None" = None, *,
     retried) does not stop the rest. Call it with no engine running."""
     import json
     joined = None if kinds is None else ",".join(str(k) for k in kinds)
-    if kinds is not None and not joined:                # an empty list: all, as the reference's
+    if kinds is not None and not joined:                # an empty list: all
         if family is not None and variant is not None:  # ... which with a variant keeps TensorRT's only
             raise DepzError(ErrorCode.INVALID_ARGUMENT,
                             "only the TensorRT plans are kept per model variant", {"kinds": []})
@@ -188,8 +188,7 @@ def clear_engine_caches(kinds: "tuple[str, ...] | list[str] | None" = None, *,
 
 
 # Inference family -> the lowest TensorRT precision it is verified for on some GPU, or None when
-# it must stay on onnx-cuda (compat.json, engine "tensorrt"): the reference's
-# model_policy.TENSORRT_PRECISION.
+# it must stay on onnx-cuda (compat.json, engine "tensorrt").
 _TENSORRT_PRECISION: "dict[str, Optional[str]]" = {
     e["family"]: (e.get("precision") if e.get("status") == "offered" else None)
     for e in _model_base.COMPAT["entries"]

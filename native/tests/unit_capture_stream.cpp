@@ -2,8 +2,8 @@
 //
 // The capture's pump over the system-independent stream interface
 // (src/platform/capture_stream, src/sources/camera_capture) with a stand-in
-// stream: every system's rules that the reference's CameraSource applies above
-// its backend - the detected format followed, packets without a time skipped
+// stream: every system's rules a camera source applies above its backend - the detected format followed,
+// packets without a time skipped
 // and counted, the payload trimmed, pts_us from the first frame, the UTC of
 // pts_us = 0 from the frame time only on the host clock (linux_monotonic),
 // else from the arrival, and a stream that stops ends in capture_stopped.
@@ -278,8 +278,8 @@ TEST_CASE("open under retry: a stream that stops before its first frame is opene
   REQUIRE(cap);
   CHECK(t.opened == 3);
   CHECK(t.paused == std::vector<int>{250, 500});
-  // each try given up: INFO, as the reference's "not found ...; looking again" (its warning is the
-  // failed try's own: the pump's "stream stopped while it opened")
+  // each try given up: INFO...; looking again" (its warning is the failed try's own: the pump's "stream
+  // stopped while it opened")
   REQUIRE(logged.size() == 2);
   for (const auto &[level, m] : logged) {
     CHECK(level == DEPZ_LOG_INFO);
@@ -508,7 +508,7 @@ TEST_CASE("controls_or_none: camera_not_found raised, any other DepzError gives 
     auto none = controls_or_none([code]() -> std::shared_ptr<int> { throw DepzError(code, "no controls"); },
                                  [&told](const std::string &why) { told = why; });
     CHECK_FALSE(none);
-    CHECK(told == "no controls");  // warned of (the reference's camera-controls open failed)
+    CHECK(told == "no controls");  // warned of
   }
   try {
     (void)controls_or_none(
@@ -625,7 +625,6 @@ TEST_CASE("a reopen goes on: the frames' sequence, the stats, the fan-out from t
 }
 
 TEST_CASE("a stream without JPEG headers: three frames in a row, its first, tell it, once; damaged ones do not") {
-  // the reference: test_headerless_start.py
   const std::string whole = jpeg('a'), bad = "zz" + whole.substr(2);  // FF D9 at its end, no FF D8
   struct Got {
     bool frame = false, headerless = false, again = false;
@@ -667,7 +666,7 @@ TEST_CASE("a stream without JPEG headers: three frames in a row, its first, tell
 }
 
 TEST_CASE("a JPEG that came without its end goes to nobody, is counted in frames_lost and said once in 10 s") {
-  // contracts/imaging/jpeg_end.json; the reference: test_jpeg_end.py
+  // contracts/imaging/jpeg_end.json
   const std::string whole = jpeg('a');
   auto run = [&](const std::string &fourcc, const std::vector<std::string> &payloads, size_t reach, auto &&check) {
     Script s;
@@ -707,7 +706,7 @@ TEST_CASE("a JPEG that came without its end goes to nobody, is counted in frames
 }
 
 TEST_CASE("a picture with the calibration strip goes to nobody, is not lost and takes no sequence") {
-  // contracts/first-frames; the reference: test_start_pictures.py
+  // contracts/first-frames
   auto picture = [](bool strip) {  // YUYV, 320 x 64
     std::string p(320 * 64 * 2, '\x5a');
     for (size_t y = 0; strip && y < 4; y++)
@@ -839,7 +838,7 @@ TEST_CASE("the timing controls: read when the controls come, read back every exp
   CHECK(controls->read("brightness") == 0);  // only the timing controls
 }
 
-TEST_CASE("the exposure of the frames: from the controls read at open and read back (the reference's frame timer)") {
+TEST_CASE("the exposure of the frames: from the controls read at open and read back") {
   // a Varius 640x360@10 stereo MJPG under auto exposure (aperture priority, as a dim scene leaves
   // it): the control's value is not its exposure (readback_under_auto false), it is at most the
   // auto exposure's longest; then another program sets a manual exposure, which the first
@@ -909,7 +908,6 @@ TEST_CASE("the exposure of the frames: from the controls read at open and read b
 }
 
 TEST_CASE("the manual exposure another program left is known from the first frame, unless the source wrote first") {
-  // the reference: test_camera_source_timing.py test_the_manual_exposure_another_program_left
   if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
   constexpr int64_t kPeriod = 33333333;
   for (const std::string written : {"", "brightness", "power_line_frequency", "gain", "exposure", "auto_exposure"}) {
@@ -952,7 +950,6 @@ TEST_CASE("the manual exposure another program left is known from the first fram
 }
 
 TEST_CASE("a write before the first frame is in doubt a frame either way: no frame is sure of a value it may not have") {
-  // the reference: test_camera_source_timing.py test_a_write_before_the_first_frame_is_in_doubt_a_frame_either_way
   if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
   constexpr int64_t kPeriod = 33333333, kHeld = 1247000, kNew = 4987000;
   Script s;
@@ -1178,8 +1175,8 @@ TEST_CASE("frame records: a ring that cannot be read gives up after max_failures
 }
 
 TEST_CASE("frame records of a camera on a clock of its own: missed polls, a slipped counter, a new stream") {
-  // the reference: test_frame_records.py. The firmware writes one entry per frame interrupt, two
-  // frames late, and counted some interrupts before the first frame the host gets; the exposure
+  // The firmware writes one entry per frame interrupt, two frames late, and counted some interrupts before
+  // the first frame the host gets; the exposure
   // written for frame f is 700 + f, so a record handed to another frame shows.
   namespace fi = depz::cameras::frame_info;
   constexpr int64_t kMs = 1000000, kPeriodNs = 34 * kMs;
@@ -1394,9 +1391,9 @@ TEST_CASE("the stream is asked for the mode's own rate") {
 
 // CameraSource._open_container (camera_source.py): a refusal of the stream's open names the
 // camera - "camera <serial>: " before the system's words - and its details carry the serial
-// (the reference's test_a_camera_that_does_not_open_is_busy_not_internal); the code is the
-// system's, so the retries of a camera that is not found still see camera_not_found.
-TEST_CASE("a refused stream open names the camera by its serial, as the reference's") {
+// (busy, not internal); the code is the system's, so the retries of a camera that is not found still see
+// camera_not_found.
+TEST_CASE("a refused stream open names the camera by its serial") {
   Script s;
   depz::sources::CaptureOptions o = stand_in_options(s, "MJPG", "linux_monotonic", false);
   o.open_stream = [](const depz::platform::StreamRequest &r) -> std::unique_ptr<depz::platform::CaptureStream> {
@@ -1412,7 +1409,7 @@ TEST_CASE("a refused stream open names the camera by its serial, as the referenc
     CHECK(nlohmann::json::parse(e.details()) ==
           nlohmann::json{{"os_id", "0:none"}, {"errno", 16}, {"attempts", 1}, {"serial", "RRX6L1PSJ4"}});
   }
-  o.serial.clear();  // no serial: the os_id names it (the reference's `serial or self._os_id`)
+  o.serial.clear();  // no serial: the os_id names it
   try {
     (void)depz::sources::open_capture([&] { return o; }, depz::sources::OpenRetry{});
     FAIL("opened");
@@ -1424,8 +1421,8 @@ TEST_CASE("a refused stream open names the camera by its serial, as the referenc
 }
 
 // ---- frames timed by the camera's clock beside the stream (Linux: the UVC metadata node) -----------
-// The expected numbers are the reference's (test_camera_source_timing.py), written by hand from the
-// camera's own: a 48 MHz clock, 8 headers of a frame 125 us apart, the first data in the fifth.
+// The expected numbers are written by hand from the camera's own: a 48 MHz clock, 8 headers of a frame 125
+// us apart, the first data in the fifth.
 
 namespace {
 
@@ -1501,7 +1498,7 @@ int by_device_clock(const Fanned &fanned) {
 }  // namespace
 
 TEST_CASE("the camera's clock beside the stream: every frame of a capture timed by it, unless it is switched off") {
-  // the reference: test_frames_timed_by_the_camera_clock, test_the_switch_camera_clock ("beside")
+  // the switch camera_clock ("beside")
   if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
   struct Case {
     bool on;
@@ -1569,7 +1566,6 @@ TEST_CASE("the camera's clock beside the stream: every frame of a capture timed 
 }
 
 TEST_CASE("the camera's clock beside the stream is given up when its records stay away, not while it starts") {
-  // the reference: test_a_camera_clock_that_stops_is_given_up, test_misses_before_the_first_record_...
   if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
   struct Case {
     const char *what;
@@ -1620,7 +1616,6 @@ TEST_CASE("the camera's clock beside the stream is given up when its records sta
 }
 
 TEST_CASE("one numbering per stream, the driver's: a write counts from the frame being read out, a reopen starts again") {
-  // the reference: test_one_frame_numbering_per_stream, test_a_written_exposure_counts_from_the_frame_being_read_out
   // (in force from frame N + 4, N the one after the last frame the host has)
   if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
   constexpr int64_t kHeld = 1247000, kNew = 4987000;
@@ -1679,7 +1674,7 @@ TEST_CASE("one numbering per stream, the driver's: a write counts from the frame
 }
 
 TEST_CASE("without a camera clock a camera slower than its mode loses no frames") {
-  // the reference: test_a_slower_camera_without_a_camera_clock_loses_no_frames (16.7 fps in a 30 fps mode)
+  // a slower camera without a camera clock loses no frames (16.7 fps in a 30 fps mode)
   Script s;
   Fanned fanned;
   for (int64_t k = 0; k < 20; k++) send(s, 7000000000 + k * 60000);
@@ -1705,7 +1700,7 @@ TEST_CASE("the timing model is of what the camera sends") {
 }
 
 TEST_CASE("the clock read by command beside the other one, refused, or none: which frames it times") {
-  // the reference: test_the_camera_clock_read_by_command ("both", "refused", "neither")
+  // the camera clock read by command ("both", "refused", "neither")
   if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
   for (const std::string has : {"both", "refused", "neither"}) {
     CAPTURE(has);
@@ -1741,7 +1736,6 @@ TEST_CASE("the clock read by command beside the other one, refused, or none: whi
 }
 
 TEST_CASE("the controls are not polled while a request of the clock read by command is under way") {
-  // the reference: test_a_request_of_the_clocks_holds_up_neither_the_start_nor_a_frame
   if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
   auto waits = std::make_shared<std::atomic<bool>>(true);
   struct Clock final : depz::sources::CommandClockSource {
@@ -1783,8 +1777,7 @@ namespace {
 
 // Pictures handed over every period on a simulated host clock, as measured on RN198NKBJR (Raspberry Pi 5):
 // the kernel's stamp of a picture lies one period before it is handed over, that of picture 0 `early` before the
-// second one's. (The reference's "picture 0 waits for the pump" is FFmpeg's: its open returns with that picture.
-// A native open returns when the stream is on, half a second before the camera's first picture.)
+// second one's.
 struct MeasuredStream {
   int64_t period, start;
   std::vector<int64_t> arrivals, stamps;
@@ -1828,8 +1821,7 @@ struct MeasuredStream {
 }  // namespace
 
 TEST_CASE("a stream's first picture is put right at every rate, after a reopen too; a stamp that is right stays") {
-  // the reference: test_the_first_picture_is_not_as_early_as_the_kernels_stamp, ..._after_a_reopen_too,
-  // test_a_first_stamp_that_is_right_stays (contracts/camera-timing/FORMAT.md 2.1)
+  // contracts/camera-timing/FORMAT.md 2.1
   constexpr int64_t kMs = 1000000;
   struct Case {
     int fps;
@@ -1873,7 +1865,7 @@ TEST_CASE("a stream's first picture is put right at every rate, after a reopen t
 }
 
 TEST_CASE("the first picture's record is found by the kernel's own stamp, its time is the clock's") {
-  // the reference: test_the_first_pictures_record_is_found_by_the_kernels_stamp
+  // contracts/camera-timing/FORMAT.md 2.1
   if (depz::timing::this_platform() != depz::timing::Platform::linux) return;
   const MeasuredStream m(30, 576000000);
   Script s;

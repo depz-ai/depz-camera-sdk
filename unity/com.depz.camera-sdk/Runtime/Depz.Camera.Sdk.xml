@@ -242,8 +242,7 @@
             Python: Calibration.controls().</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.Calibration.WithControl(System.String,System.Double)">
-            <summary>A new calibration with one control set (a number; a bool is 0 / 1), coerced as
-            the reference's control_set (clamped to [min, max], snapped to the step; rectify_alpha
+            <summary>A new calibration with one control set (a number; a bool is 0 / 1), coerced (clamped to [min, max], snapped to the step; rectify_alpha
             -1: OpenCV's automatic alpha) and the rectification made again. A name it has not:
             DepzException(NotFound); a value it does not take: DepzException(InvalidArgument). This
             calibration is not changed (a value). Python: Calibration.control_set.</summary>
@@ -365,7 +364,7 @@
             depz_camera_metadata_codec.codec.camera_model_of_sku.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.CameraModel.ToDict">
-            <summary>Its fields by their snake_case names, in the reference's order (baseline_m
+            <summary>Its fields by their snake_case names, in Python's order (baseline_m
             null for a mono model). Python: to_dict().</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.CanvasLayout">
@@ -979,7 +978,7 @@
             said, a serial, a path...). There are no subclasses: switch on <see cref="P:Depz.Camera.Sdk.DepzException.Code"/>.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.DepzException.#ctor(Depz.Camera.Sdk.ErrorCode,System.String,System.Collections.Generic.IDictionary{System.String,System.Object})">
-            <summary>No message: the code's meaning (errors.json), as the reference.</summary>
+            <summary>No message: the code's meaning (errors.json).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.DepzException.Code">
             <summary>The stable code.</summary>
@@ -993,8 +992,8 @@
         </member>
         <member name="M:Depz.Camera.Sdk.DepzException.BoundaryCodeOf(System.Exception)">
             <summary>The code a user callback's own exception (not a DepzException) is given where
-            it crosses into the library; internal, as the reference's boundary mappings are (its
-            public error_code() is gone: every public call raises only DepzException).</summary>
+            it crosses into the library; internal.
+            </summary>
         </member>
         <member name="M:Depz.Camera.Sdk.DepzException.ToString">
             <inheritdoc/>
@@ -2117,7 +2116,7 @@
         </member>
         <member name="M:Depz.Camera.Sdk.Interop.Json.ParseDetails(System.String)">
             <summary>Details as the binding keeps them: a JSON object; anything else is
-            kept under "details" (as the reference's _from_native).</summary>
+            kept under "details".</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.Interop.VcRuntime.FilesFor(System.String)">
             <summary>The runtime's files a process of <paramref name="arch"/> ("x64", "arm64", ...) needs:
@@ -2574,7 +2573,7 @@
         <member name="M:Depz.Camera.Sdk.Pipeline.SetCalibration(Depz.Camera.Sdk.Calibration)">
             <summary>Puts a whole calibration in force (Python: set_calibration): from then on it is
             what recalibration corrects, starting from no correction; a pipeline not running takes
-            it at once. A running one: DepzException timeout / invalid_state as the reference's.</summary>
+            it at once. A running one: DepzException timeout / invalid_state.</summary>
         </member>
         <member name="M:Depz.Camera.Sdk.Pipeline.ApplyCorrection(Depz.Camera.Sdk.Correction)">
             <summary>Corrects the source's calibration by a correction (Python: apply_correction):
@@ -3358,7 +3357,7 @@
             <summary>The SDK's log records (level, logger, message), at or above
             <see cref="P:Depz.Camera.Sdk.Settings.LogLevel"/>; null: the SDK is silent. Called from any thread of the SDK,
             also while a context is released: it must be thread-safe and must not call into the
-            SDK; an exception it throws is dropped. logger is the reference's module path
+            SDK; an exception it throws is dropped. logger is the Python module path
             (contracts/sdk/log_events.json), message one English line for logs.</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.Settings.LogLevel">

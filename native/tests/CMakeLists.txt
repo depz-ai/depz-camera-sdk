@@ -46,8 +46,8 @@ target_link_libraries(abi_recording PRIVATE depz::internal depz_timing)
 target_compile_definitions(abi_recording PRIVATE DEPZ_TEST_WITH_PRIVATE=$<BOOL:${DEPZ_WITH_PRIVATE}>)
 # On the contract's recordings: not in the open tree alone (contracts/ is not published).
 if(EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
-  # The cases that wait out the reference's own timeouts (a command's 10 s, twice; a
-  # setter's 2 s; stop's 5 s; the metrics' windows) are tests of their own, so ctest runs
+  # The cases that wait out real timeouts (a command's 10 s, twice; a setter's 2 s; stop's 5 s; the metrics'
+  # windows) are tests of their own, so ctest runs
   # them beside each other and beside the rest instead of one after the other in one
   # process (about 45 s of deliberate waiting).
   set(_rec_slow_commands "a pipeline's commands*")
@@ -126,8 +126,7 @@ if(EXISTS "${DEPZ_CONTRACTS_DIR}/recording/tiny_stereo.mkv")
     ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
 endif()
 
-# Online recalibration through the C ABI on a program's own live camera (the reference's
-# test_recalibration_controller.py): wall-clock waits, so a long timeout.
+# Online recalibration through the C ABI on a program's own live camera: wall-clock waits, so a long timeout.
 add_executable(abi_recalibration abi_recalibration.cpp abi_recalibration_wrappers.cpp)
 target_link_libraries(abi_recalibration PRIVATE depz depz_doctest depz_json depz_warnings)
 # the source vtable's calibration callback through base/objects.hpp's inline adapter, until
@@ -140,11 +139,11 @@ if(DEPZ_WITH_PRIVATE)
   add_test(NAME abi.stand-in-camera COMMAND abi_recalibration "-tc=the test-only stand-in camera*")
   set_tests_properties(abi.stand-in-camera PROPERTIES LABELS abi TIMEOUT 120)
 
-  # The same through the closed part's test seams (the reference's fakes and monkeypatches:
-  # a camera's correction store, a busy pipeline, a measurement that crashes;
+  # The same through the closed part's test seams (fakes: a camera's correction store, a busy pipeline, a
+  # measurement that crashes;
   # native-private/tests/recal_test_hooks.hpp). The seams are not exported: this program
   # links libdepz's code itself (static, DEPZ_STATIC) with the closed part, and drives it
-  # through depz_* calls as any program; the seams only stage what the reference stages.
+  # through depz_* calls as any program; the seams only stage the case.
   list(TRANSFORM DEPZ_BASE_SOURCES PREPEND "${PROJECT_SOURCE_DIR}/" OUTPUT_VARIABLE _depz_base_abs)
   add_executable(abi_recalibration_hooks abi_recalibration_hooks.cpp ${_depz_base_abs})
   target_compile_definitions(abi_recalibration_hooks PRIVATE DEPZ_BUILDING_DEPZ DEPZ_STATIC)
@@ -215,6 +214,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set_tests_properties(unit.recorder PROPERTIES LABELS unit TIMEOUT 120)
 endif()
 
+# Who shares a camera's USB bus, from a sysfs tree of the test's own with a camera's real descriptors.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "${DEPZ_CONTRACTS_DIR}/usbfs/vectors.json")
+  add_executable(unit_usb_bus unit_usb_bus.cpp)
+  target_link_libraries(unit_usb_bus PRIVATE depz_capture depz_doctest depz_json depz_warnings)
+  add_test(NAME unit.usb-bus COMMAND unit_usb_bus)
+  set_tests_properties(unit.usb-bus PROPERTIES LABELS unit TIMEOUT 60
+                       ENVIRONMENT "DEPZ_CONTRACTS_DIR=${DEPZ_CONTRACTS_DIR}")
+endif()
+
 # A camera's JPEG decoded in strips on several threads against one piece, byte for byte.
 add_executable(unit_decode_strips unit_decode_strips.cpp)
 target_link_libraries(unit_decode_strips PRIVATE depz_capture depz_doctest depz_warnings)
@@ -275,9 +283,8 @@ add_test(NAME unit.stand-in-camera COMMAND unit_stand_in_camera)
 set_tests_properties(unit.stand-in-camera PROPERTIES LABELS unit TIMEOUT 60
   ENVIRONMENT "DEPZ_CONTRACTS_DIR=$<$<BOOL:${DEPZ_CONTRACTS_DIR}>:${DEPZ_CONTRACTS_DIR}>")
 
-# The realtime replay's pump: a pause that lands while it makes a frame (the reference's
-# test_a_pause_while_the_pump_makes_a_frame_holds_that_frame) and a pacing wait that wakes
-# late (test_a_paced_replay_woken_late_keeps_the_recorded_gap_to_the_next_frame), on the
+# The realtime replay's pump: a pause that lands while it makes a frame and a pacing wait that wakes late
+# (test_a_paced_replay_woken_late_keeps_the_recorded_gap_to_the_next_frame), on the
 # contract's recordings.
 add_executable(unit_frame_block unit_frame_block.cpp)
 target_link_libraries(unit_frame_block PRIVATE depz_capture depz_doctest depz_warnings)
@@ -302,7 +309,7 @@ target_link_libraries(unit_camera_scope PRIVATE depz_capture depz_doctest depz_w
 add_test(NAME unit.camera_scope COMMAND unit_camera_scope)
 set_tests_properties(unit.camera_scope PROPERTIES LABELS unit TIMEOUT 60)
 
-# macOS capture's rules without the system (FFmpeg's avfoundation as the reference runs it): every system.
+# macOS capture's rules without the system (FFmpeg's avfoundation): every system.
 add_executable(unit_avf_rules unit_avf_rules.cpp)
 target_link_libraries(unit_avf_rules PRIVATE depz_capture depz_doctest depz_warnings)
 add_test(NAME unit.avf_rules COMMAND unit_avf_rules)
@@ -324,8 +331,8 @@ target_link_libraries(unit_timing PRIVATE depz_timing depz_doctest depz_warnings
 add_test(NAME unit.timing COMMAND unit_timing)
 set_tests_properties(unit.timing PROPERTIES LABELS unit TIMEOUT 60)
 # The open geometry, timing model, frame-info ring, camera catalog and depth
-# maths against small cases the reference made (open_fixtures.inc, written by
-# tools/native/make_open_fixtures.py): they need no contracts/.
+# maths against small recorded cases (open_fixtures.inc, written by tools/native/make_open_fixtures.py): they
+# need no contracts/.
 # The camera controls' rules apart from the system (DirectShow's flags, the UVC
 # requests): stand-ins, every system.
 add_executable(unit_camera_controls unit_camera_controls.cpp)
@@ -516,7 +523,7 @@ add_test(NAME unit.pipeline_program_async_stage COMMAND unit_pipeline_program_as
 set_tests_properties(unit.pipeline_program_async_stage PROPERTIES LABELS unit TIMEOUT 120)
 # A program that ends with a depth stage it never released: its model's runs end before the
 # engine's runtime is torn down (on an RK3588's NPU a run left in librknnrt at exit hung the
-# NPU, then SIGSEGV). Public API only; the stage on the reference's replay clip, a catalog
+# NPU, then SIGSEGV). Public API only; the stage on a recorded replay clip, a catalog
 # model from this machine's model cache (label network). Skipped (77) where the engine does not run
 # (rknn-npu: a Rockchip board with its NPU and the rknn pack; onnx-cpu: the cpu pack) and where the
 # model is not in the cache.
@@ -980,7 +987,11 @@ set_tests_properties(cli.camera PROPERTIES LABELS cli TIMEOUT 60)
 # The same program where a person meets it: a full disk, a folder that is not theirs, Ctrl+C in a terminal.
 find_program(DEPZ_TEST_PYTHON3 python3)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND DEPZ_TEST_PYTHON3)
-  foreach(case full_disk not_writable cancel_prepare interrupt_check)
+  set(_depz_camera_trials not_writable interrupt_check)
+  if(EXISTS "${DEPZ_CONTRACTS_DIR}/models/engines.json")  # the engine pack they load: its name and size
+    list(APPEND _depz_camera_trials full_disk cancel_prepare)
+  endif()
+  foreach(case IN LISTS _depz_camera_trials)
     add_test(NAME cli.camera.${case}
       COMMAND ${DEPZ_TEST_PYTHON3} -I ${CMAKE_CURRENT_SOURCE_DIR}/camera_command_trials.py ${case}
               $<TARGET_FILE:depz_camera_cli> $<TARGET_FILE:unit_http_local> ${DEPZ_CONTRACTS_DIR}/models/engines.json)

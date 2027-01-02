@@ -267,11 +267,11 @@ class SourceInfo:
     clock_domain: str
     """The clock of ``pts_us`` and ``t0_monotonic_ns`` (the capture
     library's frame times): ``"linux_monotonic"`` (comparable with
-    ``time.monotonic_ns()``), ``"windows_dshow"`` (DirectShow's stream time
-    in the reference, QPC in the native library: compare only within one
-    implementation), ``"macos_avfoundation"`` (not a clock a program can
-    read), or, for a recording, what it was
-    recorded with (``"unknown"`` when the file does not say): the recording's
+    ``time.monotonic_ns()``), ``"windows_dshow"`` (QueryPerformanceCounter;
+    in a recording made before 0.9 it can be DirectShow's stream time),
+    ``"macos_avfoundation"`` (not a clock a program can read), or, for a
+    recording, what it was recorded with (``"unknown"`` when the file does
+    not say): the recording's
     time scale (``CAPTURE_CLOCK_DOMAIN``). Not :attr:`FrameTiming.clock_domain`,
     the host clock a frame's timing is on - when a frame was exposed is
     ``RawFrame.timing``."""

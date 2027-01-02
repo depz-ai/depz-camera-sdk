@@ -771,7 +771,7 @@ SplinedProjection splined_project(const Vec3 &p, const double *intr, const Splin
 
 namespace {
 
-// The reference's damped Newton (depz_camera_metadata_codec/lensmath/splined.py unproject, UNPROJECT_MAX_STEP):
+// Damped Newton (the same as depz_camera_metadata_codec/lensmath/splined.py unproject, UNPROJECT_MAX_STEP):
 // a step moves u by at most kUnprojectMaxStep (max norm), and a step that leaves the residual
 // larger than where it started is halved and taken from there again (at most `iterations`
 // halvings); a residual under kResidualFloor is rounding and never "larger". A usual lens takes
@@ -786,7 +786,7 @@ inline double max_abs2(double a, double b) {
   return std::max(std::fabs(a), std::fabs(b));
 }
 
-// u + Δu(u) = target from u, damped (the reference's _damped_newton); u is updated in place
+// u + Δu(u) = target from u, damped; u is updated in place
 void damped_newton(double u[2], const double target[2], const double *cp, const SplinedLens &lens, int iterations,
                    double tolerance) {
   double u_from[2] = {u[0], u[1]}, last[2] = {0.0, 0.0}, scale = 1.0;
@@ -830,7 +830,7 @@ void damped_newton(double u[2], const double target[2], const double *cp, const 
   }
 }
 
-// the reference's _unsolved: u is not finite or misses the target by more than 1e-9
+// u is not finite or misses the target by more than 1e-9
 bool unsolved(const double u[2], const double target[2], const double *cp, const SplinedLens &lens) {
   if (!std::isfinite(u[0]) || !std::isfinite(u[1])) return true;
   double d[2];
@@ -848,8 +848,8 @@ std::optional<Vec3> splined_unproject(const Vec2 &q, const double *intr, const S
   double u[2] = {target[0], target[1]};
   damped_newton(u, target, cp, lens, iterations, tolerance);
   if (unsolved(u, target, cp, lens)) {
-    // continuation from the image's centre (the reference's UNPROJECT_STAGES): u = 0 solves
-    // u + Δu(u) = Δu(0); the target moves from there to the pixel's, each stage from the last
+    // continuation from the image's centre: u = 0 solves u + Δu(u) = Δu(0); the target moves from there to
+    // the pixel's, each stage from the last
     const double zero[2] = {0.0, 0.0};
     double start[2];
     spline(zero, cp, lens, start, nullptr, nullptr);

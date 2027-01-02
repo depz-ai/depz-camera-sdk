@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// App-provided USB cameras and camera events (open; docs/architecture/app-usb-cameras.md): the
-// port of the reference's cameras/app_devices.py. A program that cannot list the system's
-// cameras (an Android app) hands the library the usbfs descriptors it opened
+// App-provided USB cameras and camera events (open; docs/architecture/app-usb-cameras.md).
+// A program that cannot list the system's cameras (an Android app) hands the library the usbfs descriptors
+// it opened
 // (depz_usb_device_add); depz_list_cameras, depz_scan_cameras and depz_find_camera then list
 // them after the system's cameras, in the order they were added.
 //

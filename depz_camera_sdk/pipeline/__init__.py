@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The pipeline (the reference's ``depz_camera_sdk.pipeline``): ``source`` -> decode ->
+"""The pipeline: ``source`` -> decode ->
 rectify -> stages -> :class:`FramePacket`, over ``depz_pipeline_*``. The records are
-the reference's own (``types.py``, vendored); :class:`Pipeline` (``pipeline.py``) and
-its sub-objects (``handles.py``) are the binding's."""
+in ``types.py``; :class:`Pipeline` (``pipeline.py``) and
+its sub-objects (``handles.py``) bind the library."""
 from __future__ import annotations
 
 from .handles import ControlSet, Recalibration, Recording, Replay

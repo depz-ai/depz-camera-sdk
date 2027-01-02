@@ -707,7 +707,7 @@ export async function openCamera(camera: CameraInfo, options: CameraOptions = {}
     throwIfStopped(signal);
     teller.begin("camera", known.serial ?? "");
     const open = async (): Promise<CameraStream> => {
-      const media = await openStream(camera, options, tiled);
+      const media = await openStream(camera, options, tiled); // ends with the signal, whatever the browser does
       if (over) { // cancelled while the browser opened it
         for (const t of media.getTracks()) t.stop();
         throw cancelled();
@@ -759,6 +759,33 @@ export async function openCamera(camera: CameraInfo, options: CameraOptions = {}
   }
 }
 
+/** The browser's answer, or capture_stopped as soon as the camera is listed no more: Chrome on Windows can leave the request
+ * of a camera that is unplugged meanwhile without an answer. No time limit: a person may think about the browser's question.
+ * Nothing of a request that was given up is kept: the next start asks anew, and a late stream is closed. */
+async function whileAttached(camera: CameraInfo, signal: AbortSignal | null | undefined, request: () => Promise<MediaStream>): Promise<MediaStream> {
+  const { mediaDevices } = navigator;
+  let over = false, look = (): void => undefined, stop = (): void => undefined;
+  const gone = new Promise<never>((_, fail) => {
+    stop = () => { over = true; fail(cancelled()); };
+    look = () => void mediaDevices.enumerateDevices().then((all) => {
+      const cameras = all.filter((d) => d.kind === "videoinput");
+      if (cameras.some((d) => d.deviceId === camera.deviceId || d.deviceId === "" || (d.label !== "" && d.label === camera.label))) return; // "": not told yet
+      over = true;
+      fail(new DepzError(ErrorCode.CaptureStopped, "the camera was unplugged while the browser opened it", { camera: camera.label }));
+    }, () => undefined);
+  });
+  mediaDevices.addEventListener("devicechange", look);
+  signal?.addEventListener("abort", stop);
+  try {
+    const asked = request();
+    asked.then((late) => { if (over) for (const t of late.getTracks()) t.stop(); }, () => undefined);
+    return await Promise.race([asked, gone]);
+  } finally {
+    mediaDevices.removeEventListener("devicechange", look);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
 async function openStream(camera: CameraInfo, options: CameraOptions, tiled: TiledMode | null): Promise<MediaStream> {
   const { width, height } = tiled ?? { width: options.width ?? 1280, height: options.height ?? 360 }, fps = tiled?.fps ?? options.fps ?? 30;
   const known = navigator.mediaDevices.getSupportedConstraints() as MediaTrackSupportedConstraints & Partial<Record<"pan" | "resizeMode", boolean>>;
@@ -766,10 +793,10 @@ async function openStream(camera: CameraInfo, options: CameraOptions, tiled: Til
   // halves would then pass for the two eyes. A Firefox too old to be told so is refused.
   if (!known.resizeMode && onFirefox()) throw modeNotOffered({ camera: camera.label });
   const more: Wanted = { resizeMode: { exact: "none" }, ...(known.pan ? { pan: true, tilt: true, zoom: true } : {}) };
-  return navigator.mediaDevices.getUserMedia({
+  return whileAttached(camera, options.signal, () => navigator.mediaDevices.getUserMedia({
     audio: false,
     video: { deviceId: { exact: camera.deviceId }, width: { exact: width }, height: { exact: height }, frameRate: { ideal: fps }, ...more },
-  }).catch((e: unknown) => {
+  })).catch((e: unknown) => {
     const why = cameraError(e, camera.label);
     throw why.code === ErrorCode.ModeNotOffered && tiled?.fromFirmware != null ? withoutFirefoxMode(camera) : why;
   });

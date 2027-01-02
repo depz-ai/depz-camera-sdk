@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""DepthStage, the client: a depth model as a stage of :class:`~depz_camera_sdk.Pipeline`, run
+"""DepthStage: a depth model as a stage of :class:`~depz_camera_sdk.Pipeline`, run
 by the native library (depz/depth.h ``depz_depth_stage_create``).
 
 The stage the pipeline runs is the native one: :meth:`DepthStage._depz_native_stage` gives the
 base Pipeline the library's stage (the base's ``pipeline/_extensions.native_stages``), so no
 Python runs per frame. The model, the filters and disparity -> depth -> point cloud are the
-library's; this class holds the reference's interface (the controls of the scope
+library's; this class holds the public interface (the controls of the scope
 ``"stage:depth"``, the model, the region) and the kind ``depth`` of the pipeline description.
 """
 from __future__ import annotations
@@ -41,13 +41,13 @@ def _not_implemented(function: str, needs: str) -> DepzError:
 
 
 def _invalid(message: str, **details: Any) -> DepzError:
-    """invalid_argument with these details (the constructor's refusals: none, as the
-    reference's DepthStage: contracts/sdk/pipeline_config_vectors.json depth_stage)."""
+    """invalid_argument with these details (the constructor's refusals: none:
+    contracts/sdk/pipeline_config_vectors.json depth_stage)."""
     return DepzError(ErrorCode.INVALID_ARGUMENT, message, details)
 
 
 def _refuse_stereo_model(inference) -> None:
-    """``model_needs_stereo`` when ``inference`` needs two eyes (the reference's check, from the
+    """``model_needs_stereo`` when ``inference`` needs two eyes (from the
     model's facts; the library refuses the same at start)."""
     if getattr(inference, "OUTPUTS_DEPTH", False):
         return
@@ -163,7 +163,7 @@ class DepthStage(Stage):
                 "input_size": [int(v) for v in size] if size else None}
 
     def _pipeline_info(self) -> dict:
-        """The model's fields of :class:`~depz_camera_sdk.PipelineInfo` (the reference's): the
+        """The model's fields of :class:`~depz_camera_sdk.PipelineInfo`: the
         filters are the library's standard chain (``depz_filter_slugs``, ``depz_filter_info``)."""
         from depz_camera_sdk import FilterInfo
         from depz_camera_sdk._context import address
@@ -268,8 +268,8 @@ class DepthStage(Stage):
             rows, bad = [], -1
         if bad is not None:
             # A point the C ABI cannot carry (not three numbers). The library's state checks
-            # first, as the reference's order (invalid_state before any point): a fit of no
-            # points refuses with them, or with too_few_points (nothing set either way).
+            # first (invalid_state before any point): a fit of no points refuses with them, or with
+            # too_few_points (nothing set either way).
             try:
                 _native.depth_stage_fit_scale(self._native_stage, [])
             except DepzError as e:
@@ -373,7 +373,7 @@ class DepthStage(Stage):
         """What the stage puts into depz_pipeline_config_t when the base Pipeline makes the
         native pipeline (the C API keeps the region, the offset and the mono eye there):
         ``mono_eye`` ``"default"`` unless the caller chose one (a replay then follows the eye
-        the recording was made with, as the reference)."""
+        the recording was made with)."""
         r = self._region
         return {"roi": None if r is None else (float(r.x), float(r.y), float(r.w), float(r.h),
                                                int(r.frame_width)),

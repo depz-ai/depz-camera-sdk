@@ -5,7 +5,7 @@
     python3 tests/run_parity.py --build <cmake build dir> [--contracts <contracts dir>] [--reports]
 
 The harness (tests/parity/parity.cpp, built as <build>/tests/parity) runs the vectors of
-contracts/ - made by the Python reference - against the native library. This driver runs
+contracts/ (recorded answers) against the native library. This driver runs
 it - or, with --reports, takes what the parity.* tests of the ctest run just made wrote into
 <build>/parity-reports/: one part per family, every one of them there and newer than the harness -
 and prints one line per vector family with the largest error per quantity. A family another test
@@ -59,7 +59,7 @@ def merged_reports(folder: Path, exe: Path) -> tuple[dict | None, list[str]]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(allow_abbrev=False, description=__doc__.split("\n\n")[0])
     ap.add_argument("--build", required=True, type=Path, help="the CMake build directory")
-    ap.add_argument("--contracts", type=Path, default=DEFAULT_CONTRACTS, help="contracts/ of the reference")
+    ap.add_argument("--contracts", type=Path, default=DEFAULT_CONTRACTS, help="the contracts/ folder")
     ap.add_argument("--reports", action="store_true",
                     help="the report of the ctest run just made (<build>/parity-reports/) instead of a run of the harness")
     args = ap.parse_args(argv)

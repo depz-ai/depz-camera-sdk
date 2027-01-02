@@ -26,6 +26,7 @@ find_package(geometry_msgs REQUIRED)
 find_package(message_filters REQUIRED)
 find_package(image_transport REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(rosbag2_interfaces REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
@@ -65,8 +66,10 @@ add_library(depz_camera_component SHARED
   src/messages.cpp
   src/node_config.cpp
   src/preparing.cpp
+  src/recording_services.cpp
   src/ros_input.cpp
   src/slam_pace.cpp
+  src/slam_walk_log.cpp
   src/stream_report.cpp
   src/supervisor.cpp
   ${DEPZ_SLAM_SOURCES}
@@ -78,7 +81,7 @@ if(DEPZ_SLAM_HEADER)
 endif()
 ament_target_dependencies(depz_camera_component
   rclcpp rclcpp_components sensor_msgs geometry_msgs tf2 tf2_ros message_filters diagnostic_msgs
-  image_transport nav_msgs std_srvs)
+  image_transport nav_msgs rosbag2_interfaces std_srvs)
 rclcpp_components_register_nodes(depz_camera_component "depz_ros2::CameraNode")
 
 add_executable(camera_node src/main.cpp)
@@ -274,7 +277,8 @@ if(BUILD_TESTING)
   target_include_directories(slam PRIVATE src)
   target_compile_options(slam PRIVATE ${_depz_warn})
   target_link_libraries(slam depz_camera_component)
-  ament_target_dependencies(slam rclcpp geometry_msgs nav_msgs sensor_msgs std_srvs tf2 tf2_msgs diagnostic_msgs)
+  ament_target_dependencies(slam rclcpp geometry_msgs nav_msgs rosbag2_interfaces sensor_msgs std_srvs tf2 tf2_msgs
+    diagnostic_msgs)
   if(DEPZ_SLAM_HEADER)
     add_library(slam_stand_in SHARED test/slam_stand_in.cpp)
     target_include_directories(slam_stand_in PRIVATE ${DEPZ_SLAM_HEADER})

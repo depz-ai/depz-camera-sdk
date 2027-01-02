@@ -34,8 +34,8 @@ namespace depz::platform {
 namespace {
 
 std::string safe(const std::string &text) {
-  // trimmed, every character outside A-Z a-z 0-9 . _ - made '_' (byte by byte, as the
-  // reference's re.sub over a str of ASCII; a non-ASCII byte is outside too)
+  // trimmed, every character outside A-Z a-z 0-9 . _ - made '_' (byte by byte;
+  // a non-ASCII byte is outside too)
   size_t b = 0, e = text.size();
   while (b < e && std::isspace(static_cast<unsigned char>(text[b]))) b++;
   while (e > b && std::isspace(static_cast<unsigned char>(text[e - 1]))) e--;
@@ -130,7 +130,7 @@ HANDLE open_lock_file(const std::string &path) {
 }
 
 bool try_lock(HANDLE h, bool exclusive) {
-  OVERLAPPED first{};  // byte 0, length 1: the reference's range
+  OVERLAPPED first{};  // byte 0, length 1: the range every writer locks
   if (LockFileEx(h, LOCKFILE_FAIL_IMMEDIATELY | (exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0), 0, 1, 0, &first)) return true;
   const DWORD err = GetLastError();
   if (err == ERROR_LOCK_VIOLATION) return false;

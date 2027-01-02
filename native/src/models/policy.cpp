@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The compatibility rule and model_support: the reference's
-// inference/_compat_rule.py and engines/model_policy.py, line for line (the
-// messages are the reference's; contracts/model-support/vectors.json checks them).
+// The compatibility rule and model_support (contracts/model-support/vectors.json checks the messages too).
 #include "models/policy.hpp"
 
 #include <algorithm>
@@ -514,13 +512,12 @@ Choice default_engine(const ModelBase &base, const std::vector<HostEngine> &engi
   }
   if (candidates.empty()) {
     // The engines installed here that this host refuses (no NVIDIA driver, a driver older than
-    // the CUDA line, a device node it cannot open): their reasons (F-cloud-06; the reference's
-    // factory._default_engine).
+    // the CUDA line, a device node it cannot open): their reasons (F-cloud-06).
     std::string why;
     for (const auto &e : engines) {
       const std::string head = e.slug.substr(0, e.slug.find('.'));
       // "<runtime> is installed but does not offer <engine> on this host": the build lacks it,
-      // no host refusal (the reference's words; it lists no such engine either)
+      // no host refusal
       if (e.installed && !e.available && !e.hidden && !e.reason.empty() &&
           e.reason.find("is installed but does not offer") == std::string::npos &&
           std::find(explicit_only.begin(), explicit_only.end(), head) == explicit_only.end()) {

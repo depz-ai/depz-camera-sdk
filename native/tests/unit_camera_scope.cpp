@@ -3,8 +3,7 @@
 // A source's camera controls (src/sources/camera_scope: the one implementation behind
 // a pipeline's DEPZ_SCOPE_CAMERA and depz_source_controls_*) over a stand-in control
 // handle: the list, get, set and its refusals (a storage control's among them), writes
-// from two threads at once, and CameraSource(initial_controls=...)'s rules (the
-// reference's camera_source.py open: float(), the handle's int(), warned and skipped).
+// from two threads at once, and CameraSource(initial_controls=...)'s rules.
 // No device is opened; runs on every system.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
@@ -101,7 +100,7 @@ TEST_CASE("camera scope: the family's controls with the device's values; none wi
 TEST_CASE("camera scope: a C caller's walk (count, then at(i)) reads each control once, as one list") {
   // depz_source_controls_count / _at and depz_controls_count / _at on DEPZ_SCOPE_CAMERA: a
   // walk read the whole list per entry before (n + 1 lists, about n * n device reads: 156 for
-  // a Varius' 12 where the reference's list reads 12).
+  // a Varius' 12 where the vectors' list reads 12).
   auto h = std::make_shared<FakeControls>();
   CameraScope cam(camera(h));
   const std::vector<depz_control_t> all = cam.list();

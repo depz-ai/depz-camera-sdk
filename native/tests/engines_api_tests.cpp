@@ -9,19 +9,18 @@
 //     DEPZ_WHEEL_DIR: the cpu pack installed by depz_engines_install over file://
 //     into a temporary engines directory; describe (installed, nothing loaded),
 //     probe (one libonnxruntime mapped), and the models of contracts/engines/onnx_cpu/
-//     run (their outputs against the reference's: the parity family engines-onnx-cpu); a session
+//     run (their outputs against the vectors: the parity family engines-onnx-cpu); a session
 //     run plain and through bound slots. An output whose dimension comes from the data
 //     (contracts/engines/dynamic_output/, tools/native/make_dynamic_output_vectors.py) on
-//     onnx-cpu and openvino-CPU: the run's shape, an empty one internal as the reference's.
+//     onnx-cpu and openvino-CPU: the run's shape, an empty one internal.
 //   - With the openvino plugin and the pinned openvino wheel (Linux): in a fresh process
 //     with an alternate signal stack of its own and a SIGTERM handler on it, engines
 //     opened and released (two at once, released in opening order, released on another
 //     thread, opened on a thread with a stack of its own) leave every thread its own
-//     stack, and the signal reaches the handler (the reference's
-//     test_openvino_signal_stack.py).
+//     stack, and the signal reaches the handler.
 //   - The openvino session's refusals: a file OpenVINO cannot read and a model its CPU
 //     plugin cannot compile are unavailable with the engine, device, model and OpenVINO's
-//     first line (the reference's test_openvino_failures_carry_codes_and_facts).
+//     first line.
 //   - With the mnn plugin (DEPZ_WITH_MNN; tests/engines/mnn_component.hpp puts its
 //     component in place): in a fresh process, depz_describe_engines and the
 //     installed level map no vendor library at all (counted in /proc/self/maps:
@@ -163,7 +162,7 @@ std::set<std::string> openvino_mapped() {
 #endif
 }
 
-// The slugs list_engines("available") gives: available and not hidden (the reference's registry.list_engines).
+// The slugs list_engines("available") gives: available and not hidden.
 [[maybe_unused]] std::set<std::string> available_slugs() {  // used where the onnx pack's tests run (not the open-only build)
   depz_context *ctx = nullptr;
   depz_config_t cfg;
@@ -692,8 +691,7 @@ depz_tensor_t f32_tensor(float *d, size_t n, std::vector<int64_t> dims) {
 std::vector<int64_t> shape_of(const depz_tensor_t &t) { return std::vector<int64_t>(t.shape, t.shape + t.rank); }
 
 // A program's engine that sizes its output by the data: out = the first round(in[0]) values of
-// its input (rank 1, of 4), as the reference's data-sized model; how it asks for its buffers
-// is the test's (g_sizing_mode).
+// its input (rank 1, of 4); how it asks for its buffers is the test's (g_sizing_mode).
 int g_sizing_mode = 0;  // 0: as the contract says; 1: asks for output 1 first; 2: asks for none
 depz_status sizing_output(void *, size_t i, depz_tensor_t *t) {
   if (i != 0) {
@@ -835,7 +833,7 @@ TEST_CASE("run_outputs: outputs the library allocates, of the run's shape; of th
 
 #if DEPZ_TEST_WITH_PRIVATE
 // contracts/engines/dynamic_output/ (tools/native/make_dynamic_output_vectors.py) on an SDK
-// engine: the declared [1, 3, 8, -1]; the run's [1, 3, 8, 3] as the reference's; an empty output
+// engine: the declared [1, 3, 8, -1]; the run's [1, 3, 8, 3]; an empty output
 // is internal with the shapes in the details; the session goes on.
 void check_dynamic_output(const char *engine, const char *options) {
   INFO(engine);
@@ -1056,7 +1054,7 @@ TEST_CASE("onnx-cpu: the cpu pack installed, described (nothing loaded), probed 
   CHECK(depz_engine_session_output(s, 2, &shape) == DEPZ_E_INVALID_ARGUMENT);
   const std::vector<float> all_logits = logits;
   depz_engine_session_release(s);
-  // output_name: the session has that one output, the same values (the reference's OnnxEngine).
+  // output_name: the session has that one output, the same values.
   REQUIRE_MESSAGE(depz_engine_open_with_options("onnx-cpu", model.c_str(), "{\"output_name\": \"logits\"}", &s) ==
                       DEPZ_OK,
                   last_message());
@@ -1089,9 +1087,9 @@ TEST_CASE("onnx-cpu: the cpu pack installed, described (nothing loaded), probed 
 #if !defined(__APPLE__)
   CHECK(coreml.available == 0);  // known before any probe: the default rule never takes it here
   CHECK(coreml.usable == -1);
-  // the reference's describe_engines text already at the describe level (registry._unavailable_reason)
+  // the full reason already at the describe level
   CHECK(std::string(coreml.unavailable_reason) == "ONNX Runtime is installed but does not offer onnx-coreml on this host");
-  // and the reference's list_engines() (available, not hidden) leaves it out: what a client lists
+  // and list_engines() (available, not hidden) leaves it out: what a client lists
   CHECK(available_slugs().count("onnx-coreml") == 0);
   CHECK(available_slugs().count("onnx-cpu") == 1);
 #endif
@@ -1101,7 +1099,7 @@ TEST_CASE("onnx-cpu: the cpu pack installed, described (nothing loaded), probed 
   CHECK_MESSAGE(coreml.usable == 1, coreml.unavailable_reason);
   // The toy model is not CoreML's whole (ONNX Runtime 1.24+, the only ones onnx-coreml takes:
   // F-mac-07): the placement rule refuses the open, with ONNX Runtime's node-level words - no
-  // silent fallback to the CPU (the reference's test_engine_list_host accepts the same refusal).
+  // silent fallback to the CPU.
   s = nullptr;
   CHECK(depz_engine_open("onnx-coreml", model.c_str(), &s) == DEPZ_E_ENGINE_WRONG_DEVICE);
   CHECK(s == nullptr);  // no session
@@ -1109,7 +1107,7 @@ TEST_CASE("onnx-cpu: the cpu pack installed, described (nothing loaded), probed 
   CHECK_MESSAGE(refused.find("CoreMLExecutionProvider does not run the whole model") != std::string::npos, refused);
   CHECK_MESSAGE(refused.find("assigned to the default CPU EP") != std::string::npos, refused);
   // A model CoreML runs whole (contracts/engines/onnx_coreml/, tools/native/make_engine_vectors_coreml.py:
-  // convolutions only): onnx-coreml opens it and computes onnx-cpu's output - the reference's in
+  // convolutions only): onnx-coreml opens it and computes onnx-cpu's output - the recorded one in
   // the vectors and this run's own - within tolerance.coreml (the golden REPRODUCTION).
   {
     const fs::path whole = contracts_dir() / "engines" / "onnx_coreml";
@@ -1153,14 +1151,14 @@ TEST_CASE("onnx-cpu: the cpu pack installed, described (nothing loaded), probed 
     }
     CHECK(spread > 0.01);  // the vectors are not a constant
     std::ostringstream diff;
-    diff << off << " elements outside rtol = atol = " << atol << "; max |diff| to the reference " << to_ref
+    diff << off << " elements outside rtol = atol = " << atol << "; max |diff| to the recorded " << to_ref
          << ", to onnx-cpu " << to_cpu;
     CHECK_MESSAGE(off == 0, diff.str());
-    MESSAGE("onnx-coreml on the whole-CoreML model: max |diff| to the reference " << to_ref << ", to onnx-cpu " << to_cpu);
+    MESSAGE("onnx-coreml on the whole-CoreML model: max |diff| to the recorded " << to_ref << ", to onnx-cpu " << to_cpu);
   }
 #else
   CHECK(coreml.usable == 0);
-  // the reference's text (its describe_engines: registry._unavailable_reason)
+  // the reason given
   CHECK(std::string(coreml.unavailable_reason) == "ONNX Runtime is installed but does not offer onnx-coreml on this host");
   CHECK(depz_engine_open("onnx-coreml", model.c_str(), &bad) == DEPZ_E_UNAVAILABLE);
 #endif
@@ -1352,8 +1350,7 @@ TEST_CASE("openvino: the pack installed, described with no vendor library mapped
 
   // A file OpenVINO cannot read, a model its CPU plugin cannot compile (a u1 input: "Input
   // image format u1 is not supported yet"): unavailable, with the facts - the engine, the
-  // device, the model, OpenVINO's first line (the reference's
-  // test_openvino_failures_carry_codes_and_facts; porting.md "The session is the reference's").
+  // device, the model, OpenVINO's first line (porting.md "The session is the reference's").
   const fs::path broken = g_home / "ov-broken";
   fs::create_directories(broken);
   { std::ofstream(broken / "model.onnx", std::ios::binary) << "x"; }

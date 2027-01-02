@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// A frame's bytes as the camera sent them -> BGR, as the reference decodes them:
-// MJPG with cv2.imdecode (OpenCV's libjpeg-turbo), YUYV with
+// A frame's bytes as the camera sent them -> BGR: MJPG with cv2.imdecode (OpenCV's libjpeg-turbo), YUYV with
 // cv2.cvtColor(COLOR_YUV2BGR_YUYV), then each eye taken from its half and turned by
 // the camera model's eye layout (eye_rotations_deg, eyes_swapped; cv2.rotate).
 // Python: depz_camera_sdk.sources.base
@@ -32,8 +31,7 @@ struct EyeLayout {
   bool operator!=(const EyeLayout &o) const noexcept { return !(*this == o); }
 };
 
-// DepzError invalid_argument (the reference's _check_eye_layout message) for a turn not
-// 0, 90 or -90, or one eye turned and the other not.
+// DepzError invalid_argument for a turn not 0, 90 or -90, or one eye turned and the other not.
 void check_eye_layout(const EyeLayout &eyes);
 
 // A JPEG payload with its start mark, its end mark (FF D9; what follows it, a buffer's slack, does
@@ -77,7 +75,7 @@ struct Gray {
 // FrameSource.decode_to_gray: MJPG by cv2.imdecode(IMREAD_REDUCED_GRAYSCALE_n),
 // YUYV its luma plane shrunk by cv2.resize INTER_AREA, NV12 (macOS: the MJPEG
 // the system decoded, W x H x 3/2 bytes) its Y plane likewise. Another reduce is refused with
-// DepzError invalid_argument (the reference's ValueError). contracts/imaging/decode_gray.json.
+// DepzError invalid_argument. contracts/imaging/decode_gray.json.
 Gray decode_to_gray(std::string_view payload, std::string_view fourcc, int32_t width, int32_t height,
                     const EyeLayout &eyes, bool stereo, int reduce);
 

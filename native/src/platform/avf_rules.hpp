@@ -2,8 +2,8 @@
 //
 // macOS capture, the rules without the system (open): what FFmpeg's
 // avfoundation demuxer (libavdevice/avfoundation.m, FFmpeg 8.1: PyAV's) does for
-// the reference's DarwinBackend, and the capture format both choose themselves
-// (choose_format), in plain C++ so that every system's build and tests check it;
+// a capture, and the capture format the SDK chooses itself (choose_format), in plain C++ so that every
+// system's build and tests check it;
 // the Objective-C++ layer (avf_stream.mm) only asks AVFoundation and hands the
 // answers to these functions.
 //
@@ -28,7 +28,7 @@
 
 namespace depz::platform::avf {
 
-// A refusal as the reference raises it: DepzError(code, message, details).
+// A refusal: DepzError(code, message, details).
 struct Refusal {
   depz_status code;
   std::string message, details;
@@ -73,8 +73,7 @@ inline constexpr bool kIos = false;
 #endif
 
 // The format a mode is captured in (contracts/sdk/porting.md § "macOS: the
-// capture format"; the reference's DarwinBackend makes the same choice through
-// pyobjc). Candidates: the formats of exactly width x height (0 x 0: any size)
+// capture format"). Candidates: the formats of exactly width x height (0 x 0: any size)
 // with a frame-rate range whose maximum is within 0.01 of fps; the range is
 // always the chosen format's own (FFmpeg instead takes the LAST format of the
 // size and may borrow another format's range: the 5 fps of 2560x720 on a Mac).
@@ -190,7 +189,7 @@ inline constexpr uint16_t uvc_windex(uint8_t entity, uint8_t interface) {
   return static_cast<uint16_t>((entity << 8) | interface);
 }
 
-// ---- the choices the reference makes (one constant each) -------------------
+// ---- the SDK's own choices (one constant each) ------------------------------
 
 // How long the first open waits for the person to answer macOS's camera
 // permission prompt (Python: darwin.ACCESS_WAIT_S).

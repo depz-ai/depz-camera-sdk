@@ -46,8 +46,8 @@ public final class Calibration: @unchecked Sendable, CustomStringConvertible {
         return try Calibration(owning: out)
     }
 
-    /// A new calibration with one control set, coerced as the reference's control_set (Python:
-    /// Calibration.control_set; this one is not changed). An unknown control: `not_found`.
+    /// A new calibration with one control set, coerced (Python: Calibration.control_set; this one is not
+    /// changed). An unknown control: `not_found`.
     public func settingControl(_ name: String, to value: Double) throws(DepzError) -> Calibration {
         var out: OpaquePointer?
         try withCString(name, "name") { (n) throws(DepzError) in

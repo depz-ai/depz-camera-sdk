@@ -25,7 +25,7 @@ DEPZ_API depz_status depz_recal_unverified_reason(depz_pipeline *p, uint32_t ter
 
 DEPZ_API depz_status depz_recal_configure(depz_pipeline *p, const depz_recal_config_t *c) {
   return depz::detail::guarded([&]() -> depz_status {
-    // DEPZ_PROFILE_DEFAULT is this computer's profile (the reference's RecalibrationConfig default).
+    // DEPZ_PROFILE_DEFAULT is this computer's profile.
     depz_recal_config_t resolved{};
     if (c != nullptr && c->struct_size >= offsetof(depz_recal_config_t, profile) + sizeof c->profile &&
         c->profile == DEPZ_PROFILE_DEFAULT) {

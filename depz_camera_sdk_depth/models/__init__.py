@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The depth models of the catalog, the client: the reference's classes
-(``depz_camera_sdk_depth/models/*.py``), one per family, with their names, bases, class facts
+"""The depth models of the catalog: classes, one per family, with their names, bases, class facts
 and controls, registered under the catalog's slugs (``@register_inference``).
 
-Two ways to have one, as in the reference:
+Two ways to have one:
 
 * :func:`~depz_camera_sdk_inference.build_inference` (the usual): the native library loads the
   model on an engine (``depz_inference_create``) and returns an instance of the family's class
@@ -64,7 +63,7 @@ class _OnNative:
     """What a model loaded by the native library (``depz_inference``) does in place of its
     class's Python recipe: the library runs the model, its pre- and postprocessing and its
     controls. Mixed into a hidden subclass of each family's class (:func:`_native_class`), so
-    the public class's MRO is the reference's."""
+    the public class's MRO stays."""
 
     _native_inference: Any = None
     _closed = False
@@ -95,7 +94,7 @@ class _OnNative:
         return self._native_inference
 
     def control_set(self, name: str, value: Any) -> Any:
-        """The reference's coercion here, then the library's model takes the value
+        """The coercion here, then the library's model takes the value
         (``depz_inference_control_set_number`` / ``_text``): the next run, alone or in a
         pipeline (its ``inference`` scope is this model's), runs with it."""
         coerced = self._coerce(self._resolve_control(name), value)
@@ -117,8 +116,7 @@ class _OnNative:
 
     @property
     def engine_slug(self) -> "Optional[str]":
-        """A network's engine slug; a classical matcher has none (the reference's classical
-        classes have no ``engine_slug``: DepthStage.info's engine is None)."""
+        """A network's engine slug; a classical matcher has none."""
         if not self.NEURAL:
             return None
         return self._native_engine or ""
@@ -168,7 +166,7 @@ class _OnNative:
         """The library's run cannot be cut short; the stage stops after it."""
 
     def shutdown(self, abandon: bool = False) -> None:
-        """Release the native model (the reference's: its engine's resources freed; a stopped
+        """Release the native model (its engine's resources freed; a stopped
         pipeline shuts its stages' models down). Its runs and engine end once no pipeline or
         stage holds it either; using it afterwards is ``DepzError`` ``invalid_state``."""
         if self._closed:
@@ -290,7 +288,7 @@ class CREStereoCombinedInference(NeuralStereoInferenceBase):
 
 
 def _half(canvas: np.ndarray) -> np.ndarray:
-    """The canvas at half its size as the reference's ``cv2.dnn.blobFromImageWithParams``
+    """The canvas at half its size as ``cv2.dnn.blobFromImageWithParams``
     (``size=(w // 2, h // 2)``) resizes it: OpenCV's INTER_LINEAR, which halving makes the
     mean of each 2x2 block (8-bit: rounded, its fixed point). An odd side is no halving
     (OpenCV interpolates there): not in the client."""
@@ -418,7 +416,7 @@ def _matcher_new(cls, canvas_size: "tuple[int, int]"):
 
 
 def _matcher_init(self, canvas_size: "tuple[int, int]") -> None:
-    ClassicStereoInferenceBase.__init__(self, canvas_size)       # the reference's check
+    ClassicStereoInferenceBase.__init__(self, canvas_size)
     from depz_camera_sdk_inference import _calls
     from depz_camera_sdk_inference import _native as _inf_native
     variant = type(self).variants()[0].slug

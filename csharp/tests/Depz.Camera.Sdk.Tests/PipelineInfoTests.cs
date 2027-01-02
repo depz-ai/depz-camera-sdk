@@ -8,10 +8,10 @@ using Xunit;
 namespace Depz.Camera.Sdk.Tests
 {
     /// <summary>Pipeline.Info's model, model label, variant and engine (depz_pipeline_info: the depth stage's)
-    /// against the reference's PipelineInfo (contracts/sdk/pipeline_info_vectors.json, written by
-    /// tools/native/make_pipeline_info_vectors.py from the reference SDK): on the committed recording
+    /// against the recorded PipelineInfo (contracts/sdk/pipeline_info_vectors.json): on the committed
+    /// recording
     /// without stages and with a depth stage on a classical model, before start and after the
-    /// first frame. The reference's engine None is "" here; its PipelineInfo has no variant (the
+    /// first frame. An engine None of the vectors is "" here; its PipelineInfo has no variant (the
     /// variant is the one the model was built with, the case's).</summary>
     public class PipelineInfoTests
     {
@@ -39,7 +39,7 @@ namespace Depz.Camera.Sdk.Tests
                 .Select(f => new FilterInfo(f.GetProperty("slug").GetString()!, f.GetProperty("label").GetString()!,
                     f.GetProperty("operates_on").GetString()!)).ToList();
             Assert.True(filters.SequenceEqual(got.Filters),
-                $"{where}: filters {string.Join(", ", got.Filters)}, the reference's {string.Join(", ", filters)}");
+                $"{where}: filters {string.Join(", ", got.Filters)}, expected {string.Join(", ", filters)}");
             var layout = want.GetProperty("canvas_layout");
             if (layout.ValueKind == JsonValueKind.Null)
             {
@@ -104,7 +104,7 @@ namespace Depz.Camera.Sdk.Tests
         [Fact]
         public void An_own_models_label_is_the_references()
         {
-            // the reference: a NeuralInferenceBase on the engine "fake" is "<SLUG> on fake"
+            // a NeuralInferenceBase on the engine "fake" is "<SLUG> on fake"
             // (InferenceBase.label's rule); a class that overrides label gives its own
             foreach (var (label, want) in new[] { ((string?)null, "own-stereo on fake"), ("My stereo (v2)", "My stereo (v2)") })
             {

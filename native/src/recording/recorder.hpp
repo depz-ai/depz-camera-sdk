@@ -140,7 +140,7 @@ class Recorder {
   void open_container();
   void mux_failed(const std::exception &e);
   // Failed writes in a row (frames or packets; the writer's thread) after which the
-  // recording fails: the disk is full or gone (the reference's _MAX_MUX_FAILURES).
+  // recording fails: the disk is full or gone.
   static constexpr int kMaxMuxFailures = 30;
   int mux_failures_ = 0;
   void write_tags(const RecFrame &raw);

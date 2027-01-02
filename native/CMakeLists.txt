@@ -20,8 +20,7 @@ endif()
 # version and the package config. A release build passes the release's version
 # (tools/native/make_dist.py: X.Y.Z or a pre-release X.Y.ZrcN); a developer build is 0.0.0.
 set(DEPZ_VERSION "0.0.0" CACHE STRING "The SDK version (PEP 440: X.Y.Z, X.Y.ZrcN, X.Y.Z.devN, + a dev wheel's local segment)")
-# contracts/sdk/c_api.md section 3, the version pattern, exactly (CMake's regex has no \d: [0-9];
-# the reference's test_c_api_contract.py checks that this is that pattern)
+# contracts/sdk/c_api.md section 3, the version pattern, exactly (CMake's regex has no \d: [0-9])
 set(DEPZ_VERSION_PATTERN "^([0-9]+\\.[0-9]+\\.[0-9]+)((a|b|rc)[0-9]+)?(\\.dev[0-9]+)?(\\+[a-z0-9]+(\\.[a-z0-9]+)*)?$")
 if(NOT DEPZ_VERSION MATCHES "${DEPZ_VERSION_PATTERN}")
   message(FATAL_ERROR "DEPZ_VERSION=${DEPZ_VERSION}: not the version pattern of contracts/sdk/c_api.md (PEP 440 X.Y.Z[{a,b,rc}N][.devN][+local])")
@@ -51,7 +50,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # Only the C ABI leaves the libraries (cmake/depz_exports.map on GNU ld too); the exception
 # types that cross images are visible (src/common/visibility.hpp).
-# Floating point as the reference computes it: every operation rounded on its own. GCC
+# Floating point as in the vectors: every operation rounded on its own. GCC
 # (C++: -ffp-contract=fast) and Clang (on) fuse a * b + c into one FMA wherever the target
 # has it (Apple silicon, x86-64 built for v3), which rounds once: _snap_to_grid's
 # lo + n * step gave 0.30000000000000004 for Python's 0.3 (parity.filters on macOS and on
@@ -141,7 +140,7 @@ option(DEPZ_BUILD_EXAMPLES "Build the examples" ${PROJECT_IS_TOP_LEVEL})
 option(DEPZ_WARNINGS_AS_ERRORS "Warnings are errors" OFF)
 # The contracts the parity harness runs (the monorepo's contracts/); none: no parity tests.
 set(DEPZ_CONTRACTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../contracts"
-    CACHE PATH "contracts/ of the reference (vectors for the parity harness)")
+    CACHE PATH "contracts/ (vectors for the parity harness)")
 
 if(DEPZ_WITH_PRIVATE AND NOT EXISTS "${DEPZ_PRIVATE_DIR}/CMakeLists.txt")
   message(FATAL_ERROR "DEPZ_WITH_PRIVATE=ON but ${DEPZ_PRIVATE_DIR} has no CMakeLists.txt")
@@ -238,8 +237,8 @@ add_library(depz_timing STATIC
   src/timing/point_time.cpp
   src/timing/uvc_meta.cpp)
 target_link_libraries(depz_timing PUBLIC depz_internal PRIVATE depz_warnings)
-# No floating-point contraction: the sums and products are the reference's
-# (NumPy and OpenCV do not fuse), bit for bit.
+# No floating-point contraction: the sums and products are the vectors' (NumPy and OpenCV do not fuse), bit
+# for bit.
 target_compile_options(depz_timing PRIVATE
   $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off> $<$<CXX_COMPILER_ID:MSVC>:/fp:precise>)
 if(DEPZ_WITH_PRIVATE)
@@ -260,6 +259,7 @@ add_library(depz_capture STATIC
   src/platform/camera_controls.cpp
   src/platform/camera_link.cpp
   src/platform/capture_stream.cpp
+  src/platform/usb_bus.cpp
   src/platform/avf_rules.cpp
   src/platform/app_devices.cpp
   src/platform/camera_listing.cpp
@@ -315,8 +315,8 @@ find_package(Threads REQUIRED)
 target_link_libraries(depz_capture PUBLIC Threads::Threads)
 
 # ---- controls: internal C++, linked into every library that owns controls ----------
-# A control's declaration and the coercion of a value to it (the reference's Control and
-# ControlOwner._coerce): the one copy, for the pipeline's own controls, a stage's, a model's
+# A control's declaration and the coercion of a value to it (Python: Control): the one copy, for the
+# pipeline's own controls, a stage's, a model's
 # and a filter's. Parity: contracts/controls.json "coercion" (family controls).
 add_library(depz_controls STATIC src/common/controls.cpp)
 target_link_libraries(depz_controls PUBLIC depz_internal PRIVATE depz_warnings)
@@ -327,7 +327,7 @@ add_library(depz_classical_controls STATIC src/inference/classical_controls.cpp)
 target_link_libraries(depz_classical_controls PUBLIC depz_internal depz_controls PRIVATE depz_warnings)
 
 # ---- classical depth: internal C++, linked into libdepz (and the tests) -------------
-# The classical matchers (cv::StereoSGBM / cv::StereoBM with the reference's wrapper:
+# The classical matchers (cv::StereoSGBM / cv::StereoBM with their wrapper:
 # controls, parameters, gray, the int16 / 16 and the valid region) and the depth stage's
 # disparity rules (the offset added back, the left-right check). libdepz_inference reaches
 # them, and cv::resize, through depz_internal_image_ops (src/common/image_ops.h; porting.md,
@@ -392,7 +392,9 @@ depz_add_module(depz_inference
     src/setup/check_cameras.cpp
     src/setup/prepare.cpp
     src/cameras/camera_models.cpp   # the name rule (check_cameras.cpp); libdepz does not export it
-    src/cameras/name_rule.cpp)
+    src/cameras/name_rule.cpp
+    src/platform/usb_bus.cpp        # who shares a USB bus, as there
+    $<$<PLATFORM_ID:Linux,Android>:${CMAKE_CURRENT_SOURCE_DIR}/src/platform/linux_enum.cpp>)
 
 depz_add_module(depz_depth
   BUILDING DEPZ_BUILDING_DEPTH
@@ -454,12 +456,11 @@ if(WIN32 AND DEPZ_BUILD_TESTS)
     endif()
   endforeach()
 endif()
-# No test reaches a site, as the reference's tests (the repository's conftest.py): every test of
+# No test reaches a site: every test of
 # every directory runs with the calibration web off (DEPZ_CALIBRATION_WEB=off, for what reads its
 # environment: depz_config_from_env, the binding) and the HTTP client held to this machine
 # (DEPZ_TEST_LOOPBACK_ONLY=1: net::request refuses any other host, whatever a context says).
-# A tree configured with DEPZ_TESTS_MAY_STORE=1 in its environment (a run meant to reach the
-# site, as the reference's) does without.
+# A tree configured with DEPZ_TESTS_MAY_STORE=1 in its environment (a run meant to reach the site) does without.
 if(DEPZ_BUILD_TESTS AND NOT "$ENV{DEPZ_TESTS_MAY_STORE}" STREQUAL "1")
   function(_depz_no_site dir)
     get_property(_tests DIRECTORY "${dir}" PROPERTY TESTS)

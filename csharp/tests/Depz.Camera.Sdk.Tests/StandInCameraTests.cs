@@ -12,8 +12,8 @@ namespace Depz.Camera.Sdk.Tests
     /// started with DEPZ_TEST_STAND_IN_CAMERA naming tiny_stereo.mkv's camera (.NET hands the
     /// native library only the environment the process started with), and the main run leaves
     /// it out (Category StandIn). The stand-in's calibration is its recording's: no stored record,
-    /// so the stored calibration's facts are null, as the reference gives them for a camera
-    /// record without one (the client's test_a_camera_info_built_by_hand_is_the_references_record).</summary>
+    /// so the stored calibration's facts are null.
+    /// </summary>
     [Trait("Category", "StandIn")]
     public class StandInCameraTests
     {

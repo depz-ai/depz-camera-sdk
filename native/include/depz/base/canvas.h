@@ -21,7 +21,7 @@ DEPZ_API depz_status depz_calibration_control_at(const depz_calibration *cal, si
 /* Member i of an enum control. A name it has not: DEPZ_E_NOT_FOUND. */
 DEPZ_API depz_status depz_calibration_control_enum_member(const depz_calibration *cal, const char *name,
                                                           size_t i, depz_enum_member_t *out);
-/* A new calibration with one control set, coerced as the reference's
+/* A new calibration with one control set, coerced as Python's
  * control_set (clamped to [min, max], snapped to the step; rectify_alpha -1:
  * OpenCV's automatic alpha) and the rectification made again; no canvas. A
  * name it has not: DEPZ_E_NOT_FOUND (details {"control"}); a value an enum

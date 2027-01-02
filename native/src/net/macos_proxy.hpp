@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // macOS: the system's proxy (System Settings > Network > Proxies) for a URL. The system's
-// libcurl reads the environment's variables only. As the reference (urllib's getproxies): one
+// libcurl reads the environment's variables only. As Python's urllib (getproxies): one
 // non-empty proxy variable, NO_PROXY included, and the system's settings are not asked.
 //
 // Internal. macOS only (the build leaves it out elsewhere).

@@ -7,16 +7,18 @@
 // settings in force at each frame, its recorded timing, and the pauses of the
 // recording skipped in pacing. contracts/recording/FORMAT.md sections 4 and 7.
 //
-// Pause, resume, seek, step and loop follow the reference's rules (R10-17/18,
-// depz/depz.h "Replay"): a pause lets no frame through but the one a seek or a
+// Pause, resume, seek, step and loop follow the rules R10-17/18 (depz/depz.h "Replay"): a pause lets no
+// frame through but the one a seek or a
 // step lands on; the end of a file that does not loop pauses the replay (a
 // realtime one keeps its last frame in the slot); a loop's wrap is no seek.
 //
 // Internal: never installed. The C form is depz_source_create_recording.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <exception>
@@ -48,8 +50,8 @@ struct ReplayOptions {
   bool pace = true;
 };
 
-// The records the reference's MkvSource logs while it reads the file's header (its
-// pre-load and its camera record): level as depz_log_level, the message.
+// The records logged while the file's header is read (its pre-load and its camera record): level as
+// depz_log_level, the message.
 using ReplayLog = std::function<void(int, const std::string &)>;
 
 // What the recording says at one frame. A frame carries its own: a realtime replay's pump reads
@@ -88,8 +90,7 @@ class Replay {
   // Checks the schema and reads the camera record (Python: the constructor's preload).
   // Throws DepzError (recording_needs_migration; recording_unsupported: another schema, no
   // schema tag). A file that is not there, cannot be read or holds no container (not
-  // Matroska, its header cut off) is not refused here: open() and check_readable() say why,
-  // as the reference's constructor leaves it to open().
+  // Matroska, its header cut off) is not refused here: open() and check_readable() say why.
   Replay(std::string path, ReplayOptions options, ReplayLog log = {});
   // Throws the DepzError open() would for a file it cannot open (not_found, io_error,
   // recording_unsupported, recording_needs_migration); opens nothing it keeps (Python:
@@ -110,6 +111,21 @@ class Replay {
   std::optional<ReplayFrame> grab(int32_t timeout_ms);
   bool at_eof() const noexcept { return at_eof_; }
   bool is_paused() const noexcept { return paused_; }
+  // A hold beside the user's pause, which it is not (is_paused): while there is one, a realtime replay
+  // hands out nothing after the frame it is at, but for the one a seek or a step lands on; the last
+  // release plays on from there, at the recorded pace. Counted: one release for each. A hold that is
+  // not released within its limit holds no longer (one warning in the log); its release still has to
+  // come. hold is for a fan-out callback, under the pump's lock, release for any other thread.
+  // Inline: libdepz_slam calls them on the source's replay, and libdepz exports neither.
+  void hold(std::chrono::steady_clock::duration limit) noexcept {
+    hold_ends_ = std::max(hold_ends_, std::chrono::steady_clock::now() + limit);
+    holds_++;
+  }
+  void release() {
+    std::lock_guard<std::mutex> lock(slot_mu_);
+    if (--holds_ == 0) hold_ends_ = {};
+    slot_cv_.notify_all();
+  }
   bool loop() const noexcept { return loop_; }
   void set_loop(bool on) noexcept { loop_ = on; }
 
@@ -269,7 +285,9 @@ class Replay {
   ojson current_controls_ = ojson::object(), current_pipeline_ = ojson::object();
   std::atomic<bool> at_eof_{false};
   std::atomic<bool> paused_{false};
-  std::atomic<bool> bypass_{false};          // one frame through a pause (a seek, a step)
+  int holds_ = 0;                            // hold / release (slot_mu_)
+  std::chrono::steady_clock::time_point hold_ends_{};  // the latest limit of them (slot_mu_)
+  std::atomic<bool> bypass_{false};          // one frame through a pause or a hold (a seek, a step)
   std::atomic<bool> loop_{false};
   // pacing
   std::optional<int64_t> pace_t0_wall_ns_, pace_t0_pts_us_;    // the pacing clock's start

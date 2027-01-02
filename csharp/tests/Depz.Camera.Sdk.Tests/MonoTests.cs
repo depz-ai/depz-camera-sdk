@@ -11,7 +11,7 @@ using Xunit;
 namespace Depz.Camera.Sdk.Tests
 {
     /// <summary>Mono mode through the C# binding (mono-040): the camera catalog's lookups and the
-    /// calibration's controls against the reference's vectors (contracts/calibration/api_vectors.json),
+    /// calibration's controls against the recorded vectors (contracts/calibration/api_vectors.json),
     /// the model catalog's depth_output and the default model of one eye, the pipeline's
     /// mono_eye_applies and depth_scale_kind, the depth-scale fit's refusals, and a one-eye recording
     /// written by a pipeline (contracts/recording/vectors.json "rerecorded").</summary>
@@ -50,10 +50,10 @@ namespace Depz.Camera.Sdk.Tests
                 var id = l.GetProperty("id");
                 if (id.ValueKind == JsonValueKind.Null)
                 {
-                    Assert.True(got == null, $"{by} {key}: {got?.Id}, the reference none");
+                    Assert.True(got == null, $"{by} {key}: {got?.Id}, expected none");
                     continue;
                 }
-                Assert.True(got != null, $"{by} {key}: none, the reference {id.GetString()}");
+                Assert.True(got != null, $"{by} {key}: none, expected {id.GetString()}");
                 var want = models.GetProperty(id.GetString()!);
                 var where = $"{by} {key}";
                 Assert.Equal(want.GetProperty("id").GetString(), got!.Id);
@@ -73,7 +73,7 @@ namespace Depz.Camera.Sdk.Tests
                 else Assert.True(got.BaselineM is { } gb && Near(gb, b.GetDouble(), 1e-12), $"{where}: baseline {got.BaselineM}");
                 Assert.Equal(want.GetProperty("name").GetString(), got.Name);
                 Assert.Equal(want.GetProperty("short_name").GetString(), got.ShortName);
-                // ToDict: the reference's keys in its order, each the field checked above
+                // ToDict: Python's keys in its order, each the field checked above
                 var dict = got.ToDict();
                 Assert.Equal(want.EnumerateObject().Select(e => e.Name), dict.Keys);
                 Assert.Equal(got.FormerSkus, (IEnumerable<string>)dict["former_skus"]!);
@@ -115,13 +115,13 @@ namespace Depz.Camera.Sdk.Tests
         static void SameValue(Control c, JsonElement want, string where, double tol)
         {
             if (want.ValueKind == JsonValueKind.String) Assert.True(c.ValueText == want.GetString(), $"{where}: {c.ValueText}");
-            else Assert.True(Near(c.Value, want.GetDouble(), tol), $"{where}: {c.Value}, the reference {want.GetDouble()}");
+            else Assert.True(Near(c.Value, want.GetDouble(), tol), $"{where}: {c.Value}, expected {want.GetDouble()}");
         }
 
         static void SameBound(double got, JsonElement want, string where)
         {
-            if (want.ValueKind == JsonValueKind.Null) Assert.True(double.IsNaN(got), $"{where}: {got}, the reference none");
-            else Assert.True(Near(got, want.GetDouble(), 1e-12), $"{where}: {got}, the reference {want.GetDouble()}");
+            if (want.ValueKind == JsonValueKind.Null) Assert.True(double.IsNaN(got), $"{where}: {got}, expected none");
+            else Assert.True(Near(got, want.GetDouble(), 1e-12), $"{where}: {got}, expected {want.GetDouble()}");
         }
 
         [Fact]
@@ -169,7 +169,7 @@ namespace Depz.Camera.Sdk.Tests
                     if (set.TryGetProperty("refused", out var refused))
                     {
                         var e = Assert.Throws<DepzException>(() => { call().Dispose(); });
-                        Assert.True(refused.GetString() == e.Code.Value(), $"{where}: {e.Code.Value()}, the reference {refused.GetString()}");
+                        Assert.True(refused.GetString() == e.Code.Value(), $"{where}: {e.Code.Value()}, expected {refused.GetString()}");
                         continue;
                     }
                     using var next = call();

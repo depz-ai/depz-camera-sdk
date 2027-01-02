@@ -2,6 +2,23 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.10.0 (2027-01-02)
+-------------------
+* ``slam:=true`` holds the calibration during a walk: a correction would move the
+  picture under the map. When one is due, the log and ``/diagnostics``
+  (``slam_recalibration``) say so, and the service ``slam/recalibrate`` takes it and
+  begins a new walk in the same map.
+* The log says when SLAM loses its place, when it finds it again, and when a walk is
+  over, with its time, its length and its frames.
+* A recording can be paused and jumps to a time: ``recording/pause``,
+  ``recording/resume`` and ``recording/seek``, with the types of ``ros2 bag play``.
+  With SLAM a jump begins a new walk.
+* A recording with ``slam:=true`` no longer fails while SLAM prepares its tables for
+  longer than ``stall_timeout_s``.
+* Two cameras on one USB 2 bus that cannot carry both: the node says
+  ``usb_bandwidth`` and names the other camera, where it said ``no_frames``. It tries
+  again by itself, as before.
+
 0.9.10 (2027-01-02)
 -------------------
 * A DEPZ Minima needs firmware 6, as the SDK 0.9.10 does. An older camera is refused

@@ -33,7 +33,7 @@ const char *status_meaning(depz_status s) noexcept {
   }
 }
 
-// The details of an error: a JSON object, as the reference's details are a dict.
+// The details of an error: a JSON object.
 // Anything else (no JSON, or JSON that is not an object) is kept as the text it
 // was, under "details", so that nothing a caller said is lost and the details
 // stay an object.
@@ -114,7 +114,7 @@ DEPZ_API void depz_error_set(depz_status code, const char *message, const char *
     LastError &e = last_error();
     try {
       e.code = code;
-      // The reference's DepzError(code, message="", details=None): no message is the
+      // As Python's DepzError(code, message="", details=None): no message is the
       // code's meaning (errors.json), no details an empty object.
       e.message = code == DEPZ_OK ? "" : (message && *message ? message : status_meaning(code));
       e.details = code == DEPZ_OK ? "{}" : details_object(details_json);

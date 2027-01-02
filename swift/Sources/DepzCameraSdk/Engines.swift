@@ -200,7 +200,7 @@ public struct EngineOptions: Sendable, Equatable {
         var o = depz_engine_options_t()
         o.struct_size = UInt32(MemoryLayout<depz_engine_options_t>.size)
         // a value the field cannot hold (0 or less: the field's 0 is "not given") goes as an item
-        // of the option's name, which the library refuses naming it (the reference's error)
+        // of the option's name, which the library refuses naming it
         var wrong: [(String, String)] = []
         if let n = numThreads { if n > 0 { o.num_threads = n } else { wrong.append(("num_threads", "\(n)")) } }
         if let n = maxConcurrentRuns { if n > 0 { o.max_concurrent_runs = n } else { wrong.append(("max_concurrent_runs", "\(n)")) } }

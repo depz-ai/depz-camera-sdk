@@ -9,9 +9,9 @@ using Xunit;
 
 namespace Depz.Camera.Sdk.Tests
 {
-    /// <summary>The one error model (the reference's test_error_details / test_contracts, the
-    /// binding's errors tests): a DepzException with the code, the message and the details
-    /// of the C ABI, both ways across it.</summary>
+    /// <summary>The one error model: a DepzException with the code, the message and the details of the C
+    /// ABI, both ways across
+    /// it.</summary>
     public class ErrorTests
     {
         [Fact]

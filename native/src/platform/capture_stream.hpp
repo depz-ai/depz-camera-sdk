@@ -23,7 +23,7 @@ namespace depz::platform {
 struct StreamFrame {
   std::string payload;           // the camera's bytes: MJPEG or YUYV (macOS: NV12 too)
   std::optional<int64_t> ts_ns;  // the capture library's frame time (clock_domain()); none: a packet
-                                 // without a time (skipped and counted, as the reference's pkt.pts None)
+                                 // without a time (skipped and counted)
   int64_t sequence = 0;          // the system's frame number, where it gives one (else 0)
   bool error = false;            // the system flagged the frame as damaged
 };
@@ -69,9 +69,8 @@ class CaptureStream {
 // The stream of the request on this system.
 std::unique_ptr<CaptureStream> open_capture_stream(const StreamRequest &r);
 
-// What a stream's open refused by the system's errno means (Linux, macOS; the
-// reference's PlatformBackend.open_stream and explain_open_error; vectors:
-// contracts/cameras/resolve.json open_failures): EACCES / EPERM
+// What a stream's open refused by the system's errno means (Linux, macOS;
+// vectors: contracts/cameras/resolve.json open_failures): EACCES / EPERM
 // camera_permission_denied, ENOENT / ENODEV / ENXIO camera_not_found, ENOSPC
 // usb_bandwidth (details: the mode's slug), anything else camera_busy after
 // `attempts` (the open tried that many times). `why`: the system's error as a

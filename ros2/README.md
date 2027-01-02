@@ -44,7 +44,7 @@ terminal now has ROS switched on.
 Download the file of your distribution from the SDK's release, `ros-jazzy-depz-camera_<version>-1noble_amd64.deb`
 (Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); on ARM64 the `_arm64.deb` beside it,
 `ros-jazzy-depz-camera_<version>-1noble_arm64.deb` or `ros-humble-depz-camera_<version>-1jammy_arm64.deb`;
-this package is version **0.9.10**. Install it with `apt`, which also takes the few ROS packages it needs:
+this package is version **0.10.0**. Install it with `apt`, which also takes the few ROS packages it needs:
 
 <!-- doc-check: skip — apt installs the file the user downloaded -->
 ```bash
@@ -264,7 +264,7 @@ text: for another text parameter write such a value in two pairs of quotes, `-p 
 The driver's default is `memory`, not the SDK's `store`-like default for a live camera: a correction measured on a moving robot is not written into the camera unless you ask for it. A recording plays with recalibration `off`, whatever is asked. A correction
 changes the baseline a little: the right eye's frame on `/tf_static` is sent again when it moved by more than 10
 micrometres. `/diagnostics` gives the mode, where corrections go and the state ([/diagnostics](#diagnostics)); the SDK's
-log lines, in the node's log, say what it does.
+log lines, in the node's log, say what it does. With `slam:=true` a correction waits until you take it ([Path and map](#path-and-map)).
 
 ### A calibration from a file
 
@@ -562,8 +562,8 @@ the log) and the node waits; when the pair comes back it says `input back after 
 
 Once a second, one status for each node: `<node's full name>: stream` (`/minima/camera: stream`), `hardware_id` the
 serial. `OK` while frames flow; `ERROR` when the camera is `LOST` or `FAILED` or no frame came for more than 2 s;
-`WARN` while starting and after a recording ended, on `input:=ros` for a quiet topic, and once a frame could not be
-published.
+`WARN` while starting and after a recording ended, on `input:=ros` for a quiet topic, once a frame could not be
+published, and with `slam:=true` when SLAM leaves out too many frames or a correction of the calibration is due ([Path and map](#path-and-map)).
 
 | Value | |
 |---|---|
@@ -577,7 +577,8 @@ published.
 | `texture` | only with `blind_range_m`: the texture of the last picture a cloud was made of, in grey levels; the status is `ERROR` `blind: ...` below `blind_texture` |
 | `cloud_age_s` | only with `blind_range_m`: how old the last cloud is now, from its stamp; the status is `ERROR` `late: ...` above `stall_timeout_s` |
 | `calibration`, `calibration_note` | where the calibration comes from: `camera`, or `file <path>` with the note that the recalibration starts from zero each run (none for an input from ROS) |
-| `recalibration`, `recalibration_stored`, `recalibration_state` | the SDK's recalibration mode in force (`off`, `continuous`; `unavailable` for a camera it cannot recalibrate); where corrections are stored (`no`, `camera`, `camera and website`); the state (`starting`, `aligned`, `adjusting`, `misaligned`, `not_enough_data`, `no_texture`, ...) |
+| `recording`, `recording_frame`, `recording_frames`, `recording_length_s` | only for a recording: `playing` or `paused`, the frame it is at, how many it has, and its length in seconds ([a recording](#without-a-camera-a-recording)) |
+| `recalibration`, `recalibration_stored`, `recalibration_state` | the SDK's recalibration mode in force (`off`, `continuous`, with `slam:=true` `manual`; `unavailable` for a camera it cannot recalibrate); where corrections are stored (`no`, `camera`, `camera and website`); the state (`starting`, `aligned`, `adjusting`, `misaligned`, `not_enough_data`, `no_texture`, ...) |
 | `recalibration_row_misalignment_px`, `recalibration_corrections` | how far apart the rows of the two eyes are (once measured), the corrections applied since the start; `recalibration_reason`, `recalibration_error` when there is one |
 
 ```bash
@@ -712,6 +713,7 @@ ros2 launch depz_camera depz_path_and_map.launch.py slam_library:=$(find ~/depz-
 | `slam/points` | `PointCloud2` | the map's points in `map`, x y z float32; latched, once a second at most |
 | `slam/save_map`, `slam/load_map` | `std_srvs/Trigger` | the map into the file of `slam_map_file`, or a new walk in the map of that file |
 | `slam/clear_map` | `std_srvs/Trigger` | an empty map and a new walk in it from where the camera is; the file is not touched |
+| `slam/recalibrate` | `std_srvs/Trigger` | the calibration measured and corrected now, and a new walk in the same map; it answers when that is done, after some seconds |
 
 | Parameter | Default | |
 |---|---|---|
@@ -737,7 +739,14 @@ In a loaded map they are the base's at the start of the walk that made the map, 
 (median), without a lean to any side. Smooth it before a controller uses it.
 
 **Lost.** When too few points of the picture agree (dark, a plain wall, a jolt), the node publishes no pose and no transform until they do again: the last ones grow old.
-`/diagnostics` has the state in `slam` (`WAITING`, `LOOKING`, `TRACKING`, `LOST`, `NO_DEPTH`, `FAILED`), and `slam_agreed_points`, `slam_map_points`, `slam_frames_skipped`, `slam_frames_at_start`, `slam_skipped_share`, `slam_frame_ms`, `slam_nearest_m`, `slam_error`.
+`/diagnostics` has the state in `slam` (`WAITING`, `LOOKING`, `TRACKING`, `LOST`, `NO_DEPTH`, `FAILED`), and `slam_agreed_points`, `slam_map_points`, `slam_frames_skipped`, `slam_frames_at_start`, `slam_skipped_share`, `slam_frame_ms`, `slam_nearest_m`, `slam_recalibration`, `slam_error`.
+The log says when the place is lost for longer than half a second, when it is found again, when the camera has found its place in a loaded map, and when a walk is over, with its numbers:
+
+```text
+[WARN] slam: the place is lost: too few points of the picture agree
+[INFO] slam: the place is found again after 3.4 s
+[INFO] slam: the walk is over (the map is cleared): 312 s, 84.2 m, 9360 frames, 12 left out, the place lost 1 time
+```
 
 **Too slow.** SLAM leaves out the pictures the computer has no time for, and the path gets worse. `slam_frames_skipped` is their number in this walk
 (`slam_frames_at_start`: pictures that passed while SLAM was starting, which says nothing of the computer's speed),
@@ -765,12 +774,23 @@ ros2 service call /depz/slam/load_map std_srvs/srv/Trigger
 ros2 service call /depz/slam/clear_map std_srvs/srv/Trigger
 ```
 
+**The calibration is held during a walk.** A correction moves the picture under the map, so with `slam:=true` the recalibration
+([Recalibration](#recalibration)) measures and corrects nothing by itself, with `memory` and with `store`. When a correction is due, the log says so once a walk,
+`slam_recalibration` in `/diagnostics` goes from `held` to `due`, and the status is `WARN`. `slam/recalibrate` takes it: the node measures again, puts the correction in force (and stores it with
+`recalibration:=store`), keeps the map, and begins a new walk in it. Until the camera has found its place there, `slam/pose` and `map -> odom` are not sent, as after
+`slam/load_map`; `odom` goes on without a jump. Call it when the robot stands and sees a place it knows. With nothing to correct the walk goes on. With `recalibration:=off`, and for a recording,
+`slam_recalibration` is `off` and the service refuses.
+
+```bash
+ros2 service call /depz/slam/recalibrate std_srvs/srv/Trigger
+```
+
 **A cleared map** begins where the base is, so `map` moves there; `odom` goes on, and `slam/path` and `slam/points` are emptied at once. The file of `slam_map_file`
 stays as it was until you call `slam/save_map`, which then writes the new map over it. A node that starts again goes on in the file.
 
 The exposure decides more than anything else: with `slam:=true` a camera gets the short automatic one of Less blur by itself, and what you give of the
 exposure parameters stays yours ([Exposure](#exposure)). More frames a second: `frame_rate` ([Frame rate](#frame-rate)). A recording loops unless `loop:=false`,
-and the jump at its end is a jolt to SLAM (`depz_path_and_map.launch.py cameras:=clip.mkv loop:=false`). For a pair from ROS (`input:=ros`) there is no SLAM.
+and the jump at its end is a jolt to SLAM (`depz_path_and_map.launch.py cameras:=clip.mkv loop:=false`). A jump you ask for ([a recording](#without-a-camera-a-recording)) begins a new walk there instead. For a pair from ROS (`input:=ros`) there is no SLAM.
 A busy computer that skips frames (`slam_frames_skipped`) makes the path less exact. The stamps of a recording are the time of its playing: a pose and its picture agree to 0.1 or 0.2 s there. A camera has one clock for both.
 
 ## QoS
@@ -1141,6 +1161,18 @@ A stereo `.mkv` recording of the SDK takes the camera's place (`clip.mkv` here);
 ros2 launch depz_camera depz_cameras.launch.py cameras:=demo=clip.mkv
 ros2 run depz_camera camera_node --ros-args -r __ns:=/demo -p recording:=clip.mkv -p loop:=false    # once, then the node ends
 ```
+
+It can be paused, and it jumps to a time from its beginning. The services have the types of `ros2 bag play`:
+
+```bash
+ros2 service call /demo/recording/pause rosbag2_interfaces/srv/Pause
+ros2 service call /demo/recording/seek rosbag2_interfaces/srv/Seek "{time: {sec: 12, nanosec: 500000000}}"
+ros2 service call /demo/recording/resume rosbag2_interfaces/srv/Resume
+```
+
+A paused recording that jumps stays paused and sends the one picture there. `recording/seek` answers `success: false` for a time the recording does not have; the log says why.
+With `slam:=true` a jump begins a new walk, in the saved map when the walk before began in one, else in an empty map.
+`/diagnostics` has `recording` (`playing`, `paused`), `recording_frame`, `recording_frames` and `recording_length_s`.
 
 ### SLAM
 

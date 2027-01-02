@@ -29,7 +29,7 @@ const std::vector<BoardData> &boards();
 // The entry the device-tree texts and the files that exist name, or nullptr.
 // exists: whether a path exists (the caller's Linux check: always false elsewhere); empty: no
 // file is looked at. The files are this computer's: only this_board passes a real check, texts
-// that describe another board go through board_by_texts (the reference's board_entry with texts given).
+// that describe another board go through board_by_texts.
 const BoardData *board_entry(const std::string &model, const std::string &compatible,
                              const std::function<bool(const std::string &)> &exists);
 

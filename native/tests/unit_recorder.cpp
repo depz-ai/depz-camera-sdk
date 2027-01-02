@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// A recording survives what stops it (R10 H-1, H-5; the reference's
-// tests/test_recording_durability.py): start() creates the file and refuses a
+// A recording survives what stops it (R10 H-1, H-5): start() creates the file and refuses a
 // folder that cannot be written with io_error; a disk that stops taking writes
 // fails the recording after 30 failed writes in a row (error set, the writer
 // stops, stop() still gives the result); every cluster (about a second) is
@@ -65,7 +64,7 @@ RecorderOptions options(const fs::path &path) {
   return o;
 }
 
-// A JPEG of noise (about 60 kB: a second of frames is about 1.8 MB), as the reference's test.
+// A JPEG of noise (about 60 kB: a second of frames is about 1.8 MB).
 std::string noise_jpeg() {
   cv::Mat img(240, 640, CV_8UC3);
   std::mt19937 gen(1);
@@ -98,7 +97,7 @@ TEST_CASE("start creates the file before any frame") {
 
 TEST_CASE("a source that goes back in time is written on by its usual step") {
   // A looping replay starts again at its first frame: the written time only
-  // increases (the frame follows the last one by its step), as the reference's.
+  // increases (the frame follows the last one by its step).
   const fs::path path = temp("jump.mkv");
   const std::string jpeg = noise_jpeg();
   Recorder rec(options(path));
@@ -171,7 +170,7 @@ using Marks = std::vector<std::pair<int64_t, bool>>;
 
 }  // namespace
 
-TEST_CASE("a time given again is no jump back") {  // (the reference's tests/test_recording_order.py)
+TEST_CASE("a time given again is no jump back") {
   const Written w = written("burst.mkv", {0, 10, 10, 10, 11, 43, 76});
   CHECK(w.frames == Times{0, 10, 11, 12, 13, 43, 76});  // and back at the source's own times
   CHECK(w.marks.empty());
@@ -195,7 +194,7 @@ TEST_CASE("the usual step is not the length of a pause") {
 namespace {
 
 // A short MJPEG recording of a camera (a Clarity: serial prefix CF) of w x h frames, with its
-// CAPTURE_MODE tag when `mode` is not empty (the reference's test_mode_geometry._mkv).
+// CAPTURE_MODE tag when `mode` is not empty.
 fs::path recording_of(const std::string &name, int w, int h, const std::string &mode,
                       const std::string &serial = "CFABCD2345") {
   const fs::path path = temp(name);
@@ -218,8 +217,7 @@ fs::path recording_of(const std::string &name, int w, int h, const std::string &
 }  // namespace
 
 TEST_CASE("a recording in a removed mode is refused at open: by its tag, and without one by its size") {
-  // Both eyes 4:3 on a Clarity (a crop of each eye): mode_not_offered, as the reference's
-  // test_mode_geometry.test_a_recording_in_a_removed_mode_is_refused.
+  // Both eyes 4:3 on a Clarity (a crop of each eye): mode_not_offered.
   for (const std::string mode : {"640x480@30/MJPG/stereo", ""}) {
     CAPTURE(mode);
     const fs::path path = recording_of("crop.mkv", 1280, 480, mode);
@@ -239,9 +237,9 @@ TEST_CASE("a recording in a removed mode is refused at open: by its tag, and wit
   }
 }
 
-TEST_CASE("a file the reader cannot open is made and refused at open, as the reference's constructor") {
+TEST_CASE("a file the reader cannot open is made and refused at open") {
   // Not there, its header cut off (libavformat reads no container from it): the Replay is
-  // made (the reference's pre-load is quiet), open() and check_readable() say why.
+  // made, open() and check_readable() say why.
   const fs::path whole = temp("whole.mkv");
   {
     const std::string jpeg = noise_jpeg();
@@ -285,7 +283,7 @@ TEST_CASE("a file the reader cannot open is made and refused at open, as the ref
 }
 
 TEST_CASE("a recording in a mode above 30 fps opens, a squeezed one is refused") {
-  // Whatever the released cameras offer (the reference's test_mode_geometry
+  // Whatever the released cameras offer (Python's test_mode_geometry
   // .test_a_recording_in_a_fast_mode_opens_with_its_exposures; the settings: abi.auto-exposure).
   for (const std::string serial : {"VR00000001", "AN00000001"}) {
     CAPTURE(serial);
@@ -383,7 +381,7 @@ TEST_CASE("a folder that cannot be written refuses start with io_error") {
   fs::remove(blocker, ec);
 }
 
-TEST_CASE("an unsupported fourcc is refused (at construction here, at start in the reference)") {
+TEST_CASE("an unsupported fourcc is refused") {
   RecorderOptions o = options(temp("h264.mkv"));
   o.capture_mode = "320x240@30/H264/stereo";
   o.source_fourcc = "H264";
@@ -470,7 +468,6 @@ ojson calibration_packet(const char *cause, int k) { return ojson{{"cause", caus
 }  // namespace
 
 TEST_CASE("a first frame that cannot be written does not cost the calibration") {
-  // (the reference's tests/test_recording_order.py)
   const fs::path path = temp("first.mkv");
   RecorderOptions o = options(path);
   o.width = 64;
@@ -746,7 +743,7 @@ TEST_CASE("a disk full for a moment leaves a whole file") {
 }
 
 TEST_CASE("a disk that stops taking writes fails the recording") {
-  // /dev/full: every write fails with ENOSPC (the reference's test: RLIMIT_FSIZE).
+  // /dev/full: every write fails with ENOSPC.
   const std::string jpeg = noise_jpeg();
   Recorder rec(options("/dev/full"));
   rec.start();

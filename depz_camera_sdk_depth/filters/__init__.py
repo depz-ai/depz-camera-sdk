@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The depth filters, the client: the reference's :class:`Filter` ABC and its three kinds
-(``base.py``, the reference's own file) for a program's own filters.
+"""The depth filters: the :class:`Filter` ABC and its three kinds
+(``base.py``) for a program's own filters.
 
 The standard filters (reliability, speckle, zclip, edge, temporal_ema, bbox, stat_outlier) run
 natively in the depth stage (depz/depth.h ``depz_filter_*``) and are reached by slug: the
 pipeline's controls ``"filter:<slug>"`` and ``Pipeline.info().filters``. Their classes and
-``default_filter_chain`` are internal in the reference too (R11-D1).
+``default_filter_chain`` are internal.
 """
 
 from .base import Control, DepthFilter, DisparityFilter, Filter, FilterContext, PointCloudFilter

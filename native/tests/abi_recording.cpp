@@ -148,7 +148,7 @@ TEST_CASE("a recording replays: frames, eyes, payload, timing, the end") {
     REQUIRE(depz_frame_info(f, &fi) == DEPZ_OK);
     CHECK(fi.pts_us == wf["pts_us"].get<int64_t>());
     CHECK(fi.source_frame_index == wf["source_frame_idx"].get<int64_t>());
-    CHECK(fi.sequence == static_cast<int64_t>(n) + 1);  // the grab counter: 1 first, as the reference's
+    CHECK(fi.sequence == static_cast<int64_t>(n) + 1);  // the grab counter: 1 first
     const void *data = nullptr;
     size_t size = 0;
     REQUIRE(depz_frame_payload(f, &data, &size) == DEPZ_OK);
@@ -175,7 +175,7 @@ TEST_CASE("a recording replays: frames, eyes, payload, timing, the end") {
   CHECK(n == (*want)["frames"].size());
 
   const json tracks = json::parse(text(depz_source_recording_tracks_json, s));
-  {  // before open: {} (the reference's recording_tracks())
+  {  // before open: {}
     depz_source *closed = replay(c.ctx, recording("tiny_stereo.mkv"));
     CHECK(text(depz_source_recording_tracks_json, closed) == "{}");
     depz_source_release(closed);
@@ -189,7 +189,7 @@ TEST_CASE("a recording replays: frames, eyes, payload, timing, the end") {
   depz_source_release(s);
 }
 
-TEST_CASE("a replay's frames carry the camera's frame records and device times the reference reader gives (RawFrame.frame_record, .device_time)") {
+TEST_CASE("a replay's frames carry the camera's frame records and device times the vectors give (RawFrame.frame_record, .device_time)") {
   for (const char *name : {"tiny_mono.mkv", "tiny_stereo.mkv"}) {
     CAPTURE(name);
     Context c;
@@ -224,7 +224,7 @@ TEST_CASE("a replay's frames carry the camera's frame records and device times t
       } else {
         CHECK(fi.frame_record_frame == 0);  // no record: the fields are 0
       }
-      // RawFrame.device_time: the reference reader's UvcFrameTime (a PTS past 2^31: u32 kept)
+      // RawFrame.device_time: the recorded UvcFrameTime (a PTS past 2^31: u32 kept)
       const json &wd = (*want)[n]["device_time"];
       CHECK(fi.has_device_time == (wd.is_null() ? 0 : 1));
       if (!wd.is_null() && fi.has_device_time) {
@@ -262,8 +262,7 @@ TEST_CASE("schemas other than 6 are refused with path and schema") {
   const std::string four = recording("tiny_schema4.mkv");
   CHECK(depz_source_create_recording(c.ctx, four.c_str(), nullptr, &s) == DEPZ_E_RECORDING_UNSUPPORTED);
   CHECK(json::parse(details())["schema"] == 4);
-  // No such file: made (the reference's constructor leaves it to open()), open says not_found,
-  // and so does a pipeline on it (not no_calibration).
+  // No such file: made, open says not_found, and so does a pipeline on it (not no_calibration).
   REQUIRE(depz_source_create_recording(c.ctx, "/nonexistent/x.mkv", nullptr, &s) == DEPZ_OK);
   CHECK(depz_source_open(s) == DEPZ_E_NOT_FOUND);
   depz_pipeline *p = nullptr;
@@ -298,10 +297,9 @@ depz_control_t cal_control(depz_pipeline *p, const char *name) {
 
 }  // namespace
 
-// The calibration's controls on a pipeline (the reference's pipeline.control_set on the
-// calibration scope = the active calibration's control_set): the same declarations, the
-// same coercion and the same rectification as depz_calibration_with_control_* (whose
-// numbers the parity family calibration-api checks against the reference), kept on top of
+// The calibration's controls on a pipeline: the same declarations, the same coercion and the same
+// rectification as depz_calibration_with_control_* (whose numbers the parity family calibration-api checks
+// against the vectors), kept on top of
 // the calibration in force, back to the defaults with reset.
 TEST_CASE("a pipeline's calibration controls (scope calibration)") {
   Context c;
@@ -459,7 +457,7 @@ TEST_CASE("a pipeline's calibration controls (scope calibration)") {
 }
 
 // The user's calibration and correction (Python: Pipeline.set_calibration / apply_correction;
-// their numbers against the reference: the parity family pipeline-corrections): applied at
+// their numbers against the vectors: the parity family pipeline-corrections): applied at
 // once on a pipeline not running, between two frames on a running one; absolute against the
 // source's calibration; refusals change nothing; recalibration starts over from them.
 TEST_CASE("a pipeline's calibration and correction set by the user") {
@@ -548,7 +546,7 @@ TEST_CASE("a pipeline's calibration and correction set by the user") {
   REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
   depz_calibration_release(u);
 
-  // after stop: applied to the stopped pipeline (the reference runs the command on the
+  // after stop: applied to the stopped pipeline (Python runs the command on the
   // caller's thread); the pipeline keeps its own reference, the caller may release at once
   {
     user["rectify_alpha"] = 0.75;
@@ -586,7 +584,7 @@ TEST_CASE("a pipeline on a replay: the worker, every frame, the end, metrics and
   REQUIRE(depz_pipeline_create(s, nullptr, 0, &cfg, &p) == DEPZ_OK);
   depz_source_release(s);
   depz_calibration *cal = nullptr;
-  // before start: the source's base calibration (the reference's active_calibration)
+  // before start: the source's base calibration
   CHECK(depz_pipeline_calibration(p, &cal) == (DEPZ_TEST_WITH_PRIVATE ? DEPZ_OK : DEPZ_E_UNAVAILABLE));
   depz_calibration_release(cal);
   cal = nullptr;
@@ -604,7 +602,7 @@ TEST_CASE("a pipeline on a replay: the worker, every frame, the end, metrics and
     depz_frame_release(f);
   }
   CHECK(st == DEPZ_E_END_OF_STREAM);  // drained, then the end
-  // the pipeline runs on at the end (the reference's is_running): the end again, at once
+  // the pipeline runs on at the end: the end again, at once
   CHECK(depz_pipeline_get(p, 2000, &f) == DEPZ_E_END_OF_STREAM);
   depz_pipeline_info_t run{};
   run.struct_size = sizeof run;
@@ -617,9 +615,9 @@ TEST_CASE("a pipeline on a replay: the worker, every frame, the end, metrics and
     ci.struct_size = sizeof ci;
     REQUIRE(depz_calibration_info(cal, &ci) == DEPZ_OK);
     CHECK(ci.is_stereo == 0);  // tiny_mono.mkv
-    CHECK(ci.baseline_m == 0.0);  // the reference's Calibration.baseline_m of a mono calibration
+    CHECK(ci.baseline_m == 0.0);  // a mono calibration
     CHECK(ci.image_width > 0);
-    const std::string lens = ci.lens_model;  // the reference's LensModel value
+    const std::string lens = ci.lens_model;  // Python: the LensModel value
     CHECK((lens == "opencv5" || lens == "opencv8" || lens == "kb4" || lens == "eucm" || lens == "splined"));
     size_t needed = 0;
     REQUIRE(depz_calibration_to_json(cal, nullptr, 0, &needed) == DEPZ_E_INVALID_ARGUMENT);
@@ -652,7 +650,7 @@ TEST_CASE("a pipeline on a replay: the worker, every frame, the end, metrics and
   CHECK(depz_pipeline_set_streams(p, DEPZ_STREAM_RAW, 1) == DEPZ_OK);  // cascade: depth off with disparity
   REQUIRE(depz_pipeline_info(p, &pi) == DEPZ_OK);
   CHECK(pi.streams == DEPZ_STREAM_RAW);
-  // recording: pause and resume with nothing recorded do nothing (the reference)
+  // recording: pause and resume with nothing recorded do nothing
   CHECK(depz_recording_pause(p) == DEPZ_OK);
   CHECK(depz_recording_resume(p) == DEPZ_OK);
   depz_recording_status_t idle{};
@@ -724,8 +722,8 @@ TEST_CASE("a pipeline records its replay again: the same frames, timing and cali
       REQUIRE(depz_pipeline_stop(p) == DEPZ_OK);
 
       // the copy: every frame_timing packet is one of the original's (the sequence
-      // is the replay's own count, as the reference's MkvSource gives it), its first
-      // calibration one of the original's calibrations, camera.json the same bytes
+      // is the replay's own count), its first calibration one of the original's calibrations, camera.json
+      // the same bytes
       depz_source *a = replay(c.ctx, recording(name));
       depz_source *b = replay(c.ctx, out.string());
       REQUIRE(depz_source_open(a) == DEPZ_OK);
@@ -904,9 +902,9 @@ TEST_CASE("a recording keeps the calibration changes made while it runs: user an
 }
 
 // contracts/recalibration/reset_vectors.json "recording" (tools/recalibration/make_reset_vectors.py):
-// Reset correction on a recording is refused as the reference refuses it - its code, message and
-// details - before start and while it plays; nothing is applied (the correction stays, no event).
-TEST_CASE("reset correction on a recording is refused as the reference's vector says") {
+// Reset correction on a recording is refused, message and details - before start and while it plays; nothing
+// is applied (the correction stays, no event).
+TEST_CASE("reset correction on a recording is refused as the vector says") {
   if (!DEPZ_TEST_WITH_PRIVATE) return;
   std::ifstream f(contracts() / "recalibration" / "reset_vectors.json");
   REQUIRE(f.good());
@@ -930,7 +928,7 @@ TEST_CASE("reset correction on a recording is refused as the reference's vector 
     CHECK(last_message() == want["error"]["message"].get<std::string>());
     CHECK(json::parse(details()) == want["error"]["details"]);
   };
-  refused();  // the reference asks a pipeline not started
+  refused();  // a pipeline not started
   REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
   depz_recal_status_t before{};
   before.struct_size = sizeof before;
@@ -1183,7 +1181,7 @@ TEST_CASE("a replay's metadata without a grab, and clock_domain in the source in
 TEST_CASE("a replay's capture mode, stream size and recorded controls and pipeline at its position") {
   Context c;
   depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
-  // before open: nothing read yet (the reference: mode_slug None, capture_size None, {} and {})
+  // before open: nothing read yet
   depz_replay_info_t r = replay_info(s);
   CHECK(std::string(r.mode_slug).empty());
   CHECK((r.eye_rotations_deg[0] == 0 && r.eye_rotations_deg[1] == 0 && r.eyes_swapped == 0 && r.stream_width == 0 &&
@@ -1192,7 +1190,7 @@ TEST_CASE("a replay's capture mode, stream size and recorded controls and pipeli
   CHECK(text(depz_source_recorded_camera_controls_json, s) == "{}");
   CHECK(text(depz_source_recorded_pipeline_json, s) == "{}");
   REQUIRE(depz_source_open(s) == DEPZ_OK);
-  // the reference on this file (MkvSource): mode_slug "64x36@30/MJPG/stereo", _stream_size
+  // recorded on this file: mode_slug "64x36@30/MJPG/stereo", _stream_size
   // (128, 36), eye_rotations_deg (0, 0); the tracks' packets at 0 in force from open
   r = replay_info(s);
   CHECK(std::string(r.mode_slug) == "64x36@30/MJPG/stereo");
@@ -1232,7 +1230,7 @@ TEST_CASE("a replay's capture mode, stream size and recorded controls and pipeli
   depz_source_release(mono);
 
   // a stereo camera (a Varius, two eyes in its calibration) recorded in a one-eye mode: one
-  // eye from its tag, before open and after (the reference's MkvSource.is_mono)
+  // eye from its tag, before open and after
   depz_source *one = replay(c.ctx, (contracts() / "golden" / "varius_single_eye.mkv").string());
   CHECK(replay_info(one).is_mono == 1);
   REQUIRE(depz_source_open(one) == DEPZ_OK);
@@ -1322,7 +1320,7 @@ TEST_CASE("an every-frame replay blocks by default: a late consumer gets every f
   CHECK(replay_info(s).at_eof == 0);  // it waits; it did not play on
   std::vector<int64_t> numbers = drain(p);
   REQUIRE(static_cast<int64_t>(numbers.size()) == count);
-  for (int64_t i = 0; i < count; i++) CHECK(numbers[static_cast<size_t>(i)] == i);  // from 0, as the reference's _frame_number
+  for (int64_t i = 0; i < count; i++) CHECK(numbers[static_cast<size_t>(i)] == i);  // from 0
   depz_pipeline_metrics_t m{};
   m.struct_size = sizeof m;
   REQUIRE(depz_pipeline_metrics(p, &m) == DEPZ_OK);
@@ -1469,7 +1467,7 @@ TEST_CASE("an open replay opened again starts over") {
 }
 
 TEST_CASE("a replay opened again: the same frame index, rate and seek; no index entry twice") {
-  // The reference's test_reopening_a_source_does_not_duplicate_its_frame_index (it reads the
+  // A source opened again does not double its frame index (Python's test reads the
   // private _frame_pts): close and open build the index again from the file, not onto the last.
   Context c;
   depz_source *s = replay(c.ctx, recording("tiny_stereo.mkv"));
@@ -1537,7 +1535,7 @@ TEST_CASE("a pipeline's replay: seek and step on the worker, at_eof, stages told
   REQUIRE(depz_pipeline_create(s, &stage, 1, &cfg, &p) == DEPZ_OK);
   depz_stage_release(stage);
   CHECK(depz_replay_seek_us(p, 0) == DEPZ_E_INVALID_STATE);  // not running
-  CHECK(depz_replay_seek_frame(p, 0) == DEPZ_E_INVALID_ARGUMENT);  // no index before open (the reference's ValueError)
+  CHECK(depz_replay_seek_frame(p, 0) == DEPZ_E_INVALID_ARGUMENT);  // no index before open
   REQUIRE(depz_source_replay_step(s, 1) == DEPZ_E_INVALID_STATE);  // not open yet
   REQUIRE(depz_pipeline_start(p, nullptr, nullptr) == DEPZ_OK);
   REQUIRE(depz_replay_pause(p) == DEPZ_OK);
@@ -1557,7 +1555,7 @@ TEST_CASE("a pipeline's replay: seek and step on the worker, at_eof, stages told
   REQUIRE(depz_replay_seek_frame(p, 3) == DEPZ_OK);
   auto g = get(2000);
   CHECK(g.first == 3);
-  CHECK(g.second == 0);  // numbered from 0 again after a seek (the reference's _frame_number = 0)
+  CHECK(g.second == 0);  // numbered from 0 again after a seek
   REQUIRE(depz_replay_step(p, 1) == DEPZ_OK);
   g = get(2000);
   CHECK(g.first == 4);
@@ -1669,10 +1667,10 @@ double seconds_since(std::chrono::steady_clock::time_point t0) {
 
 }  // namespace
 
-// Pipeline._submit: a command the worker does not take within its timeout (a seek: the
-// reference's _CMD_TIMEOUT_SLOW_S, 10 s) is withdrawn - DEPZ_E_TIMEOUT, never applied
+// Pipeline._submit: a command the worker does not take within its timeout (a seek: 10 s) is withdrawn -
+// DEPZ_E_TIMEOUT, never applied
 // later; one it took keeps its outcome, "still executing" only after another timeout; a
-// worker that ends first: invalid_state, withdrawn. The reference's messages and details.
+// worker that ends first: invalid_state, withdrawn. The messages and details are fixed.
 TEST_CASE("a pipeline's commands: not taken in time withdrawn, still executing, the worker gone") {
   Context c;
   SUBCASE("not taken within 10 s: timeout, withdrawn, never applied") {
@@ -1740,7 +1738,7 @@ TEST_CASE("a pipeline's commands: not taken in time withdrawn, still executing, 
     CHECK(seek == DEPZ_E_INVALID_STATE);
     CHECK(message == "pipeline worker stopped before the command was applied; the command was withdrawn");
     CHECK(nlohmann::json::parse(seek_details) == nlohmann::json::parse(R"({"command": "SeekCommand"})"));
-    CHECK(depz_replay_step(run.p, 1) == DEPZ_E_INVALID_STATE);  // stopped: the reference's message
+    CHECK(depz_replay_step(run.p, 1) == DEPZ_E_INVALID_STATE);  // stopped
     depz_error_t e{};
     e.struct_size = sizeof e;
     REQUIRE(depz_last_error(&e) == DEPZ_OK);
@@ -1941,7 +1939,7 @@ TEST_CASE("a pipeline without stages hands out rectified eyes by default") {
   const depz_status want = DEPZ_TEST_WITH_PRIVATE ? DEPZ_OK : DEPZ_E_UNAVAILABLE;
   CHECK(depz_frame_image(f, DEPZ_IMAGE_RECTIFIED_LEFT, &left) == want);
   CHECK(depz_frame_image(f, DEPZ_IMAGE_RECTIFIED_RIGHT, &right) == want);
-  // the reference's (vectors' pipeline_defaults): the rectified eyes' size, no engine run
+  // (vectors' pipeline_defaults): the rectified eyes' size, no engine run
   const json defaults = json::parse(std::ifstream(contracts() / "recording" / "vectors.json"))["pipeline_defaults"];
   CHECK(defaults["without_stages"]["streams"] == json::array({"rectified"}));
   if (DEPZ_TEST_WITH_PRIVATE) {
@@ -2211,7 +2209,7 @@ TEST_CASE("a program's own source with its calibration: the source's base, recti
   depz_pipeline *p = nullptr;
   REQUIRE(depz_pipeline_create(s, nullptr, 0, &pc, &p) == DEPZ_OK);
   const std::string want = cal_json(given);
-  // asked when the pipeline is made (the reference's Pipeline reads active_calibration at
+  // asked when the pipeline is made (Python's Pipeline reads active_calibration at
   // its making): before start the source's base, the pipeline's calibration and
   // recalibration (stereo: available) have it
   CHECK(u.made.size() == 1);
@@ -2241,8 +2239,7 @@ TEST_CASE("a program's own source with its calibration: the source's base, recti
   REQUIRE(depz_source_base_calibration(s, &got) == DEPZ_OK);
   CHECK(cal_json(got) == want);
   depz_calibration_release(got);
-  // the pipeline's copy (Calibration._from_dict(_to_dict()), as the reference's): the
-  // given one through its JSON
+  // the pipeline's copy (Calibration._from_dict(_to_dict())): the given one through its JSON
   depz_calibration *copy = nullptr;
   REQUIRE(depz_calibration_from_json(want.c_str(), &copy) == DEPZ_OK);
   CHECK(pipeline_cal_json(p) == cal_json(copy));  // the source's base, no override
@@ -2259,9 +2256,8 @@ TEST_CASE("a program's own source with its calibration: the source's base, recti
   CHECK(depz_frame_image(f, DEPZ_IMAGE_RECTIFIED_LEFT, &rect) == DEPZ_OK);
   CHECK(rect.width > 0);
   depz_frame_release(f);
-  // another calibration given at a frame: in force from that frame (the reference's
-  // _sync_calibration_to_source, per frame), its rectification with it; the base stays
-  // the first
+  // another calibration given at a frame: in force from that frame, its rectification with it; the base
+  // stays the first
   json changed = json::parse(want);
   changed["rectify_alpha"] = 0.5;
   depz_calibration *next = nullptr;
@@ -2329,8 +2325,7 @@ TEST_CASE("a program's own source with its calibration: the source's base, recti
     depz_source_release(r);
   }
   // the eye layout is the open's: a mono one at a grab of a stereo source is refused,
-  // calibration_malformed, nothing adopted (a pipeline's worker stops on it: the reference's
-  // _sync_calibration_to_source)
+  // calibration_malformed, nothing adopted (a pipeline's worker stops on it)
   u.give(mono);
   CHECK(depz_source_grab(g, 1000, &f) == DEPZ_E_CALIBRATION_MALFORMED);
   CHECK(json::parse(details()) == json::parse(R"({"calibration": "is_stereo", "was": true, "now": false})"));
@@ -2530,7 +2525,7 @@ namespace {
 struct CanvasProbe {
   int32_t w = 0, h = 0;
   // tiny_stereo.mkv's recorded calibration is not the one the source opens with: the worker builds
-  // the canvas again and prepares again (the reference does too), before or between frames.
+  // the canvas again and prepares again, before or between frames.
   // `geometry` is start's prepare; `first_frame` the latest prepare when the first frame reached
   // process (the canvas that frame is made with); `last` the latest, read once the worker stopped.
   depz_stage_geometry_t geometry{}, first_frame{}, last{};
@@ -2585,8 +2580,7 @@ struct CanvasProbe {
 
 namespace {
 
-// A stage asking for a canvas as wide as its control says; 480 it refuses itself. (The
-// reference's _Sized, test_pipeline_architecture_public.py.)
+// A stage asking for a canvas as wide as its control says; 480 it refuses itself.
 struct SizedStage {
   double width = 256;  // under the pipeline's ctlmu
   std::vector<int32_t> prepared;
@@ -2831,7 +2825,7 @@ TEST_CASE("the canvas: one buffer pair frame after frame; a kept frame keeps its
   std::lock_guard<std::mutex> lock(keeper.mu);
   REQUIRE(keeper.seen.size() >= 6);
   // tiny_stereo.mkv carries calibration changes at its own times: each builds the canvas
-  // again (a new buffer pair, as the reference's _compute_canvas_remap). Within a build, one pair.
+  // again (a new buffer pair). Within a build, one pair.
   std::map<int, std::vector<const CanvasKeeper::Seen *>> by_build;
   std::string builds;
   for (const CanvasKeeper::Seen &k : keeper.seen) {
@@ -3317,7 +3311,7 @@ TEST_CASE("the depth stage on a replay: sgbm at the model's size gives every fra
 // between frames while it runs, a refused region (not one of the frame, or larger in pixels
 // than the model input) is invalid_argument and the region in force stays. The replay is
 // paused and stepped, so the frame after each change is the first that has it.
-// The reference's values: the parity family region-runtime.
+// The values: the parity family region-runtime.
 TEST_CASE("the depth region while the pipeline runs: set, refused and kept, cleared") {
   Context c;
   depz_roi_t quarter{};
@@ -3593,10 +3587,8 @@ TEST_CASE("a change of rectify_alpha clears the temporal filter") {
   CHECK(middle(2) == 4.0f);  // its own, not 3.5
 }
 
-// Photo mode with a depth region (the reference's
-// test_photo_mode_previews_say_which_region_they_show): a preview carries no depth and
-// no disparity (the stages did not run) but says which region it shows; the photo then
-// has the depth of that region.
+// Photo mode with a depth region: a preview carries no depth and no disparity (the stages did not run) but
+// says which region it shows; the photo then has the depth of that region.
 TEST_CASE("photo mode with a depth region: previews say which region they show, without depth") {
   if (!DEPZ_TEST_WITH_PRIVATE) return;  // the depth stage and the region are the closed part's
   Context c;
@@ -3660,8 +3652,7 @@ TEST_CASE("photo mode with a depth region: previews say which region they show, 
   depz_pipeline_release(p);
 }
 
-// mono_eye applies to a mono model on a stereo source only (the reference's
-// test_a_stereo_model_ignores_mono_eye): a stereo model's frames are of the left eye,
+// mono_eye applies to a mono model on a stereo source only: a stereo model's frames are of the left eye,
 // whatever mono_eye says, and carry its disparity.
 TEST_CASE("a stereo model ignores mono_eye: its frames are the left eye's") {
   if (!DEPZ_TEST_WITH_PRIVATE) return;  // the depth stage is the closed part's
@@ -3696,8 +3687,7 @@ TEST_CASE("a stereo model ignores mono_eye: its frames are the left eye's") {
   depz_pipeline_release(p);
 }
 
-// A replay follows the recorded mono_eye (the reference's Pipeline._sync_recorded_pipeline,
-// DepthStage._adopt_recorded; test_the_recording_carries_the_eye_and_the_replay_follows_it):
+// A replay follows the recorded mono_eye (Python: DepthStage's mono_eye "default"):
 // tiny_stereo.mkv's pipeline track says left for frames 0-2 and right from frame 3, so a mono
 // model whose eye is left to its default sees the left eye, then the right one from frame 3
 // on. An eye the caller chose wins over the recorded one: in the configuration, or set as the
@@ -3767,11 +3757,10 @@ TEST_CASE("a replay's mono model follows the recorded mono_eye unless the caller
   }
 }
 
-// PipelineInfo's depth stage and calibration fields (the reference's Pipeline.info(): the depth
-// stage's max_disparity_px, disparity_offset_verified and filters - DepthStage._pipeline_info -,
-// the active calibration's canvas_fit_mode and canvas layout): the chain and the defaults as
-// contracts/sdk/pipeline_info_vectors.json has them; a model's facts the catalog's for its slug
-// (contracts/models.json: lite-any-stereo 188 px, verified), else the own model's; an info struct
+// PipelineInfo's depth stage and calibration fields: the chain and the defaults as
+// contracts/sdk/pipeline_info_vectors.json has them; a model's facts the
+// catalog's for its slug (contracts/models.json: lite-any-stereo 188 px, verified), else the own model's; an
+// info struct
 // of before the fields: the library writes no further.
 TEST_CASE("pipeline info: the depth stage's model facts and filter chain, the calibration's fit mode and layout") {
   Context c;
@@ -3888,12 +3877,12 @@ TEST_CASE("pipeline info: the depth stage's model facts and filter chain, the ca
     depz_pipeline_filter_t f{};
     f.struct_size = sizeof f;
     CHECK(depz_pipeline_filter_at(p, 0, &f) == DEPZ_E_INVALID_ARGUMENT);
-    CHECK(i.has_canvas_layout == 0);  // the reference's: None before the first frame
+    CHECK(i.has_canvas_layout == 0);  // Python: None before the first frame
     if (DEPZ_TEST_WITH_PRIVATE) {
-      // the calibration's default, as the reference's
+      // the calibration's default
       CHECK(std::string(i.canvas_fit_mode) == no_stages["before_start"]["canvas_fit_mode"].get<std::string>());
-      // the input before the source is open: the active calibration's image size (the
-      // reference's _canvas_size_for; the vectors' recording gives 1280 x 720 there)
+      // the input before the source is open: the active calibration's image size (the vectors' recording
+      // gives 1280 x 720 there)
       {
         depz_calibration *cal = nullptr;
         REQUIRE(depz_pipeline_calibration(p, &cal) == DEPZ_OK);
@@ -3935,7 +3924,7 @@ TEST_CASE("pipeline info: the depth stage's model facts and filter chain, the ca
       CHECK(i.canvas_layout_canvas_height == want.canvas_height);
       CHECK(i.canvas_layout_is_view == want.is_view);
       CHECK(i.canvas_layout_is_border_replicate == want.is_border_replicate);
-      // the reference's for this pipeline: the left eye, whole, at scale 1 on a canvas of its size
+      // this pipeline's: the left eye, whole, at scale 1 on a canvas of its size
       // (no region, no padding), and the canvas is the input
       CHECK(i.canvas_layout_eye == DEPZ_EYE_LEFT);
       CHECK(i.canvas_layout_scale == 1.0);
@@ -3976,8 +3965,8 @@ TEST_CASE("pipeline info: the depth stage's model facts and filter chain, the ca
 }
 
 // The worker adopts a recording's next calibration packet (tiny_stereo.mkv has three) and then
-// builds the canvas on it, in one step: the reference's _sync_calibration_to_source adopts and
-// rebuilds at once. Whoever asks in between (a frame got, then depz_pipeline_info) still finds
+// builds the canvas on it, in one step: it adopts and rebuilds at once. Whoever asks in between (a frame
+// got, then depz_pipeline_info) still finds
 // the calibration the canvas was built from, with its layout: never the adopted one without
 // one. The window is held open by the pipeline's test seam after_adoption (objects.hpp), which
 // stops the worker right after the adoption, before the canvas is built on it.
@@ -4093,8 +4082,7 @@ TEST_CASE("a recording's next calibration: the active calibration and its layout
 }
 
 // A seek adopts the calibration in force at its target and builds the canvas on it before it
-// returns (the reference's _handle_seek: _sync_calibration_to_source adopts and rebuilds): on a
-// paused replay, where no frame follows, info and the calibration have the target's layout at
+// returns: on a paused replay, where no frame follows, info and the calibration have the target's layout at
 // once. tiny_stereo.mkv's frames 0 and 5 are of two calibration packets.
 TEST_CASE("a seek on a paused replay: the target's calibration is active with its layout at once") {
   if (!DEPZ_TEST_WITH_PRIVATE) return;  // the layout is the closed part's (an open build has none)
@@ -4155,10 +4143,10 @@ TEST_CASE("a seek on a paused replay: the target's calibration is active with it
   p = nullptr;
 }
 
-// PipelineInfo.mono_eye_applies (the reference's test_mono_eye_applies_to_a_mono_model_on_a_
-// stereo_camera_only): 1 for a mono model on a stereo source, before the start and after the
-// first frame; 0 for a stereo model, and 0 on a source of one eye, where mono_eye is ignored
-// (tiny_mono.mkv). An info struct of before the field: the library writes no further.
+// PipelineInfo.mono_eye_applies: 1 for a mono model on a stereo source, before the start and after the first
+// frame; 0 for a stereo model, and 0 on a source of one eye, where mono_eye is ignored (tiny_mono.mkv). An
+// info struct of before the
+// field: the library writes no further.
 TEST_CASE("mono_eye_applies: a mono model on a stereo source only") {
   Context c;
   auto applies = [&](const char *clip, bool mono_model, bool after_first_frame) {
@@ -4219,10 +4207,10 @@ TEST_CASE("mono_eye_applies: a mono model on a stereo source only") {
   if (DEPZ_TEST_WITH_PRIVATE) CHECK(applies("tiny_stereo.mkv", false, true) == 0);
 }
 
-// A canvas rebuild for another mono_eye that fails is undone (the reference's _change_stage:
-// undo, the old geometry built again): here a program's stage refuses the right eye's geometry
-// in its prepare, which the set's trial build of the canvas cannot see. A replay's recorded eye
-// (tiny_stereo.mkv: right from frame 3) that is refused drops that frame with the refusal; the
+// A canvas rebuild for another mono_eye that fails is undone: here a program's stage refuses the right eye's
+// geometry in its prepare, which the set's trial build of the canvas cannot see. A replay's recorded eye
+// (tiny_stereo.mkv: right from frame 3) that is refused drops
+// that frame with the refusal; the
 // frames after it run with the left eye, and the refused eye is not tried again (the frame's
 // error is last_error until a frame goes through again, as a stage's failure). An eye set
 // while the pipeline runs: the same, and the control reads the eye in force again.
@@ -4333,9 +4321,8 @@ TEST_CASE("a mono_eye the stages refuse at the rebuild is undone: the old eye, t
   }
 }
 
-// depz_pipeline_disparity_to_depth (the reference's active_calibration.disparity_to_depth):
-// before the canvas is built there is no calibration for it (unavailable); on a frame's
-// disparity it gives the frame's depth (the same calibration, the same formula), into the
+// depz_pipeline_disparity_to_depth: before the canvas is built there is no calibration for it (unavailable);
+// on a frame's disparity it gives the frame's depth (the same calibration, the same formula), into the
 // caller's buffer with its own row stride.
 TEST_CASE("depth from disparity on the pipeline's canvas") {
   Context c;
@@ -4414,7 +4401,7 @@ TEST_CASE("depth from disparity on the pipeline's canvas") {
 
 namespace {
 
-// A depth pipeline on the reference's sample recording (a real scene: its frames differ),
+// A depth pipeline on the sample recording (a real scene: its frames differ),
 // every frame, one frame in flight.
 depz_pipeline *depth_replay(Context &c) {
   depz_inference *inf = nullptr;
@@ -4751,7 +4738,7 @@ TEST_CASE("the camera scope of a replay: the recorded values, no writes") {
   depz_frame *f = nullptr;
   while (depz_pipeline_get(p, 2000, &f) == DEPZ_OK) depz_frame_release(f);
 
-  // the reference (MkvSource.list_camera_controls) on this file: the Varius' table,
+  // recorded on this file (Python: MkvSource.list_camera_controls): the Varius' table,
   // gain recorded as 16, nothing else recorded
   const json table = family_table("varius");
   size_t n = 0;
@@ -4777,7 +4764,7 @@ TEST_CASE("the camera scope of a replay: the recorded values, no writes") {
   REQUIRE(depz_control_get(p, DEPZ_SCOPE_CAMERA, nullptr, "gain", &g) == DEPZ_OK);
   CHECK((g.has_value == 1 && g.value == 16.0 && std::string(g.auto_companion) == "auto_exposure"));
   REQUIRE(depz_control_get(p, DEPZ_SCOPE_CAMERA, nullptr, "no_such_control", &g) == DEPZ_OK);
-  CHECK(g.has_value == 0);  // the reference's None
+  CHECK(g.has_value == 0);  // Python: None
   depz_enum_member_t m{};
   m.struct_size = sizeof m;
   REQUIRE(depz_control_enum_member(p, DEPZ_SCOPE_CAMERA, nullptr, "auto_exposure", 1, &m) == DEPZ_OK);
@@ -4816,7 +4803,7 @@ TEST_CASE("the camera scope of a replay: the recorded values, no writes") {
   depz_pipeline_release(p);
 
   // a recording of an Odin without a controls track (tiny_mono.mkv, QRAB12CD34): its family's
-  // controls (the reference's list_camera_controls: no value recorded)
+  // controls
   depz_source *mono = replay(c.ctx, recording("tiny_mono.mkv"));
   REQUIRE(depz_pipeline_create(mono, nullptr, 0, &cfg, &p) == DEPZ_OK);
   depz_source_release(mono);
@@ -4910,7 +4897,7 @@ void run_replay_scenario(const depz_config_t &cfg) {
 
 }  // namespace
 
-TEST_CASE("log records: the replay scenario gives the contract's (logger, level), as the reference") {
+TEST_CASE("log records: the replay scenario gives the contract's (logger, level)") {
   std::ifstream in(contracts() / "sdk" / "log_events.json");
   const json doc = json::parse(in);
   std::set<std::pair<std::string, int>> want;
@@ -4977,7 +4964,7 @@ TEST_CASE("log records: a file that holds no recording is logged once at creatio
     got.recs.clear();
     return out;
   };
-  // the reference's test_mkv_source_errors: not there - quiet; not Matroska - one error naming it
+  // not there - quiet; not Matroska - one error naming it
   const fs::path absent = temp("absent.mkv");
   depz_source *s = nullptr;
   REQUIRE(depz_source_create_recording(ctx, absent.string().c_str(), nullptr, &s) == DEPZ_OK);
@@ -5006,7 +4993,7 @@ TEST_CASE("log records: a file that holds no recording is logged once at creatio
   depz_context_release(ctx);
 }
 
-// ---- The pipeline's metrics (the reference's MetricsCollector, through depz_pipeline_metrics) ----
+// ---- The pipeline's metrics ----
 
 namespace {
 
@@ -5119,8 +5106,7 @@ TEST_CASE("metrics: a source that stalls (not paused) shows its rates falling to
     const depz_pipeline_metrics_t live = metrics_of(p);
     CHECK(live.inference_fps > 0);  // every frame goes out (no stages)
     PacedSource::on = false;        // the source stops delivering; nobody paused it
-    // not the last value for ever: both rates decay read by read (the reference's EWMA:
-    // x 0.15 a window of 1/3 s without frames), far below a frame a second within a second
+    // not the last value for ever: both rates decay read by read, far below a frame a second within a second
     CHECK(reached([&] {
       const depz_pipeline_metrics_t m = metrics_of(p);
       return m.camera_fps < 0.5 && m.inference_fps < 0.5;
@@ -5276,9 +5262,9 @@ TEST_CASE("metrics: camera and inference rates apart; a paused replay's hold sti
   depz_source_release(s);
 }
 
-TEST_CASE("metrics: a stage slower than the 2 s of a slow model: the rates never read 0 in between, as the reference's") {
+TEST_CASE("metrics: a stage slower than the 2 s of a slow model: the rates never read 0 in between") {
   // The worker notes what a counting source (a replay, a camera) read when it looks: one
-  // turn's frames at once. The rates are the reference's _RollingCounter (the numbers on the
+  // turn's frames at once. The rates are rolling counters (the numbers on the
   // same timelines: parity family metrics); between a slow stage's frames they decay,
   // they never read 0 (the Jetson's mnn run read camera_fps 0.00 at 20 fps).
   if (!DEPZ_TEST_WITH_PRIVATE) return;  // the stage's canvas is the closed part's rectification
@@ -5308,8 +5294,8 @@ TEST_CASE("metrics: a stage slower than the 2 s of a slow model: the rates never
 }
 
 TEST_CASE("metrics of a pipeline without stages: no inference timing; the worker's loop includes the wait for a frame") {
-  // The reference's definitions (pipeline.py _worker_loop_inner): inference_p50 times the stages,
-  // from their submit to done, and nothing without stages; worker_loop runs from before grab()
+  // The definitions: inference_p50 times the stages, from their submit to done, and nothing without stages;
+  // worker_loop runs from before grab()
   // to the frame's end, so a paced replay's loop is about its frame period.
   Context c;
   depz_source *s = replay(c.ctx, recording("tiny_mono.mkv"), DEPZ_REPLAY_REALTIME, DEPZ_SWITCH_ON);
@@ -5344,7 +5330,7 @@ TEST_CASE("metrics: camera_fps counts from the start, the rate the frames arrive
   // A pipeline made a while before it starts and read once: camera_fps and inference_fps are
   // the rates the source hands frames over and the pipeline puts them out at since the start,
   // not the frames divided by the time since the pipeline was made (a Pi 4 read 7.5 for 16.6
-  // received). The reference's start() resets its MetricsCollector.
+  // received). A start() begins the counts anew.
   Context c;
   depz_source *s = replay(c.ctx, recording("tiny_mono.mkv"), DEPZ_REPLAY_REALTIME, DEPZ_SWITCH_ON);
   REQUIRE(depz_source_replay_set_loop(s, 1) == DEPZ_OK);
@@ -5386,14 +5372,13 @@ TEST_CASE("metrics: camera_fps counts from the start, the rate the frames arrive
   CAPTURE(m.output_drops);
   CHECK(std::abs(m.camera_fps - handed_over) <= 0.1 * handed_over);
   CHECK(std::abs(m.inference_fps - put_out) <= 0.1 * put_out);
-  // the reference's worker_loop runs from before grab(): at least about the frame interval (the
+  // the worker's loop is timed from before grab(): at least about the frame interval (the
   // wait for the frame, or the work when the worker falls behind, is in it)
   CHECK(static_cast<double>(m.worker_loop_p50_us) > 0.5 * 1e6 / m.camera_fps);
 }
 
 TEST_CASE("metrics of a depth pipeline: the rectify latency of every frame, beside the stage's own") {
-  // The reference's rectify_p50 (pipeline.py: add_latency("rectify") around _canvas_remap) is
-  // noted for every frame, with stages or without; the depth stage's frames were missing it
+  // rectify_p50 is noted for every frame, with stages or without; the depth stage's frames were missing it
   // (0). The remap alone: far less than the stage's matcher on the same canvas.
   if (!DEPZ_TEST_WITH_PRIVATE) return;  // the rectification and the matchers are the closed part's
   Context c;
@@ -5436,8 +5421,7 @@ TEST_CASE("metrics of a depth pipeline: the rectify latency of every frame, besi
   CHECK(m.decode_p50_us > 0);
   CHECK(m.inference_p50_us > 0);
   CHECK(m.inference_p50_us > m.rectify_p50_us);  // sgbm on the canvas vs. its remap
-  // the stage's finish (the valid region, depth, filters): timed apart, as the reference's
-  // pre-completed future of a synchronous model is finished by _drain_completed
+  // the stage's finish (the valid region, depth, filters): timed apart
   CHECK(m.postprocess_p50_us > 0);
   depz_pipeline_stop(p);
   depz_pipeline_release(p);
@@ -5446,7 +5430,7 @@ TEST_CASE("metrics of a depth pipeline: the rectify latency of every frame, besi
 TEST_CASE("a paced replay that loops gives a consumer that keeps up every frame of each pass") {
   // The loop's wrap emptied the slot that held the pass's last frame an instant after it was
   // put there: one frame lost per pass and counted nowhere (a 6-frame clip: a sixth of the
-  // packets; camera_fps above the packet rate with no drop). The reference's worker takes it.
+  // packets; camera_fps above the packet rate with no drop). The worker takes it.
   Context c;
   depz_source *s = replay(c.ctx, recording("tiny_mono.mkv"), DEPZ_REPLAY_REALTIME, DEPZ_SWITCH_ON);
   REQUIRE(depz_source_replay_set_loop(s, 1) == DEPZ_OK);
@@ -5490,8 +5474,8 @@ TEST_CASE("a paced replay that loops gives a consumer that keeps up every frame 
 // A stand-in camera (the source's stand_in seam: a stream of fixed YUYV frames released one
 // by one, fixed clocks) recorded by the pipeline; its capture is closed and opened again
 // mid-recording, as the reset does (depz_source_close + depz_source_open: a new
-// capture object). The reference's CameraSource keeps its fan-out, pts_us and counters
-// across a reopen: every frame of both streams is in the file, pts_us goes on from the
+// capture object). CameraSource keeps its fan-out, pts_us and counters across a reopen: every frame of both
+// streams is in the file, pts_us goes on from the
 // same origin, and the stats count the frames of both.
 namespace {
 
@@ -5578,7 +5562,7 @@ TEST_CASE("a live camera's recording goes on across a reopen of its capture: eve
   // (Windows' waits for a first frame, F-win-09; F-lead-13)
   src->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();
   // CameraSource(exposure_poll_s=...): kept by the source for its every open; below 0 refused
-  CHECK(src->exposure_poll_ns == 1000000000);  // the reference's default, 1 s
+  CHECK(src->exposure_poll_ns == 1000000000);  // the default, 1 s
   CHECK(depz_source_set_exposure_poll_ns(src, -1) == DEPZ_E_INVALID_ARGUMENT);
   REQUIRE(depz_source_set_exposure_poll_ns(src, 0) == DEPZ_OK);
   CHECK(src->exposure_poll_ns == 0);
@@ -5661,8 +5645,8 @@ TEST_CASE("a live camera's recording goes on across a reopen of its capture: eve
   const json tracks = json::parse(text(depz_source_recording_tracks_json, r));
   REQUIRE(tracks.contains("stats"));
   const json &last = tracks["stats"].back()[1];
-  // both streams' frames after the first (the base is taken at the first frame, as the
-  // reference's): 5, not the 2 a count that started again at the reopen would give
+  // both streams' frames after the first (the base is taken at the first frame)
+  // 5, not the 2 a count that started again at the reopen would give
   CHECK(last["frames_captured"] == 5);
   CHECK(last["packets_without_time"] == 0);
   depz_source_release(r);

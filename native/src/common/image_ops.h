@@ -83,15 +83,15 @@ typedef struct {
    * libdepz_depth's depz_pipeline_set_roi / depz_pipeline_clear_roi. */
   depz_status (*pipeline_set_region)(depz_pipeline *p, const depz_roi_t *roi);
   /* Appended: disparity (canvas px, w x h, contiguous) to depth in metres with the
-   * calibration the pipeline's canvas was last built with (the reference's
-   * active_calibration.disparity_to_depth); no canvas yet or a mono calibration:
-   * DEPZ_E_UNAVAILABLE. libdepz_depth's depz_pipeline_disparity_to_depth. */
+   * calibration the pipeline's canvas was last built with; no canvas yet or a mono calibration:
+   * DEPZ_E_UNAVAILABLE. libdepz_depth's
+   * depz_pipeline_disparity_to_depth. */
   depz_status (*pipeline_disparity_to_depth)(depz_pipeline *p, const float *disparity, int32_t w, int32_t h,
                                              float *depth);
   /* Appended: a depth-stage control that shapes the canvas (the disparity offset, the eye of
    * a mono model) was put into the configuration, under the pipeline's ctlmu: a canvas
-   * already built is planned again on a copy (the reference's _change_stage). DEPZ_OK when
-   * it is taken or nothing is built yet; the canvas's refusal otherwise (its status and
+   * already built is planned again on a copy. DEPZ_OK when it is taken or nothing is built yet; the canvas's
+   * refusal otherwise (its status and
    * message: the caller puts the old value back). The canvas in force is not touched. */
   depz_status (*pipeline_check_canvas)(depz_pipeline *p);
   /* Appended: asks the stage that has the filter of this slug (its scopes' reset_filter)

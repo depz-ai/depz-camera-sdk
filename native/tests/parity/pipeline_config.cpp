@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The family `pipeline-config` (contracts/sdk/pipeline_config_vectors.json,
-// tools/native/make_pipeline_config_vectors.py): what the reference's InferenceRoi and
+// tools/native/make_pipeline_config_vectors.py): what Python's InferenceRoi and
 // PipelineConfig refuse where they are made, depz_pipeline_create refuses with the same error
 // (code, message, details) and takes what they take: the region, no_frames_after_s,
 // engine_stall_after_s, the config's
@@ -52,7 +52,7 @@ json last_error_json(depz_status st) {
           {"details", json::parse(details.empty() ? "{}" : details.c_str())}};
 }
 
-// depz_pipeline_create with cfg on a fresh source of the recording: the reference's outcome
+// depz_pipeline_create with cfg on a fresh source of the recording: the recorded outcome
 // (null: taken, else the error).
 void create_and_compare(Check &c, depz_context *ctx, const std::string &path, const depz_pipeline_config_t &cfg,
                         const json &want) {
@@ -74,7 +74,7 @@ void create_and_compare(Check &c, depz_context *ctx, const std::string &path, co
 }
 
 #ifdef DEPZ_PARITY_CLOSED
-// The outcome of a C call against the reference's (null: taken).
+// The outcome of a C call against the recorded one (null: taken).
 void compare_outcome(Check &c, const std::string &what, depz_status st, const json &want) {
   if (want.is_null()) {
     if (!c.equal(what + " status", std::string(depz_status_name(st)), std::string("ok")))
@@ -148,10 +148,10 @@ Result run_pipeline_config(const fs::path &contracts) {
     Check c(r, "engine_stall_after_s: " + cs.at("case").get<std::string>());
     depz_pipeline_config_t cfg;
     depz_pipeline_config_init(&cfg);
-    // "the default" holds the reference's default (ENGINE_STALL_AFTER_S): the C config's init is it
+    // "the default" holds Python's default (ENGINE_STALL_AFTER_S): the C config's init is it
     if (cs.at("case") == "the default" && cfg.engine_stall_after_s != value_of(cs.at("engine_stall_after_s")))
       c.fail("depz_pipeline_config_init's engine_stall_after_s " + std::to_string(cfg.engine_stall_after_s) +
-             " is not the reference's default");
+             " is not the recorded default");
     cfg.engine_stall_after_s = value_of(cs.at("engine_stall_after_s"));
     create_and_compare(c, ctx, path, cfg, cs.at("error"));
   }

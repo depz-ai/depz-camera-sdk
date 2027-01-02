@@ -3,8 +3,8 @@
 // The family `classical-depth` (contracts/imaging/classical_depth.json, made by
 // tools/imaging/make_classical_depth_vectors.py): the classical matchers'
 // controls (descriptors, the coercion of every given value), their disparity on
-// the formula pictures and the reference's sample (the OpenCV parameters, the
-// float32 bytes' SHA-256 and every value where stored), the disparity offset
+// the formula pictures and the sample (the OpenCV parameters, the float32 bytes' SHA-256 and every value
+// where stored), the disparity offset
 // added back and the left-right check. Exact, but the cases with a `tolerance`
 // (StereoBM with disp12_max_diff >= 0: not reproducible, porting.md N6a).
 #include <cmath>
@@ -27,7 +27,7 @@ namespace {
 using classical::Kind;
 
 
-// A bound of a control as the reference's JSON has it: null when unbounded, an int when integral.
+// A bound of a control: null when unbounded, an int when integral.
 json opt_number(double v) {
   if (std::isnan(v)) return nullptr;
   if (v == std::trunc(v)) return static_cast<int64_t>(v);
@@ -169,11 +169,11 @@ void check_matcher(Result &r, const json &m, const json &sample) {
   try {
     mt.compute(left, right, region, disp.data(), static_cast<int64_t>(region.valid_w) * 4);
   } catch (const detail::DepzError &e) {
-    c.truth(std::string("refused as the reference: ") + e.what(),
+    c.truth(std::string("refused as recorded: ") + e.what(),
             m.value("refused", false) && e.code() == DEPZ_E_INVALID_ARGUMENT);
     return;
   }
-  if (!c.truth("the reference refuses it (cv2.error)", !m.value("refused", false))) return;
+  if (!c.truth("expected to be refused (cv2.error)", !m.value("refused", false))) return;
   const json &want = m.at("disparity");
   c.equal("size", json({region.valid_w, region.valid_h}).dump(), json({want.at("width"), want.at("height")}).dump());
   // Twice on the same object: the matcher and buffers are reused, the result the same.

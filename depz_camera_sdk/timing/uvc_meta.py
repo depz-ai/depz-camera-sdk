@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The camera clock's record of one frame (the reference's ``depz_camera_sdk.timing.uvc_meta``
-:class:`UvcFrameTime`): what a frame's UVC payload headers say about its time, as the native
+"""The camera clock's record of one frame:
+ what a frame's UVC payload headers say about its time, as the native
 library summed them up (``depz_frame_info_t.device_time_*``). :attr:`RawFrame.device_time`.
 """
 from __future__ import annotations
@@ -44,5 +44,5 @@ class UvcFrameTime:
 
 
 def _of_binding(d: "Optional[dict]") -> "Optional[UvcFrameTime]":
-    """The binding's ``device_time`` (``depz_frame_info_t.device_time_*``) as the reference's type."""
+    """The binding's ``device_time`` (``depz_frame_info_t.device_time_*``) as a :class:`UvcFrameTime`."""
     return None if d is None else UvcFrameTime(**d)
