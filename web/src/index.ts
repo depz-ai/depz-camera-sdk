@@ -15,7 +15,7 @@ import type {
 import { webgpuProblem, type EngineName } from "./engine.ts";
 import { webglProblem } from "./webglContext.ts";
 import { DepzError, ErrorCode, errorCodeName, errorOfRecord } from "./errors.ts";
-import { type FirstPictures, readStarts, type Start } from "./firstFrames.ts";
+import { type FirstPictures, type Look, readStarts, type Start } from "./firstFrames.ts";
 import { checkCameraAccess, checkPlatform, onAndroid, onFirefox, onFirefoxLinux } from "./platform.ts";
 import { type Correction, Recalibration } from "./recalibration.ts";
 import { type ProgressListener, setProgress, Teller, type Work } from "./progress.ts";
@@ -627,6 +627,13 @@ async function firefoxMode(link: WorkerLink, camera: CameraInfo, o: CameraOption
   return t;
 }
 
+/** Chrome's and Edge's way to every picture of a stream: a <video> tells only of those the page has time to draw, and a
+ * busy page would miss pieces of the calibration. TypeScript does not know it. */
+const TrackProcessor = (globalThis as {
+  MediaStreamTrackProcessor?: new (o: { track: MediaStreamTrack; maxBufferSize: number }) => { readable: ReadableStream<VideoFrame> };
+}).MediaStreamTrackProcessor;
+const WAITING_PICTURES = 30; // so many may wait until the worker takes them; the browser can have room for fewer
+
 /** One start of a camera's stream. */
 class CameraStream implements Start {
   readonly media: MediaStream;
@@ -637,9 +644,13 @@ class CameraStream implements Start {
   /** Fails when the camera is unplugged. */
   readonly broken: Promise<never>;
   private first: Promise<void> | null;
+  /** All its pictures, for the worker alone; null: take() gives those the page draws. */
+  readonly every: ReadableStream<VideoFrame> | null;
 
-  constructor(link: WorkerLink, label: string, media: MediaStream, time: ShownTime) {
+  /** every: no picture may be missed, the calibration is in them. */
+  constructor(link: WorkerLink, label: string, media: MediaStream, time: ShownTime, every: boolean) {
     [this.link, this.label, this.media, this.time] = [link, label, media, time];
+    this.every = every && TrackProcessor ? new TrackProcessor({ track: media.getVideoTracks()[0], maxBufferSize: WAITING_PICTURES }).readable : null;
     const video = this.video = document.createElement("video");
     video.muted = true;
     video.playsInline = true;
@@ -668,7 +679,9 @@ class CameraStream implements Start {
   look(bitmap: ImageBitmap | null) {
     return this.link.ask("look", { bitmap }, bitmap ? [bitmap] : []);
   }
-  async next(ms: number) {
+  async next(ms: number): Promise<Look | null> {
+    // the worker sees a hidden page's pictures too: its time goes on
+    if (this.every !== null) return Promise.race([this.link.ask("seen", { ms }), this.broken]);
     const taken = this.take(), bitmap = await this.time.within(ms, taken);
     if (bitmap === null) taken.then((b) => b.close(), () => undefined);
     return bitmap && this.look(bitmap);
@@ -699,8 +712,8 @@ export async function openCamera(camera: CameraInfo, options: CameraOptions = {}
         for (const t of media.getTracks()) t.stop();
         throw cancelled();
       }
-      const s = last = new CameraStream(link, label, media, time);
-      await link.ask("opened", { label, width: tiled?.pairWidth ?? options.width ?? 1280, height: tiled?.pairHeight ?? options.height ?? 360, tiled, sends });
+      const s = last = new CameraStream(link, label, media, time, missing && tiled === null);
+      await link.ask("opened", { label, width: tiled?.pairWidth ?? options.width ?? 1280, height: tiled?.pairHeight ?? options.height ?? 360, tiled, sends, every: s.every }, s.every ? [s.every] : []).catch((e: unknown) => { s.close(); throw e; });
       if (!sends || !missing || tiled !== null) await s.begun(); // one that sends it has its own time limit
       for (let i = 0; tiled !== null; i++) { // the size alone does not say it: the picture itself does
         if (!(await s.look(await s.take())).foreign) break;

@@ -47,7 +47,7 @@ namespace Depz.Camera.Sdk
 
         /// <summary>Root folder of what this device keeps of the cameras: calibrations
         /// (calibrations/) and corrections (corrections/), which may exist nowhere else. Emptying the
-        /// cache folder does not delete it; null: the platform's data folder. A Unity app on Android gives Application.persistentDataPath.</summary>
+        /// cache folder does not delete it; null: the platform's data folder (in a Unity app on Android: the app's internal storage, set by the Unity package).</summary>
         public string? DataDir { get; init; }
 
         /// <summary>Use the calibration website: read a camera's calibration and correction there
@@ -141,7 +141,7 @@ namespace Depz.Camera.Sdk
     }
 
     /// <summary>The SDK's process-wide entry points (Python: the module depz_camera_sdk).</summary>
-    public static class DepzSdk
+    public static partial class DepzSdk
     {
         private static readonly object Lock = new object();
         private static Settings? _current;   // null: the environment's, read at the first use
@@ -291,8 +291,7 @@ namespace Depz.Camera.Sdk
                     depz_attached_camera_t a;
                     a.struct_size = (uint)sizeof(depz_attached_camera_t);
                     Status.Check(NativeMethods.depz_attached_list_at(list, i, &a));
-                    r.Add(new AttachedCamera(Utf8.Read(a.name, 384), Utf8.Read(a.serial, 64), Utf8.Read(a.device, 384),
-                        a.accessible < 0 ? null : a.accessible != 0));
+                    r.Add(AttachedCamera.Of(a));
                 }
                 return r;
             }

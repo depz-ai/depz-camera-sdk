@@ -1,0 +1,5 @@
+DEPZ SLAM (libdepz_slam). Closed source, part of the DEPZ Camera SDK.
+
+Two of its functions follow functions of OpenCV closely: the tracking of a point between two pictures and the search for
+corners (OpenCV, Apache-2.0, https://opencv.org). Linked in or beside it: OpenCV (Apache-2.0), Eigen (MPL-2.0),
+on Linux GCC's OpenMP runtime.

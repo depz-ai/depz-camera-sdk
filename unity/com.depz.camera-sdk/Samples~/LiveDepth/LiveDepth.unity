@@ -139,3 +139,4 @@ MonoBehaviour:
   MaxFrames: 0
   NearMetres: 0.3
   FarMetres: 5
+  DepthShader: {fileID: 4800000, guid: 2e1c6098526459c68674d0aad6c97029, type: 3}

@@ -1,8 +1,8 @@
 {
   "name": "com.depz.camera-sdk",
-  "version": "0.9.9",
+  "version": "0.9.10",
   "displayName": "DEPZ Camera SDK",
-  "description": "The DEPZ stereo camera SDK for Unity: cameras, recordings and live depth. The C# binding (Depz.Camera.Sdk, the NuGet package's netstandard2.1 assembly) with the native libraries for Windows x64, Linux x64 and macOS on Apple Silicon. Mono and IL2CPP.",
+  "description": "The DEPZ stereo camera SDK for Unity: cameras, recordings and live depth. The C# binding (Depz.Camera.Sdk, the NuGet package's netstandard2.1 assembly) with the native libraries for Windows x64, Linux x64, macOS on Apple Silicon and Android on ARM64, and the DEPZ web SDK for web builds. Mono and IL2CPP.",
   "unity": "2021.3",
   "documentationUrl": "https://depz.ai/developers/depth-cameras/docs?utm_source=unity&utm_medium=package&utm_campaign=camera-sdk&utm_content=documentation",
   "license": "SEE LICENSE IN licenses/EULA",
@@ -14,7 +14,9 @@
     "computer-vision"
   ],
   "dependencies": {
-    "com.unity.modules.imgui": "1.0.0"
+    "com.unity.modules.androidjni": "1.0.0",
+    "com.unity.modules.imgui": "1.0.0",
+    "com.unity.modules.jsonserialize": "1.0.0"
   },
   "author": {
     "name": "DEPZ",
@@ -23,7 +25,7 @@
   "samples": [
     {
       "displayName": "Live depth",
-      "description": "Lists the attached cameras and shows the first one's live depth in a Texture2D (classical sgbm: no download). Plays a recording instead with -depzRecording <path>.",
+      "description": "Lists the attached cameras and shows the first one's live depth, in a web build too (classical sgbm: no download). Plays a recording instead with -depzRecording <path>.",
       "path": "Samples~/LiveDepth"
     }
   ]

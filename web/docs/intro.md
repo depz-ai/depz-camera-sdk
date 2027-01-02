@@ -12,7 +12,7 @@ SDK for Python, C, C++, C# / Unity, Rust, Java or Node.js. The web SDK is for a 
 | | |
 |---|---|
 | Package | `@depz/camera-sdk-web` on npm, for a page built with a bundler (Vite, webpack) |
-| Browsers | a camera: Chrome, Edge and other browsers made from Chromium, and Firefox, on Linux; recordings on Windows and Android too ([table](#where-it-works)) |
+| Browsers | a camera: Chrome, Edge and other browsers made from Chromium on Linux and Windows, and Firefox on Linux; recordings on Android too ([table](#where-it-works)) |
 | Depth runs on | the graphics card (WebGPU; the model Fast also through WebGL) or the processor: the one the page names, or `"auto"` |
 | Depth models | Fast (320x192), Balanced (640x384), Accurate (640x384, with a licence of its own to accept) |
 | Licence | the JavaScript: Apache-2.0; the compiled core: the DEPZ Camera Software License Agreement |
@@ -40,11 +40,12 @@ To try it without writing a page, open the
 
 | To open | Browser |
 |---|---|
-| a DEPZ stereo camera | Chrome, Edge and other browsers made from Chromium, and Firefox, on Linux. Firefox gives one size: 768 x 432 per eye |
+| a DEPZ stereo camera | Chrome, Edge and other browsers made from Chromium, on Linux and Windows; Firefox on Linux, in one size: 768 x 432 per eye |
 | a recording | Chrome and Firefox on Linux, Chrome and Edge on Windows, Chrome on Android |
 
 Depth runs on the graphics card or the processor; in Firefox on the graphics card through WebGL (the model Fast), and on Android with the
-model Fast. No browser on a phone opens a camera: on Android `listCameras()` is empty, and the React viewer has a button that opens
+model Fast. Firefox does not read the correction that is stored in a camera: depz.ai's or this browser's is used, and the recalibration
+makes a new one. No browser on a phone opens a camera: on Android `listCameras()` is empty, and the React viewer has a button that opens
 the DEPZ Camera Viewer app; on an iPhone the package does not run at all (`unsupported_platform`).
 
 For an iPad there is a [Swift SDK](https://depz.ai/developers/depth-cameras/docs/ios?utm_source=npm&utm_medium=docs&utm_campaign=camera-sdk).

@@ -74,7 +74,7 @@ A `DepzException`, by its `Code`:
 
 ## Limits
 
-- linux-x64, linux-arm64, win-x64, win-arm64 (Windows 11), osx-arm64 (macOS 15). Not Unity.
+- linux-x64, linux-arm64, win-x64, win-arm64 (Windows 11), osx-arm64 (macOS 15). In Unity: the package `com.depz.camera-sdk.slam`, also for Android.
 - Stereo cameras: not a camera with one eye.
 - The source is a `CameraSource` or a `MkvSource`, not a `CustomFrameSource`.
 - The pose is a guess in the dark, at plain walls and after a jolt (state `Lost`).

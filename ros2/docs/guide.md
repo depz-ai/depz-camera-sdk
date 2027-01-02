@@ -1026,7 +1026,7 @@ code 1 (`exit_on_failure`). In a container (`container:=true`) it does not end t
 
 ### Update the camera's firmware
 
-From version 0.9.9 on a DEPZ Varius needs firmware 28, a DEPZ Minima firmware 5, a DEPZ Clarity firmware 5 and a DEPZ Varius V firmware 29. An older one is not used until it is updated.
+From version 0.9.9 on a DEPZ Varius needs firmware 28, a DEPZ Clarity firmware 5 and a DEPZ Varius V firmware 29, and from version 0.9.10 on a DEPZ Minima firmware 6. An older one is not used until it is updated.
 The update takes about half a minute and keeps the camera's serial, calibration and correction; picture settings saved in
 the camera (exposure, white balance ...) return to their defaults. **Do not unplug the camera and do not switch the
 computer off while it runs.**

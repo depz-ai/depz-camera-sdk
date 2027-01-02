@@ -23,7 +23,19 @@ namespace Depz.Camera.Sdk
     /// opening it. Name and Serial as its USB descriptor gives them ("" none); Device: the system's
     /// name of its capture device, for people; Accessible: Linux: this user may open it, null where
     /// the system does not tell without opening (Python: AttachedCamera).</summary>
-    public sealed record AttachedCamera(string Name, string Serial, string Device, bool? Accessible);
+    public sealed record AttachedCamera(string Name, string Serial, string Device, bool? Accessible)
+    {
+        /// <summary>The program handed this camera over (<see cref="DepzSdk.AddUsbDevice"/>); false: the
+        /// system lists it (Python: app_provided).</summary>
+        public bool AppProvided { get; init; }
+
+        internal static unsafe AttachedCamera Of(in depz_attached_camera_t c)
+        {
+            fixed (depz_attached_camera_t* a = &c)
+                return new AttachedCamera(Utf8.Read(a->name, 384), Utf8.Read(a->serial, 64), Utf8.Read(a->device, 384),
+                    a->accessible < 0 ? null : a->accessible != 0) { AppProvided = a->app_provided == 1 };
+        }
+    }
 
     /// <summary>Facts about this computer (<see cref="DepzSdk.GetSystemInfo"/>), read at the time of
     /// the call (Python: SystemInfo). Os: "linux", "windows", "macos". OsRelease: the system's release

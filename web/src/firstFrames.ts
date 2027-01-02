@@ -11,6 +11,11 @@ const HEAD = 8, MARK = [1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0], PIXELS 
 const NAME_BYTES = 40; // of the record: what the tag is made of
 /** Width and height of a cell, first the kind a camera draws at that width; every kind is looked for, and only the check sum tells which it is. */
 const cellsOf = (width: number): readonly (readonly [number, number])[] => (width >= 3840 ? [[8, 4], [8, 2], [4, 4]] : [[4, 4], [8, 4], [8, 2]]);
+/** Where in a cell's height its brightness is taken, for an even and an odd row of cells: in the middle; then at the outer lines
+ * of the JPEG's blocks of 8. Chrome and Edge decode a camera's JPEG with libjpeg's fast transform, which overflows in blocks of
+ * the sharpest cells when the camera compresses little: their lines 1 to 6 can then be wrong, 0 and 7 are right. Only the check sum tells which to take.
+ * Cells 8 wide and 2 high have less contrast and need no second look. */
+const HEIGHTS = [[[0.375, 0.625], [0.375, 0.625]], [[0.125, 0.125], [0.875, 0.875]]] as const;
 const FLAT = 2, UNDER = 20; // an empty strip: one level, over a picture that differs by so much in half its columns
 const TILE_STEP = 16, TILE_RATIO = 4, TILES = 20; // the looser test
 const CLEAN_TO_END = 6, DOUBTFUL_MORE = 3, LONGEST_MESSAGE = 12543;
@@ -111,12 +116,12 @@ export function readStrip(rgba: Uint8ClampedArray | Uint8Array, w: number, h: nu
       const i = ((turn & 2 ? h - 1 - y : y) * w + (turn & 1 ? w - 1 - x : x)) * 4;
       return (77 * rgba[i] + 150 * rgba[i + 1] + 29 * rgba[i + 2]) >> 8;
     };
-    for (const [W, H] of fits) for (const [cw, ch] of cellsOf(W)) {
+    for (const [W, H] of fits) for (const [cw, ch] of cellsOf(W)) for (const heights of ch === 4 ? HEIGHTS : HEIGHTS.slice(0, 1)) {
       if (W < 16 * cw || H < ch) continue;
       const sx = (w / W) * cw, sy = (h / H) * ch;
       const at = (c: number, r: number): number => {
         let s = 0;
-        for (const a of [0.375, 0.625]) for (const d of [0.375, 0.625]) s += px(Math.min(((c + d) * sx) | 0, w - 1), Math.min(((r + a) * sy) | 0, h - 1));
+        for (const a of heights[r & 1]) for (const d of [0.375, 0.625]) s += px(Math.min(((c + d) * sx) | 0, w - 1), Math.min(((r + a) * sy) | 0, h - 1));
         return s / 4;
       };
       let lo = 255, hi = 0, s1 = 0, s0 = 0, n1 = 0;
@@ -125,7 +130,7 @@ export function readStrip(rgba: Uint8ClampedArray | Uint8Array, w: number, h: nu
         if (MARK[i]) { lo = Math.min(lo, v); s1 += v; n1++; } else { hi = Math.max(hi, v); s0 += v; }
       }
       if (!(lo - hi >= 40)) continue;
-      marked = true;
+      marked ||= heights === HEIGHTS[0]; // the second look counts for a whole piece only
       const t = (s1 / n1 + s0 / (16 - n1)) / 2;
       const [cols, rows] = stripSize(W, H);
       const C = Math.floor(cols / cw), n = (C * Math.floor(rows / ch)) >> 3, b = new Uint8Array(n);
@@ -233,6 +238,64 @@ export class StartReader {
 
 /** What a stream's reader has so far (StartReader). */
 export type Look = Pick<StartReader, "result" | "record" | "pictures" | "pieces">;
+
+/** A picture as a stream gives it: what is used here of the browser's VideoFrame. */
+export interface StreamPicture {
+  readonly format: string | null;
+  readonly visibleRect: { readonly width: number; readonly height: number } | null;
+  allocationSize(): number;
+  copyTo(to: Uint8Array): Promise<readonly { offset: number; stride: number }[]>;
+  close(): void;
+}
+/** Its brightness as a grey picture; null: it has no plane of it. Only bytes are copied: whatever draws a picture, in a
+ * worker too, waits in Chrome for a page that is busy. */
+export async function greyPicture(p: StreamPicture): Promise<{ data: Uint8ClampedArray; width: number; height: number } | null> {
+  if (p.visibleRect === null || !/^(I4(20|22|44)A?|NV12)$/.test(p.format ?? "")) return null;
+  const { width, height } = p.visibleRect, bytes = new Uint8Array(p.allocationSize()), [{ offset, stride }] = await p.copyTo(bytes);
+  const data = new Uint8ClampedArray(width * height * 4).fill(255);
+  for (let y = 0, i = 0; y < height; y++) for (let x = 0, at = offset + y * stride; x < width; x++, i += 4) data[i] = data[i + 1] = data[i + 2] = bytes[at + x];
+  return { data, width, height };
+}
+
+/** Looks at every picture of a stream as it comes, whenever the page asks for what was found. `look` closes its picture. */
+export class EveryPicture<P> {
+  private readonly reader: ReadableStreamDefaultReader<P>;
+  private news: Look | null = null;
+  private over = false;
+  private wake = (): void => undefined;
+
+  constructor(pictures: ReadableStream<P>, look: (p: P) => Promise<Look>) {
+    this.reader = pictures.getReader();
+    this.run(look).catch(() => undefined).finally(() => { // a stream that breaks off: the page hears of it from its track
+      this.end();
+      this.wake();
+    });
+  }
+  private async run(look: (p: P) => Promise<Look>): Promise<void> {
+    while (!this.over) {
+      const { value } = await this.reader.read();
+      if (value === undefined) return;
+      this.news = await look(value);
+      if (this.news.result !== null) return;
+      this.wake();
+    }
+  }
+  /** The newest answer that was not given yet; null: no picture came within the time, or none comes any more. */
+  async seen(ms: number): Promise<Look | null> {
+    if (this.news === null && !this.over) await new Promise<void>((ok) => {
+      const clock = setTimeout(ok, ms);
+      this.wake = () => { clearTimeout(clock); ok(); };
+    });
+    const news = this.news;
+    this.news = null;
+    return news;
+  }
+  end(): void {
+    this.over = true;
+    this.reader.cancel().catch(() => undefined);
+  }
+}
+
 /** A camera's stream as readStarts looks at it. */
 export interface Start {
   /** Looks at the next picture; null: none came within the time. Throws when the stream breaks off. */

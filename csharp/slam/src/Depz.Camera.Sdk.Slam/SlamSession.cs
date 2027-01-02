@@ -212,7 +212,8 @@ namespace Depz.Camera.Sdk.Slam
         internal static DepzException NotInstalled(string cause) =>
             new DepzException(ErrorCode.Unavailable,
                 "SLAM is not installed: its native library (depz_slam) is not beside the program; add the NuGet package "
-                + "Depz.Camera.Sdk.Slam, which has it for linux-x64, linux-arm64, win-x64, win-arm64 and osx-arm64",
+                + "Depz.Camera.Sdk.Slam, which has it for linux-x64, linux-arm64, win-x64, win-arm64 and osx-arm64 "
+                + "(in Unity: com.depz.camera-sdk.slam)",
                 new Dictionary<string, object?> { ["reason"] = "slam_not_installed", ["library"] = "depz_slam", ["cause"] = cause });
 
         private static void StopTheRunning()

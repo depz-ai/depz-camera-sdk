@@ -18,6 +18,9 @@ namespace Depz.Camera.Sdk.Unity
             DepzProgress.On(_main ?? throw new InvalidOperationException("Unity's main thread is not known yet: call this after the scripts are loaded"),
                 show, cancel);
 
+        /// <summary>Runs what on the main thread, in the player loop.</summary>
+        internal static void Post(Action what) => _main.Post(_ => what(), null);
+
         // again at every start of play mode: the Editor may keep the scripts loaded between two
 #if UNITY_EDITOR
         [UnityEditor.InitializeOnLoadMethod]

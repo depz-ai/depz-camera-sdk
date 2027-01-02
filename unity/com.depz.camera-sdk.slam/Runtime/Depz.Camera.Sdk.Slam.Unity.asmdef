@@ -1,0 +1,14 @@
+{
+  "name": "Depz.Camera.Sdk.Slam.Unity",
+  "rootNamespace": "Depz.Camera.Sdk.Slam.Unity",
+  "references": ["Depz.Camera.Sdk.Unity"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

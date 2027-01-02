@@ -31,6 +31,10 @@
             name of its capture device, for people; Accessible: Linux: this user may open it, null where
             the system does not tell without opening (Python: AttachedCamera).</summary>
         </member>
+        <member name="P:Depz.Camera.Sdk.AttachedCamera.AppProvided">
+            <summary>The program handed this camera over (<see cref="M:Depz.Camera.Sdk.DepzSdk.AddUsbDevice(System.Int32)"/>); false: the
+            system lists it (Python: app_provided).</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.SystemInfo">
             <summary>Facts about this computer (<see cref="M:Depz.Camera.Sdk.DepzSdk.GetSystemInfo(System.Boolean)"/>), read at the time of
             the call (Python: SystemInfo). Os: "linux", "windows", "macos". OsRelease: the system's release
@@ -3303,7 +3307,7 @@
         <member name="P:Depz.Camera.Sdk.Settings.DataDir">
             <summary>Root folder of what this device keeps of the cameras: calibrations
             (calibrations/) and corrections (corrections/), which may exist nowhere else. Emptying the
-            cache folder does not delete it; null: the platform's data folder. A Unity app on Android gives Application.persistentDataPath.</summary>
+            cache folder does not delete it; null: the platform's data folder (in a Unity app on Android: the app's internal storage, set by the Unity package).</summary>
         </member>
         <member name="P:Depz.Camera.Sdk.Settings.CalibrationWeb">
             <summary>Use the calibration website: read a camera's calibration and correction there
@@ -3500,6 +3504,24 @@
         </member>
         <member name="M:Depz.Camera.Sdk.DepzSdk.Context(Depz.Camera.Sdk.Settings)">
             <summary>The native context of s, the settings in force where the object that asks was made.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzSdk.AddUsbDevice(System.Int32)">
+            <summary>Hands the SDK a USB descriptor the program opened (Android:
+            UsbDeviceConnection.getFileDescriptor(); Linux: /dev/bus/usb/BBB/DDD opened for reading and
+            writing), so that <see cref="M:Depz.Camera.Sdk.DepzSdk.ScanCameras(System.Boolean)"/>, <see cref="M:Depz.Camera.Sdk.DepzSdk.FindCamera(System.String,System.Boolean)"/> and
+            <see cref="M:Depz.Camera.Sdk.DepzSdk.ListCameras"/> have the camera behind it. The SDK keeps a duplicate: close yours at
+            once if you like. The camera is only read: no correction is stored in it. It stays across a
+            <see cref="M:Depz.Camera.Sdk.DepzSdk.Configure(Depz.Camera.Sdk.Settings)"/>, until <see cref="M:Depz.Camera.Sdk.DepzSdk.RemoveUsbDevice(System.String)"/> or until it is unplugged. The same
+            camera added again replaces the earlier descriptor. Returns the camera as the listing shows it.
+            Throws DepzException, keeping nothing: invalid_argument (not an open USB descriptor),
+            unrecognised_camera (not a DEPZ camera, or no serial to read), invalid_serial,
+            camera_permission_denied, camera_not_found (it is gone), unsupported_platform (not Linux or
+            Android). Python: add_usb_device.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.DepzSdk.RemoveUsbDevice(System.String)">
+            <summary>Forgets a camera of <see cref="M:Depz.Camera.Sdk.DepzSdk.AddUsbDevice(System.Int32)"/>, by its serial (letter case ignored);
+            false: none such. A camera already found, and its sources, keep their descriptor until they
+            are disposed. Python: remove_usb_device.</summary>
         </member>
         <member name="T:Depz.Camera.Sdk.SourceInfo">
             <summary>Geometry and identity of a source (Python: SourceInfo).</summary>

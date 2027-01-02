@@ -43,11 +43,12 @@ The viewer opens with the two eyes; "Show depth" loads the rest.
 
 | To open | Browser |
 |---|---|
-| a DEPZ stereo camera | Chrome, Edge and other browsers made from Chromium, and Firefox, on Linux. Firefox gives one size: 768 x 432 per eye |
+| a DEPZ stereo camera | Chrome, Edge and other browsers made from Chromium, on Linux and Windows; Firefox on Linux, in one size: 768 x 432 per eye |
 | a recording | Chrome and Firefox on Linux, Chrome and Edge on Windows, Chrome on Android |
 
 Depth runs on the graphics card or the processor; in Firefox on the graphics card through WebGL (the model Fast), and on Android with the
-model Fast. No browser on a phone opens a camera: on Android `listCameras()` is empty, and the React viewer has a button that opens
+model Fast. Firefox does not read the correction that is stored in a camera: depz.ai's or this browser's is used, and the recalibration
+makes a new one. No browser on a phone opens a camera: on Android `listCameras()` is empty, and the React viewer has a button that opens
 the DEPZ Camera Viewer app; on an iPhone the package does not run at all (`unsupported_platform`).
 
 The page must be served over https or from localhost. No special headers are needed. A page that
@@ -68,6 +69,8 @@ page's own; none is over 15 MB (the WebGPU runtime is a compressed file, checked
 
 Looked for in this order: the camera's name, this browser's copy, the camera's first pictures (a Varius, a Varius V, a Minima or a Clarity), depz.ai. A camera that sends its
 calibration in its first pictures is never looked up on depz.ai. `calibrationWeb: false` leaves the website out, `calibrationWebTimeoutS` is its time (2 s).
+These pictures come in the camera's first second: open the camera before the page begins heavy work of its own, such as loading a game's level. If the
+calibration does not come whole, the SDK starts the stream a second time by itself and then says so (`no_calibration`).
 
 ## Recalibration
 

@@ -2,6 +2,11 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.10 (2027-01-02)
+-------------------
+* A DEPZ Minima needs firmware 6, as the SDK 0.9.10 does. An older camera is refused
+  until it is updated.
+
 0.9.9 (2027-01-02)
 ------------------
 * A DEPZ Varius needs firmware 28, a DEPZ Varius V firmware 29 and a DEPZ

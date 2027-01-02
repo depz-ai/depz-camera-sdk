@@ -1,0 +1,14 @@
+{
+  "name": "Depz.Camera.Sdk.Slam.Unity.Editor",
+  "rootNamespace": "Depz.Camera.Sdk.Slam.Unity.Editor",
+  "references": [],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

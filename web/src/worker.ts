@@ -6,7 +6,7 @@ import { modelOf, type ModelRecord } from "./catalog.ts";
 import { Core, type RecordingFrame } from "./core.ts";
 import { type EngineName, slowWebgpu } from "./engine.ts";
 import { DepzError, ErrorCode, recordOfError } from "./errors.ts";
-import { readStrip, StartReader } from "./firstFrames.ts";
+import { EveryPicture, greyPicture, type Look, readStrip, StartReader } from "./firstFrames.ts";
 import { loadModel } from "./models.ts";
 import { enginesFor, firstOf, type NetworkLink } from "./networkLink.ts";
 import { throwIfStopped } from "./stop.ts";
@@ -32,6 +32,7 @@ let model = "", focal = 0; // the second worker's: of the last picture
 let own = false; // the recording's own calibration is in force, and followed
 let size: [number, number] = [0, 0]; // the camera's pictures, both eyes side by side
 let start = new StartReader(0, 0, false, () => false);
+let every: EveryPicture<VideoFrame> | null = null;
 let sends = false; // the camera's firmware is known to send the calibration there
 let tiled: TiledMode | null = null;
 let foreign = 0;
@@ -63,11 +64,22 @@ function pair(bitmap: ImageBitmap): { data: Uint8ClampedArray; width: number; he
 }
 
 /** Whether this picture of a stream's start carries the calibration's strip: nobody gets it. */
-function leftOut(im: { data: Uint8ClampedArray; width: number; height: number }): boolean {
-  if (!start.looking) return false;
-  const out = start.note(readStrip(im.data, im.width, im.height, [size], start.loose));
-  if (start.gaveUp) console.warn("the camera does not stop sending its calibration in the pictures: they are shown as they are");
+function leftOut(im: { data: Uint8ClampedArray; width: number; height: number }, s = start): boolean {
+  if (!s.looking) return false;
+  const out = s.note(readStrip(im.data, im.width, im.height, [size], s.loose));
+  if (s.gaveUp) console.warn("the camera does not stop sending its calibration in the pictures: they are shown as they are");
   return out;
+}
+
+const found = (s = start): Look => ({ result: s.result, record: s.record, pictures: s.pictures, pieces: s.pieces });
+
+/** One of `every`'s pictures, for the start it came in: the next one can have begun meanwhile. */
+async function lookAt(p: VideoFrame, s: StartReader): Promise<Look> {
+  try {
+    const im = await greyPicture(p) ?? pair(await createImageBitmap(p));
+    if (im) leftOut(im, s);
+  } catch { s.note(null); } finally { p.close(); }
+  return found(s);
 }
 
 function picture(kind: "rectifiedLeft" | "rectifiedRight" | "raw"): Picture | null {
@@ -191,17 +203,23 @@ const handlers: { [K in keyof Requests]: (a: Requests[K][0], signal: AbortSignal
     foreign = 0;
     sends = a.sends;
     start = new StartReader(...size, sends, (record) => theCore().camera({ label: a.label, record }).calibration !== null);
+    every?.end();
+    const s = start;
+    every = a.every && new EveryPicture(a.every, (p) => lookAt(p, s));
     calibrationSet = false;
     canvasOf = "";
     return null;
+  },
+  seen({ ms }) {
+    return every === null ? null : every.seen(ms);
   },
   camera(a) {
     return theCore().camera(a);
   },
   look({ bitmap }) {
     const im = bitmap && pair(bitmap);
-    if (im) leftOut(im); else if (bitmap) start.note(null); else start.stop();
-    return { foreign: bitmap !== null && im === null, result: start.result, record: start.record, pictures: start.pictures, pieces: start.pieces };
+    if (im) leftOut(im); else if (bitmap) start.note(null); else { every?.end(); start.stop(); }
+    return { foreign: bitmap !== null && im === null, ...found() };
   },
   recording({ file }) {
     const info = theCore().openRecording(file);

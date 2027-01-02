@@ -1,0 +1,325 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Depz.Camera.Sdk.Slam</name>
+    </assembly>
+    <members>
+        <member name="T:Depz.Camera.Sdk.Slam.Native.SlamNativeMethods">
+            <summary>The C ABI of libdepz_slam one to one (depz/slam.h).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Slam.Native.depz_slam_handle">
+            <summary>An owned reference of a <c>depz_slam</c>; released by <c>depz_slam_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.Native.depz_slam_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Slam.Native.depz_slam_session_handle">
+            <summary>An owned reference of a <c>depz_slam_session</c>; released by <c>depz_slam_session_release</c>.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.Native.depz_slam_session_handle.#ctor(System.IntPtr,System.Boolean)">
+            <summary>owns: released when disposed; false: a reference lent by the library (a callback's argument).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Slam.SlamSession">
+            <summary>One walk with one camera or recording: the pose, the path and the map (Python: SlamSession).
+            It takes every frame the source reads, on threads of its own, beside a <see cref="T:Depz.Camera.Sdk.Pipeline"/> or
+            without one, and changes nothing there. A new walk is a new session; with a map path it goes on in a
+            saved map. Every method may be called from any thread. <see cref="M:Depz.Camera.Sdk.Slam.SlamSession.Stop"/> ends the walk and leaves the
+            path and the map readable; <see cref="M:Depz.Camera.Sdk.Slam.SlamSession.Dispose"/> stops and frees them.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamSession.#ctor(Depz.Camera.Sdk.FrameSource,System.String,Depz.Camera.Sdk.Calibration)">
+            <summary>Starts a session on a source, which may be opened before or after. A <see cref="T:Depz.Camera.Sdk.DepzException"/>:
+            Unavailable (details "reason": "slam_not_installed", the package has no library for this system),
+            UnsupportedPlatform (the processor lacks AVX2, FMA or BMI2; x86 only),
+            IoError (the map cannot be read), InvalidData ("not_a_map", "damaged"), UnsupportedVersion ("newer_version"),
+            InvalidArgument ("other_camera", "other_lens": the map belongs to another camera), ModelNeedsStereo,
+            NoCalibration. What is only known once the source is
+            open is checked at the first frame: the session then ends by itself (<see cref="P:Depz.Camera.Sdk.Slam.SlamSession.Error"/>).</summary>
+            <param name="source">A <see cref="T:Depz.Camera.Sdk.CameraSource"/> or a <see cref="T:Depz.Camera.Sdk.MkvSource"/>.</param>
+            <param name="mapPath">A saved map to go on in; null: a new one.</param>
+            <param name="calibration">What to rectify with, for the whole session. Null: a live camera's with the
+            correction stored in the camera, a recording's own. <see cref="P:Depz.Camera.Sdk.Pipeline.ActiveCalibration"/> has what a
+            running pipeline's recalibration has found since.</param>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamSession.Stop">
+            <summary>Takes no more frames and waits until those taken are worked through. The path and the map can
+            still be read and saved. A second stop does nothing.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamSession.Dispose">
+            <summary>Stops the session and frees its path and map.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamSession.Error">
+            <summary>What ended the session by itself (<see cref="F:Depz.Camera.Sdk.Slam.SlamState.Failed"/>), or null.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamSession.Status">
+            <summary>The last frame worked through: the pose, the state, the counts.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamSession.Lens">
+            <summary>The rectified pair the session works on. Before the first frame: DepzException(InvalidState).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamSession.Path(System.Int64,System.Boolean)">
+            <summary>The path from pose number <paramref name="first"/> on, with the map's corrections; beyond the
+            end: no poses.</summary>
+            <param name="first">The first pose wanted.</param>
+            <param name="tracked">As the tracking alone went, without the corrections.</param>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamSession.MapPoints">
+            <summary>The map's points, metres, a loaded map's too. Their world is the map's: the first frame's axes,
+            or the loaded map's.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamSession.View">
+            <summary>The last frame's left picture and the points followed in it. Before the first frame:
+            DepzException(InvalidState).</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamSession.SaveMap(System.String)">
+            <summary>Saves the map, during the walk or after <see cref="M:Depz.Camera.Sdk.Slam.SlamSession.Stop"/>. While a loaded map is not
+            recognised only the new walk is saved, and not over the file the map came from:
+            DepzException(InvalidState), reason "not_recognised". No map yet: reason "empty", or
+            "no_depth" when the two eyes found no common points.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamSession.Feed(Depz.Camera.Sdk.RawFrame)">
+            <summary>Works through one frame of a recording opened with <see cref="F:Depz.Camera.Sdk.ReplayMode.EveryFrame"/> and waits
+            for the map, so that the answer does not depend on the computer's speed. The frames in the order Grab gave
+            them. A camera and a realtime recording hand their frames over by themselves:
+            DepzException(InvalidState).</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Slam.SlamState">
+            <summary>What a session is doing (Python: SlamState).</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Slam.SlamState.Waiting">
+            <summary>No frame yet.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Slam.SlamState.Looking">
+            <summary>A map is loaded and its place not recognised yet: the poses are in the first frame's axes,
+            the map's points in the map's.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Slam.SlamState.Tracking">
+            <summary>The pose is known.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Slam.SlamState.Lost">
+            <summary>Too few points agree (dark, a plain wall, a jolt): the pose is a guess.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Slam.SlamState.NoDepth">
+            <summary>For some seconds the two eyes have found no common points: a lens is covered, it is too dark, the wall is
+            bare, or things are nearer than <see cref="P:Depz.Camera.Sdk.Slam.SlamStatus.NearestM"/>. The pose stands still and nothing goes into the map. It
+            ends by itself; the walk goes on from the same pose, and recognising a place puts it right.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Slam.SlamState.Stopped">
+            <summary>After <see cref="M:Depz.Camera.Sdk.Slam.SlamSession.Stop"/>.</summary>
+        </member>
+        <member name="F:Depz.Camera.Sdk.Slam.SlamState.Failed">
+            <summary>The session ended by itself; <see cref="P:Depz.Camera.Sdk.Slam.SlamSession.Error"/> says why.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Slam.SlamStatus">
+            <summary>The last frame a session worked through, all of one moment (Python: SlamStatus).</summary>
+            <param name="State">What the session is doing.</param>
+            <param name="PtsUs">The frame's <see cref="P:Depz.Camera.Sdk.RawFrame.PtsUs"/>: a pipeline's packet of the same frame has the
+            same. -1: no frame yet.</param>
+            <param name="TimeNs">The middle of its exposure on the host clock; PtsUs * 1000 for a frame without timing.</param>
+            <param name="CameraFromWorld">The pose, 4 x 4, 16 numbers row by row: it takes a point of the world into the camera's
+            axes (x right, y down, z forward; metres). The identity before the first frame.</param>
+            <param name="AgreedPoints">How many points agree with the pose.</param>
+            <param name="PathCount">Poses in the path.</param>
+            <param name="PathVersion">Grows when earlier poses moved (a place was recognised): read the whole path again.
+            While it stays the same, Path(first: the last PathCount) has all that is new.</param>
+            <param name="MapPointsCount">Points in the map.</param>
+            <param name="MapVersion">Grows when the map's points changed: read them again.</param>
+            <param name="FramesTaken">Frames worked through.</param>
+            <param name="FramesSkipped">Frames left out since the first answer because this computer is not fast enough for all of them.</param>
+            <param name="FrameMs">The time one frame takes, smoothed.</param>
+            <param name="NearestM">Nearer than this the two eyes of this camera find no distance, metres. 0: no frame yet.</param>
+            <param name="FramesAtStart">Frames that passed while SLAM was starting, before its first answer: no sign of a slow computer.</param>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamStatus.#ctor(Depz.Camera.Sdk.Slam.SlamState,System.Int64,System.Int64,System.Double[],System.Int32,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Double,System.Double,System.Int64)">
+            <summary>The last frame a session worked through, all of one moment (Python: SlamStatus).</summary>
+            <param name="State">What the session is doing.</param>
+            <param name="PtsUs">The frame's <see cref="P:Depz.Camera.Sdk.RawFrame.PtsUs"/>: a pipeline's packet of the same frame has the
+            same. -1: no frame yet.</param>
+            <param name="TimeNs">The middle of its exposure on the host clock; PtsUs * 1000 for a frame without timing.</param>
+            <param name="CameraFromWorld">The pose, 4 x 4, 16 numbers row by row: it takes a point of the world into the camera's
+            axes (x right, y down, z forward; metres). The identity before the first frame.</param>
+            <param name="AgreedPoints">How many points agree with the pose.</param>
+            <param name="PathCount">Poses in the path.</param>
+            <param name="PathVersion">Grows when earlier poses moved (a place was recognised): read the whole path again.
+            While it stays the same, Path(first: the last PathCount) has all that is new.</param>
+            <param name="MapPointsCount">Points in the map.</param>
+            <param name="MapVersion">Grows when the map's points changed: read them again.</param>
+            <param name="FramesTaken">Frames worked through.</param>
+            <param name="FramesSkipped">Frames left out since the first answer because this computer is not fast enough for all of them.</param>
+            <param name="FrameMs">The time one frame takes, smoothed.</param>
+            <param name="NearestM">Nearer than this the two eyes of this camera find no distance, metres. 0: no frame yet.</param>
+            <param name="FramesAtStart">Frames that passed while SLAM was starting, before its first answer: no sign of a slow computer.</param>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.State">
+            <summary>What the session is doing.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.PtsUs">
+            <summary>The frame's <see cref="P:Depz.Camera.Sdk.RawFrame.PtsUs"/>: a pipeline's packet of the same frame has the
+            same. -1: no frame yet.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.TimeNs">
+            <summary>The middle of its exposure on the host clock; PtsUs * 1000 for a frame without timing.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.CameraFromWorld">
+            <summary>The pose, 4 x 4, 16 numbers row by row: it takes a point of the world into the camera's
+            axes (x right, y down, z forward; metres). The identity before the first frame.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.AgreedPoints">
+            <summary>How many points agree with the pose.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.PathCount">
+            <summary>Poses in the path.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.PathVersion">
+            <summary>Grows when earlier poses moved (a place was recognised): read the whole path again.
+            While it stays the same, Path(first: the last PathCount) has all that is new.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.MapPointsCount">
+            <summary>Points in the map.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.MapVersion">
+            <summary>Grows when the map's points changed: read them again.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.FramesTaken">
+            <summary>Frames worked through.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.FramesSkipped">
+            <summary>Frames left out since the first answer because this computer is not fast enough for all of them.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.FrameMs">
+            <summary>The time one frame takes, smoothed.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.NearestM">
+            <summary>Nearer than this the two eyes of this camera find no distance, metres. 0: no frame yet.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamStatus.FramesAtStart">
+            <summary>Frames that passed while SLAM was starting, before its first answer: no sign of a slow computer.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Slam.SlamLens">
+            <summary>The rectified pair a session works on: draws a point of the world into the picture of
+            <see cref="M:Depz.Camera.Sdk.Slam.SlamSession.View"/> (Python: SlamLens).</summary>
+            <param name="Width">One eye's width, px.</param>
+            <param name="Height">One eye's height, px.</param>
+            <param name="Fx">Focal length, px.</param>
+            <param name="Fy">Focal length, px.</param>
+            <param name="Cx">Centre, px.</param>
+            <param name="Cy">Centre, px.</param>
+            <param name="BaselineM">Between the eyes, metres.</param>
+            <param name="ReadoutS">From the first row's exposure to the last row's, seconds.</param>
+            <param name="ExposureS">The exposure the algorithm reckons with, seconds.</param>
+            <param name="Serial">The camera's serial; empty when the source does not know it.</param>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamLens.#ctor(System.Int32,System.Int32,System.Double,System.Double,System.Double,System.Double,System.Double,System.Double,System.Double,System.String)">
+            <summary>The rectified pair a session works on: draws a point of the world into the picture of
+            <see cref="M:Depz.Camera.Sdk.Slam.SlamSession.View"/> (Python: SlamLens).</summary>
+            <param name="Width">One eye's width, px.</param>
+            <param name="Height">One eye's height, px.</param>
+            <param name="Fx">Focal length, px.</param>
+            <param name="Fy">Focal length, px.</param>
+            <param name="Cx">Centre, px.</param>
+            <param name="Cy">Centre, px.</param>
+            <param name="BaselineM">Between the eyes, metres.</param>
+            <param name="ReadoutS">From the first row's exposure to the last row's, seconds.</param>
+            <param name="ExposureS">The exposure the algorithm reckons with, seconds.</param>
+            <param name="Serial">The camera's serial; empty when the source does not know it.</param>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamLens.Width">
+            <summary>One eye's width, px.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamLens.Height">
+            <summary>One eye's height, px.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamLens.Fx">
+            <summary>Focal length, px.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamLens.Fy">
+            <summary>Focal length, px.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamLens.Cx">
+            <summary>Centre, px.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamLens.Cy">
+            <summary>Centre, px.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamLens.BaselineM">
+            <summary>Between the eyes, metres.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamLens.ReadoutS">
+            <summary>From the first row's exposure to the last row's, seconds.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamLens.ExposureS">
+            <summary>The exposure the algorithm reckons with, seconds.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamLens.Serial">
+            <summary>The camera's serial; empty when the source does not know it.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Slam.SlamPath">
+            <summary>Poses of a path and the times of their frames (Python: SlamPath).</summary>
+            <param name="CameraFromWorld">The poses one after another, 16 numbers each (<see cref="P:Depz.Camera.Sdk.Slam.SlamStatus.CameraFromWorld"/>).</param>
+            <param name="TimesNs">N times, as <see cref="P:Depz.Camera.Sdk.Slam.SlamStatus.TimeNs"/>.</param>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamPath.#ctor(System.Double[],System.Int64[])">
+            <summary>Poses of a path and the times of their frames (Python: SlamPath).</summary>
+            <param name="CameraFromWorld">The poses one after another, 16 numbers each (<see cref="P:Depz.Camera.Sdk.Slam.SlamStatus.CameraFromWorld"/>).</param>
+            <param name="TimesNs">N times, as <see cref="P:Depz.Camera.Sdk.Slam.SlamStatus.TimeNs"/>.</param>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamPath.CameraFromWorld">
+            <summary>The poses one after another, 16 numbers each (<see cref="P:Depz.Camera.Sdk.Slam.SlamStatus.CameraFromWorld"/>).</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamPath.TimesNs">
+            <summary>N times, as <see cref="P:Depz.Camera.Sdk.Slam.SlamStatus.TimeNs"/>.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamPath.Count">
+            <summary>How many poses.</summary>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamPath.Pose(System.Int32)">
+            <summary>Pose number <paramref name="i"/>, a view of its 16 numbers.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Slam.SlamPoint">
+            <summary>A point followed in the last picture.</summary>
+            <param name="X">Column, px.</param>
+            <param name="Y">Row, px.</param>
+            <param name="DepthM">Its depth, metres; 0: rejected.</param>
+            <param name="Eyes">How many eyes see it: 1 or 2; 0: rejected.</param>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamPoint.#ctor(System.Single,System.Single,System.Single,System.Int32)">
+            <summary>A point followed in the last picture.</summary>
+            <param name="X">Column, px.</param>
+            <param name="Y">Row, px.</param>
+            <param name="DepthM">Its depth, metres; 0: rejected.</param>
+            <param name="Eyes">How many eyes see it: 1 or 2; 0: rejected.</param>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamPoint.X">
+            <summary>Column, px.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamPoint.Y">
+            <summary>Row, px.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamPoint.DepthM">
+            <summary>Its depth, metres; 0: rejected.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamPoint.Eyes">
+            <summary>How many eyes see it: 1 or 2; 0: rejected.</summary>
+        </member>
+        <member name="T:Depz.Camera.Sdk.Slam.SlamView">
+            <summary>The last frame as a session saw it (Python: SlamView).</summary>
+            <param name="Picture">The left eye, rectified.</param>
+            <param name="Points">The points followed in it.</param>
+            <param name="PtsUs">The frame's time, as <see cref="P:Depz.Camera.Sdk.Slam.SlamStatus.PtsUs"/>.</param>
+        </member>
+        <member name="M:Depz.Camera.Sdk.Slam.SlamView.#ctor(Depz.Camera.Sdk.GrayImage,System.Collections.Generic.IReadOnlyList{Depz.Camera.Sdk.Slam.SlamPoint},System.Int64)">
+            <summary>The last frame as a session saw it (Python: SlamView).</summary>
+            <param name="Picture">The left eye, rectified.</param>
+            <param name="Points">The points followed in it.</param>
+            <param name="PtsUs">The frame's time, as <see cref="P:Depz.Camera.Sdk.Slam.SlamStatus.PtsUs"/>.</param>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamView.Picture">
+            <summary>The left eye, rectified.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamView.Points">
+            <summary>The points followed in it.</summary>
+        </member>
+        <member name="P:Depz.Camera.Sdk.Slam.SlamView.PtsUs">
+            <summary>The frame's time, as <see cref="P:Depz.Camera.Sdk.Slam.SlamStatus.PtsUs"/>.</summary>
+        </member>
+    </members>
+</doc>

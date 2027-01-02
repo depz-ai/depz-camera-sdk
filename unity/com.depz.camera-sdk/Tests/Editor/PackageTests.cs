@@ -3,6 +3,7 @@
 // the plugins' import settings are what the package promises, the build steps are in place.
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using Depz.Camera.Sdk.Unity.Editor;
 using NUnit.Framework;
 using UnityEditor;
@@ -62,6 +63,76 @@ namespace Depz.Camera.Sdk.Unity.Tests
                 Assert.That(imp.GetCompatibleWithEditor(), Is.False, engine);
                 Assert.That(imp.GetCompatibleWithPlatform(target), Is.False, engine);
             }
+        }
+
+        [Test]
+        public void AndroidsLibrariesAndJavaAreForAndroidAlone()
+        {
+            const string folder = Root + "/Plugins/Android";
+            if (!Directory.Exists(folder + "/arm64-v8a")) Assert.Ignore("this package has no Android libraries");
+            var libraries = Directory.GetFiles(folder + "/arm64-v8a", "*.so").Select(p => p.Replace('\\', '/')).ToArray();
+            Assert.That(libraries.Select(Path.GetFileName), Is.SupersetOf(new[] { "libdepz.so", "libdepz_inference.so", "libdepz_depth.so" }));
+            foreach (var path in libraries.Append(folder + "/DepzUsb.java"))
+            {
+                var imp = (PluginImporter)AssetImporter.GetAtPath(path);
+                Assert.That(imp, Is.Not.Null, path);
+                Assert.That(imp.GetCompatibleWithPlatform(BuildTarget.Android), path);
+                Assert.That(imp.GetCompatibleWithEditor(), Is.False, path);
+                foreach (var other in new[] { BuildTarget.StandaloneLinux64, BuildTarget.StandaloneWindows64, BuildTarget.StandaloneOSX })
+                    Assert.That(imp.GetCompatibleWithPlatform(other), Is.False, $"{path} for {other}");
+                if (path.EndsWith(".so")) Assert.That(imp.GetPlatformData(BuildTarget.Android, "CPU"), Is.EqualTo("ARM64"), path);
+            }
+        }
+
+#if UNITY_6000_0_OR_NEWER
+        [TestCase(AndroidArchitecture.ARM64, 31, true, null)]
+        [TestCase(AndroidArchitecture.ARM64, 30, true, "Minimum API Level")]
+        [TestCase(AndroidArchitecture.ARMv7, 31, true, "ARM64")]
+        [TestCase(AndroidArchitecture.ARM64 | AndroidArchitecture.ARMv7, 31, true, "ARM64")]
+        [TestCase(AndroidArchitecture.ARM64, 31, false, "no Android libraries")]
+        public void AnAndroidBuildThatCannotRunIsStopped(AndroidArchitecture architectures, int minSdk, bool libraries, string says)
+        {
+            var problem = DepzAndroidBuildStep.Problem(architectures, minSdk, libraries);
+            if (says == null) Assert.That(problem, Is.Null);
+            else Assert.That(problem, Does.Contain(says));
+        }
+#endif
+
+        [Test]
+        public void TheAndroidProjectGetsWhatACameraNeedsOnce()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "depz-gradle-" + System.Guid.NewGuid().ToString("N"));
+            var library = Path.Combine(root, "unityLibrary");
+            var manifest = Path.Combine(library, "src", "main", "AndroidManifest.xml");
+            Directory.CreateDirectory(Path.GetDirectoryName(manifest));
+            Directory.CreateDirectory(Path.Combine(root, "launcher"));
+            File.WriteAllText(Path.Combine(library, "build.gradle"), "android { }\n");
+            File.WriteAllText(Path.Combine(root, "launcher", "build.gradle"), "android { }\n");
+            File.WriteAllText(Path.Combine(library, "proguard-unity.txt"), "-keep class x\n");
+            File.WriteAllText(manifest, "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">" +
+                "<uses-permission android:name=\"android.permission.CAMERA\" /><application /></manifest>");
+            new DepzAndroidBuildStep().OnPostGenerateGradleAndroidProject(library);
+            new DepzAndroidBuildStep().OnPostGenerateGradleAndroidProject(library);   // the next build on the same files
+            foreach (var module in new[] { library, Path.Combine(root, "launcher") })
+            {
+                var gradle = File.ReadAllText(Path.Combine(module, "build.gradle"));
+                Assert.That(gradle, Does.StartWith("android { }"));
+                Assert.That(gradle.Split(new[] { "useLegacyPackaging = true" }, System.StringSplitOptions.None).Length, Is.EqualTo(2));
+            }
+            Assert.That(File.ReadAllText(Path.Combine(library, "proguard-unity.txt")), Does.Contain("-keep class ai.depz.camera.unity.** { *; }"));
+            var names = XDocument.Load(manifest).Root.Elements().Where(e => e.Name.LocalName != "application")
+                .Select(e => (string)e.Attribute(XName.Get("name", "http://schemas.android.com/apk/res/android"))).ToArray();
+            Assert.That(names, Is.EquivalentTo(new[] { "android.permission.CAMERA", "android.permission.INTERNET",
+                                                       "android.hardware.usb.host", "android.hardware.camera" }));
+            Directory.Delete(root, true);
+        }
+
+        [Test]
+        public void OnAComputerThereIsNothingToAsk()
+        {
+            DepzAndroidCameras.Start();
+            Assert.That(DepzAndroidCameras.Access, Is.EqualTo(DepzCameraAccess.Ready));
+            DepzAndroidCameras.Stop();
         }
 
         [Test]

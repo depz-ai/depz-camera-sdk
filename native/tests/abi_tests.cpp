@@ -3878,12 +3878,12 @@ TEST_CASE("cameras: a stand-in camera is scanned and listed; its calibration hoo
     fs::create_directories(p.parent_path());
     std::ofstream(p) << text;
   };
-  const std::string label = "DEPZ Minima AN8OTLFRM4-5-2-81-fef2";  // a real Minima's (the boards' crash)
+  const std::string label = "DEPZ Minima AN8OTLFRM4-6-2-81-fef2";  // a real Minima's (the boards' crash)
   const fs::path usb = root / "devices" / "usb9" / "9-1";
   put(usb / "idVendor", "1bcf\n");
   put(usb / "idProduct", "e00b\n");
   put(usb / "product", label + "\n");
-  put(usb / "serial", "AN8OTLFRM4-5-2-81-fef2\n");
+  put(usb / "serial", "AN8OTLFRM4-6-2-81-fef2\n");
   put(usb / "9-1:1.0" / "interface", label + "\n");
   const fs::path v4l = root / "class" / "video4linux" / "video97";
   put(v4l / "index", "0\n");
@@ -4243,12 +4243,12 @@ TEST_CASE("settings: linux_backend usbfs lists the cameras by their usbfs nodes"
     fs::create_directories(p.parent_path());
     std::ofstream(p) << text;
   };
-  const std::string label = "DEPZ Minima AN8OTLFRM4-5-2-81-fef2";
+  const std::string label = "DEPZ Minima AN8OTLFRM4-6-2-81-fef2";
   const fs::path dev = root / "bus" / "usb" / "devices" / "3-2";
   put(dev / "idVendor", "1bcf\n");
   put(dev / "idProduct", "e00b\n");
   put(dev / "product", label + "\n");
-  put(dev / "serial", "AN8OTLFRM4-5-2-81-fef2\n");
+  put(dev / "serial", "AN8OTLFRM4-6-2-81-fef2\n");
   put(dev / "busnum", "3\n");
   put(dev / "devnum", "7\n");
   put(dev / "3-2:1.0" / "bInterfaceClass", "0e\n");

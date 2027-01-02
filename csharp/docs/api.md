@@ -25,6 +25,7 @@ comments in the sources, not this file.
 - **Filters**: [`FilterContext`](#filtercontext), [`Filter`](#filter)
 - **PointTime**: [`Picture`](#picture), [`PointTime`](#pointtime-1), [`PointTimes`](#pointtimes), [`FramePacket`](#framepacket-2)
 - **Progress**: [`ProgressStep`](#progressstep), [`ProgressState`](#progressstate), [`ProgressDetail`](#progressdetail), [`ProgressEvent`](#progressevent), [`ProgressCallback`](#progresscallback), [`ProgressMode`](#progressmode), [`DepzProgress`](#depzprogress)
+- **UsbDevices**: [`DepzSdk`](#depzsdk-1)
 - **View**: [`ViewRequest`](#viewrequest), [`ViewWindow`](#viewwindow), [`ViewGeometry`](#viewgeometry), [`FramePacket`](#framepacket-3), [`Calibration`](#calibration-2)
 
 ## Pipeline (run, record, replay)
@@ -3359,6 +3360,14 @@ public sealed record AttachedCamera(string Name, string Serial, string Device, b
 
 A DEPZ camera the system lists (`DepzSdk.ListCameras`), found without opening it. Name and Serial as its USB descriptor gives them ("" none); Device: the system's name of its capture device, for people; Accessible: Linux: this user may open it, null where the system does not tell without opening (Python: AttachedCamera).
 
+#### AttachedCamera.AppProvided *(property)*
+
+```csharp
+public bool AppProvided { get; init; }
+```
+
+The program handed this camera over (`DepzSdk.AddUsbDevice`); false: the system lists it (Python: app_provided).
+
 ### SystemInfo
 
 ```csharp
@@ -4781,7 +4790,7 @@ Root folder of the models and the engines' caches; null: the platform's cache fo
 public string? DataDir { get; init; }
 ```
 
-Root folder of what this device keeps of the cameras: calibrations (calibrations/) and corrections (corrections/), which may exist nowhere else. Emptying the cache folder does not delete it; null: the platform's data folder. A Unity app on Android gives Application.persistentDataPath.
+Root folder of what this device keeps of the cameras: calibrations (calibrations/) and corrections (corrections/), which may exist nowhere else. Emptying the cache folder does not delete it; null: the platform's data folder (in a Unity app on Android: the app's internal storage, set by the Unity package).
 
 #### Settings.CalibrationWeb *(property)*
 
@@ -5997,6 +6006,30 @@ public static ProgressCallback On(SynchronizationContext context, Action<Progres
 ```
 
 A progress function that hands every event to the thread of context (a window's, Unity's main thread: SynchronizationContext.Current there), in order, without waiting for it; cancel ends the call (ErrorCode.Aborted). The SDK's calls block: make them on another thread (Task.Run), or show runs inside the call and the window cannot draw. An event may still arrive after the call has returned. In Unity: Depz.Camera.Sdk.Unity.DepzUnityProgress.OnMainThread.
+
+## UsbDevices
+
+### DepzSdk
+
+```csharp
+public static class DepzSdk
+```
+
+#### DepzSdk.AddUsbDevice
+
+```csharp
+public static AttachedCamera AddUsbDevice(int usbFd)
+```
+
+Hands the SDK a USB descriptor the program opened (Android: UsbDeviceConnection.getFileDescriptor(); Linux: /dev/bus/usb/BBB/DDD opened for reading and writing), so that `ScanCameras`, `FindCamera` and `ListCameras` have the camera behind it. The SDK keeps a duplicate: close yours at once if you like. The camera is only read: no correction is stored in it. It stays across a `Configure`, until `RemoveUsbDevice` or until it is unplugged. The same camera added again replaces the earlier descriptor. Returns the camera as the listing shows it. Throws DepzException, keeping nothing: invalid_argument (not an open USB descriptor), unrecognised_camera (not a DEPZ camera, or no serial to read), invalid_serial, camera_permission_denied, camera_not_found (it is gone), unsupported_platform (not Linux or Android). Python: add_usb_device.
+
+#### DepzSdk.RemoveUsbDevice
+
+```csharp
+public static unsafe bool RemoveUsbDevice(string serial)
+```
+
+Forgets a camera of `AddUsbDevice`, by its serial (letter case ignored); false: none such. A camera already found, and its sources, keep their descriptor until they are disposed. Python: remove_usb_device.
 
 ## View
 

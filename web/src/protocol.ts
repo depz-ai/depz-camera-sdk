@@ -59,12 +59,15 @@ export interface RawPicture {
 export interface Requests {
   init: [null, null];
   /** A camera's stream opened, `width` x `height` both eyes side by side; `tiled`: its pictures are to be put together;
-   * `sends`: its firmware is known to send the calibration in the first ones. */
-  opened: [{ label: string; width: number; height: number; tiled: TiledMode | null; sends: boolean }, null];
+   * `sends`: its firmware is known to send the calibration in the first ones; `every`: all its pictures, which the worker
+   * then looks at by itself (`seen`); null: `look` brings them. */
+  opened: [{ label: string; width: number; height: number; tiled: TiledMode | null; sends: boolean; every: ReadableStream<VideoFrame> | null }, null];
   camera: [CameraEvidence, CameraAnswer];
   /** The stream's next first picture, for the calibration alone; `foreign`: not one of the tiled mode the
    * camera was opened in. bitmap null: no more is waited for. */
   look: [{ bitmap: ImageBitmap | null }, { foreign: boolean } & Look];
+  /** What the worker found in `every` and did not tell yet; null: no picture came within `ms`. */
+  seen: [{ ms: number }, Look | null];
   recording: [{ file: File | Uint8Array }, RecordingInfo];
   calibration: [{ calibration: object | null }, CalibrationInfo];
   /** The engine the network runs on; null: the method has no network. */
