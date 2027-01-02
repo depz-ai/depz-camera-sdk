@@ -61,9 +61,11 @@ void run_app_devices(const json &doc, Result &r) {
                 {"app_provided", c.app_provided}};
   };
   size_t dropped_total = 0;
-  AppDevices set([&](depz_log_level level, const std::string &msg) {
+  AppDevices set;
+  AppDevices::Reader reader;
+  const AppDevices::Log log = [&](depz_log_level level, const std::string &msg) {
     if (level == DEPZ_LOG_WARNING && msg.rfind("camera events: the queue is full", 0) == 0) dropped_total++;
-  });
+  };
   std::map<std::string, std::vector<std::shared_ptr<Stand>>> stands;
   std::map<std::string, std::vector<std::weak_ptr<Stand>>> handles;
   auto add = [&](const std::string &device, const std::string &node) -> ListedCamera {
@@ -79,7 +81,7 @@ void run_app_devices(const json &doc, Result &r) {
     return set.add(std::move(*listed), std::move(hold), [look] {
       auto s = look.lock();
       return s && !s->gone;
-    });
+    }, log);
   };
   for (const json &step : doc.at("steps")) {
     const std::string op = step.at("op");
@@ -89,7 +91,7 @@ void run_app_devices(const json &doc, Result &r) {
       if (op == "add") {
         got["result"] = camera_json(add(step.at("device"), step.at("node")));
       } else if (op == "remove") {
-        got["result"] = set.remove(step.at("serial").get<std::string>());
+        got["result"] = set.remove(step.at("serial").get<std::string>(), log);
       } else if (op == "gone") {
         for (auto &w : handles[step.at("node")])
           if (auto s = w.lock()) s->gone = true;
@@ -97,14 +99,14 @@ void run_app_devices(const json &doc, Result &r) {
         const size_t before = set.dropped();
         for (int i = 0; i < step.at("n").get<int>(); i++) {
           add("A", "/dev/bus/usb/001/003");
-          set.remove("RRX6L1PSJ4");
+          set.remove("RRX6L1PSJ4", log);
         }
         got["dropped"] = set.dropped() - before;
       } else if (op == "list") {
         std::vector<ListedCamera> system;
         for (const json &d : step.at("system")) system.push_back(*listed_of(d.at("device"), d.at("os_id")));
         json listing = json::array();
-        for (const ListedCamera &c : depz::platform::merge_listing(std::move(system), set.listed()))
+        for (const ListedCamera &c : depz::platform::merge_listing(std::move(system), set.listed(log)))
           listing.push_back(
               {{"name", c.name}, {"serial", c.serial}, {"device", c.os_id}, {"app_provided", c.app_provided}});
         got["listing"] = listing;
@@ -115,7 +117,7 @@ void run_app_devices(const json &doc, Result &r) {
     // the stand-ins of this step are the set's alone now: closed when it let them go
     for (auto &[node, list] : stands) list.clear();
     json events = json::array();
-    while (auto e = set.wait(0))
+    while (auto e = set.wait(reader, 0, log))
       events.push_back({{"kind", e->kind == DEPZ_CAMERA_EVENT_ATTACHED ? "attached" : "detached"}, {"serial", e->camera.serial}});
     got["events"] = events;
     if (op == "add") got["closed_after"] = handles[step.at("node")].back().expired();

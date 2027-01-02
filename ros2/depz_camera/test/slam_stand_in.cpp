@@ -127,6 +127,7 @@ depz_status depz_slam_session_status(
   pose(std::max<int64_t>(n - 1, 0), n > kCorrected, out->camera_from_world);
   out->path_count = out->frames_taken = n;
   out->frames_skipped = s.slow ? std::min(n, kFast) : 0;
+  out->frames_at_start = n ? 3 : 0;
   out->path_version = n > kCorrected ? 1 : 0;
   out->agreed_points = n ? 100 : 0;
   out->map_points_count = n ? 2 : 0;

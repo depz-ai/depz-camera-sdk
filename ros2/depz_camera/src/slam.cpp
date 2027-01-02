@@ -692,6 +692,7 @@ void SessionSlam::report(StreamReport & to) const
   out.emplace_back("slam_agreed_points", std::to_string(last_.agreed_points));
   out.emplace_back("slam_map_points", std::to_string(last_.map_points_count));
   out.emplace_back("slam_frames_skipped", std::to_string(last_.frames_skipped));
+  out.emplace_back("slam_frames_at_start", std::to_string(last_.frames_at_start));
   out.emplace_back(
     "slam_skipped_share", pace_.share() ? number("%.0f", 100 * *pace_.share()) : "");
   out.emplace_back("slam_frame_ms", number("%.1f", last_.frame_ms));

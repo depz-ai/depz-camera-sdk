@@ -81,16 +81,12 @@ bool usbfs_backend(const depz_context *ctx) {
   return ctx != nullptr && ctx->config.linux_backend == DEPZ_LINUX_BACKEND_USBFS;
 }
 
-// The context's app-provided cameras (depz_usb_device_add), made when create; else none
-// before the first add.
-std::shared_ptr<depz::platform::AppDevices> app_devices(depz_context *ctx, bool create) {
-  if (ctx == nullptr) return nullptr;
-  std::lock_guard<std::mutex> g(ctx->app_devices_mutex);
-  if (!ctx->app_devices && create)
-    ctx->app_devices = std::make_shared<depz::platform::AppDevices>([ctx](depz_log_level level, const std::string &msg) {
-      depz::detail::log(ctx, level, depz::detail::loggers::app_devices, msg);
-    });
-  return ctx->app_devices;
+// The log of a call on the process's app-provided cameras: its context's, used within the call alone. The
+// caller keeps the context for the call, as for any; depz_camera_event_wait, which may take long, holds it itself.
+depz::platform::AppDevices::Log app_log(const depz_context *ctx) {
+  return [ctx](depz_log_level level, const std::string &msg) {
+    depz::detail::log(ctx, level, depz::detail::loggers::app_devices, msg);
+  };
 }
 
 // The system's cameras, then the app-provided ones (each with its handle); a camera both
@@ -100,7 +96,7 @@ std::vector<depz::platform::AppDevices::Held> listed_with_apps(depz_context *ctx
   std::vector<depz::platform::ListedCamera> system = depz::platform::list_attached(usbfs || usbfs_backend(ctx));
   for (const depz::platform::ListedCamera &c : system) warn_if_stand_in(ctx, c.os_id, c.serial);
   std::vector<depz::platform::AppDevices::Held> apps;
-  if (auto set = app_devices(ctx, false)) apps = set->listed();
+  if (ctx != nullptr) apps = depz::platform::process_app_devices().listed(app_log(ctx));
   out = depz::platform::merge_listing(std::move(system), apps);
   return apps;
 }
@@ -539,7 +535,7 @@ DEPZ_API depz_status depz_usb_device_add(depz_context *ctx, int32_t usb_fd, depz
       }
     };
     const depz::platform::ListedCamera shown =
-        app_devices(ctx, true)->add(std::move(listed), std::move(held), std::move(alive));
+        depz::platform::process_app_devices().add(std::move(listed), std::move(held), std::move(alive), app_log(ctx));
     depz_attached_camera_t a{};
     if (depz_status bad = attached_to_c(shown, a)) return bad;
     depz::detail::write_out(out, a);
@@ -557,7 +553,7 @@ DEPZ_API depz_status depz_usb_device_remove(depz_context *ctx, const char *seria
     *removed = 0;
     if (ctx == nullptr) return depz::detail::null_argument("ctx");
     if (serial == nullptr) return depz::detail::null_argument("serial");
-    if (auto set = app_devices(ctx, false)) *removed = set->remove(serial) ? 1 : 0;
+    *removed = depz::platform::process_app_devices().remove(serial, app_log(ctx)) ? 1 : 0;
     return DEPZ_OK;
   });
 }
@@ -568,7 +564,9 @@ DEPZ_API depz_status depz_camera_event_wait(depz_context *ctx, int32_t wait_ms, 
     if (depz_status bad = depz::detail::check_out(out)) return bad;
     if (wait_ms < -1)
       return fail(DEPZ_E_INVALID_ARGUMENT, "wait_ms is -1 (no limit) or >= 0", json{{"wait_ms", wait_ms}}.dump());
-    const std::optional<depz::platform::CameraEvent> e = app_devices(ctx, true)->wait(wait_ms);
+    const Ref<depz_context> held = Ref<depz_context>::share(ctx);  // released by another thread meanwhile
+    const std::optional<depz::platform::CameraEvent> e =
+        depz::platform::process_app_devices().wait(ctx->camera_events, wait_ms, app_log(ctx));
     if (!e) return fail(DEPZ_E_TIMEOUT, "no camera event within the time", json{{"wait_ms", wait_ms}}.dump());
     depz_attached_camera_t a{};
     if (depz_status bad = attached_to_c(e->camera, a)) return bad;

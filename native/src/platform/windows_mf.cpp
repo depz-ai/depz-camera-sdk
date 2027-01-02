@@ -5,6 +5,7 @@
 
 // ours before windows.h: its `interface` macro (objbase.h) would rename members of ours
 #include <cctype>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -123,6 +124,87 @@ GUID subtype_of(const std::string &fourcc) {
   if (fourcc == "MJPG") return MFVideoFormat_MJPG;
   if (fourcc == "YUYV") return MFVideoFormat_YUY2;
   throw DepzError(DEPZ_E_INVALID_ARGUMENT, "unsupported fourcc " + fourcc + "; supported: MJPG, YUYV");
+}
+
+// What Windows says about who uses the cameras (Windows 10 1703 and later; no permission is asked for it): the first
+// report after the monitor's start has every camera in use, with its processes.
+class Activities final : public IMFSensorActivitiesReportCallback {
+ public:
+  explicit Activities(std::u16string link) : link_(std::move(link)) {}
+
+  STDMETHODIMP QueryInterface(REFIID iid, void **out) override {
+    if (out == nullptr) return E_POINTER;
+    if (iid != __uuidof(IUnknown) && iid != __uuidof(IMFSensorActivitiesReportCallback)) {
+      *out = nullptr;
+      return E_NOINTERFACE;
+    }
+    *out = static_cast<IMFSensorActivitiesReportCallback *>(this);
+    AddRef();
+    return S_OK;
+  }
+  STDMETHODIMP_(ULONG) AddRef() override { return ++refs_; }
+  STDMETHODIMP_(ULONG) Release() override {
+    const ULONG left = --refs_;
+    if (left == 0) delete this;
+    return left;
+  }
+
+  STDMETHODIMP OnActivitiesReport(IMFSensorActivitiesReport *report) override {
+    const bool found = report != nullptr && streams(report);
+    std::lock_guard<std::mutex> lock(mu_);
+    elsewhere_ = found;
+    cv_.notify_all();
+    return S_OK;
+  }
+
+  // Another process streams the camera; false when Windows does not say so in the time. Not the first report's word:
+  // the monitor starts by telling what was, one report a change (the process came, then it streams).
+  bool wait(std::chrono::milliseconds time) {
+    std::unique_lock<std::mutex> lock(mu_);
+    return cv_.wait_for(lock, time, [&] { return elsewhere_; });
+  }
+
+ private:
+  ~Activities() = default;
+
+  bool streams(IMFSensorActivitiesReport *report) const {
+    Com<IMFSensorActivityReport> camera;
+    if (FAILED(report->GetActivityReportByDeviceName(reinterpret_cast<LPCWSTR>(link_.c_str()), camera.put())) || !camera)
+      return false;
+    ULONG n = 0;
+    if (FAILED(camera->GetProcessCount(&n))) return false;
+    for (ULONG i = 0; i < n; i++) {
+      Com<IMFSensorProcessActivity> process;
+      ULONG pid = 0;
+      BOOL on = FALSE;
+      if (SUCCEEDED(camera->GetProcessActivity(i, process.put())) && process && SUCCEEDED(process->GetProcessId(&pid)) &&
+          SUCCEEDED(process->GetStreamingState(&on)) && on && pid != GetCurrentProcessId())
+        return true;
+    }
+    return false;
+  }
+
+  const std::u16string link_;
+  std::atomic<ULONG> refs_{1};
+  std::mutex mu_;
+  std::condition_variable cv_;
+  bool elsewhere_ = false;
+};
+
+// Another process streams the camera, by Windows' own word; false when Windows cannot say it.
+bool streams_elsewhere(const std::string &device_path) {
+  using Create = HRESULT(WINAPI *)(IMFSensorActivitiesReportCallback *, IMFSensorActivityMonitor **);
+  const HMODULE lib = LoadLibraryExW(L"mfsensorgroup.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);  // stays loaded
+  const auto create =
+      lib ? reinterpret_cast<Create>(reinterpret_cast<void *>(GetProcAddress(lib, "MFCreateSensorActivityMonitor"))) : nullptr;
+  if (create == nullptr) return false;
+  const com::MfStartup mf;
+  Com<Activities> told(new Activities(utf16_of(device_path)));
+  Com<IMFSensorActivityMonitor> monitor;
+  if (FAILED(create(told.get(), monitor.put())) || !monitor || FAILED(monitor->Start())) return false;
+  const bool elsewhere = told->wait(std::chrono::seconds(1));
+  monitor->Stop();
+  return elsewhere;
 }
 
 // The cameras this process streams, by device path. A second source on a camera
@@ -432,7 +514,8 @@ std::unique_ptr<CaptureStream> open_mf_stream(const StreamRequest &r) {
       if (auto refusal = windows_open_refusal(r.os_id, static_cast<uint32_t>(e.hr), e.what)) throw *refusal;
     }
   }
-  throw windows_busy_refusal(r.os_id, static_cast<uint32_t>(last.hr), last.what, kAttempts);
+  const DepzError refusal = windows_busy_refusal(r.os_id, static_cast<uint32_t>(last.hr), last.what, kAttempts);
+  throw streams_elsewhere(video_input_of(r.os_id).device_path) ? in_use(refusal) : refusal;
 }
 
 }  // namespace depz::platform::win

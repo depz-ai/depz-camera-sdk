@@ -130,6 +130,9 @@ typedef struct depz_context depz_context;
  * depz_config_init. A NULL config ignores the environment; use depz_config_from_env
  * to honour DEPZ_*. */
 DEPZ_API depz_status depz_context_create(const depz_config_t *cfg, depz_context **out);
+/* Gives the caller's hold on the context back. What was made from it (cameras, pipelines) and a
+ * depz_camera_event_wait under way keep it, and may still call the config's log: log and log_user
+ * must live until the last of them is gone, not only until this returns. */
 DEPZ_API void depz_context_release(depz_context *ctx);
 
 /* Who is told what this context's blocking calls do (callbacks.h): depz_model_download,

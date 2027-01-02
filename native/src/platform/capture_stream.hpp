@@ -77,6 +77,9 @@ std::unique_ptr<CaptureStream> open_capture_stream(const StreamRequest &r);
 // `attempts` (the open tried that many times). `why`: the system's error as a
 // message's last parenthesis quotes it (errno_text).
 depz::detail::DepzError errno_open_refusal(const StreamRequest &r, int err, int attempts, const std::string &why);
+// The refusal where the system says that another program has the camera: its details with reason "in_use".
+// Nobody has to close and open such a camera again to repair it. Without the reason it is not known.
+depz::detail::DepzError in_use(const depz::detail::DepzError &refusal);
 // Python's str() of an OSError: "[Errno 13] Permission denied".
 std::string errno_text(int err);
 

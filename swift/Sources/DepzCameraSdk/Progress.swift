@@ -84,12 +84,14 @@ public enum ProgressDetail: Sendable, Hashable, CaseIterable {
     case building
     /// The engine's first run.
     case warmup
+    /// One eye of the camera sent no picture: its stream is started again.
+    case startingAgain
 
     /// A number this SDK has no word for: a later library's.
     case unknown(Int32)
 
     /// Those with a word, in the order of their numbers.
-    public static let allCases: [Self] = [.none, .waitingForOther, .checking, .unpacking, .building, .warmup]
+    public static let allCases: [Self] = [.none, .waitingForOther, .checking, .unpacking, .building, .warmup, .startingAgain]
     /// Its word in contracts/sdk/progress.json; "unknown" for a number without one.
     public var rawValue: String {
         switch self {
@@ -99,6 +101,7 @@ public enum ProgressDetail: Sendable, Hashable, CaseIterable {
         case .unpacking: return "unpacking"
         case .building: return "building"
         case .warmup: return "warmup"
+        case .startingAgain: return "starting_again"
         case .unknown: return "unknown"
         }
     }

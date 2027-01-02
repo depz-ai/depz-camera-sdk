@@ -80,6 +80,7 @@ internal static unsafe partial class NativeMethods
     internal const int DEPZ_PROGRESS_DETAIL_UNPACKING = 3;
     internal const int DEPZ_PROGRESS_DETAIL_BUILDING = 4;
     internal const int DEPZ_PROGRESS_DETAIL_WARMUP = 5;
+    internal const int DEPZ_PROGRESS_DETAIL_STARTING_AGAIN = 6;
     internal const int DEPZ_LOG_DEBUG = 10;
     internal const int DEPZ_LOG_INFO = 20;
     internal const int DEPZ_LOG_WARNING = 30;

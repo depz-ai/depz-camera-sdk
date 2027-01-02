@@ -182,6 +182,10 @@ struct depz_source : depz::detail::Object {
   // grab, under `mutex`, or by the pipeline that runs on the source (its reset: an open can hang).
   int headerless_restarts = 0;  // the grab's, in a row; a frame clears it
   bool take_headerless();       // any thread
+  // Told before an open starts the stream again for its right eye (sources/right_eye_check.hpp), on the open's
+  // thread; false: cancelled. Set by the pipeline's start, under `capture_mu`.
+  std::function<bool()> starting_again;
+  bool right_eye_given_up = false;  // the last open failed for it: trying once more is no help
   void note_headerless_restart(int number);  // says it
   std::atomic<bool> owned_by_pipeline{false};
   std::unique_ptr<depz::recording::Replay> replay;  // Kind::recording

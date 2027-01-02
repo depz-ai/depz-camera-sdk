@@ -60,6 +60,17 @@ struct Sample {
   throw DepzError(r.code, r.message, r.details);
 }
 
+// The open failed: the refusal says so when another program has the camera (the system tells it without a permission).
+[[noreturn]] void raise_open(const avf::Refusal &r, AVCaptureDevice *device) {
+  const DepzError refusal(r.code, r.message, r.details);
+#if !TARGET_OS_IPHONE
+  if (device != nil && device.isInUseByAnotherApplication) throw depz::platform::in_use(refusal);
+#else
+  (void)device;
+#endif
+  throw refusal;
+}
+
 std::string text(NSString *s) {
   if (s == nil) return std::string();
   const char *utf8 = [s UTF8String];
@@ -284,7 +295,7 @@ avf::Choice configure(AvfStream::Impl &s, const StreamRequest &r) {
     s.device.activeVideoMinFrameDuration = duration;
     s.device.activeVideoMaxFrameDuration = duration;
   } @catch (NSException *e) {
-    raise(avf::open_refusal(r.os_id, "the device refused its configuration: " + text(e.reason)));
+    raise_open(avf::open_refusal(r.os_id, "the device refused its configuration: " + text(e.reason)), s.device);
   }
   return c;
 }
@@ -320,8 +331,9 @@ AvfStream::AvfStream(const StreamRequest &r)
       NSError *error = nil;
       AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice:s.device error:&error];
       if (input == nil)
-        raise(avf::open_refusal(r.os_id, "Failed to create AV capture input device: " + describe(error)));
-      if (![s.session canAddInput:input]) raise(avf::open_refusal(r.os_id, "can't add video input to capture session"));
+        raise_open(avf::open_refusal(r.os_id, "Failed to create AV capture input device: " + describe(error)), s.device);
+      if (![s.session canAddInput:input])
+        raise_open(avf::open_refusal(r.os_id, "can't add video input to capture session"), s.device);
       [s.session addInput:input];
 #if TARGET_OS_IPHONE
       s.session.sessionPreset = AVCaptureSessionPresetInputPriority;  // the format set below, not one of a preset
@@ -384,7 +396,7 @@ AvfStream::AvfStream(const StreamRequest &r)
       failure = avf::open_refusal(r.os_id, text(e.reason));
     }
   }
-  if (failure) raise(*failure);
+  if (failure) raise_open(*failure, s.device);
   // FFmpeg's get_video_config: the first sample says what the camera sends; it is not delivered.
   std::optional<avf::Refusal> ended;
   std::optional<Sample> first = s.slot.take(static_cast<int32_t>(avf::kFirstFrameWaitS * 1000), &ended);

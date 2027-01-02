@@ -205,7 +205,8 @@ std::optional<MetaBuffer> UvcMetaReader::buffer_for(int64_t ts_us, int32_t timeo
 // Why the device did not open, by errno (Python: open_stream and explain_open_error;
 // one attempt, as the reference's open_attempts on Linux)
 [[noreturn]] static void open_failure(const StreamRequest &r, int err) {
-  throw errno_open_refusal(r, err, 1, errno_text(err));
+  const DepzError refusal = errno_open_refusal(r, err, 1, errno_text(err));
+  throw err == EBUSY ? in_use(refusal) : refusal;  // the driver's word for: another open file streams
 }
 
 V4l2Stream::V4l2Stream(const StreamRequest &r) : req_(r), node_(r.os_id), fourcc_(r.fourcc) {

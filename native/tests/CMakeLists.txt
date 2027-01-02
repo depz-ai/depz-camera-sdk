@@ -221,6 +221,12 @@ target_link_libraries(unit_decode_strips PRIVATE depz_capture depz_doctest depz_
 add_test(NAME unit.decode-strips COMMAND unit_decode_strips)
 set_tests_properties(unit.decode-strips PROPERTIES LABELS unit TIMEOUT 60)
 
+# A right eye without rows against hard good scenes, as JPEGs.
+add_executable(unit_right_eye_check unit_right_eye_check.cpp)
+target_link_libraries(unit_right_eye_check PRIVATE depz_capture depz_doctest depz_warnings)
+add_test(NAME unit.right-eye-check COMMAND unit_right_eye_check)
+set_tests_properties(unit.right-eye-check PROPERTIES LABELS unit TIMEOUT 60)
+
 # The capture's pump over the stream interface with a stand-in stream: every system.
 add_executable(unit_capture_stream unit_capture_stream.cpp)
 target_link_libraries(unit_capture_stream PRIVATE depz_capture depz_doctest depz_warnings)

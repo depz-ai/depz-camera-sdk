@@ -31,7 +31,8 @@ try slam.saveMap("home.map")            // next time: SlamSession(source, mapPat
 - `error`: what ended a session by itself (`failed`).
 - Show the user of your program how many frames SLAM leaves out because the computer is too slow, for the path suffers from it: the
   recent share is how much `framesSkipped` grew between two calls of `status()` 5 seconds apart, divided by how much `framesTaken` and
-  `framesSkipped` grew together.
+  `framesSkipped` grew together. Frames that passed while
+  SLAM was starting, before its first answer, are counted in `framesAtStart` alone.
 
 A session runs beside a `Pipeline` on the same source, with depth or without, and does not slow its capture. A live
 camera is rectified with the correction stored in it; with what a running pipeline's recalibration has found since, pass

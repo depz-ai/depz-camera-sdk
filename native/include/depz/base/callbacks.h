@@ -36,7 +36,8 @@ enum {
   DEPZ_PROGRESS_DETAIL_CHECKING = 2,    /* the size and the hash of what is there */
   DEPZ_PROGRESS_DETAIL_UNPACKING = 3,
   DEPZ_PROGRESS_DETAIL_BUILDING = 4,    /* TensorRT makes the model's plan: minutes, once per model, size and GPU */
-  DEPZ_PROGRESS_DETAIL_WARMUP = 5       /* the engine's first run, in depz_pipeline_start */
+  DEPZ_PROGRESS_DETAIL_WARMUP = 5,      /* the engine's first run, in depz_pipeline_start */
+  DEPZ_PROGRESS_DETAIL_STARTING_AGAIN = 6  /* the camera: one eye sent no picture, its stream is started again */
 };
 /* A number that is not known is -1. Nothing in it is a guess: seconds_left is what is left of the
  * bytes at the speed of the last seconds; the other steps have what they took before (earlier_s),

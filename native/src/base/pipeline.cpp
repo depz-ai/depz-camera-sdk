@@ -1828,10 +1828,34 @@ depz_status start_cancelled() { return fail(DEPZ_E_ABORTED, "start was cancelled
 depz_status open_source(depz_pipeline *p, depz::progress::Teller &tell) {
   if (p->source->kind != depz_source::Kind::camera || !tell.listens()) return depz_source_open(p->source.get());
   StoredError error;
-  depz::progress::beside(tell, depz::threads::kOpenCamera, [p, &error] {
-    const Starting starting(p);
-    if (const depz_status s = depz_source_open(p->source.get()); s != DEPZ_OK) error = StoredError::of_thread(s);
-  });
+  // The open starts the stream again for its right eye: told by this thread, which alone calls the program.
+  std::atomic<bool> again{false}, cancelled{false};
+  struct Set {
+    depz_source &s;
+    explicit Set(depz_source &of, std::function<bool()> fn) : s(of) { put(std::move(fn)); }
+    ~Set() { put(nullptr); }
+    void put(std::function<bool()> fn) {
+      const std::lock_guard<std::mutex> lock(s.capture_mu);
+      s.starting_again = std::move(fn);
+    }
+  };
+  depz::progress::beside(
+      tell, depz::threads::kOpenCamera,
+      [&](const auto &wake) {
+        const Set set(*p->source.get(), [&] {
+          again = true;
+          wake();
+          return !cancelled.load();
+        });
+        const Starting starting(p);
+        if (const depz_status s = depz_source_open(p->source.get()); s != DEPZ_OK) error = StoredError::of_thread(s);
+      },
+      [&] {
+        const bool on = again.exchange(false) ? tell.detail(DEPZ_PROGRESS_DETAIL_STARTING_AGAIN) : tell.going();
+        if (!on) cancelled = true;
+        return on;
+      });
+  if (again && !cancelled) tell.detail(DEPZ_PROGRESS_DETAIL_STARTING_AGAIN);  // the open was over before it could be told
   if (tell.cancelled()) return start_cancelled();
   return error.code != DEPZ_OK ? error.raise() : DEPZ_OK;
 }
@@ -1921,8 +1945,10 @@ depz_status open_and_prepare(depz_pipeline *p, depz::progress::Teller &tell) {
   depz_status s = open_source(p, tell);
   if (s != DEPZ_OK) {
     // A warmup that starves the host can fail the device's open: wait it out, try once more.
+    // (not for a right eye that stayed without rows over all its restarts)
     if (const depz_status w = join(); w != DEPZ_OK) return w;
-    s = open_source(p, tell);
+    if (const bool given_up = p->source->right_eye_given_up; !given_up) s = open_source(p, tell);
+    else return s;
   }
   if (s == DEPZ_OK) camera_step.end();
   depz::progress::Step prepare_step(tell);

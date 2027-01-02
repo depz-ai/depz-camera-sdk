@@ -35,7 +35,7 @@ terminal now has ROS switched on.
 Download the file of your distribution from the SDK's release, `ros-jazzy-depz-camera_<version>-1noble_amd64.deb`
 (Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); on ARM64 the `_arm64.deb` beside it,
 `ros-jazzy-depz-camera_<version>-1noble_arm64.deb` or `ros-humble-depz-camera_<version>-1jammy_arm64.deb`;
-this package is version **0.9.8**. Install it with `apt`, which also takes the few ROS packages it needs:
+this package is version **0.9.9**. Install it with `apt`, which also takes the few ROS packages it needs:
 
 <!-- doc-check: skip — apt installs the file the user downloaded -->
 ```bash

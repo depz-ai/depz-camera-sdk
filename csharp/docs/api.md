@@ -5821,6 +5821,7 @@ public enum ProgressDetail
     Unpacking = 3,
     Building = 4,
     Warmup = 5,
+    StartingAgain = 6,
 }
 ```
 
@@ -5832,6 +5833,7 @@ What a step is doing when that is not its plain work.
 - `Unpacking`: An archive is unpacked.
 - `Building`: TensorRT makes the model's plan: minutes, once per model, size and GPU.
 - `Warmup`: The engine's first run.
+- `StartingAgain`: One eye of the camera sent no picture: its stream is started again.
 
 ### ProgressEvent
 

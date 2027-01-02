@@ -3983,13 +3983,13 @@ TEST_CASE("cameras: two attached, one unusable: each is found by its own serial,
   };
   // its calibration is in its name (contracts/cameras/resolve.json): usable without its flash
   const Unit good{
-      "DEPZ Varius RRX6L1PSJ4-12-1-8-294a "
+      "DEPZ Varius RRX6L1PSJ4-28-1-8-779d "
           "\u2801\u2a1f\u25d0\u1398\u133d\u297f\u1398\u162c\u1450\u2349\u220f\u1675\u220b\u16e6\u2914\ua589"
           "\u25dc\u143a\ua618\u21f4\ua549\u1455\u2238\u21a8\u2927\ua6d6\ua6de\u2300\u1640\u28ad\u162a\ua611"
           "\u2ae8\u23e2\u2348\u2335\u162c\u1567\u2d87\ua589\u123e\u2807\u1482\u29d4\u15aa\u22f7\u2273\u4dc8"
           "\u1609\u1522\u22fb\u250d\u2917\ua516\u4de8\u1395\u18b9\u2af1\ua5fe\u1296\u21c5\u2257\ua6c4\u2970"
           "\u2825\u2ad9",
-      "RRX6L1PSJ4-12-1-8-294a", "e027"};
+      "RRX6L1PSJ4-28-1-8-779d", "e027"};
   struct Bad {
     Unit unit;
     const char *serial;

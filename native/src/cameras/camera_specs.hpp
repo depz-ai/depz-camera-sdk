@@ -39,6 +39,7 @@ struct ModeData {
   // (crop_x + (x + 0.5) * scale_x - 0.5, crop_y + (y + 0.5) * scale_y - 0.5)
   double scale_x, scale_y, crop_x, crop_y;
   const char *eye;  // a single-eye mode of a two-eye camera: "left" / "right"; "" otherwise
+  bool check_right_eye;  // a start can leave the right eye without rows (contracts/cameras.json right_eye_check)
 };
 
 // A member of an enum control: its value and its caption.

@@ -171,6 +171,7 @@ internal unsafe struct depz_slam_session_status_t
     public long frames_skipped;
     public double frame_ms;
     public double nearest_m;
+    public long frames_at_start;
 }
 
 /// <summary>An owned reference of a <c>depz_slam</c>; released by <c>depz_slam_release</c>.</summary>

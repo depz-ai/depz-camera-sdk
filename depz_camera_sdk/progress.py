@@ -13,7 +13,8 @@ least once a second, with a :class:`ProgressEvent`: what the call is at, the byt
 time left, what is waited for (C: ``depz_progress_event_t``; the words and the rules:
 ``contracts/sdk/progress.json``). The steps:
 
-* ``"camera"`` - :meth:`Pipeline.start` opens the source (not told for a recording);
+* ``"camera"`` - :meth:`Pipeline.start` opens the source (not told for a recording; ``"starting_again"``:
+  one eye of the camera sent no picture, so its stream is started again; in the dark this cannot be judged);
 * ``"download"`` - the files of a model that are not there;
 * ``"prepare"`` - the model on its engine: opened, built (``"building"``: TensorRT makes the model's
   plan, minutes, once per model, GPU and size), run once (``"warmup"``, in :meth:`Pipeline.start`);
@@ -49,7 +50,7 @@ _LOGGER = logging.getLogger(__name__)
 
 STEPS = ("camera", "download", "prepare", "picture", "engines")
 STATES = ("begin", "going", "end", "stopped")
-DETAILS = ("", "waiting_for_other", "checking", "unpacking", "building", "warmup")
+DETAILS = ("", "waiting_for_other", "checking", "unpacking", "building", "warmup", "starting_again")
 
 
 @dataclass(frozen=True)
@@ -64,7 +65,8 @@ class ProgressEvent:
     """``"begin"``, ``"going"``, ``"end"``; ``"stopped"``: it did not do what it is for (the call says
     why, or goes on with another engine)."""
     detail: str = ""
-    """``""``, ``"waiting_for_other"``, ``"checking"``, ``"unpacking"``, ``"building"``, ``"warmup"``."""
+    """``""``, ``"waiting_for_other"``, ``"checking"``, ``"unpacking"``, ``"building"``, ``"warmup"``,
+    ``"starting_again"`` (one eye of the camera sent no picture: its stream is started again)."""
     name: str = ""
     """The file, the engine, the component or the camera's serial."""
     item: int = 1

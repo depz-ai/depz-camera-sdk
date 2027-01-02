@@ -2774,6 +2774,9 @@
         <member name="F:Depz.Camera.Sdk.ProgressDetail.Warmup">
             <summary>The engine's first run.</summary>
         </member>
+        <member name="F:Depz.Camera.Sdk.ProgressDetail.StartingAgain">
+            <summary>One eye of the camera sent no picture: its stream is started again.</summary>
+        </member>
         <member name="T:Depz.Camera.Sdk.ProgressEvent">
             <summary>One event of what takes time (depz_progress_event_t). A number that is not known is null; none is a
             guess: SecondsLeft is what is left of the bytes at the speed of the last seconds.</summary>

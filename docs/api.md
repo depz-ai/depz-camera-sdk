@@ -6557,7 +6557,8 @@ Hand the SDK a usbfs descriptor the program opened (Android:
 :func:`~depz_camera_sdk.scan_cameras`, :func:`~depz_camera_sdk.find_camera` and
 :func:`~depz_camera_sdk.system_info` list the camera behind it (after the
 system's cameras). The SDK keeps a duplicate (``F_DUPFD_CLOEXEC``); the caller
-may close its own at once. The camera is read through usbfs, read only: nothing
+may close its own at once. It stays listed until it is removed or unplugged, also
+after :func:`~depz_camera_sdk.configure`. The camera is read through usbfs, read only: nothing
 is written into it, no stored correction is read or written.
 
 Returns the camera as the listing shows it (its name and serial from its
@@ -6596,7 +6597,8 @@ wait_camera_event(timeout: Optional[float] = None) -> Optional[depz_camera_sdk.C
 
 The next camera event of this process (:class:`CameraEvent`), or ``None``
 when none came within ``timeout`` seconds (``None``: wait without a limit).
-Each event is given once: one consumer at a time. While it waits, the
+Each event is given once, also across :func:`~depz_camera_sdk.configure`: one
+consumer at a time. While it waits, the
 app-provided cameras that are gone are noticed within 1 s. Events cover the
 app-provided cameras (:func:`add_usb_device`); the system's cameras are polled
 with :func:`~depz_camera_sdk.scan_cameras`.

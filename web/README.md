@@ -43,8 +43,7 @@ The viewer opens with the two eyes; "Show depth" loads the rest.
 
 | To open | Browser |
 |---|---|
-| a DEPZ camera | Chrome, Edge and other browsers made from Chromium, on Linux |
-| a DEPZ Varius from firmware 8 on (a Varius V: 7), a Minima from 5 on or a Clarity from 4 on, 768 x 432 per eye | Firefox on Linux too. For other cameras it says `mode_not_offered`: use Chrome or Chromium |
+| a DEPZ stereo camera | Chrome, Edge and other browsers made from Chromium, and Firefox, on Linux. Firefox gives one size: 768 x 432 per eye |
 | a recording | Chrome and Firefox on Linux, Chrome and Edge on Windows, Chrome on Android |
 
 Depth runs on the graphics card or the processor; in Firefox on the graphics card through WebGL (the model Fast), and on Android with the
@@ -67,7 +66,7 @@ page's own; none is over 15 MB (the WebGPU runtime is a compressed file, checked
 
 ## The calibration
 
-Looked for in this order: the camera's name, this browser's copy, the camera's first pictures (a Varius from firmware 8 on, a Varius V from 7 on, a Clarity from 2 on, a Minima from 5 on), depz.ai. A camera that sends its
+Looked for in this order: the camera's name, this browser's copy, the camera's first pictures (a Varius, a Varius V, a Minima or a Clarity), depz.ai. A camera that sends its
 calibration in its first pictures is never looked up on depz.ai. `calibrationWeb: false` leaves the website out, `calibrationWebTimeoutS` is its time (2 s).
 
 ## Recalibration

@@ -6062,7 +6062,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.8",
+          "value": "0.9.9",
           "exported_as": [
             "depz_camera_sdk_inference.__version__"
           ]
@@ -8821,7 +8821,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.8",
+          "value": "0.9.9",
           "exported_as": [
             "depz_camera_sdk_depth.__version__"
           ]
@@ -14783,7 +14783,7 @@
             "depz_camera_sdk.add_usb_device",
             "depz_camera_sdk.cameras.add_usb_device"
           ],
-          "doc": "Hand the SDK a usbfs descriptor the program opened (Android:\n``UsbDeviceConnection.getFileDescriptor()``; Linux:\n``os.open(\"/dev/bus/usb/BBB/DDD\", os.O_RDWR)``), so that\n:func:`~depz_camera_sdk.scan_cameras`, :func:`~depz_camera_sdk.find_camera` and\n:func:`~depz_camera_sdk.system_info` list the camera behind it (after the\nsystem's cameras). The SDK keeps a duplicate (``F_DUPFD_CLOEXEC``); the caller\nmay close its own at once. The camera is read through usbfs, read only: nothing\nis written into it, no stored correction is read or written.\n\nReturns the camera as the listing shows it (its name and serial from its\ndescriptors; nothing else of it is read), with\n:attr:`~depz_camera_sdk.AttachedCamera.app_provided` set. The same device added\nagain replaces the earlier duplicate (one entry, no second event); the same\nserial at another node replaces the earlier entry (DETACHED, then ATTACHED). An\nold camera (``legacy_camera``) is added: :func:`~depz_camera_sdk.scan_cameras`\nsays it needs an update.\n\nRaises :class:`~depz_camera_sdk.DepzError`, each time keeping no descriptor:\n``invalid_argument`` (not an open usbfs descriptor; ``details[\"usb_fd\"]``),\n``unrecognised_camera`` (a USB device that is not a DEPZ camera, or one whose\nserial cannot be read), ``invalid_serial`` (a DEPZ camera whose serial is not\na valid one), ``camera_permission_denied`` (the descriptor gives no access),\n``camera_not_found`` (the device is gone), ``unsupported_platform`` (not Linux\nor Android)."
+          "doc": "Hand the SDK a usbfs descriptor the program opened (Android:\n``UsbDeviceConnection.getFileDescriptor()``; Linux:\n``os.open(\"/dev/bus/usb/BBB/DDD\", os.O_RDWR)``), so that\n:func:`~depz_camera_sdk.scan_cameras`, :func:`~depz_camera_sdk.find_camera` and\n:func:`~depz_camera_sdk.system_info` list the camera behind it (after the\nsystem's cameras). The SDK keeps a duplicate (``F_DUPFD_CLOEXEC``); the caller\nmay close its own at once. It stays listed until it is removed or unplugged, also\nafter :func:`~depz_camera_sdk.configure`. The camera is read through usbfs, read only: nothing\nis written into it, no stored correction is read or written.\n\nReturns the camera as the listing shows it (its name and serial from its\ndescriptors; nothing else of it is read), with\n:attr:`~depz_camera_sdk.AttachedCamera.app_provided` set. The same device added\nagain replaces the earlier duplicate (one entry, no second event); the same\nserial at another node replaces the earlier entry (DETACHED, then ATTACHED). An\nold camera (``legacy_camera``) is added: :func:`~depz_camera_sdk.scan_cameras`\nsays it needs an update.\n\nRaises :class:`~depz_camera_sdk.DepzError`, each time keeping no descriptor:\n``invalid_argument`` (not an open usbfs descriptor; ``details[\"usb_fd\"]``),\n``unrecognised_camera`` (a USB device that is not a DEPZ camera, or one whose\nserial cannot be read), ``invalid_serial`` (a DEPZ camera whose serial is not\na valid one), ``camera_permission_denied`` (the descriptor gives no access),\n``camera_not_found`` (the device is gone), ``unsupported_platform`` (not Linux\nor Android)."
         },
         {
           "name": "remove_usb_device",
@@ -14799,7 +14799,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/app_devices.py",
-            "line": 99
+            "line": 100
           },
           "exported_as": [
             "depz_camera_sdk.remove_usb_device",
@@ -14822,13 +14822,13 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/cameras/app_devices.py",
-            "line": 116
+            "line": 117
           },
           "exported_as": [
             "depz_camera_sdk.wait_camera_event",
             "depz_camera_sdk.cameras.wait_camera_event"
           ],
-          "doc": "The next camera event of this process (:class:`CameraEvent`), or ``None``\nwhen none came within ``timeout`` seconds (``None``: wait without a limit).\nEach event is given once: one consumer at a time. While it waits, the\napp-provided cameras that are gone are noticed within 1 s. Events cover the\napp-provided cameras (:func:`add_usb_device`); the system's cameras are polled\nwith :func:`~depz_camera_sdk.scan_cameras`."
+          "doc": "The next camera event of this process (:class:`CameraEvent`), or ``None``\nwhen none came within ``timeout`` seconds (``None``: wait without a limit).\nEach event is given once, also across :func:`~depz_camera_sdk.configure`: one\nconsumer at a time. While it waits, the\napp-provided cameras that are gone are noticed within 1 s. Events cover the\napp-provided cameras (:func:`add_usb_device`); the system's cameras are polled\nwith :func:`~depz_camera_sdk.scan_cameras`."
         },
         {
           "name": "CameraEvent",
@@ -15944,7 +15944,7 @@
           "name": "__version__",
           "kind": "data",
           "type": "str",
-          "value": "0.9.8",
+          "value": "0.9.9",
           "exported_as": [
             "depz_camera_sdk.__version__"
           ],
@@ -16258,7 +16258,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/progress.py",
-            "line": 55
+            "line": 56
           },
           "exported_as": [
             "depz_camera_sdk.ProgressEvent"
@@ -16279,7 +16279,7 @@
               "name": "detail",
               "type": "str",
               "default": "",
-              "doc": "``\"\"``, ``\"waiting_for_other\"``, ``\"checking\"``, ``\"unpacking\"``, ``\"building\"``, ``\"warmup\"``."
+              "doc": "``\"\"``, ``\"waiting_for_other\"``, ``\"checking\"``, ``\"unpacking\"``, ``\"building\"``, ``\"warmup\"``,\n``\"starting_again\"`` (one eye of the camera sent no picture: its stream is started again)."
             },
             {
               "name": "name",
@@ -16364,7 +16364,7 @@
           "module": "depz_camera_sdk",
           "source": {
             "file": "depz_camera_sdk/progress.py",
-            "line": 112
+            "line": 114
           },
           "exported_as": [
             "depz_camera_sdk.set_progress"

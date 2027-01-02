@@ -36,7 +36,8 @@ slam.SaveMap("home.map");                   // next time: new SlamSession(source
 - `Error`: what ended a session by itself (`Failed`).
 - Show the user of your program how many frames SLAM leaves out because the computer is too slow, for the path suffers from it: the
   recent share is how much `FramesSkipped` grew between two calls of `Status()` 5 seconds apart, divided by how much `FramesTaken` and
-  `FramesSkipped` grew together.
+  `FramesSkipped` grew together. Frames that passed while
+  SLAM was starting, before its first answer, are counted in `FramesAtStart` alone.
 
 A session runs beside a `Pipeline` on the same source, with depth or without, and does not slow its capture. A live
 camera is rectified with the correction stored in it; with what a running pipeline's recalibration has found since, pass

@@ -44,7 +44,7 @@ terminal now has ROS switched on.
 Download the file of your distribution from the SDK's release, `ros-jazzy-depz-camera_<version>-1noble_amd64.deb`
 (Ubuntu 24.04) or `ros-humble-depz-camera_<version>-1jammy_amd64.deb` (22.04); on ARM64 the `_arm64.deb` beside it,
 `ros-jazzy-depz-camera_<version>-1noble_arm64.deb` or `ros-humble-depz-camera_<version>-1jammy_arm64.deb`;
-this package is version **0.9.8**. Install it with `apt`, which also takes the few ROS packages it needs:
+this package is version **0.9.9**. Install it with `apt`, which also takes the few ROS packages it needs:
 
 <!-- doc-check: skip — apt installs the file the user downloaded -->
 ```bash
@@ -737,9 +737,10 @@ In a loaded map they are the base's at the start of the walk that made the map, 
 (median), without a lean to any side. Smooth it before a controller uses it.
 
 **Lost.** When too few points of the picture agree (dark, a plain wall, a jolt), the node publishes no pose and no transform until they do again: the last ones grow old.
-`/diagnostics` has the state in `slam` (`WAITING`, `LOOKING`, `TRACKING`, `LOST`, `NO_DEPTH`, `FAILED`), and `slam_agreed_points`, `slam_map_points`, `slam_frames_skipped`, `slam_skipped_share`, `slam_frame_ms`, `slam_nearest_m`, `slam_error`.
+`/diagnostics` has the state in `slam` (`WAITING`, `LOOKING`, `TRACKING`, `LOST`, `NO_DEPTH`, `FAILED`), and `slam_agreed_points`, `slam_map_points`, `slam_frames_skipped`, `slam_frames_at_start`, `slam_skipped_share`, `slam_frame_ms`, `slam_nearest_m`, `slam_error`.
 
-**Too slow.** SLAM leaves out the pictures the computer has no time for, and the path gets worse. `slam_frames_skipped` is their number in this walk,
+**Too slow.** SLAM leaves out the pictures the computer has no time for, and the path gets worse. `slam_frames_skipped` is their number in this walk
+(`slam_frames_at_start`: pictures that passed while SLAM was starting, which says nothing of the computer's speed),
 `slam_skipped_share` how many of 100 were left out in the last 5 s (empty in the first 2 s). At 20 and more the status in `/diagnostics` is `WARN`, until it is below 15, and the log says
 so, at most every 30 s, and once when it is over:
 
@@ -1400,7 +1401,7 @@ second line says so, and the node goes on by itself when the write is done.
 
 <!-- doc-check: skip — the SDK's own refusals, as the node prints them -->
 ```text
-[FATAL] camera SERIAL has firmware 1; it is used from firmware 12 on: update it in a DEPZ Camera program (Viewer or SLAM), or with 'python -m depz_camera_tools.update_firmware SERIAL' (pip install -U depz-camera-tools)
+[FATAL] camera SERIAL has firmware 1; it is used from firmware 28 on: update it in a DEPZ Camera program (Viewer or SLAM), or with 'python -m depz_camera_tools.update_firmware SERIAL' (pip install -U depz-camera-tools)
 [FATAL] camera SERIAL has no calibration (number 0)
 [FATAL] no calibration of camera SERIAL verifies against its crc [flash: …; web: …]
 [FATAL] the serial of camera SERIAL names no model this SDK knows
@@ -1410,7 +1411,7 @@ The camera is there and the SDK will not use it; waiting would not change that, 
 code 1 (`exit_on_failure`). In a container (`container:=true`) it does not end the process: its status in `/diagnostics` is
 `ERROR`, `state` `FAILED`, `last_error` the same words, and the other cameras go on.
 
-- `has firmware 1; it is used from firmware 12 on`: the camera needs a firmware update, once; the node never writes firmware.
+- `has firmware 1; it is used from firmware 28 on`: the camera needs a firmware update, once; the node never writes firmware.
   See [Update the camera's firmware](#update-the-cameras-firmware).
 - `has no calibration`, or `no calibration … verifies against its crc`: the SDK reads the calibration from the camera
   and, when that copy cannot be used, asks depz.ai for it. The bracket lists each source it tried (the camera's flash, depz.ai) and what it said; a
@@ -1421,7 +1422,7 @@ code 1 (`exit_on_failure`). In a container (`container:=true`) it does not end t
 
 ### Update the camera's firmware
 
-From version 0.9.6 on a DEPZ Varius needs firmware 12, a DEPZ Minima firmware 5, a DEPZ Clarity firmware 4 and a DEPZ Varius V firmware 13. An older one is not used until it is updated.
+From version 0.9.9 on a DEPZ Varius needs firmware 28, a DEPZ Minima firmware 5, a DEPZ Clarity firmware 5 and a DEPZ Varius V firmware 29. An older one is not used until it is updated.
 The update takes about half a minute and keeps the camera's serial, calibration and correction; picture settings saved in
 the camera (exposure, white balance ...) return to their defaults. **Do not unplug the camera and do not switch the
 computer off while it runs.**

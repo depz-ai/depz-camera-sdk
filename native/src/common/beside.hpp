@@ -176,14 +176,15 @@ class Beside {
 
 // work() beside `t` going on; both are over when it returns, also after a cancel (t.cancelled()). What it
 // throws is thrown here. Nobody listens (or a browser, which has no threads): work() on this thread.
-template <class Work>
-void beside(Teller &t, threads::Name name, Work work) {
+// asked(): what is told while the work runs; false ends the telling. work(wake): wake() makes it asked at once.
+template <class Work, class Asked>
+void beside(Teller &t, threads::Name name, Work work, Asked asked) {
 #if !defined(__EMSCRIPTEN__)
   if (t.listens() && !t.cancelled()) {
     const auto b = std::make_shared<Beside>();
-    Beside::start(b, name, [&work] { work(); });
+    Beside::start(b, name, [&work, own = b.get()] { work([own] { own->wake(); }); });
     try {
-      b->wait([&] { return t.going(); });
+      b->wait(asked);
     } catch (...) {  // the program's function threw: not before the work is over, which uses what this call holds
       const std::exception_ptr thrown = std::current_exception();
       try {
@@ -196,7 +197,11 @@ void beside(Teller &t, threads::Name name, Work work) {
     return;
   }
 #endif
-  work();
+  work([] {});
+}
+template <class Work>
+void beside(Teller &t, threads::Name name, Work work) {
+  beside(t, name, [&work](const auto &) { work(); }, [&t] { return t.going(); });
 }
 
 }  // namespace depz::progress

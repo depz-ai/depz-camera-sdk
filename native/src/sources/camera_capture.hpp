@@ -33,6 +33,7 @@
 #include "recording/recorder.hpp"
 #include "sources/command_clock.hpp"
 #include "sources/frame_records.hpp"
+#include "sources/right_eye_check.hpp"
 #include "sources/start_pictures.hpp"
 #include "timing/frame_timer.hpp"
 
@@ -82,6 +83,9 @@ struct CaptureOptions {
   double fps = 30;
   bool stereo = true;
   bool sends_strip = false;  // its firmware is known to send the calibration in its first pictures (start_pictures.hpp)
+  // A stream of this mode can start with a right eye that sends no row (right_eye_check.hpp): nobody gets a picture
+  // before the verdict, and none of a dead one.
+  bool check_right_eye = false;
   // The camera's firmware writes a frame block into its JPEG pictures (cameras/frame_block.hpp, family_of); null: no.
   const cameras::frame_block::Family *frame_block = nullptr;
   // The stream: the system's (platform::open_capture_stream) unless given (tests).
@@ -181,9 +185,13 @@ struct WhiteBalanceLock;  // white_balance.hpp
 // failure, so its camera_not_found is tried again like the open's (a camera that left
 // the USB bus while it settles). camera_not_found is tried again after each pause;
 // after the last, or any other failure, thrown. log: each try that is given up.
+// With options().check_right_eye an open also waits for the verdict on the right eye: a dead one is closed and
+// opened again at once, up to kRightEyeRestarts times, then no_frames ({"serial", "eye": "right", "restarts"}).
+// again(number): before each such restart; false: the program cancelled, the open gives up (aborted).
 std::unique_ptr<CameraCapture> open_capture(const std::function<CaptureOptions()> &options, const OpenRetry &retry,
                                             const std::function<void(depz_log_level, const std::string &)> &log = {},
-                                            const std::function<void(CameraCapture &)> &after_open = {});
+                                            const std::function<void(CameraCapture &)> &after_open = {},
+                                            const std::function<bool(int)> &again = {});
 
 // The control handle beside a stream (CameraSource.open: open_controls): open()'s
 // camera_not_found is raised (the camera is not the one asked for, or it is away: the
@@ -240,6 +248,9 @@ class CameraCapture {
     std::string reason;
   };
   std::optional<NoFirstFrame> no_first_frame(int32_t timeout_ms);
+  // The verdict on this stream's right eye (check_right_eye), waited for; unknown also when none came within
+  // the time, or the stream ended or has no JPEG headers: its pictures then go out without one.
+  RightEyeCheck::Verdict right_eye(int32_t timeout_ms);
   void close();
   // This stream has no JPEG headers: a grab returns at once, once; take_headerless tells whoever
   // starts it again (the source's grab, the pipeline's worker), once.
@@ -374,6 +385,7 @@ class CameraCapture {
   std::optional<std::pair<depz_status, std::string>> pump_error_;
   int64_t grabbed_ = 0, dropped_ = 0, without_time_ = 0;
   int64_t skipped_ = 0;  // left out at this stream's start (start_)
+  RightEyeCheck::Verdict right_eye_ = RightEyeCheck::Verdict::open;  // the pump's
   int64_t cut_ = 0;  // JPEGs with a part missing, in this stream: dropped before anyone gets them
   bool headerless_ = false;  // under mu_: found, and nobody told yet
   // and those found so by their decode (damage_counter)

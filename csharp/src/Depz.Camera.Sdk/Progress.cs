@@ -52,6 +52,8 @@ namespace Depz.Camera.Sdk
         Building = 4,
         /// <summary>The engine's first run.</summary>
         Warmup = 5,
+        /// <summary>One eye of the camera sent no picture: its stream is started again.</summary>
+        StartingAgain = 6,
     }
 
     /// <summary>One event of what takes time (depz_progress_event_t). A number that is not known is null; none is a

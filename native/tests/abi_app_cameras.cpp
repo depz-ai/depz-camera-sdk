@@ -13,6 +13,9 @@
 // * a log callback that calls back into the library at a queue drop (it is called with the set's
 //   lock released); a blocked event wait that notices a gone device within the check period, and
 //   one that wakes when another thread adds a device.
+// * the set is the process's: a camera and its events go on with a context made after the one
+//   that added it was released; two contexts that wait both get every event; a camera in use
+//   keeps its descriptor.
 //
 // The stand-in is the usbfs backend's test seam (platform/usbfs.hpp, usbfs::testing): this program
 // links libdepz's code itself (static, DEPZ_STATIC) with the closed part, as abi_recalibration_hooks,
@@ -45,6 +48,7 @@
 #include <nlohmann/json.hpp>
 
 #include "base/objects.hpp"
+#include "platform/app_devices.hpp"
 #include "platform/usbfs.hpp"
 
 // usbfs::testing::set_lookup is defined in a build of the tests alone (DEPZ_USBFS_TEST_SEAM)
@@ -223,19 +227,33 @@ struct Rig {
     ::setenv("DEPZ_TEST_SYSFS_ROOT", empty_sysfs().c_str(), 1);  // no camera of this machine listed
     ::unsetenv("DEPZ_TEST_NO_DEVICES");
     testing::set_lookup(&lookup);
+    depz::platform::process_app_devices().clear();  // what an earlier case left
+    ctx = make(&log);
+  }
+  static depz_context *make(LogFn *to) {
+    depz_context *made = nullptr;
     depz_config_t cfg;
     depz_config_init(&cfg);
     cfg.calibration_web = cfg.calibration_cache = cfg.correction_local_copy = DEPZ_SWITCH_OFF;
     cfg.log = &on_log;
-    cfg.log_user = &log;
+    cfg.log_user = to;
     cfg.log_level = DEPZ_LOG_INFO;
-    REQUIRE(depz_context_create(&cfg, &ctx) == DEPZ_OK);
+    REQUIRE(depz_context_create(&cfg, &made) == DEPZ_OK);
+    return made;
+  }
+  // As a program's new settings: the next context, and the old one released.
+  void configure() {
+    depz_context *next = make(&log);
+    depz_context_release(ctx);
+    ctx = next;
   }
   ~Rig() {
     depz_context_release(ctx);
+    depz::platform::process_app_devices().clear();
     testing::set_lookup(nullptr);
   }
-  json events() {
+  json events() { return events(ctx); }
+  static json events(depz_context *ctx) {
     json out = json::array();
     depz_camera_event_t e;
     std::memset(&e, 0, sizeof e);
@@ -471,6 +489,29 @@ TEST_CASE("app-provided cameras: a camera whose node another takes leaves with a
   CHECK(events[2] == json{{"kind", "attached"}, {"serial", second}});
 }
 
+TEST_CASE("app-provided cameras: one added at the node of a gone camera, while that one is asked, stays") {
+  using depz::platform::AppDevices;
+  AppDevices set;
+  const AppDevices::Log log;
+  const auto camera = [](const char *device) {
+    const json &v = vectors().at("app_devices");
+    const auto text = [&](const char *key) { return v.at("devices").at(device).at(key).get<std::string>(); };
+    const auto c = depz::platform::listed_usb_device(text("interface"), text("product"), text("usb_serial"),
+                                                     v.at("vid").get<std::string>(), v.at("pid").get<std::string>(),
+                                                     "/dev/bus/usb/001/003", std::nullopt);
+    REQUIRE(c);
+    return *c;
+  };
+  const auto here = [] { return true; };
+  set.add(camera("A"), std::make_shared<int>(1), [&] {
+    set.add(camera("B"), std::make_shared<int>(2), here, log);
+    return false;
+  }, log);
+  const auto now = set.listed(log);
+  REQUIRE(now.size() == 1);
+  CHECK(now[0].listed.serial == "RRX6L1PSJ5");
+}
+
 TEST_CASE("app-provided cameras: a blocked wait wakes when another thread adds a device") {
   Rig rig;
   Fd fd(std::make_shared<Virtual>(), "/dev/bus/usb/001/003");
@@ -489,4 +530,104 @@ TEST_CASE("app-provided cameras: a blocked wait wakes when another thread adds a
   REQUIRE(s == DEPZ_OK);
   CHECK(e.kind == DEPZ_CAMERA_EVENT_ATTACHED);
   CHECK(waited < 2.0);
+}
+
+TEST_CASE("app-provided cameras: the next context has the cameras and the events nobody took") {
+  Rig rig;
+  ::setenv("DEPZ_TEST_SYSFS_ROOT", empty_sysfs().c_str(), 1);  // the find below: the stand-in alone (the hardware gate)
+  auto camera = std::make_shared<Virtual>();
+  const std::string serial = vectors().at("app_scan").at("serial");
+  depz_attached_camera_t a = attached();
+  {
+    Fd fd(camera, "/dev/bus/usb/001/003");
+    REQUIRE(depz_usb_device_add(rig.ctx, fd.fd, &a) == DEPZ_OK);
+  }
+  const json was = {{"kind", "attached"}, {"serial", serial}}, went = {{"kind", "detached"}, {"serial", serial}};
+  rig.configure();
+  CHECK(camera->closes.load() == 0);
+  CHECK(rig.system_cameras() == 1);
+  const depz_scan_options_t o = no_web();
+  depz_camera *c = nullptr;
+  REQUIRE(depz_find_camera_with_options(rig.ctx, serial.c_str(), &o, &c) == DEPZ_OK);
+  CHECK(rig.events() == json::array({was}));  // not taken before the change: not lost
+  rig.configure();
+  CHECK(rig.events() == json::array());  // taken before it: not given again
+
+  // the camera in use keeps its context and its descriptor, also when the set lets it go
+  int32_t removed = 0;
+  REQUIRE(depz_usb_device_remove(rig.ctx, serial.c_str(), &removed) == DEPZ_OK);
+  CHECK(removed == 1);
+  CHECK(rig.system_cameras() == 0);
+  CHECK(camera->closes.load() == 0);
+  CHECK(info_of(c).at("serial") == serial);
+  auto cam = std::static_pointer_cast<depz::platform::usbfs::UsbCamera>(c->usb_hold);
+  CHECK(!cam->transport().descriptors().empty());
+  cam.reset();
+  depz_camera_release(c);
+  CHECK(camera->closes.load() == 1);
+  rig.configure();
+  CHECK(rig.events() == json::array({went}));
+}
+
+TEST_CASE("app-provided cameras: two contexts that wait on two threads both get every event") {
+  Rig rig;
+  LogFn no_log;
+  depz_context *other = Rig::make(&no_log);
+  const int rounds = 20;  // 40 events, fewer than are kept
+  auto take = [&](depz_context *ctx, std::vector<int> &kinds) {
+    depz_camera_event_t e;
+    std::memset(&e, 0, sizeof e);
+    e.struct_size = sizeof e;
+    while (kinds.size() < 2 * rounds && depz_camera_event_wait(ctx, 10000, &e) == DEPZ_OK) kinds.push_back(e.kind);
+  };
+  CHECK(Rig::events(rig.ctx) == json::array());  // both have waited: both get what comes from now on
+  CHECK(Rig::events(other) == json::array());
+  std::vector<int> one, two;
+  std::thread a([&] { take(rig.ctx, one); }), b([&] { take(other, two); });
+  const std::string serial = vectors().at("app_scan").at("serial");
+  for (int i = 0; i < rounds; i++) {
+    Fd fd(std::make_shared<Virtual>(), "/dev/bus/usb/001/003");
+    depz_attached_camera_t shown = attached();
+    CHECK(depz_usb_device_add(i % 2 ? rig.ctx : other, fd.fd, &shown) == DEPZ_OK);
+    int32_t removed = 0;
+    CHECK(depz_usb_device_remove(i % 2 ? other : rig.ctx, serial.c_str(), &removed) == DEPZ_OK);
+  }
+  a.join();
+  b.join();
+  std::vector<int> want;
+  for (int i = 0; i < rounds; i++) want.insert(want.end(), {DEPZ_CAMERA_EVENT_ATTACHED, DEPZ_CAMERA_EVENT_DETACHED});
+  CHECK(one == want);
+  CHECK(two == want);
+  depz_context_release(other);
+  depz_context *late = Rig::make(&no_log);  // the events are taken: none of them is its
+  CHECK(Rig::events(late) == json::array());
+  depz_context_release(late);
+}
+
+TEST_CASE("app-provided cameras: contexts come and go while cameras do and a wait runs") {
+  Rig rig;
+  std::atomic<bool> done{false};
+  std::atomic<int> logged{0};
+  rig.log = [&](depz_log_level, const std::string &) { logged++; };
+  std::thread churn([&] {
+    for (int i = 0; i < 100; i++) {
+      LogFn own = [&](depz_log_level, const std::string &) { logged++; };
+      depz_context *ctx = Rig::make(&own);  // its log goes with it: nobody may call it later
+      Fd fd(std::make_shared<Virtual>(), "/dev/bus/usb/001/003");
+      depz_attached_camera_t a = attached();
+      CHECK(depz_usb_device_add(ctx, fd.fd, &a) == DEPZ_OK);
+      depz_context_release(ctx);
+    }
+    done = true;
+  });
+  depz_camera_event_t e;
+  std::memset(&e, 0, sizeof e);
+  e.struct_size = sizeof e;
+  while (!done) {
+    (void)depz_camera_event_wait(rig.ctx, 5, &e);
+    (void)rig.system_cameras();
+  }
+  churn.join();
+  CHECK(rig.system_cameras() == 1);
+  CHECK(logged.load() > 0);
 }

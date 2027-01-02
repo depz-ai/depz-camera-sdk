@@ -19,9 +19,14 @@
 #include "common/abi.hpp"
 #include "common/progress.hpp"
 
-namespace depz::platform {
-class AppDevices;  // platform/app_devices.hpp
-}
+namespace depz::detail {
+// A context's place in the process's camera events (depz_camera_event_wait). Read and written by
+// platform/app_devices alone, under its lock.
+struct CameraEventReader {
+  bool started = false;  // its context has waited
+  uint64_t next = 0;     // the number of the event it gets next
+};
+}  // namespace depz::detail
 
 struct depz_context : depz::detail::Object {
   depz_config_t config{};  // its strings point into the members below
@@ -47,10 +52,7 @@ struct depz_context : depz::detail::Object {
   depz_inference_config_t inference{};
   std::string model_index;
 
-  // The cameras the program handed over (depz_usb_device_add), made at the first add; under
-  // app_devices_mutex.
-  mutable std::mutex app_devices_mutex;
-  std::shared_ptr<depz::platform::AppDevices> app_devices;
+  depz::detail::CameraEventReader camera_events;
 
   // How often depz_progress_print was called with this context: a start sees whether the function it was given
   // handed the events on to it.

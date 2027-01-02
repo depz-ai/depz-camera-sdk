@@ -373,7 +373,7 @@ TEST_CASE("which attached cameras are refused, and as what (refuse_identity)") {
   };
   const auto pid_of = [](const char *serial) { return cameras::camera_model_of_serial(serial)->usb_pid; };
   CHECK(pid_of("RRX6L1PSJ4") == "e027");
-  const char *ok = "DEPZ Varius RRX6L1PSJ4-12-1-81-ae73";
+  const char *ok = "DEPZ Varius RRX6L1PSJ4-28-1-81-fe73";
   const depz_status legacy = DEPZ_E_LEGACY_CAMERA, other = DEPZ_E_UNRECOGNISED_CAMERA, serial = DEPZ_E_INVALID_SERIAL;
   const std::vector<Row> rows{
       {ok, nullptr, "e027", DEPZ_OK, ""},
@@ -385,10 +385,10 @@ TEST_CASE("which attached cameras are refused, and as what (refuse_identity)") {
       {"DEPZ Varius v2.1 RRX6L1PSJ4", "RRX6L1PSJ4", "e00b", legacy, "RRX6L1PSJ4"},
       {"DEPZ Varius v2.1 RRX6L1PSJ4", nullptr, nullptr, legacy, "RRX6L1PSJ4"},
       // neither form
-      {"DEPZ Varius v2.1 RRX6L1PSJ4-12-1-81", "RRX6L1PSJ4-12-1-81", "eed0", other, "RRX6L1PSJ4"},
-      {ok, "RRX6L1PSJ4-12-1-81", "e027", other, "RRX6L1PSJ4"},
-      {ok, "RRX6L1PSJ4-12-1-81", "eed0", other, "RRX6L1PSJ4"},
-      {"DEPZ Varius RRX6L1PSJ4-12-1", "RRX6L1PSJ4-12-1-81", "eed0", other, "RRX6L1PSJ4"},
+      {"DEPZ Varius v2.1 RRX6L1PSJ4-28-1-81", "RRX6L1PSJ4-28-1-81", "eed0", other, "RRX6L1PSJ4"},
+      {ok, "RRX6L1PSJ4-28-1-81", "e027", other, "RRX6L1PSJ4"},
+      {ok, "RRX6L1PSJ4-28-1-81", "eed0", other, "RRX6L1PSJ4"},
+      {"DEPZ Varius RRX6L1PSJ4-28-1", "RRX6L1PSJ4-28-1-81", "eed0", other, "RRX6L1PSJ4"},
       {"DEPZ Varius v2.1 RRX6L1PSJ4-3", nullptr, nullptr, other, "RRX6L1PSJ4"},
       {"DEPZ Varius v2.1 RRX6L1PSJ4 1AoALQDWhWrZWtYeAfFz8fRkCALATNPsAxP9iA9Vq-VrmRb4Vm_X0URgEQLbbM_-z_vgPnjIdms-FGS5oAnH-C4zf",
        "RRX6L1PSJ4", "eed0", other, "RRX6L1PSJ4"},  // the calibration as an earlier program wrote it into the name
@@ -400,18 +400,20 @@ TEST_CASE("which attached cameras are refused, and as what (refuse_identity)") {
       {ok, nullptr, "eed0", serial, "RRX6L1PSJ4", {{"reason", "wrong-product-id"}, {"pid", "eed0"}, {"expected_pid", "e027"}}},
       {ok, nullptr, "acb8", serial, "RRX6L1PSJ4", {{"reason", "wrong-product-id"}, {"pid", "acb8"}, {"expected_pid", "e027"}}},
       // too small a firmware number: the least one of the model's own image
-      {"DEPZ Varius RRX6L1PSJ4-1-1-81-6b51", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 1}, {"min_firmware", 12}}},
-      {"DEPZ Varius RRX6L1PSJ4-7-1-81-91fc", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 7}, {"min_firmware", 12}}},
-      {"DEPZ Varius RRX6L1PSJ4-10-1-81-05d7", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 10}, {"min_firmware", 12}}},  // 10, 11, 4 and 3: only trial units had them
-      {"DEPZ Varius VVX6L1PSJ4-6-1-81-d235", nullptr, "e01b", legacy, "VVX6L1PSJ4", {{"firmware", 6}, {"min_firmware", 13}}},
-      {"DEPZ Varius VVX6L1PSJ4-11-1-81-27ff", nullptr, "e01b", legacy, "VVX6L1PSJ4", {{"firmware", 11}, {"min_firmware", 13}}},
+      {"DEPZ Varius RRX6L1PSJ4-1-1-81-6b51", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 1}, {"min_firmware", 28}}},
+      {"DEPZ Varius RRX6L1PSJ4-7-1-81-91fc", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 7}, {"min_firmware", 28}}},
+      {"DEPZ Varius RRX6L1PSJ4-10-1-81-05d7", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 10}, {"min_firmware", 28}}},  // 10, 11, 4 and 3: only trial units had them
+      {"DEPZ Varius VVX6L1PSJ4-6-1-81-d235", nullptr, "e01b", legacy, "VVX6L1PSJ4", {{"firmware", 6}, {"min_firmware", 29}}},
+      {"DEPZ Varius VVX6L1PSJ4-11-1-81-27ff", nullptr, "e01b", legacy, "VVX6L1PSJ4", {{"firmware", 11}, {"min_firmware", 29}}},
       {"DEPZ Minima ANX6L1PSJ4-1-1-81-d652", nullptr, "e00b", legacy, "ANX6L1PSJ4", {{"firmware", 1}, {"min_firmware", 5}}},
       {"DEPZ Minima ANX6L1PSJ4-2-1-81-2824", nullptr, "e00b", legacy, "ANX6L1PSJ4", {{"firmware", 2}, {"min_firmware", 5}}},
       {"DEPZ Minima ANX6L1PSJ4-3-1-81-7df6", nullptr, "e00b", legacy, "ANX6L1PSJ4", {{"firmware", 3}, {"min_firmware", 5}}},
       {"DEPZ Minima ANX6L1PSJ4-4-1-81-d289", nullptr, "e00b", legacy, "ANX6L1PSJ4", {{"firmware", 4}, {"min_firmware", 5}}},
       {"DEPZ Minima ANX6L1PSJ4-5-1-81-875b", nullptr, "e00b", DEPZ_OK, ""},
-      {"DEPZ Clarity CN00000001-1-1-81-df74", nullptr, "e001", legacy, "CN00000001", {{"firmware", 1}, {"min_firmware", 4}}},
-      {"DEPZ Clarity CN00000001-3-1-81-74d0", nullptr, "e001", legacy, "CN00000001", {{"firmware", 3}, {"min_firmware", 4}}},
+      {"DEPZ Clarity CN00000001-1-1-81-df74", nullptr, "e001", legacy, "CN00000001", {{"firmware", 1}, {"min_firmware", 5}}},
+      {"DEPZ Clarity CN00000001-3-1-81-74d0", nullptr, "e001", legacy, "CN00000001", {{"firmware", 3}, {"min_firmware", 5}}},
+      {"DEPZ Clarity CN00000001-4-1-81-dbaf", nullptr, "e001", legacy, "CN00000001", {{"firmware", 4}, {"min_firmware", 5}}},
+      {"DEPZ Varius RRX6L1PSJ4-12-1-81-ae73", nullptr, "e027", legacy, "RRX6L1PSJ4", {{"firmware", 12}, {"min_firmware", 28}}},
   };
   for (const Row &r : rows) {
     CAPTURE(std::string(r.name));

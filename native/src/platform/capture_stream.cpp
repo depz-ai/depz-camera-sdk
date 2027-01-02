@@ -71,6 +71,12 @@ DepzError errno_open_refusal(const StreamRequest &r, int err, int attempts, cons
                    json{{"os_id", r.os_id}, {"errno", err}, {"attempts", attempts}}.dump());
 }
 
+DepzError in_use(const DepzError &refusal) {
+  nlohmann::json details = nlohmann::json::parse(refusal.details());
+  details["reason"] = "in_use";
+  return DepzError(refusal.code(), refusal.what(), details.dump());
+}
+
 std::unique_ptr<FrameClock> open_frame_clock(const std::string &os_id) {
   refuse_if_devices_blocked(os_id);
   if (const CameraLink *link = camera_link_of(os_id)) return link->open_clock != nullptr ? link->open_clock(os_id) : nullptr;

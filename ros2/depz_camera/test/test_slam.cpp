@@ -570,6 +570,7 @@ TEST_F(SlamNode, a_computer_that_cannot_keep_up_is_told) {
   ASSERT_TRUE(spin_until(60, [&] {return values_["slam_skipped_share"] == "0";}));
   EXPECT_EQ(level_, diagnostic_msgs::msg::DiagnosticStatus::OK) << message_;
   EXPECT_EQ(values_["slam_frames_skipped"], "90");
+  EXPECT_EQ(values_["slam_frames_at_start"], "3");
   ASSERT_GE(log.size(), 2u);
   EXPECT_NE(log.front().find("cannot keep up"), std::string::npos) << log.front();
   EXPECT_EQ(log.back(), "slam: the computer keeps up again");

@@ -62,6 +62,7 @@ int main(void) {
   printf(",\"frames_skipped\":%zu", offsetof(depz_slam_session_status_t, frames_skipped));
   printf(",\"frame_ms\":%zu", offsetof(depz_slam_session_status_t, frame_ms));
   printf(",\"nearest_m\":%zu", offsetof(depz_slam_session_status_t, nearest_m));
+  printf(",\"frames_at_start\":%zu", offsetof(depz_slam_session_status_t, frames_at_start));
   printf("}}");
   printf("}\n");
   return 0;

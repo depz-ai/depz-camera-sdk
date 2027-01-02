@@ -489,7 +489,7 @@ std::unique_ptr<CaptureStream> open_stand_in_stream(const StreamRequest &r, cons
     opens = ++g_opens[camera.key];
   }
   // busy: as V4L2's open of a camera another program streams (linux_v4l2.cpp, EBUSY: one attempt)
-  if (opens <= camera.failures.busy_opens) throw errno_open_refusal(r, EBUSY, 1, errno_text(EBUSY));
+  if (opens <= camera.failures.busy_opens) throw in_use(errno_open_refusal(r, EBUSY, 1, errno_text(EBUSY)));
   return std::make_unique<StandInStream>(
       r, camera, opens - camera.failures.busy_opens <= camera.failures.headerless_starts);
 }

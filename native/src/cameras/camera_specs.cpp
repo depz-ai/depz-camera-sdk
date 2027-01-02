@@ -12,6 +12,10 @@
 
 #include "cameras/camera_models.hpp"
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>  // camera_specs.inc asks for an iPhone and an iPad
+#endif
+
 namespace depz::cameras {
 
 namespace {

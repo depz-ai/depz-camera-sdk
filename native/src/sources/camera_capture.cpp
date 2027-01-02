@@ -189,6 +189,7 @@ void CameraCapture::open() {
     clock_open_ = clock_ != nullptr;
     grabbed_ = dropped_ = without_time_ = 0;
     headerless_ = false;
+    right_eye_ = RightEyeCheck::Verdict::open;
   }
   sequence_ = o_.frames_read_before - o_.frames_skipped_before;  // the frames' sequence goes on across a reopen
   next_poll_ns_ = now_ns() + o_.exposure_poll_ns;
@@ -203,6 +204,16 @@ std::optional<CameraCapture::NoFirstFrame> CameraCapture::no_first_frame(int32_t
   if (latest_ || grabbed_ > 0 || headerless_) return std::nullopt;  // (headerless: the camera sends)
   if (pump_error_) return NoFirstFrame{false, pump_error_->second};
   return NoFirstFrame{true, "no frame within " + std::to_string(timeout_ms) + " ms"};
+}
+
+RightEyeCheck::Verdict CameraCapture::right_eye(int32_t timeout_ms) {
+  std::unique_lock<std::mutex> lock(mu_);
+  cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] {
+    return right_eye_ != RightEyeCheck::Verdict::open || pump_error_.has_value() || stop_.load() || headerless_;
+  });
+  // nobody acts on a later verdict: the pictures go out without one
+  if (right_eye_ == RightEyeCheck::Verdict::open) right_eye_ = RightEyeCheck::Verdict::unknown;
+  return right_eye_;
 }
 
 namespace {
@@ -234,9 +245,15 @@ OpenRetry platform_find_retry() {
   return r;
 }
 
+namespace {
+constexpr int32_t kRightEyeWaitMs = 3000;
+}
+
 std::unique_ptr<CameraCapture> open_capture(const std::function<CaptureOptions()> &options, const OpenRetry &retry,
                                             const std::function<void(depz_log_level, const std::string &)> &log,
-                                            const std::function<void(CameraCapture &)> &after_open) {
+                                            const std::function<void(CameraCapture &)> &after_open,
+                                            const std::function<bool(int)> &again) {
+  int right_eye_restarts = 0;
   auto finish = [&](std::unique_ptr<CameraCapture> cap) {
     if (after_open) {
       try {
@@ -254,6 +271,29 @@ std::unique_ptr<CameraCapture> open_capture(const std::function<CaptureOptions()
       auto cap = std::make_unique<CameraCapture>(options());
       cap->set_opening(true);
       cap->open();
+      if (cap->options().check_right_eye) {
+        // (a start takes up to 0.9 s; without a verdict the stream is taken as any other)
+        const RightEyeCheck::Verdict v = cap->right_eye(kRightEyeWaitMs);
+        if (v == RightEyeCheck::Verdict::dead) {
+          const std::string of = "camera " + cap->options().serial;
+          cap->close();
+          if (right_eye_restarts == kRightEyeRestarts)
+            throw DepzError(DEPZ_E_NO_FRAMES,
+                            of + ": its right eye sends no picture in " + cap->options().mode_slug + ", also after " +
+                                std::to_string(right_eye_restarts) + " more starts: start again, or use 30 pictures a second",
+                            "{\"serial\": " + depz::detail::json_string(cap->options().serial) +
+                                ", \"eye\": \"right\", \"restarts\": " + std::to_string(right_eye_restarts) + "}");
+          right_eye_restarts++;
+          if (log)
+            log(DEPZ_LOG_WARNING, of + ": the right eye sent no picture, the stream is started again (" +
+                                      std::to_string(right_eye_restarts) + " of " + std::to_string(kRightEyeRestarts) + ")");
+          if (again && !again(right_eye_restarts)) throw DepzError(DEPZ_E_ABORTED, "the start was cancelled");
+          attempt--;  // no failed open: the tries stay (0 - 1 + 1 == 0)
+          continue;
+        }
+        if (v == RightEyeCheck::Verdict::unknown && log)
+          log(DEPZ_LOG_INFO, "the right eye could not be judged at this start: too dark, covered, or no picture in time");
+      }
       if (retry.pauses_ms.empty()) return finish(std::move(cap));
       const std::optional<CameraCapture::NoFirstFrame> none = cap->no_first_frame(retry.first_frame_ms);
       if (!none) return finish(std::move(cap));
@@ -449,6 +489,8 @@ void CameraCapture::pump() {
   const depz::threads::Named thread_name(depz::threads::kCapture);
   StartPictures start(capture_w_, capture_h_, o_.sends_strip);  // the camera's calibration on this stream's first pictures
   int without_header = 0;  // the stream's first frames without a JPEG's start mark; -1: one had it
+  RightEyeCheck right_eye;
+  bool held = o_.check_right_eye;  // no picture goes out yet
   try {
     while (!stop_) {
       std::optional<platform::StreamFrame> f = stream_->next(100);
@@ -494,6 +536,19 @@ void CameraCapture::pump() {
                                     " pictures with the camera's calibration left out at the start "
                                     "(frames_skipped_at_start)");
         if (left_out) continue;
+      }
+      if (held && (fourcc_ != "MJPG" || jpeg_is_whole(raw.payload))) {
+        const RightEyeCheck::Verdict v = right_eye.look(raw.payload, fourcc_, capture_w_, capture_h_);
+        std::lock_guard<std::mutex> lock(mu_);
+        if (right_eye_ == RightEyeCheck::Verdict::open && v != right_eye_) {  // (unknown: the open waits no more)
+          right_eye_ = v;
+          cv_.notify_all();
+        }
+        held = right_eye_ == RightEyeCheck::Verdict::open || right_eye_ == RightEyeCheck::Verdict::dead;
+        if (held) {
+          skipped_++;
+          continue;
+        }
       }
       raw.sequence = ++sequence_;
       if (fourcc_ == "MJPG" && without_header >= 0) {

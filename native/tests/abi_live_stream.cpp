@@ -23,6 +23,8 @@
 
 #include "base/objects.hpp"
 #include "cameras/camera_specs.hpp"
+#include "heard.hpp"
+#include "one_row_pictures.hpp"
 #include "platform/capture_stream.hpp"
 #include "sources/camera_capture.hpp"
 
@@ -71,6 +73,8 @@ struct Unit {
   std::atomic<int> opens{0}, closes{0};
   std::atomic<int> asked{0};                   // how often a stream was asked for a picture
   std::atomic<int> headerless_starts{0};       // so many of its next streams have no headers
+  std::atomic<bool> checks_right_eye{false};   // a mode whose right eye is checked; its pictures: 256 x 96
+  std::atomic<int> dead_starts{0};             // so many of its next streams have a right eye without rows
   std::atomic<bool> cured_by_an_open{false};   // an open makes it send again
   std::atomic<bool> gone{false};               // every open is refused
   std::atomic<bool> hangs{false}, hanging{false};  // an open waits for as long
@@ -78,7 +82,7 @@ struct Unit {
 
 class Stream final : public depz::platform::CaptureStream {
  public:
-  Stream(Unit &u, bool no_headers) : u_(u), no_headers_(no_headers) {}
+  Stream(Unit &u, bool no_headers, bool dead) : u_(u), no_headers_(no_headers), dead_(dead) {}
   std::optional<depz::platform::StreamFrame> next(int32_t timeout_ms) override {
     u_.asked++;
     const Sends sends = u_.sends;
@@ -89,20 +93,22 @@ class Stream final : public depz::platform::CaptureStream {
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
     depz::platform::StreamFrame f;
     f.payload = no_headers_ ? headerless() : sends == Sends::damaged ? damaged() : whole();
+    if (u_.checks_right_eye) f.payload = dead_ ? depz::testing::dead_pair(n_++, 128, 96) : depz::testing::good_pair(n_++, 128, 96);
     f.ts_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
     return f;
   }
   void close() override {
     if (!std::exchange(closed_, true)) u_.closes++;
   }
-  int32_t width() const noexcept override { return 16; }
-  int32_t height() const noexcept override { return 8; }
+  int32_t width() const noexcept override { return u_.checks_right_eye ? 256 : 16; }
+  int32_t height() const noexcept override { return u_.checks_right_eye ? 96 : 8; }
   std::string fourcc() const override { return "MJPG"; }
   const char *clock_domain() const noexcept override { return "linux_monotonic"; }
 
  private:
   Unit &u_;
-  bool no_headers_, closed_ = false;
+  bool no_headers_, dead_, closed_ = false;
+  int n_ = 0;
 };
 
 // A camera on `u`, its source and what the SDK says of it.
@@ -138,13 +144,15 @@ struct Rig {
     REQUIRE(depz_source_create_camera(camera.get(), nullptr, 0, 0, &src) == DEPZ_OK);
     src->stand_in = [this](depz::sources::CaptureOptions &o) {
       o.camera_clock = false;
+      o.check_right_eye = u.checks_right_eye;
       o.open_stream = [this](const depz::platform::StreamRequest &) -> std::unique_ptr<depz::platform::CaptureStream> {
         u.opens++;
         for (u.hanging = true; u.hangs;) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         u.hanging = false;
         if (u.gone) throw depz::detail::DepzError(DEPZ_E_CAMERA_NOT_FOUND, "the camera is gone");
         if (u.cured_by_an_open) u.sends = Sends::pictures;
-        return std::make_unique<Stream>(u, u.headerless_starts > 0 && u.headerless_starts-- > 0);
+        return std::make_unique<Stream>(u, u.headerless_starts > 0 && u.headerless_starts-- > 0,
+                                        u.dead_starts > 0 && u.dead_starts-- > 0);
       };
     };
     src->stand_in_open_retry = std::make_shared<const depz::sources::OpenRetry>();  // one try, on Windows too
@@ -373,4 +381,71 @@ TEST_CASE("a pipeline starts a stream without JPEG headers again at once, with a
   CHECK(r.u.opens == 5);
   CHECK(depz_pipeline_stop(r.p) == DEPZ_OK);
   CHECK(r.u.closes == 5);
+}
+
+namespace {
+depz_status started(Rig &r, depz::testing::Heard *heard) {
+  depz_pipeline_config_t pc;
+  depz_pipeline_config_init(&pc);
+  pc.output_drop_policy = DEPZ_DROP_OLDEST;
+  REQUIRE(depz_pipeline_create(r.src, nullptr, 0, &pc, &r.p) == DEPZ_OK);
+  return depz_pipeline_start(r.p, heard != nullptr ? &depz::testing::Heard::fn : nullptr, heard);
+}
+}  // namespace
+
+TEST_CASE("a right eye without rows: the start begins the stream again and says so, and no such picture goes out") {
+  for (const bool listens : {true, false}) {
+    CAPTURE(listens);
+    Rig r;
+    r.u.checks_right_eye = true;
+    r.u.dead_starts = 2;
+    depz::testing::Heard heard;
+    REQUIRE(started(r, listens ? &heard : nullptr) == DEPZ_OK);
+    CHECK(r.u.opens == 3);
+    CHECK(r.u.closes == 2);
+    CHECK(r.count("the right eye sent no picture, the stream is started again") == 2);
+    CHECK(r.count("(2 of 5)") == 1);
+    if (listens) {
+      CHECK(heard.has("camera starting_again"));
+      CHECK(heard.one_thread);
+    }
+    CHECK(r.get(10000) == DEPZ_OK);
+  }
+}
+
+TEST_CASE("a good right eye, or none that can be judged: started once") {
+  Rig r;
+  r.u.checks_right_eye = true;
+  depz::testing::Heard heard;
+  REQUIRE(started(r, &heard) == DEPZ_OK);
+  CHECK(r.get(10000) == DEPZ_OK);
+  CHECK(r.u.opens == 1);
+  CHECK_FALSE(heard.has("camera starting_again"));
+}
+
+TEST_CASE("a right eye that stays without rows: five more starts, then no_frames with what to do") {
+  Rig r;
+  r.u.checks_right_eye = true;
+  r.u.dead_starts = 1000;
+  const json d = details_of(started(r, nullptr));
+  CHECK(d.at("eye") == "right");
+  CHECK(d.at("restarts") == depz::sources::kRightEyeRestarts);
+  CHECK(r.u.opens == 1 + depz::sources::kRightEyeRestarts);  // not once more, as after other failures
+  CHECK(r.u.closes == r.u.opens);
+  // the program's own next start, with a new pipeline as after any failed start, begins again
+  r.u.dead_starts = 0;
+  depz_pipeline_release(std::exchange(r.p, nullptr));
+  CHECK(started(r, nullptr) == DEPZ_OK);
+  CHECK(r.get(10000) == DEPZ_OK);
+}
+
+TEST_CASE("a cancel while the stream is started again: the start gives up") {
+  Rig r;
+  r.u.checks_right_eye = true;
+  r.u.dead_starts = 1000;
+  depz::testing::Heard heard;
+  heard.cancel = [](const depz_progress_event_t &e) { return e.detail == DEPZ_PROGRESS_DETAIL_STARTING_AGAIN; };
+  CHECK(started(r, &heard) == DEPZ_E_ABORTED);
+  CHECK(r.u.opens <= 1 + depz::sources::kRightEyeRestarts);
+  CHECK(r.u.closes == r.u.opens);
 }

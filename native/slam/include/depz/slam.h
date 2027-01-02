@@ -192,7 +192,7 @@ static inline void depz_slam_session_options_init(depz_slam_session_options_t *o
  *   DEPZ_E_NO_CALIBRATION         neither the source nor opt has one
  * What is only known once the source is open (its camera, its frame size) is checked at the first frame:
  * the session then ends, and depz_slam_session_check gives the same status. A frame that does not decode is
- * left out (frames_skipped). */
+ * left out (frames_skipped, before the first answer frames_at_start). */
 DEPZ_SLAM_API depz_status depz_slam_session_create(depz_source *source, const depz_slam_session_options_t *opt,
                                                    depz_slam_session **out);
 
@@ -239,9 +239,13 @@ typedef struct {
   int64_t map_points_count;
   int64_t map_version;       /* grows when the map's points changed: read them again */
   int64_t frames_taken;      /* worked through */
-  int64_t frames_skipped;    /* left out because this computer is not fast enough for all of them */
+  int64_t frames_skipped;    /* left out since the first answer because this computer is not fast enough for
+                                all of them */
   double frame_ms;           /* the time one frame takes, smoothed: decoding, rectifying and the pose */
   double nearest_m;          /* nearer than this the two eyes of this camera find no distance; 0: no frame yet */
+  int64_t frames_at_start;   /* passed while the session was starting, before its first answer (it makes its
+                                tables then, up to some seconds): not in frames_skipped, no sign of a slow
+                                computer */
 } depz_slam_session_status_t;
 DEPZ_SLAM_API depz_status depz_slam_session_status(const depz_slam_session *session,
                                                    depz_slam_session_status_t *out);

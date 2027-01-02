@@ -24,7 +24,7 @@ struct Heard {
   static std::string word(const depz_progress_event_t &e) {
     static const char *const kSteps[] = {"camera", "download", "prepare", "picture", "engines"};
     static const char *const kStates[] = {"begin", "", "end", "stopped"};
-    static const char *const kDetails[] = {"", "waiting_for_other", "checking", "unpacking", "building", "warmup"};
+    static const char *const kDetails[] = {"", "waiting_for_other", "checking", "unpacking", "building", "warmup", "starting_again"};
     std::string w = kSteps[e.step];
     if (*kStates[e.state] != 0) w += std::string(" ") + kStates[e.state];
     if (*kDetails[e.detail] != 0) w += std::string(" ") + kDetails[e.detail];

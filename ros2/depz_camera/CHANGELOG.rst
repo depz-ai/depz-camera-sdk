@@ -2,6 +2,14 @@
 Changelog for package depz_camera
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.9.9 (2027-01-02)
+------------------
+* A DEPZ Varius needs firmware 28, a DEPZ Varius V firmware 29 and a DEPZ
+  Clarity firmware 5, as the SDK 0.9.9 does. An older
+  camera is refused until it is updated.
+* ``/diagnostics``: ``slam_frames_at_start`` is the number of pictures that passed
+  while SLAM was starting. ``slam_frames_skipped`` no longer counts them.
+
 0.9.8 (2027-01-01)
 ------------------
 * While the node downloads and prepares its depth model it says so: a line in the

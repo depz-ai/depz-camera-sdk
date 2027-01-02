@@ -269,7 +269,8 @@ enum {
   DEPZ_PROGRESS_DETAIL_CHECKING = 2,    /* the size and the hash of what is there */
   DEPZ_PROGRESS_DETAIL_UNPACKING = 3,
   DEPZ_PROGRESS_DETAIL_BUILDING = 4,    /* TensorRT makes the model's plan: minutes, once per model, size and GPU */
-  DEPZ_PROGRESS_DETAIL_WARMUP = 5       /* the engine's first run, in depz_pipeline_start */
+  DEPZ_PROGRESS_DETAIL_WARMUP = 5,      /* the engine's first run, in depz_pipeline_start */
+  DEPZ_PROGRESS_DETAIL_STARTING_AGAIN = 6  /* the camera: one eye sent no picture, its stream is started again */
 };
 ```
 
@@ -539,7 +540,9 @@ to honour DEPZ\_\*.
 DEPZ_API void depz_context_release(depz_context *ctx);
 ```
 
-See [`depz_context_create`](#depz_context_create).
+Gives the caller's hold on the context back. What was made from it (cameras, pipelines) and a
+depz_camera_event_wait under way keep it, and may still call the config's log: log and log_user
+must live until the last of them is gone, not only until this returns.
 
 ### depz_context_set_progress
 
@@ -895,12 +898,14 @@ DEPZ_API depz_status depz_usb_device_add(depz_context *ctx, int32_t usb_fd, depz
 ```
 
 App-provided cameras (docs/architecture/app-usb-cameras.md): a program that
-cannot list the system's cameras (an Android app) hands the context the usbfs
-descriptors it opened. From then on depz_list_cameras, depz_scan_cameras and
+cannot list the system's cameras (an Android app) hands the library the usbfs
+descriptors it opened. They belong to the process, not to ctx: every context
+lists the same ones, those made later too, and they stay when ctx is released,
+until they are removed or unplugged or the process ends. From then on depz_list_cameras, depz_scan_cameras and
 depz_find_camera list them after the system's cameras, in the order they were
 added, and read them through usbfs, read only (as depz_camera_from_usb_fd). A
 camera is named by its serial: a device whose serial cannot be read is never
-added. The context keeps a duplicate of usb_fd (F_DUPFD_CLOEXEC; the caller may
+added. The library keeps a duplicate of usb_fd (F_DUPFD_CLOEXEC; the caller may
 close its own at once). One device per serial: the same device added again
 replaces the earlier duplicate (no event); the same serial at another device
 node replaces the earlier entry (DETACHED, then ATTACHED). An old camera
@@ -962,13 +967,21 @@ DEPZ_API depz_status depz_camera_event_wait(depz_context *ctx, int32_t wait_ms, 
 ```
 
 The context's next camera event, waiting up to wait_ms (-1: no limit; 0: only
-what is queued). Nothing within the time: DEPZ_E_TIMEOUT. Pull: the library
-never calls the program (c_api.md section 5.2). Each event is given once: one
-consumer at a time. While it waits, the app-provided cameras that are gone (the
-descriptor answers ENODEV) are noticed within 1 s; they are also noticed at the
-next list or scan. At most 64 events wait; beyond that the oldest are dropped
-(a warning on
-depz_camera_sdk.cameras.app_devices says how many). Events cover the
+what is there). Nothing within the time: DEPZ_E_TIMEOUT. Pull: the library
+never calls the program (c_api.md section 5.2). The events are the process's:
+- a context's first wait starts it behind the newest event that any context has
+   taken, so the events nobody took yet are its first, also older ones than the
+   context itself;
+- from that wait on it gets every event once, whoever else takes it too: two
+   contexts that wait both get all of them.
+So with one consumer in the process, a program that goes on with a new context
+(new settings) gets no event twice and loses none. With several, a new context
+does not get what another one has taken already: list the cameras after the
+change (depz_list_cameras). One consumer per context at a time. While it waits, the
+app-provided cameras that are gone (the descriptor answers ENODEV) are noticed
+within 1 s; they are also noticed at the next list or scan. The newest 64
+events are kept; older ones that a context has not taken are lost to it (a
+warning on depz_camera_sdk.cameras.app_devices says how many). Events cover the
 app-provided cameras; the system's cameras are polled with
 depz_scan_cameras. Python: wait_camera_event(timeout), None where this gives
 DEPZ_E_TIMEOUT.

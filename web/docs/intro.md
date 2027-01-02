@@ -7,7 +7,7 @@ installs nothing.
 
 **A browser is slower than the DEPZ application and shows fewer frames.** For daily work, and for a program that must keep up
 with the camera, take the [application](https://depz.ai/developers/depth-cameras/viewer?utm_source=npm&utm_medium=docs&utm_campaign=camera-sdk) or the
-SDK for Python, C, C++, C#, Rust, Java or Node.js. The web SDK is for a page that shows depth to a visitor.
+SDK for Python, C, C++, C# / Unity, Rust, Java or Node.js. The web SDK is for a page that shows depth to a visitor.
 
 | | |
 |---|---|
@@ -40,8 +40,7 @@ To try it without writing a page, open the
 
 | To open | Browser |
 |---|---|
-| a DEPZ camera | Chrome, Edge and other browsers made from Chromium, on Linux |
-| a DEPZ Varius from firmware 8 on (a Varius V: 7), a Minima from 5 on or a Clarity from 4 on, 768 x 432 per eye | Firefox on Linux too. For other cameras it says `mode_not_offered`: use Chrome or Chromium |
+| a DEPZ stereo camera | Chrome, Edge and other browsers made from Chromium, and Firefox, on Linux. Firefox gives one size: 768 x 432 per eye |
 | a recording | Chrome and Firefox on Linux, Chrome and Edge on Windows, Chrome on Android |
 
 Depth runs on the graphics card or the processor; in Firefox on the graphics card through WebGL (the model Fast), and on Android with the

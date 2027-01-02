@@ -45,6 +45,10 @@ std::string what(const depz_progress_event_t & e)
   if (e.step == DEPZ_PROGRESS_STEP_PREPARE) {
     return "preparing the depth model on " + name;
   }
+  if (e.step == DEPZ_PROGRESS_STEP_CAMERA) {
+    return e.detail == DEPZ_PROGRESS_DETAIL_STARTING_AGAIN ?
+           "starting camera " + name + " again, one eye sent no picture" : "opening camera " + name;
+  }
   std::string text = e.step == DEPZ_PROGRESS_STEP_ENGINES ? "installing " : "downloading ";
   text += name;
   if (e.items > 1) {text += " (" + std::to_string(e.item) + " of " + std::to_string(e.items) + ")";}

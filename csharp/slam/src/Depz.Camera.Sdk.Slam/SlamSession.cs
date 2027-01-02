@@ -91,7 +91,7 @@ namespace Depz.Camera.Sdk.Slam
             for (var i = 0; i < Pose; i++) pose[i] = s.camera_from_world[i];
             return new SlamStatus((SlamState)s.state, s.pts_us, s.time_ns, pose, s.agreed_points, s.path_count,
                 s.path_version, s.map_points_count, s.map_version, s.frames_taken, s.frames_skipped, s.frame_ms,
-                s.nearest_m);
+                s.nearest_m, s.frames_at_start);
         }
 
         /// <summary>The rectified pair the session works on. Before the first frame: DepzException(InvalidState).</summary>

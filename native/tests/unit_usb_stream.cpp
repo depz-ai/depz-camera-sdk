@@ -881,6 +881,7 @@ TEST_CASE("a stream the system refuses: each step's error has its own code, noth
     CHECK(refused->code() == row.code);
     const json details = json::parse(refused->details());
     if (row.err != 0) CHECK(details.at("errno") == row.err);
+    CHECK((details.value("reason", "") == "in_use") == (row.err == EBUSY));
     if (row.code == DEPZ_E_USB_BANDWIDTH) CHECK(details.at("os_id") == node.path);
     if (step == "claim") CHECK(kernel().in_flight() == 0);
     else kernel().check_all_given_back();

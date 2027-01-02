@@ -41,12 +41,13 @@ namespace Depz.Camera.Sdk.Slam
     /// <param name="MapPointsCount">Points in the map.</param>
     /// <param name="MapVersion">Grows when the map's points changed: read them again.</param>
     /// <param name="FramesTaken">Frames worked through.</param>
-    /// <param name="FramesSkipped">Frames left out because this computer is not fast enough for all of them.</param>
+    /// <param name="FramesSkipped">Frames left out since the first answer because this computer is not fast enough for all of them.</param>
     /// <param name="FrameMs">The time one frame takes, smoothed.</param>
     /// <param name="NearestM">Nearer than this the two eyes of this camera find no distance, metres. 0: no frame yet.</param>
+    /// <param name="FramesAtStart">Frames that passed while SLAM was starting, before its first answer: no sign of a slow computer.</param>
     public sealed record SlamStatus(SlamState State, long PtsUs, long TimeNs, double[] CameraFromWorld, int AgreedPoints,
         long PathCount, long PathVersion, long MapPointsCount, long MapVersion, long FramesTaken, long FramesSkipped,
-        double FrameMs, double NearestM);
+        double FrameMs, double NearestM, long FramesAtStart);
 
     /// <summary>The rectified pair a session works on: draws a point of the world into the picture of
     /// <see cref="SlamSession.View"/> (Python: SlamLens).</summary>

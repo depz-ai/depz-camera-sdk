@@ -6670,6 +6670,7 @@ public enum ProgressDetail: Sendable, Hashable, CaseIterable {
     case unpacking
     case building
     case warmup
+    case startingAgain
     case unknown(Int32)
 }
 ```
@@ -6682,6 +6683,7 @@ What a step is doing when that is not its plain work.
 - `unpacking`: An archive is unpacked.
 - `building`: TensorRT makes the model's plan: minutes, once per model, size and GPU.
 - `warmup`: The engine's first run.
+- `startingAgain`: One eye of the camera sent no picture: its stream is started again.
 - `unknown`: A number this SDK has no word for: a later library's.
 
 #### ProgressDetail.allCases *(static property)*

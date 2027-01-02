@@ -102,8 +102,8 @@ const char *state_word(depz_progress_state s) {
   return s >= 0 && s < 4 ? kWords[s] : "";
 }
 const char *detail_word(depz_progress_detail d) {
-  constexpr const char *kWords[] = {"", "waiting_for_other", "checking", "unpacking", "building", "warmup"};
-  return d >= 0 && d < 6 ? kWords[d] : "";
+  constexpr const char *kWords[] = {"", "waiting_for_other", "checking", "unpacking", "building", "warmup", "starting_again"};
+  return d >= 0 && d < 7 ? kWords[d] : "";
 }
 
 std::string number(double v) { return v < 0 ? "-1" : text("%.2f", v); }
@@ -167,6 +167,8 @@ std::string words(const depz_progress_event_t &e) {
   const bool end = e.state == DEPZ_PROGRESS_END;
   switch (e.step) {
     case DEPZ_PROGRESS_STEP_CAMERA:
+      if (e.detail == DEPZ_PROGRESS_DETAIL_STARTING_AGAIN)
+        return "starting the camera " + (name.empty() ? std::string() : name + " ") + "again (one eye sent no picture): " + time;
       return (end ? "opened " : "opening ") + (name.empty() ? std::string("the source") : "the camera " + name) +
              (end ? " in " : ": ") + time;
     case DEPZ_PROGRESS_STEP_DOWNLOAD:

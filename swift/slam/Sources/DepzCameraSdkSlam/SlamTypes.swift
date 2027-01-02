@@ -48,12 +48,14 @@ public struct SlamStatus: Sendable, Equatable {
     public let mapVersion: Int64
     /// Frames worked through.
     public let framesTaken: Int64
-    /// Frames left out because this computer is not fast enough for all of them.
+    /// Frames left out since the first answer because this computer is not fast enough for all of them.
     public let framesSkipped: Int64
     /// The time one frame takes, smoothed.
     public let frameMs: Double
     /// Nearer than this the two eyes of this camera find no distance, metres. 0: no frame yet.
     public let nearestM: Double
+    /// Frames that passed while SLAM was starting, before its first answer: no sign of a slow computer.
+    public let framesAtStart: Int64
 }
 
 /// The rectified pair a session works on: draws a point of the world into the picture of

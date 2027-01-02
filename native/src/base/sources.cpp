@@ -315,6 +315,7 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
     const std::optional<int> firmware =
         c.by_port ? c.port_firmware : depz::cameras::record_firmware(c.label, c.usb_serial);
     o.sends_strip = depz::cameras::sends_calibration_strip(*c.spec, firmware);
+    o.check_right_eye = m.check_right_eye;
     o.frame_block = depz::cameras::frame_block::family_of(
         c.camera_family, c.eyes.rotations[0] != 0 || c.eyes.rotations[1] != 0, firmware);
     o.log = log;
@@ -353,9 +354,16 @@ depz_status open_camera(depz_source &s, depz_source_info_t &out) {
   };
   // Windows: tried again while the camera settles after a close (platform_open_retry)
   std::unique_ptr<depz::sources::CameraCapture> opened;
+  s.right_eye_given_up = false;
   try {
     opened = depz::sources::open_capture(
-        options, s.stand_in_open_retry ? *s.stand_in_open_retry : depz::sources::platform_open_retry(), log, attach);
+        options, s.stand_in_open_retry ? *s.stand_in_open_retry : depz::sources::platform_open_retry(), log, attach,
+        [&](int restart) {
+          s.right_eye_given_up = restart == depz::sources::kRightEyeRestarts;
+          std::lock_guard<std::mutex> lock(s.capture_mu);
+          return !s.starting_again || s.starting_again();
+        });
+    s.right_eye_given_up = false;  // (the last restart was good)
   } catch (...) {
     if (locked && lock_offered) {  // the camera keeps the lock it had; the start's own error is the one to tell
       try {

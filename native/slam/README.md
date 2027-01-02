@@ -35,6 +35,7 @@ one's own instead of a source, a saved map, the states and errors) is described 
 
 Show the user of your program how many frames SLAM leaves out because the computer is too slow, for the path suffers from it: the
 recent share is how much `frames_skipped` grew between two calls of `depz_slam_session_status` 5 seconds apart, divided by how much `frames_taken` and
-`frames_skipped` grew together.
+`frames_skipped` grew together. Frames that passed while
+SLAM was starting, before its first answer, are counted in `frames_at_start` alone.
 
 The interface and the map file may change in the next versions.

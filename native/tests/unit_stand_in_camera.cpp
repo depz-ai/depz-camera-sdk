@@ -315,9 +315,9 @@ TEST_CASE("failures: busy at open, unplugged mid-stream, damaged frames - as the
         FAIL("not refused");
       } catch (const DepzError &e) {
         CHECK(e.code() == DEPZ_E_CAMERA_BUSY);
-        CHECK(json::parse(e.details()) == json{{"os_id", kStandInOsId}, {"errno", EBUSY}, {"attempts", 1}});
+        CHECK(json::parse(e.details()) == json{{"os_id", kStandInOsId}, {"errno", EBUSY}, {"attempts", 1}, {"reason", "in_use"}});
         // the same refusal the backends make of EBUSY (capture_stream.cpp)
-        const DepzError want = errno_open_refusal(request(), EBUSY, 1, errno_text(EBUSY));
+        const DepzError want = in_use(errno_open_refusal(request(), EBUSY, 1, errno_text(EBUSY)));
         CHECK(std::string(e.what()) == want.what());
       }
     }

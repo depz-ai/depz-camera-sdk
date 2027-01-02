@@ -19,28 +19,28 @@ NuGet package's `netstandard2.1` build, byte for byte, with the same native libr
 choose **Add package from git URL...**, and enter:
 
 ```
-https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.9.8
+https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.9.9
 ```
 
 or add it to `Packages/manifest.json`:
 
 ```json
-"com.depz.camera-sdk": "https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.9.8"
+"com.depz.camera-sdk": "https://github.com/depz-ai/depz-camera-sdk.git?path=unity/com.depz.camera-sdk#v0.9.9"
 ```
 
-The URL is pinned to the release tag (`#v0.9.8`); never point it at a branch. The public
+The URL is pinned to the release tag (`#v0.9.9`); never point it at a branch. The public
 repository carries the package as released, native libraries included: the same files as the
 release's tarball. Only final releases are in that repository. A release candidate such as
 `0.3.0rc2` has no `#v0.3.0rc2` there: install its tarball instead.
 
 **From the GitHub Release (a tarball).** Every release, candidates included, attaches
-`com.depz.camera-sdk-<version>.tgz` (`v0.9.8`: `com.depz.camera-sdk-0.9.8.tgz`). In Unity, open
+`com.depz.camera-sdk-<version>.tgz` (`v0.9.9`: `com.depz.camera-sdk-0.9.9.tgz`). In Unity, open
 **Window > Package Manager**, click **+**, choose **Add package from tarball...**, and pick the
 file. To keep the file with the project, put it under `Packages/` and reference it in
 `Packages/manifest.json`:
 
 ```json
-"com.depz.camera-sdk": "file:com.depz.camera-sdk-0.9.8.tgz"
+"com.depz.camera-sdk": "file:com.depz.camera-sdk-0.9.9.tgz"
 ```
 
 OpenUPM and the Asset Store come later.
@@ -88,6 +88,9 @@ await Task.Run(() => DepzInference.PrepareModel("lite-any-stereo", "v2-s-320x192
 
 `BuildInference`, `Pipeline.Start` and the installs take the same function; `DepzSdk.SetProgress` sets it for the
 whole program. The sample does this. In Unity the SDK writes no progress to the terminal by itself.
+
+`DepzInference.Check()` says what is missing on a computer. Its advice (`Fix`) may name the command `depz-camera prepare`, which this
+package does not have: call `DepzInference.InstallEngines` for a missing engine and `DepzInference.PrepareModel` for the rest.
 
 **A camera that delivers nothing.** If an open camera sends no frame for
 `PipelineConfig.NoFramesAfterS` (10 s), the pipeline reports it (`LastError`, `NoFrames`) and

@@ -274,6 +274,7 @@ add_library(depz_capture STATIC
   src/sources/picture_mark.cpp
   src/sources/frame_pictures.cpp
   src/sources/start_pictures.cpp
+  src/sources/right_eye_check.cpp
   src/sources/strip_reader.cpp
   src/sources/stream_thread.cpp
   src/sources/frame_records.cpp
@@ -288,9 +289,9 @@ add_library(depz_capture STATIC
 if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$")
   target_sources(depz_capture PRIVATE src/platform/linux_controls.cpp src/platform/linux_enum.cpp
                  src/platform/linux_v4l2.cpp src/platform/uvc_usb.cpp src/platform/usbfs.cpp)
-  # the usbfs backend's test seam (usbfs.hpp, usbfs::testing): in a build of the tests alone, as the
-  # recalibration's (make_dist.py verify refuses its mark in a shipped library)
-  set_property(SOURCE src/platform/usbfs.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+  # the usbfs backend's test seam (usbfs.hpp, usbfs::testing; AppDevices::clear): in a build of the tests
+  # alone, as the recalibration's (make_dist.py verify refuses its mark in a shipped library)
+  set_property(SOURCE src/platform/usbfs.cpp src/platform/app_devices.cpp APPEND PROPERTY COMPILE_DEFINITIONS
                DEPZ_USBFS_TEST_SEAM=$<BOOL:${DEPZ_BUILD_TESTS}>)
 elseif(APPLE)
   # macOS and iPadOS capture: AVFoundation (Objective-C++ with ARC), as FFmpeg's avfoundation demuxer.

@@ -29,6 +29,7 @@
 #include <nlohmann/json.hpp>
 
 #include "common/abi.hpp"
+#include "one_row_pictures.hpp"
 #include "platform/camera_controls.hpp"
 #include "platform/capture_stream.hpp"
 #include "sources/camera_capture.hpp"
@@ -1898,4 +1899,49 @@ TEST_CASE("the first picture's record is found by the kernel's own stamp, its ti
   CHECK(fanned.got[0].timing->time_source == "device_clock");
   CHECK(t0 == fanned.got[0].timing->exposure_end_ns - 33333333);
   CHECK(cap.recording_stats()[1] == 0);
+}
+
+TEST_CASE("the right eye's check: recording and grab get no picture before the verdict, and none of a bad start") {
+  using depz::testing::dead_pair;
+  using depz::testing::good_pair;
+  std::deque<Script> tries;
+  for (int i = 0; i < 2; i++) {
+    Script &s = tries.emplace_back();
+    s.width = 256;
+    s.height = 96;
+    for (int n = 0; n < 6; n++) s.frames.push_back(frame(i == 0 ? dead_pair(n, 128, 96) : good_pair(n, 128, 96), 1000 + n));
+  }
+  std::mutex mu;
+  std::vector<std::string> recorded;
+  size_t opened = 0;
+  std::vector<int> told;
+  auto cap = depz::sources::open_capture(
+      [&] {
+        return stand_in_options(tries.at(opened++), "MJPG", "windows_dshow", false, [&](depz::sources::CaptureOptions &o) {
+          o.width = 256;
+          o.height = 96;
+          o.check_right_eye = true;
+          o.fanout = [&](const depz::recording::RecFrame &f) {
+            std::lock_guard<std::mutex> lock(mu);
+            recorded.push_back(f.payload);
+          };
+        });
+      },
+      {}, {}, {}, [&](int n) {
+        told.push_back(n);
+        return true;
+      });
+  CHECK(opened == 2);
+  CHECK(told == std::vector<int>{1});
+  REQUIRE(cap->grab(2000).has_value());
+  for (int i = 0; i < 200; i++) {
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      if (recorded.size() == 6) break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  cap->close();
+  REQUIRE(recorded.size() == 6);  // the good start's first picture already is given: one is enough to tell
+  for (int n = 0; n < 6; n++) CHECK(recorded[static_cast<size_t>(n)] == good_pair(n, 128, 96));
 }

@@ -78,5 +78,10 @@ int main()
     preparing_text(e),
     "preparing the depth model on tensorrt-fp16: 4 s so far, it can take minutes, once");
   same(depz_ros2::preparing_values(e).at(0).second, "prepare");
+
+  e = event(DEPZ_PROGRESS_STEP_CAMERA, "CNAB12CD34");
+  same(preparing_text(e), "opening camera CNAB12CD34");
+  e.detail = DEPZ_PROGRESS_DETAIL_STARTING_AGAIN;
+  same(preparing_text(e), "starting camera CNAB12CD34 again, one eye sent no picture");
   return failed == 0 ? 0 : 1;
 }

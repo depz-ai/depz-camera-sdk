@@ -96,7 +96,7 @@ public final class SlamSession: @unchecked Sendable {
                           agreedPoints: Int(s.agreed_points), pathCount: Int(s.path_count), pathVersion: s.path_version,
                           mapPointsCount: Int(s.map_points_count), mapVersion: s.map_version,
                           framesTaken: s.frames_taken, framesSkipped: s.frames_skipped, frameMs: s.frame_ms,
-                          nearestM: s.nearest_m)
+                          nearestM: s.nearest_m, framesAtStart: s.frames_at_start)
     }
 
     /// The rectified pair the session works on. Before the first frame: `invalidState`.

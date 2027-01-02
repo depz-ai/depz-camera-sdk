@@ -666,6 +666,7 @@ DepzError usb_error(int err, const std::string &what, const std::string &device,
   }
   if (err == EBUSY) {
     details["attempts"] = 1;
+    details["reason"] = "in_use";
     return DepzError(DEPZ_E_CAMERA_BUSY, "the camera " + device + " is used by another program (" + sys + ")",
                      details.dump());
   }
